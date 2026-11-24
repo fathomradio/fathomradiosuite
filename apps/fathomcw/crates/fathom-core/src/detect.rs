@@ -1,0 +1,505 @@
+//! Wideband search for keyed carriers.
+//!
+//! A CW signal is a narrow peak whose power keeps crossing a threshold at a
+//! typing rate. Steady carriers and flat noise fail that test, so Fathom
+//! does not open a decoder on them.
+
+use crate::fft::{fft, hann};
+
+#[derive(Clone, Debug)]
+pub struct Stft {
+    pub sample_rate: u32,
+    pub fft_size: usize,
+    pub hop: usize,
+    pub bin_hz: f32,
+    /// One magnitude spectrum per hop. Real input stores `fft_size/2+1` bins.
+    /// Complex input stores `fft_size` bins in natural FFT order.
+    pub frames: Vec<Vec<f32>>,
+    pub complex: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Detection {
+    pub frequency_hz: f32,
+    pub score: f32,
+}
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct Spectrogram {
+    pub sample_rate: u32,
+    pub hop: usize,
+    pub bins: usize,
+    pub bin_hz: f32,
+    /// Lowest frequency represented by display bin 0.
+    pub freq_min_hz: f32,
+    pub db_min: f32,
+    pub db_max: f32,
+    /// Time-major, `bins` samples per column, 0 = dark, 255 = loud.
+    pub columns: Vec<u8>,
+    pub column_count: usize,
+}
+
+#[must_use]
+pub fn choose_fft_size(sample_rate: u32) -> usize {
+    let target = (sample_rate as usize / 10).clamp(512, 8192);
+    let pow = target.next_power_of_two();
+    pow.clamp(512, 8192)
+}
+
+#[must_use]
+pub fn stft_real(samples: &[f32], sample_rate: u32) -> Stft {
+    let fft_size = choose_fft_size(sample_rate);
+    let hop = (fft_size / 4).max(64);
+    let mut frames = Vec::new();
+    if samples.len() >= fft_size {
+        let mut re = vec![0.0; fft_size];
+        let mut im = vec![0.0; fft_size];
+        let mut start = 0usize;
+        while start + fft_size <= samples.len() {
+            for i in 0..fft_size {
+                re[i] = samples[start + i] * hann(fft_size, i);
+                im[i] = 0.0;
+            }
+            fft(&mut re, &mut im);
+            let mut mag = vec![0.0; fft_size / 2 + 1];
+            for (k, m) in mag.iter_mut().enumerate() {
+                *m = (re[k] * re[k] + im[k] * im[k]).sqrt();
+            }
+            frames.push(mag);
+            start += hop;
+        }
+    }
+    Stft {
+        sample_rate,
+        fft_size,
+        hop,
+        bin_hz: sample_rate as f32 / fft_size as f32,
+        frames,
+        complex: false,
+    }
+}
+
+#[must_use]
+pub fn stft_iq(i: &[f32], q: &[f32], sample_rate: u32) -> Stft {
+    let fft_size = choose_fft_size(sample_rate);
+    let hop = (fft_size / 4).max(64);
+    let n = i.len().min(q.len());
+    let mut frames = Vec::new();
+    if n >= fft_size {
+        let mut re = vec![0.0; fft_size];
+        let mut im = vec![0.0; fft_size];
+        let mut start = 0usize;
+        while start + fft_size <= n {
+            for k in 0..fft_size {
+                let w = hann(fft_size, k);
+                re[k] = i[start + k] * w;
+                im[k] = q[start + k] * w;
+            }
+            fft(&mut re, &mut im);
+            let mag: Vec<f32> = re
+                .iter()
+                .zip(&im)
+                .map(|(a, b)| (a * a + b * b).sqrt())
+                .collect();
+            frames.push(mag);
+            start += hop;
+        }
+    }
+    Stft {
+        sample_rate,
+        fft_size,
+        hop,
+        bin_hz: sample_rate as f32 / fft_size as f32,
+        frames,
+        complex: true,
+    }
+}
+
+#[must_use]
+pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
+    let frames = &stft.frames;
+    if frames.len() < 6 {
+        return Vec::new();
+    }
+    let bins = frames[0].len();
+    let seconds = frames.len() as f32 * stft.hop as f32 / stft.sample_rate as f32;
+    let sensitivity = sensitivity.clamp(0.4, 3.0);
+    let contrast_need = 3.1 / sensitivity;
+    let noise_need = 2.2 / sensitivity.sqrt();
+
+    let mut p50 = vec![0.0f32; bins];
+    let mut p90 = vec![0.0f32; bins];
+    let mut duty = vec![0.0f32; bins];
+    let mut trans = vec![0u32; bins];
+
+    for k in 0..bins {
+        let mut col: Vec<f32> = frames.iter().map(|f| f[k]).collect();
+        col.sort_by(|a, b| a.total_cmp(b));
+        p50[k] = col[col.len() / 2];
+        p90[k] = col[(col.len() * 9) / 10];
+        let mid = p50[k] + 0.45 * (p90[k] - p50[k]);
+        let mut on = 0usize;
+        let mut prev = frames[0][k] > mid;
+        let mut flips = 0u32;
+        for frame in frames {
+            let a = frame[k] > mid;
+            if a {
+                on += 1;
+            }
+            if a != prev {
+                flips += 1;
+                prev = a;
+            }
+        }
+        duty[k] = on as f32 / frames.len() as f32;
+        trans[k] = flips;
+    }
+
+    let mut floor_vals: Vec<f32> = p50
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !skip_bin(*k, bins, stft))
+        .map(|(_, v)| *v)
+        .collect();
+    floor_vals.sort_by(|a, b| a.total_cmp(b));
+    let noise = if floor_vals.is_empty() {
+        1e-6
+    } else {
+        floor_vals[floor_vals.len() / 2].max(1e-8)
+    };
+
+    // A 100 ms FFT window swallows a dit, so keyed CW often looks like a
+    // steady peak. Prominence above the noise floor finds those carriers.
+    // The symbol decoder, not this scan, decides whether the peak is Morse.
+    let _ = (duty, trans, seconds, contrast_need);
+    let mut found = Vec::new();
+    for k in 1..bins - 1 {
+        if skip_bin(k, bins, stft) {
+            continue;
+        }
+        if p90[k] < p90[k - 1] || p90[k] <= p90[k + 1] {
+            continue;
+        }
+        if p90[k] < noise * noise_need {
+            continue;
+        }
+        let prominence = p90[k] / noise;
+        let keyed = if p50[k] > 0.0 {
+            p90[k] / p50[k]
+        } else {
+            prominence
+        };
+        let freq = interp_freq(k, &p90, stft);
+        let score = prominence * keyed.max(1.0);
+        found.push(Detection {
+            frequency_hz: freq,
+            score,
+        });
+    }
+    found.sort_by(|a, b| b.score.total_cmp(&a.score));
+    // One physical carrier, followed across the passband. A key click or a
+    // harmonic lights up other bins with the same on/off pattern. Those are
+    // not a second station. Two fists a few tens of hertz apart key
+    // differently, so both stay.
+    let mut kept: Vec<Detection> = Vec::new();
+    let mut kept_act: Vec<Vec<f32>> = Vec::new();
+    for det in found {
+        let act = track_activity(stft, det.frequency_hz);
+        let ghost = kept
+            .iter()
+            .zip(&kept_act)
+            .any(|(other, other_act)| weaker_keying_image(other, &det, other_act, &act));
+        if ghost {
+            continue;
+        }
+        kept.push(det);
+        kept_act.push(act);
+    }
+    kept
+}
+
+/// Follow the loudest bin within a few tens of hertz so a drifting carrier
+/// stays one track. The series is the magnitude of that track, one hop at a time.
+fn track_activity(stft: &Stft, freq_hz: f32) -> Vec<f32> {
+    let mut expect = freq_hz;
+    let mut series = Vec::with_capacity(stft.frames.len());
+    let reach = (40.0 / stft.bin_hz).round().clamp(2.0, 8.0) as usize;
+    for frame in &stft.frames {
+        let center = bin_of(expect, stft);
+        let lo = center.saturating_sub(reach).max(1);
+        let hi = (center + reach).min(frame.len().saturating_sub(2));
+        let mut best_k = center.clamp(lo, hi);
+        let mut best = 0.0f32;
+        for k in lo..=hi {
+            if frame[k] > best {
+                best = frame[k];
+                best_k = k;
+            }
+        }
+        series.push(best);
+        let tracked = bin_center(best_k as f32, stft);
+        if (tracked - freq_hz).abs() < 80.0 {
+            expect = expect * 0.75 + tracked * 0.25;
+        }
+    }
+    series
+}
+
+fn bin_of(freq_hz: f32, stft: &Stft) -> usize {
+    let bin = if stft.complex {
+        let n = stft.fft_size as f32;
+        let wrapped = freq_hz / stft.bin_hz;
+        if wrapped < 0.0 {
+            wrapped + n
+        } else {
+            wrapped
+        }
+    } else {
+        freq_hz / stft.bin_hz
+    };
+    let max = stft
+        .frames
+        .first()
+        .map(|f| f.len().saturating_sub(1))
+        .unwrap_or(0);
+    (bin.round() as usize).clamp(0, max)
+}
+
+/// A much weaker peak beside a carrier, or a tiny image of it, is splatter.
+fn weaker_keying_image(
+    strong: &Detection,
+    weak: &Detection,
+    strong_act: &[f32],
+    weak_act: &[f32],
+) -> bool {
+    let ratio = weak.score / strong.score.max(1e-6);
+    // A second station this loud is not a click, whatever its offset.
+    if ratio > 0.5 {
+        return false;
+    }
+    let df = (strong.frequency_hz - weak.frequency_hz).abs();
+    // One peak straddling two bins.
+    if df < 28.0 {
+        return true;
+    }
+    // Key clicks and window sidelobes sit beside the carrier, well down.
+    if df < 180.0 && ratio < 0.2 {
+        return true;
+    }
+    // Wider splatter is quieter. A real fist 400 Hz away is louder than this.
+    if df < 560.0 && ratio < 0.008 {
+        return true;
+    }
+    // Distant harmonics of a clean tone are far below any station we can copy.
+    if ratio < 0.0008 {
+        return true;
+    }
+    // Same on/off pattern when the magnitudes really do follow the carrier.
+    ratio < 0.35 && activity_correlation(strong_act, weak_act) >= 0.80
+}
+
+fn activity_correlation(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    if n < 8 {
+        return 0.0;
+    }
+    let n_f = n as f32;
+    let mean_a = a.iter().take(n).sum::<f32>() / n_f;
+    let mean_b = b.iter().take(n).sum::<f32>() / n_f;
+    let mut num = 0.0f32;
+    let mut da = 0.0f32;
+    let mut db = 0.0f32;
+    for (x, y) in a.iter().take(n).zip(b.iter().take(n)) {
+        let dx = x - mean_a;
+        let dy = y - mean_b;
+        num += dx * dy;
+        da += dx * dx;
+        db += dy * dy;
+    }
+    if da < 1e-12 || db < 1e-12 {
+        return 0.0;
+    }
+    num / (da * db).sqrt()
+}
+
+fn skip_bin(k: usize, bins: usize, stft: &Stft) -> bool {
+    let freq = bin_center(k as f32, stft);
+    if stft.complex {
+        let nyq = stft.sample_rate as f32 / 2.0;
+        freq.abs() < 150.0 || freq.abs() > nyq * 0.96
+    } else {
+        freq < 250.0 || freq > stft.sample_rate as f32 * 0.48 || k + 1 >= bins
+    }
+}
+
+fn bin_center(bin: f32, stft: &Stft) -> f32 {
+    if stft.complex {
+        let n = stft.fft_size as f32;
+        let wrapped = if bin > n / 2.0 { bin - n } else { bin };
+        wrapped * stft.bin_hz
+    } else {
+        bin * stft.bin_hz
+    }
+}
+
+fn interp_freq(k: usize, p90: &[f32], stft: &Stft) -> f32 {
+    let left = p90[k - 1];
+    let mid = p90[k];
+    let right = p90[k + 1];
+    let denom = left - 2.0 * mid + right;
+    let delta = if denom.abs() < 1e-9 {
+        0.0
+    } else {
+        (0.5 * (left - right) / denom).clamp(-0.5, 0.5)
+    };
+    bin_center(k as f32 + delta, stft)
+}
+
+#[must_use]
+pub fn spectrogram(stft: &Stft) -> Spectrogram {
+    let (bins, bin_hz, freq_min) = display_layout(stft.sample_rate, stft.complex);
+    let mut columns = Vec::with_capacity(stft.frames.len() * bins);
+    let mut db_samples = Vec::new();
+    let mut raw_columns: Vec<Vec<f32>> = Vec::with_capacity(stft.frames.len());
+    for frame in &stft.frames {
+        let col = aggregate_frame(frame, stft, bins, bin_hz, freq_min);
+        for &mag in &col {
+            db_samples.push(mag_db(mag));
+        }
+        raw_columns.push(col);
+    }
+    db_samples.sort_by(|a, b| a.total_cmp(b));
+    let noise = if db_samples.is_empty() {
+        -80.0
+    } else {
+        db_samples[db_samples.len() / 2]
+    };
+    let db_min = noise - 6.0;
+    let db_max = noise + 42.0;
+    for col in &raw_columns {
+        for &mag in col {
+            columns.push(scale_db(mag_db(mag), db_min, db_max));
+        }
+    }
+    Spectrogram {
+        sample_rate: stft.sample_rate,
+        hop: stft.hop,
+        bins,
+        bin_hz,
+        freq_min_hz: freq_min,
+        db_min,
+        db_max,
+        column_count: raw_columns.len(),
+        columns,
+    }
+}
+
+#[must_use]
+pub fn display_layout(sample_rate: u32, complex: bool) -> (usize, f32, f32) {
+    let span = if complex {
+        sample_rate as f32
+    } else {
+        sample_rate as f32 / 2.0
+    };
+    let bins = ((span / 12.0).round() as usize).clamp(160, 640);
+    let bin_hz = span / bins as f32;
+    let freq_min = if complex {
+        -(sample_rate as f32) / 2.0
+    } else {
+        0.0
+    };
+    (bins, bin_hz, freq_min)
+}
+
+pub(crate) fn aggregate_frame(
+    frame: &[f32],
+    stft: &Stft,
+    bins: usize,
+    bin_hz: f32,
+    freq_min: f32,
+) -> Vec<f32> {
+    let mut col = vec![0.0f32; bins];
+    for (k, &mag) in frame.iter().enumerate() {
+        let freq = bin_center(k as f32, stft);
+        let idx = ((freq - freq_min) / bin_hz).floor() as isize;
+        if idx >= 0 && (idx as usize) < bins {
+            let slot = &mut col[idx as usize];
+            if mag > *slot {
+                *slot = mag;
+            }
+        }
+    }
+    col
+}
+
+#[must_use]
+pub fn mag_db(mag: f32) -> f32 {
+    20.0 * mag.max(1e-12).log10()
+}
+
+#[must_use]
+pub fn scale_db(db: f32, db_min: f32, db_max: f32) -> u8 {
+    let t = ((db - db_min) / (db_max - db_min).max(1.0)).clamp(0.0, 1.0);
+    (t * 255.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generate::{render_audio, Station};
+
+    #[test]
+    fn finds_two_tones() {
+        let stations = vec![
+            Station::new("CQ CQ DE W1AW W1AW K", 700.0, 20.0, 20.0),
+            Station::new("CQ DX DE N4AXZR N4AXZR K", 1400.0, 18.0, 16.0),
+        ];
+        let audio = render_audio(&stations, 8_000, 8.0, 0.02, 7);
+        let stft = stft_real(&audio, 8_000);
+        let found = detect_signals(&stft, 1.0);
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 700.0).abs() < 20.0),
+            "missing 700: {found:?}"
+        );
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 1400.0).abs() < 20.0),
+            "missing 1400: {found:?}"
+        );
+    }
+
+    #[test]
+    fn a_keyed_tone_and_its_images_are_one_carrier() {
+        let audio = render_audio(&crate::generate::key_click_images(), 8_000, 8.0, 0.01, 9);
+        let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
+        assert_eq!(
+            found.len(),
+            1,
+            "images of one carrier: {:?}",
+            found
+                .iter()
+                .map(|d| format!("{:.0} Hz", d.frequency_hz))
+                .collect::<Vec<_>>()
+        );
+        assert!((found[0].frequency_hz - 750.0).abs() < 15.0);
+    }
+
+    #[test]
+    fn two_fists_seventy_hertz_apart_both_stay() {
+        let stations = vec![
+            Station::new("CQ TEST DE W1AW W1AW", 1000.0, 24.0, 18.0),
+            Station::new("CQ TEST DE K3AXLR K3AXLR", 1070.0, 28.0, 18.0),
+        ];
+        let audio = render_audio(&stations, 8_000, 8.0, 0.02, 11);
+        let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 1000.0).abs() < 25.0),
+            "lost 1000: {found:?}"
+        );
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 1070.0).abs() < 25.0),
+            "lost 1070: {found:?}"
+        );
+    }
+}

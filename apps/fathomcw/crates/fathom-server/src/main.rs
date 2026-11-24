@@ -1,0 +1,2762 @@
+//! `fathom` — decode a passband, serve the waterfall, and publish spots.
+
+use parking_lot::Mutex;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use clap::{Parser, Subcommand};
+use fathom_core::{
+    analyze_audio, analyze_iq, format_cluster_spot, load_offline, write_wav, Analysis,
+    AnalyzeOptions, BandSource, ConfirmConfig, CopyLedger, DialChoice, DialReference, MasterList,
+    Monitor, MonitorConfig, QualityUpdate, SampleLayout, Sideband, Spot, Tune,
+};
+use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
+use fathom_server::audio::CaptureEvent;
+use fathom_server::config::{self, ServeOverrides, ServeSettings};
+use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+use tower_http::services::{ServeDir, ServeFile};
+
+use fathom_server::rtl::{decimate_iq, RtlTcp};
+
+/// A practice MP3 is larger than axum's 2 MB default. The 18 WPM tape is about 17 MB.
+const UPLOAD_LIMIT: usize = 32 * 1024 * 1024;
+
+struct ApiError(String);
+
+impl From<String> for ApiError {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (StatusCode::BAD_REQUEST, self.0).into_response()
+    }
+}
+
+#[derive(Parser)]
+#[command(name = "fathom", about = "Copy every Morse signal in the passband")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Write the built-in mixed-fist passband to a WAV file.
+    Generate { output: PathBuf },
+    /// Decode a WAV file and print text plus cluster spots.
+    Decode {
+        wav: PathBuf,
+        #[arg(long, default_value_t = 7000.0)]
+        dial_khz: f64,
+        #[arg(long, default_value = "N0CALL")]
+        call: String,
+        /// Sidetone, hertz. A carrier at this pitch is the dial frequency on a CW radio.
+        #[arg(long, default_value_t = 600.0)]
+        pitch_hz: f64,
+        /// cw, cw-r, usb, lsb, or auto (CW when no radio mode is available).
+        #[arg(long, default_value = "auto")]
+        sideband: String,
+        /// auto, carrier, or suppressed. Auto is carrier for CW and CW-R, suppressed for USB and LSB.
+        #[arg(long, default_value = "auto")]
+        dial_reference: String,
+        /// Independent copies before a call that is not in Master.scp is published.
+        #[arg(long, default_value_t = 2)]
+        copies: u32,
+        /// Independent copies before a Master.scp call is published.
+        #[arg(long, default_value_t = 1)]
+        master_copies: u32,
+        /// How long a copy still counts, in seconds.
+        #[arg(long, default_value_t = 600)]
+        confirm_secs: u64,
+        /// Copies farther apart than this are different spots, in kHz.
+        #[arg(long, default_value_t = 0.2)]
+        confirm_khz: f64,
+        /// Super Check Partial MASTER.SCP. Also read from data/MASTER.SCP when this is omitted.
+        #[arg(long)]
+        master_scp: Option<PathBuf>,
+    },
+    /// Serve the web UI, a telnet spot port, and an optional live source.
+    ///
+    /// Omitted flags come from `--config` or `/etc/fathom.toml`, then from the built-in defaults.
+    Serve {
+        /// TOML file. When omitted, `/etc/fathom.toml` is used if it exists.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Default 127.0.0.1:8787.
+        #[arg(long)]
+        http: Option<SocketAddr>,
+        /// Default 127.0.0.1:7300.
+        #[arg(long)]
+        telnet: Option<SocketAddr>,
+        /// Default web/dist.
+        #[arg(long)]
+        web: Option<PathBuf>,
+        #[arg(long)]
+        wav: Option<PathBuf>,
+        /// Default 7000.
+        #[arg(long)]
+        dial_khz: Option<f64>,
+        /// Default N0CALL.
+        #[arg(long)]
+        call: Option<String>,
+        /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port
+        #[arg(long)]
+        cat: Option<String>,
+        /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        audio: Option<bool>,
+        /// Optional substring, e.g. "DAX Audio RX 1".
+        #[arg(long)]
+        audio_device: Option<String>,
+        /// Read signed 16-bit little-endian mono PCM from stdin.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        raw_s16: Option<bool>,
+        /// Default 8000.
+        #[arg(long)]
+        sample_rate: Option<u32>,
+        /// rtl_tcp host:port. IQ is decimated to 24 kHz around the center.
+        #[arg(long)]
+        rtl_tcp: Option<String>,
+        /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
+        #[arg(long)]
+        center_hz: Option<u64>,
+        /// Default 240000.
+        #[arg(long)]
+        rtl_rate: Option<u32>,
+        /// Tuner gain in dB. Omit for automatic gain.
+        #[arg(long)]
+        rtl_gain: Option<f32>,
+        /// RTL2832 AGC. `--rtl-agc false` turns it off.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        rtl_agc: Option<bool>,
+        /// Direct sampling: 0 off, 1 I, 2 Q. Default 2.
+        #[arg(long)]
+        rtl_direct: Option<u8>,
+        /// Frequency correction in ppm.
+        #[arg(long)]
+        rtl_ppm: Option<i32>,
+        /// Detector openness. 1.0 is normal.
+        #[arg(long)]
+        sensitivity: Option<f32>,
+        /// Hide carriers quieter than this, in dB.
+        #[arg(long)]
+        squelch_db: Option<f32>,
+        /// Sound-card sample rate. Omit for the device default.
+        #[arg(long)]
+        audio_rate: Option<u32>,
+        /// tracing level: error, warn, info, debug, trace. Default info.
+        #[arg(long)]
+        log_level: Option<String>,
+        /// Append structured logs to this file as well as stderr.
+        #[arg(long)]
+        log_file: Option<PathBuf>,
+        /// Sidetone, hertz. Default 600.
+        #[arg(long)]
+        pitch_hz: Option<f64>,
+        /// cw, cw-r, usb, lsb, or auto (follow the radio mode, otherwise CW). Default auto.
+        #[arg(long)]
+        sideband: Option<String>,
+        /// auto, carrier, or suppressed. Default auto.
+        #[arg(long)]
+        dial_reference: Option<String>,
+        /// Default 2.
+        #[arg(long)]
+        copies: Option<u32>,
+        /// Default 1.
+        #[arg(long)]
+        master_copies: Option<u32>,
+        /// Default 600.
+        #[arg(long)]
+        confirm_secs: Option<u64>,
+        /// Default 0.2.
+        #[arg(long)]
+        confirm_khz: Option<f64>,
+        #[arg(long)]
+        master_scp: Option<PathBuf>,
+        #[arg(long)]
+        telnet_password: Option<String>,
+        #[arg(long)]
+        grid: Option<String>,
+        #[arg(long)]
+        qth: Option<String>,
+        /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
+        #[arg(long)]
+        api_token: Option<String>,
+    },
+    /// Run the decoder scenarios and print the results table.
+    Bench {
+        /// Also write the markdown table to this path.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Time a 192 kHz passband. Use a release build for the number that matters.
+        #[arg(long)]
+        cpu: bool,
+        /// Score the cached W1AW practice files instead of the synthetic passbands.
+        #[arg(long)]
+        practice: bool,
+        /// Directory from scripts/fetch-practice.sh.
+        #[arg(long, default_value = "bench/cache/arrl")]
+        practice_dir: PathBuf,
+        /// Manifest with URLs and checksums.
+        #[arg(long, default_value = "bench/practice/manifest.json")]
+        manifest: PathBuf,
+        /// Decode only the first N seconds of each file.
+        #[arg(long)]
+        seconds: Option<f32>,
+        /// Resample to 48 kHz and decode in 20 second slices, which is what an MP3 upload used to do.
+        #[arg(long)]
+        browser_path: bool,
+        /// Decode in slices of this many seconds at the file's own sample rate.
+        #[arg(long)]
+        chunk_secs: Option<f32>,
+        /// Print this many characters of the copy and the answer.
+        #[arg(long, default_value_t = 0)]
+        preview: usize,
+    },
+}
+
+#[derive(Clone)]
+struct TunePrefs {
+    pitch_hz: f64,
+    sideband: String,
+    dial_reference: String,
+}
+
+struct CatSession {
+    link: Option<RadioLink>,
+    radio: Option<Radio>,
+    /// `off`, `connected`, or `reconnecting`.
+    state: String,
+    error: Option<String>,
+    frequency_hz: Option<f64>,
+    mode: Option<String>,
+    backend: Option<String>,
+    detail: Option<String>,
+    /// A connect or poll is in progress off this lock.
+    busy: bool,
+}
+
+struct InputStatus {
+    kind: String,
+    /// `idle`, `starting`, `running`, or `reconnecting`.
+    state: String,
+    error: Option<String>,
+}
+
+struct AudioStatus {
+    /// `off`, `running`, or `reconnecting`.
+    state: String,
+    device: Option<String>,
+    sample_rate: Option<u32>,
+    error: Option<String>,
+}
+
+struct AppState {
+    analysis: Mutex<Option<Value>>,
+    spots: broadcast::Sender<String>,
+    live: broadcast::Sender<String>,
+    spot_history: Arc<Mutex<SpotHistory>>,
+    spotter: String,
+    dial_khz: Arc<Mutex<f64>>,
+    cat: Mutex<CatSession>,
+    tune: Mutex<Tune>,
+    tune_prefs: Mutex<TunePrefs>,
+    rtl_tune: Mutex<Option<std::sync::mpsc::Sender<u64>>>,
+    quality: Mutex<CopyLedger>,
+    master: MasterList,
+    confirm: ConfirmConfig,
+    input: Mutex<InputStatus>,
+    audio: Mutex<AudioStatus>,
+    /// Bumped by each switch. The capture thread records the generation it applied.
+    audio_generation: Mutex<u64>,
+    audio_applied: Mutex<u64>,
+    audio_switch: Mutex<Option<Sender<AudioChoice>>>,
+    audio_rate: Mutex<Option<u32>>,
+    sensitivity: Mutex<f32>,
+    squelch_db: Mutex<Option<f32>>,
+    rtl_hf: Mutex<fathom_server::rtl::RtlHf>,
+    rtl_hf_tx: Mutex<Option<std::sync::mpsc::Sender<fathom_server::rtl::RtlHf>>>,
+    /// Why a live device change is refused. Empty when a sound card is allowed.
+    capture_blocked: &'static str,
+    api_token: Option<String>,
+    auth_required: bool,
+    config_path: Mutex<Option<PathBuf>>,
+    telnet_addr: String,
+    telnet_ready: Arc<AtomicBool>,
+    telnet_clients: Arc<AtomicUsize>,
+    last_sample_ms: AtomicU64,
+}
+
+#[derive(Clone)]
+struct AudioChoice {
+    device: Option<String>,
+    generation: u64,
+}
+
+enum CatTick {
+    Idle,
+    Connected,
+    Retry,
+    /// Another caller already owns the radio for this moment.
+    InProgress,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Bench {
+            out,
+            cpu,
+            practice,
+            practice_dir,
+            manifest,
+            seconds,
+            browser_path,
+            chunk_secs,
+            preview,
+        } => {
+            let table = if practice {
+                fathom_server::practice::practice_table(
+                    &fathom_server::practice::PracticeOptions {
+                        manifest,
+                        cache: practice_dir,
+                        limit_secs: seconds,
+                        browser_path,
+                        chunk_secs,
+                        preview_chars: preview,
+                    },
+                )?
+            } else {
+                fathom_core::bench_table()
+            };
+            print!("{table}");
+            if cpu {
+                let row = fathom_core::bench_cpu(192_000, 1.5);
+                println!(
+                    "\n192 kHz passband: {audio:.2} s of audio, {channels} channels, {wall:.3} s wall, {ms:.1} ms/channel, {rt:.2}x realtime",
+                    audio = row.audio_sec,
+                    channels = row.channels,
+                    wall = row.wall_sec,
+                    ms = row.cpu_ms_per_channel,
+                    rt = row.realtime,
+                );
+            }
+            if let Some(path) = out {
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                }
+                std::fs::write(&path, &table)?;
+                println!("wrote {}", path.display());
+            }
+        }
+        Command::Generate { output } => {
+            let (audio, rate, expected) = fathom_core::demo_recording();
+            if let Some(parent) = output.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            write_wav(&output, rate, &audio)?;
+            println!(
+                "wrote {} ({} Hz, {} samples)",
+                output.display(),
+                rate,
+                audio.len()
+            );
+            for station in expected {
+                println!(
+                    "  {:>4.0} Hz  {:>4.0} WPM  {:?}  {}",
+                    station.freq_hz, station.wpm, station.fist, station.callsign
+                );
+            }
+        }
+        Command::Decode {
+            wav,
+            dial_khz,
+            call,
+            pitch_hz,
+            sideband,
+            dial_reference,
+            copies,
+            master_copies,
+            confirm_secs,
+            confirm_khz,
+            master_scp,
+        } => {
+            let file = fathom_core::read_wav(&wav)?;
+            let tune = tune_from_flags(pitch_hz, &sideband, &dial_reference, None)?;
+            let opts = AnalyzeOptions {
+                dial_khz,
+                spotter: call.clone(),
+                tune,
+                ..AnalyzeOptions::default()
+            };
+            let analysis = analyze_audio(&file.samples, file.sample_rate, &opts);
+            for channel in &analysis.channels {
+                println!(
+                    "{:7.1} Hz  {:4.1} WPM  {:4.1} dB  {}",
+                    channel.frequency_hz, channel.wpm, channel.snr_db, channel.text
+                );
+            }
+            let master = MasterList::open(master_scp.as_deref())?;
+            let confirm = confirm_config(copies, master_copies, confirm_secs, confirm_khz);
+            let judged =
+                CopyLedger::default().observe(&analysis.spots, unix_now(), &master, &confirm);
+            print_judged(&call, &judged);
+        }
+        Command::Serve {
+            config,
+            http,
+            telnet,
+            web,
+            wav,
+            dial_khz,
+            call,
+            cat,
+            audio,
+            audio_device,
+            raw_s16,
+            sample_rate,
+            rtl_tcp,
+            center_hz,
+            rtl_rate,
+            rtl_gain,
+            rtl_agc,
+            rtl_direct,
+            rtl_ppm,
+            sensitivity,
+            squelch_db,
+            audio_rate,
+            log_level,
+            log_file,
+            pitch_hz,
+            sideband,
+            dial_reference,
+            copies,
+            master_copies,
+            confirm_secs,
+            confirm_khz,
+            master_scp,
+            telnet_password,
+            grid,
+            qth,
+            api_token,
+        } => {
+            let (file, config_path) = config::load_config(config)?;
+            let settings = config::resolve(
+                &ServeOverrides {
+                    http,
+                    telnet,
+                    web,
+                    wav,
+                    dial_khz,
+                    call,
+                    cat,
+                    audio,
+                    audio_device,
+                    raw_s16,
+                    sample_rate,
+                    rtl_tcp,
+                    center_hz,
+                    rtl_rate,
+                    rtl_gain,
+                    rtl_agc,
+                    rtl_direct,
+                    rtl_ppm,
+                    sensitivity,
+                    squelch_db,
+                    audio_rate,
+                    log_level,
+                    log_file,
+                    pitch_hz,
+                    sideband,
+                    dial_reference,
+                    copies,
+                    master_copies,
+                    confirm_secs,
+                    confirm_khz,
+                    master_scp,
+                    telnet_password,
+                    grid,
+                    qth,
+                    api_token,
+                },
+                &file,
+                config_path,
+            )?;
+            return serve(settings).await;
+        }
+    }
+    Ok(())
+}
+
+async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
+    init_log(&args.log_level, args.log_file.as_deref());
+    let (spots_tx, _) = broadcast::channel::<String>(64);
+    let (live_tx, _) = broadcast::channel::<String>(128);
+    let spot_history = Arc::new(Mutex::new(SpotHistory::new()));
+    let dial_khz = Arc::new(Mutex::new(args.dial_khz));
+    let cat_link = match &args.cat {
+        Some(text) => Some(RadioLink::parse(text)?),
+        None => None,
+    };
+    if cat_link.is_some() {
+        println!(
+            "CAT {} — connecting in the background (the listener stays up if the rig is off)",
+            args.cat.as_deref().unwrap_or("")
+        );
+    }
+    let prefs = TunePrefs {
+        pitch_hz: args.pitch_hz,
+        sideband: args.sideband.clone(),
+        dial_reference: args.dial_reference.clone(),
+    };
+    let tune = tune_from_flags(args.pitch_hz, &args.sideband, &args.dial_reference, None)?;
+    println!(
+        "sidetone {:.0} Hz, {}, {} dial",
+        tune.pitch_hz,
+        tune.sideband.label(),
+        if tune.dial == DialReference::Carrier {
+            "carrier"
+        } else {
+            "suppressed-carrier"
+        }
+    );
+
+    let confirm = confirm_config(
+        args.copies,
+        args.master_copies,
+        args.confirm_secs,
+        args.confirm_khz,
+    );
+    let master = MasterList::open(args.master_scp.as_deref())?;
+    if master.is_empty() {
+        println!(
+            "no Master.scp loaded; every call needs {} copies",
+            confirm.copies
+        );
+    } else {
+        println!(
+            "Master.scp {} calls; known calls need {} copy, others need {}",
+            master.len(),
+            confirm.master_copies,
+            confirm.copies
+        );
+    }
+    let mut quality = CopyLedger::default();
+    let mut analysis = None;
+    let mut source = live_source(&args);
+    if let Some(path) = &args.wav {
+        let file = fathom_core::read_wav(path)?;
+        let opts = AnalyzeOptions {
+            dial_khz: args.dial_khz,
+            spotter: args.call.clone(),
+            tune,
+            ..AnalyzeOptions::default()
+        };
+        let mut decoded = analyze_audio(&file.samples, file.sample_rate, &opts);
+        let judged = quality.observe(&decoded.spots, unix_now(), &master, &confirm);
+        for spot in &judged.publish {
+            let line = format_cluster_spot(&args.call, spot);
+            println!("{line}");
+            spot_history.lock().push(line.clone());
+            let _ = spots_tx.send(line);
+        }
+        decoded.spots = judged.spots;
+        analysis = Some(serde_json::to_value(&decoded)?);
+        source = format!("file {}", path.display());
+        println!(
+            "copied {} channel(s) from {}",
+            decoded.channels.len(),
+            path.display()
+        );
+    }
+
+    let telnet_ready = Arc::new(AtomicBool::new(false));
+    let telnet_clients = Arc::new(AtomicUsize::new(0));
+    let input_state = if source.starts_with("file ") || source == "idle" {
+        "idle"
+    } else {
+        "starting"
+    };
+    let state = Arc::new(AppState {
+        analysis: Mutex::new(analysis),
+        spots: spots_tx.clone(),
+        live: live_tx,
+        spot_history: Arc::clone(&spot_history),
+        spotter: args.call.clone(),
+        dial_khz: Arc::clone(&dial_khz),
+        cat: Mutex::new(CatSession {
+            state: if cat_link.is_some() {
+                "reconnecting".into()
+            } else {
+                "off".into()
+            },
+            link: cat_link,
+            radio: None,
+            error: None,
+            frequency_hz: None,
+            mode: None,
+            backend: None,
+            detail: None,
+            busy: false,
+        }),
+        tune: Mutex::new(tune),
+        tune_prefs: Mutex::new(prefs),
+        rtl_tune: Mutex::new(None),
+        quality: Mutex::new(quality),
+        master,
+        confirm,
+        input: Mutex::new(InputStatus {
+            kind: source.clone(),
+            state: input_state.into(),
+            error: None,
+        }),
+        audio: Mutex::new(AudioStatus {
+            state: "off".into(),
+            device: None,
+            sample_rate: None,
+            error: None,
+        }),
+        audio_generation: Mutex::new(0),
+        audio_applied: Mutex::new(0),
+        audio_switch: Mutex::new(None),
+        audio_rate: Mutex::new(args.audio_rate),
+        sensitivity: Mutex::new(args.sensitivity),
+        squelch_db: Mutex::new(args.squelch_db),
+        rtl_hf: Mutex::new(fathom_server::rtl::RtlHf {
+            gain_db: args.rtl_gain,
+            agc: args.rtl_agc,
+            direct_sampling: args.rtl_direct,
+            ppm: args.rtl_ppm,
+        }),
+        rtl_hf_tx: Mutex::new(None),
+        capture_blocked: capture_block_reason(&args),
+        api_token: args.api_token.clone(),
+        auth_required: config::bind_requires_token(args.http),
+        config_path: Mutex::new(args.config_path.clone()),
+        telnet_addr: args.telnet.to_string(),
+        telnet_ready: Arc::clone(&telnet_ready),
+        telnet_clients: Arc::clone(&telnet_clients),
+        last_sample_ms: AtomicU64::new(0),
+    });
+
+    let telnet_addr = args.telnet.to_string();
+    let telnet_tx = spots_tx.clone();
+    let telnet_history = Arc::clone(&spot_history);
+    let telnet_identity = TelnetIdentity {
+        spotter: args.call.clone(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        password: if args.telnet_password.is_empty() {
+            None
+        } else {
+            Some(args.telnet_password.clone())
+        },
+        grid: args.grid.clone(),
+        qth: args.qth.clone(),
+        dial_khz: Arc::clone(&dial_khz),
+    };
+    let telnet_ready_task = Arc::clone(&telnet_ready);
+    let telnet_clients_task = Arc::clone(&telnet_clients);
+    let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
+    let qsy_state = Arc::clone(&state);
+    std::thread::spawn(move || {
+        while let Ok(hz) = qsy_rx.recv() {
+            apply_skimmer_qsy(&qsy_state, hz);
+        }
+    });
+    tokio::spawn(async move {
+        if let Err(err) = telnet::serve(
+            telnet_addr,
+            telnet_tx,
+            telnet_history,
+            telnet_identity,
+            telnet_ready_task,
+            telnet_clients_task,
+            Some(qsy_tx),
+        )
+        .await
+        {
+            tracing::error!(%err, "telnet stopped");
+        }
+    });
+
+    spawn_cat_poll(state.clone());
+
+    if args.audio || args.audio_device.is_some() {
+        if let Err(err) = switch_audio(&state, args.audio_device.clone()).await {
+            eprintln!("audio: {err}; will keep trying");
+        }
+    } else if args.raw_s16 {
+        println!("reading s16le mono on stdin at {} Hz", args.sample_rate);
+        set_input(&state, "stdin pcm", "running", None);
+        let rate = args.sample_rate;
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let mut monitor = Monitor::new(live_config(&state, rate, false));
+            let stdin = std::io::stdin();
+            let mut handle = stdin.lock();
+            let mut buf = [0_u8; 4096];
+            let mut pending = Vec::new();
+            loop {
+                let n = handle.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                pending.extend_from_slice(&buf[..n]);
+                let (samples, used) = pcm_s16le(&pending);
+                pending.drain(..used);
+                if samples.is_empty() {
+                    continue;
+                }
+                note_sample(&state);
+                sync_monitor(&state, &mut monitor, false);
+                publish_live(&state, monitor.push_real(&samples));
+            }
+            set_input(&state, "stdin pcm", "idle", Some("stdin closed".into()));
+        });
+    } else if let Some(addr) = args.rtl_tcp.clone() {
+        spawn_rtl(state.clone(), addr, args.center_hz, args.rtl_rate);
+    }
+
+    if let Some(path) = state.config_path.lock().as_ref() {
+        println!("config  {}", path.display());
+    }
+    if state.auth_required {
+        if state.api_token.is_some() {
+            println!("network clients must send the API token to change the radio or upload audio");
+        } else {
+            eprintln!(
+                "HTTP is not loopback and no API token is set; only this machine can change the radio"
+            );
+        }
+    }
+
+    let app = router(state.clone(), args.web.clone());
+    println!("web UI  http://{}", args.http);
+    println!("telnet  {}", args.telnet);
+    println!("source  {source}");
+    let listener = tokio::net::TcpListener::bind(args.http).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
+    Ok(())
+}
+
+fn router(state: Arc<AppState>, web: PathBuf) -> Router {
+    let index = web.join("index.html");
+    let files = ServeDir::new(&web).not_found_service(ServeFile::new(index));
+    let mutating = Router::new()
+        .route("/api/analyze", post(analyze_body))
+        .route("/api/offline", post(offline_body))
+        .route("/api/rig/frequency", post(set_frequency))
+        .route("/api/rig/qsy", post(qsy))
+        .route("/api/rig/connect", post(connect_rig))
+        .route("/api/rig/test", post(test_rig))
+        .route("/api/tune", post(set_tune))
+        .route("/api/audio/device", post(set_audio_device))
+        .route("/api/listener", post(set_listener))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/session", get(session))
+        .route("/api/analysis", get(analysis_json))
+        .route("/api/presets", get(presets))
+        .route("/api/devices", get(devices))
+        .route("/api/rig", get(rig_status))
+        .route("/api/serial-ports", get(serial_port_list))
+        .route("/ws", get(ws))
+        .merge(mutating)
+        .fallback_service(files)
+        .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
+        .with_state(state)
+}
+
+fn current_tune(state: &AppState, complex: bool) -> Tune {
+    let mut tune = state.tune.lock().clone();
+    tune.source = if complex {
+        BandSource::Iq
+    } else {
+        BandSource::Audio
+    };
+    tune
+}
+
+fn sync_monitor(state: &AppState, monitor: &mut Monitor, complex: bool) {
+    monitor.set_dial_khz(*state.dial_khz.lock());
+    monitor.set_tune(current_tune(state, complex));
+    monitor.set_sensitivity(*state.sensitivity.lock());
+}
+
+fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConfig {
+    let dial = *state.dial_khz.lock();
+    MonitorConfig {
+        sample_rate,
+        dial_khz: dial,
+        sensitivity: *state.sensitivity.lock(),
+        spotter: state.spotter.clone(),
+        complex,
+        time_utc: None,
+        tune: current_tune(state, complex),
+    }
+}
+
+fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate) {
+    note_sample(state);
+    if let Some(floor) = *state.squelch_db.lock() {
+        update.channels.retain(|channel| channel.snr_db >= floor);
+        update.spots.retain(|spot| spot.snr_db >= floor);
+    }
+    let judged = judge(state, &update.spots);
+    send_cluster(state, &judged.publish);
+    update.spots = judged.spots;
+    for channel in &mut update.channels {
+        channel.chars.clear();
+    }
+    let Ok(value) = serde_json::to_value(&update) else {
+        return;
+    };
+    let payload = json!({
+        "type": "update",
+        "update": value,
+        "tune": tune_value(state),
+    });
+    *state.analysis.lock() = Some(payload.clone());
+    let _ = state.live.send(payload.to_string());
+}
+
+fn spawn_rtl(state: Arc<AppState>, addr: String, center_hz: u64, rtl_rate: u32) {
+    tokio::task::spawn_blocking(move || {
+        let mut delay = Duration::from_secs(1);
+        loop {
+            let stop = run_rtl_session(&state, &addr, center_hz, rtl_rate);
+            if stop.streamed {
+                delay = Duration::from_secs(1);
+            }
+            eprintln!("rtl_tcp: {}; retrying in {}s", stop.error, delay.as_secs());
+            set_input(&state, "rtl_tcp", "reconnecting", Some(stop.error));
+            std::thread::sleep(delay);
+            delay = next_delay(delay);
+        }
+    });
+}
+
+struct RtlStop {
+    error: String,
+    streamed: bool,
+}
+
+fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) -> RtlStop {
+    let mut rtl = match RtlTcp::connect(addr, center_hz as u32, rtl_rate) {
+        Ok(rtl) => rtl,
+        Err(err) => {
+            return RtlStop {
+                error: err,
+                streamed: false,
+            }
+        }
+    };
+    let factor = (rtl_rate / 24_000).max(1) as usize;
+    let out_rate = rtl_rate / factor as u32;
+    println!("rtl_tcp {addr} at {rtl_rate} Hz, watching the center {out_rate} Hz");
+    *state.dial_khz.lock() = center_hz as f64 / 1000.0;
+    let (tx, rx) = std::sync::mpsc::channel();
+    *state.rtl_tune.lock() = Some(tx);
+    let (hf_tx, hf_rx) = std::sync::mpsc::channel();
+    *state.rtl_hf_tx.lock() = Some(hf_tx);
+    let initial_hf = state.rtl_hf.lock().clone();
+    if let Err(err) = rtl.apply_hf(&initial_hf) {
+        tracing::warn!(%err, "rtl_tcp HF setup");
+    }
+    let _clear = RtlTuneGuard(state);
+    set_input(state, "rtl_tcp", "running", None);
+    let mut monitor = Monitor::new(live_config(state, out_rate, true));
+    loop {
+        while let Ok(hz) = rx.try_recv() {
+            if let Err(err) = rtl.set_frequency(hz as u32) {
+                tracing::warn!(%err, "rtl_tcp tune");
+            }
+            *state.dial_khz.lock() = hz as f64 / 1000.0;
+        }
+        while let Ok(hf) = hf_rx.try_recv() {
+            if let Err(err) = rtl.apply_hf(&hf) {
+                tracing::warn!(%err, "rtl_tcp HF setup");
+            } else {
+                *state.rtl_hf.lock() = hf;
+            }
+        }
+        sync_monitor(state, &mut monitor, true);
+        let read = rtl.read_iq(factor * 4096);
+        let (i, q) = match read {
+            Ok(pair) => pair,
+            Err(err) => {
+                return RtlStop {
+                    error: err,
+                    streamed: true,
+                }
+            }
+        };
+        let (i, q) = decimate_iq(&i, &q, factor);
+        publish_live(state, monitor.push_iq(&i, &q));
+    }
+}
+
+struct RtlTuneGuard<'a>(&'a AppState);
+
+impl Drop for RtlTuneGuard<'_> {
+    fn drop(&mut self) {
+        {
+            let mut slot = self.0.rtl_tune.lock();
+            *slot = None;
+        }
+    }
+}
+
+fn spawn_cat_poll(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut delay = Duration::from_secs(1);
+        let mut announced = false;
+        loop {
+            let tick = {
+                let state = Arc::clone(&state);
+                match tokio::task::spawn_blocking(move || service_cat(&state)).await {
+                    Ok(tick) => tick,
+                    Err(_) => CatTick::Retry,
+                }
+            };
+            match tick {
+                CatTick::Idle => {
+                    delay = Duration::from_secs(1);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                CatTick::Connected => {
+                    if !announced {
+                        announced = true;
+                        let cat = state.cat.lock();
+                        println!(
+                            "CAT connected — {} {}{}",
+                            cat.backend.as_deref().unwrap_or(""),
+                            cat.detail.as_deref().unwrap_or(""),
+                            cat.frequency_hz
+                                .map(|hz| format!(
+                                    "  {:.3} kHz {}",
+                                    hz / 1000.0,
+                                    cat.mode.as_deref().unwrap_or("")
+                                ))
+                                .unwrap_or_default()
+                        );
+                    }
+                    delay = Duration::from_secs(1);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                CatTick::Retry => {
+                    announced = false;
+                    let err = state
+                        .cat
+                        .lock()
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "rig not connected".into());
+                    eprintln!("CAT: {err}; retrying in {}s", delay.as_secs());
+                    tokio::time::sleep(delay).await;
+                    delay = next_delay(delay);
+                }
+                CatTick::InProgress => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+    });
+}
+
+fn service_cat(state: &AppState) -> CatTick {
+    {
+        let mut cat = state.cat.lock();
+        if cat.busy {
+            return CatTick::InProgress;
+        }
+        cat.busy = true;
+    }
+    let tick = service_cat_unlocked(state);
+    state.cat.lock().busy = false;
+    tick
+}
+
+/// Radio I/O happens without the CAT lock so status, audio, and QSY are not stuck behind a connect.
+fn service_cat_unlocked(state: &AppState) -> CatTick {
+    let link = {
+        let mut cat = state.cat.lock();
+        if cat.link.is_none() {
+            cat.state = "off".into();
+            cat.error = None;
+            cat.radio = None;
+            return CatTick::Idle;
+        }
+        cat.link.clone().expect("link")
+    };
+    let mut radio = {
+        let mut cat = state.cat.lock();
+        if cat.link.as_ref() != Some(&link) {
+            return CatTick::Retry;
+        }
+        cat.radio.take()
+    };
+    if radio.is_none() {
+        match Radio::open(link.clone()) {
+            Ok(opened) => radio = Some(opened),
+            Err(err) => {
+                let mut cat = state.cat.lock();
+                if cat.link.as_ref() == Some(&link) {
+                    cat.radio = None;
+                    cat.state = "reconnecting".into();
+                    cat.error = Some(err);
+                    cat.frequency_hz = None;
+                    cat.mode = None;
+                }
+                return CatTick::Retry;
+            }
+        }
+    }
+    let mut radio = radio.expect("radio");
+    let info = radio.info().clone();
+    let hz = radio.frequency_hz();
+    let mode = if hz.is_ok() {
+        radio.mode()
+    } else {
+        Err("mode was not read".into())
+    };
+    let mut cat = state.cat.lock();
+    if cat.link.as_ref() != Some(&link) {
+        return CatTick::Retry;
+    }
+    let hz = match hz {
+        Ok(hz) => hz,
+        Err(err) => {
+            cat.radio = None;
+            cat.state = "reconnecting".into();
+            cat.error = Some(err);
+            cat.frequency_hz = None;
+            return CatTick::Retry;
+        }
+    };
+    let mode = match mode {
+        Ok(mode) => mode,
+        Err(err) => {
+            cat.radio = None;
+            cat.state = "reconnecting".into();
+            cat.error = Some(err);
+            return CatTick::Retry;
+        }
+    };
+    cat.radio = Some(radio);
+    cat.backend = Some(info.backend);
+    cat.detail = Some(info.detail);
+    cat.frequency_hz = Some(hz);
+    cat.mode = Some(mode.clone());
+    cat.state = "connected".into();
+    cat.error = None;
+    drop(cat);
+    *state.dial_khz.lock() = hz / 1000.0;
+    refresh_tune_from_mode(state, Some(&mode));
+    CatTick::Connected
+}
+
+fn refresh_tune_from_mode(state: &AppState, mode: Option<&str>) {
+    let prefs = state.tune_prefs.lock().clone();
+    if prefs.sideband.eq_ignore_ascii_case("auto") && mode.is_none() {
+        return;
+    }
+    if let Ok(tune) = tune_from_flags(prefs.pitch_hz, &prefs.sideband, &prefs.dial_reference, mode)
+    {
+        *state.tune.lock() = tune;
+    }
+}
+
+fn next_delay(current: Duration) -> Duration {
+    Duration::from_secs(current.as_secs().saturating_mul(2).clamp(1, 30))
+}
+
+fn set_input(state: &AppState, kind: &str, status: &str, error: Option<String>) {
+    let mut input = state.input.lock();
+    input.kind = kind.into();
+    input.state = status.into();
+    input.error = error;
+}
+
+fn note_sample(state: &AppState) {
+    state.last_sample_ms.store(unix_now_ms(), Ordering::Relaxed);
+}
+
+fn sample_age_ms(state: &AppState) -> Option<u64> {
+    let stamp = state.last_sample_ms.load(Ordering::Relaxed);
+    if stamp == 0 {
+        None
+    } else {
+        Some(unix_now_ms().saturating_sub(stamp))
+    }
+}
+
+async fn require_token(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if mutation_allowed(&state, &request) {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({
+                "ok": false,
+                "reason": "API token required",
+            })),
+        )
+            .into_response()
+    }
+}
+
+fn mutation_allowed(state: &AppState, request: &Request) -> bool {
+    if !state.auth_required {
+        return true;
+    }
+    let loopback = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip().is_loopback())
+        .unwrap_or(false);
+    if loopback {
+        return true;
+    }
+    let Some(expected) = state.api_token.as_deref() else {
+        return false;
+    };
+    presented_token(request.headers())
+        .map(|got| token_eq(expected, &got))
+        .unwrap_or(false)
+}
+
+fn presented_token(headers: &HeaderMap) -> Option<String> {
+    if let Some(value) = headers
+        .get("x-api-token")
+        .and_then(|value| value.to_str().ok())
+    {
+        return Some(value.trim().to_string());
+    }
+    let auth = headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
+    let rest = auth
+        .strip_prefix("Bearer ")
+        .or_else(|| auth.strip_prefix("bearer "))?;
+    Some(rest.trim().to_string())
+}
+
+fn token_eq(expected: &str, got: &str) -> bool {
+    let (a, b) = (expected.as_bytes(), got.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (left, right) in a.iter().zip(b.iter()) {
+        diff |= left ^ right;
+    }
+    diff == 0
+}
+
+async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let audio = state.audio.lock();
+    let cat = state.cat.lock();
+    let input = state.input.lock();
+    let dial = *state.dial_khz.lock();
+    let telnet_state = if state.telnet_ready.load(Ordering::Relaxed) {
+        "listening"
+    } else {
+        "starting"
+    };
+    Json(json!({
+        "ok": true,
+        "name": "fathom",
+        "source": input.kind,
+        "sourceState": input.state,
+        "sourceError": input.error,
+        "audioDevice": audio.device,
+        "audio": {
+            "state": audio.state,
+            "device": audio.device,
+            "sampleRate": audio.sample_rate,
+            "error": audio.error,
+        },
+        "cat": cat_value(&cat, dial),
+        "telnet": {
+            "state": telnet_state,
+            "address": state.telnet_addr,
+            "clients": state.telnet_clients.load(Ordering::Relaxed),
+        },
+        "lastSampleAgeMs": sample_age_ms(&state),
+    }))
+}
+
+fn cat_value(cat: &CatSession, dial_khz: f64) -> Value {
+    let khz = cat.frequency_hz.map(|hz| hz / 1000.0).unwrap_or(dial_khz);
+    json!({
+        "state": cat.state,
+        "backend": cat.backend,
+        "detail": cat.detail,
+        "frequencyHz": cat.frequency_hz,
+        "mode": cat.mode,
+        "error": cat.error,
+        "band": telnet::band_of(khz),
+        "link": cat.link.as_ref().map(format_link),
+    })
+}
+
+async fn session(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let has = state.analysis.lock().is_some();
+    let input = state.input.lock();
+    let device = state.audio.lock().device.clone();
+    Json(json!({
+        "source": input.kind,
+        "audioDevice": device,
+        "dialKhz": *state.dial_khz.lock(),
+        "spotter": state.spotter,
+        "hasAnalysis": has,
+        "tune": tune_value(&state),
+        "tunePreference": pref_value(&state),
+        "authRequired": state.auth_required,
+        "quality": {
+            "copies": state.confirm.copies,
+            "masterCopies": state.confirm.master_copies,
+            "windowSecs": state.confirm.window_secs,
+            "toleranceKhz": state.confirm.tolerance_khz,
+            "masterCalls": state.master.len(),
+        },
+    }))
+}
+
+async fn analysis_json(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let guard = state.analysis.lock();
+    Json(guard.clone().unwrap_or_else(|| json!({"type": "empty"})))
+}
+
+async fn presets() -> Json<Value> {
+    let rows: Vec<Value> = cat_presets()
+        .iter()
+        .map(|preset| {
+            json!({
+                "name": preset.name,
+                "detail": preset.detail,
+                "example": preset.example,
+                "kind": preset.kind,
+            })
+        })
+        .collect();
+    Json(json!(rows))
+}
+
+async fn devices() -> Json<Value> {
+    Json(json!(fathom_server::audio::list_inputs()))
+}
+
+#[derive(Deserialize)]
+struct AudioDeviceBody {
+    device: String,
+}
+
+/// Open a sound-card input, or move an already running capture onto it.
+async fn set_audio_device(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<AudioDeviceBody>,
+) -> Result<Json<Value>, ApiError> {
+    let device = body.device.trim().to_string();
+    let name = switch_audio(
+        &state,
+        if device.is_empty() {
+            None
+        } else {
+            Some(device)
+        },
+    )
+    .await?;
+    Ok(Json(json!({"ok": true, "device": name})))
+}
+
+fn capture_block_reason(args: &ServeSettings) -> &'static str {
+    if args.raw_s16 {
+        "This listener is reading stdin PCM."
+    } else if args.rtl_tcp.is_some() {
+        "This listener is on rtl_tcp."
+    } else {
+        ""
+    }
+}
+
+fn audio_control(state: &Arc<AppState>) -> Result<Sender<AudioChoice>, String> {
+    if !state.capture_blocked.is_empty() {
+        return Err(state.capture_blocked.to_string());
+    }
+    let mut slot = state.audio_switch.lock();
+    if let Some(tx) = slot.as_ref() {
+        return Ok(tx.clone());
+    }
+    let (tx, rx) = mpsc::channel();
+    let worker = Arc::clone(state);
+    tokio::task::spawn_blocking(move || run_audio(worker, rx));
+    *slot = Some(tx.clone());
+    Ok(tx)
+}
+
+async fn switch_audio(state: &Arc<AppState>, device: Option<String>) -> Result<String, String> {
+    let tx = audio_control(state)?;
+    let generation = {
+        let mut generation = state.audio_generation.lock();
+        *generation += 1;
+        let mut audio = state.audio.lock();
+        audio.error = None;
+        audio.device = None;
+        audio.state = "reconnecting".into();
+        *generation
+    };
+    tx.send(AudioChoice { device, generation })
+        .map_err(|_| "the audio capture stopped".to_string())?;
+    for _ in 0..60 {
+        let applied = *state.audio_applied.lock();
+        if applied == generation {
+            let audio = state.audio.lock();
+            if let Some(err) = audio.error.clone() {
+                return Err(err);
+            }
+            if let Some(name) = audio.device.clone() {
+                return Ok(name);
+            }
+            return Err("the audio device did not open".into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err("the audio device did not open".into())
+}
+
+enum AudioNext {
+    Switch(AudioChoice),
+    Reopen,
+    Stop,
+}
+
+fn run_audio(state: Arc<AppState>, commands: Receiver<AudioChoice>) {
+    let mut want = match commands.recv() {
+        Ok(choice) => choice,
+        Err(_) => return,
+    };
+    // Device needle that is actually open, so a failed switch can go back.
+    let mut opened: Option<Option<String>> = None;
+    let mut delay = Duration::from_secs(1);
+    loop {
+        let rate = *state.audio_rate.lock();
+        match fathom_server::audio::start(want.device.as_deref(), rate) {
+            Ok(capture) => {
+                let name = capture.device_name.clone();
+                let rate = capture.sample_rate;
+                opened = Some(want.device.clone());
+                note_audio(&state, &name, "", want.generation, "running", Some(rate));
+                println!("listening on {name} at {rate} Hz");
+                delay = Duration::from_secs(1);
+                match pump_audio(&state, &capture, &commands) {
+                    AudioNext::Switch(next) => want = next,
+                    AudioNext::Reopen => {
+                        let err = state
+                            .audio
+                            .lock()
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| "audio device closed".into());
+                        eprintln!("audio: {err}; retrying in {}s", delay.as_secs());
+                        note_audio(
+                            &state,
+                            &name,
+                            &err,
+                            want.generation,
+                            "reconnecting",
+                            Some(rate),
+                        );
+                        match wait_audio(&commands, delay) {
+                            AudioNext::Switch(next) => want = next,
+                            AudioNext::Stop => return,
+                            AudioNext::Reopen => delay = next_delay(delay),
+                        }
+                    }
+                    AudioNext::Stop => return,
+                }
+            }
+            Err(err) => {
+                eprintln!("audio: {err}; retrying in {}s", delay.as_secs());
+                let generation = want.generation;
+                let previous = opened.clone().filter(|device| device != &want.device);
+                if let Some(previous) = previous {
+                    let rate = *state.audio_rate.lock();
+                    if let Ok(capture) = fathom_server::audio::start(previous.as_deref(), rate) {
+                        let name = capture.device_name.clone();
+                        let rate = capture.sample_rate;
+                        let message = format!("{err} Still listening on {name}.");
+                        note_audio(&state, &name, &message, generation, "running", Some(rate));
+                        match pump_audio(&state, &capture, &commands) {
+                            AudioNext::Switch(next) => {
+                                want = next;
+                                continue;
+                            }
+                            AudioNext::Reopen => {
+                                want.device = previous;
+                                continue;
+                            }
+                            AudioNext::Stop => return,
+                        }
+                    }
+                }
+                note_audio(&state, "", &err, generation, "reconnecting", None);
+                match wait_audio(&commands, delay) {
+                    AudioNext::Switch(next) => {
+                        want = next;
+                        delay = Duration::from_secs(1);
+                    }
+                    AudioNext::Stop => return,
+                    AudioNext::Reopen => delay = next_delay(delay),
+                }
+            }
+        }
+    }
+}
+
+/// Sleep, but wake up if the UI asks for a different device.
+fn wait_audio(commands: &Receiver<AudioChoice>, delay: Duration) -> AudioNext {
+    match commands.recv_timeout(delay) {
+        Ok(choice) => AudioNext::Switch(choice),
+        Err(RecvTimeoutError::Timeout) => AudioNext::Reopen,
+        Err(RecvTimeoutError::Disconnected) => AudioNext::Stop,
+    }
+}
+
+fn pump_audio(
+    state: &AppState,
+    capture: &fathom_server::audio::Capture,
+    commands: &Receiver<AudioChoice>,
+) -> AudioNext {
+    let mut monitor = Monitor::new(live_config(state, capture.sample_rate, false));
+    loop {
+        match capture.samples.recv_timeout(Duration::from_millis(50)) {
+            Ok(CaptureEvent::Samples(block)) if !block.is_empty() => {
+                sync_monitor(state, &mut monitor, false);
+                publish_live(state, monitor.push_real(&block));
+            }
+            Ok(CaptureEvent::Samples(_)) => {}
+            Ok(CaptureEvent::Fault(err)) => {
+                {
+                    let mut audio = state.audio.lock();
+                    audio.state = "reconnecting".into();
+                    audio.error = Some(err);
+                }
+                return AudioNext::Reopen;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return AudioNext::Reopen,
+        }
+        match newest_choice(commands) {
+            Ok(Some(next)) => return AudioNext::Switch(next),
+            Ok(None) => {}
+            Err(()) => return AudioNext::Stop,
+        }
+    }
+}
+
+/// `Err` means the UI side is gone and no newer choice was waiting.
+fn newest_choice(commands: &Receiver<AudioChoice>) -> Result<Option<AudioChoice>, ()> {
+    let mut latest = None;
+    loop {
+        match commands.try_recv() {
+            Ok(choice) => latest = Some(choice),
+            Err(mpsc::TryRecvError::Empty) => return Ok(latest),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return if latest.is_some() {
+                    Ok(latest)
+                } else {
+                    Err(())
+                };
+            }
+        }
+    }
+}
+
+fn note_audio(
+    state: &AppState,
+    device: &str,
+    error: &str,
+    generation: u64,
+    status: &str,
+    sample_rate: Option<u32>,
+) {
+    {
+        let mut audio = state.audio.lock();
+        if !device.is_empty() {
+            audio.device = Some(device.to_string());
+        }
+        audio.error = if error.is_empty() {
+            None
+        } else {
+            Some(error.to_string())
+        };
+        audio.state = status.to_string();
+        if let Some(rate) = sample_rate {
+            audio.sample_rate = Some(rate);
+        }
+    }
+    let kind = if device.is_empty() {
+        "audio input"
+    } else {
+        "audio input"
+    };
+    set_input(
+        state,
+        kind,
+        status,
+        if error.is_empty() {
+            None
+        } else {
+            Some(error.to_string())
+        },
+    );
+    {
+        let mut slot = state.audio_applied.lock();
+        *slot = generation;
+    }
+}
+
+async fn serial_port_list() -> Json<Value> {
+    Json(json!(serial_ports()))
+}
+
+#[derive(Deserialize)]
+struct CatBody {
+    cat: Option<String>,
+}
+
+async fn connect_rig(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<CatBody>,
+) -> Result<Json<Value>, ApiError> {
+    let text = body.cat.unwrap_or_default();
+    let trimmed = text.trim();
+    let link = if trimmed.is_empty() {
+        None
+    } else {
+        Some(RadioLink::parse(trimmed).map_err(ApiError)?)
+    };
+    let path = state
+        .config_path
+        .lock()
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("fathom.toml"));
+    config::write_cat(
+        &path,
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        },
+    )?;
+    {
+        let mut cat = state.cat.lock();
+        cat.link = link;
+        cat.radio = None;
+        cat.frequency_hz = None;
+        cat.mode = None;
+        cat.backend = None;
+        cat.detail = None;
+        cat.error = None;
+        cat.state = if cat.link.is_some() {
+            "reconnecting".into()
+        } else {
+            "off".into()
+        };
+    }
+    let state_for_poll = Arc::clone(&state);
+    loop {
+        let tick = tokio::task::spawn_blocking({
+            let state_for_poll = Arc::clone(&state_for_poll);
+            move || service_cat(&state_for_poll)
+        })
+        .await
+        .map_err(|err| err.to_string())?;
+        if !matches!(tick, CatTick::InProgress) {
+            break;
+        }
+    }
+    let cat = state.cat.lock();
+    let dial = *state.dial_khz.lock();
+    Ok(Json(cat_value(&cat, dial)))
+}
+
+async fn test_rig(Json(body): Json<CatBody>) -> Json<Value> {
+    let text = body.cat.unwrap_or_default();
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return Json(json!({"ok": false, "reason": "Choose a radio first"}));
+    }
+    let link = match RadioLink::parse(&trimmed) {
+        Ok(link) => link,
+        Err(err) => return Json(json!({"ok": false, "reason": err})),
+    };
+    let probed = tokio::task::spawn_blocking(move || probe_radio(link)).await;
+    match probed {
+        Ok(Ok(value)) => Json(value),
+        Ok(Err(err)) => Json(json!({"ok": false, "reason": err})),
+        Err(err) => Json(json!({"ok": false, "reason": err.to_string()})),
+    }
+}
+
+fn probe_radio(link: RadioLink) -> Result<Value, String> {
+    let mut radio = Radio::open(link)?;
+    let hz = radio.frequency_hz()?;
+    let mode = radio.mode()?;
+    let info = radio.info().clone();
+    Ok(json!({
+        "ok": true,
+        "frequencyHz": hz,
+        "mode": mode,
+        "band": telnet::band_of(hz / 1000.0),
+        "backend": info.backend,
+        "detail": info.detail,
+    }))
+}
+
+async fn analyze_body(
+    State(state): State<Arc<AppState>>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let wav = fathom_core::parse_wav(&body).map_err(|err| err.to_string())?;
+    let dial = *state.dial_khz.lock();
+    let opts = AnalyzeOptions {
+        dial_khz: dial,
+        spotter: state.spotter.clone(),
+        tune: current_tune(&state, false),
+        ..AnalyzeOptions::default()
+    };
+    let decoded = analyze_audio(&wav.samples, wav.sample_rate, &opts);
+    Ok(Json(store_local(&state, decoded)?))
+}
+
+#[derive(Deserialize)]
+struct OfflineQuery {
+    format: Option<String>,
+    rate: Option<u32>,
+    #[serde(rename = "dialKhz")]
+    dial_khz: Option<f64>,
+}
+
+async fn offline_body(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<OfflineQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let hint = query.format.unwrap_or_else(|| "auto".into());
+    let recording = load_offline(&body, &hint, query.rate.unwrap_or(0))?;
+    let dial = query.dial_khz.unwrap_or_else(|| *state.dial_khz.lock());
+    let opts = AnalyzeOptions {
+        dial_khz: dial,
+        spotter: state.spotter.clone(),
+        tune: current_tune(&state, false),
+        ..AnalyzeOptions::default()
+    };
+    let (real, imag) = recording.channels();
+    let decoded = match recording.layout {
+        SampleLayout::Real => analyze_audio(&real, recording.sample_rate, &opts),
+        SampleLayout::Iq => analyze_iq(
+            &real,
+            imag.as_deref().unwrap_or(&[]),
+            recording.sample_rate,
+            &opts,
+        ),
+    };
+    Ok(Json(store_local(&state, decoded)?))
+}
+
+/// Uploads are shown to the caller. They never join the telnet or cluster log.
+fn store_local(state: &AppState, mut decoded: Analysis) -> Result<Value, String> {
+    let mut ledger = CopyLedger::default();
+    let judged = ledger.observe(&decoded.spots, unix_now(), &state.master, &state.confirm);
+    decoded.spots = judged.spots;
+    let value = serde_json::to_value(&decoded).map_err(|err| err.to_string())?;
+    let streaming = state.input.lock().state == "running";
+    if !streaming {
+        *state.analysis.lock() = Some(value.clone());
+    }
+    Ok(value)
+}
+
+async fn rig_status(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let cat = state.cat.lock();
+    let dial = *state.dial_khz.lock();
+    let mut body = cat_value(&cat, dial);
+    if let Some(map) = body.as_object_mut() {
+        map.insert("connected".into(), json!(cat.state == "connected"));
+        map.insert("tune".into(), tune_value(&state));
+    }
+    Json(body)
+}
+
+#[derive(Deserialize)]
+struct FreqBody {
+    #[serde(rename = "frequencyHz")]
+    frequency_hz: f64,
+}
+
+async fn set_frequency(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<FreqBody>,
+) -> Result<Json<Value>, ApiError> {
+    let hz = body.frequency_hz;
+    let state = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || {
+        let mut cat = state.cat.lock();
+        let missing = cat
+            .error
+            .clone()
+            .unwrap_or_else(|| "no radio is connected".into());
+        let radio = cat.radio.as_mut().ok_or(missing)?;
+        radio.set_frequency_hz(hz)?;
+        cat.frequency_hz = Some(hz);
+        cat.state = "connected".into();
+        drop(cat);
+        *state.dial_khz.lock() = hz / 1000.0;
+        Ok::<_, String>(())
+    })
+    .await
+    .map_err(|err| err.to_string())??;
+    Ok(Json(json!({"ok": true, "frequencyHz": hz})))
+}
+
+#[derive(Deserialize)]
+struct TuneBody {
+    #[serde(rename = "pitchHz")]
+    pitch_hz: f64,
+    sideband: String,
+    #[serde(rename = "dialReference")]
+    dial_reference: String,
+}
+
+async fn set_tune(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<TuneBody>,
+) -> Result<Json<Value>, ApiError> {
+    let mode = state.cat.lock().mode.clone();
+    *state.tune_prefs.lock() = TunePrefs {
+        pitch_hz: body.pitch_hz,
+        sideband: body.sideband.clone(),
+        dial_reference: body.dial_reference.clone(),
+    };
+    let tune = tune_from_flags(
+        body.pitch_hz,
+        &body.sideband,
+        &body.dial_reference,
+        mode.as_deref(),
+    )?;
+    *state.tune.lock() = tune;
+    Ok(Json(tune_value(&state)))
+}
+
+#[derive(Deserialize)]
+struct QsyBody {
+    #[serde(rename = "rfHz")]
+    rf_hz: f64,
+    #[serde(rename = "pitchHz")]
+    pitch_hz: Option<f64>,
+    sideband: Option<String>,
+    #[serde(rename = "dialReference")]
+    dial_reference: Option<String>,
+}
+
+async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {
+    let mode = state.cat.lock().mode.clone();
+    let stored = *state.tune.lock();
+    let prefs = state.tune_prefs.lock().clone();
+    let pitch = body.pitch_hz.unwrap_or(stored.pitch_hz);
+    let sideband = body.sideband.unwrap_or(prefs.sideband);
+    let dial = body.dial_reference.unwrap_or(prefs.dial_reference);
+    let tune = match tune_from_flags(pitch, &sideband, &dial, mode.as_deref()) {
+        Ok(tune) => tune,
+        Err(err) => return Json(json!({"ok": false, "reason": err})),
+    };
+    {
+        let mut slot = state.tune_prefs.lock();
+        *slot = TunePrefs {
+            pitch_hz: pitch,
+            sideband,
+            dial_reference: dial,
+        };
+    }
+    {
+        let mut slot = state.tune.lock();
+        *slot = tune;
+    }
+    let has_radio = state.cat.lock().radio.is_some();
+    let has_rtl = state.rtl_tune.lock().is_some();
+    if !has_radio && !has_rtl {
+        let reason = state
+            .cat
+            .lock()
+            .error
+            .clone()
+            .unwrap_or_else(|| "No radio connected".into());
+        return Json(json!({"ok": false, "reason": reason}));
+    }
+    let mut destination = tune;
+    destination.source = if has_radio {
+        BandSource::Audio
+    } else {
+        BandSource::Iq
+    };
+    let dial_hz = destination.qsy_hz(body.rf_hz);
+    if has_radio {
+        let state = Arc::clone(&state);
+        let tuned = tokio::task::spawn_blocking(move || {
+            let mut cat = state.cat.lock();
+            let Some(radio) = cat.radio.as_mut() else {
+                return Err("No radio connected".to_string());
+            };
+            radio.set_frequency_hz(dial_hz)?;
+            cat.frequency_hz = Some(dial_hz);
+            cat.state = "connected".into();
+            drop(cat);
+            *state.dial_khz.lock() = dial_hz / 1000.0;
+            Ok(())
+        })
+        .await;
+        match tuned {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => return Json(json!({"ok": false, "reason": err})),
+            Err(err) => return Json(json!({"ok": false, "reason": err.to_string()})),
+        }
+    } else if let Some(tx) = state.rtl_tune.lock().clone() {
+        if tx.send(dial_hz.round() as u64).is_err() {
+            return Json(json!({"ok": false, "reason": "The rtl_tcp stream is gone"}));
+        }
+    }
+    {
+        let mut slot = state.dial_khz.lock();
+        *slot = dial_hz / 1000.0;
+    }
+    Json(json!({
+        "ok": true,
+        "frequencyHz": dial_hz,
+        "rfHz": body.rf_hz,
+        "spotKhz": fathom_core::round_spot_khz(body.rf_hz),
+    }))
+}
+
+async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
+    upgrade.on_upgrade(move |mut socket| async move {
+        use axum::extract::ws::Message;
+        let mut live = state.live.subscribe();
+        let (source_kind, source_state, audio_device) = {
+            let input = state.input.lock();
+            let device = state.audio.lock().device.clone();
+            (input.kind.clone(), input.state.clone(), device)
+        };
+        let hello = json!({
+            "type": "hello",
+            "source": source_kind,
+            "sourceState": source_state,
+            "audioDevice": audio_device,
+            "dialKhz": *state.dial_khz.lock(),
+            "tune": tune_value(&state),
+            "tunePreference": pref_value(&state),
+        });
+        if socket.send(Message::Text(hello.to_string())).await.is_err() {
+            return;
+        }
+        let snapshot = state.analysis.lock().clone();
+        if let Some(analysis) = snapshot {
+            let payload = if analysis.get("type").is_some() {
+                analysis
+            } else {
+                json!({"type": "analysis", "analysis": analysis, "tune": tune_value(&state)})
+            };
+            if socket
+                .send(Message::Text(payload.to_string()))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+        loop {
+            tokio::select! {
+                incoming = socket.recv() => {
+                    match incoming {
+                        Some(Ok(Message::Close(_))) | None => break,
+                        Some(Ok(Message::Ping(payload))) => {
+                            if socket.send(Message::Pong(payload)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Err(_)) => break,
+                        _ => {}
+                    }
+                }
+                update = live.recv() => {
+                    match update {
+                        Ok(text) => {
+                            if socket.send(Message::Text(text)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    })
+}
+
+fn confirm_config(
+    copies: u32,
+    master_copies: u32,
+    window_secs: u64,
+    tolerance_khz: f64,
+) -> ConfirmConfig {
+    ConfirmConfig {
+        copies: copies.max(1),
+        master_copies: master_copies.max(1),
+        window_secs: window_secs.max(1),
+        tolerance_khz: if tolerance_khz > 0.0 {
+            tolerance_khz
+        } else {
+            0.2
+        },
+        ..ConfirmConfig::default()
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_secs())
+        .unwrap_or(0)
+}
+
+fn unix_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn judge(state: &AppState, spots: &[Spot]) -> QualityUpdate {
+    let mut ledger = state.quality.lock();
+    ledger.observe(spots, unix_now(), &state.master, &state.confirm)
+}
+
+fn send_cluster(state: &AppState, spots: &[Spot]) {
+    for spot in spots {
+        let line = format_cluster_spot(&state.spotter, spot);
+        println!("{line}");
+        state.spot_history.lock().push(line.clone());
+        let _ = state.spots.send(line);
+    }
+}
+
+fn print_judged(spotter: &str, judged: &QualityUpdate) {
+    for spot in &judged.spots {
+        if spot.confirmed {
+            println!("{}", format_cluster_spot(spotter, spot));
+        } else {
+            println!(
+                "# unconfirmed {call} {copies}/{needed} at {freq:.1} kHz",
+                call = spot.callsign,
+                copies = spot.copies,
+                needed = spot.copies_needed,
+                freq = spot.frequency_khz
+            );
+        }
+    }
+}
+
+fn tune_from_flags(
+    pitch_hz: f64,
+    sideband: &str,
+    dial: &str,
+    mode: Option<&str>,
+) -> Result<Tune, String> {
+    let sideband = if sideband.trim().eq_ignore_ascii_case("auto") {
+        mode.and_then(Sideband::from_rig).unwrap_or(Sideband::Cw)
+    } else {
+        Sideband::parse(sideband)?
+    };
+    Ok(Tune::resolve(
+        pitch_hz,
+        sideband,
+        DialChoice::parse(dial)?,
+        BandSource::Audio,
+    ))
+}
+
+fn live_source(args: &ServeSettings) -> String {
+    if args.audio || args.audio_device.is_some() {
+        "audio input".into()
+    } else if args.raw_s16 {
+        "stdin pcm".into()
+    } else if args.rtl_tcp.is_some() {
+        "rtl_tcp".into()
+    } else {
+        "idle".into()
+    }
+}
+
+/// Decode whole s16le samples and return how many bytes were consumed.
+fn pcm_s16le(bytes: &[u8]) -> (Vec<f32>, usize) {
+    let used = bytes.len() - (bytes.len() % 2);
+    let mut samples = Vec::with_capacity(used / 2);
+    let mut i = 0;
+    while i < used {
+        samples.push(i16::from_le_bytes([bytes[i], bytes[i + 1]]) as f32 / 32768.0);
+        i += 2;
+    }
+    (samples, used)
+}
+
+fn tune_value(state: &AppState) -> Value {
+    serde_json::to_value(*state.tune.lock()).unwrap_or_else(|_| json!({}))
+}
+
+fn pref_value(state: &AppState) -> Value {
+    let prefs = state.tune_prefs.lock();
+    json!({
+        "pitchHz": prefs.pitch_hz,
+        "sideband": prefs.sideband,
+        "dialReference": prefs.dial_reference,
+    })
+}
+
+fn apply_skimmer_qsy(state: &AppState, hz: f64) {
+    let has_cat = state.cat.lock().link.is_some();
+    if has_cat {
+        let mut cat = state.cat.lock();
+        if let Some(radio) = cat.radio.as_mut() {
+            match radio.set_frequency_hz(hz) {
+                Ok(()) => {
+                    cat.frequency_hz = Some(hz);
+                    cat.state = "connected".into();
+                    drop(cat);
+                    *state.dial_khz.lock() = hz / 1000.0;
+                    tracing::info!(hz, "SKIMMER/QSY moved the rig");
+                }
+                Err(err) => tracing::warn!(%err, "SKIMMER/QSY"),
+            }
+        }
+        return;
+    }
+    if let Some(tx) = state.rtl_tune.lock().clone() {
+        if tx.send(hz.round() as u64).is_err() {
+            tracing::warn!("SKIMMER/QSY had no rtl_tcp stream");
+        } else {
+            tracing::info!(hz, "SKIMMER/QSY moved the rtl center");
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ListenerBody {
+    sensitivity: Option<f32>,
+    #[serde(rename = "squelchDb")]
+    squelch_db: Option<f32>,
+    #[serde(rename = "clearSquelch")]
+    clear_squelch: Option<bool>,
+    #[serde(rename = "audioRate")]
+    audio_rate: Option<u32>,
+    #[serde(rename = "gainDb")]
+    gain_db: Option<f32>,
+    #[serde(rename = "gainAuto")]
+    gain_auto: Option<bool>,
+    agc: Option<bool>,
+    #[serde(rename = "directSampling")]
+    direct_sampling: Option<u8>,
+    ppm: Option<i32>,
+    #[serde(rename = "centerHz")]
+    center_hz: Option<u64>,
+}
+
+async fn set_listener(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ListenerBody>,
+) -> Json<Value> {
+    if let Some(sensitivity) = body.sensitivity {
+        *state.sensitivity.lock() = sensitivity.clamp(0.4, 3.0);
+    }
+    if body.clear_squelch == Some(true) {
+        *state.squelch_db.lock() = None;
+    } else if let Some(db) = body.squelch_db {
+        *state.squelch_db.lock() = Some(db);
+    }
+    if let Some(rate) = body.audio_rate {
+        *state.audio_rate.lock() = Some(rate);
+    }
+    let mut hf = state.rtl_hf.lock().clone();
+    let mut hf_changed = false;
+    if body.gain_auto == Some(true) {
+        hf.gain_db = None;
+        hf_changed = true;
+    } else if let Some(gain) = body.gain_db {
+        hf.gain_db = Some(gain);
+        hf_changed = true;
+    }
+    if let Some(agc) = body.agc {
+        hf.agc = agc;
+        hf_changed = true;
+    }
+    if let Some(branch) = body.direct_sampling {
+        hf.direct_sampling = branch.min(2);
+        hf_changed = true;
+    }
+    if let Some(ppm) = body.ppm {
+        hf.ppm = ppm;
+        hf_changed = true;
+    }
+    if hf_changed {
+        *state.rtl_hf.lock() = hf.clone();
+        if let Some(tx) = state.rtl_hf_tx.lock().clone() {
+            let _ = tx.send(hf);
+        }
+    }
+    if let Some(hz) = body.center_hz {
+        if let Some(tx) = state.rtl_tune.lock().clone() {
+            let _ = tx.send(hz);
+        }
+        *state.dial_khz.lock() = hz as f64 / 1000.0;
+    }
+    let hf = state.rtl_hf.lock().clone();
+    Json(json!({
+        "ok": true,
+        "sensitivity": *state.sensitivity.lock(),
+        "squelchDb": *state.squelch_db.lock(),
+        "audioRate": *state.audio_rate.lock(),
+        "rtl": {
+            "gainDb": hf.gain_db,
+            "agc": hf.agc,
+            "directSampling": hf.direct_sampling,
+            "ppm": hf.ppm,
+        },
+    }))
+}
+
+fn init_log(level: &str, file: Option<&std::path::Path>) {
+    use tracing_subscriber::prelude::*;
+    let filter = tracing_subscriber::EnvFilter::try_new(level)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let stderr = tracing_subscriber::fmt::layer();
+    if let Some(path) = file {
+        if let Ok(opened) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let (writer, guard) = tracing_appender::non_blocking(opened);
+            // The guard flushes the file when the process exits.
+            Box::leak(Box::new(guard));
+            let file_layer = tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(false);
+            tracing_subscriber::registry()
+                .with(filter)
+                .with(stderr)
+                .with(file_layer)
+                .init();
+            return;
+        }
+    }
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(stderr)
+        .init();
+}
+
+#[cfg(test)]
+fn audio_step(event: CaptureEvent) -> &'static str {
+    match event {
+        CaptureEvent::Samples(samples) if samples.is_empty() => "skip",
+        CaptureEvent::Samples(_) => "audio",
+        CaptureEvent::Fault(_) => "retry",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{to_bytes, Body};
+    use fathom_core::{render_audio, write_wav, Station};
+    use futures_util::StreamExt;
+    use tower::ServiceExt;
+
+    #[test]
+    fn upload_errors_are_bad_requests() {
+        let response = ApiError("not a RIFF WAVE file".into()).into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn stdin_keeps_an_odd_byte_for_the_next_read() {
+        let (samples, used) = pcm_s16le(&[0x00, 0x40, 0x01]);
+        assert_eq!(used, 2);
+        assert_eq!(samples.len(), 1);
+        assert!((samples[0] - 0.5).abs() < 0.001, "{}", samples[0]);
+    }
+
+    #[test]
+    fn a_pcm_stream_is_not_labeled_idle() {
+        let mut args = ServeSettings::defaults();
+        args.raw_s16 = true;
+        assert_eq!(live_source(&args), "stdin pcm");
+        assert_eq!(
+            capture_block_reason(&args),
+            "This listener is reading stdin PCM."
+        );
+    }
+
+    #[test]
+    fn a_sound_card_listener_can_change_devices() {
+        let mut args = ServeSettings::defaults();
+        args.audio = true;
+        args.audio_device = Some("DAX Audio RX 1".into());
+        assert_eq!(capture_block_reason(&args), "");
+        assert_eq!(live_source(&args), "audio input");
+        args.rtl_tcp = Some("127.0.0.1:1234".into());
+        args.audio = false;
+        args.audio_device = None;
+        assert_eq!(capture_block_reason(&args), "This listener is on rtl_tcp.");
+    }
+
+    #[test]
+    fn an_audio_fault_retries_instead_of_looking_like_silence() {
+        assert_eq!(audio_step(CaptureEvent::Fault("unplugged".into())), "retry");
+        assert_eq!(audio_step(CaptureEvent::Samples(vec![0.1])), "audio");
+        assert_eq!(audio_step(CaptureEvent::Samples(Vec::new())), "skip");
+    }
+
+    #[test]
+    fn retry_backoff_caps_at_thirty_seconds() {
+        assert_eq!(next_delay(Duration::from_secs(1)), Duration::from_secs(2));
+        assert_eq!(next_delay(Duration::from_secs(16)), Duration::from_secs(30));
+        assert_eq!(next_delay(Duration::from_secs(30)), Duration::from_secs(30));
+    }
+
+    fn test_state() -> Arc<AppState> {
+        test_state_auth(false, None)
+    }
+
+    fn test_state_auth(auth_required: bool, api_token: Option<String>) -> Arc<AppState> {
+        let (spots, _) = broadcast::channel(16);
+        let (live, _) = broadcast::channel(16);
+        let dial = Arc::new(Mutex::new(7000.0));
+        Arc::new(AppState {
+            analysis: Mutex::new(None),
+            spots,
+            live,
+            spot_history: Arc::new(Mutex::new(SpotHistory::new())),
+            spotter: "N0CALL".into(),
+            dial_khz: dial,
+            cat: Mutex::new(CatSession {
+                link: None,
+                radio: None,
+                state: "off".into(),
+                error: None,
+                frequency_hz: None,
+                mode: None,
+                backend: None,
+                detail: None,
+                busy: false,
+            }),
+            tune: Mutex::new(Tune::cw_audio()),
+            tune_prefs: Mutex::new(TunePrefs {
+                pitch_hz: 600.0,
+                sideband: "auto".into(),
+                dial_reference: "auto".into(),
+            }),
+            rtl_tune: Mutex::new(None),
+            quality: Mutex::new(CopyLedger::default()),
+            master: MasterList::default(),
+            confirm: confirm_config(1, 1, 600, 0.2),
+            input: Mutex::new(InputStatus {
+                kind: "idle".into(),
+                state: "idle".into(),
+                error: None,
+            }),
+            audio: Mutex::new(AudioStatus {
+                state: "off".into(),
+                device: None,
+                sample_rate: None,
+                error: None,
+            }),
+            audio_generation: Mutex::new(0),
+            audio_applied: Mutex::new(0),
+            audio_switch: Mutex::new(None),
+            audio_rate: Mutex::new(None),
+            sensitivity: Mutex::new(1.0),
+            squelch_db: Mutex::new(None),
+            rtl_hf: Mutex::new(fathom_server::rtl::RtlHf::default()),
+            rtl_hf_tx: Mutex::new(None),
+            capture_blocked: "",
+            api_token,
+            auth_required,
+            config_path: Mutex::new(None),
+            telnet_addr: "127.0.0.1:7300".into(),
+            telnet_ready: Arc::new(AtomicBool::new(true)),
+            telnet_clients: Arc::new(AtomicUsize::new(0)),
+            last_sample_ms: AtomicU64::new(0),
+        })
+    }
+
+    fn w1aw() -> Spot {
+        Spot {
+            callsign: "W1AW".into(),
+            frequency_khz: 7000.4,
+            rf_hz: 7_000_400.0,
+            frequency_hz: 400.0,
+            wpm: 18.0,
+            snr_db: 24.0,
+            time_utc: "1730".into(),
+            text: "CQ DE W1AW W1AW".into(),
+            confirmed: false,
+            copies: 0,
+            copies_needed: 0,
+            in_master: false,
+            quality: fathom_core::SkimQuality::Valid,
+        }
+    }
+
+    #[test]
+    fn a_confirmed_upload_stays_off_the_cluster() {
+        let state = test_state();
+        let mut decoded = analyze_placeholder();
+        decoded.spots = vec![w1aw()];
+        let value = store_local(&state, decoded).unwrap();
+        let spots = value["spots"].as_array().unwrap();
+        assert!(spots
+            .iter()
+            .any(|spot| spot["callsign"] == "W1AW" && spot["confirmed"] == true));
+        assert!(state.spot_history.lock().is_empty());
+        let _ = state.spots.subscribe();
+        send_cluster(&state, &[w1aw_confirmed()]);
+        assert_eq!(state.spot_history.lock().len(), 1);
+    }
+
+    fn w1aw_confirmed() -> Spot {
+        let mut spot = w1aw();
+        spot.confirmed = true;
+        spot.copies = 2;
+        spot.copies_needed = 2;
+        spot
+    }
+
+    fn analyze_placeholder() -> Analysis {
+        serde_json::from_value(json!({
+            "sampleRate": 8000,
+            "dialKhz": 7000.0,
+            "spectrogram": {
+                "sampleRate": 8000,
+                "hop": 128,
+                "bins": 1,
+                "binHz": 10.0,
+                "freqMinHz": 0.0,
+                "dbMin": 0.0,
+                "dbMax": 40.0,
+                "columns": [0],
+                "columnCount": 1
+            },
+            "channels": [],
+            "spots": []
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn offline_upload_route_does_not_publish_spots() {
+        let state = test_state();
+        let app = router(state.clone(), PathBuf::from("web/dist"));
+        let station = Station::new("CQ DE K3AXLR K3AXLR", 700.0, 22.0, 40.0);
+        let audio = render_audio(&[station], 8_000, 12.0, 0.01, 3);
+        let path = std::env::temp_dir().join(format!("fathom-upload-{}.wav", std::process::id()));
+        write_wav(&path, 8_000, &audio).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/offline?format=wav&dialKhz=7000")
+                    .body(Body::from(bytes))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 8 * 1024 * 1024)
+            .await
+            .unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        let calls: Vec<_> = value["spots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|spot| spot["callsign"].as_str())
+            .collect();
+        assert!(
+            calls.iter().any(|call| *call == "K3AXLR"),
+            "expected the upload to decode K3AXLR, got {value}"
+        );
+        assert!(
+            state.spot_history.lock().is_empty(),
+            "an upload must not become a telnet spot"
+        );
+    }
+
+    #[test]
+    fn a_missing_rig_retries_and_a_fake_rigctld_sets_the_dial() {
+        let state = test_state();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        state.cat.lock().link = Some(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        });
+        assert!(matches!(service_cat(&state), CatTick::Retry));
+        assert_eq!(state.cat.lock().state, "reconnecting");
+        assert!(state.cat.lock().radio.is_none());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            loop {
+                let mut buf = Vec::new();
+                let mut byte = [0_u8; 1];
+                loop {
+                    let n = sock.read(&mut byte).unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    buf.push(byte[0]);
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                }
+                if buf.starts_with(b"f") {
+                    sock.write_all(b"14025000\n").unwrap();
+                } else if buf.starts_with(b"m") {
+                    sock.write_all(b"USB\n").unwrap();
+                } else {
+                    sock.write_all(b"RPRT 0\n").unwrap();
+                }
+            }
+        });
+        state.cat.lock().link = Some(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        });
+        state.cat.lock().error = None;
+        assert!(matches!(service_cat(&state), CatTick::Connected));
+        let dial = *state.dial_khz.lock();
+        assert!((dial - 14025.0).abs() < 0.01, "{dial}");
+        assert_eq!(state.cat.lock().mode.as_deref(), Some("USB"));
+        assert_eq!(state.tune.lock().sideband, Sideband::Usb);
+        assert_eq!(state.tune.lock().dial, DialReference::SuppressedCarrier);
+        assert_eq!(state.tune_prefs.lock().sideband, "auto");
+    }
+
+    #[test]
+    fn a_blackholed_rig_does_not_stop_other_work() {
+        let state = test_state();
+        state.cat.lock().link = Some(RadioLink::Flrig {
+            host: "192.0.2.1".into(),
+            port: 12345,
+        });
+        let ticks = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let ticks_for_decoder = std::sync::Arc::clone(&ticks);
+        let decoder = std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_millis(400) {
+                ticks_for_decoder.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let started = std::time::Instant::now();
+        assert!(matches!(service_cat(&state), CatTick::Retry));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(700),
+            "CAT connect blocked the caller for {:?}",
+            started.elapsed()
+        );
+        decoder.join().unwrap();
+        assert!(
+            ticks.load(std::sync::atomic::Ordering::Relaxed) > 20,
+            "decoder-side work stalled while CAT was dialing"
+        );
+        assert_eq!(state.cat.lock().state, "reconnecting");
+        assert!(state.cat.lock().radio.is_none());
+    }
+
+    #[tokio::test]
+    async fn health_reports_source_audio_cat_and_telnet() {
+        let state = test_state();
+        state.input.lock().kind = "audio input".into();
+        state.input.lock().state = "running".into();
+        state.audio.lock().state = "running".into();
+        state.audio.lock().device = Some("test".into());
+        state.audio.lock().sample_rate = Some(48_000);
+        note_sample(&state);
+        let app = router(state, PathBuf::from("web/dist"));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["source"], "audio input");
+        assert_eq!(value["audio"]["state"], "running");
+        assert_eq!(value["audio"]["device"], "test");
+        assert_eq!(value["cat"]["state"], "off");
+        assert_eq!(value["telnet"]["state"], "listening");
+        assert!(value["lastSampleAgeMs"].as_u64().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_network_client_needs_the_api_token() {
+        let state = test_state_auth(true, Some("secret".into()));
+        let denied = router(Arc::clone(&state), PathBuf::from("web/dist"))
+            .oneshot(tune_request(None, "10.1.2.3:9"))
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+        let allowed = router(Arc::clone(&state), PathBuf::from("web/dist"))
+            .oneshot(tune_request(Some("secret"), "10.1.2.3:9"))
+            .await
+            .unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK);
+
+        let local = router(state, PathBuf::from("web/dist"))
+            .oneshot(tune_request(None, "127.0.0.1:9"))
+            .await
+            .unwrap();
+        assert_eq!(local.status(), StatusCode::OK);
+    }
+
+    fn tune_request(token: Option<&str>, peer: &str) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/api/tune")
+            .header("content-type", "application/json");
+        if let Some(token) = token {
+            builder = builder.header("x-api-token", token);
+        }
+        let mut request = builder
+            .body(Body::from(
+                r#"{"pitchHz":600,"sideband":"cw","dialReference":"carrier"}"#,
+            ))
+            .unwrap();
+        let addr: SocketAddr = peer.parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(addr));
+        request
+    }
+
+    #[tokio::test]
+    async fn apply_saves_cat_and_a_test_reads_the_fake_rig() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            let mut buf = Vec::new();
+            let mut byte = [0_u8; 1];
+            loop {
+                if sock.read(&mut byte).unwrap_or(0) == 0 {
+                    return;
+                }
+                buf.push(byte[0]);
+                if byte[0] == b'\n' {
+                    if buf.starts_with(b"f") {
+                        sock.write_all(b"14025000\n").unwrap();
+                    } else if buf.starts_with(b"m") {
+                        sock.write_all(b"CW\n").unwrap();
+                    } else {
+                        sock.write_all(b"RPRT 0\n").unwrap();
+                    }
+                    buf.clear();
+                }
+            }
+        });
+        let state = test_state();
+        let path = std::env::temp_dir().join(format!("fathom-apply-{}.toml", std::process::id()));
+        std::fs::write(&path, "call = \"N0CALL\"\n").unwrap();
+        *state.config_path.lock() = Some(path.clone());
+        let link = format!("rigctld:127.0.0.1:{port}");
+        let response = router(Arc::clone(&state), PathBuf::from("web/dist"))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/rig/test")
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(r#"{{"cat":"{link}"}}"#)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["ok"], true, "{value}");
+        assert!((value["frequencyHz"].as_f64().unwrap() - 14_025_000.0).abs() < 1.0);
+        assert_eq!(value["mode"], "CW");
+        assert_eq!(value["band"], "20");
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            let mut buf = Vec::new();
+            let mut byte = [0_u8; 1];
+            loop {
+                if sock.read(&mut byte).unwrap_or(0) == 0 {
+                    return;
+                }
+                buf.push(byte[0]);
+                if byte[0] == b'\n' {
+                    if buf.starts_with(b"f") {
+                        sock.write_all(b"7000000\n").unwrap();
+                    } else if buf.starts_with(b"m") {
+                        sock.write_all(b"CW\n").unwrap();
+                    } else {
+                        sock.write_all(b"RPRT 0\n").unwrap();
+                    }
+                    buf.clear();
+                }
+            }
+        });
+        let link = format!("rigctld:127.0.0.1:{port}");
+        let response = router(Arc::clone(&state), PathBuf::from("web/dist"))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/rig/connect")
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(r#"{{"cat":"{link}"}}"#)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(&link), "{saved}");
+        assert!(saved.contains("N0CALL"), "{saved}");
+        assert_eq!(state.cat.lock().state, "connected");
+        assert!((*state.dial_khz.lock() - 7000.0).abs() < 0.01);
+        let _ = std::fs::remove_file(&path);
+
+        let denied = router(
+            test_state_auth(true, Some("secret".into())),
+            PathBuf::from("web/dist"),
+        )
+        .oneshot({
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/api/rig/connect")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"cat":""}"#))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([10, 0, 0, 8], 9))));
+            request
+        })
+        .await
+        .unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn websocket_streams_waterfall_rows() {
+        let state = test_state();
+        let app = router(Arc::clone(&state), PathBuf::from("web/dist"));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+            .await
+            .unwrap();
+        let hello = socket.next().await.unwrap().unwrap();
+        let hello = hello.to_text().unwrap();
+        assert!(hello.contains("hello"), "{hello}");
+        let payload = json!({
+            "type": "update",
+            "update": {
+                "columns": [{"tSec": 0.1, "db": [1, 2, 3]}],
+                "channels": [{
+                    "id": 1,
+                    "frequencyHz": 700.0,
+                    "wpm": 18.0,
+                    "snrDb": 12.0,
+                    "text": "CQ DE W1AW",
+                    "chars": [],
+                    "callsigns": ["W1AW"]
+                }],
+                "spots": [],
+                "bins": 3,
+                "binHz": 10.0,
+                "freqMinHz": 0.0,
+                "sampleRate": 8000,
+                "dialKhz": 7000.0
+            }
+        });
+        state.live.send(payload.to_string()).unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(2), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let text = frame.to_text().unwrap().to_string();
+        assert!(text.contains("CQ DE W1AW"), "{text}");
+        assert!(text.contains("columns"), "{text}");
+    }
+}

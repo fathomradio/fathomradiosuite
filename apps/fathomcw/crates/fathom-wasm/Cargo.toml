@@ -1,0 +1,17 @@
+[package]
+name = "fathom-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WebAssembly build of the Fathom decoder"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
+js-sys = "0.3.77"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.100"

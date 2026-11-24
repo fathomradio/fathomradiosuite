@@ -1,0 +1,1361 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Radio, Upload } from "lucide-react"
+import { Button } from "./components/ui/button"
+import { DecodeCancelled, decodeFile, isRawName, openLive, startDecoder, type DecodeUpdate } from "./decoder"
+import { SpotQuality } from "./pkg/fathom_wasm.js"
+import type { Analysis, Mode, Spot } from "./types"
+import { hasTauri, RadioSetup, readRig, rigLabel, type RigSnapshot } from "./radio"
+import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
+import { frequencyTicks, paintPassband } from "./waterfall"
+import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
+import { SETTINGS_KEY, readSettings, writeSettings } from "./ui-settings"
+import { ColumnRing, absorbColumns } from "./column-ring"
+import { clearCopy, followChannels, toggleLock, type CopyEntry } from "./copy-pane"
+import {
+  DEFAULT_SPOT_QUERY,
+  applySpotFeed,
+  filterSpots,
+  hideSpots,
+  sortSpots,
+  spotsToAdif,
+  spotsToCsv,
+  type SpotQuery,
+  type SpotSort,
+  type TrackedSpot,
+} from "./spots-view"
+import { WATERFALL_KEY, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
+
+function savedSettings() {
+  try {
+    return readSettings(localStorage.getItem(SETTINGS_KEY))
+  } catch {
+    return readSettings(null)
+  }
+}
+
+function savedWaterfall() {
+  try {
+    return readWaterfall(localStorage.getItem(WATERFALL_KEY))
+  } catch {
+    return readWaterfall(null)
+  }
+}
+
+export default function App() {
+  const [initialSettings] = useState(savedSettings)
+  const [mode, setMode] = useState<Mode>("offline")
+  const [dialKhz, setDialKhz] = useState(initialSettings.dialKhz)
+  const [pitchHz, setPitchHz] = useState(initialSettings.pitchHz)
+  const [sideband, setSideband] = useState(initialSettings.sideband)
+  const [dialReference, setDialReference] = useState(initialSettings.dialReference)
+  const [listener, setListener] = useState(false)
+  const [copies, setCopies] = useState(initialSettings.copies)
+  const [sensitivity, setSensitivity] = useState(1)
+  const sensitivityRef = useRef(sensitivity)
+  sensitivityRef.current = sensitivity
+  const [masterText, setMasterText] = useState("")
+  const [masterName, setMasterName] = useState("")
+  const [rawRate, setRawRate] = useState(48000)
+  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [status, setStatus] = useState("Drop a recording to copy it offline.")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [fileName, setFileName] = useState("")
+  const [live, setLive] = useState(false)
+  const [resolved, setResolved] = useState({ sideband: "cw", dial: "carrier" })
+  const [inputLost, setInputLost] = useState<string | null>(null)
+  const [browserDevice, setBrowserDevice] = useState(() => localStorage.getItem(AUDIO_INPUT_KEY) ?? "")
+  const [browserInputs, setBrowserInputs] = useState<{ id: string; label: string }[]>([])
+  const [serverDevice, setServerDevice] = useState("")
+  const [serverInputs, setServerInputs] = useState<string[]>([])
+  const [rig, setRig] = useState<RigSnapshot | null>(null)
+  const [radioOpen, setRadioOpen] = useState(false)
+  const [ritHz, setRitHz] = useState(0)
+  const [waterfall, setWaterfall] = useState(savedWaterfall)
+  const [copyRows, setCopyRows] = useState<CopyEntry[]>([])
+  const [copyPaused, setCopyPaused] = useState(false)
+  const [spotRows, setSpotRows] = useState<TrackedSpot[]>([])
+  const [spotQuery, setSpotQuery] = useState<SpotQuery>(DEFAULT_SPOT_QUERY)
+  const [spotTtlMin, setSpotTtlMin] = useState(30)
+  const shell = hasTauri()
+  const catConnected = rig?.state === "connected"
+  const waterfallRef = useRef<HTMLCanvasElement>(null)
+  const spectrumRef = useRef<HTMLCanvasElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const masterRef = useRef<HTMLInputElement>(null)
+  const requestRef = useRef(0)
+  const tuneRef = useRef({ pitchHz, sideband, dialReference, dialKhz })
+  tuneRef.current = { pitchHz, sideband, dialReference, dialKhz }
+  const captureRef = useRef<LiveCapture | null>(null)
+  const listenerRef = useRef(false)
+  listenerRef.current = listener
+  const wantLiveRef = useRef(false)
+  const lostDeviceRef = useRef<string | null>(null)
+  const captureGen = useRef(0)
+  const reopeningRef = useRef(false)
+  const browserInputsRef = useRef<{ id: string; label: string }[]>([])
+  const startMicRef = useRef<(deviceId: string) => Promise<void>>(async () => {})
+  const micLive = useRef(false)
+  micLive.current = live
+  const followServer = useRef(true)
+  const ringRef = useRef(new ColumnRing())
+  const freshRef = useRef<number | "all">("all")
+  const viewRef = useRef(waterfall)
+  viewRef.current = waterfall
+  const hiddenSpots = useRef(new Set<string>())
+  const viewStamp = `${waterfall.floor}|${waterfall.range}|${waterfall.palette}|${waterfall.zoom}|${waterfall.centerHz ?? ""}`
+  const stampRef = useRef(viewStamp)
+
+  function tuneFor(iq: boolean): TuneSettings {
+    return {
+      pitchHz,
+      sideband: sideband === "auto" ? resolved.sideband : sideband,
+      dialReference: dialReference === "auto" ? resolved.dial : dialReference,
+      iq,
+    }
+  }
+
+  const show = useCallback((next: Analysis, note: string) => {
+    freshRef.current = "all"
+    setAnalysis(next)
+    setDialKhz(next.dialKhz || dialKhz)
+    setStatus(note)
+    setError("")
+  }, [dialKhz])
+
+  useEffect(() => {
+    let cancelled = false
+    let socket: WebSocket | null = null
+    void startDecoder().catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "The decoder failed to load.")
+    })
+    void (async () => {
+      try {
+        const session = await fetch("/api/session")
+        if (!session.ok || cancelled) return
+        const type = session.headers.get("content-type") ?? ""
+        if (!type.includes("json")) return
+        const body = (await session.json()) as {
+          source?: string
+          audioDevice?: string
+          dialKhz?: number
+          tune?: { pitchHz?: number; sideband?: string; dial?: string }
+          tunePreference?: { pitchHz?: number; sideband?: string; dialReference?: string }
+          quality?: { copies?: number }
+        }
+        const preference = body.tunePreference
+        if (preference?.pitchHz) setPitchHz(preference.pitchHz)
+        else if (body.tune?.pitchHz) setPitchHz(body.tune.pitchHz)
+        if (preference?.sideband) setSideband(preference.sideband)
+        else if (body.tune?.sideband) setSideband(body.tune.sideband)
+        if (preference?.dialReference) setDialReference(preference.dialReference)
+        else if (body.tune?.dial === "carrier" || body.tune?.dial === "suppressed") setDialReference(body.tune.dial)
+        if (body.tune?.sideband) {
+          setResolved((current) => ({ ...current, sideband: body.tune?.sideband || current.sideband }))
+        }
+        if (body.tune?.dial === "carrier" || body.tune?.dial === "suppressed") {
+          setResolved((current) => ({ ...current, dial: body.tune?.dial || current.dial }))
+        }
+        if (body.quality?.copies) setCopies(body.quality.copies)
+        if (typeof body.dialKhz === "number") setDialKhz(body.dialKhz)
+        setServerDevice(body.audioDevice ?? "")
+        setListener(true)
+        void loadServerInputs()
+        if (cancelled) return
+        const proto = location.protocol === "https:" ? "wss:" : "ws:"
+        socket = new WebSocket(`${proto}//${location.host}/ws`)
+        socket.onmessage = (event) => {
+          if (micLive.current || !followServer.current) return
+          let message: LiveMessage
+          try {
+            message = JSON.parse(String(event.data)) as LiveMessage
+          } catch {
+            return
+          }
+          if (message.tune?.sideband || message.tune?.dial) {
+            setResolved((current) => ({
+              sideband: message.tune?.sideband || current.sideband,
+              dial: message.tune?.dial === "carrier" || message.tune?.dial === "suppressed" ? message.tune.dial : current.dial,
+            }))
+          }
+          if (message.type === "hello") {
+            if (typeof message.dialKhz === "number") setDialKhz(message.dialKhz)
+            const source = message.source ?? body.source ?? "server"
+            if (source && source !== "idle") {
+              setMode("live")
+              setStatus(source === "audio input" || source === "rtl_tcp" || source === "stdin pcm"
+                ? `Live receiver · ${source}`
+                : `Receiver · ${source}`)
+            }
+            return
+          }
+          if (message.type === "analysis" && message.analysis?.spectrogram) {
+            freshRef.current = "all"
+            setAnalysis(message.analysis)
+            setDialKhz(message.analysis.dialKhz || body.dialKhz || 0)
+            setMode("live")
+            setStatus(`Receiver · ${message.source ?? body.source ?? "server"}`)
+            setError("")
+            return
+          }
+          const update = message.type === "update" ? message.update : undefined
+          if (!update?.bins) return
+          const source = message.source ?? body.source ?? "server"
+          setAnalysis((current) => {
+            const bins = update.bins ?? 1
+            const extra = (update.columns ?? []).flatMap((column) => column.db)
+            const sameGrid = current?.spectrogram.bins === bins && current.spectrogram.binHz === (update.binHz ?? 1)
+            return foldSpectrum(
+              ringRef.current,
+              current,
+              extra,
+              bins,
+              update.binHz ?? 1,
+              update.freqMinHz ?? 0,
+              update.sampleRate ?? current?.sampleRate ?? 0,
+              update.dialKhz ?? current?.dialKhz ?? 0,
+              current?.spectrogram.hop ?? 0,
+              update.channels ?? [],
+              update.spots ?? [],
+              viewRef.current,
+              freshRef,
+              !sameGrid,
+            )
+          })
+          if (typeof update.dialKhz === "number") setDialKhz(update.dialKhz)
+          const carriers = update.channels?.length ?? 0
+          const spots = update.spots?.length ?? 0
+          setMode("live")
+          setStatus(`Live · ${source} · ${carriers} carrier${carriers === 1 ? "" : "s"} · ${spots} spot${spots === 1 ? "" : "s"}`)
+          setError("")
+        }
+      } catch {
+        // Opened from the dev server, with no listener behind it.
+      }
+    })()
+    return () => {
+      cancelled = true
+      socket?.close()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!listener) return
+    void publishTune({ pitchHz, sideband, dialReference, iq: false })
+  }, [listener, pitchHz, sideband, dialReference])
+
+  useEffect(() => {
+    try {
+      const previous = readSettings(localStorage.getItem(SETTINGS_KEY))
+      // While CAT is connected the dial on screen is the rig's, not this saved value.
+      const savedDial = catConnected ? previous.dialKhz : dialKhz
+      localStorage.setItem(
+        SETTINGS_KEY,
+        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies }),
+      )
+    } catch {
+      // Private mode can reject storage. The page still works for this visit.
+    }
+  }, [dialKhz, pitchHz, sideband, dialReference, copies, catConnected])
+
+  const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
+    const media = navigator.mediaDevices
+    if (!media?.enumerateDevices) return []
+    const found = (await media.enumerateDevices())
+      .filter((device) => device.kind === "audioinput")
+      .map((device) => ({ deviceId: device.deviceId, label: device.label }))
+    const saved = localStorage.getItem(AUDIO_INPUT_KEY)
+    const chosen = rememberedDevice(saved, found)
+    const listed = found.some((device) => device.deviceId)
+    const inputs = found
+      .filter((device) => device.deviceId)
+      .map((device, index) => ({ id: device.deviceId, label: deviceLabel(device, index) }))
+    browserInputsRef.current = inputs
+    setBrowserInputs(inputs)
+    if (listenerRef.current) return found
+    setBrowserDevice((current) => {
+      if (!listed) return current || chosen
+      if (lostDeviceRef.current !== null) return current
+      return found.some((device) => device.deviceId === current) ? current : chosen
+    })
+    return found
+  }, [])
+
+  useEffect(() => {
+    if (listener) return
+    const media = navigator.mediaDevices
+    if (!media?.addEventListener) return
+    const refresh = () => {
+      void (async () => {
+        const found = await refreshBrowserInputs()
+        const wanted = lostDeviceRef.current
+        if (wanted === null || !wantLiveRef.current || reopeningRef.current) return
+        if (!deviceCameBack(wanted, found)) return
+        reopeningRef.current = true
+        try {
+          await startMicRef.current(wanted)
+        } catch (err) {
+          setInputLost(inputName(wanted))
+          setError(err instanceof Error ? err.message : "That input did not come back.")
+          setStatus("Input lost. Waiting for it to come back.")
+        } finally {
+          reopeningRef.current = false
+        }
+      })()
+    }
+    media.addEventListener("devicechange", refresh)
+    void refreshBrowserInputs()
+    return () => media.removeEventListener("devicechange", refresh)
+  }, [listener, refreshBrowserInputs])
+
+  useEffect(() => {
+    if (mode === "live" && !listener) return
+    stopMic()
+    setLive(false)
+  }, [mode, listener])
+
+  useEffect(() => {
+    if (!listener && !shell) return
+    let stop = false
+    let busy = false
+    const tick = async () => {
+      // A down radio used to block this call for seconds. Never stack those waits.
+      if (busy) return
+      busy = true
+      try {
+        const next = await readRig()
+        if (stop || !next) return
+        setRig(next)
+        if (next.state === "connected" && typeof next.frequencyHz === "number") {
+          setDialKhz(Number((next.frequencyHz / 1000).toFixed(3)))
+        }
+      } finally {
+        busy = false
+      }
+    }
+    void tick()
+    const id = window.setInterval(() => void tick(), 1000)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [listener, shell])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WATERFALL_KEY, writeWaterfall(waterfall))
+    } catch {
+      // Private mode can reject storage. The view still applies this visit.
+    }
+  }, [waterfall])
+
+  useEffect(() => {
+    setCopyRows((previous) => followChannels(previous, analysis?.channels ?? [], copyPaused))
+  }, [analysis, copyPaused])
+
+  useEffect(() => {
+    const incoming = analysis?.spots ?? []
+    setSpotRows((previous) => applySpotFeed(previous, incoming, Date.now(), spotTtlMin * 60_000, hiddenSpots.current))
+  }, [analysis, spotTtlMin])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+      event.preventDefault()
+      const step = nudgeHz(event.shiftKey) * (event.key === "ArrowLeft" ? -1 : 1)
+      if (catConnected) setRitHz((hz) => hz + step)
+      else setDialKhz((khz) => Number((khz + step / 1000).toFixed(3)))
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [catConnected])
+
+  const paintState = useRef({ analysis, waterfall, viewStamp })
+  paintState.current = { analysis, waterfall, viewStamp }
+  const paintFrame = useRef(0)
+  useEffect(() => {
+    return () => {
+      if (paintFrame.current) window.cancelAnimationFrame(paintFrame.current)
+      paintFrame.current = 0
+    }
+  }, [])
+  useEffect(() => {
+    if (paintFrame.current) return
+    paintFrame.current = window.requestAnimationFrame(() => {
+      paintFrame.current = 0
+      const canvas = waterfallRef.current
+      const spectrum = spectrumRef.current
+      const latest = paintState.current
+      if (!latest.analysis || !canvas || !spectrum) return
+      const viewChanged = stampRef.current !== latest.viewStamp
+      stampRef.current = latest.viewStamp
+      const fresh = viewChanged ? "all" : freshRef.current
+      paintPassband(canvas, spectrum, latest.analysis, latest.analysis.channels, latest.waterfall, fresh)
+      freshRef.current = 0
+    })
+  }, [analysis, waterfall, viewStamp])
+
+  function watchCopy(name: string) {
+    return (update: DecodeUpdate) => {
+      if (update.analysis) {
+      freshRef.current = "all"
+      setAnalysis(update.analysis)
+    }
+      const fraction = update.totalSeconds > 0 ? Math.min(1, update.doneSeconds / update.totalSeconds) : 0.08
+      setProgress(fraction)
+      setStatus(copyStatus(name, update))
+    }
+  }
+
+  async function loadServerInputs() {
+    const response = await fetch("/api/devices")
+    if (!response.ok) return
+    const names = (await response.json()) as unknown
+    if (Array.isArray(names) && names.every((name) => typeof name === "string")) setServerInputs(names)
+  }
+
+  async function takeMaster(file: File) {
+    setMasterText(await file.text())
+    setMasterName(file.name)
+    setStatus(`Loaded ${file.name}. Calls in that list confirm after one copy.`)
+  }
+
+  async function takeFile(file: File) {
+    followServer.current = false
+    setMode("offline")
+    const token = ++requestRef.current
+    setBusy(true)
+    setProgress(0.04)
+    setFileName(file.name)
+    setError("")
+    setStatus(`Reading ${file.name}`)
+    try {
+      const next = await decodeFile(
+        file,
+        rawRate,
+        dialKhz,
+        { pitchHz, sideband, dialReference, copies, masterCopies: 1, masterText },
+        watchCopy(file.name),
+      )
+      if (token !== requestRef.current) return
+      const kind = isRawName(file.name) ? "raw / IQ" : "audio"
+      setProgress(1)
+      show(next, `Offline · ${file.name} · ${kind} · ${next.channels.length} carriers`)
+    } catch (err) {
+      if (token !== requestRef.current || err instanceof DecodeCancelled) return
+      setError(err instanceof Error ? err.message : "Could not decode that file.")
+      setStatus("That file did not decode.")
+    } finally {
+      if (token === requestRef.current) setBusy(false)
+    }
+  }
+
+  function inputName(deviceId: string) {
+    return (
+      browserInputsRef.current.find((device) => device.id === deviceId)?.label ||
+      (deviceId ? "that input" : "the default microphone")
+    )
+  }
+
+  function releaseCapture() {
+    const current = captureRef.current
+    captureRef.current = null
+    if (!current) return
+    current.node.port.onmessage = null
+    current.node.disconnect()
+    current.source.disconnect()
+    for (const track of current.stream.getTracks()) {
+      track.onended = null
+      track.stop()
+    }
+    void current.context.close()
+  }
+
+  function noteInputLost(deviceId: string) {
+    lostDeviceRef.current = deviceId
+    const label = inputName(deviceId)
+    releaseCapture()
+    setLive(false)
+    setInputLost(label)
+    setError("")
+    setStatus(`Input lost (${label}). Waiting for it to come back.`)
+  }
+
+  function stopMic() {
+    captureGen.current += 1
+    wantLiveRef.current = false
+    lostDeviceRef.current = null
+    setInputLost(null)
+    releaseCapture()
+  }
+
+  async function startMic(deviceId: string) {
+    const generation = ++captureGen.current
+    wantLiveRef.current = true
+    releaseCapture()
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined),
+    })
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+    const context = new AudioContext()
+    const decoder = await openLive(context.sampleRate, tuneRef.current.dialKhz)
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      void context.close()
+      return
+    }
+    const quality = new SpotQuality(masterText, copies, 1, 600, 0.2)
+    const source = context.createMediaStreamSource(stream)
+    try {
+      await context.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url))
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop())
+      void context.close()
+      throw err
+    }
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      void context.close()
+      return
+    }
+    const node = new AudioWorkletNode(context, "fathom-mic")
+    node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      const current = tuneRef.current
+      decoder.configure(current.dialKhz, current.pitchHz, current.sideband, current.dialReference)
+      const liveDecoder = decoder as { set_sensitivity?: (value: number) => void }
+      liveDecoder.set_sensitivity?.(sensitivityRef.current)
+      const samples = event.data
+      const update = JSON.parse(decoder.push(samples)) as {
+        columns?: { db: number[] }[]
+        channels?: Analysis["channels"]
+        spots?: Analysis["spots"]
+        bins?: number
+        binHz?: number
+        freqMinHz?: number
+        sampleRate?: number
+        dialKhz?: number
+      }
+      if (!update.bins) return
+      const assessed = JSON.parse(quality.assess(JSON.stringify(update.spots ?? []), Date.now() / 1000)) as Analysis["spots"]
+      setAnalysis((previous) => {
+        const bins = update.bins ?? 1
+        const extra = (update.columns ?? []).flatMap((column) => column.db)
+        const sameGrid = previous?.spectrogram.bins === bins && previous.spectrogram.binHz === (update.binHz ?? 1)
+        return foldSpectrum(
+          ringRef.current,
+          previous,
+          extra,
+          bins,
+          update.binHz ?? 1,
+          update.freqMinHz ?? 0,
+          update.sampleRate ?? context.sampleRate,
+          update.dialKhz ?? current.dialKhz,
+          0,
+          update.channels ?? [],
+          assessed,
+          viewRef.current,
+          freshRef,
+          !sameGrid,
+        )
+      })
+    }
+    for (const track of stream.getTracks()) {
+      track.onended = () => {
+        if (generation !== captureGen.current || !wantLiveRef.current) return
+        if (captureRef.current?.stream !== stream) return
+        noteInputLost(deviceId)
+      }
+    }
+    source.connect(node)
+    node.connect(context.destination)
+    captureRef.current = { stream, context, source, node }
+    lostDeviceRef.current = null
+    setInputLost(null)
+    setLive(true)
+    setMode("live")
+    setError("")
+    const label = inputName(deviceId)
+    setStatus(`Live · ${label} at ${context.sampleRate} Hz`)
+    await refreshBrowserInputs()
+  }
+  startMicRef.current = startMic
+
+  async function toggleMic() {
+    if (live || inputLost) {
+      stopMic()
+      setLive(false)
+      setStatus("Microphone stopped.")
+      return
+    }
+    setError("")
+    try {
+      await startMic(browserDevice)
+    } catch (err) {
+      stopMic()
+      setLive(false)
+      setError(err instanceof Error ? err.message : "The microphone is not available.")
+    }
+  }
+
+  async function pickBrowserInput(deviceId: string) {
+    const previous = browserDevice
+    setBrowserDevice(deviceId)
+    if (deviceId) localStorage.setItem(AUDIO_INPUT_KEY, deviceId)
+    else localStorage.removeItem(AUDIO_INPUT_KEY)
+    if (!live && !wantLiveRef.current) return
+    setError("")
+    try {
+      await startMic(deviceId)
+    } catch (err) {
+      setBrowserDevice(previous)
+      if (previous) localStorage.setItem(AUDIO_INPUT_KEY, previous)
+      else localStorage.removeItem(AUDIO_INPUT_KEY)
+      setError(err instanceof Error ? err.message : "That input did not open.")
+      try {
+        await startMic(previous)
+      } catch {
+        if (wantLiveRef.current) noteInputLost(previous)
+      }
+    }
+  }
+
+  async function pickServerInput(device: string) {
+    const previous = serverDevice
+    setServerDevice(device)
+    setError("")
+    try {
+      const headers: Record<string, string> = { "content-type": "application/json" }
+      const token = apiToken()
+      if (token) headers["x-api-token"] = token
+      const response = await fetch("/api/audio/device", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ device }),
+      })
+      const text = await response.text()
+      if (!response.ok) throw new Error(text || "Could not switch the input.")
+      const body = JSON.parse(text) as { device?: string }
+      const name = body.device ?? device
+      setServerDevice(name)
+      setMode("live")
+      setStatus(name ? `Listening on ${name}` : "Listening on the default input")
+      void loadServerInputs()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not switch the input.")
+      try {
+        const session = (await fetch("/api/session").then((response) => response.json())) as { audioDevice?: string }
+        setServerDevice(session.audioDevice ?? previous)
+      } catch {
+        setServerDevice(previous)
+      }
+    }
+  }
+
+  const iq = recordingIsIq(analysis)
+  const tune = tuneFor(iq)
+  const shownDial = dialKhz + ritHz / 1000
+  const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, tune, 6, waterfall) : []
+  const listedSpots = sortSpots(filterSpots(spotRows, spotQuery), spotQuery)
+
+  function shownKhz(offsetHz: number) {
+    try {
+      return spotKhz(shownDial * 1000, offsetHz, tune).toFixed(1)
+    } catch {
+      return "…"
+    }
+  }
+
+  function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean) {
+    if (!analysis) return
+    const spec = analysis.spectrogram
+    const rect = canvas.getBoundingClientRect()
+    const fraction = (clientX - rect.left) / (rect.width || 1)
+    const hz = offsetHzInView(fraction, spec.freqMinHz, spec.binHz, spec.bins, waterfall)
+    if (shiftKey) {
+      setWaterfall((view) => ({ ...view, centerHz: hz, zoom: Math.max(view.zoom, 2) }))
+      return
+    }
+    void clickOffset(hz)
+  }
+
+  async function clickOffset(offsetHz: number) {
+    if (!analysis) return
+    try {
+      const rf = rfHz(shownDial * 1000, offsetHz, tune)
+      const khz = spotKhz(shownDial * 1000, offsetHz, tune)
+      // The displayed pitch uses the radio's resolved sideband. The listener
+      // still stores "auto" when that is what the dropdown says.
+      setStatus(await tuneRadio(rf, khz, { pitchHz, sideband, dialReference, iq }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not tune.")
+    }
+  }
+
+  async function clickSpot(spot: Spot) {
+    await clickOffset(spot.frequencyHz)
+  }
+
+  function pickSort(sort: SpotSort) {
+    setSpotQuery((query) => ({
+      ...query,
+      sort,
+      descending: query.sort === sort ? !query.descending : false,
+    }))
+  }
+
+  return (
+    <div className="flex h-full min-h-screen flex-col bg-abyss text-ink">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+        <div className="mr-2">
+          <div className="text-lg font-semibold tracking-[0.18em]">FATHOM</div>
+          <div className="text-xs text-muted">every carrier, its own speed</div>
+        </div>
+        <div
+          className="flex items-center gap-2 rounded-md border border-line px-2 py-1 text-xs"
+          title={rig?.error || rig?.link || "Radio control"}
+        >
+          <span
+            className={`h-2 w-2 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`}
+          />
+          <span className="text-muted">{rigLabel(rig)}</span>
+          {rig?.state === "connected" ? (
+            <span className="font-mono text-ink">
+              {((rig.frequencyHz ?? 0) / 1000).toFixed(3)} kHz {rig.mode} {rig.band ? `${rig.band} m` : ""}
+            </span>
+          ) : null}
+        </div>
+        <Button variant="outline" onClick={() => setRadioOpen((open) => !open)}>
+          Radio
+        </Button>
+        <div className="flex rounded-md border border-line p-0.5">
+          <ModeButton active={mode === "offline"} onClick={() => setMode("offline")}>
+            Offline
+          </ModeButton>
+          <ModeButton active={mode === "live"} onClick={() => { followServer.current = true; setMode("live") }}>
+            Live
+          </ModeButton>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Dial kHz
+          <input
+            className="h-8 w-28 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink read-only:text-muted"
+            inputMode="decimal"
+            readOnly={rig?.state === "connected"}
+            title={rig?.state === "connected" ? "The dial follows the radio" : "Dial frequency in kHz"}
+            value={dialKhz}
+            onChange={(event) => setDialKhz(Number(event.target.value) || 0)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-muted" title="Arrow keys nudge 10 Hz. Shift is 50 Hz. With the radio connected this is RIT and does not move the VFO.">
+          RIT Hz
+          <input
+            className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            value={ritHz}
+            onChange={(event) => setRitHz(Number(event.target.value) || 0)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Pitch
+          <input
+            className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            value={pitchHz}
+            onChange={(event) => setPitchHz(Number(event.target.value) || 0)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Sideband
+          <select
+            className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+            title="Auto follows the radio on the listener. In the browser it is CW."
+            value={sideband}
+            onChange={(event) => setSideband(event.target.value)}
+          >
+            <option value="auto">Auto</option>
+            <option value="cw">CW</option>
+            <option value="cw-r">CW-R</option>
+            <option value="usb">USB</option>
+            <option value="lsb">LSB</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Copies
+          <input
+            className="h-8 w-14 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            title="Independent copies before a call is confirmed. Calls in Master.scp need one."
+            value={copies}
+            onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))}
+          />
+        </label>
+        <Button variant="outline" onClick={() => masterRef.current?.click()}>
+          {masterName || "Master.scp"}
+        </Button>
+        <input
+          ref={masterRef}
+          className="hidden"
+          type="file"
+          accept=".scp,.txt,text/plain"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) void takeMaster(file)
+          }}
+        />
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Dial reads
+          <select
+            className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+            title="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB."
+            value={dialReference}
+            onChange={(event) => setDialReference(event.target.value)}
+          >
+            <option value="auto">Auto</option>
+            <option value="carrier">Carrier</option>
+            <option value="suppressed">Suppressed carrier</option>
+          </select>
+        </label>
+        <div className="ml-auto max-w-xl text-right text-xs text-muted">{status}</div>
+        {busy ? (
+          <div className="h-1 basis-full overflow-hidden rounded-full bg-line">
+            <div className="h-full bg-amber transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        ) : null}
+      </header>
+      {radioOpen ? (
+        <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
+      ) : null}
+
+      {mode === "offline" ? (
+        <section
+          className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault()
+            const file = event.dataTransfer.files[0]
+            if (file) void takeFile(file)
+          }}
+        >
+          <Button disabled={busy} onClick={() => fileRef.current?.click()}>
+            <Upload size={16} />
+            Open a recording
+          </Button>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Raw / IQ rate
+            <input
+              className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              value={rawRate}
+              onChange={(event) => setRawRate(Number(event.target.value) || 0)}
+            />
+          </label>
+          <p className="text-xs text-muted">
+            WAV, MP3, FLAC, Ogg, AAC, and raw s16, f32, cf32, cs16, cu8. {fileName}
+          </p>
+          <input
+            ref={fileRef}
+            className="hidden"
+            type="file"
+            accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac,.pcm,.s16,.f32,.cf32,.cs16,.cu8,.iq"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void takeFile(file)
+            }}
+          />
+        </section>
+      ) : (
+        <section className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3 text-sm">
+          {listener ? null : (
+            <Button variant={live || inputLost ? "default" : "outline"} onClick={() => void toggleMic()}>
+              <Radio size={16} />
+              {live || inputLost ? "Stop microphone" : "Microphone"}
+            </Button>
+          )}
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Input
+            <select
+              className="h-8 max-w-xs rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+              value={listener ? serverDevice : browserDevice}
+              onChange={(event) => {
+                const value = event.target.value
+                if (listener) void pickServerInput(value)
+                else void pickBrowserInput(value)
+              }}
+            >
+              <option value="">{listener ? "Default input" : "Default microphone"}</option>
+              {listener
+                ? (serverDevice && !serverInputs.includes(serverDevice) ? [serverDevice, ...serverInputs] : serverInputs).map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))
+                : [
+                    ...(browserDevice && !browserInputs.some((device) => device.id === browserDevice)
+                      ? [{ id: browserDevice, label: inputLost || "Saved input" }]
+                      : []),
+                    ...browserInputs,
+                  ].map((device) => (
+                    <option key={device.id} value={device.id}>
+                      {device.label}
+                    </option>
+                  ))}
+            </select>
+          </label>
+          <p className="text-xs text-muted">
+            {listener
+              ? "Pick the sound card the listener decodes. DAX, AetherSDR, and a USB codec are listed here."
+              : "Click a trace or a spot to zero-beat it. Shift-click centers the zoom and leaves the radio alone. Arrow keys nudge 10 Hz, shift-arrow 50 Hz."}
+          </p>
+        </section>
+      )}
+
+      {listener ? (
+        <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
+          <label className="flex items-center gap-2">
+            Sensitivity {sensitivity.toFixed(1)}
+            <input
+              type="range"
+              min="0.4"
+              max="3"
+              step="0.1"
+              value={sensitivity}
+              onChange={(event) => {
+                const value = Number(event.target.value)
+                setSensitivity(value)
+                void postListener({ sensitivity: value })
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            RTL gain dB
+            <input
+              className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+              placeholder="auto"
+              onBlur={(event) => {
+                const text = event.target.value.trim()
+                if (!text) void postListener({ gainAuto: true })
+                else void postListener({ gainDb: Number(text) })
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            AGC
+            <input type="checkbox" defaultChecked onChange={(event) => void postListener({ agc: event.target.checked })} />
+          </label>
+          <label className="flex items-center gap-2">
+            Direct
+            <select
+              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+              defaultValue="2"
+              onChange={(event) => void postListener({ directSampling: Number(event.target.value) })}
+            >
+              <option value="0">Off</option>
+              <option value="1">I</option>
+              <option value="2">Q</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            ppm
+            <input
+              className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+              defaultValue="0"
+              onBlur={(event) => void postListener({ ppm: Number(event.target.value) || 0 })}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            Center Hz
+            <input
+              className="h-8 w-28 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+              defaultValue="14025000"
+              onBlur={(event) => void postListener({ centerHz: Number(event.target.value) || 0 })}
+            />
+          </label>
+        </section>
+      ) : null}
+      {inputLost ? (
+        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber">
+          Input lost ({inputLost}). Fathom will listen again when that device comes back.
+        </div>
+      ) : null}
+      {error ? <div className="border-b border-red-900 bg-red-950/50 px-4 py-2 text-sm text-red-200">{error}</div> : null}
+
+      <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
+        <label className="flex items-center gap-2">
+          Floor
+          <input
+            type="range"
+            min="0"
+            max="0.8"
+            step="0.05"
+            value={waterfall.floor}
+            onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))}
+          />
+        </label>
+        <label className="flex items-center gap-2">
+          Contrast
+          <input
+            type="range"
+            min="0.1"
+            max="1"
+            step="0.05"
+            value={waterfall.range}
+            onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))}
+          />
+        </label>
+        <label className="flex items-center gap-2">
+          Palette
+          <select
+            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+            value={waterfall.palette}
+            onChange={(event) =>
+              setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))
+            }
+          >
+            <option value="ocean">Ocean</option>
+            <option value="heat">Heat</option>
+            <option value="gray">Gray</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          Zoom
+          <select
+            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+            value={waterfall.zoom}
+            onChange={(event) => setWaterfall((view) => ({ ...view, zoom: Number(event.target.value) }))}
+          >
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          Speed
+          <select
+            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+            value={waterfall.speed}
+            onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}
+          >
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          History
+          <input
+            className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            title="Waterfall columns kept"
+            value={waterfall.history}
+            onChange={(event) =>
+              setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))
+            }
+          />
+        </label>
+        <Button
+          variant={waterfall.paused ? "default" : "outline"}
+          onClick={() => setWaterfall((view) => ({ ...view, paused: !view.paused }))}
+        >
+          {waterfall.paused ? "Waterfall paused" : "Pause waterfall"}
+        </Button>
+      </section>
+
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
+        <section className="flex min-h-[320px] flex-col border-b border-line lg:border-r lg:border-b-0">
+          <canvas
+            ref={spectrumRef}
+            className="h-16 w-full cursor-crosshair bg-abyss"
+            title="Click to tune. Shift-click centers the zoom without zero-beating."
+            onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
+          />
+          <canvas
+            ref={waterfallRef}
+            className="min-h-0 w-full flex-1 cursor-crosshair bg-black"
+            title="Click to tune. Shift-click centers the zoom without zero-beating."
+            onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
+          />
+          <div className="relative h-6 border-t border-line text-[10px] text-muted">
+            {ticks.map((tick) => (
+              <span key={tick.left} className="absolute top-1 -translate-x-1/2 font-mono" style={{ left: tick.left }}>
+                {tick.label}
+              </span>
+            ))}
+          </div>
+        </section>
+        <aside className="flex min-h-0 flex-col">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
+            <span className="tracking-[0.16em]">SPOTS</span>
+            <input
+              className="h-7 w-20 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
+              placeholder="call"
+              value={spotQuery.call}
+              onChange={(event) => setSpotQuery((query) => ({ ...query, call: event.target.value }))}
+            />
+            <select
+              className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
+              value={spotQuery.band}
+              onChange={(event) => setSpotQuery((query) => ({ ...query, band: event.target.value }))}
+            >
+              <option value="">All bands</option>
+              {["160", "80", "60", "40", "30", "20", "17", "15", "12", "10", "6"].map((band) => (
+                <option key={band} value={band}>
+                  {band} m
+                </option>
+              ))}
+            </select>
+            <select
+              className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
+              value={spotQuery.validity}
+              onChange={(event) =>
+                setSpotQuery((query) => ({ ...query, validity: event.target.value as SpotQuery["validity"] }))
+              }
+            >
+              <option value="all">All</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="unconfirmed">Unconfirmed</option>
+            </select>
+            <label className="flex items-center gap-1">
+              TTL min
+              <input
+                className="h-7 w-14 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
+                inputMode="numeric"
+                value={spotTtlMin}
+                onChange={(event) => setSpotTtlMin(Math.max(1, Number(event.target.value) || 1))}
+              />
+            </label>
+            <Button
+              variant="outline"
+              onClick={() => {
+                hideSpots(spotRows, hiddenSpots.current)
+                setSpotRows([])
+              }}
+            >
+              Clear
+            </Button>
+            <Button variant="outline" onClick={() => downloadText("fathom-spots.csv", spotsToCsv(listedSpots), "text/csv")}>
+              CSV
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => downloadText("fathom-spots.adi", spotsToAdif(listedSpots, utcDate()), "application/octet-stream")}
+            >
+              ADIF
+            </Button>
+          </div>
+          <div className="max-h-64 overflow-auto lg:max-h-none lg:flex-1">
+            <table className="w-full text-left text-sm">
+              <thead className="text-[10px] tracking-wide text-muted">
+                <tr>
+                  <SpotHead label="UTC" sort="utc" query={spotQuery} onSort={pickSort} />
+                  <SpotHead label="Call" sort="call" query={spotQuery} onSort={pickSort} />
+                  <SpotHead label="kHz" sort="khz" query={spotQuery} onSort={pickSort} />
+                  <SpotHead label="WPM" sort="wpm" query={spotQuery} onSort={pickSort} />
+                  <SpotHead label="dB" sort="db" query={spotQuery} onSort={pickSort} />
+                </tr>
+              </thead>
+              <tbody>
+                {listedSpots.map((spot, index) => (
+                  <tr
+                    key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
+                    className={`cursor-pointer border-t border-line/70 hover:bg-panel ${spot.confirmed ? "" : "opacity-60"}`}
+                    title={
+                      spot.confirmed
+                        ? "Tune the radio to this spot"
+                        : `Unconfirmed, ${spot.copies ?? 0} of ${spot.copiesNeeded ?? copies} copies`
+                    }
+                    onClick={() => void clickSpot(spot)}
+                  >
+                    <td className="px-3 py-2 font-mono text-xs text-muted">{spot.timeUtc}</td>
+                    <td className={`px-3 py-2 font-mono ${spot.confirmed ? "text-amber" : "text-muted"}`}>
+                      {spot.callsign}
+                      {spot.confirmed ? null : (
+                        <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 font-mono">{shownKhz(spot.frequencyHz)}</td>
+                    <td className="px-3 py-2 font-mono">{spot.wpm.toFixed(0)}</td>
+                    <td className="px-3 py-2 font-mono">{spot.snrDb.toFixed(0)}</td>
+                  </tr>
+                ))}
+                {!listedSpots.length ? (
+                  <tr>
+                    <td className="px-3 py-6 text-sm text-muted" colSpan={5}>
+                      No spots yet. A call stays dim until it has been copied enough times near the same frequency.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
+            <span className="tracking-[0.16em]">COPY</span>
+            <Button variant={copyPaused ? "default" : "outline"} onClick={() => setCopyPaused((paused) => !paused)}>
+              {copyPaused ? "Copy paused" : "Pause copy"}
+            </Button>
+            <Button variant="outline" onClick={() => setCopyRows((rows) => clearCopy(rows))}>
+              Clear copy
+            </Button>
+          </div>
+          <div className="max-h-80 space-y-3 overflow-auto px-4 py-3 lg:max-h-72">
+            {copyRows.map((channel) => (
+              <article key={channel.id} className="rounded-md border border-line bg-panel p-3">
+                <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
+                  <span>{shownKhz(channel.frequencyHz)} kHz</span>
+                  <span>{channel.wpm.toFixed(0)} WPM</span>
+                  <span>{channel.snrDb.toFixed(0)} dB</span>
+                  <button
+                    className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
+                    type="button"
+                    onClick={() => setCopyRows((rows) => toggleLock(rows, channel.id))}
+                  >
+                    {channel.locked ? "Locked" : "Follow"}
+                  </button>
+                </div>
+                <p className="mt-2 font-mono text-sm leading-relaxed text-foam">{channel.text || "…"}</p>
+              </article>
+            ))}
+          </div>
+        </aside>
+      </main>
+    </div>
+  )
+}
+
+interface LiveCapture {
+  stream: MediaStream
+  context: AudioContext
+  source: MediaStreamAudioSourceNode
+  node: AudioWorkletNode
+}
+
+type LiveMessage = {
+  type?: string
+  source?: string
+  dialKhz?: number
+  tune?: { sideband?: string; dial?: string }
+  analysis?: Analysis
+  update?: {
+    bins?: number
+    binHz?: number
+    freqMinHz?: number
+    sampleRate?: number
+    dialKhz?: number
+    columns?: { db: number[] }[]
+    channels?: Analysis["channels"]
+    spots?: Analysis["spots"]
+  }
+}
+
+function foldSpectrum(
+  ring: ColumnRing,
+  current: Analysis | null,
+  flat: ArrayLike<number>,
+  bins: number,
+  binHz: number,
+  freqMinHz: number,
+  sampleRate: number,
+  dial: number,
+  hop: number,
+  channels: Analysis["channels"],
+  spots: Analysis["spots"],
+  view: WaterfallView,
+  fresh: { current: number | "all" },
+  replace: boolean,
+): Analysis {
+  if (view.paused && current && !replace) {
+    fresh.current = 0
+    return { ...current, channels, spots, dialKhz: dial }
+  }
+  const stored = absorbColumns(ring, bins, view.history, flat, Math.max(1, Math.round(view.speed)), replace)
+  fresh.current = replace ? "all" : stored
+  const columns = Array.from(ring.snapshot())
+  return {
+    sampleRate,
+    dialKhz: dial,
+    spectrogram: {
+      sampleRate,
+      hop,
+      bins,
+      binHz,
+      freqMinHz,
+      columns,
+      columnCount: Math.floor(columns.length / Math.max(1, bins)),
+    },
+    channels,
+    spots,
+  }
+}
+
+function downloadText(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function utcDate() {
+  return new Date().toISOString().slice(0, 10).replace(/-/g, "")
+}
+
+function SpotHead({
+  label,
+  sort,
+  query,
+  onSort,
+}: {
+  label: string
+  sort: SpotSort
+  query: SpotQuery
+  onSort: (sort: SpotSort) => void
+}) {
+  const mark = query.sort === sort ? (query.descending ? " ↓" : " ↑") : ""
+  return (
+    <th className="px-3 py-2 font-medium">
+      <button className="tracking-wide" type="button" onClick={() => onSort(sort)}>
+        {label}
+        {mark}
+      </button>
+    </th>
+  )
+}
+
+function postListener(body: object) {
+  const headers: Record<string, string> = { "content-type": "application/json" }
+  const token = apiToken()
+  if (token) headers["x-api-token"] = token
+  void fetch("/api/listener", { method: "POST", headers, body: JSON.stringify(body) }).catch(() => {})
+}
+
+function copyStatus(name: string, update: DecodeUpdate) {
+  const carriers = `${update.carriers} carrier${update.carriers === 1 ? "" : "s"}`
+  if (update.totalSeconds <= 0) return `Decoding ${name} in the background · ${carriers}`
+  return `Copying ${name} · ${clock(update.doneSeconds)} of ${clock(update.totalSeconds)} · ${carriers}`
+}
+
+function clock(seconds: number) {
+  const whole = Math.max(0, Math.round(seconds))
+  const minutes = Math.floor(whole / 60)
+  const remain = whole % 60
+  return `${minutes}:${remain.toString().padStart(2, "0")}`
+}
+
+function ModeButton({ active, children, onClick }: { active: boolean; children: string; onClick: () => void }) {
+  return (
+    <button
+      className={`rounded px-3 py-1 text-sm ${active ? "bg-amber text-abyss" : "text-muted"}`}
+      onClick={onClick}
+      type="button"
+    >
+      {children}
+    </button>
+  )
+}

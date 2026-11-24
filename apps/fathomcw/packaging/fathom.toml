@@ -1,0 +1,38 @@
+# /etc/fathom.toml
+# Every field is optional. A CLI flag overrides the same setting here.
+# `fathom serve` reads this file when it exists, or pass `--config`.
+
+http = "0.0.0.0:8787"
+telnet = "0.0.0.0:7300"
+web = "/usr/share/fathom/web"
+call = "N0CALL"
+dial_khz = 7000.0
+pitch_hz = 600.0
+sideband = "auto"
+dial_reference = "auto"
+
+# Sound card. A substring is enough: "DAX Audio RX 1".
+audio = true
+# audio_device = "DAX Audio RX 1"
+
+# Leave cat empty until the rig is on the network. The listener still starts.
+# cat = "rigctld:127.0.0.1:4532"
+# cat = "kenwood:127.0.0.1:5001"
+# cat = "hamlib:3073@/dev/ttyUSB0,115200"
+# cat = "flrig:127.0.0.1:12345"
+
+# Required before another machine can QSY or upload. Loopback clients are exempt.
+# api_token = "change-me"
+
+# grid = "FN31"
+# qth = ""
+# telnet_password = ""
+# master_scp = "/var/lib/fathom/MASTER.SCP"
+# copies = 2
+# master_copies = 1
+# confirm_secs = 600
+# confirm_khz = 0.2
+
+# rtl_tcp = "127.0.0.1:1234"
+# center_hz = 14025000
+# rtl_rate = 240000

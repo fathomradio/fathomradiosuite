@@ -1,0 +1,462 @@
+//! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
+
+use crate::callsign::{extract_sending_calls, is_plausible_callsign};
+use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
+use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram};
+use crate::envelope::{quadrature_envelope, quadrature_envelope_iq};
+use crate::spot::{utc_hhmm, Spot};
+use crate::tune::{BandSource, Tune};
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct AnalyzeOptions {
+    pub dial_khz: f64,
+    /// 1.0 is the normal detector. Higher opens more channels.
+    pub sensitivity: f32,
+    pub max_channels: usize,
+    pub spotter: String,
+    /// Override the `HHMM` stamped on spots. `None` uses current UTC.
+    pub time_utc: Option<String>,
+    /// Pitch, sideband, and how the dial number is interpreted.
+    pub tune: Tune,
+    /// Callsigns the timing search should prefer. Empty means no list is loaded.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub prior: Vec<String>,
+}
+
+impl Default for AnalyzeOptions {
+    fn default() -> Self {
+        Self {
+            dial_khz: 7_000.0,
+            sensitivity: 1.0,
+            max_channels: 24,
+            spotter: "N0CALL".into(),
+            time_utc: None,
+            tune: Tune::cw_audio(),
+            prior: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct ChannelResult {
+    pub id: u32,
+    pub frequency_hz: f32,
+    pub wpm: f32,
+    pub snr_db: f32,
+    pub text: String,
+    pub chars: Vec<TimedChar>,
+    pub callsigns: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct Analysis {
+    pub sample_rate: u32,
+    pub dial_khz: f64,
+    pub spectrogram: Spectrogram,
+    pub channels: Vec<ChannelResult>,
+    pub spots: Vec<Spot>,
+}
+
+/// Decode one known audio carrier, trying a few detector bandwidths.
+#[must_use]
+pub fn decode_tone(samples: &[f32], sample_rate: u32, freq_hz: f32) -> DecodedStream {
+    best_real(samples, sample_rate, freq_hz, &[0.0], &[])
+}
+
+/// Analyze real receiver audio (sound card, WAV, or a demodulated SSB/CW slice).
+#[must_use]
+pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -> Analysis {
+    let stft = stft_real(samples, sample_rate);
+    let spec = spectrogram(&stft);
+    let mut dets = detect_signals(&stft, opts.sensitivity);
+    dets.truncate(opts.max_channels);
+    let mut channels = Vec::new();
+    for (idx, det) in dets.into_iter().enumerate() {
+        let decoded = best_real(samples, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        if let Some(channel) =
+            accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
+        {
+            channels.push(channel);
+        }
+    }
+    channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
+    let spots = spots_from(&channels, opts);
+    Analysis {
+        sample_rate,
+        dial_khz: opts.dial_khz,
+        spectrogram: spec,
+        channels,
+        spots,
+    }
+}
+
+/// Analyze complex baseband IQ. `freq_hz` of each carrier is the offset from center.
+#[must_use]
+pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -> Analysis {
+    let mut opts = opts.clone();
+    opts.tune.source = BandSource::Iq;
+    let opts = &opts;
+    let stft = stft_iq(i, q, sample_rate);
+    let spec = spectrogram(&stft);
+    let mut dets = detect_signals(&stft, opts.sensitivity);
+    dets.truncate(opts.max_channels);
+    let mut channels = Vec::new();
+    for (idx, det) in dets.into_iter().enumerate() {
+        let decoded = best_iq(i, q, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        if let Some(channel) =
+            accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
+        {
+            channels.push(channel);
+        }
+    }
+    channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
+    let spots = spots_from(&channels, opts);
+    Analysis {
+        sample_rate,
+        dial_khz: opts.dial_khz,
+        spectrogram: spec,
+        channels,
+        spots,
+    }
+}
+
+fn best_real(
+    samples: &[f32],
+    sample_rate: u32,
+    freq_hz: f32,
+    offsets: &[f32],
+    prior: &[String],
+) -> DecodedStream {
+    let mut best: Option<DecodedStream> = None;
+    let mut best_score = i32::MIN;
+    for &off in offsets {
+        let freq = freq_hz + off;
+        if freq < 150.0 || freq > sample_rate as f32 * 0.48 {
+            continue;
+        }
+        // Narrow when the carrier is near the noise, wider when the dit is short.
+        // A second pass at the bandwidth the speed implies is the matched filter.
+        for &bw in &[32.0f32, 45.0, 70.0, 120.0, 200.0] {
+            let (env, rate) = quadrature_envelope(samples, sample_rate, freq, bw);
+            let mut decoded = decode_envelope_window(&env, rate, 1.25);
+            apply_prior(&mut decoded, prior);
+            let score = text_score(&decoded, prior);
+            if score > best_score {
+                best_score = score;
+                best = Some(decoded);
+            }
+        }
+    }
+    if let Some(found) = best.as_ref() {
+        let known = extract_sending_calls(&found.text)
+            .iter()
+            .any(|call| is_plausible_callsign(call));
+        if !known && (8.0..60.0).contains(&found.wpm) {
+            let matched = (found.wpm * 3.1).clamp(28.0, 200.0);
+            let (env, rate) = quadrature_envelope(samples, sample_rate, freq_hz, matched);
+            let mut decoded = decode_envelope_window(&env, rate, 1.25);
+            apply_prior(&mut decoded, prior);
+            let score = text_score(&decoded, prior);
+            if score > best_score {
+                best = Some(decoded);
+            }
+        }
+    }
+    best.unwrap_or(DecodedStream {
+        text: String::new(),
+        wpm: 0.0,
+        snr_db: 0.0,
+        confidence: 0.0,
+        chars: Vec::new(),
+    })
+}
+
+fn best_iq(
+    i: &[f32],
+    q: &[f32],
+    sample_rate: u32,
+    freq_hz: f32,
+    offsets: &[f32],
+    prior: &[String],
+) -> DecodedStream {
+    let mut best: Option<DecodedStream> = None;
+    let mut best_score = i32::MIN;
+    for &off in offsets {
+        for &bw in &[40.0f32, 80.0, 150.0] {
+            let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz + off, bw);
+            let decoded = decode_envelope_window(&env, rate, 1.25);
+            let score = text_score(&decoded, prior);
+            if score > best_score {
+                best_score = score;
+                best = Some(decoded);
+            }
+        }
+    }
+    best.unwrap_or(DecodedStream {
+        text: String::new(),
+        wpm: 0.0,
+        snr_db: 0.0,
+        confidence: 0.0,
+        chars: Vec::new(),
+    })
+}
+
+fn text_score(d: &DecodedStream, prior: &[String]) -> i32 {
+    let good = d.text.chars().filter(|c| c.is_ascii_alphanumeric()).count() as i32;
+    let bad = d.text.chars().filter(|c| *c == '?').count() as i32;
+    if good == 0 {
+        return i32::MIN / 4;
+    }
+    let calls = extract_sending_calls(&d.text);
+    let plausible = calls.iter().any(|call| is_plausible_callsign(call));
+    // One bonus for a real call. A long string of noise used to outrank the
+    // narrow filter that still had "DE" in it.
+    let call_bonus = if plausible { 100 } else { 0 };
+    let prior_bonus = if calls
+        .iter()
+        .any(|call| prior.iter().any(|known| known.eq_ignore_ascii_case(call)))
+    {
+        60
+    } else {
+        0
+    };
+    let words = d.text.split_whitespace();
+    let mut word_bonus = 0;
+    for word in words {
+        if word == "DE" {
+            word_bonus += 36;
+        } else if word == "CQ" || word == "TEST" {
+            word_bonus += 14;
+        } else if word == "K" || word == "599" {
+            word_bonus += 8;
+        } else if word.chars().all(|c| c.is_ascii_digit()) {
+            word_bonus += 2;
+        }
+    }
+    // Once a real call is on the page, more correctly copied text wins. A
+    // string of noise with no call does not get that reward.
+    let useful = if plausible { good } else { good.min(24) };
+    let mut score =
+        (d.confidence * 40.0) as i32 + useful - bad * 12 + call_bonus + prior_bonus + word_bonus;
+    score += d.snr_db.clamp(0.0, 18.0) as i32;
+    if (8.0..=60.0).contains(&d.wpm) {
+        score += 8;
+    }
+    score
+}
+
+/// Rewrite a one-character miss when the call list contains exactly one repair.
+fn apply_prior(stream: &mut DecodedStream, prior: &[String]) {
+    if prior.is_empty() || stream.chars.is_empty() {
+        return;
+    }
+    let mut word = String::new();
+    let mut idxs = Vec::new();
+    let mut fixes: Vec<(Vec<usize>, String)> = Vec::new();
+    for (i, timed) in stream.chars.iter().enumerate() {
+        if timed.ch == ' ' {
+            if let Some(fixed) = prior_repair(&word, prior) {
+                fixes.push((idxs.clone(), fixed));
+            }
+            word.clear();
+            idxs.clear();
+        } else {
+            word.push(timed.ch);
+            idxs.push(i);
+        }
+    }
+    if let Some(fixed) = prior_repair(&word, prior) {
+        fixes.push((idxs, fixed));
+    }
+    for (idxs, fixed) in fixes {
+        if idxs.len() != fixed.len() {
+            continue;
+        }
+        for (i, ch) in idxs.into_iter().zip(fixed.chars()) {
+            stream.chars[i].ch = ch;
+        }
+    }
+    stream.text = stream.chars.iter().map(|timed| timed.ch).collect();
+}
+
+fn prior_repair(token: &str, prior: &[String]) -> Option<String> {
+    if token.len() < 4 || !token.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut hit: Option<&str> = None;
+    for known in prior {
+        if known.len() != token.len() {
+            continue;
+        }
+        if known.eq_ignore_ascii_case(token) {
+            return None;
+        }
+        if crate::decode::levenshtein(known, token) == 1 {
+            if hit.is_some() {
+                return None;
+            }
+            hit = Some(known);
+        }
+    }
+    hit.map(|call| call.to_ascii_uppercase())
+}
+
+fn call_is_sent(text: &str, call: &str) -> bool {
+    if !is_plausible_callsign(call) {
+        return false;
+    }
+    let tokens: Vec<&str> = text
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '/')
+        .filter(|token| !token.is_empty())
+        .collect();
+    tokens.windows(2).any(|pair| {
+        let cue = pair[0].eq_ignore_ascii_case("DE")
+            || pair[0].eq_ignore_ascii_case("CQ")
+            || pair[0].eq_ignore_ascii_case("TEST");
+        let base = pair[1].split('/').next().unwrap_or("");
+        cue && base.eq_ignore_ascii_case(call)
+    })
+}
+
+fn same_carrier(a: &Spot, b: &Spot) -> bool {
+    let df = (a.frequency_hz - b.frequency_hz).abs();
+    if df < 42.0 {
+        return true;
+    }
+    if df > 220.0 {
+        return false;
+    }
+    a.callsign == b.callsign || crate::decode::levenshtein(&a.callsign, &b.callsign) <= 1
+}
+
+fn accept_channel(
+    id: u32,
+    freq: f32,
+    decoded: DecodedStream,
+    sensitivity: f32,
+) -> Option<ChannelResult> {
+    let good = decoded
+        .text
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .count();
+    let need = if sensitivity >= 1.4 { 2 } else { 3 };
+    if good < need || decoded.wpm < 5.0 {
+        return None;
+    }
+    let callsigns = extract_sending_calls(&decoded.text);
+    Some(ChannelResult {
+        id,
+        frequency_hz: freq,
+        wpm: decoded.wpm,
+        snr_db: decoded.snr_db,
+        text: decoded.text,
+        chars: decoded.chars,
+        callsigns,
+    })
+}
+
+fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
+    let time = opts.time_utc.clone().unwrap_or_else(utc_hhmm);
+    let mut spots = Vec::new();
+    for ch in channels {
+        for call in &ch.callsigns {
+            // A bare call-shaped token is how noise becomes a spot (`E5I`,
+            // `TA5H`). The sender is the call after DE, CQ, or TEST.
+            if !call_is_sent(&ch.text, call) {
+                continue;
+            }
+            let rf_hz = opts
+                .tune
+                .rf_hz(opts.dial_khz * 1000.0, f64::from(ch.frequency_hz));
+            spots.push(Spot {
+                callsign: call.clone(),
+                frequency_khz: crate::tune::round_spot_khz(rf_hz),
+                rf_hz,
+                frequency_hz: ch.frequency_hz,
+                wpm: ch.wpm,
+                snr_db: ch.snr_db,
+                time_utc: time.clone(),
+                text: ch.text.clone(),
+                confirmed: false,
+                copies: 0,
+                copies_needed: 0,
+                in_master: false,
+                quality: crate::spot::SkimQuality::Valid,
+            });
+        }
+    }
+    // A keying sideband copies the same call, or a one-character miss of it,
+    // a few tens of hertz away. A different call 50 Hz away is another station.
+    spots.sort_by(|a, b| b.snr_db.total_cmp(&a.snr_db));
+    let mut kept = Vec::new();
+    for spot in spots {
+        let echo = kept.iter().any(|other: &Spot| same_carrier(other, &spot));
+        if !echo {
+            kept.push(spot);
+        }
+    }
+    kept.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channel(text: &str, call: &str) -> ChannelResult {
+        ChannelResult {
+            id: 1,
+            frequency_hz: 1200.0,
+            wpm: 22.0,
+            snr_db: 10.0,
+            text: text.into(),
+            chars: Vec::new(),
+            callsigns: vec![call.into()],
+        }
+    }
+
+    #[test]
+    fn noise_that_looks_like_a_call_is_not_spotted() {
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            ..AnalyzeOptions::default()
+        };
+        let noise = channel("?IE? E EE I EH E5I E SE E", "E5I");
+        let faded = channel("CGI BE NIIT4I TA5H", "TA5H");
+        assert!(spots_from(&[noise, faded], &opts).is_empty());
+    }
+
+    #[test]
+    fn a_call_after_de_is_spotted() {
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            ..AnalyzeOptions::default()
+        };
+        let spots = spots_from(&[channel("CQ DE W1AW K", "W1AW")], &opts);
+        assert_eq!(spots.len(), 1);
+        assert_eq!(spots[0].callsign, "W1AW");
+    }
+
+    #[test]
+    fn a_call_after_cq_or_test_is_spotted() {
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            ..AnalyzeOptions::default()
+        };
+        let spots = spots_from(&[channel("CQ TEST K3AXLR K3AXLR", "K3AXLR")], &opts);
+        assert_eq!(spots.len(), 1);
+        assert_eq!(spots[0].callsign, "K3AXLR");
+        let cq = spots_from(&[channel("CQ W1AW", "W1AW")], &opts);
+        assert_eq!(cq.len(), 1);
+        assert_eq!(cq[0].callsign, "W1AW");
+        let bare = spots_from(&[channel("K3AXLR K3AXLR", "K3AXLR")], &opts);
+        assert!(bare.is_empty());
+    }
+}

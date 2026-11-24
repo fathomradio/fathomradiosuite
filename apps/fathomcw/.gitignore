@@ -1,0 +1,11 @@
+/target
+/hamlib/
+node_modules
+dist
+web/src/pkg
+src-tauri/target
+src-tauri/gen
+.DS_Store
+*.wav
+!web/public/*.wav
+bench/cache/

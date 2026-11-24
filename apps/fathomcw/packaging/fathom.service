@@ -1,0 +1,18 @@
+[Unit]
+Description=Fathom CW skimmer
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/fathom serve --config /etc/fathom.toml
+Restart=on-failure
+RestartSec=3
+# The process comes up even when the radio is off. CAT reconnects on its own.
+# Uncomment the account that can open the sound card and a serial port.
+# User=fathom
+# SupplementaryGroups=audio dialout
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

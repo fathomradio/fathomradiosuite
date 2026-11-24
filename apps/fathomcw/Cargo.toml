@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fathom-core",
+    "crates/fathom-rig",
+    "crates/fathom-wasm",
+    "crates/fathom-server",
+]
+# The desktop shell links a system webview. It is built with `cargo tauri`, not
+# `cargo test --workspace`.
+exclude = ["src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2

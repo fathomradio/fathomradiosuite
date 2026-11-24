@@ -1,0 +1,14 @@
+! Example Super Check Partial list for Fathom.
+! This is not a current MASTER.SCP. To use the real one, download it yourself
+! and save it as data/MASTER.SCP (or pass --master-scp). Fathom does not fetch it.
+!
+!   mkdir -p data
+!   curl -L -o data/MASTER.SCP https://www.supercheckpartial.com/MASTER.SCP
+!
+! Lines starting with ! or # are comments. One callsign per line.
+W1AW
+N4AXZR
+K3AXLR
+K7AXSS
+NQ4AXZI
+W4AXAA

@@ -1,0 +1,324 @@
+//! Browser entry points. The sample math is `fathom-core`; this crate only
+//! crosses the JavaScript boundary.
+
+use fathom_core::{
+    analyze_audio, analyze_iq, load_offline, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
+    Monitor, MonitorConfig, SampleLayout, Spot, Tune,
+};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn analyze_wav(bytes: &[u8], dial_khz: f64, sensitivity: f32) -> Result<String, JsValue> {
+    let wav = fathom_core::parse_wav(bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let opts = AnalyzeOptions {
+        dial_khz,
+        sensitivity: if sensitivity > 0.0 { sensitivity } else { 1.0 },
+        ..AnalyzeOptions::default()
+    };
+    let analysis = analyze_audio(&wav.samples, wav.sample_rate, &opts);
+    serde_json::to_string(&analysis).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+fn browser_hhmm() -> String {
+    let date = js_sys::Date::new_0();
+    format!("{:02}{:02}", date.get_utc_hours(), date.get_utc_minutes())
+}
+
+fn options(
+    dial_khz: f64,
+    sensitivity: f32,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+    iq: bool,
+) -> Result<AnalyzeOptions, JsValue> {
+    let tune = Tune::from_labels(pitch_hz, sideband, dial_reference, iq).map_err(tune_err)?;
+    Ok(AnalyzeOptions {
+        dial_khz,
+        sensitivity: if sensitivity > 0.0 { sensitivity } else { 1.0 },
+        time_utc: Some(browser_hhmm()),
+        tune,
+        ..AnalyzeOptions::default()
+    })
+}
+
+fn to_json(value: &impl serde::Serialize) -> Result<String, JsValue> {
+    serde_json::to_string(value).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+fn tune_err(err: String) -> JsValue {
+    JsValue::from_str(&err)
+}
+
+/// Decode a file to native-rate PCM without copying it. Real audio is one
+/// sample per frame. IQ stays interleaved, I then Q.
+#[wasm_bindgen]
+pub struct PreparedAudio {
+    sample_rate: u32,
+    iq: bool,
+    samples: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl PreparedAudio {
+    #[wasm_bindgen(getter)]
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn iq(&self) -> bool {
+        self.iq
+    }
+
+    pub fn samples(self) -> Vec<f32> {
+        self.samples
+    }
+}
+
+#[wasm_bindgen]
+pub fn prepare_offline(
+    bytes: &[u8],
+    hint: &str,
+    sample_rate: u32,
+) -> Result<PreparedAudio, JsValue> {
+    let recording =
+        load_offline(bytes, hint, sample_rate).map_err(|err| JsValue::from_str(&err))?;
+    Ok(PreparedAudio {
+        sample_rate: recording.sample_rate,
+        iq: recording.layout == SampleLayout::Iq,
+        samples: recording.samples,
+    })
+}
+
+/// Offline copy of PCM the browser already decoded (WAV, MP3, FLAC, Ogg, AAC).
+#[wasm_bindgen]
+pub fn analyze_pcm(
+    samples: &[f32],
+    sample_rate: u32,
+    dial_khz: f64,
+    sensitivity: f32,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+) -> Result<String, JsValue> {
+    if samples.is_empty() || sample_rate == 0 {
+        return Err(JsValue::from_str("the recording is empty"));
+    }
+    let opts = options(
+        dial_khz,
+        sensitivity,
+        pitch_hz,
+        sideband,
+        dial_reference,
+        false,
+    )?;
+    let analysis = analyze_audio(samples, sample_rate, &opts);
+    to_json(&analysis)
+}
+
+/// Offline copy of one slice of interleaved IQ, I then Q.
+#[wasm_bindgen]
+pub fn analyze_iq_pcm(
+    interleaved: &[f32],
+    sample_rate: u32,
+    dial_khz: f64,
+    sensitivity: f32,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+) -> Result<String, JsValue> {
+    if interleaved.len() < 2 || sample_rate == 0 {
+        return Err(JsValue::from_str("the recording is empty"));
+    }
+    let mut i = Vec::with_capacity(interleaved.len() / 2);
+    let mut q = Vec::with_capacity(interleaved.len() / 2);
+    for frame in interleaved.chunks_exact(2) {
+        i.push(frame[0]);
+        q.push(frame[1]);
+    }
+    let opts = options(
+        dial_khz,
+        sensitivity,
+        pitch_hz,
+        sideband,
+        dial_reference,
+        true,
+    )?;
+    let analysis = analyze_iq(&i, &q, sample_rate, &opts);
+    to_json(&analysis)
+}
+
+/// Offline copy of a file. `hint` is auto, wav, mp3, flac, ogg, s16, f32, u8, cf32, cs16, or cu8.
+#[wasm_bindgen]
+pub fn analyze_file(
+    bytes: &[u8],
+    hint: &str,
+    sample_rate: u32,
+    dial_khz: f64,
+    sensitivity: f32,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+) -> Result<String, JsValue> {
+    let recording =
+        load_offline(bytes, hint, sample_rate).map_err(|err| JsValue::from_str(&err))?;
+    let iq = recording.layout == SampleLayout::Iq;
+    let opts = options(
+        dial_khz,
+        sensitivity,
+        pitch_hz,
+        sideband,
+        dial_reference,
+        iq,
+    )?;
+    let (real, imag) = recording.channels();
+    let analysis = match recording.layout {
+        SampleLayout::Real => analyze_audio(&real, recording.sample_rate, &opts),
+        SampleLayout::Iq => analyze_iq(
+            &real,
+            imag.as_deref().unwrap_or(&[]),
+            recording.sample_rate,
+            &opts,
+        ),
+    };
+    to_json(&analysis)
+}
+
+#[wasm_bindgen]
+pub struct LiveDecoder {
+    inner: Monitor,
+}
+
+#[wasm_bindgen]
+impl LiveDecoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(sample_rate: u32, dial_khz: f64) -> LiveDecoder {
+        let mut cfg = MonitorConfig::audio(sample_rate.max(1));
+        cfg.dial_khz = dial_khz;
+        LiveDecoder {
+            inner: Monitor::new(cfg),
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) -> String {
+        self.inner.set_time_utc(browser_hhmm());
+        let update = self.inner.push_real(samples);
+        serde_json::to_string(&update).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// Dial, sidetone, and sideband for the next block. `auto` sideband is CW.
+    pub fn configure(
+        &mut self,
+        dial_khz: f64,
+        pitch_hz: f64,
+        sideband: &str,
+        dial_reference: &str,
+    ) -> Result<(), JsValue> {
+        let tune =
+            Tune::from_labels(pitch_hz, sideband, dial_reference, false).map_err(tune_err)?;
+        self.inner.set_dial_khz(dial_khz);
+        self.inner.set_tune(tune);
+        Ok(())
+    }
+
+    /// Detector openness. 1.0 is normal. Higher hears weaker carriers.
+    pub fn set_sensitivity(&mut self, sensitivity: f32) {
+        self.inner.set_sensitivity(sensitivity);
+    }
+}
+
+/// Exact RF of a carrier, in hertz. `iq` uses center + offset and ignores the pitch.
+#[wasm_bindgen]
+pub fn tune_rf_hz(
+    dial_hz: f64,
+    offset_hz: f64,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+    iq: bool,
+) -> Result<f64, JsValue> {
+    let tune = Tune::from_labels(pitch_hz, sideband, dial_reference, iq).map_err(tune_err)?;
+    Ok(tune.rf_hz(dial_hz, offset_hz))
+}
+
+/// Spot frequency in kHz, rounded to 0.1.
+#[wasm_bindgen]
+pub fn tune_spot_khz(
+    dial_hz: f64,
+    offset_hz: f64,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+    iq: bool,
+) -> Result<f64, JsValue> {
+    let tune = Tune::from_labels(pitch_hz, sideband, dial_reference, iq).map_err(tune_err)?;
+    Ok(tune.spot_khz(dial_hz, offset_hz))
+}
+
+/// Running double-copy and Master.scp check for one receiver.
+#[wasm_bindgen]
+pub struct SpotQuality {
+    ledger: CopyLedger,
+    master: MasterList,
+    cfg: ConfirmConfig,
+}
+
+#[wasm_bindgen]
+impl SpotQuality {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        master_text: &str,
+        copies: u32,
+        master_copies: u32,
+        window_secs: f64,
+        tolerance_khz: f64,
+    ) -> SpotQuality {
+        let mut cfg = ConfirmConfig::default();
+        if copies > 0 {
+            cfg.copies = copies;
+        }
+        if master_copies > 0 {
+            cfg.master_copies = master_copies;
+        }
+        if window_secs > 0.0 {
+            cfg.window_secs = window_secs as u64;
+        }
+        if tolerance_khz > 0.0 {
+            cfg.tolerance_khz = tolerance_khz;
+        }
+        SpotQuality {
+            ledger: CopyLedger::default(),
+            master: MasterList::parse(master_text),
+            cfg,
+        }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn master_calls(&self) -> u32 {
+        self.master.len() as u32
+    }
+
+    /// Tag `spots_json` and return every call still inside the window.
+    pub fn assess(&mut self, spots_json: &str, at_secs: f64) -> Result<String, JsValue> {
+        let spots: Vec<Spot> =
+            serde_json::from_str(spots_json).map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let update = self
+            .ledger
+            .observe(&spots, at_secs.max(0.0) as u64, &self.master, &self.cfg);
+        to_json(&update.spots)
+    }
+}
+
+/// Dial to command so `rf_hz` is heard at the sidetone.
+#[wasm_bindgen]
+pub fn tune_qsy_hz(
+    rf_hz: f64,
+    pitch_hz: f64,
+    sideband: &str,
+    dial_reference: &str,
+    iq: bool,
+) -> Result<f64, JsValue> {
+    let tune = Tune::from_labels(pitch_hz, sideband, dial_reference, iq).map_err(tune_err)?;
+    Ok(tune.qsy_hz(rf_hz))
+}

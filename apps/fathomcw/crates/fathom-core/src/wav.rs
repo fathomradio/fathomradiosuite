@@ -1,0 +1,220 @@
+//! Minimal WAV reader and writer: 16-bit PCM and 32-bit float, mono or stereo.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::Path;
+
+#[derive(Debug)]
+pub enum WavError {
+    Io(std::io::Error),
+    Format(&'static str),
+}
+
+impl std::fmt::Display for WavError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Format(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+impl std::error::Error for WavError {}
+
+impl From<std::io::Error> for WavError {
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct WavData {
+    pub sample_rate: u32,
+    pub samples: Vec<f32>,
+}
+
+pub fn read_wav(path: impl AsRef<Path>) -> Result<WavData, WavError> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    parse_wav(&bytes)
+}
+
+pub fn write_wav(path: impl AsRef<Path>, sample_rate: u32, samples: &[f32]) -> Result<(), WavError> {
+    let mut file = File::create(path)?;
+    file.write_all(&encode_wav(sample_rate, samples))?;
+    Ok(())
+}
+
+#[must_use]
+pub fn encode_wav(sample_rate: u32, samples: &[f32]) -> Vec<u8> {
+    let data_len = samples.len() * 2;
+    let mut out = Vec::with_capacity(44 + data_len);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    let byte_rate = sample_rate * 2;
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes()); // block align
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data_len as u32).to_le_bytes());
+    for &s in samples {
+        let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+pub fn parse_wav(bytes: &[u8]) -> Result<WavData, WavError> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(WavError::Format("not a RIFF WAVE file"));
+    }
+    let mut pos = 12usize;
+    let mut audio_format = 0u16;
+    let mut channels = 0u16;
+    let mut sample_rate = 0u32;
+    let mut bits = 0u16;
+    let mut data: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        let start = pos + 8;
+        let end = start.saturating_add(size).min(bytes.len());
+        let chunk = &bytes[start..end];
+        if id == b"fmt " && chunk.len() >= 16 {
+            audio_format = u16::from_le_bytes(chunk[0..2].try_into().unwrap());
+            channels = u16::from_le_bytes(chunk[2..4].try_into().unwrap());
+            sample_rate = u32::from_le_bytes(chunk[4..8].try_into().unwrap());
+            bits = u16::from_le_bytes(chunk[14..16].try_into().unwrap());
+        } else if id == b"data" {
+            data = Some(chunk);
+        }
+        pos = start + size + (size & 1);
+    }
+    let data = data.ok_or(WavError::Format("missing data chunk"))?;
+    if sample_rate == 0 || channels == 0 {
+        return Err(WavError::Format("incomplete fmt chunk"));
+    }
+    let samples = match (audio_format, bits) {
+        (1, 8) | (0xFFFE, 8) => decode_u8(data, channels)?,
+        (1, 16) | (0xFFFE, 16) => decode_i16(data, channels)?,
+        (1, 24) | (0xFFFE, 24) => decode_i24(data, channels)?,
+        (3, 32) => decode_f32(data, channels)?,
+        (1, 32) => decode_i32(data, channels)?,
+        _ => return Err(WavError::Format("need 8, 16, or 24-bit PCM, or 32-bit float WAV")),
+    };
+    Ok(WavData { sample_rate, samples })
+}
+
+fn decode_u8(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
+    mix(data, channels as usize, 1, |frame| {
+        frame.iter().map(|b| (f32::from(*b) - 128.0) / 128.0).sum::<f32>()
+    })
+}
+
+fn decode_i24(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
+    mix(data, channels as usize, 3, |frame| {
+        frame
+            .chunks_exact(3)
+            .map(|b| {
+                let mut value = i32::from_le_bytes([b[0], b[1], b[2], 0]);
+                value = (value << 8) >> 8;
+                value as f32 / 8_388_608.0
+            })
+            .sum()
+    })
+}
+
+fn mix(data: &[u8], channels: usize, width: usize, frame_sum: impl Fn(&[u8]) -> f32) -> Result<Vec<f32>, WavError> {
+    if channels == 0 || width == 0 {
+        return Err(WavError::Format("empty wav"));
+    }
+    let frame = channels * width;
+    let frames = data.len() / frame;
+    let mut out = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let start = i * frame;
+        out.push(frame_sum(&data[start..start + frame]) / channels as f32);
+    }
+    Ok(out)
+}
+
+fn decode_i16(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
+    let ch = channels as usize;
+    let frame = ch * 2;
+    if frame == 0 || data.len() < frame {
+        return Err(WavError::Format("empty wav"));
+    }
+    let frames = data.len() / frame;
+    let mut out = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let mut acc = 0.0f32;
+        for c in 0..ch {
+            let o = i * frame + c * 2;
+            let v = i16::from_le_bytes([data[o], data[o + 1]]);
+            acc += v as f32 / 32768.0;
+        }
+        out.push(acc / ch as f32);
+    }
+    Ok(out)
+}
+
+fn decode_i32(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
+    let ch = channels as usize;
+    let frame = ch * 4;
+    let frames = data.len() / frame.max(1);
+    let mut out = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let mut acc = 0.0f32;
+        for c in 0..ch {
+            let o = i * frame + c * 4;
+            if o + 4 > data.len() {
+                break;
+            }
+            let v = i32::from_le_bytes(data[o..o + 4].try_into().unwrap());
+            acc += v as f32 / i32::MAX as f32;
+        }
+        out.push(acc / ch as f32);
+    }
+    Ok(out)
+}
+
+fn decode_f32(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
+    let ch = channels as usize;
+    let frame = ch * 4;
+    let frames = data.len() / frame.max(1);
+    let mut out = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let mut acc = 0.0f32;
+        for c in 0..ch {
+            let o = i * frame + c * 4;
+            if o + 4 > data.len() {
+                break;
+            }
+            acc += f32::from_le_bytes(data[o..o + 4].try_into().unwrap());
+        }
+        out.push(acc / ch as f32);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_pcm16() {
+        let samples = [0.0, 0.5, -0.5, 0.25];
+        let bytes = encode_wav(8_000, &samples);
+        let wav = parse_wav(&bytes).unwrap();
+        assert_eq!(wav.sample_rate, 8_000);
+        assert_eq!(wav.samples.len(), 4);
+        assert!((wav.samples[1] - 0.5).abs() < 0.001);
+    }
+}

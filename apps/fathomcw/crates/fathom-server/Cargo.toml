@@ -1,0 +1,34 @@
+[package]
+name = "fathom-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fathom listener: web UI, telnet spots, sound card, and CAT"
+publish = false
+
+[[bin]]
+name = "fathom"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+clap = { version = "=4.5.23", features = ["derive"] }
+cpal = "=0.15.3"
+fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
+fathom-rig = { path = "../fathom-rig" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time", "fs"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+parking_lot = "0.12"
+
+[dev-dependencies]
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tokio-tungstenite = "0.24"
+tower = { version = "0.5", features = ["util"] }

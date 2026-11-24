@@ -1,0 +1,52 @@
+//! Fathom's Morse decoder.
+//!
+//! The same code runs on a Raspberry Pi, in a desktop shell, and in the
+//! browser via WebAssembly. One passband comes back as a spectrum plus an
+//! independent decoder on every carrier, each with its own speed.
+
+#![forbid(unsafe_code)]
+
+mod analyze;
+mod bench;
+mod callsign;
+mod decode;
+mod detect;
+mod envelope;
+mod fft;
+mod generate;
+mod ingest;
+mod monitor;
+mod morse;
+mod practice;
+mod quality;
+mod spot;
+mod tune;
+mod wav;
+
+pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult};
+pub use bench::{bench_cpu, bench_table, BenchRow};
+pub use callsign::{call_occurrences, extract_sending_calls, is_callsign, is_plausible_callsign};
+pub use decode::{char_accuracy, levenshtein};
+pub use generate::{
+    demo_recording, render_audio, render_iq, ExpectedStation, Fist, Station, MIX_PEAK,
+};
+pub use ingest::{load_offline, Recording, SampleLayout};
+pub use monitor::{Monitor, MonitorConfig, MonitorUpdate};
+pub use morse::{decode_morse, encode_morse};
+pub use practice::{
+    normalize_practice, practice_cer, practice_word_accuracy, resample_linear, score_practice,
+    score_practice_chunked, PracticeCopy,
+};
+pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
+pub use spot::{
+    activity_tag, format_cluster_spot, parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality,
+    Spot,
+};
+pub use tune::{round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
+pub use wav::{parse_wav, read_wav, write_wav, WavData, WavError};
+
+/// Audio frequency of a display-spectrogram bin center, in hertz.
+#[must_use]
+pub fn bin_center_hz(bin: usize, bin_hz: f32) -> f32 {
+    (bin as f32 + 0.5) * bin_hz
+}

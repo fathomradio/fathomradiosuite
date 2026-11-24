@@ -1,0 +1,13 @@
+{
+  "build": {
+    "beforeBundleCommand": {
+      "script": "node ../scripts/require-hamlib.cjs",
+      "cwd": "."
+    }
+  },
+  "bundle": {
+    "resources": {
+      "../hamlib/hamlib-w64-4.7.2/bin/*.dll": ""
+    }
+  }
+}

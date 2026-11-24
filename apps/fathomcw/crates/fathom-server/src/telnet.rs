@@ -1,0 +1,1001 @@
+//! Local telnet spot port for N1MM+ and an RBN Aggregator.
+//!
+//! The session speaks the same prompt, `DX de` columns, and `SKIMMER/SETT`
+//! reply those programs already send to a skimmer. It never opens a connection
+//! of its own.
+
+use parking_lot::Mutex;
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use fathom_core::{parse_skimmer_spot, SkimQuality};
+use socket2::{SockRef, TcpKeepalive};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast;
+
+const PROMPT_CALL: &str = "Please enter your callsign:";
+const PROMPT_PASSWORD: &str = "Please enter your password:";
+
+/// Who this port says it is. Nothing here is sent off the machine.
+#[derive(Clone, Debug)]
+pub struct TelnetIdentity {
+    pub spotter: String,
+    pub version: String,
+    pub password: Option<String>,
+    pub grid: String,
+    pub qth: String,
+    /// Shared with the listener so SKIMMER/SETT follows the VFO.
+    pub dial_khz: Arc<Mutex<f64>>,
+}
+
+/// How long a telnet spot is kept, and how many.
+pub const HISTORY_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+pub const HISTORY_MAX_COUNT: usize = 500;
+/// CW Skimmer Server does not dump its whole log on login. A short tail is enough
+/// for a client that connects a moment late; `SH/DX` still reads the capped log.
+pub const LOGIN_REPLAY: usize = 10;
+
+#[derive(Clone, Debug)]
+struct SpotEntry {
+    at: SystemTime,
+    line: String,
+}
+
+/// Cluster lines kept for `SH/DX` and a short login replay.
+#[derive(Clone, Debug, Default)]
+pub struct SpotHistory {
+    entries: Vec<SpotEntry>,
+}
+
+impl SpotHistory {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, line: String) {
+        self.push_at(line, SystemTime::now());
+    }
+
+    pub fn push_at(&mut self, line: String, at: SystemTime) {
+        self.entries.push(SpotEntry { at, line });
+        self.prune(SystemTime::now());
+    }
+
+    pub fn prune(&mut self, now: SystemTime) {
+        let cutoff = now.checked_sub(HISTORY_MAX_AGE).unwrap_or(UNIX_EPOCH);
+        self.entries.retain(|entry| entry.at >= cutoff);
+        if self.entries.len() > HISTORY_MAX_COUNT {
+            let extra = self.entries.len() - HISTORY_MAX_COUNT;
+            self.entries.drain(0..extra);
+        }
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .map(|entry| entry.line.clone())
+            .collect()
+    }
+
+    /// The few newest spots a new login should see.
+    #[must_use]
+    pub fn replay(&self) -> Vec<String> {
+        let lines = self.lines();
+        let start = lines.len().saturating_sub(LOGIN_REPLAY);
+        lines[start..].to_vec()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ClientFilter {
+    qualities: Vec<SkimQuality>,
+    cq_only: bool,
+    band: Option<String>,
+    freq_min: Option<f64>,
+    freq_max: Option<f64>,
+    /// `*` matches any run, `?` matches one character. Compared to the call.
+    call_pattern: Option<String>,
+    wpm_min: Option<i32>,
+    wpm_max: Option<i32>,
+}
+
+impl Default for ClientFilter {
+    fn default() -> Self {
+        Self {
+            qualities: vec![SkimQuality::Valid, SkimQuality::Qsy],
+            cq_only: false,
+            band: None,
+            freq_min: None,
+            freq_max: None,
+            call_pattern: None,
+            wpm_min: None,
+            wpm_max: None,
+        }
+    }
+}
+
+pub async fn serve(
+    addr: String,
+    spots: broadcast::Sender<String>,
+    history: Arc<Mutex<SpotHistory>>,
+    identity: TelnetIdentity,
+    ready: Arc<AtomicBool>,
+    clients: Arc<AtomicUsize>,
+    qsy: Option<std::sync::mpsc::Sender<f64>>,
+) -> Result<(), String> {
+    let listener = TcpListener::bind(&addr)
+        .await
+        .map_err(|err| format!("telnet {addr}: {err}"))?;
+    ready.store(true, Ordering::Relaxed);
+    let identity = Arc::new(identity);
+    loop {
+        let (socket, _) = listener.accept().await.map_err(|err| err.to_string())?;
+        let spots = spots.subscribe();
+        let identity = Arc::clone(&identity);
+        let history = Arc::clone(&history);
+        let clients = Arc::clone(&clients);
+        let qsy = qsy.clone();
+        tokio::spawn(async move {
+            clients.fetch_add(1, Ordering::Relaxed);
+            let _ = session(socket, spots, history, &identity, qsy).await;
+            clients.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+}
+
+async fn session(
+    socket: TcpStream,
+    mut spots: broadcast::Receiver<String>,
+    history: Arc<Mutex<SpotHistory>>,
+    identity: &TelnetIdentity,
+    qsy: Option<std::sync::mpsc::Sender<f64>>,
+) -> io::Result<()> {
+    let _ = arm_keepalive(&socket);
+    let (read, mut write) = socket.into_split();
+    let mut read = tokio::io::BufReader::new(read);
+    let banner = format!(
+        "Welcome to the Fathom telnet cluster port!\r\nFathom {}  spotter {}\r\n{PROMPT_CALL} ",
+        identity.version,
+        fathom_core::spotter_id(&identity.spotter)
+    );
+    write.write_all(banner.as_bytes()).await?;
+    write.flush().await?;
+    let Some(call) = next_line(&mut read).await? else {
+        return Ok(());
+    };
+    let call = call.to_ascii_uppercase();
+    if !login_call_ok(&call) {
+        write.write_all(b"Callsign not recognized.\r\n").await?;
+        return Ok(());
+    }
+    if let Some(expected) = &identity.password {
+        write
+            .write_all(format!("{PROMPT_PASSWORD} ").as_bytes())
+            .await?;
+        write.flush().await?;
+        let Some(got) = next_line(&mut read).await? else {
+            return Ok(());
+        };
+        if got != *expected {
+            write.write_all(b"Password not recognized.\r\n").await?;
+            return Ok(());
+        }
+    }
+    let hello = format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp());
+    write.write_all(hello.as_bytes()).await?;
+    let mut filter = ClientFilter::default();
+    {
+        let backlog = history.lock().replay();
+        for line in backlog.iter().filter(|line| filter.allows(line)) {
+            write.write_all(line.as_bytes()).await?;
+            write.write_all(b"\r\n").await?;
+        }
+    }
+    write.flush().await?;
+    loop {
+        tokio::select! {
+            incoming = next_line(&mut read) => {
+                let Some(text) = incoming? else { break };
+                match command(&text) {
+                    Command::Bye => {
+                        write.write_all(b"73\r\n").await?;
+                        break;
+                    }
+                    Command::Show(limit) => {
+                        let backlog = history.lock().lines();
+                        let matched: Vec<_> = backlog.iter().filter(|line| filter.allows(line)).collect();
+                        let start = matched.len().saturating_sub(limit);
+                        for line in &matched[start..] {
+                            write.write_all(line.as_bytes()).await?;
+                            write.write_all(b"\r\n").await?;
+                        }
+                        write.write_all(format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Quality(next) => {
+                        filter.qualities = next;
+                        write.write_all(format!("SKIMMERQUALITY {}\r\n{call} de FATHOM {} Fathom >\r\n", filter.label(), utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::CqOnly(on) => {
+                        filter.cq_only = on;
+                        let which = if on { "CQ" } else { "ALL" };
+                        write.write_all(format!("filter {which}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Sett => {
+                        write.write_all(sett_reply(identity).as_bytes()).await?;
+                        write.write_all(format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Qsy(khz) => {
+                        if let Some(tx) = &qsy {
+                            let _ = tx.send(khz * 1000.0);
+                        }
+                        write.write_all(format!("QSY {khz:.1}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::NoFilter => {
+                        filter = ClientFilter::default();
+                        write.write_all(format!("SET/NOFILTER\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Band(band) => {
+                        filter.band = Some(band.clone());
+                        write.write_all(format!("filter BAND {band}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Freq(lo, hi) => {
+                        filter.freq_min = Some(lo.min(hi));
+                        filter.freq_max = Some(lo.max(hi));
+                        write.write_all(format!("filter FREQ {lo:.1} {hi:.1}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::CallPat(pattern) => {
+                        filter.call_pattern = Some(pattern.clone());
+                        write.write_all(format!("filter CALL {pattern}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Wpm(lo, hi) => {
+                        filter.wpm_min = Some(lo.min(hi));
+                        filter.wpm_max = Some(lo.max(hi));
+                        write.write_all(format!("filter WPM {lo} {hi}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Ignore => {}
+                    Command::Unknown => {
+                        write.write_all(format!("Unknown command\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                }
+            }
+            spot = spots.recv() => {
+                match spot {
+                    Ok(text) => {
+                        if filter.allows(&text) {
+                            write.write_all(text.as_bytes()).await?;
+                            write.write_all(b"\r\n").await?;
+                            write.flush().await?;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::warn!(
+                            dropped = skipped,
+                            client = %call,
+                            "telnet client lagged; spots were dropped"
+                        );
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TCP keepalives so a quiet logger is not dropped by a NAT.
+fn arm_keepalive(stream: &TcpStream) -> io::Result<()> {
+    let sock = SockRef::from(stream);
+    sock.set_keepalive(true)?;
+    let keepalive = TcpKeepalive::new()
+        .with_time(Duration::from_secs(30))
+        .with_interval(Duration::from_secs(10));
+    sock.set_tcp_keepalive(&keepalive)
+}
+
+fn login_call_ok(call: &str) -> bool {
+    let base = call.split('/').next().unwrap_or(call);
+    fathom_core::is_plausible_callsign(base)
+}
+
+fn sett_reply(identity: &TelnetIdentity) -> String {
+    let call = identity
+        .spotter
+        .split('-')
+        .next()
+        .unwrap_or(identity.spotter.as_str())
+        .trim();
+    let dial = *identity.dial_khz.lock();
+    format!(
+        "Callsign={call}\r\nGrid={grid}\r\nQTH={qth}\r\nSoft=Fathom\r\nVersion={version}\r\nSpotter={spotter}\r\nDial={dial:.1}\r\nBand={band}\r\nCQOnly=0\r\n",
+        grid = identity.grid,
+        qth = identity.qth,
+        version = identity.version,
+        spotter = fathom_core::spotter_id(&identity.spotter),
+        band = band_of(dial),
+    )
+}
+
+#[must_use]
+pub fn band_of(khz: f64) -> &'static str {
+    match khz {
+        1_800.0..=2_000.0 => "160",
+        3_500.0..=4_000.0 => "80",
+        // 60 m channelized allocation (US channels and the WRC segment).
+        5_330.0..=5_407.0 => "60",
+        7_000.0..=7_300.0 => "40",
+        10_100.0..=10_150.0 => "30",
+        14_000.0..=14_350.0 => "20",
+        18_068.0..=18_168.0 => "17",
+        21_000.0..=21_450.0 => "15",
+        24_890.0..=24_990.0 => "12",
+        28_000.0..=29_700.0 => "10",
+        50_000.0..=54_000.0 => "6",
+        _ => "CW",
+    }
+}
+
+fn utc_stamp() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let tod = secs % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    let hh = tod / 3_600;
+    let mm = (tod % 3_600) / 60;
+    format!("{year:04}-{month:02}-{day:02} {hh:02}{mm:02}Z")
+}
+
+/// Howard Hinnant's civil_from_days, days since 1970-01-01.
+fn civil_from_days(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let year = (if month <= 2 { y + 1 } else { y }) as i32;
+    (year, month, day)
+}
+
+#[derive(Debug)]
+enum Command {
+    Bye,
+    Show(usize),
+    Quality(Vec<SkimQuality>),
+    CqOnly(bool),
+    Sett,
+    Qsy(f64),
+    NoFilter,
+    Band(String),
+    Freq(f64, f64),
+    CallPat(String),
+    Wpm(i32, i32),
+    Ignore,
+    Unknown,
+}
+
+fn command(text: &str) -> Command {
+    let text = text.trim();
+    if text.is_empty() {
+        return Command::Ignore;
+    }
+    let upper = text.to_ascii_uppercase();
+    if matches!(upper.as_str(), "BYE" | "QUIT" | "EXIT") {
+        return Command::Bye;
+    }
+    if upper.starts_with("SH/DX") || upper.starts_with("SHOW/DX") {
+        let n = upper
+            .split_whitespace()
+            .nth(1)
+            .and_then(|word| word.parse().ok())
+            .unwrap_or(10);
+        return Command::Show(n.clamp(1, 100));
+    }
+    if upper.starts_with("SET/SKIMMERQUALITY")
+        || upper.starts_with("SKIMMER/QUALITY")
+        || upper.starts_with("SKIMMERQUALITY")
+        || upper.starts_with("SET DX EXTENSION")
+    {
+        return Command::Quality(parse_qualities(&upper));
+    }
+    if upper == "SET/NOFILTER" {
+        return Command::NoFilter;
+    }
+    if upper.starts_with("SET/FILTER") {
+        let mut words = upper.split_whitespace();
+        let _ = words.next();
+        return match words.next().unwrap_or("ALL") {
+            "CQ" => Command::CqOnly(true),
+            "ALL" => Command::CqOnly(false),
+            "BAND" => Command::Band(words.next().unwrap_or("").to_string()),
+            "FREQ" => {
+                let lo = words
+                    .next()
+                    .and_then(|word| word.parse().ok())
+                    .unwrap_or(0.0);
+                let hi = words
+                    .next()
+                    .and_then(|word| word.parse().ok())
+                    .unwrap_or(lo);
+                Command::Freq(lo, hi)
+            }
+            "CALL" => Command::CallPat(words.next().unwrap_or("*").to_string()),
+            "WPM" => {
+                let lo = words.next().and_then(|word| word.parse().ok()).unwrap_or(0);
+                let hi = words
+                    .next()
+                    .and_then(|word| word.parse().ok())
+                    .unwrap_or(999);
+                Command::Wpm(lo, hi)
+            }
+            _ => Command::Unknown,
+        };
+    }
+    if upper.starts_with("SKIMMER/SETT") || upper == "SETT" {
+        return Command::Sett;
+    }
+    if let Some(rest) = upper.strip_prefix("SKIMMER/QSY") {
+        let khz = rest.trim().parse().unwrap_or(0.0);
+        return Command::Qsy(khz);
+    }
+    Command::Unknown
+}
+
+fn call_match(pattern: &str, call: &str) -> bool {
+    fn rec(pattern: &[u8], call: &[u8]) -> bool {
+        match (pattern.first(), call.first()) {
+            (None, None) => true,
+            (Some(b'*'), _) => {
+                rec(&pattern[1..], call) || (!call.is_empty() && rec(pattern, &call[1..]))
+            }
+            (Some(b'?'), Some(_)) => rec(&pattern[1..], &call[1..]),
+            (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => rec(&pattern[1..], &call[1..]),
+            _ => false,
+        }
+    }
+    rec(pattern.as_bytes(), call.as_bytes())
+}
+
+fn parse_qualities(upper: &str) -> Vec<SkimQuality> {
+    let arg = upper
+        .split_once(|ch: char| ch.is_whitespace())
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    if arg.is_empty() || arg == "ALL" || arg.contains("EXTENSION") {
+        return vec![SkimQuality::Valid, SkimQuality::Busted, SkimQuality::Qsy];
+    }
+    let mut out = Vec::new();
+    for word in arg.split(|ch: char| ch == ',' || ch.is_whitespace()) {
+        if let Some(quality) = SkimQuality::parse(word) {
+            if !out.contains(&quality) {
+                out.push(quality);
+            }
+        }
+    }
+    if out.is_empty() {
+        ClientFilter::default().qualities
+    } else {
+        out
+    }
+}
+
+impl ClientFilter {
+    fn allows(&self, line: &str) -> bool {
+        let Some(spot) = parse_skimmer_spot(line) else {
+            return false;
+        };
+        if self.cq_only && spot.activity != "CQ" {
+            return false;
+        }
+        if let Some(band) = &self.band {
+            if !band.eq_ignore_ascii_case(band_of(spot.frequency_khz)) {
+                return false;
+            }
+        }
+        if let Some(min) = self.freq_min {
+            if spot.frequency_khz < min {
+                return false;
+            }
+        }
+        if let Some(max) = self.freq_max {
+            if spot.frequency_khz > max {
+                return false;
+            }
+        }
+        if let Some(pattern) = &self.call_pattern {
+            if !call_match(pattern, &spot.call) {
+                return false;
+            }
+        }
+        if let Some(min) = self.wpm_min {
+            if spot.wpm < min {
+                return false;
+            }
+        }
+        if let Some(max) = self.wpm_max {
+            if spot.wpm > max {
+                return false;
+            }
+        }
+        self.qualities.contains(&spot.quality)
+    }
+
+    fn label(&self) -> String {
+        if self.qualities.len() == 3 {
+            return "ALL".into();
+        }
+        self.qualities
+            .iter()
+            .map(|quality| quality.label())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+const MAX_LINE: usize = 4096;
+
+/// Read one line, swallowing telnet IAC negotiation so a callsign stays text.
+/// A client that never sends a newline cannot grow this buffer past [`MAX_LINE`].
+async fn next_line<R: AsyncReadExt + Unpin>(read: &mut R) -> io::Result<Option<String>> {
+    let mut buf = Vec::new();
+    let mut overflow = false;
+    let mut byte = [0_u8; 1];
+    loop {
+        let n = read.read(&mut byte).await?;
+        if n == 0 {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        if byte[0] == 255 {
+            if read.read(&mut byte).await? == 0 {
+                break;
+            }
+            match byte[0] {
+                255 => buf.push(255),
+                250 => {
+                    let mut prev = 0_u8;
+                    loop {
+                        if read.read(&mut byte).await? == 0 {
+                            break;
+                        }
+                        if prev == 255 && byte[0] == 240 {
+                            break;
+                        }
+                        prev = byte[0];
+                    }
+                }
+                251 | 252 | 253 | 254 => {
+                    let _ = read.read(&mut byte).await?;
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+        if byte[0] != b'\r' {
+            if buf.len() < MAX_LINE {
+                buf.push(byte[0]);
+            } else {
+                overflow = true;
+            }
+        }
+    }
+    if overflow {
+        return Ok(Some(String::new()));
+    }
+    Ok(Some(String::from_utf8_lossy(&buf).trim().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathom_core::{format_cluster_spot, SkimQuality, Spot};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::time::{timeout, Duration};
+
+    fn identity() -> TelnetIdentity {
+        TelnetIdentity {
+            spotter: "N0CALL".into(),
+            version: "0.1.0".into(),
+            password: None,
+            grid: "FN31".into(),
+            qth: "local".into(),
+            dial_khz: Arc::new(Mutex::new(7000.0)),
+        }
+    }
+
+    fn spot(call: &str, text: &str, quality: SkimQuality) -> String {
+        format_cluster_spot(
+            "N0CALL",
+            &Spot {
+                callsign: call.into(),
+                frequency_khz: 7000.4,
+                rf_hz: 7_000_400.0,
+                frequency_hz: 400.0,
+                wpm: 18.0,
+                snr_db: 24.0,
+                time_utc: "1730".into(),
+                text: text.into(),
+                confirmed: true,
+                copies: 2,
+                copies_needed: 2,
+                in_master: false,
+                quality,
+            },
+        )
+    }
+
+    async fn gather_until<R: tokio::io::AsyncReadExt + Unpin>(
+        read: &mut R,
+        needle: &str,
+    ) -> String {
+        let mut buf = Vec::new();
+        let mut byte = [0_u8; 1];
+        loop {
+            let text = String::from_utf8_lossy(&buf);
+            if text.contains(needle) {
+                return text.into_owned();
+            }
+            if read.read(&mut byte).await.unwrap() == 0 {
+                return text.into_owned();
+            }
+            buf.push(byte[0]);
+        }
+    }
+
+    async fn read_prompt_and_call(
+        addr: std::net::SocketAddr,
+        call: &str,
+    ) -> (
+        BufReader<tokio::net::tcp::OwnedReadHalf>,
+        tokio::net::tcp::OwnedWriteHalf,
+    ) {
+        let client = TcpStream::connect(addr).await.unwrap();
+        let (read, mut write) = client.into_split();
+        let mut lines = BufReader::new(read);
+        let banner = gather_until(&mut lines, PROMPT_CALL).await;
+        assert!(banner.contains(PROMPT_CALL), "{banner}");
+        write
+            .write_all(format!("{call}\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut hello = String::new();
+        lines.read_line(&mut hello).await.unwrap();
+        assert!(hello.contains("de FATHOM"), "{hello}");
+        assert!(hello.contains("Fathom >"), "{hello}");
+        (lines, write)
+    }
+
+    #[tokio::test]
+    async fn n1mm_columns_and_aggregator_comment_parse() {
+        let (tx, _) = broadcast::channel(8);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let incoming = tx.clone();
+        let history = Arc::new(Mutex::new(SpotHistory::new()));
+        let past = Arc::clone(&history);
+        let who = identity();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let _ = session(socket, incoming.subscribe(), past, &who, None).await;
+        });
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let line = spot("W1AW", "CQ CQ DE W1AW W1AW", SkimQuality::Valid);
+        history.lock().push(line.clone());
+        tx.send(line.clone()).unwrap();
+        let mut got = String::new();
+        lines.read_line(&mut got).await.unwrap();
+        let got = got.trim();
+        let parsed = parse_skimmer_spot(got).unwrap_or_else(|| panic!("{got}"));
+        assert_eq!(parsed.spotter, "N0CALL-#");
+        assert!((parsed.frequency_khz - 7000.4).abs() < 0.05);
+        assert_eq!(parsed.call, "W1AW");
+        assert_eq!(parsed.snr_db, 24);
+        assert_eq!(parsed.wpm, 18);
+        assert_eq!(parsed.activity, "CQ");
+        assert_eq!(parsed.quality, SkimQuality::Valid);
+        assert_eq!(parsed.time_utc, "1730");
+        assert_eq!(&got.as_bytes()[..5], b"DX de");
+
+        write.write_all(b"SH/DX 5\r\n").await.unwrap();
+        let mut shown = String::new();
+        lines.read_line(&mut shown).await.unwrap();
+        assert!(parse_skimmer_spot(shown.trim()).is_some(), "{shown}");
+        let mut prompt = String::new();
+        lines.read_line(&mut prompt).await.unwrap();
+        assert!(prompt.contains("Fathom >"), "{prompt}");
+
+        write
+            .write_all(b"SET/SKIMMERQUALITY BUSTED\r\n")
+            .await
+            .unwrap();
+        let mut ack = String::new();
+        lines.read_line(&mut ack).await.unwrap();
+        assert!(ack.contains("BUSTED"), "{ack}");
+        let mut prompt = String::new();
+        lines.read_line(&mut prompt).await.unwrap();
+        tx.send(spot("W1AW", "CQ DE W1AW", SkimQuality::Valid))
+            .unwrap();
+        let hidden = timeout(
+            Duration::from_millis(150),
+            lines.read_line(&mut String::new()),
+        )
+        .await;
+        assert!(
+            hidden.is_err(),
+            "a VALID spot must stay off a BUSTED filter"
+        );
+        tx.send(spot("W1AXAX", "CQ DE W1AXAX", SkimQuality::Busted))
+            .unwrap();
+        let mut bust = String::new();
+        lines.read_line(&mut bust).await.unwrap();
+        assert_eq!(
+            parse_skimmer_spot(bust.trim()).unwrap().quality,
+            SkimQuality::Busted
+        );
+
+        write.write_all(b"SKIMMER/SETT\r\n").await.unwrap();
+        let mut body = String::new();
+        loop {
+            let mut row = String::new();
+            lines.read_line(&mut row).await.unwrap();
+            if row.contains("Fathom >") {
+                break;
+            }
+            body.push_str(&row);
+        }
+        assert!(body.contains("Callsign=N0CALL"), "{body}");
+        assert!(body.contains("Grid=FN31"), "{body}");
+        assert!(body.contains("Band=40"), "{body}");
+        assert!(!body.to_ascii_lowercase().contains("reversebeacon.net"));
+
+        write.write_all(b"BYE\r\n").await.unwrap();
+        let mut bye = String::new();
+        lines.read_line(&mut bye).await.unwrap();
+        assert!(bye.contains("73"), "{bye}");
+    }
+
+    #[tokio::test]
+    async fn two_clients_both_receive_the_same_spot() {
+        let (tx, _) = broadcast::channel(8);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let history = Arc::new(Mutex::new(SpotHistory::new()));
+        let tx_loop = tx.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let rx = tx_loop.subscribe();
+                let history = Arc::clone(&history);
+                let who = identity();
+                tokio::spawn(async move {
+                    let _ = session(socket, rx, history, &who, None).await;
+                });
+            }
+        });
+        let (mut a_lines, _a_write) = read_prompt_and_call(addr, "W1AW").await;
+        let (mut b_lines, _b_write) = read_prompt_and_call(addr, "N4AXZR").await;
+        tx.send(spot("K3AXLR", "CQ DE K3AXLR K3AXLR", SkimQuality::Valid))
+            .unwrap();
+        let mut a = String::new();
+        let mut b = String::new();
+        a_lines.read_line(&mut a).await.unwrap();
+        b_lines.read_line(&mut b).await.unwrap();
+        assert_eq!(parse_skimmer_spot(a.trim()).unwrap().call, "K3AXLR");
+        assert_eq!(parse_skimmer_spot(b.trim()).unwrap().call, "K3AXLR");
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_is_refused() {
+        let (tx, _) = broadcast::channel(4);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut who = identity();
+        who.password = Some("secret".into());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let _ = session(
+                socket,
+                tx.subscribe(),
+                Arc::new(Mutex::new(SpotHistory::new())),
+                &who,
+                None,
+            )
+            .await;
+        });
+        let client = TcpStream::connect(addr).await.unwrap();
+        let (read, mut write) = client.into_split();
+        let mut lines = BufReader::new(read);
+        let banner = gather_until(&mut lines, PROMPT_CALL).await;
+        assert!(banner.contains(PROMPT_CALL));
+        write.write_all(b"W4AXAA\r\n").await.unwrap();
+        let password = gather_until(&mut lines, PROMPT_PASSWORD).await;
+        assert!(password.contains(PROMPT_PASSWORD), "{password}");
+        write.write_all(b"nope\r\n").await.unwrap();
+        let mut denied = String::new();
+        lines.read_line(&mut denied).await.unwrap();
+        assert!(denied.contains("Password not recognized"), "{denied}");
+    }
+
+    #[tokio::test]
+    async fn keepalive_is_enabled_on_the_accepted_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            arm_keepalive(&socket).unwrap();
+            assert!(SockRef::from(&socket).keepalive().unwrap());
+            socket
+        });
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let _held = server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_huge_line_is_dropped() {
+        let mut data = vec![b'Q'; 100_000];
+        data.push(b'\n');
+        let mut read = &data[..];
+        let line = next_line(&mut read).await.unwrap().unwrap();
+        assert!(line.is_empty(), "{len}", len = line.len());
+        assert!(read.is_empty());
+    }
+
+    #[test]
+    fn quality_words_and_show_commands_parse() {
+        assert!(matches!(command("bye"), Command::Bye));
+        assert!(matches!(command("SH/DX"), Command::Show(10)));
+        assert!(matches!(command("sh/dx 3"), Command::Show(3)));
+        match command("SET/SKIMMERQUALITY VALID,QSY") {
+            Command::Quality(tags) => {
+                assert_eq!(tags, vec![SkimQuality::Valid, SkimQuality::Qsy]);
+            }
+            other => panic!("{other:?}"),
+        }
+        match command("SET/FILTER CQ") {
+            Command::CqOnly(true) => {}
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(command("SKIMMER/SETT"), Command::Sett));
+        assert!(matches!(command("SET/NOFILTER"), Command::NoFilter));
+        assert!(matches!(command("SET/FILTER BAND 40"), Command::Band(band) if band == "40"));
+        assert!(matches!(
+            command("SET/FILTER WPM 15 30"),
+            Command::Wpm(15, 30)
+        ));
+    }
+
+    #[test]
+    fn a_client_can_keep_one_band_one_call_and_a_speed_range() {
+        let mut filter = ClientFilter::default();
+        filter.band = Some("40".into());
+        filter.call_pattern = Some("W1*".into());
+        filter.wpm_min = Some(15);
+        filter.wpm_max = Some(25);
+        let line = spot("W1AW", "CQ DE W1AW", SkimQuality::Valid);
+        assert!(filter.allows(&line), "{line}");
+        filter.call_pattern = Some("K*".into());
+        assert!(!filter.allows(&line));
+        filter.call_pattern = Some("W1*".into());
+        filter.band = Some("20".into());
+        assert!(!filter.allows(&line));
+    }
+
+    #[test]
+    fn sixty_meters_follows_the_live_dial() {
+        assert_eq!(band_of(5_357.0), "60");
+        assert_eq!(band_of(5_403.5), "60");
+        assert_eq!(band_of(7_000.0), "40");
+        let who = identity();
+        *who.dial_khz.lock() = 5_357.0;
+        let body = sett_reply(&who);
+        assert!(body.contains("Dial=5357.0"), "{body}");
+        assert!(body.contains("Band=60"), "{body}");
+        *who.dial_khz.lock() = 14_025.0;
+        let body = sett_reply(&who);
+        assert!(body.contains("Band=20"), "{body}");
+        assert!(body.contains("Dial=14025.0"), "{body}");
+    }
+
+    #[test]
+    fn history_drops_old_spots_and_stops_at_five_hundred() {
+        let mut history = SpotHistory::new();
+        let now = SystemTime::now();
+        history.push_at("old".into(), now - Duration::from_secs(31 * 60));
+        assert!(
+            history.is_empty(),
+            "a spot older than 30 minutes is dropped"
+        );
+        for i in 0..600 {
+            history.push_at(format!("line {i}"), now);
+        }
+        assert_eq!(history.len(), HISTORY_MAX_COUNT);
+        let lines = history.lines();
+        assert_eq!(lines.first().map(String::as_str), Some("line 100"));
+        assert_eq!(lines.last().map(String::as_str), Some("line 599"));
+        assert_eq!(history.replay().len(), LOGIN_REPLAY);
+        assert_eq!(
+            history.replay().last().map(String::as_str),
+            Some("line 599")
+        );
+    }
+
+    #[tokio::test]
+    async fn login_replays_a_short_tail_and_show_can_ask_for_more() {
+        let (tx, _) = broadcast::channel(8);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let history = Arc::new(Mutex::new(SpotHistory::new()));
+        for n in 0..25 {
+            history
+                .lock()
+                .push(spot("W1AW", &format!("CQ DE W1AW {n}"), SkimQuality::Valid));
+        }
+        let past = Arc::clone(&history);
+        let who = identity();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let _ = session(socket, tx.subscribe(), past, &who, None).await;
+        });
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let mut replayed = 0;
+        loop {
+            let mut line = String::new();
+            match timeout(Duration::from_millis(200), lines.read_line(&mut line)).await {
+                Ok(Ok(n)) if n > 0 && line.starts_with("DX de") => replayed += 1,
+                _ => break,
+            }
+        }
+        assert_eq!(replayed, LOGIN_REPLAY, "login must not dump the whole log");
+        write.write_all(b"SH/DX 20\r\n").await.unwrap();
+        let mut shown = 0;
+        loop {
+            let mut line = String::new();
+            lines.read_line(&mut line).await.unwrap();
+            if line.contains("Fathom >") {
+                break;
+            }
+            if line.starts_with("DX de") {
+                shown += 1;
+            }
+        }
+        assert_eq!(shown, 20);
+    }
+}

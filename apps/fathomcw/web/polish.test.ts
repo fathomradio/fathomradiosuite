@@ -1,0 +1,107 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { ColumnRing, absorbColumns } from "./src/column-ring.ts"
+import { capText, clearCopy, followChannels, toggleLock } from "./src/copy-pane.ts"
+import { applySpotFeed, mergeSpots, sortSpots, spotsToAdif, spotsToCsv, type TrackedSpot } from "./src/spots-view.ts"
+import { nudgeHz, offsetHzInView, readWaterfall, scaleSample, visibleBins, DEFAULT_WATERFALL } from "./src/waterfall-view.ts"
+import type { Channel, Spot } from "./src/types.ts"
+
+test("arrow keys step 10 Hz, and shift steps 50 Hz", () => {
+  assert.equal(nudgeHz(false), 10)
+  assert.equal(nudgeHz(true), 50)
+})
+
+test("waterfall settings survive a reload and reject junk", () => {
+  const saved = readWaterfall(JSON.stringify({ ...DEFAULT_WATERFALL, zoom: 4, palette: "heat", paused: true }))
+  assert.equal(saved.zoom, 4)
+  assert.equal(saved.palette, "heat")
+  assert.equal(saved.paused, true)
+  assert.equal(readWaterfall("{").palette, "ocean")
+  assert.equal(readWaterfall(JSON.stringify({ zoom: 99, floor: -3 })).zoom, 16)
+})
+
+test("zoom centers the window and a click fraction stays inside it", () => {
+  const view = { ...DEFAULT_WATERFALL, zoom: 2, centerHz: 1000 }
+  const window = visibleBins(0, 10, 200, view)
+  assert.ok(window.bin1 - window.bin0 <= 100)
+  assert.ok(window.minHz <= 1000)
+  const hz = offsetHzInView(0.5, 0, 10, 200, view)
+  assert.ok(hz >= window.minHz)
+  assert.ok(hz <= window.minHz + (window.bin1 - window.bin0) * 10)
+})
+
+test("floor and contrast lift a sample", () => {
+  const view = { ...DEFAULT_WATERFALL, floor: 0.25, range: 0.5 }
+  assert.equal(scaleSample(0.25, view), 0)
+  assert.equal(scaleSample(0.75, view), 1)
+})
+
+test("absorbing columns replaces the passband and keeps a fixed history", () => {
+  const ring = new ColumnRing()
+  assert.equal(absorbColumns(ring, 2, 4, [1, 1, 2, 2], 1, true), 2)
+  assert.equal(absorbColumns(ring, 2, 4, [9, 9], 1, true), 1)
+  assert.deepEqual(Array.from(ring.snapshot()), [9, 9])
+})
+
+test("the column ring overwrites the oldest column instead of concatenating", () => {
+  const ring = new ColumnRing()
+  ring.reset(2, 2)
+  assert.equal(ring.push([1, 2, 3, 4]), 2)
+  assert.equal(ring.push([5, 6]), 1)
+  assert.deepEqual(Array.from(ring.snapshot()), [3, 4, 5, 6])
+})
+
+test("locked copy stays put and the buffer is capped", () => {
+  const channels: Channel[] = [
+    { id: 1, frequencyHz: 700, wpm: 20, snrDb: 10, text: "CQ", callsigns: [] },
+    { id: 2, frequencyHz: 900, wpm: 18, snrDb: 8, text: "DE", callsigns: [] },
+  ]
+  let rows = followChannels([], channels, false)
+  rows = toggleLock(rows, 1)
+  const next = followChannels(rows, [{ ...channels[0], text: "CQ DE W1AW" }, channels[1]], false)
+  assert.equal(next[0].text, "CQ")
+  assert.equal(next[1].text, "DE")
+  assert.equal(followChannels(next, channels, true)[1].text, "DE")
+  assert.equal(clearCopy(next)[1].text, "")
+  assert.equal(capText("x".repeat(5000)).length, 4000)
+})
+
+function spot(call: string, khz: number, wpm = 20): Spot {
+  return {
+    callsign: call,
+    frequencyKhz: khz,
+    frequencyHz: 400,
+    wpm,
+    snrDb: 12,
+    timeUtc: "1730",
+    text: "CQ",
+    confirmed: call === "W1AW",
+  }
+}
+
+test("spots age out, sort, and export to CSV and ADIF", () => {
+  const now = 10_000
+  let rows = mergeSpots([], [spot("W1AW", 7000.4), spot("K3AXLR", 14025)], now, 1000)
+  rows = mergeSpots(rows, [spot("W1AW", 7000.4)], now + 2000, 1000)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].callsign, "W1AW")
+  const tracked = [
+    { ...spot("K3AXLR", 14025, 30), seenAt: 1 },
+    { ...spot("W1AW", 7000.4, 18), seenAt: 2 },
+  ] as TrackedSpot[]
+  const sorted = sortSpots(tracked, { band: "", call: "", validity: "all", sort: "khz", descending: false })
+  assert.equal(sorted[0].callsign, "W1AW")
+  const csv = spotsToCsv(sorted)
+  assert.ok(csv.startsWith("call,khz"))
+  assert.ok(csv.includes("W1AW,7000.4"))
+  const hidden = new Set<string>()
+  const cleared = applySpotFeed(tracked, tracked, now, 10_000, hidden)
+  hidden.add("W1AW|7000.4")
+  const afterClear = applySpotFeed(cleared, tracked, now, 10_000, hidden)
+  assert.equal(afterClear.some((row) => row.callsign === "W1AW"), false)
+  const adif = spotsToAdif([tracked[1]], "20261122")
+  assert.ok(adif.includes("<CALL:4>W1AW"))
+  assert.ok(adif.includes("<MODE:2>CW"))
+  assert.ok(adif.includes("<QSO_DATE:8>20261122"))
+  assert.ok(adif.includes("<EOR>"))
+})

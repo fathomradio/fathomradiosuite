@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-tune-qsy"
+description = "Read and change the CAT radio. FATHOM_CAT overrides the saved link."
+commands.allow = ["tune_qsy", "cat_presets", "cat_ports", "cat_status", "cat_test", "cat_apply"]

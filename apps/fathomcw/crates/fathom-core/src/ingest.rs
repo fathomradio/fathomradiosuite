@@ -1,0 +1,283 @@
+//! Offline recordings: containers the browser already understands, plus the
+//! raw and IQ files common on the air.
+
+use crate::wav::{parse_wav, WavData, WavError};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SampleLayout {
+    /// One real sample per frame (a sound card, a WAV, an MP3).
+    Real,
+    /// Interleaved complex samples, I then Q (an SDR recording).
+    Iq,
+}
+
+#[derive(Clone, Debug)]
+pub struct Recording {
+    pub sample_rate: u32,
+    pub layout: SampleLayout,
+    pub samples: Vec<f32>,
+    pub format: String,
+}
+
+impl Recording {
+    #[must_use]
+    pub fn channels(&self) -> (Vec<f32>, Option<Vec<f32>>) {
+        match self.layout {
+            SampleLayout::Real => (self.samples.clone(), None),
+            SampleLayout::Iq => {
+                let mut i = Vec::with_capacity(self.samples.len() / 2);
+                let mut q = Vec::with_capacity(self.samples.len() / 2);
+                for frame in self.samples.chunks_exact(2) {
+                    i.push(frame[0]);
+                    q.push(frame[1]);
+                }
+                (i, Some(q))
+            }
+        }
+    }
+}
+
+/// Load a file for offline copying.
+///
+/// `hint` is `auto`, `wav`, `s16`, `f32`, `u8`, `cf32`, `cs16`, or `cu8`.
+/// Raw and IQ files have no header, so `sample_rate` is required for those.
+/// `auto` accepts WAV and, when the crate is built with codecs, MP3, FLAC,
+/// and Ogg Vorbis.
+pub fn load_offline(bytes: &[u8], hint: &str, sample_rate: u32) -> Result<Recording, String> {
+    let hint = hint.trim().to_ascii_lowercase();
+    let hint = hint.strip_prefix('.').unwrap_or(&hint);
+    match hint {
+        "s16" | "s16le" | "pcm" => Ok(raw_s16(bytes, sample_rate)?),
+        "f32" | "f32le" => Ok(raw_f32(bytes, sample_rate)?),
+        "u8" => Ok(raw_u8(bytes, sample_rate)?),
+        "cf32" | "iq" | "cfloat" => Ok(iq_f32(bytes, sample_rate)?),
+        "cs16" => Ok(iq_s16(bytes, sample_rate)?),
+        "cu8" => Ok(iq_u8(bytes, sample_rate)?),
+        "wav" | "wave" => wav_recording(bytes),
+        "mp3" | "flac" | "ogg" | "oga" | "vorbis" => decode_container(bytes),
+        "auto" | "" => load_auto(bytes, sample_rate),
+        other => Err(format!(
+            "unknown format '{other}'. Use auto, wav, mp3, flac, ogg, s16, f32, u8, cf32, cs16, or cu8."
+        )),
+    }
+}
+
+fn decode_container(bytes: &[u8]) -> Result<Recording, String> {
+    #[cfg(feature = "codecs")]
+    {
+        decode_symphonia(bytes)
+    }
+    #[cfg(not(feature = "codecs"))]
+    {
+        let _ = bytes;
+        Err("this build has no MP3, FLAC, or Ogg decoder. Use a WAV, or build Fathom with codec support.".into())
+    }
+}
+
+fn load_auto(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        return wav_recording(bytes);
+    }
+    #[cfg(feature = "codecs")]
+    {
+        let _ = sample_rate;
+        return decode_symphonia(bytes);
+    }
+    #[cfg(not(feature = "codecs"))]
+    {
+        let _ = sample_rate;
+        Err("this file is not a WAV. Name a raw format (s16, f32, cf32, cs16, cu8) or build with codec support for MP3, FLAC, and Ogg.".into())
+    }
+}
+
+fn wav_recording(bytes: &[u8]) -> Result<Recording, String> {
+    let wav = parse_wav(bytes).map_err(|err: WavError| err.to_string())?;
+    Ok(from_real(wav, "wav"))
+}
+
+fn from_real(wav: WavData, format: &str) -> Recording {
+    Recording {
+        sample_rate: wav.sample_rate,
+        layout: SampleLayout::Real,
+        samples: wav.samples,
+        format: format.to_string(),
+    }
+}
+
+fn require_rate(sample_rate: u32) -> Result<u32, String> {
+    if sample_rate == 0 {
+        Err("raw and IQ files need a sample rate".into())
+    } else {
+        Ok(sample_rate)
+    }
+}
+
+fn raw_s16(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Real,
+        samples,
+        format: "s16le".into(),
+    })
+}
+
+fn raw_f32(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Real,
+        samples,
+        format: "f32le".into(),
+    })
+}
+
+fn raw_u8(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .iter()
+        .map(|b| (f32::from(*b) - 128.0) / 128.0)
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Real,
+        samples,
+        format: "u8".into(),
+    })
+}
+
+fn iq_f32(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Iq,
+        samples,
+        format: "cf32".into(),
+    })
+}
+
+fn iq_s16(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Iq,
+        samples,
+        format: "cs16".into(),
+    })
+}
+
+fn iq_u8(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
+    let rate = require_rate(sample_rate)?;
+    let samples = bytes
+        .iter()
+        .map(|b| (f32::from(*b) - 127.5) / 128.0)
+        .collect();
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Iq,
+        samples,
+        format: "cu8".into(),
+    })
+}
+
+#[cfg(feature = "codecs")]
+fn decode_symphonia(bytes: &[u8]) -> Result<Recording, String> {
+    use std::io::Cursor;
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let cursor = Cursor::new(bytes.to_vec());
+    let source = MediaSourceStream::new(Box::new(cursor), Default::default());
+    let probed = symphonia::default::get_probe()
+        .format(
+            &Hint::new(),
+            source,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|err| format!("could not read this audio file ({err})"))?;
+    let mut format = probed.format;
+    let track = format
+        .default_track()
+        .ok_or("audio file has no playable track")?;
+    let track_id = track.id;
+    let rate = track.codec_params.sample_rate.unwrap_or(48_000);
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|err| format!("no decoder for this file ({err})"))?;
+    let mut samples = Vec::new();
+    while let Ok(packet) = format.next_packet() {
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(decoded) => decoded,
+            Err(_) => continue,
+        };
+        let spec = *decoded.spec();
+        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+        buffer.copy_interleaved_ref(decoded);
+        let channels = spec.channels.count().max(1);
+        for frame in buffer.samples().chunks(channels) {
+            let sum: f32 = frame.iter().copied().sum();
+            samples.push(sum / channels as f32);
+        }
+    }
+    if samples.is_empty() {
+        return Err("the file decoded to silence".into());
+    }
+    Ok(Recording {
+        sample_rate: rate,
+        layout: SampleLayout::Real,
+        samples,
+        format: "container".into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s16_and_cf32_roundtrip_shape() {
+        let pcm = [0_i16, 16384, -16384];
+        let mut bytes = Vec::new();
+        for sample in pcm {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        let rec = load_offline(&bytes, "s16", 8_000).unwrap();
+        assert_eq!(rec.layout, SampleLayout::Real);
+        assert_eq!(rec.samples.len(), 3);
+        assert!((rec.samples[1] - 0.5).abs() < 0.01);
+
+        let mut iq = Vec::new();
+        for sample in [0.25_f32, -0.5, 0.0, 1.0] {
+            iq.extend_from_slice(&sample.to_le_bytes());
+        }
+        let rec = load_offline(&iq, "cf32", 48_000).unwrap();
+        assert_eq!(rec.layout, SampleLayout::Iq);
+        let (i, q) = rec.channels();
+        assert_eq!(i.len(), 2);
+        assert!((q.unwrap()[0] + 0.5).abs() < 1e-5);
+    }
+}

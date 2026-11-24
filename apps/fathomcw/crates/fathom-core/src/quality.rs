@@ -1,0 +1,768 @@
+//! When a decode is allowed to become a published spot.
+//!
+//! A call is confirmed after enough independent copies land near the same
+//! frequency inside a time window. Repeating the call in one transmission
+//! counts. Decoding that same audio again a second later does not. Calls in
+//! a Super Check Partial `MASTER.SCP` file can be confirmed sooner. A
+//! one-character miss at the same frequency is folded into the likelier call
+//! instead of being spotted on its own.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use crate::callsign::{call_occurrences, is_plausible_callsign};
+use crate::decode::levenshtein;
+use crate::spot::{SkimQuality, Spot};
+
+/// How many copies it takes to publish.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct ConfirmConfig {
+    /// Copies required for a call that is not in Master.scp.
+    pub copies: u32,
+    /// Copies required for a call that is in Master.scp.
+    pub master_copies: u32,
+    /// How long a copy still counts, in seconds. Ten minutes.
+    pub window_secs: u64,
+    /// Two decodes farther apart than this are different spots, in kHz.
+    pub tolerance_khz: f64,
+    /// A later decode inside this gap is the same transmission, not a new copy.
+    pub independent_secs: u64,
+}
+
+impl Default for ConfirmConfig {
+    fn default() -> Self {
+        Self {
+            copies: 2,
+            master_copies: 1,
+            window_secs: 600,
+            tolerance_khz: 0.2,
+            independent_secs: 20,
+        }
+    }
+}
+
+/// Callsigns from a Super Check Partial `MASTER.SCP` file.
+#[derive(Clone, Debug, Default)]
+pub struct MasterList {
+    calls: HashSet<String>,
+}
+
+impl MasterList {
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let mut calls = HashSet::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(['!', '#', ';', '/']) {
+                continue;
+            }
+            let token = line.split_whitespace().next().unwrap_or("");
+            let call = token.split('/').next().unwrap_or("").to_ascii_uppercase();
+            if is_plausible_callsign(&call) {
+                calls.insert(call);
+            }
+        }
+        Self { calls }
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|err| format!("Master.scp {}: {err}", path.display()))?;
+        let list = Self::parse(&text);
+        if list.is_empty() {
+            return Err(format!("Master.scp {} has no callsigns", path.display()));
+        }
+        Ok(list)
+    }
+
+    /// An explicit path must exist and contain calls. With no path, load
+    /// `data/MASTER.SCP` when that file is present, otherwise an empty list.
+    /// Nothing is downloaded.
+    pub fn open(path: Option<&Path>) -> Result<Self, String> {
+        if let Some(path) = path {
+            return Self::load(path);
+        }
+        let bundled = Path::new("data/MASTER.SCP");
+        if bundled.is_file() {
+            return Self::load(bundled);
+        }
+        Ok(Self::default())
+    }
+
+    #[must_use]
+    pub fn contains(&self, call: &str) -> bool {
+        let base = call.split('/').next().unwrap_or(call).to_ascii_uppercase();
+        self.calls.contains(&base)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.calls.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.calls.is_empty()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Sighting {
+    spot: Spot,
+    at_secs: u64,
+    copies: u32,
+    published: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PendingBust {
+    heard: String,
+    freq: f64,
+    at_secs: u64,
+    spot: Spot,
+    emitted: bool,
+}
+
+/// Copies heard so far. One ledger per receiver.
+#[derive(Clone, Debug, Default)]
+pub struct CopyLedger {
+    sightings: Vec<Sighting>,
+    /// Last confirmed frequency of a call, kept after the copy window expires.
+    homes: Vec<(String, f64)>,
+    busts: Vec<PendingBust>,
+}
+
+/// Spots to show, and the ones that just became publishable.
+#[derive(Clone, Debug)]
+pub struct QualityUpdate {
+    pub spots: Vec<Spot>,
+    pub publish: Vec<Spot>,
+}
+
+impl CopyLedger {
+    pub fn observe(
+        &mut self,
+        incoming: &[Spot],
+        at_secs: u64,
+        master: &MasterList,
+        cfg: &ConfirmConfig,
+    ) -> QualityUpdate {
+        self.sightings
+            .retain(|sighting| at_secs.saturating_sub(sighting.at_secs) <= cfg.window_secs);
+        self.busts
+            .retain(|bust| at_secs.saturating_sub(bust.at_secs) <= cfg.window_secs);
+        let mut batch: Vec<Spot> = incoming
+            .iter()
+            .filter(|spot| is_plausible_callsign(&spot.callsign))
+            .cloned()
+            .collect();
+        batch.sort_by(|a, b| b.snr_db.total_cmp(&a.snr_db));
+        let mut claimed: Vec<(String, f64)> = Vec::new();
+        for spot in &batch {
+            let call = self.canonical(spot, at_secs, master, cfg, &claimed);
+            if call != spot.callsign.to_ascii_uppercase() {
+                self.note_bust(spot, at_secs);
+            }
+            if call == spot.callsign.to_ascii_uppercase() {
+                self.absorb_weaker(&call, spot.frequency_khz, master, cfg);
+            }
+            let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
+            self.credit(call.clone(), spot, copies, at_secs, cfg);
+            claimed.push((call, spot.frequency_khz));
+        }
+        self.snapshot(at_secs, master, cfg)
+    }
+
+    fn canonical(
+        &self,
+        spot: &Spot,
+        at_secs: u64,
+        master: &MasterList,
+        cfg: &ConfirmConfig,
+        claimed: &[(String, f64)],
+    ) -> String {
+        let call = spot.callsign.to_ascii_uppercase();
+        if master.contains(&call) {
+            return call;
+        }
+        let mut partners: Vec<String> = Vec::new();
+        let mut add = |other: String| {
+            if other != call
+                && levenshtein(&call, &other) == 1
+                && !partners.iter().any(|have| have == &other)
+            {
+                partners.push(other);
+            }
+        };
+        for (other, freq) in claimed {
+            if near(spot.frequency_khz, *freq, cfg.tolerance_khz) {
+                add(other.clone());
+            }
+        }
+        for sighting in &self.sightings {
+            if at_secs.saturating_sub(sighting.at_secs) > cfg.window_secs {
+                continue;
+            }
+            if near(
+                spot.frequency_khz,
+                sighting.spot.frequency_khz,
+                cfg.tolerance_khz,
+            ) {
+                add(sighting.spot.callsign.clone());
+            }
+        }
+        let in_master: Vec<String> = partners
+            .iter()
+            .filter(|other| master.contains(other))
+            .cloned()
+            .collect();
+        if in_master.len() == 1 {
+            return in_master[0].clone();
+        }
+        if let Some(winner) = unique_leader(&in_master, &self.sightings) {
+            return winner;
+        }
+        if let Some((other, _)) = claimed.iter().find(|(other, freq)| {
+            partners.iter().any(|partner| partner == other)
+                && near(spot.frequency_khz, *freq, cfg.tolerance_khz)
+        }) {
+            return other.clone();
+        }
+        partners
+            .into_iter()
+            .filter(|other| {
+                copies_of(other, spot.frequency_khz, &self.sightings, cfg)
+                    > call_occurrences(&spot.text, &call)
+            })
+            .max_by_key(|other| copies_of(other, spot.frequency_khz, &self.sightings, cfg))
+            .unwrap_or(call)
+    }
+
+    /// A weaker one-character miss already on this frequency takes the winner's call.
+    fn absorb_weaker(&mut self, winner: &str, freq: f64, master: &MasterList, cfg: &ConfirmConfig) {
+        for sighting in &mut self.sightings {
+            let other = sighting.spot.callsign.clone();
+            if other == winner || master.contains(&other) {
+                continue;
+            }
+            if levenshtein(winner, &other) != 1 {
+                continue;
+            }
+            if !near(freq, sighting.spot.frequency_khz, cfg.tolerance_khz) {
+                continue;
+            }
+            sighting.spot.callsign = winner.to_string();
+        }
+    }
+
+    fn credit(
+        &mut self,
+        call: String,
+        spot: &Spot,
+        copies: u32,
+        at_secs: u64,
+        cfg: &ConfirmConfig,
+    ) {
+        if let Some(prev) = self.sightings.iter_mut().rev().find(|sighting| {
+            sighting.spot.callsign == call
+                && near(
+                    sighting.spot.frequency_khz,
+                    spot.frequency_khz,
+                    cfg.tolerance_khz,
+                )
+                && at_secs.saturating_sub(sighting.at_secs) < cfg.independent_secs
+        }) {
+            if copies > prev.copies {
+                prev.copies = copies;
+            }
+            if spot.snr_db > prev.spot.snr_db {
+                let published = prev.published;
+                prev.spot = labeled(spot, &call);
+                prev.published = published;
+            }
+            return;
+        }
+        let mut stored = labeled(spot, &call);
+        stored.frequency_khz = spot.frequency_khz;
+        self.sightings.push(Sighting {
+            spot: stored,
+            at_secs,
+            copies,
+            published: false,
+        });
+    }
+
+    fn snapshot(
+        &mut self,
+        at_secs: u64,
+        master: &MasterList,
+        cfg: &ConfirmConfig,
+    ) -> QualityUpdate {
+        let mut groups: Vec<Group> = Vec::new();
+        for (index, sighting) in self.sightings.iter().enumerate() {
+            if at_secs.saturating_sub(sighting.at_secs) > cfg.window_secs {
+                continue;
+            }
+            if let Some(group) = groups.iter_mut().find(|group| {
+                group.call == sighting.spot.callsign
+                    && near(
+                        group.freq_khz,
+                        sighting.spot.frequency_khz,
+                        cfg.tolerance_khz,
+                    )
+            }) {
+                group.copies += sighting.copies;
+                group.published |= sighting.published;
+                group.indexes.push(index);
+                if sighting.spot.snr_db > group.spot.snr_db {
+                    group.spot = sighting.spot.clone();
+                    group.freq_khz = sighting.spot.frequency_khz;
+                }
+            } else {
+                groups.push(Group {
+                    call: sighting.spot.callsign.clone(),
+                    freq_khz: sighting.spot.frequency_khz,
+                    copies: sighting.copies,
+                    published: sighting.published,
+                    spot: sighting.spot.clone(),
+                    indexes: vec![index],
+                });
+            }
+        }
+        let mut spots = Vec::new();
+        let mut publish = Vec::new();
+        for group in groups {
+            let in_master = master.contains(&group.call);
+            let needed = if in_master {
+                cfg.master_copies
+            } else {
+                cfg.copies
+            }
+            .max(1);
+            let confirmed = group.copies >= needed;
+            let fresh = confirmed && !group.published;
+            if fresh {
+                for index in &group.indexes {
+                    self.sightings[*index].published = true;
+                }
+            }
+            let mut spot = group.spot;
+            spot.callsign = group.call.clone();
+            spot.confirmed = confirmed;
+            spot.copies = group.copies;
+            spot.copies_needed = needed;
+            spot.in_master = in_master;
+            if fresh {
+                spot.quality = self.classify(&group.call, group.freq_khz, cfg);
+                self.note_home(&group.call, group.freq_khz, cfg);
+                publish.push(spot.clone());
+            }
+            spots.push(spot);
+        }
+        for bust in &mut self.busts {
+            if bust.emitted {
+                continue;
+            }
+            let confirmed_near = spots.iter().any(|spot| {
+                spot.confirmed && near(spot.frequency_khz, bust.freq, cfg.tolerance_khz)
+            });
+            if !confirmed_near {
+                continue;
+            }
+            bust.emitted = true;
+            let mut spot = bust.spot.clone();
+            spot.callsign = bust.heard.clone();
+            spot.confirmed = true;
+            spot.quality = SkimQuality::Busted;
+            publish.push(spot);
+        }
+        spots.sort_by(|a, b| a.frequency_khz.total_cmp(&b.frequency_khz));
+        QualityUpdate { spots, publish }
+    }
+
+    fn classify(&self, call: &str, freq: f64, cfg: &ConfirmConfig) -> SkimQuality {
+        let known = self.homes.iter().any(|(home, _)| home == call);
+        let here = self
+            .homes
+            .iter()
+            .any(|(home, old)| home == call && near(*old, freq, cfg.tolerance_khz));
+        if known && !here {
+            SkimQuality::Qsy
+        } else {
+            SkimQuality::Valid
+        }
+    }
+
+    fn note_home(&mut self, call: &str, freq: f64, cfg: &ConfirmConfig) {
+        if let Some(home) = self
+            .homes
+            .iter_mut()
+            .find(|(home, old)| home == call && near(*old, freq, cfg.tolerance_khz))
+        {
+            home.1 = freq;
+            return;
+        }
+        self.homes.retain(|(home, _)| home != call);
+        self.homes.push((call.to_string(), freq));
+    }
+
+    fn note_bust(&mut self, spot: &Spot, at_secs: u64) {
+        let heard = spot.callsign.to_ascii_uppercase();
+        let already = self.busts.iter().any(|bust| {
+            !bust.emitted && bust.heard == heard && (bust.freq - spot.frequency_khz).abs() < 1.0
+        });
+        if already {
+            return;
+        }
+        self.busts.push(PendingBust {
+            heard,
+            freq: spot.frequency_khz,
+            at_secs,
+            spot: spot.clone(),
+            emitted: false,
+        });
+    }
+}
+
+struct Group {
+    call: String,
+    freq_khz: f64,
+    copies: u32,
+    published: bool,
+    spot: Spot,
+    indexes: Vec<usize>,
+}
+
+fn labeled(spot: &Spot, call: &str) -> Spot {
+    let mut spot = spot.clone();
+    spot.callsign = call.to_string();
+    spot
+}
+
+fn near(a: f64, b: f64, tolerance_khz: f64) -> bool {
+    (a - b).abs() <= tolerance_khz + 1e-6
+}
+
+fn copies_of(call: &str, freq: f64, sightings: &[Sighting], cfg: &ConfirmConfig) -> u32 {
+    sightings
+        .iter()
+        .filter(|sighting| {
+            sighting.spot.callsign == call
+                && near(sighting.spot.frequency_khz, freq, cfg.tolerance_khz)
+        })
+        .map(|sighting| sighting.copies)
+        .sum()
+}
+
+fn unique_leader(calls: &[String], sightings: &[Sighting]) -> Option<String> {
+    let mut best: Option<(String, u32)> = None;
+    let mut tie = false;
+    for call in calls {
+        let copies = sightings
+            .iter()
+            .filter(|sighting| sighting.spot.callsign == *call)
+            .map(|sighting| sighting.copies)
+            .sum();
+        match &best {
+            Some((_, n)) if copies == *n => tie = true,
+            Some((_, n)) if copies > *n => {
+                best = Some((call.clone(), copies));
+                tie = false;
+            }
+            None => best = Some((call.clone(), copies)),
+            _ => {}
+        }
+    }
+    if tie {
+        None
+    } else {
+        best.map(|(call, _)| call)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot(call: &str, khz: f64, snr: f32, text: &str) -> Spot {
+        Spot {
+            callsign: call.into(),
+            frequency_khz: khz,
+            rf_hz: khz * 1000.0,
+            frequency_hz: 600.0,
+            wpm: 22.0,
+            snr_db: snr,
+            time_utc: "1200".into(),
+            text: text.into(),
+            confirmed: false,
+            copies: 0,
+            copies_needed: 0,
+            in_master: false,
+            quality: SkimQuality::Valid,
+        }
+    }
+
+    fn cfg() -> ConfirmConfig {
+        ConfirmConfig::default()
+    }
+
+    #[test]
+    fn one_copy_stays_unconfirmed_and_is_not_published() {
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[spot("W1AW", 7000.4, 20.0, "CQ DE W1AW K")],
+            1_000,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert_eq!(update.spots.len(), 1);
+        assert!(!update.spots[0].confirmed);
+        assert_eq!(update.spots[0].copies, 1);
+        assert_eq!(update.spots[0].copies_needed, 2);
+        assert!(update.publish.is_empty());
+    }
+
+    #[test]
+    fn a_repeated_call_in_one_transmission_confirms() {
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[spot("W1AW", 7000.4, 20.0, "CQ CQ DE W1AW W1AW K")],
+            1_000,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert!(update.spots[0].confirmed, "{:?}", update.spots[0]);
+        assert_eq!(update.spots[0].copies, 2);
+        assert_eq!(update.publish.len(), 1);
+        let again = ledger.observe(
+            &[spot("W1AW", 7000.4, 20.0, "CQ CQ DE W1AW W1AW K")],
+            1_005,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert!(
+            again.publish.is_empty(),
+            "the same audio must not be spotted twice"
+        );
+        assert!(again.spots[0].confirmed);
+    }
+
+    #[test]
+    fn a_second_independent_copy_inside_the_window_publishes() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let first = ledger.observe(
+            &[spot("N4AXZR", 14025.0, 15.0, "CQ DE N4AXZR K")],
+            10_000,
+            &master,
+            &cfg(),
+        );
+        assert!(first.publish.is_empty());
+        let second = ledger.observe(
+            &[spot("N4AXZR", 14025.1, 16.0, "CQ DE N4AXZR K")],
+            10_040,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(second.spots.len(), 1);
+        assert!(second.spots[0].confirmed);
+        assert_eq!(second.spots[0].copies, 2);
+        assert_eq!(second.publish.len(), 1);
+        assert!((second.publish[0].frequency_khz - 14025.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_copy_outside_ten_minutes_does_not_count() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        ledger.observe(
+            &[spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR")],
+            1_000,
+            &master,
+            &cfg(),
+        );
+        let later = ledger.observe(
+            &[spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR")],
+            1_000 + 601,
+            &master,
+            &cfg(),
+        );
+        assert!(!later.spots[0].confirmed);
+        assert_eq!(later.spots[0].copies, 1);
+        assert!(later.publish.is_empty());
+    }
+
+    #[test]
+    fn a_different_frequency_is_a_different_spot() {
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[
+                spot("K7AXSS", 7002.1, 18.0, "CQ DE K7AXSS K7AXSS"),
+                spot("K7AXSS", 7002.5, 12.0, "CQ DE K7AXSS"),
+            ],
+            5_000,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert_eq!(update.spots.len(), 2);
+        assert!(update
+            .spots
+            .iter()
+            .any(|spot| spot.confirmed && (spot.frequency_khz - 7002.1).abs() < 1e-6));
+        assert!(update
+            .spots
+            .iter()
+            .any(|spot| !spot.confirmed && (spot.frequency_khz - 7002.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn master_scp_confirms_on_one_copy_and_unknown_calls_need_two() {
+        let master = MasterList::parse("! sample\nW1AW\n# comment\nN0CALL/P\n");
+        assert!(master.contains("W1AW"));
+        assert!(master.contains("N0CALL"));
+        assert!(!master.contains("K3AXLR"));
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[
+                spot("W1AW", 7000.4, 20.0, "CQ DE W1AW K"),
+                spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR K"),
+            ],
+            2_000,
+            &master,
+            &cfg(),
+        );
+        let w1aw = update
+            .spots
+            .iter()
+            .find(|spot| spot.callsign == "W1AW")
+            .unwrap();
+        let k3lr = update
+            .spots
+            .iter()
+            .find(|spot| spot.callsign == "K3AXLR")
+            .unwrap();
+        assert!(w1aw.confirmed && w1aw.in_master);
+        assert_eq!(w1aw.copies_needed, 1);
+        assert!(!k3lr.confirmed && !k3lr.in_master);
+        assert_eq!(k3lr.copies_needed, 2);
+        assert_eq!(update.publish.len(), 1);
+        assert_eq!(update.publish[0].callsign, "W1AW");
+    }
+
+    #[test]
+    fn garbage_calls_are_dropped() {
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[spot("E1EEEE", 7010.0, 30.0, "DE E1EEEE E1EEEE")],
+            3_000,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert!(update.spots.is_empty());
+        assert!(update.publish.is_empty());
+    }
+
+    #[test]
+    fn a_one_character_miss_on_the_same_frequency_joins_the_master_call() {
+        let master = MasterList::parse("W1AW\n");
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[
+                spot("W1AW", 7000.4, 22.0, "CQ DE W1AW K"),
+                spot("W1AXAX", 7000.5, 9.0, "CQ DE W1AXAX K"),
+            ],
+            4_000,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(
+            update.spots.len(),
+            1,
+            "{:?}",
+            update.spots.iter().map(|s| &s.callsign).collect::<Vec<_>>()
+        );
+        assert_eq!(update.spots[0].callsign, "W1AW");
+        assert!(update.spots[0].confirmed);
+    }
+
+    #[test]
+    fn two_real_master_calls_one_character_apart_both_stay() {
+        let master = MasterList::parse("K1JT\nK1JD\n");
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[
+                spot("K1JT", 14070.0, 20.0, "CQ DE K1JT K1JT"),
+                spot("K1AXJD", 14070.1, 19.0, "CQ DE K1AXJD K1AXJD"),
+            ],
+            6_000,
+            &master,
+            &cfg(),
+        );
+        let calls: Vec<_> = update
+            .spots
+            .iter()
+            .map(|spot| spot.callsign.as_str())
+            .collect();
+        assert!(
+            calls.contains(&"K1JT") && calls.contains(&"K1AXJD"),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_weaker_near_miss_without_a_master_joins_the_stronger_copy() {
+        let mut ledger = CopyLedger::default();
+        let update = ledger.observe(
+            &[
+                spot("N4AXZR", 14025.0, 20.0, "CQ DE N4AXZR N4AXZR"),
+                spot("N4AXZX", 14025.1, 8.0, "CQ DE N4AXZX"),
+            ],
+            7_000,
+            &MasterList::default(),
+            &cfg(),
+        );
+        assert_eq!(update.spots.len(), 1);
+        assert_eq!(update.spots[0].callsign, "N4AXZR");
+        assert!(update.spots[0].confirmed);
+        let bust = update
+            .publish
+            .iter()
+            .find(|spot| spot.callsign == "N4AXZX")
+            .expect("the miss is published as busted");
+        assert_eq!(bust.quality, SkimQuality::Busted);
+        assert_eq!(
+            update
+                .publish
+                .iter()
+                .find(|spot| spot.callsign == "N4AXZR")
+                .unwrap()
+                .quality,
+            SkimQuality::Valid
+        );
+    }
+
+    #[test]
+    fn a_confirmed_call_on_a_new_frequency_is_a_qsy() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let first = ledger.observe(
+            &[spot("W1AW", 14025.0, 20.0, "CQ DE W1AW W1AW")],
+            1_000,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(first.publish.len(), 1);
+        assert_eq!(first.publish[0].quality, SkimQuality::Valid);
+        let moved = ledger.observe(
+            &[spot("W1AW", 14026.0, 18.0, "CQ DE W1AW W1AW")],
+            1_100,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(moved.publish.len(), 1);
+        assert_eq!(moved.publish[0].quality, SkimQuality::Qsy);
+        assert!((moved.publish[0].frequency_khz - 14026.0).abs() < 1e-6);
+    }
+}

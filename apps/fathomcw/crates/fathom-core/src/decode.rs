@@ -1,0 +1,1105 @@
+//! Turn a keying envelope into text, WPM, and an in-band SNR estimate.
+//!
+//! The envelope is turned into mark/space runs with a centered percentile
+//! threshold (so a slow fade moves the threshold with the signal). Dit length
+//! is taken from the shortest cluster of gaps, which stays reliable when a
+//! fist stretches a few dits.
+
+use crate::callsign::{extract_sending_calls, is_plausible_callsign};
+use crate::morse::char_for;
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct DecodedStream {
+    pub text: String,
+    pub wpm: f32,
+    pub snr_db: f32,
+    /// How tightly the elements fit one dit and one dah. Hand fists score lower than a keyer.
+    pub confidence: f32,
+    /// Decoded characters with the envelope-time they were committed, in seconds.
+    pub chars: Vec<TimedChar>,
+}
+
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct TimedChar {
+    pub ch: char,
+    pub time_sec: f32,
+}
+
+/// Decode a decimated envelope sampled at `rate_hz`.
+#[must_use]
+pub fn decode_envelope(env: &[f32], rate_hz: f32) -> DecodedStream {
+    decode_envelope_window(env, rate_hz, 1.2)
+}
+
+fn empty() -> DecodedStream {
+    DecodedStream {
+        text: String::new(),
+        wpm: 0.0,
+        snr_db: 0.0,
+        confidence: 0.0,
+        chars: Vec::new(),
+    }
+}
+
+/// Binarize with a centered window of `window` samples.
+pub(crate) fn binarize_window(env: &[f32], window: usize) -> Vec<bool> {
+    let n = env.len();
+    let window = window.clamp(16, n.max(16));
+    if n == 0 {
+        return Vec::new();
+    }
+    let step = (window / 24).max(1);
+    let mut knots: Vec<(usize, f32, f32, f32, f32)> = Vec::new();
+    let mut idx = 0usize;
+    while idx < n {
+        let a = idx.saturating_sub(window / 2);
+        let b = (idx + window / 2).min(n);
+        let levels = percentiles(&env[a..b]);
+        knots.push((idx, levels.0, levels.1, levels.2, levels.3));
+        idx += step;
+    }
+    if knots.last().map(|k| k.0) != Some(n - 1) {
+        let levels = percentiles(env);
+        knots.push((n - 1, levels.0, levels.1, levels.2, levels.3));
+    }
+
+    let mut bits = vec![false; n];
+    let mut mark = false;
+    let mut knot_i = 0usize;
+    for i in 0..n {
+        while knot_i + 1 < knots.len() && knots[knot_i + 1].0 <= i {
+            knot_i += 1;
+        }
+        let (p10, p25, p75, p98) = if knot_i + 1 < knots.len() {
+            let (i0, a0, b0, c0, d0) = knots[knot_i];
+            let (i1, a1, b1, c1, d1) = knots[knot_i + 1];
+            let denom = (i1 - i0).max(1) as f32;
+            let t = (i - i0) as f32 / denom;
+            (
+                a0 + (a1 - a0) * t,
+                b0 + (b1 - b0) * t,
+                c0 + (c1 - c0) * t,
+                d0 + (d1 - d0) * t,
+            )
+        } else {
+            let k = knots[knot_i];
+            (k.1, k.2, k.3, k.4)
+        };
+        let dense = (p75 - p25).max(0.0);
+        let sparse = (p98 - p10).max(0.0);
+        // A normal fist fills the window, so the upper quartile sits on the mark.
+        // Farnsworth 5 WPM puts one 80 ms dit in that same window. The 75th percentile
+        // is then a hair above the noise floor. Treating that hair as the mark set
+        // the threshold under the gap between two dits, and "I" was read as "T".
+        // The quartile path is only for a window whose upper quartile reached key-down.
+        let (on, off) = if p75 >= 0.28 && dense >= p75 * 0.22 {
+            (p25 + 0.58 * dense, p25 + 0.34 * dense)
+        } else if p98 >= 0.28 && p98 >= p10 * 4.0 && sparse >= 0.20 {
+            (p10 + 0.40 * sparse, p10 + 0.12 * sparse)
+        } else {
+            mark = false;
+            bits[i] = false;
+            continue;
+        };
+        mark = if mark { env[i] > off } else { env[i] > on };
+        bits[i] = mark;
+    }
+    bits
+}
+
+fn percentiles(values: &[f32]) -> (f32, f32, f32, f32) {
+    if values.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let mut v = values.to_vec();
+    v.sort_by(|a, b| a.total_cmp(b));
+    let at = |p: f32| -> f32 {
+        let x = p * (v.len() - 1) as f32;
+        let i = x.floor() as usize;
+        let j = (i + 1).min(v.len() - 1);
+        let t = x - i as f32;
+        v[i] * (1.0 - t) + v[j] * t
+    };
+    (at(0.10), at(0.25), at(0.75), at(0.98))
+}
+
+fn bits_to_runs(bits: &[bool]) -> Vec<(bool, usize)> {
+    let mut runs = Vec::new();
+    if bits.is_empty() {
+        return runs;
+    }
+    let mut cur = bits[0];
+    let mut len = 1usize;
+    for &b in &bits[1..] {
+        if b == cur {
+            len += 1;
+        } else {
+            runs.push((cur, len));
+            cur = b;
+            len = 1;
+        }
+    }
+    runs.push((cur, len));
+    runs
+}
+
+pub(crate) fn decode_runs(
+    runs: &[(bool, usize)],
+    rate_hz: f32,
+) -> (String, Vec<TimedChar>, f32, f32) {
+    let floats: Vec<(bool, f32)> = runs.iter().map(|(m, n)| (*m, *n as f32)).collect();
+    let cleaned = cleanup_runs(&floats, rate_hz);
+    let Some(timing) = fit_timing(&cleaned, rate_hz) else {
+        return (String::new(), Vec::new(), 0.0, 0.0);
+    };
+    // A fist that lands between two dit hypotheses used to be locked to the
+    // first fit. Try the neighbors and keep the reading with a real call.
+    let (text, chars) = classify(&cleaned, &timing, rate_hz);
+    let mut best_score = copy_score(&text, timing.confidence);
+    let mut best = (text, chars, timing.clone());
+    for &scale in &[0.90f32, 1.10] {
+        let alt = timing.scaled(scale);
+        let (text, chars) = classify(&cleaned, &alt, rate_hz);
+        let score = copy_score(&text, alt.confidence);
+        // A longer dit that splits one element into two raises the letter
+        // count and used to beat the real reading. Accept a neighbor only
+        // when it removes a `?` or it is the first reading with a call.
+        let fewer_holes = text.chars().filter(|c| *c == '?').count()
+            < best.0.chars().filter(|c| *c == '?').count();
+        let found_call = has_call(&text) && !has_call(&best.0);
+        if score > best_score && (fewer_holes || found_call) {
+            best_score = score;
+            best = (text, chars, alt);
+        }
+    }
+    let (text, chars, timing) = best;
+    let wpm = if timing.dit > 0.5 {
+        1.2 * rate_hz / timing.dit
+    } else {
+        0.0
+    };
+    (text, chars, wpm.clamp(0.0, 80.0), timing.confidence)
+}
+
+#[derive(Clone)]
+struct Timing {
+    dit: f32,
+    /// Duration that splits a dit from a dah. Halfway between the two clusters.
+    mark_split: f32,
+    /// Spaces shorter than this stay inside a character.
+    element_max: f32,
+    /// Spaces shorter than this end a character. Longer ones also end a word.
+    letter_max: f32,
+    confidence: f32,
+}
+
+impl Timing {
+    fn scaled(&self, scale: f32) -> Self {
+        Self {
+            dit: self.dit * scale,
+            mark_split: self.mark_split * scale,
+            element_max: self.element_max * scale,
+            letter_max: self.letter_max * scale,
+            confidence: self.confidence,
+        }
+    }
+}
+
+/// Drop spikes and merge a mark that was split by a tiny gap.
+fn cleanup_runs(runs: &[(bool, f32)], rate_hz: f32) -> Vec<(bool, f32)> {
+    // Anything under ~8 ms is a click, not an element, even at 50 WPM (dit ~24 ms).
+    let spike = (0.008 * rate_hz).max(1.5);
+    let mut merged: Vec<(bool, f32)> = Vec::new();
+    for &(mark, dur) in runs {
+        if dur < spike {
+            if let Some(prev) = merged.last_mut() {
+                prev.1 += dur;
+            }
+            continue;
+        }
+        if let Some(prev) = merged.last_mut() {
+            if prev.0 == mark {
+                prev.1 += dur;
+                continue;
+            }
+        }
+        merged.push((mark, dur));
+    }
+    merged
+}
+
+/// Fit dit length and dah weight without assuming a perfect 3:1 fist.
+///
+/// A paddle keeps a steady element clock and a wandering letter space. A
+/// straight key moves both. The search scores every mark against a dit or a
+/// dah and asks the short gaps to agree with the dit, so a heavy fist does
+/// not get its dits called dahs.
+fn fit_timing(runs: &[(bool, f32)], rate_hz: f32) -> Option<Timing> {
+    let marks: Vec<f32> = runs.iter().filter(|(m, _)| *m).map(|(_, d)| *d).collect();
+    let spaces: Vec<f32> = runs.iter().filter(|(m, _)| !*m).map(|(_, d)| *d).collect();
+    if marks.len() < 2 {
+        return None;
+    }
+    let dit_min = (0.010 * rate_hz).max(2.0);
+    let dit_max = 0.16 * rate_hz;
+    let mut best_dit = dit_min;
+    let mut best_ratio = 3.0f32;
+    let mut best_cost = f32::MAX;
+    let mut dit = dit_min;
+    while dit <= dit_max {
+        let mut ratio = 2.05f32;
+        while ratio <= 4.3 {
+            let cost = timing_cost(&marks, &spaces, dit, ratio);
+            if cost < best_cost {
+                best_cost = cost;
+                best_dit = dit;
+                best_ratio = ratio;
+            }
+            ratio += 0.2;
+        }
+        dit *= 1.07;
+    }
+    let mark_split = best_dit * (1.0 + best_ratio) * 0.5;
+    // Keep letter gaps out of the element-gap estimate. A straight key's
+    // shortest pause between letters can sit near two dits; if that pause is
+    // called an element gap, "DE" collapses into one character.
+    let mut short_gaps: Vec<f32> = spaces
+        .iter()
+        .copied()
+        .filter(|gap| *gap < best_dit * 1.7 && *gap > 1.0)
+        .collect();
+    short_gaps.sort_by(|a, b| a.total_cmp(b));
+    let element_max = if short_gaps.len() >= 3 {
+        let p90 = short_gaps[(short_gaps.len() * 9) / 10];
+        (p90 * 1.12).clamp(best_dit * 1.15, best_dit * 2.05)
+    } else {
+        best_dit * 1.6
+    };
+    // Farnsworth practice keeps the dit at 15 WPM and stretches the pauses
+    // between letters to a second or more. A fixed multiple of the dit calls
+    // every one of those pauses a word space.
+    let letter_max = letter_gap_limit(&spaces, best_dit, element_max);
+    let confidence = 1.0 / (1.0 + best_cost / marks.len() as f32);
+    Some(Timing {
+        dit: best_dit,
+        mark_split,
+        element_max,
+        letter_max,
+        confidence,
+    })
+}
+
+/// The pause that still belongs inside a word. Longer than this starts a new word.
+fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
+    let fallback = (element_max * 2.6).max(dit * 5.2).min(dit * 8.5);
+    let mut gaps: Vec<f32> = spaces
+        .iter()
+        .copied()
+        .filter(|gap| *gap > element_max * 1.2 && *gap < dit * 80.0)
+        .collect();
+    if gaps.len() < 3 {
+        return fallback;
+    }
+    gaps.sort_by(|a, b| a.total_cmp(b));
+    let mut best_at = 0usize;
+    let mut best_ratio = 1.0f32;
+    for i in 2..gaps.len() {
+        let ratio = gaps[i] / gaps[i - 1].max(1.0);
+        if ratio > best_ratio {
+            best_ratio = ratio;
+            best_at = i;
+        }
+    }
+    if best_ratio >= 1.55 && best_at > 0 {
+        ((gaps[best_at - 1] + gaps[best_at]) * 0.5).max(dit * 4.0)
+    } else {
+        // No separate word-space cluster. A straight key's longest pause is
+        // the word space, so stretching the limit past it glues the words.
+        fallback
+    }
+}
+
+fn timing_cost(marks: &[f32], spaces: &[f32], dit: f32, ratio: f32) -> f32 {
+    let split = dit * (1.0 + ratio) * 0.5;
+    let mut cost = 0.0f32;
+    for &d in marks {
+        let target = if d < split { dit } else { dit * ratio };
+        cost += ((d - target).abs() / dit).min(3.0);
+    }
+    // Short gaps should land near one dit. Huge leading/trailing pauses are capped.
+    if !spaces.is_empty() {
+        let mut near = 0.0f32;
+        let mut n = 0.0f32;
+        for &s in spaces {
+            if s < dit * 2.4 {
+                near += ((s - dit).abs() / dit).min(2.0);
+                n += 1.0;
+            }
+        }
+        if n > 0.0 {
+            cost += near / n * marks.len() as f32 * 0.35;
+        }
+    }
+    cost
+}
+
+fn classify(runs: &[(bool, f32)], timing: &Timing, rate_hz: f32) -> (String, Vec<TimedChar>) {
+    let mut text = String::new();
+    let mut chars = Vec::new();
+    let mut elements = String::new();
+    let mut time = 0.0f32;
+    let mut pending_space = false;
+
+    let flush_char = |elements: &mut String,
+                      text: &mut String,
+                      chars: &mut Vec<TimedChar>,
+                      time: f32,
+                      pending_space: &mut bool| {
+        if elements.is_empty() {
+            return;
+        }
+        if *pending_space && !text.is_empty() && !text.ends_with(' ') {
+            text.push(' ');
+            chars.push(TimedChar {
+                ch: ' ',
+                time_sec: time / rate_hz,
+            });
+        }
+        *pending_space = false;
+        let ch = char_for(elements).unwrap_or('?');
+        text.push(ch);
+        chars.push(TimedChar {
+            ch,
+            time_sec: time / rate_hz,
+        });
+        elements.clear();
+    };
+
+    for &(mark, dur) in runs {
+        if mark {
+            if dur < timing.dit * 0.42 || dur > timing.dit * 8.0 {
+                time += dur;
+                continue;
+            }
+            if dur < timing.mark_split {
+                elements.push('.');
+            } else {
+                elements.push('-');
+            }
+        } else if dur < timing.element_max {
+            // Still inside the character.
+        } else if dur < timing.letter_max {
+            flush_char(
+                &mut elements,
+                &mut text,
+                &mut chars,
+                time,
+                &mut pending_space,
+            );
+        } else {
+            flush_char(
+                &mut elements,
+                &mut text,
+                &mut chars,
+                time,
+                &mut pending_space,
+            );
+            pending_space = true;
+        }
+        time += dur;
+    }
+    flush_char(
+        &mut elements,
+        &mut text,
+        &mut chars,
+        time,
+        &mut pending_space,
+    );
+    // A recording that ends on the last element still needs that character.
+    (text, chars)
+}
+
+fn snr_from_bits(env: &[f32], bits: &[bool]) -> f32 {
+    let mut on = 0.0f64;
+    let mut on_n = 0.0f64;
+    let mut off = 0.0f64;
+    let mut off_n = 0.0f64;
+    for (&e, &m) in env.iter().zip(bits) {
+        if m {
+            on += f64::from(e);
+            on_n += 1.0;
+        } else {
+            off += f64::from(e);
+            off_n += 1.0;
+        }
+    }
+    if on_n < 4.0 || off_n < 4.0 {
+        return 0.0;
+    }
+    let on_m = on / on_n;
+    let off_m = (off / off_n).max(1e-8);
+    let ratio = ((on_m - off_m).max(0.0) / off_m) as f32;
+    if ratio <= 1e-4 {
+        0.0
+    } else {
+        (20.0 * ratio.log10()).clamp(0.0, 60.0)
+    }
+}
+
+/// Levenshtein distance.
+#[must_use]
+pub fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = if ca == cb { 0 } else { 1 };
+            cur[j + 1] = (cur[j] + 1).min(prev[j + 1] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// Character accuracy on letters and digits only, so word spacing does not
+/// dominate the score. `1.0` is a perfect decode.
+#[must_use]
+pub fn char_accuracy(decoded: &str, expected: &str) -> f32 {
+    let a = alnum(decoded);
+    let b = alnum(expected);
+    if b.is_empty() {
+        return if a.is_empty() { 1.0 } else { 0.0 };
+    }
+    let dist = levenshtein(&a, &b);
+    (1.0 - dist as f32 / b.len() as f32).max(0.0)
+}
+
+fn alnum(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Entry used by the analyzer. `window_seconds` is the centered threshold window.
+#[must_use]
+pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) -> DecodedStream {
+    if env.len() < 8 || rate_hz < 1.0 {
+        return empty();
+    }
+    let (start, end) = active_bounds(env, rate_hz);
+    if end.saturating_sub(start) < 8 {
+        return empty();
+    }
+    let slice = &env[start..end];
+    let window = (window_seconds * rate_hz).round().max(24.0) as usize;
+    // A static crash is a few samples tall. A dit, even at 50 WPM, is longer.
+    let blanked = blank_crashes(slice);
+    // A slow fade makes a short word like "DE" sit under a threshold that was
+    // set by a louder character nearby. Level the envelope first.
+    let flat = flatten_qsb(&blanked, rate_hz);
+    let bits = binarize_window(&flat, window);
+    let runs = bits_to_runs(&bits);
+    let (mut text, mut chars, mut wpm, mut confidence) = decode_runs(&runs, rate_hz);
+    let mut snr_bits = bits;
+    // Sample-by-sample slicing falls apart near the noise floor. Integrate
+    // one dit at a time and keep that reading when it copies a call the hard
+    // slice missed.
+    let mut hard_score = copy_score(&text, confidence);
+    let letters = text.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    let bad = text.chars().filter(|c| *c == '?').count();
+    // A long, already-clean copy does not need the dit search. That search is
+    // for a weak carrier, and it is expensive on a 15 minute practice file.
+    let long_clean =
+        flat.len() > (rate_hz * 45.0) as usize && letters > 40 && bad * 8 < letters.max(1);
+    // A practice tape has no callsign. A confident reading of one used to be
+    // thrown out, and the dit search then put a space between the letters.
+    // Short contest clips still take that search: a fade often needs it.
+    let practice =
+        flat.len() > (rate_hz * 20.0) as usize && letters >= 4 && bad == 0 && confidence >= 0.75;
+    let shaky =
+        !long_clean && !practice && (text.contains('?') || confidence < 0.62 || !has_call(&text));
+    if shaky {
+        if let Some(soft) = soft_rescue(&flat, rate_hz, wpm) {
+            if soft.score > hard_score {
+                hard_score = soft.score;
+                text = soft.text;
+                chars = soft.chars;
+                wpm = soft.wpm;
+                confidence = soft.confidence;
+                snr_bits = soft.bits;
+            }
+        }
+        if let Some(soft) = viterbi_rescue(&flat, rate_hz, wpm) {
+            if soft.score > hard_score {
+                text = soft.text;
+                chars = soft.chars;
+                wpm = soft.wpm;
+                confidence = soft.confidence;
+                snr_bits = soft.bits;
+            }
+        }
+    }
+    let offset = start as f32 / rate_hz;
+    for ch in &mut chars {
+        ch.time_sec += offset;
+    }
+    DecodedStream {
+        text,
+        wpm,
+        snr_db: snr_from_bits(&flat, &snr_bits),
+        confidence,
+        chars,
+    }
+}
+
+struct SoftRead {
+    text: String,
+    chars: Vec<TimedChar>,
+    wpm: f32,
+    confidence: f32,
+    bits: Vec<bool>,
+    score: i32,
+}
+
+/// Integrate the envelope over a dit, then slice. Four clock phases cover a
+/// fist that is not aligned to the first sample.
+fn soft_rescue(env: &[f32], rate_hz: f32, hint_wpm: f32) -> Option<SoftRead> {
+    let mut hints = Vec::new();
+    if (8.0..62.0).contains(&hint_wpm) {
+        hints.push(hint_wpm);
+    }
+    if hints.is_empty() {
+        hints.extend([14.0, 22.0, 32.0]);
+    }
+    let mut best: Option<SoftRead> = None;
+    for hint in hints {
+        let dit = 1.2 / hint * rate_hz;
+        for &scale in &[0.88f32, 1.0, 1.14] {
+            let dit_n = (dit * scale).round().clamp(2.0, rate_hz * 0.2) as usize;
+            for phase in 0..4 {
+                let start = dit_n * phase / 4;
+                if start >= env.len() {
+                    continue;
+                }
+                let bits = integrate_bits(env, start, dit_n);
+                let runs = bits_to_runs(&bits);
+                let (text, chars, wpm, confidence) = decode_runs(&runs, rate_hz);
+                let score = copy_score(&text, confidence);
+                let take = best.as_ref().map(|b| score > b.score).unwrap_or(false);
+                if best.is_none() || take {
+                    best = Some(SoftRead {
+                        text,
+                        chars,
+                        wpm,
+                        confidence,
+                        bits,
+                        score,
+                    });
+                }
+            }
+        }
+    }
+    best
+}
+
+fn integrate_bits(env: &[f32], start: usize, dit_n: usize) -> Vec<bool> {
+    let mut cells = Vec::new();
+    let mut i = start;
+    while i < env.len() {
+        let end = (i + dit_n).min(env.len());
+        if end == i {
+            break;
+        }
+        if end - i < dit_n / 2 && !cells.is_empty() {
+            break;
+        }
+        let sum: f32 = env[i..end].iter().sum();
+        cells.push(sum / (end - i) as f32);
+        i = end;
+    }
+    let (lo, hi) = two_means(&cells);
+    let mut bits = vec![false; env.len()];
+    if hi - lo < 0.12 * hi.max(0.05) {
+        return bits;
+    }
+    let thresh = lo + 0.42 * (hi - lo);
+    let mut i = start;
+    for &mean in &cells {
+        let end = (i + dit_n).min(env.len());
+        if mean > thresh {
+            for bit in &mut bits[i..end] {
+                *bit = true;
+            }
+        }
+        i = end;
+    }
+    bits
+}
+
+fn two_means(values: &[f32]) -> (f32, f32) {
+    if values.is_empty() {
+        return (0.0, 1.0);
+    }
+    let mut lo = values.iter().copied().fold(f32::MAX, f32::min);
+    let mut hi = values.iter().copied().fold(f32::MIN, f32::max);
+    if hi - lo < 1e-6 {
+        return (lo, hi);
+    }
+    for _ in 0..8 {
+        let mid = 0.5 * (lo + hi);
+        let mut sl = 0.0f32;
+        let mut nl = 0.0f32;
+        let mut sh = 0.0f32;
+        let mut nh = 0.0f32;
+        for &x in values {
+            if x < mid {
+                sl += x;
+                nl += 1.0;
+            } else {
+                sh += x;
+                nh += 1.0;
+            }
+        }
+        if nl > 0.0 {
+            lo = sl / nl;
+        }
+        if nh > 0.0 {
+            hi = sh / nh;
+        }
+    }
+    (lo, hi)
+}
+
+fn has_call(text: &str) -> bool {
+    extract_sending_calls(text)
+        .iter()
+        .any(|call| is_plausible_callsign(call))
+}
+
+/// Prefer a short exchange that contains a call over a longer string of noise.
+fn copy_score(text: &str, confidence: f32) -> i32 {
+    let good = text.chars().filter(|c| c.is_ascii_alphanumeric()).count() as i32;
+    let bad = text.chars().filter(|c| *c == '?').count() as i32;
+    if good == 0 {
+        return i32::MIN / 4;
+    }
+    let call = if has_call(text) { 90 } else { 0 };
+    let mut words = 0;
+    for word in text.split_whitespace() {
+        if word == "DE" {
+            words += 28;
+        } else if word == "CQ" || word == "TEST" {
+            words += 10;
+        } else if word == "K" || word == "599" {
+            words += 6;
+        } else if word.chars().all(|c| c.is_ascii_digit()) {
+            words += 2;
+        }
+    }
+    let useful = if call > 0 { good } else { good.min(18) };
+    (confidence * 24.0) as i32 + useful - bad * 16 + call + words
+}
+
+/// Soft dit/dah path. The cost of a sample depends on how far it sits from the
+/// keyed level and the noise floor, and a mark has to land near one dit or
+/// three. That keeps a weak dit that a hard threshold turns into a space.
+fn viterbi_rescue(env: &[f32], rate_hz: f32, hint_wpm: f32) -> Option<SoftRead> {
+    let mut hints = Vec::new();
+    if (8.0..62.0).contains(&hint_wpm) {
+        hints.push(hint_wpm);
+    } else {
+        hints.extend([16.0, 24.0, 36.0]);
+    }
+    let mut best: Option<SoftRead> = None;
+    for hint in hints {
+        let dit_sec = 1.2 / hint;
+        for &scale in &[0.92f32, 1.0, 1.08] {
+            let Some(read) = viterbi_once(env, rate_hz, dit_sec * scale) else {
+                continue;
+            };
+            let take = best.as_ref().map(|b| read.score > b.score).unwrap_or(true);
+            if take {
+                best = Some(read);
+            }
+        }
+    }
+    best
+}
+
+fn viterbi_once(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<SoftRead> {
+    const BINS_PER_DIT: f32 = 6.0;
+    const MAX_BINS: usize = 42;
+    let bin_n = ((dit_sec * rate_hz) / BINS_PER_DIT)
+        .round()
+        .clamp(1.0, 80.0) as usize;
+    let mut bins = Vec::new();
+    let mut i = 0usize;
+    while i + bin_n <= env.len() {
+        let sum: f32 = env[i..i + bin_n].iter().sum();
+        bins.push(sum / bin_n as f32);
+        i += bin_n;
+    }
+    if bins.len() < 12 {
+        return None;
+    }
+    let (off, on) = two_means(&bins);
+    if on - off < 0.08 * on.max(0.05) {
+        return None;
+    }
+    let n = bins.len();
+    let stride = 2 * MAX_BINS;
+    let mut back_kind = vec![0u8; n * stride];
+    let mut back_dur = vec![0u8; n * stride];
+    let mut prev = vec![f32::MAX; stride];
+    let mut cur = vec![f32::MAX; stride];
+    let at = |kind: usize, dur: usize| kind * MAX_BINS + dur;
+    for kind in 0..2 {
+        prev[at(kind, 0)] = emit_cost(bins[0], kind == 1, on, off);
+    }
+    for t in 1..n {
+        cur.fill(f32::MAX);
+        let sample = bins[t];
+        for kind in 0..2 {
+            let emission = emit_cost(sample, kind == 1, on, off);
+            for d in 1..MAX_BINS {
+                let earlier = prev[at(kind, d - 1)];
+                if earlier == f32::MAX {
+                    continue;
+                }
+                let next = earlier + emission;
+                let slot = at(kind, d);
+                if next < cur[slot] {
+                    cur[slot] = next;
+                    let back = t * stride + slot;
+                    back_kind[back] = kind as u8;
+                    back_dur[back] = (d - 1) as u8;
+                }
+            }
+            let other = 1 - kind;
+            let mut best_c = f32::MAX;
+            let mut best_d = 0usize;
+            for d in 0..MAX_BINS {
+                let earlier = prev[at(other, d)];
+                if earlier == f32::MAX {
+                    continue;
+                }
+                let next = earlier + close_penalty((d + 1) as f32, other == 1);
+                if next < best_c {
+                    best_c = next;
+                    best_d = d;
+                }
+            }
+            if best_c < f32::MAX {
+                let next = best_c + emission;
+                let slot = at(kind, 0);
+                if next < cur[slot] {
+                    cur[slot] = next;
+                    let back = t * stride + slot;
+                    back_kind[back] = other as u8;
+                    back_dur[back] = best_d as u8;
+                }
+            }
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    let mut best_c = f32::MAX;
+    let mut kind = 0usize;
+    let mut dur = 0usize;
+    for k in 0..2 {
+        for d in 0..MAX_BINS {
+            if prev[at(k, d)] < best_c {
+                best_c = prev[at(k, d)];
+                kind = k;
+                dur = d;
+            }
+        }
+    }
+    if best_c == f32::MAX {
+        return None;
+    }
+    let mut marked = vec![false; n];
+    for t in (0..n).rev() {
+        marked[t] = kind == 1;
+        if t == 0 {
+            break;
+        }
+        let back = t * stride + at(kind, dur);
+        let next_kind = back_kind[back] as usize;
+        let next_dur = back_dur[back] as usize;
+        kind = next_kind;
+        dur = next_dur;
+    }
+    let mut runs: Vec<(bool, f32)> = Vec::new();
+    let mut cur_mark = marked[0];
+    let mut cur_bins = 1usize;
+    for &mark in &marked[1..] {
+        if mark == cur_mark {
+            cur_bins += 1;
+        } else {
+            runs.push((cur_mark, (cur_bins * bin_n) as f32));
+            cur_mark = mark;
+            cur_bins = 1;
+        }
+    }
+    runs.push((cur_mark, (cur_bins * bin_n) as f32));
+    let dit = BINS_PER_DIT * bin_n as f32;
+    let timing = Timing {
+        dit,
+        mark_split: dit * 2.0,
+        element_max: dit * 2.2,
+        letter_max: dit * 5.2,
+        confidence: 0.72,
+    };
+    let (text, chars) = classify(&runs, &timing, rate_hz);
+    let mut bits = vec![false; env.len()];
+    let mut sample = 0usize;
+    for &(mark, dur_samples) in &runs {
+        let end = (sample + dur_samples as usize).min(bits.len());
+        if mark {
+            for bit in &mut bits[sample..end] {
+                *bit = true;
+            }
+        }
+        sample = end;
+    }
+    let score = copy_score(&text, timing.confidence);
+    let wpm = (1.2 * rate_hz / dit).clamp(0.0, 80.0);
+    Some(SoftRead {
+        text,
+        chars,
+        wpm,
+        confidence: timing.confidence,
+        bits,
+        score,
+    })
+}
+
+fn emit_cost(sample: f32, mark: bool, on: f32, off: f32) -> f32 {
+    let target = if mark { on } else { off };
+    let scale = (on - off).max(0.08);
+    let err = (sample - target) / scale;
+    err * err * 0.35
+}
+
+fn close_penalty(bins: f32, mark: bool) -> f32 {
+    let dit = 6.0;
+    if mark {
+        if bins < 2.0 {
+            return 6.0;
+        }
+        let to_dit = (bins - dit).abs();
+        let to_dah = (bins - 3.0 * dit).abs();
+        to_dit.min(to_dah) * 0.15
+    } else {
+        if bins < 2.0 {
+            return 3.0;
+        }
+        let best = [dit, 3.0 * dit, 7.0 * dit]
+            .into_iter()
+            .map(|target| (bins - target).abs())
+            .fold(f32::MAX, f32::min);
+        best * 0.07
+    }
+}
+
+/// Blank isolated envelope spikes. A 1–3 ms crash is shorter than a dit.
+fn blank_crashes(env: &[f32]) -> Vec<f32> {
+    if env.len() < 16 {
+        return env.to_vec();
+    }
+    let mut sorted = env.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let p95 = sorted[sorted.len() * 95 / 100];
+    if p95 < 1e-5 {
+        return env.to_vec();
+    }
+    let gate = p95 * 1.35;
+    let mut out = env.to_vec();
+    let mut i = 0usize;
+    while i < out.len() {
+        if out[i] <= gate {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < out.len() && out[i] > gate {
+            i += 1;
+        }
+        let run = i - start;
+        if run > 4 {
+            continue;
+        }
+        let left = if start == 0 {
+            0.0
+        } else {
+            out[start - 1].min(p95)
+        };
+        let right = if i >= out.len() {
+            left
+        } else {
+            out[i].min(p95)
+        };
+        for (k, sample) in out[start..i].iter_mut().enumerate() {
+            let t = (k + 1) as f32 / (run + 1) as f32;
+            *sample = left + (right - left) * t;
+        }
+    }
+    out
+}
+
+/// Divide by a slow peak so a fade does not push a whole character under the threshold.
+fn flatten_qsb(env: &[f32], rate_hz: f32) -> Vec<f32> {
+    // Follow a fade, but never turn the noise floor up into a carrier.
+    let attack = 1.0 - (-1.0 / (0.03 * rate_hz.max(1.0))).exp();
+    let release = 1.0 - (-1.0 / (1.6 * rate_hz.max(1.0))).exp();
+    // A Farnsworth word gap is a few seconds of real silence. Letting the
+    // peak tracker follow that silence turns the noise into a string of E's.
+    let hold = 1.0 - (-1.0 / (8.0 * rate_hz.max(1.0))).exp();
+    let mut peak = 0.0f32;
+    let mut out = Vec::with_capacity(env.len());
+    for &sample in env {
+        if peak < 1e-3 || sample > peak * 0.40 {
+            let coeff = if sample > peak { attack } else { release };
+            peak += coeff * (sample - peak);
+        } else {
+            peak += hold * (sample.max(peak * 0.40) - peak);
+        }
+        let gain = (1.0 / peak.max(1e-4)).min(2.4);
+        out.push(sample * gain);
+    }
+    out
+}
+
+/// First and last sample of the keyed carrier. Noise outside the transmission
+/// used to be turned into extra letters because a long threshold window was
+/// still remembering the signal.
+fn active_bounds(env: &[f32], rate_hz: f32) -> (usize, usize) {
+    let mut sorted = env.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    // A short call in a long recording never reaches the 90th percentile, so
+    // the peak has to come from the upper tail. Key-down sits there; noise does not.
+    let peak_at = (sorted.len() - 1) * 99 / 100;
+    let peak = sorted[peak_at].max(1e-6);
+    let thresh = peak * 0.30;
+    let sustain = ((0.012 * rate_hz) as usize).clamp(2, 40);
+    let mut first = None;
+    let mut last = 0usize;
+    let mut run = 0usize;
+    for (i, &sample) in env.iter().enumerate() {
+        if sample > thresh {
+            run += 1;
+            if run >= sustain {
+                if first.is_none() {
+                    first = Some(i + 1 - run);
+                }
+                last = i;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    let Some(first) = first else {
+        return (0, 0);
+    };
+    let pad = (0.04 * rate_hz) as usize;
+    (first.saturating_sub(pad), (last + 1 + pad).min(env.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn perfect_square_envelope_roundtrips() {
+        // Build a square envelope for "CQ DE W1AW" at 20 WPM, 1000 Hz envelope rate.
+        let rate = 1000.0f32;
+        let unit = (1.2 / 20.0 * rate).round() as usize; // 60 samples
+        let morse = crate::morse::encode_morse("CQ DE W1AW");
+        let mut env = Vec::new();
+        // Leading silence so the first element is not glued to t=0.
+        env.extend(std::iter::repeat(0.0).take(unit * 4));
+        for token in morse.split(' ') {
+            if token == "/" {
+                env.extend(std::iter::repeat(0.0).take(unit * 4));
+                continue;
+            }
+            let symbols: Vec<char> = token.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { unit * 3 } else { unit };
+                env.extend(std::iter::repeat(1.0).take(n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat(0.0).take(unit));
+                }
+            }
+            env.extend(std::iter::repeat(0.0).take(unit * 3));
+        }
+        env.extend(std::iter::repeat(0.0).take(unit * 8));
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "CQ DE W1AW", "wpm {}", decoded.wpm);
+        assert!((decoded.wpm - 20.0).abs() < 2.0, "wpm {}", decoded.wpm);
+    }
+
+    #[test]
+    fn farnsworth_letter_gaps_stay_inside_the_word() {
+        // 15 WPM characters, with the pauses stretched the way a 5 WPM
+        // Farnsworth tape does: about 1.5 s between letters and 3.5 s between words.
+        let rate = 1000.0f32;
+        let dit = 80usize;
+        let mut env = vec![0.0; dit * 4];
+        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
+            let symbols: Vec<char> = pattern.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { dit * 3 } else { dit };
+                env.extend(std::iter::repeat(1.0).take(n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat(0.0).take(dit));
+                }
+            }
+            env.extend(std::iter::repeat(0.0).take(gap));
+        };
+        // N O W, then a word gap, then 5.
+        paint(&mut env, "-.", dit * 19);
+        paint(&mut env, "---", dit * 19);
+        paint(&mut env, ".--", dit * 44);
+        paint(&mut env, ".....", dit * 8);
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "NOW 5", "{}", decoded.text);
+    }
+
+    #[test]
+    fn farnsworth_single_dit_stays_an_e() {
+        // A 1.2 s threshold window used to miss an 80 ms dit, so "TEXT" became
+        // "T XT" and the two dits of "I" glued into "T".
+        let rate = 1000.0f32;
+        let dit = 80usize;
+        let mut env = vec![0.0; dit * 4];
+        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
+            let symbols: Vec<char> = pattern.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { dit * 3 } else { dit };
+                env.extend(std::iter::repeat(1.0).take(n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat(0.0).take(dit));
+                }
+            }
+            env.extend(std::iter::repeat(0.0).take(gap));
+        };
+        let letter = dit * 19;
+        paint(&mut env, "-", letter);
+        paint(&mut env, ".", letter);
+        paint(&mut env, "-..-", letter);
+        paint(&mut env, "-", dit * 44);
+        paint(&mut env, "..", letter);
+        paint(&mut env, "...", dit * 8);
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "TEXT IS", "{}", decoded.text);
+    }
+}

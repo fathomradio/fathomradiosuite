@@ -1,0 +1,255 @@
+//! Desktop window around the shared UI, plus CAT the page can call.
+//!
+//! `FATHOM_CAT` overrides the link saved from the Radio panel
+//! (`~/.config/fathom/cat.toml`). The link is the same string the listener
+//! accepts (`rigctld:host:port`, `kenwood:host:port`, `kenwood:/dev/ttyUSB0,9600`,
+//! `hamlib:MODEL@port`, or `flrig:127.0.0.1:12345`). Hamlib model 2036 is the
+//! Flex 6xxx definition. flrig is its XML-RPC server, port 12345 by default.
+//! With no link, the page copies the frequency instead.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+
+use fathom_core::{round_spot_khz, BandSource, Tune};
+use fathom_rig::{
+    cat_presets as preset_list, choose_cat_link, read_cat_setting, serial_ports, write_cat_setting,
+    CatWatch, Radio, RadioLink,
+};
+use serde::Deserialize;
+use tauri::State;
+
+struct ShellRadio {
+    /// Owns the radio on a background thread. Commands only read this snapshot.
+    watch: CatWatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QsyRequest {
+    rf_hz: f64,
+    pitch_hz: f64,
+    sideband: String,
+    dial_reference: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QsyResponse {
+    ok: bool,
+    frequency_hz: f64,
+    rf_hz: f64,
+    spot_khz: f64,
+}
+
+#[tauri::command]
+async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyResponse, String> {
+    let mut tune = Tune::from_labels(body.pitch_hz, &body.sideband, &body.dial_reference, false)?;
+    // A CAT radio is a dial, even when the spot was measured on an IQ file.
+    tune.source = BandSource::Audio;
+    let dial = tune.qsy_hz(body.rf_hz);
+    let watch = state.watch.clone();
+    // The window thread must not wait on a SYN retry. The CAT thread does.
+    tauri::async_runtime::spawn_blocking(move || watch.qsy(dial))
+        .await
+        .map_err(|err| err.to_string())??;
+    Ok(QsyResponse {
+        ok: true,
+        frequency_hz: dial,
+        rf_hz: body.rf_hz,
+        spot_khz: round_spot_khz(body.rf_hz),
+    })
+}
+
+#[tauri::command]
+fn cat_presets() -> Vec<PresetRow> {
+    preset_list()
+        .iter()
+        .map(|preset| PresetRow {
+            name: preset.name,
+            detail: preset.detail,
+            example: preset.example,
+            kind: preset.kind,
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn cat_ports() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(serial_ports)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn cat_status(state: State<'_, ShellRadio>) -> CatStatus {
+    let env = std::env::var("FATHOM_CAT").ok();
+    let saved = read_cat_setting(&cat_file());
+    let overridden = env
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|text| !text.is_empty());
+    let link = choose_cat_link(env.as_deref(), saved.as_deref());
+    state.watch.set_link(link);
+    status_from(&state.watch.snapshot(), overridden)
+}
+
+#[tauri::command]
+async fn cat_test(cat: String) -> CatStatus {
+    let cat = cat.trim().to_string();
+    if cat.is_empty() {
+        return CatStatus::failed("Choose a radio first");
+    }
+    let parsed = match RadioLink::parse(&cat) {
+        Ok(link) => link,
+        Err(err) => return CatStatus::failed(err),
+    };
+    let probed = tauri::async_runtime::spawn_blocking(move || probe(parsed)).await;
+    match probed {
+        Ok(Ok((hz, mode))) => CatStatus {
+            state: "connected".into(),
+            frequency_hz: Some(hz),
+            mode: Some(mode),
+            band: Some(band_name(hz / 1000.0).into()),
+            error: None,
+            link: Some(cat),
+            overridden: false,
+            ok: true,
+            reason: None,
+        },
+        Ok(Err(err)) => CatStatus::failed(err),
+        Err(err) => CatStatus::failed(err.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn cat_apply(state: State<'_, ShellRadio>, cat: String) -> Result<CatStatus, String> {
+    let cat = cat.trim().to_string();
+    let saved = if cat.is_empty() { None } else { Some(cat.clone()) };
+    write_cat_setting(&cat_file(), saved.as_deref())?;
+    let env = std::env::var("FATHOM_CAT").ok();
+    let overridden = env
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|text| !text.is_empty());
+    let link = choose_cat_link(env.as_deref(), saved.as_deref());
+    state.watch.set_link(link);
+    state.watch.reconnect();
+    let mut status = status_from(&state.watch.snapshot(), overridden);
+    status.ok = true;
+    Ok(status)
+}
+
+fn probe(link: RadioLink) -> Result<(f64, String), String> {
+    let mut radio = Radio::open(link)?;
+    let hz = radio.frequency_hz()?;
+    let mode = radio.mode()?;
+    Ok((hz, mode))
+}
+
+fn status_from(snap: &fathom_rig::CatSnapshot, overridden: bool) -> CatStatus {
+    let band = snap.frequency_hz.map(|hz| band_name(hz / 1000.0).to_string());
+    CatStatus {
+        state: snap.state.clone(),
+        link: snap.link.clone(),
+        frequency_hz: snap.frequency_hz,
+        mode: snap.mode.clone(),
+        band,
+        error: snap.error.clone(),
+        overridden,
+        ok: snap.state != "reconnecting",
+        reason: None,
+    }
+}
+
+#[derive(serde::Serialize)]
+struct PresetRow {
+    name: &'static str,
+    detail: &'static str,
+    example: &'static str,
+    kind: &'static str,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatStatus {
+    state: String,
+    link: Option<String>,
+    frequency_hz: Option<f64>,
+    mode: Option<String>,
+    band: Option<String>,
+    error: Option<String>,
+    overridden: bool,
+    ok: bool,
+    reason: Option<String>,
+}
+
+impl CatStatus {
+    fn failed(reason: impl Into<String>) -> Self {
+        let reason = reason.into();
+        Self {
+            state: "reconnecting".into(),
+            link: None,
+            frequency_hz: None,
+            mode: None,
+            band: None,
+            error: Some(reason.clone()),
+            overridden: false,
+            ok: false,
+            reason: Some(reason),
+        }
+    }
+}
+
+fn cat_file() -> PathBuf {
+    if let Ok(dir) = std::env::var("FATHOM_CONFIG_DIR") {
+        return PathBuf::from(dir).join("cat.toml");
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    PathBuf::from(home)
+        .join(".config")
+        .join("fathom")
+        .join("cat.toml")
+}
+
+fn band_name(khz: f64) -> &'static str {
+    match khz {
+        1_800.0..=2_000.0 => "160",
+        3_500.0..=4_000.0 => "80",
+        5_330.0..=5_407.0 => "60",
+        7_000.0..=7_300.0 => "40",
+        10_100.0..=10_150.0 => "30",
+        14_000.0..=14_350.0 => "20",
+        18_068.0..=18_168.0 => "17",
+        21_000.0..=21_450.0 => "15",
+        24_890.0..=24_990.0 => "12",
+        28_000.0..=29_700.0 => "10",
+        50_000.0..=54_000.0 => "6",
+        _ => "CW",
+    }
+}
+
+fn main() {
+    let saved = read_cat_setting(&cat_file());
+    let link = choose_cat_link(
+        std::env::var("FATHOM_CAT").ok().as_deref(),
+        saved.as_deref(),
+    );
+    tauri::Builder::default()
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(ShellRadio {
+            watch: CatWatch::start(link),
+        })
+        .invoke_handler(tauri::generate_handler![
+            tune_qsy,
+            cat_presets,
+            cat_ports,
+            cat_status,
+            cat_test,
+            cat_apply
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Fathom");
+}
