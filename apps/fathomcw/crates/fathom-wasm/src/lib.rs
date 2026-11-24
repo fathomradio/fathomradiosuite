@@ -222,6 +222,17 @@ impl LiveDecoder {
         Ok(())
     }
 
+    /// Decode only carriers between `low_hz` and `high_hz` of audio.
+    /// `high_hz` of 0 means no upper limit.
+    pub fn set_band(&mut self, low_hz: f32, high_hz: f32) {
+        self.inner.set_band(low_hz, high_hz);
+    }
+
+    /// Periodic callsign rescans. Off for a spectrum-only decoder.
+    pub fn set_rescan(&mut self, on: bool) {
+        self.inner.set_rescan(on);
+    }
+
     /// Detector openness. 1.0 is normal. Higher hears weaker carriers.
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.inner.set_sensitivity(sensitivity);

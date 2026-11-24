@@ -65,9 +65,15 @@ pub fn quadrature_envelope_iq(
     (out, sample_rate as f32 / decim as f32)
 }
 
+/// The local oscillator is a rotating phasor (one complex multiply per sample)
+/// instead of a `cos` + `sin` call per sample, which dominated decode time.
+/// It is renormalized periodically so rounding never drifts its amplitude.
 struct QuadState {
-    phase: f64,
-    dphi: f64,
+    cos: f64,
+    sin: f64,
+    step_cos: f64,
+    step_sin: f64,
+    ticks: u32,
     alpha: f32,
     i_lp: f32,
     q_lp: f32,
@@ -77,9 +83,13 @@ impl QuadState {
     fn new(sample_rate: u32, freq_hz: f32, bandwidth_hz: f32) -> Self {
         let bw = bandwidth_hz.clamp(15.0, sample_rate as f32 * 0.45);
         let alpha = 1.0 - (-TAU * bw / sample_rate as f32).exp();
+        let dphi = f64::from(TAU) * f64::from(freq_hz) / f64::from(sample_rate.max(1));
         Self {
-            phase: 0.0,
-            dphi: f64::from(TAU) * f64::from(freq_hz) / f64::from(sample_rate.max(1)),
+            cos: 1.0,
+            sin: 0.0,
+            step_cos: dphi.cos(),
+            step_sin: dphi.sin(),
+            ticks: 0,
             alpha,
             i_lp: 0.0,
             q_lp: 0.0,
@@ -87,12 +97,12 @@ impl QuadState {
     }
 
     fn tick_real(&mut self, x: f32) -> f32 {
-        let (lo, hi) = (self.phase.cos() as f32, self.phase.sin() as f32);
+        let (lo, hi) = (self.cos as f32, self.sin as f32);
         self.advance(2.0 * x * lo, 2.0 * x * hi)
     }
 
     fn tick_iq(&mut self, i: f32, q: f32) -> f32 {
-        let (lo, hi) = (self.phase.cos() as f32, self.phase.sin() as f32);
+        let (lo, hi) = (self.cos as f32, self.sin as f32);
         // (i + jq) * exp(-j phase) = (i cos + q sin) + j(q cos - i sin)
         let i_m = i * lo + q * hi;
         let q_m = q * lo - i * hi;
@@ -102,9 +112,16 @@ impl QuadState {
     fn advance(&mut self, i_m: f32, q_m: f32) -> f32 {
         self.i_lp += self.alpha * (i_m - self.i_lp);
         self.q_lp += self.alpha * (q_m - self.q_lp);
-        self.phase += self.dphi;
-        if self.phase > std::f64::consts::TAU {
-            self.phase -= std::f64::consts::TAU;
+        let c = self.cos * self.step_cos - self.sin * self.step_sin;
+        let s = self.sin * self.step_cos + self.cos * self.step_sin;
+        self.cos = c;
+        self.sin = s;
+        self.ticks += 1;
+        if self.ticks == 4096 {
+            self.ticks = 0;
+            let norm = (c * c + s * s).sqrt();
+            self.cos /= norm;
+            self.sin /= norm;
         }
         (self.i_lp * self.i_lp + self.q_lp * self.q_lp).sqrt()
     }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Radio, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
-import { DecodeCancelled, decodeFile, isRawName, openLive, startDecoder, type DecodeUpdate } from "./decoder"
-import { SpotQuality } from "./pkg/fathom_wasm.js"
+import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
+import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { hasTauri, RadioSetup, readRig, rigLabel, type RigSnapshot } from "./radio"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
@@ -373,6 +373,31 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey)
   }, [catConnected])
 
+  const livePending = useRef<LiveUpdate | null>(null)
+  const liveFrame = useRef(0)
+  useEffect(() => {
+    const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference } }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [dialKhz, pitchHz, sideband, dialReference])
+  useEffect(() => {
+    const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [sensitivity])
+  const liveChannels = useRef<Analysis["channels"]>([])
+  const [bandLowHz, setBandLowHz] = useState(() => readBand().low)
+  const [bandHighHz, setBandHighHz] = useState(() => readBand().high)
+  const bandRef = useRef({ low: bandLowHz, high: bandHighHz })
+  bandRef.current = { low: bandLowHz, high: bandHighHz }
+  useEffect(() => {
+    try {
+      localStorage.setItem(BAND_KEY, JSON.stringify({ low: bandLowHz, high: bandHighHz }))
+    } catch {
+      // storage unavailable: the band just isn't remembered
+    }
+    const msg: LiveIn = { kind: "band", low: bandLowHz, high: bandHighHz }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [bandLowHz, bandHighHz])
+
   const paintState = useRef({ analysis, waterfall, viewStamp })
   paintState.current = { analysis, waterfall, viewStamp }
   const paintFrame = useRef(0)
@@ -464,7 +489,13 @@ export default function App() {
     const current = captureRef.current
     captureRef.current = null
     if (!current) return
-    current.node.port.onmessage = null
+    for (const worker of current.workers) {
+      worker.postMessage({ kind: "stop" } satisfies LiveIn)
+      worker.terminate()
+    }
+    if (liveFrame.current) window.cancelAnimationFrame(liveFrame.current)
+    liveFrame.current = 0
+    livePending.current = null
     current.node.disconnect()
     current.source.disconnect()
     for (const track of current.stream.getTracks()) {
@@ -504,13 +535,6 @@ export default function App() {
       return
     }
     const context = new AudioContext()
-    const decoder = await openLive(context.sampleRate, tuneRef.current.dialKhz)
-    if (generation !== captureGen.current || !wantLiveRef.current) {
-      stream.getTracks().forEach((track) => track.stop())
-      void context.close()
-      return
-    }
-    const quality = new SpotQuality(masterText, copies, 1, 600, 0.2)
     const source = context.createMediaStreamSource(stream)
     try {
       await context.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url))
@@ -525,44 +549,85 @@ export default function App() {
       return
     }
     const node = new AudioWorkletNode(context, "fathom-mic")
-    node.port.onmessage = (event: MessageEvent<Float32Array>) => {
-      const current = tuneRef.current
-      decoder.configure(current.dialKhz, current.pitchHz, current.sideband, current.dialReference)
-      const liveDecoder = decoder as { set_sensitivity?: (value: number) => void }
-      liveDecoder.set_sensitivity?.(sensitivityRef.current)
-      const samples = event.data
-      const update = JSON.parse(decoder.push(samples)) as {
-        columns?: { db: number[] }[]
-        channels?: Analysis["channels"]
-        spots?: Analysis["spots"]
-        bins?: number
-        binHz?: number
-        freqMinHz?: number
-        sampleRate?: number
-        dialKhz?: number
+    // Two workers, each fed audio straight from the worklet:
+    //  - "spectrum" makes waterfall columns and never blocks on decoding;
+    //  - "decode" runs the slow callsign rescans (channels + spots).
+    const { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr } = tuneRef.current
+    liveChannels.current = []
+    const workers = (["spectrum", "decode"] as const).map((role) => {
+      const worker = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" })
+      const pipe = new MessageChannel()
+      node.port.postMessage({ kind: "target", port: pipe.port1 }, [pipe.port1])
+      worker.postMessage(
+        {
+          kind: "start",
+          role,
+          port: pipe.port2,
+          sampleRate: context.sampleRate,
+          tune: { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr },
+          sensitivity: sensitivityRef.current,
+          band: bandRef.current,
+          masterText,
+          copies,
+        } satisfies LiveIn,
+        [pipe.port2],
+      )
+      worker.onmessage = onLive
+      return worker
+    })
+    function onLive(event: MessageEvent<LiveUpdate | LiveError>) {
+      if (captureRef.current?.workers !== workers) return
+      const msg = event.data
+      if (msg.kind === "error") {
+        setError(msg.message)
+        return
       }
-      if (!update.bins) return
-      const assessed = JSON.parse(quality.assess(JSON.stringify(update.spots ?? []), Date.now() / 1000)) as Analysis["spots"]
-      setAnalysis((previous) => {
-        const bins = update.bins ?? 1
-        const extra = (update.columns ?? []).flatMap((column) => column.db)
-        const sameGrid = previous?.spectrogram.bins === bins && previous.spectrogram.binHz === (update.binHz ?? 1)
-        return foldSpectrum(
-          ringRef.current,
-          previous,
-          extra,
-          bins,
-          update.binHz ?? 1,
-          update.freqMinHz ?? 0,
-          update.sampleRate ?? context.sampleRate,
-          update.dialKhz ?? current.dialKhz,
-          0,
-          update.channels ?? [],
-          assessed,
-          viewRef.current,
-          freshRef,
-          !sameGrid,
-        )
+      if (msg.role === "decode") liveChannels.current = msg.channels
+      const incoming: LiveUpdate = {
+        ...msg,
+        channels: liveChannels.current,
+        spots: msg.role === "decode" ? msg.spots : [],
+        columns: msg.role === "spectrum" ? msg.columns : new Uint8Array(0),
+      }
+      // Merge with anything not painted yet, then apply once per animation frame.
+      const pending = livePending.current
+      if (pending && (pending.bins === incoming.bins || incoming.columns.length === 0)) {
+        const merged = new Uint8Array(pending.columns.length + incoming.columns.length)
+        merged.set(pending.columns, 0)
+        merged.set(incoming.columns, pending.columns.length)
+        const grid = msg.role === "spectrum" ? incoming : pending
+        livePending.current = {
+          ...grid,
+          channels: liveChannels.current,
+          columns: merged,
+          spots: [...pending.spots, ...incoming.spots],
+        }
+      } else livePending.current = incoming
+      if (liveFrame.current) return
+      liveFrame.current = window.requestAnimationFrame(() => {
+        liveFrame.current = 0
+        const update = livePending.current
+        livePending.current = null
+        if (!update) return
+        setAnalysis((previous) => {
+          const sameGrid = previous?.spectrogram.bins === update.bins && previous.spectrogram.binHz === update.binHz
+          return foldSpectrum(
+            ringRef.current,
+            previous,
+            update.columns,
+            update.bins,
+            update.binHz,
+            update.freqMinHz,
+            update.sampleRate,
+            update.dialKhz,
+            0,
+            update.channels,
+            update.spots,
+            viewRef.current,
+            freshRef,
+            !sameGrid,
+          )
+        })
       })
     }
     for (const track of stream.getTracks()) {
@@ -574,7 +639,7 @@ export default function App() {
     }
     source.connect(node)
     node.connect(context.destination)
-    captureRef.current = { stream, context, source, node }
+    captureRef.current = { stream, context, source, node, workers }
     lostDeviceRef.current = null
     setInputLost(null)
     setLive(true)
@@ -768,6 +833,27 @@ export default function App() {
             inputMode="numeric"
             value={pitchHz}
             onChange={(event) => setPitchHz(Number(event.target.value) || 0)}
+          />
+        </label>
+        <label
+          className="flex items-center gap-2 text-xs text-muted"
+          title="Only decode carriers between these audio frequencies. Narrower is faster. 0–0 decodes everything."
+        >
+          Decode Hz
+          <input
+            className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            aria-label="Decode band lower limit (Hz)"
+            value={bandLowHz}
+            onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))}
+          />
+          –
+          <input
+            className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+            inputMode="numeric"
+            aria-label="Decode band upper limit (Hz)"
+            value={bandHighHz}
+            onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))}
           />
         </label>
         <label className="flex items-center gap-2 text-xs text-muted">
@@ -1228,11 +1314,27 @@ export default function App() {
   )
 }
 
+const BAND_KEY = "fathom.decodeBand"
+/** Default decode band: a typical CW filter around a 600 Hz pitch. */
+const DEFAULT_BAND = { low: 300, high: 1200 }
+
+function readBand(): { low: number; high: number } {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BAND_KEY) ?? "null") as { low?: unknown; high?: unknown } | null
+    const low = typeof parsed?.low === "number" && parsed.low >= 0 ? parsed.low : DEFAULT_BAND.low
+    const high = typeof parsed?.high === "number" && parsed.high >= 0 ? parsed.high : DEFAULT_BAND.high
+    return { low, high }
+  } catch {
+    return { ...DEFAULT_BAND }
+  }
+}
+
 interface LiveCapture {
   stream: MediaStream
   context: AudioContext
   source: MediaStreamAudioSourceNode
   node: AudioWorkletNode
+  workers: readonly Worker[]
 }
 
 type LiveMessage = {
@@ -1275,7 +1377,7 @@ function foldSpectrum(
   }
   const stored = absorbColumns(ring, bins, view.history, flat, Math.max(1, Math.round(view.speed)), replace)
   fresh.current = replace ? "all" : stored
-  const columns = Array.from(ring.snapshot())
+  const columns = ring.snapshot()
   return {
     sampleRate,
     dialKhz: dial,

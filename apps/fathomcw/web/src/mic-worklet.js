@@ -1,10 +1,16 @@
 const POST_SAMPLES = 2048
 
+// Audio goes to every port the UI hands us (the waterfall and decode workers),
+// so the UI thread never has to relay samples.
 class FathomMic extends AudioWorkletProcessor {
   constructor() {
     super()
     this.pending = new Float32Array(POST_SAMPLES)
     this.used = 0
+    this.targets = []
+    this.port.onmessage = (event) => {
+      if (event.data && event.data.kind === "target" && event.data.port) this.targets.push(event.data.port)
+    }
   }
 
   process(inputs) {
@@ -18,8 +24,11 @@ class FathomMic extends AudioWorkletProcessor {
       this.used += count
       offset += count
       if (this.used === this.pending.length) {
-        const copy = this.pending.slice()
-        this.port.postMessage(copy, [copy.buffer])
+        const full = this.pending
+        for (const target of this.targets) {
+          const copy = full.slice()
+          target.postMessage(copy, [copy.buffer])
+        }
         this.pending = new Float32Array(POST_SAMPLES)
         this.used = 0
       }

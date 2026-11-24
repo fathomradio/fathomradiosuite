@@ -175,10 +175,20 @@ export function paintPassband(
   sctx.clearRect(0, 0, sw, sh)
   sctx.strokeStyle = "#7dffe1"
   sctx.lineWidth = Math.max(1, dpr)
+  // Live spectrum: the newest few rows, not the peak over the whole history
+  // (that version barely moved and looked frozen).
+  const LIVE_ROWS = 3
+  const live = new Float32Array(span)
+  for (let t = Math.max(0, cols - LIVE_ROWS); t < cols; t += 1) {
+    for (let i = 0; i < span; i += 1) {
+      const sample = scaleSample((spec.columns[t * bins + band.bin0 + i] ?? 0) / 255, view)
+      if (sample > live[i]) live[i] = sample
+    }
+  }
   sctx.beginPath()
   for (let i = 0; i < span; i += 1) {
     const x = (i / Math.max(1, span - 1)) * sw
-    const y = sh - hold[i] * (sh - 4) - 2
+    const y = sh - live[i] * (sh - 4) - 2
     if (i === 0) sctx.moveTo(x, y)
     else sctx.lineTo(x, y)
   }

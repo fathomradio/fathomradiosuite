@@ -1,0 +1,224 @@
+// Live decoding off the UI thread.
+//
+// Audio arrives straight from the AudioWorklet over a MessagePort, so the UI
+// thread never touches samples. Everything that is queued when we wake up is
+// handed to the decoder as ONE batch, so a slow rescan makes us skip ahead
+// instead of building an ever-growing backlog. Results go back to the UI at
+// most every POST_MS, with all spectrum columns produced since the last post.
+import init, { LiveDecoder, SpotQuality } from "./pkg/fathom_wasm.js"
+import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
+import type { Analysis } from "./types"
+
+const POST_MS = 66
+/** Drop audio older than this if we ever fall that far behind. */
+const MAX_BACKLOG_SECONDS = 3
+
+export type LiveTune = { dialKhz: number; pitchHz: number; sideband: string; dialReference: string }
+
+/**
+ * "spectrum" makes waterfall columns only and never rescans, so it stays real-time.
+ * "decode" runs the slow callsign rescans and reports channels + spots only.
+ */
+export type LiveRole = "spectrum" | "decode"
+
+export type LiveStart = {
+  kind: "start"
+  role: LiveRole
+  port: MessagePort
+  sampleRate: number
+  tune: LiveTune
+  sensitivity: number
+  /** Decode band in audio Hz. high 0 = no upper limit. */
+  band: { low: number; high: number }
+  masterText: string
+  copies: number
+}
+export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
+export type LiveSensitivity = { kind: "sensitivity"; value: number }
+export type LiveBand = { kind: "band"; low: number; high: number }
+export type LiveStop = { kind: "stop" }
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveStop
+
+export type LiveUpdate = {
+  kind: "update"
+  role: LiveRole
+  columns: Uint8Array
+  bins: number
+  binHz: number
+  freqMinHz: number
+  sampleRate: number
+  dialKhz: number
+  channels: Analysis["channels"]
+  spots: Analysis["spots"]
+}
+export type LiveError = { kind: "error"; message: string }
+
+type Session = {
+  role: LiveRole
+  port: MessagePort
+  decoder: LiveDecoder
+  quality: SpotQuality
+  sampleRate: number
+  tune: LiveTune
+  tuneDirty: boolean
+  queue: Float32Array[]
+  queued: number
+  scheduled: boolean
+  // accumulated since the last post
+  columns: number[][]
+  spots: Analysis["spots"]
+  latest: Omit<LiveUpdate, "kind" | "role" | "columns" | "spots"> | null
+  lastPost: number
+  postTimer: ReturnType<typeof setTimeout> | 0
+}
+
+let ready: Promise<void> | undefined
+let session: Session | null = null
+
+function boot() {
+  ready ??= init(wasmUrl).then(() => undefined)
+  return ready
+}
+
+self.onmessage = (event: MessageEvent<LiveIn>) => {
+  const msg = event.data
+  if (msg.kind === "start") void start(msg)
+  else if (msg.kind === "stop") stop()
+  else if (msg.kind === "tune" && session) {
+    session.tune = msg.tune
+    session.tuneDirty = true
+  } else if (msg.kind === "sensitivity" && session) session.decoder.set_sensitivity(msg.value)
+  else if (msg.kind === "band" && session) session.decoder.set_band(msg.low, msg.high)
+}
+
+async function start(msg: LiveStart) {
+  stop()
+  try {
+    await boot()
+  } catch (err) {
+    self.postMessage({ kind: "error", message: err instanceof Error ? err.message : "Decoder failed to load." })
+    return
+  }
+  const decoder = new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
+  decoder.set_sensitivity(msg.sensitivity)
+  decoder.set_rescan(msg.role === "decode")
+  decoder.set_band(msg.band.low, msg.band.high)
+  const s: Session = {
+    role: msg.role,
+    port: msg.port,
+    decoder,
+    quality: new SpotQuality(msg.masterText, msg.copies, 1, 600, 0.2),
+    sampleRate: msg.sampleRate,
+    tune: msg.tune,
+    tuneDirty: true,
+    queue: [],
+    queued: 0,
+    scheduled: false,
+    columns: [],
+    spots: [],
+    latest: null,
+    lastPost: 0,
+    postTimer: 0,
+  }
+  session = s
+  msg.port.onmessage = (e: MessageEvent<Float32Array>) => {
+    if (session !== s) return
+    s.queue.push(e.data)
+    s.queued += e.data.length
+    if (!s.scheduled) {
+      s.scheduled = true
+      setTimeout(() => drain(s), 0)
+    }
+  }
+}
+
+function stop() {
+  const s = session
+  session = null
+  if (!s) return
+  s.port.onmessage = null
+  s.port.close()
+  if (s.postTimer) clearTimeout(s.postTimer)
+  s.decoder.free()
+  s.quality.free()
+}
+
+function drain(s: Session) {
+  s.scheduled = false
+  if (session !== s || s.queue.length === 0) return
+  // Take everything queued. If we are hopelessly behind, keep only the newest audio.
+  // The decoder keeps up to 12 s of history anyway, so it may take a bigger batch.
+  const limit = Math.round(s.sampleRate * (s.role === "decode" ? 12 : MAX_BACKLOG_SECONDS))
+  let chunks = s.queue
+  let total = s.queued
+  s.queue = []
+  s.queued = 0
+  while (total > limit && chunks.length > 1) {
+    total -= chunks[0].length
+    chunks = chunks.slice(1)
+  }
+  const batch = new Float32Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    batch.set(chunk, offset)
+    offset += chunk.length
+  }
+
+  if (s.tuneDirty) {
+    s.tuneDirty = false
+    try {
+      s.decoder.configure(s.tune.dialKhz, s.tune.pitchHz, s.tune.sideband, s.tune.dialReference)
+    } catch {
+      // bad tune labels: keep the previous tune
+    }
+  }
+
+  const update = JSON.parse(s.decoder.push(batch)) as {
+    columns?: { db: number[] }[]
+    channels?: Analysis["channels"]
+    spots?: Analysis["spots"]
+    bins?: number
+    binHz?: number
+    freqMinHz?: number
+    sampleRate?: number
+    dialKhz?: number
+  }
+  if (update.bins) {
+    if (s.role === "spectrum") for (const column of update.columns ?? []) s.columns.push(column.db)
+    else if (!update.spots?.length && s.latest && sameChannels(s.latest.channels, update.channels)) return
+    if (update.spots && update.spots.length) s.spots.push(...update.spots)
+    s.latest = {
+      bins: update.bins,
+      binHz: update.binHz ?? 1,
+      freqMinHz: update.freqMinHz ?? 0,
+      sampleRate: update.sampleRate ?? s.sampleRate,
+      dialKhz: update.dialKhz ?? s.tune.dialKhz,
+      channels: update.channels ?? [],
+    }
+    schedulePost(s)
+  }
+}
+
+function sameChannels(a: Analysis["channels"], b: Analysis["channels"] | undefined) {
+  return b !== undefined && JSON.stringify(a) === JSON.stringify(b)
+}
+
+function schedulePost(s: Session) {
+  if (s.postTimer) return
+  const wait = Math.max(0, POST_MS - (performance.now() - s.lastPost))
+  s.postTimer = setTimeout(() => {
+    s.postTimer = 0
+    if (session !== s || !s.latest) return
+    s.lastPost = performance.now()
+    const bins = s.latest.bins
+    const flat = new Uint8Array(s.columns.length * bins)
+    s.columns.forEach((db, i) => {
+      for (let b = 0; b < bins; b += 1) flat[i * bins + b] = db[b] ?? 0
+    })
+    s.columns = []
+    const spots = JSON.parse(s.quality.assess(JSON.stringify(s.spots), Date.now() / 1000)) as Analysis["spots"]
+    s.spots = []
+    const out: LiveUpdate = { kind: "update", role: s.role, ...s.latest, columns: flat, spots }
+    self.postMessage(out, { transfer: [flat.buffer] })
+  }, wait)
+}
