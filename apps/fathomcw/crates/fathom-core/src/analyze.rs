@@ -23,6 +23,21 @@ pub struct AnalyzeOptions {
     /// Callsigns the timing search should prefer. Empty means no list is loaded.
     #[cfg_attr(feature = "serde", serde(default))]
     pub prior: Vec<String>,
+    /// Only decode carriers at or above this detector frequency (audio Hz, or
+    /// IQ offset). 0 with `band_high_hz` 0 means no limit.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub band_low_hz: f32,
+    /// Only decode carriers at or below this frequency. 0 means no upper limit.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub band_high_hz: f32,
+}
+
+impl AnalyzeOptions {
+    /// Whether a detected carrier falls inside the user's decode band.
+    #[must_use]
+    pub fn in_band(&self, freq_hz: f32) -> bool {
+        freq_hz >= self.band_low_hz && (self.band_high_hz <= 0.0 || freq_hz <= self.band_high_hz)
+    }
 }
 
 impl Default for AnalyzeOptions {
@@ -35,6 +50,8 @@ impl Default for AnalyzeOptions {
             time_utc: None,
             tune: Tune::cw_audio(),
             prior: Vec::new(),
+            band_low_hz: 0.0,
+            band_high_hz: 0.0,
         }
     }
 }
@@ -75,6 +92,7 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     let stft = stft_real(samples, sample_rate);
     let spec = spectrogram(&stft);
     let mut dets = detect_signals(&stft, opts.sensitivity);
+    dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
@@ -105,6 +123,7 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     let stft = stft_iq(i, q, sample_rate);
     let spec = spectrogram(&stft);
     let mut dets = detect_signals(&stft, opts.sensitivity);
+    dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {

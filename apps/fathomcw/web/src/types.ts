@@ -34,7 +34,7 @@ export type Spectrogram = {
   bins: number
   binHz: number
   freqMinHz: number
-  columns: number[]
+  columns: number[] | Uint8Array
   columnCount: number
 }
 

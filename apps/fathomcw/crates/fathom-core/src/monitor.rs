@@ -82,6 +82,10 @@ pub struct Monitor {
     seen: Vec<(String, i32, u64)>,
     re: Vec<f32>,
     im: Vec<f32>,
+    /// Periodic full rescans (callsign decoding). Off for a spectrum-only monitor.
+    rescan_enabled: bool,
+    /// Decode band in detector Hz. (0, 0) means the whole passband.
+    band: (f32, f32),
 }
 
 impl Monitor {
@@ -109,8 +113,24 @@ impl Monitor {
             seen: Vec::new(),
             re: vec![0.0; fft_size],
             im: vec![0.0; fft_size],
+            rescan_enabled: true,
+            band: (0.0, 0.0),
             cfg,
         }
+    }
+
+    /// Turn the periodic rescan (callsign decoding) on or off. A spectrum-only
+    /// monitor turns it off so waterfall columns never wait on a rescan.
+    pub fn set_rescan(&mut self, on: bool) {
+        self.rescan_enabled = on;
+    }
+
+    /// Only decode carriers between `low_hz` and `high_hz` (detector Hz).
+    /// `high_hz` of 0 means no upper limit.
+    pub fn set_band(&mut self, low_hz: f32, high_hz: f32) {
+        let low = low_hz.max(0.0);
+        let high = if high_hz > 0.0 { high_hz.max(low) } else { 0.0 };
+        self.band = (low, high);
     }
 
     #[must_use]
@@ -168,13 +188,15 @@ impl Monitor {
                     columns.push(col);
                 }
             }
-            let scan_every = self.cfg.sample_rate as usize;
-            if self.since_scan >= scan_every
-                && self.preroll_i.len() >= self.cfg.sample_rate as usize * 2
-            {
-                self.since_scan = 0;
-                new_spots.extend(self.rescan());
-            }
+        }
+        // Rescan at most once per push. A rescan re-analyzes the whole preroll
+        // (up to 12 s), so running it once per second of *input* would snowball
+        // whenever the caller hands over a backlog: a 5 s batch would trigger
+        // five full rescans of identical audio.
+        let scan_every = self.cfg.sample_rate as usize;
+        if self.rescan_enabled && self.since_scan >= scan_every && self.preroll_i.len() >= self.cfg.sample_rate as usize * 2 {
+            self.since_scan = 0;
+            new_spots.extend(self.rescan());
         }
         MonitorUpdate {
             columns,
@@ -256,6 +278,8 @@ impl Monitor {
             spotter: self.cfg.spotter.clone(),
             time_utc: self.cfg.time_utc.clone(),
             tune: self.cfg.tune,
+            band_low_hz: self.band.0,
+            band_high_hz: self.band.1,
             ..AnalyzeOptions::default()
         };
         let i: Vec<f32> = self.preroll_i.iter().copied().collect();
