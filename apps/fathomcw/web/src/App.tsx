@@ -23,7 +23,8 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { WATERFALL_KEY, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
+import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
+import { markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 
 function savedSettings() {
   try {
@@ -78,6 +79,10 @@ export default function App() {
   const [spotRows, setSpotRows] = useState<TrackedSpot[]>([])
   const [spotQuery, setSpotQuery] = useState<SpotQuery>(DEFAULT_SPOT_QUERY)
   const [spotTtlMin, setSpotTtlMin] = useState(30)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  /** The station being followed, by RF so it survives a retune. */
+  const [selectedRf, setSelectedRf] = useState<number | null>(null)
+  const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
   const shell = hasTauri()
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
@@ -104,7 +109,9 @@ export default function App() {
   const viewRef = useRef(waterfall)
   viewRef.current = waterfall
   const hiddenSpots = useRef(new Set<string>())
-  const viewStamp = `${waterfall.floor}|${waterfall.range}|${waterfall.palette}|${waterfall.zoom}|${waterfall.centerHz ?? ""}`
+  // What the waterfall shows: the saved view, fitted to the receiver's passband.
+  const shownView: WaterfallView = { ...waterfall, band: waterfall.fit ? occupied : null }
+  const viewStamp = `${waterfall.floor}|${waterfall.range}|${waterfall.palette}|${waterfall.zoom}|${waterfall.centerHz ?? ""}|${waterfall.fit ? `${occupied?.lowHz}-${occupied?.highHz}` : "all"}`
   const stampRef = useRef(viewStamp)
 
   function tuneFor(iq: boolean): TuneSettings {
@@ -377,6 +384,15 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault()
+        stepRef.current(event.key === "ArrowUp" ? 1 : -1)
+        return
+      }
+      if (event.key === "Escape") {
+        setSelectedRf(null)
+        return
+      }
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
       event.preventDefault()
       const step = nudgeHz(event.shiftKey) * (event.key === "ArrowLeft" ? -1 : 1)
@@ -416,8 +432,8 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [bandLowHz, bandHighHz])
 
-  const paintState = useRef({ analysis, waterfall, viewStamp })
-  paintState.current = { analysis, waterfall, viewStamp }
+  const paintState = useRef({ analysis, waterfall: shownView, viewStamp })
+  paintState.current = { analysis, waterfall: shownView, viewStamp }
   const paintFrame = useRef(0)
   useEffect(() => {
     return () => {
@@ -440,6 +456,17 @@ export default function App() {
       freshRef.current = 0
     })
   }, [analysis, waterfall, viewStamp])
+
+  // Measure the part of the spectrum the receiver fills. Only a real change
+  // moves the view, so it does not twitch.
+  useEffect(() => {
+    if (!analysis) return
+    const spec = analysis.spectrogram
+    const next = occupiedBand(spec.columns, spec.bins, spec.columnCount, spec.binHz, spec.freqMinHz)
+    setOccupied((current) =>
+      current?.lowHz === next?.lowHz && current?.highHz === next?.highHz ? current : next,
+    )
+  }, [analysis])
 
   function watchCopy(name: string) {
     return (update: DecodeUpdate) => {
@@ -745,7 +772,61 @@ export default function App() {
   const iq = recordingIsIq(analysis)
   const tune = tuneFor(iq)
   const shownDial = dialKhz + ritHz / 1000
-  const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, tune, 6, waterfall) : []
+  const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, tune, 6, shownView) : []
+  const marks: StationMark[] = (() => {
+    try {
+      return stationMarks(analysis?.channels ?? [], spotRows, (offset) => rfHz(shownDial * 1000, offset, tune))
+    } catch {
+      return []
+    }
+  })()
+  // Where the radio is listening: the carrier heard at the sidetone pitch.
+  const tunedRf = (() => {
+    if (!catConnected && !listener) return null
+    try {
+      return rfHz(shownDial * 1000, iq ? 0 : pitchHz, tune)
+    } catch {
+      return null
+    }
+  })()
+  const focus = stationAt(marks, selectedRf) ?? stationAt(marks, tunedRf, 40)
+  const focusRow = focus ? copyRows.find((row) => row.id === focus.id) : undefined
+  const focusCopy = focusRow?.text ?? ""
+  const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
+  const labels = (() => {
+    if (!analysis) return []
+    const spec = analysis.spectrogram
+    const rows: number[] = []
+    const out: { mark: StationMark; left: number; row: number }[] = []
+    for (const mark of marks) {
+      const left = fractionInView(mark.offsetHz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
+      if (left === null) continue
+      // Stack labels that would overlap into up to three rows.
+      let row = rows.findIndex((last) => left - last > 0.07)
+      if (row < 0) row = Math.min(rows.length, 2)
+      rows[row] = left
+      out.push({ mark, left, row })
+    }
+    return out
+  })()
+  const stepRef = useRef<(direction: 1 | -1) => void>(() => {})
+  stepRef.current = (direction) => {
+    const from = focus?.rfHz ?? selectedRf ?? tunedRf ?? (direction > 0 ? -Infinity : Infinity)
+    const next = nextStation(marks, from, direction)
+    if (next) void pickStation(next)
+  }
+
+  async function pickStation(mark: StationMark) {
+    setSelectedRf(mark.rfHz)
+    // Without a radio there is nothing to move: following it here is enough.
+    if (!catConnected && !listener) return
+    try {
+      const rf = mark.rfHz
+      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not tune.")
+    }
+  }
   const listedSpots = sortSpots(filterSpots(spotRows, spotQuery), spotQuery)
 
   function shownKhz(offsetHz: number) {
@@ -765,10 +846,22 @@ export default function App() {
     const spec = analysis.spectrogram
     const rect = canvas.getBoundingClientRect()
     const fraction = (clientX - rect.left) / (rect.width || 1)
-    const hz = offsetHzInView(fraction, spec.freqMinHz, spec.binHz, spec.bins, waterfall)
+    const hz = offsetHzInView(fraction, spec.freqMinHz, spec.binHz, spec.bins, shownView)
     if (shiftKey) {
       setWaterfall((view) => ({ ...view, centerHz: hz, zoom: Math.max(view.zoom, 2) }))
       return
+    }
+    try {
+      const rf = rfHz(shownDial * 1000, hz, tune)
+      const hit = stationAt(marks, rf, 40)
+      setSelectedRf(hit ? hit.rfHz : rf)
+      // A click on a station's trace tunes the station, not the pixel.
+      if (hit) {
+        void pickStation(hit)
+        return
+      }
+    } catch {
+      // The decoder is still loading: tune the pixel below.
     }
     void clickOffset(hz)
   }
@@ -833,6 +926,9 @@ export default function App() {
         <Button variant="outline" onClick={() => setRadioOpen((open) => !open)}>
           Radio
         </Button>
+        <Button variant={settingsOpen ? "default" : "outline"} onClick={() => setSettingsOpen((open) => !open)}>
+          Settings
+        </Button>
         <div className="flex rounded-md border border-line p-0.5">
           <ModeButton active={mode === "offline"} onClick={() => setMode("offline")}>
             Offline
@@ -861,87 +957,6 @@ export default function App() {
             onChange={(event) => setRitHz(Number(event.target.value) || 0)}
           />
         </label>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Pitch
-          <input
-            className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            value={pitchHz}
-            onChange={(event) => setPitchHz(Number(event.target.value) || 0)}
-          />
-        </label>
-        <label
-          className="flex items-center gap-2 text-xs text-muted"
-          title="Only decode carriers between these audio frequencies. Narrower is faster. 0–0 decodes everything."
-        >
-          Decode Hz
-          <input
-            className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            aria-label="Decode band lower limit (Hz)"
-            value={bandLowHz}
-            onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))}
-          />
-          –
-          <input
-            className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            aria-label="Decode band upper limit (Hz)"
-            value={bandHighHz}
-            onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Sideband
-          <select
-            className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-            title="Auto follows the radio on the listener. In the browser it is CW."
-            value={sideband}
-            onChange={(event) => setSideband(event.target.value)}
-          >
-            <option value="auto">Auto</option>
-            <option value="cw">CW</option>
-            <option value="cw-r">CW-R</option>
-            <option value="usb">USB</option>
-            <option value="lsb">LSB</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Copies
-          <input
-            className="h-8 w-14 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            title="Independent copies before a call is confirmed. Calls in Master.scp need one."
-            value={copies}
-            onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))}
-          />
-        </label>
-        <Button variant="outline" onClick={() => masterRef.current?.click()}>
-          {masterName || "Master.scp"}
-        </Button>
-        <input
-          ref={masterRef}
-          className="hidden"
-          type="file"
-          accept=".scp,.txt,text/plain"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            if (file) void takeMaster(file)
-          }}
-        />
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Dial reads
-          <select
-            className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-            title="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB."
-            value={dialReference}
-            onChange={(event) => setDialReference(event.target.value)}
-          >
-            <option value="auto">Auto</option>
-            <option value="carrier">Carrier</option>
-            <option value="suppressed">Suppressed carrier</option>
-          </select>
-        </label>
         <div className="ml-auto max-w-xl text-right text-xs text-muted">{status}</div>
         {busy ? (
           <div className="h-1 basis-full overflow-hidden rounded-full bg-line">
@@ -951,6 +966,154 @@ export default function App() {
       </header>
       {radioOpen ? (
         <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
+      ) : null}
+      {settingsOpen ? (
+        <section
+          aria-label="Settings"
+          className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3 text-xs text-muted"
+        >
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Pitch
+            <input
+              className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              value={pitchHz}
+              onChange={(event) => setPitchHz(Number(event.target.value) || 0)}
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Sideband
+            <select
+              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+              title="Auto follows the radio on the listener. In the browser it is CW."
+              value={sideband}
+              onChange={(event) => setSideband(event.target.value)}
+            >
+              <option value="auto">Auto</option>
+              <option value="cw">CW</option>
+              <option value="cw-r">CW-R</option>
+              <option value="usb">USB</option>
+              <option value="lsb">LSB</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Dial reads
+            <select
+              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+              title="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB."
+              value={dialReference}
+              onChange={(event) => setDialReference(event.target.value)}
+            >
+              <option value="auto">Auto</option>
+              <option value="carrier">Carrier</option>
+              <option value="suppressed">Suppressed carrier</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Copies
+            <input
+              className="h-8 w-14 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              title="Independent copies before a call is confirmed. Calls in Master.scp need one."
+              value={copies}
+              onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))}
+            />
+          </label>
+          <label
+            className="flex items-center gap-2 text-xs text-muted"
+            title="Only decode carriers between these audio frequencies. Narrower is faster. 0–0 decodes everything."
+          >
+            Decode Hz
+            <input
+              className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              aria-label="Decode band lower limit (Hz)"
+              value={bandLowHz}
+              onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))}
+            />
+            –
+            <input
+              className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              aria-label="Decode band upper limit (Hz)"
+              value={bandHighHz}
+              onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))}
+            />
+          </label>
+          <Button variant="outline" onClick={() => masterRef.current?.click()}>
+            {masterName || "Master.scp"}
+          </Button>
+          <input
+            ref={masterRef}
+            className="hidden"
+            type="file"
+            accept=".scp,.txt,text/plain"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void takeMaster(file)
+            }}
+          />
+          <label className="flex items-center gap-2">
+            Floor
+            <input
+              type="range"
+              min="0"
+              max="0.8"
+              step="0.05"
+              value={waterfall.floor}
+              onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            Contrast
+            <input
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.05"
+              value={waterfall.range}
+              onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            Palette
+            <select
+              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+              value={waterfall.palette}
+              onChange={(event) =>
+                setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))
+              }
+            >
+              <option value="ocean">Ocean</option>
+              <option value="heat">Heat</option>
+              <option value="gray">Gray</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            Speed
+            <select
+              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+              value={waterfall.speed}
+              onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}
+            >
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            History
+            <input
+              className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+              inputMode="numeric"
+              title="Waterfall columns kept"
+              value={waterfall.history}
+              onChange={(event) =>
+                setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))
+              }
+            />
+          </label>
+        </section>
       ) : null}
 
       {mode === "offline" ? (
@@ -1031,7 +1194,7 @@ export default function App() {
           <p className="text-xs text-muted">
             {listener
               ? "Pick the sound card the listener decodes. DAX, AetherSDR, and a USB codec are listed here."
-              : "Click a trace or a spot to zero-beat it. Shift-click centers the zoom and leaves the radio alone. Arrow keys nudge 10 Hz, shift-arrow 50 Hz."}
+              : "Shift-click the waterfall to center the zoom without retuning. Shift with ←/→ nudges 50 Hz."}
           </p>
         </section>
       )}
@@ -1106,43 +1269,8 @@ export default function App() {
       ) : null}
       {error ? <div className="border-b border-red-900 bg-red-950/50 px-4 py-2 text-sm text-red-200">{error}</div> : null}
 
+
       <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
-        <label className="flex items-center gap-2">
-          Floor
-          <input
-            type="range"
-            min="0"
-            max="0.8"
-            step="0.05"
-            value={waterfall.floor}
-            onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))}
-          />
-        </label>
-        <label className="flex items-center gap-2">
-          Contrast
-          <input
-            type="range"
-            min="0.1"
-            max="1"
-            step="0.05"
-            value={waterfall.range}
-            onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))}
-          />
-        </label>
-        <label className="flex items-center gap-2">
-          Palette
-          <select
-            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
-            value={waterfall.palette}
-            onChange={(event) =>
-              setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))
-            }
-          >
-            <option value="ocean">Ocean</option>
-            <option value="heat">Heat</option>
-            <option value="gray">Gray</option>
-          </select>
-        </label>
         <label className="flex items-center gap-2">
           Zoom
           <select
@@ -1156,29 +1284,13 @@ export default function App() {
             <option value="8">8×</option>
           </select>
         </label>
-        <label className="flex items-center gap-2">
-          Speed
-          <select
-            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
-            value={waterfall.speed}
-            onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}
-          >
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="4">4</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2">
-          History
+        <label className="flex items-center gap-2" title="Show only the part of the spectrum your receiver's filter fills">
           <input
-            className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            title="Waterfall columns kept"
-            value={waterfall.history}
-            onChange={(event) =>
-              setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))
-            }
+            type="checkbox"
+            checked={waterfall.fit}
+            onChange={(event) => setWaterfall((view) => ({ ...view, fit: event.target.checked, centerHz: null }))}
           />
+          Fit to passband
         </label>
         <Button
           variant={waterfall.paused ? "default" : "outline"}
@@ -1186,8 +1298,10 @@ export default function App() {
         >
           {waterfall.paused ? "Waterfall paused" : "Pause waterfall"}
         </Button>
+        <span className="ml-auto">
+          ↑/↓ next station · ←/→ nudge {catConnected ? "RIT" : "dial"} · click a trace or call to pick it
+        </span>
       </section>
-
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
         <section className="flex min-h-[320px] flex-col border-b border-line lg:border-r lg:border-b-0">
           <canvas
@@ -1196,12 +1310,36 @@ export default function App() {
             title="Click to tune. Shift-click centers the zoom without zero-beating."
             onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           />
-          <canvas
-            ref={waterfallRef}
-            className="min-h-0 w-full flex-1 cursor-crosshair bg-black"
-            title="Click to tune. Shift-click centers the zoom without zero-beating."
-            onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
-          />
+          <div className="relative min-h-0 flex-1">
+            <canvas
+              ref={waterfallRef}
+              className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
+              title="Click to tune. Shift-click centers the zoom without zero-beating."
+              onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
+            />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
+              {labels.map((label) => (
+                <button
+                  key={label.mark.id}
+                  type="button"
+                  data-station={label.mark.call || undefined}
+                  className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[11px] leading-4 shadow ${
+                    focus?.id === label.mark.id
+                      ? "border-amber bg-amber text-abyss"
+                      : label.mark.confirmed
+                        ? "border-amber/70 bg-abyss/85 font-semibold text-amber"
+                        : "border-line bg-abyss/75 text-ink/80"
+                  }`}
+                  style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
+                  title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB`}
+                  onClick={() => void pickStation(label.mark)}
+                >
+                  {label.mark.call || "?"}
+                  {label.mark.calling ? <span className="ml-1 text-[9px] opacity-80">CQ</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="relative h-6 border-t border-line text-[10px] text-muted">
             {ticks.map((tick) => (
               <span key={tick.left} className="absolute top-1 -translate-x-1/2 font-mono" style={{ left: tick.left }}>
@@ -1209,6 +1347,46 @@ export default function App() {
               </span>
             ))}
           </div>
+          <section aria-label="Tuned station" className="min-h-24 border-t border-line bg-panel/70 px-4 py-3">
+            {focus ? (
+              <>
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <span className="font-mono text-xl font-semibold tracking-wide text-amber">{focus.call || "No call yet"}</span>
+                  <span className="font-mono text-sm text-ink">{(focus.rfHz / 1000).toFixed(2)} kHz</span>
+                  <span className="font-mono text-xs text-muted">
+                    {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.calling ? " · calling CQ" : ""}
+                    {focus.confirmed ? " · confirmed" : ""}
+                  </span>
+                </div>
+                <p className="mt-2 max-h-20 overflow-auto font-mono text-base leading-relaxed text-foam" data-testid="tuned-copy">
+                  {focusCopy
+                    ? markCopy(focusCopy, focusCalls).map((segment, index) => (
+                        <span
+                          key={index}
+                          className={
+                            segment.kind === "call"
+                              ? "font-semibold text-amber"
+                              : segment.kind === "cue"
+                                ? "text-sky-300"
+                                : segment.kind === "report"
+                                  ? "text-pink-300"
+                                  : undefined
+                          }
+                        >
+                          {segment.text}
+                        </span>
+                      ))
+                    : "…"}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted">
+                {marks.length
+                  ? "Click a trace or a call, or press ↑ / ↓, to follow one station here."
+                  : "Stations show up here, and on the waterfall, as soon as they are copied."}
+              </p>
+            )}
+          </section>
         </section>
         <aside className="flex min-h-0 flex-col">
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
@@ -1326,15 +1504,28 @@ export default function App() {
           </div>
           <div className="max-h-80 space-y-3 overflow-auto px-4 py-3 lg:max-h-72">
             {copyRows.map((channel) => (
-              <article key={channel.id} className="rounded-md border border-line bg-panel p-3">
+              <article
+                key={channel.id}
+                className={`cursor-pointer rounded-md border bg-panel p-3 ${focus?.id === channel.id ? "border-amber" : "border-line"}`}
+                onClick={() => {
+                  const mark = marks.find((candidate) => candidate.id === channel.id)
+                  if (mark) setSelectedRf(mark.rfHz)
+                }}
+              >
                 <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
+                  {marks.find((mark) => mark.id === channel.id)?.call ? (
+                    <span className="font-semibold text-amber">{marks.find((mark) => mark.id === channel.id)?.call}</span>
+                  ) : null}
                   <span>{shownKhz(channel.frequencyHz)} kHz</span>
                   <span>{channel.wpm.toFixed(0)} WPM</span>
                   <span>{channel.snrDb.toFixed(0)} dB</span>
                   <button
                     className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
                     type="button"
-                    onClick={() => setCopyRows((rows) => toggleLock(rows, channel.id))}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setCopyRows((rows) => toggleLock(rows, channel.id))
+                    }}
                   >
                     {channel.locked ? "Locked" : "Follow"}
                   </button>
@@ -1350,9 +1541,11 @@ export default function App() {
 }
 
 const RIG_POLL_MS = 250
-const BAND_KEY = "fathom.decodeBand"
-/** Default decode band: a typical CW filter around a 600 Hz pitch. */
-const DEFAULT_BAND = { low: 300, high: 1200 }
+// A new key: the old default (300–1200 Hz) was saved for everyone on first
+// load, and a skimmer should copy the whole passband unless told otherwise.
+const BAND_KEY = "fathom.decodeBand.v2"
+/** Default decode band: everything the receiver passes. */
+const DEFAULT_BAND = { low: 0, high: 0 }
 
 function readBand(): { low: number; high: number } {
   try {

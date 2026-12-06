@@ -1,0 +1,107 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { markCopy, nextStation, occupiedBand, stationAt, stationMarks } from "./src/stations.ts"
+import { DEFAULT_WATERFALL, fractionInView, readWaterfall, visibleBins, writeWaterfall } from "./src/waterfall-view.ts"
+import type { Channel, Spot } from "./src/types.ts"
+
+// CW, carrier dial at 7025 kHz, 600 Hz pitch.
+const rfOf = (offset: number) => 7_025_000 + offset - 600
+
+function channel(id: number, hz: number, text: string, callsigns: string[] = []): Channel {
+  return { id, frequencyHz: hz, wpm: 25, snrDb: 15, text, callsigns }
+}
+
+function spot(call: string, hz: number, confirmed: boolean): Spot {
+  return {
+    callsign: call,
+    frequencyKhz: Math.round(rfOf(hz) / 100) / 10,
+    rfHz: rfOf(hz),
+    frequencyHz: hz,
+    wpm: 25,
+    snrDb: 15,
+    timeUtc: "1200",
+    text: "",
+    confirmed,
+  }
+}
+
+test("each trace is named by the call it sends, a confirmed spot winning", () => {
+  const marks = stationMarks(
+    [
+      channel(3, 1300, "CQ TEST DE K3AXLR K3AXLR", ["K3AXLR"]),
+      channel(1, 600, "TU 5NN", []),
+      channel(2, 900, "DE N4AXZR N4AXZR K", ["N4AXZR"]),
+    ],
+    [spot("W1AW", 605, true), spot("N4AXZQ", 900, false)],
+    rfOf,
+  )
+  assert.deepEqual(
+    marks.map((m) => [m.id, m.call, m.confirmed, m.calling]),
+    [
+      [1, "W1AW", true, false],
+      [2, "N4AXZR", false, false],
+      [3, "K3AXLR", false, true],
+    ],
+  )
+  assert.equal(marks[0].rfHz, 7_025_000)
+})
+
+test("a clipped call loses to the one heard more often", () => {
+  const [mark] = stationMarks(
+    [channel(1, 2720, "CQ DE K7S K7AXSS K", ["K7S", "K7AXSS"])],
+    [spot("K7AXSS", 2720, false), spot("K7S", 2722, false), spot("K7AXSS", 2719, false)],
+    rfOf,
+  )
+  assert.equal(mark.call, "K7AXSS")
+})
+
+test("up and down step to the next station, and stop at the band edge", () => {
+  const marks = stationMarks([channel(1, 600, ""), channel(2, 900, ""), channel(3, 1300, "")], [], rfOf)
+  assert.equal(nextStation(marks, rfOf(600), 1)?.id, 2)
+  assert.equal(nextStation(marks, rfOf(905), 1)?.id, 3, "a few hertz off a station is still on it")
+  assert.equal(nextStation(marks, rfOf(1300), 1), null)
+  assert.equal(nextStation(marks, rfOf(1300), -1)?.id, 2)
+  assert.equal(nextStation(marks, -Infinity, 1)?.id, 1, "from nowhere, up starts at the bottom")
+  assert.equal(stationAt(marks, rfOf(890))?.id, 2)
+  assert.equal(stationAt(marks, rfOf(1100)), null)
+})
+
+test("copy is split so calls, cue words and reports stand out", () => {
+  const parts = markCopy("CQ TEST DE K3AXLR K3AXLR 5NN 599 TU", ["K3AXLR"])
+  const kinds = parts.filter((p) => p.text.trim()).map((p) => `${p.text}:${p.kind}`)
+  assert.deepEqual(kinds, ["CQ:cue", "TEST:cue", "DE:cue", "K3AXLR:call", "K3AXLR:call", "5NN:report", "599:report", "TU:cue"])
+  assert.equal(parts.map((p) => p.text).join(""), "CQ TEST DE K3AXLR K3AXLR 5NN 599 TU")
+})
+
+test("a filtered receiver's passband is found, so the view can fit it", () => {
+  // 48 kHz sound card: 2048 bins of 11.7 Hz, receiver audio only to 3 kHz.
+  const bins = 2048
+  const binHz = 11.71875
+  const cols = 30
+  const columns = new Uint8Array(bins * cols)
+  for (let t = 0; t < cols; t += 1)
+    for (let b = 0; b < bins; b += 1) columns[t * bins + b] = b * binHz > 250 && b * binHz < 3000 ? 40 : 0
+  const band = occupiedBand(columns, bins, cols, binHz, 0)
+  assert.ok(band)
+  assert.ok(band.lowHz <= 250 && band.lowHz >= 0)
+  assert.ok(band.highHz >= 3000 && band.highHz <= 3500)
+  // Noise across the whole band: nothing to fit.
+  columns.fill(40)
+  assert.equal(occupiedBand(columns, bins, cols, binHz, 0), null)
+
+  const view = { ...DEFAULT_WATERFALL, band }
+  const window = visibleBins(0, binHz, bins, view)
+  assert.ok(window.minHz <= 250)
+  assert.ok((window.bin1 - window.bin0) * binHz < 3600)
+  assert.ok(Math.abs((fractionInView(1600, 0, binHz, bins, view) ?? -1) - 0.5) < 0.1)
+  assert.equal(fractionInView(9000, 0, binHz, bins, view), null)
+  // Fitting off shows everything again.
+  assert.equal(visibleBins(0, binHz, bins, { ...view, fit: false }).bin1, bins)
+})
+
+test("fit is saved, the measured band is not", () => {
+  const saved = writeWaterfall({ ...DEFAULT_WATERFALL, fit: false, band: { lowHz: 0, highHz: 3000 } })
+  assert.equal(JSON.parse(saved).band, undefined)
+  assert.equal(readWaterfall(saved).fit, false)
+  assert.equal(readWaterfall(null).fit, true)
+})

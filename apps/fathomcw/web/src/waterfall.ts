@@ -154,16 +154,20 @@ export function paintPassband(
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(off, 0, 0, width, height)
 
-  ctx.lineWidth = Math.max(1, dpr)
+  // A short marker under each station's label. A full-height line would
+  // cover the trace it points at.
+  ctx.fillStyle = "rgba(240, 162, 2, 0.9)"
+  const mark = Math.max(4, 5 * dpr)
   for (const channel of channels) {
     const bin = (channel.frequencyHz - spec.freqMinHz) / spec.binHz
-    const x = (bin - band.bin0) / span
-    if (x < 0 || x > 1) continue
-    ctx.strokeStyle = "rgba(240, 162, 2, 0.85)"
+    const x = ((bin - band.bin0) / span) * width
+    if (x < 0 || x > width) continue
     ctx.beginPath()
-    ctx.moveTo(x * width, 0)
-    ctx.lineTo(x * width, height)
-    ctx.stroke()
+    ctx.moveTo(x - mark, height)
+    ctx.lineTo(x + mark, height)
+    ctx.lineTo(x, height - mark * 1.6)
+    ctx.closePath()
+    ctx.fill()
   }
 
   const sw = Math.max(1, Math.floor(spectrum.clientWidth * dpr))

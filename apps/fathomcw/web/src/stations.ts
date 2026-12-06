@@ -1,0 +1,150 @@
+// The stations on the band: one mark per decoder, named with the call it is
+// sending, so the waterfall, the tuned-station pane and the keyboard all work
+// from the same list.
+import type { Channel, Spot } from "./types"
+
+export type StationMark = {
+  id: number
+  /** Audio (or IQ baseband) offset of the carrier. */
+  offsetHz: number
+  rfHz: number
+  /** The call this carrier is sending, or "" if none was copied yet. */
+  call: string
+  /** A confirmed spot backs the call. */
+  confirmed: boolean
+  /** Calling CQ (or TEST), so this is a running station. */
+  calling: boolean
+  wpm: number
+  snrDb: number
+}
+
+/** Spots of the same carrier sit this close in audio. */
+const SAME_CARRIER_HZ = 40
+
+/** Name each decoder by the call it sends, backed by spots where there are any. */
+export function stationMarks(
+  channels: Channel[],
+  spots: Spot[],
+  rfOf: (offsetHz: number) => number,
+): StationMark[] {
+  return channels
+    .map((channel) => {
+      const rfHz = rfOf(channel.frequencyHz)
+      const near = spots
+        .filter((spot) =>
+          typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)
+            ? Math.abs(spot.rfHz - rfHz) < SAME_CARRIER_HZ
+            : Math.abs(spot.frequencyHz - channel.frequencyHz) < SAME_CARRIER_HZ,
+        )
+        .sort((a, b) => Number(b.confirmed ?? false) - Number(a.confirmed ?? false) || b.snrDb - a.snrDb)
+      const best = near[0]
+      // A fresh decode window can clip a call (K7S for K7AXSS). Go with the call
+      // heard most often from this carrier, the longer one on a tie.
+      const heard = new Map<string, number>()
+      for (const call of [...channel.callsigns, ...near.map((s) => s.callsign)]) heard.set(call, (heard.get(call) ?? 0) + 1)
+      const usual = [...heard.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] ?? ""
+      const call = best?.confirmed ? best.callsign : usual
+      return {
+        id: channel.id,
+        offsetHz: channel.frequencyHz,
+        rfHz,
+        call,
+        confirmed: Boolean(best?.confirmed && best.callsign === call),
+        calling: /\b(CQ|TEST)\b/.test(channel.text.slice(-60)),
+        wpm: channel.wpm,
+        snrDb: channel.snrDb,
+      }
+    })
+    .sort((a, b) => a.rfHz - b.rfHz)
+}
+
+/** The station a tuning step lands on: the next one above (+1) or below (-1). */
+export function nextStation(marks: StationMark[], fromRf: number, direction: 1 | -1): StationMark | null {
+  // A station within a few hertz of where we are is the one we are on.
+  const slack = 15
+  if (direction > 0) return marks.find((mark) => mark.rfHz > fromRf + slack) ?? null
+  for (let i = marks.length - 1; i >= 0; i -= 1) if (marks[i].rfHz < fromRf - slack) return marks[i]
+  return null
+}
+
+/** The station nearest `rf`, if one is close enough to be the one meant. */
+export function stationAt(marks: StationMark[], rf: number | null, within = 60): StationMark | null {
+  if (rf === null || !Number.isFinite(rf)) return null
+  let best: StationMark | null = null
+  for (const mark of marks) {
+    const gap = Math.abs(mark.rfHz - rf)
+    if (gap <= within && (!best || gap < Math.abs(best.rfHz - rf))) best = mark
+  }
+  return best
+}
+
+export type CopySegment = { text: string; kind: "call" | "cue" | "report" | "plain" }
+
+const CUES = new Set(["CQ", "DE", "TEST", "QRZ", "K", "KN", "SK", "TU", "BK"])
+
+/** Split copy into words worth colouring: calls, cue words, and reports. */
+export function markCopy(text: string, calls: string[]): CopySegment[] {
+  const wanted = new Set(calls.map((call) => call.toUpperCase()))
+  const out: CopySegment[] = []
+  for (const piece of text.split(/(\s+)/)) {
+    if (!piece) continue
+    const word = piece.toUpperCase()
+    const kind: CopySegment["kind"] = /^\s+$/.test(piece)
+      ? "plain"
+      : wanted.has(word.split("/")[0]) || wanted.has(word)
+        ? "call"
+        : CUES.has(word)
+          ? "cue"
+          : /^[1-5][1-9N][9N]$/.test(word) || /^5NN$/.test(word)
+            ? "report"
+            : "plain"
+    const last = out[out.length - 1]
+    if (last && last.kind === kind && kind === "plain") last.text += piece
+    else out.push({ text: piece, kind })
+  }
+  return out
+}
+
+/**
+ * The part of the spectrum a receiver actually fills. A 48 kHz sound card
+ * carrying a 2.4 kHz filter is mostly empty, and showing all of it squeezes
+ * every station into a sliver at the left. Returns null when the whole band
+ * is in use or there is not enough to judge.
+ */
+export function occupiedBand(
+  columns: ArrayLike<number>,
+  bins: number,
+  columnCount: number,
+  binHz: number,
+  freqMinHz: number,
+): { lowHz: number; highHz: number } | null {
+  if (bins < 16 || columnCount < 4) return null
+  const rows = Math.min(columnCount, 120)
+  const mean = new Float32Array(bins)
+  for (let t = columnCount - rows; t < columnCount; t += 1) {
+    for (let b = 0; b < bins; b += 1) mean[b] += (columns[t * bins + b] ?? 0) / rows
+  }
+  // The live picture puts receiver noise a few steps above black. An empty,
+  // filtered region is black.
+  const FILLED = 12
+  let low = -1
+  let high = -1
+  let filled = 0
+  for (let b = 0; b < bins; b += 1) {
+    if (mean[b] < FILLED) continue
+    filled += 1
+    if (low < 0) low = b
+    high = b
+  }
+  if (low < 0 || filled < bins * 0.03) return null
+  const fullHz = bins * binHz
+  const lowHz = freqMinHz + low * binHz
+  const highHz = freqMinHz + (high + 1) * binHz
+  if (highHz - lowHz > fullHz * 0.8) return null
+  // Round outward to 250 Hz so the view does not twitch with every fade.
+  const step = 250
+  return {
+    lowHz: Math.max(freqMinHz, Math.floor(lowHz / step) * step - step),
+    highHz: Math.min(freqMinHz + fullHz, Math.ceil(highHz / step) * step + step),
+  }
+}
