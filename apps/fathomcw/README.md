@@ -4,6 +4,31 @@ Fathom copies every Morse signal in a receiver passband at the same time. Each c
 
 The decoder is one Rust crate. The browser runs it as WebAssembly. The Mac and Windows apps are a desktop window around that same page. A Raspberry Pi or any other Linux machine runs the headless listener, which serves the page and a telnet spot port.
 
+## Operating
+
+Everything you set is kept between runs. **Settings** (or `S`) opens one drawer with tabs for Station, Radio, Decoder, Spots & alerts, Waterfall, Display, and Backup. `?` shows every key.
+
+| Key | Does |
+| --- | --- |
+| `↑` / `↓` | Hop to the next station up or down the band |
+| `Enter` | Tune the radio to the followed station |
+| `←` / `→` | Nudge RIT (or the dial with no radio); Shift for a bigger step |
+| `Esc` | Stop following, or close a panel |
+| `L` | Listen to the followed station |
+| `C` | Copy its call for your logger |
+| `R` | Start or stop recording |
+| `Space` | Pause the waterfall |
+| `+` / `-` / `F` | Zoom in, zoom out, fit to the passband |
+| `[` / `]` | Previous or next band |
+
+- **Bands.** The band buttons go to the last frequency you used on that band, or its CW end the first time. With a radio connected they tune it; without one they set the dial label.
+- **Clicks.** A single click tunes by default. Set Spots & alerts › Single click to "Only follows the station" if you only want a double-click or `Enter` to move the radio.
+- **Watch list.** Calls or patterns (`W1AW`, `K3L?`, `VP8*`, `#` for comments). A confirmed spot of a watched call is starred, beeps, raises a banner, and can raise a desktop notification. The same call on the same kHz stays quiet for 10 minutes.
+- **Spot filters.** CQ only, minimum SNR, and a WPM range, on top of the band, call, and confirmed filters.
+- **Themes.** System is the default. On Linux it reads your Qt 6/5 colours (qt6ct, qt5ct, or KDE's kdeglobals) or your GTK 4/3 theme (GNOME's light or dark and accent, `settings.ini`, then the theme's `gtk.css`). On Windows, macOS, and in a browser it follows the OS light or dark setting and accent colour. Deep, Night (red, for dark-adapted eyes), and Daylight are always there. Text size, copy text size, spots pane side and width, and the spectrum strip and copy cards can all be changed.
+- **Start-up.** Open in the mode you used last, always Live, or always Offline, and optionally start the input straight away.
+- **Backup.** Export every setting to a JSON file and import it on another machine. The listener API token is never exported.
+
 ## Offline
 
 Offline mode does not need a radio. Open a recording and Fathom copies it in the browser.

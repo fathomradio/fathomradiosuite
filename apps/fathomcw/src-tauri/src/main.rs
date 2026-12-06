@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod spots;
+mod theme;
 
 use std::path::PathBuf;
 
@@ -226,6 +227,14 @@ fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> us
     desk.publish(&spots)
 }
 
+/// The desktop's Qt or GTK colours (Linux). Elsewhere the page uses the OS light/dark setting.
+#[tauri::command]
+async fn system_theme() -> theme::SystemTheme {
+    tauri::async_runtime::spawn_blocking(theme::detect)
+        .await
+        .unwrap_or_default()
+}
+
 fn config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("FATHOM_CONFIG_DIR") {
         return PathBuf::from(dir);
@@ -278,7 +287,8 @@ fn main() {
             cat_apply,
             spot_status,
             spot_set_call,
-            publish_spots
+            publish_spots,
+            system_theme
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fathom");

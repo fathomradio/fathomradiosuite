@@ -1,0 +1,159 @@
+// How the operator likes the screen: theme, sizes, layout, alerts, filters.
+// Everything here is cosmetic or a filter; decoder settings live in ui-settings.
+
+export const PREFS_KEY = "fathom.prefs"
+
+export type Theme = "system" | "deep" | "night" | "daylight"
+export type SpotsSide = "right" | "left"
+export type PaneWidth = "narrow" | "normal" | "wide"
+export type ClickAction = "tune" | "follow"
+export type StartMode = "last" | "live" | "offline"
+
+export type Prefs = {
+  theme: Theme
+  /** Root text size, 0.85 to 1.4. */
+  textScale: number
+  /** Copy text size in px. */
+  copyPx: number
+  spotsSide: SpotsSide
+  spotsWidth: PaneWidth
+  showCopy: boolean
+  showSpectrum: boolean
+  /** A single click on a trace, label or spot: tune the radio, or only follow it. Double-click always tunes. */
+  click: ClickAction
+  utcSeconds: boolean
+  startMode: StartMode
+  /** Start the input as soon as Fathom opens in Live. */
+  autoStart: boolean
+  lastMode: "live" | "offline" | null
+  watchList: string
+  alertSound: boolean
+  alertNotify: boolean
+  cqOnly: boolean
+  minSnrDb: number
+  wpmMin: number
+  /** 0 means no upper limit. */
+  wpmMax: number
+  bandMemory: Record<string, number>
+}
+
+export const DEFAULT_PREFS: Prefs = {
+  /** Follow the desktop: Qt or GTK colours on Linux, light/dark everywhere. */
+  theme: "system",
+  textScale: 1,
+  copyPx: 14,
+  spotsSide: "right",
+  spotsWidth: "normal",
+  showCopy: true,
+  showSpectrum: true,
+  click: "tune",
+  utcSeconds: false,
+  startMode: "last",
+  autoStart: false,
+  lastMode: null,
+  watchList: "",
+  alertSound: true,
+  alertNotify: false,
+  cqOnly: false,
+  minSnrDb: 0,
+  wpmMin: 0,
+  wpmMax: 0,
+  bandMemory: {},
+}
+
+const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(value as T) ? (value as T) : fallback
+const num = (value: unknown, low: number, high: number, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback
+const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback)
+
+/** Anything unreadable or out of range falls back to the default for that one field. */
+export function readPrefs(raw: string | null): Prefs {
+  let parsed: Record<string, unknown> = {}
+  try {
+    const value = raw ? (JSON.parse(raw) as unknown) : {}
+    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>
+  } catch {
+    parsed = {}
+  }
+  const d = DEFAULT_PREFS
+  const memory: Record<string, number> = {}
+  if (parsed.bandMemory && typeof parsed.bandMemory === "object") {
+    for (const [band, khz] of Object.entries(parsed.bandMemory as Record<string, unknown>)) {
+      if (typeof khz === "number" && Number.isFinite(khz) && khz > 0) memory[band] = khz
+    }
+  }
+  return {
+    theme: pick(parsed.theme, ["system", "deep", "night", "daylight"] as const, d.theme),
+    textScale: num(parsed.textScale, 0.85, 1.4, d.textScale),
+    copyPx: num(parsed.copyPx, 11, 24, d.copyPx),
+    spotsSide: pick(parsed.spotsSide, ["right", "left"] as const, d.spotsSide),
+    spotsWidth: pick(parsed.spotsWidth, ["narrow", "normal", "wide"] as const, d.spotsWidth),
+    showCopy: bool(parsed.showCopy, d.showCopy),
+    showSpectrum: bool(parsed.showSpectrum, d.showSpectrum),
+    click: pick(parsed.click, ["tune", "follow"] as const, d.click),
+    utcSeconds: bool(parsed.utcSeconds, d.utcSeconds),
+    startMode: pick(parsed.startMode, ["last", "live", "offline"] as const, d.startMode),
+    autoStart: bool(parsed.autoStart, d.autoStart),
+    lastMode: parsed.lastMode === "live" || parsed.lastMode === "offline" ? parsed.lastMode : null,
+    watchList: typeof parsed.watchList === "string" ? parsed.watchList.slice(0, 4000) : d.watchList,
+    alertSound: bool(parsed.alertSound, d.alertSound),
+    alertNotify: bool(parsed.alertNotify, d.alertNotify),
+    cqOnly: bool(parsed.cqOnly, d.cqOnly),
+    minSnrDb: num(parsed.minSnrDb, 0, 60, d.minSnrDb),
+    wpmMin: num(parsed.wpmMin, 0, 80, d.wpmMin),
+    wpmMax: num(parsed.wpmMax, 0, 80, d.wpmMax),
+    bandMemory: memory,
+  }
+}
+
+export function writePrefs(prefs: Prefs): string {
+  return JSON.stringify(prefs)
+}
+
+/** Which mode to open in. The desktop app is usually on a radio, so it starts live. */
+export function startingMode(prefs: Prefs, desktop: boolean): "live" | "offline" {
+  if (prefs.startMode === "live" || prefs.startMode === "offline") return prefs.startMode
+  return prefs.lastMode ?? (desktop ? "live" : "offline")
+}
+
+export const SPOTS_WIDTH_PX: Record<PaneWidth, number> = { narrow: 300, normal: 400, wide: 520 }
+
+// --- Backup ---------------------------------------------------------------
+
+/** Every saved setting is under this prefix. The listener API token is not exported. */
+const PREFIX = "fathom."
+const PRIVATE = new Set(["fathom.apiToken"])
+
+export type Backup = { app: "fathom"; version: 1; savedAt: string; settings: Record<string, string> }
+
+export function exportSettings(storage: Pick<Storage, "length" | "key" | "getItem">, now = new Date()): Backup {
+  const settings: Record<string, string> = {}
+  for (let n = 0; n < storage.length; n += 1) {
+    const key = storage.key(n)
+    if (!key || !key.startsWith(PREFIX) || PRIVATE.has(key)) continue
+    const value = storage.getItem(key)
+    if (value !== null) settings[key] = value
+  }
+  return { app: "fathom", version: 1, savedAt: now.toISOString(), settings }
+}
+
+/** Checks a backup file and returns the keys to write. Throws a readable error otherwise. */
+export function readBackup(text: string): Record<string, string> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error("That file is not a Fathom settings backup (not JSON).")
+  }
+  const backup = parsed as Partial<Backup>
+  if (!backup || backup.app !== "fathom" || typeof backup.settings !== "object" || backup.settings === null) {
+    throw new Error("That file is not a Fathom settings backup.")
+  }
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(backup.settings)) {
+    if (key.startsWith(PREFIX) && !PRIVATE.has(key) && typeof value === "string") out[key] = value
+  }
+  if (Object.keys(out).length === 0) throw new Error("That backup holds no settings.")
+  return out
+}

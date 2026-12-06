@@ -154,3 +154,21 @@ export function spotsToAdif(rows: TrackedSpot[], yyyymmdd: string) {
     .join("\n")
   return `${header}${body}${body ? "\n" : ""}`
 }
+
+export type SpotLimits = { cqOnly: boolean; minSnrDb: number; wpmMin: number; wpmMax: number }
+
+/** The spot text shows the station calling CQ or TEST, so it is a running station. */
+export function isCalling(spot: { text: string }) {
+  return /\b(CQ|TEST)\b/.test(spot.text)
+}
+
+/** The operator's standing filters: CQ only, weakest SNR, and a speed range (wpmMax 0 = none). */
+export function limitSpots<T extends Spot>(rows: T[], limits: SpotLimits): T[] {
+  return rows.filter((spot) => {
+    if (limits.cqOnly && !isCalling(spot)) return false
+    if (spot.snrDb < limits.minSnrDb) return false
+    if (spot.wpm < limits.wpmMin) return false
+    if (limits.wpmMax > 0 && spot.wpm > limits.wpmMax) return false
+    return true
+  })
+}

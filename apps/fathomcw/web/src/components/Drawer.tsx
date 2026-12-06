@@ -1,0 +1,100 @@
+import { useEffect, type ReactNode } from "react"
+import { X } from "lucide-react"
+
+export type DrawerTab = { id: string; label: string }
+
+/** Settings slide in over the right edge, so the waterfall keeps its height. */
+export function Drawer({
+  open,
+  title,
+  tabs,
+  tab,
+  onTab,
+  onClose,
+  children,
+}: {
+  open: boolean
+  title: string
+  tabs: DrawerTab[]
+  tab: string
+  onTab: (id: string) => void
+  onClose: () => void
+  children: ReactNode
+}) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [open, onClose])
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="absolute inset-0 bg-black/40" aria-hidden="true" />
+      <section
+        role="dialog"
+        aria-label={title}
+        className="relative flex h-full w-full max-w-[560px] flex-col border-l border-line bg-abyss shadow-2xl"
+      >
+        <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold tracking-[0.16em]">{title.toUpperCase()}</h2>
+          <button
+            type="button"
+            className="ml-auto rounded-md p-1 text-muted hover:bg-white/5 hover:text-ink"
+            aria-label="Close settings"
+            title="Close (Esc)"
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </header>
+        <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                tab === item.id ? "bg-amber text-abyss" : "text-muted hover:bg-white/5 hover:text-ink"
+              }`}
+              onClick={() => onTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 text-sm" role="tabpanel">
+          {children}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+/** A labelled row in a settings tab, with an optional one-line hint under it. */
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1.5">
+      <span className="text-xs text-muted">{label}</span>
+      <span className="flex flex-wrap items-center gap-2">{children}</span>
+      {hint ? <span className="col-start-2 text-[11px] leading-snug text-muted">{hint}</span> : null}
+    </label>
+  )
+}
+
+export function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="mb-5 border-t border-line pt-3">
+      <legend className="pr-2 text-[11px] tracking-[0.16em] text-muted">{title.toUpperCase()}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+export const inputClass = "h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"

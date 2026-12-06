@@ -47,7 +47,16 @@ function paletteColor(t: number, palette: PaletteName): [number, number, number]
             [8, 10, 12],
             [255, 255, 255],
           ] as [number, number, number][])
-        : OCEAN
+        : palette === "red"
+          ? // Night: only red, so the operator keeps their dark adaptation.
+            ([
+              [2, 0, 0],
+              [60, 0, 0],
+              [150, 10, 0],
+              [230, 60, 30],
+              [255, 170, 140],
+            ] as [number, number, number][])
+          : OCEAN
   const x = Math.min(0.999, Math.max(0, t)) * (stops.length - 1)
   const i = Math.floor(x)
   const f = x - i

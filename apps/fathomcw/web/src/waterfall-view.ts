@@ -1,6 +1,6 @@
 export const WATERFALL_KEY = "fathom.waterfall"
 
-export type PaletteName = "ocean" | "heat" | "gray"
+export type PaletteName = "ocean" | "heat" | "gray" | "red"
 
 export type WaterfallView = {
   floor: number
@@ -29,7 +29,7 @@ export const DEFAULT_WATERFALL: WaterfallView = {
   fit: true,
 }
 
-const PALETTES = new Set<PaletteName>(["ocean", "heat", "gray"])
+const PALETTES = new Set<PaletteName>(["ocean", "heat", "gray", "red"])
 
 function clamp(value: number, min: number, max: number, fallback: number) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback

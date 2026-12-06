@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { Radio, Upload } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { CircleHelp, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
@@ -19,6 +19,8 @@ import {
   sortSpots,
   spotsToAdif,
   spotsToCsv,
+  limitSpots,
+  isCalling,
   type SpotQuery,
   type SpotSort,
   type TrackedSpot,
@@ -27,6 +29,13 @@ import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, 
 import { markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
 import { Recorder, dialFromName, formatClock, isIqWavName, recordingName } from "./recorder"
+import { Drawer, Field, Group, inputClass } from "./components/Drawer"
+import { HelpOverlay } from "./components/HelpOverlay"
+import { UtcClock } from "./components/UtcClock"
+import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
+import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
+import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
+import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
 import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, type SpotFeedStatus } from "./spot-feed"
 
 function savedSettings() {
@@ -57,6 +66,14 @@ function savedInputFormat(): { iq: boolean; swap: boolean } {
   }
 }
 
+function savedPrefs(): Prefs {
+  try {
+    return readPrefs(localStorage.getItem(PREFS_KEY))
+  } catch {
+    return readPrefs(null)
+  }
+}
+
 function savedMonitor() {
   try {
     return readMonitor(localStorage.getItem(MONITOR_KEY))
@@ -67,7 +84,14 @@ function savedMonitor() {
 
 export default function App() {
   const [initialSettings] = useState(savedSettings)
-  const [mode, setMode] = useState<Mode>("offline")
+  const [prefs, setPrefs] = useState(savedPrefs)
+  const setPref = useCallback(<K extends keyof Prefs>(key: K, value: Prefs[K]) => setPrefs((old) => ({ ...old, [key]: value })), [])
+  const [mode, setMode] = useState<Mode>(() => startingMode(savedPrefs(), hasTauri()))
+  const [settingsTab, setSettingsTab] = useState("station")
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [alerts, setAlerts] = useState<{ id: number; call: string; khz: number; rfHz?: number }[]>([])
+  const alertMemory = useRef<AlertMemory>(new Map())
+  const [systemTheme, setSystemTheme] = useState<SystemTheme | null>(null)
   const [dialKhz, setDialKhz] = useState(initialSettings.dialKhz)
   const [pitchHz, setPitchHz] = useState(initialSettings.pitchHz)
   const [sideband, setSideband] = useState(initialSettings.sideband)
@@ -94,7 +118,6 @@ export default function App() {
   const [serverDevice, setServerDevice] = useState("")
   const [serverInputs, setServerInputs] = useState<string[]>([])
   const [rig, setRig] = useState<RigSnapshot | null>(null)
-  const [radioOpen, setRadioOpen] = useState(false)
   const [ritHz, setRitHz] = useState(0)
   const [waterfall, setWaterfall] = useState(savedWaterfall)
   const [copyRows, setCopyRows] = useState<CopyEntry[]>([])
@@ -415,32 +438,14 @@ export default function App() {
     setSpotRows((previous) => applySpotFeed(previous, incoming, Date.now(), spotTtlMin * 60_000, hiddenSpots.current))
   }, [analysis, spotTtlMin])
 
+  // The handler is rebuilt every render (keyRef below), so it always sees the
+  // current station, band and radio.
+  const keyRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
-      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-        event.preventDefault()
-        stepRef.current(event.key === "ArrowUp" ? 1 : -1)
-        return
-      }
-      if (event.key === "Escape") {
-        setSelectedRf(null)
-        return
-      }
-      if ((event.key === "l" || event.key === "L") && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        setListening((on) => !on)
-        return
-      }
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
-      event.preventDefault()
-      const step = nudgeHz(event.shiftKey) * (event.key === "ArrowLeft" ? -1 : 1)
-      if (catConnected) setRitHz((hz) => hz + step)
-      else setDialKhz((khz) => Number((khz + step / 1000).toFixed(3)))
-    }
+    const onKey = (event: KeyboardEvent) => keyRef.current(event)
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [catConnected])
+  }, [])
 
   const livePending = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
@@ -773,6 +778,16 @@ export default function App() {
   }
   startMicRef.current = startMic
 
+  // Start the input at launch when the operator asked for that.
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (autoStarted.current || !prefs.autoStart || mode !== "live" || listener) return
+    autoStarted.current = true
+    void startMicRef.current(browserDevice).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "The input could not start.")
+    })
+  }, [prefs.autoStart, mode, listener, browserDevice])
+
   function startRecording() {
     const capture = captureRef.current
     if (!capture) return
@@ -924,6 +939,75 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(PREFS_KEY, writePrefs(prefs))
+    } catch {
+      // Private windows can refuse storage. The choices still hold for now.
+    }
+    const root = document.documentElement
+    root.dataset.theme = prefs.theme
+    root.style.fontSize = `${16 * prefs.textScale}px`
+  }, [prefs])
+
+  // System theme: ask the desktop app for the Qt / GTK palette, again whenever
+  // the window comes back to the front (the operator may have changed it).
+  useEffect(() => {
+    const root = document.documentElement
+    if (prefs.theme !== "system") {
+      applyPalette(root, null, null)
+      return
+    }
+    let stopped = false
+    const load = () =>
+      void readSystemTheme().then((theme) => {
+        if (stopped) return
+        setSystemTheme(theme)
+        applyPalette(root, theme?.palette ?? null, theme?.dark ?? null)
+      })
+    load()
+    window.addEventListener("focus", load)
+    return () => {
+      stopped = true
+      window.removeEventListener("focus", load)
+    }
+  }, [prefs.theme])
+
+  useEffect(() => {
+    setPrefs((old) => (old.lastMode === mode ? old : { ...old, lastMode: mode }))
+  }, [mode])
+
+  // Remember where each band was last used, once the dial has settled.
+  useEffect(() => {
+    if (!(shownDial > 0)) return
+    const timer = window.setTimeout(() => {
+      setPrefs((old) => {
+        const memory = rememberBand(old.bandMemory, Number(shownDial.toFixed(3)))
+        return memory === old.bandMemory ? old : { ...old, bandMemory: memory }
+      })
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [shownDial])
+
+  const watchRules = useMemo(() => parseWatchList(prefs.watchList), [prefs.watchList])
+  useEffect(() => {
+    const fresh = newAlerts(analysis?.spots ?? [], watchRules, alertMemory.current, Date.now())
+    if (!fresh.length) return
+    setAlerts((old) => [
+      ...old.slice(-4),
+      ...fresh.map((spot, n) => ({ id: Date.now() + n, call: spot.callsign, khz: spot.frequencyKhz, rfHz: spot.rfHz })),
+    ])
+    if (prefs.alertSound) beep()
+    if (prefs.alertNotify && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      for (const spot of fresh) new Notification(`${spot.callsign} on ${spot.frequencyKhz.toFixed(1)} kHz`, { body: "Fathom watch list" })
+    }
+  }, [analysis, watchRules, prefs.alertSound, prefs.alertNotify])
+  useEffect(() => {
+    if (!alerts.length) return
+    const timer = window.setTimeout(() => setAlerts((old) => old.slice(1)), 30_000)
+    return () => window.clearTimeout(timer)
+  }, [alerts])
+
+  useEffect(() => {
+    try {
       localStorage.setItem(MONITOR_KEY, writeMonitor(monitorPrefs))
     } catch {
       // Private windows can refuse storage. The controls still work.
@@ -982,10 +1066,88 @@ export default function App() {
     if (next) void pickStation(next)
   }
 
-  async function pickStation(mark: StationMark) {
+  const currentBand = bandOf(shownDial)
+
+  /** Band buttons: the radio goes to where you last were on that band, else its CW end. */
+  async function goBand(name: string) {
+    const khz = bandTarget(name, prefs.bandMemory)
+    if (khz === null) return
+    if (!catConnected && !listener) {
+      setDialKhz(khz)
+      setStatus(`Dial set to ${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
+      return
+    }
+    try {
+      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change band.")
+    }
+  }
+
+  async function copyFocusCall() {
+    const call = focus?.call
+    if (!call) {
+      setStatus("Follow a station with a call first (click it, or press ↑ / ↓).")
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(call)
+      setStatus(`Copied ${call}. Paste it into your logger.`)
+    } catch {
+      setStatus(`Could not reach the clipboard. The call is ${call}.`)
+    }
+  }
+
+  keyRef.current = (event: KeyboardEvent) => {
+    const tag = (event.target as HTMLElement | null)?.tagName
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const key = event.key
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      event.preventDefault()
+      stepRef.current(key === "ArrowUp" ? 1 : -1)
+    } else if (key === "Escape") {
+      setSelectedRf(null)
+    } else if (key === "ArrowLeft" || key === "ArrowRight") {
+      event.preventDefault()
+      const step = nudgeHz(event.shiftKey) * (key === "ArrowLeft" ? -1 : 1)
+      if (catConnected) setRitHz((hz) => hz + step)
+      else setDialKhz((khz) => Number((khz + step / 1000).toFixed(3)))
+    } else if (key === "Enter") {
+      if (focus) void pickStation(focus, true)
+    } else if (key === "l" || key === "L") {
+      setListening((on) => !on)
+    } else if (key === "c" || key === "C") {
+      void copyFocusCall()
+    } else if (key === "r" || key === "R") {
+      if (recordSeconds !== null) finishRecording()
+      else if (live) startRecording()
+    } else if (key === " ") {
+      event.preventDefault()
+      setWaterfall((view) => ({ ...view, paused: !view.paused }))
+    } else if (key === "+" || key === "=") {
+      setWaterfall((view) => ({ ...view, zoom: Math.min(8, view.zoom * 2) }))
+    } else if (key === "-" || key === "_") {
+      setWaterfall((view) => ({ ...view, zoom: Math.max(1, view.zoom / 2), centerHz: view.zoom <= 2 ? null : view.centerHz }))
+    } else if (key === "f" || key === "F") {
+      setWaterfall((view) => ({ ...view, fit: !view.fit, centerHz: null }))
+    } else if (key === "[" || key === "]") {
+      const index = BANDS.findIndex((band) => band.name === currentBand)
+      const next = BANDS[(index < 0 ? 3 : index + (key === "]" ? 1 : -1) + BANDS.length) % BANDS.length]
+      void goBand(next.name)
+    } else if (key === "s" || key === "S") {
+      setSettingsOpen((open) => !open)
+    } else if (key === "?") {
+      setHelpOpen(true)
+    }
+  }
+
+  /** Follow a station, and tune the radio to it unless the operator set clicks to only follow. */
+  async function pickStation(mark: StationMark, force = false) {
     setSelectedRf(mark.rfHz)
     // Without a radio there is nothing to move: following it here is enough.
     if (!catConnected && !listener) return
+    if (prefs.click === "follow" && !force) return
     try {
       const rf = mark.rfHz
       setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }))
@@ -993,7 +1155,7 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
   }
-  const listedSpots = sortSpots(filterSpots(spotRows, spotQuery), spotQuery)
+  const listedSpots = sortSpots(limitSpots(filterSpots(spotRows, spotQuery), prefs), spotQuery)
 
   function shownKhz(offsetHz: number) {
     try {
@@ -1007,7 +1169,7 @@ export default function App() {
     if (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)) return ((spot.rfHz + ritHz) / 1000).toFixed(1)
     return spot.frequencyKhz.toFixed(1)
   }
-  function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean) {
+  function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean, force = false) {
     if (!analysis) return
     const spec = analysis.spectrogram
     const rect = canvas.getBoundingClientRect()
@@ -1023,9 +1185,10 @@ export default function App() {
       setSelectedRf(hit ? hit.rfHz : rf)
       // A click on a station's trace tunes the station, not the pixel.
       if (hit) {
-        void pickStation(hit)
+        void pickStation(hit, force)
         return
       }
+      if (prefs.click === "follow" && !force) return
     } catch {
       // The decoder is still loading: tune the pixel below.
     }
@@ -1068,385 +1231,662 @@ export default function App() {
     }))
   }
 
-  return (
-    <div className="flex h-full min-h-screen flex-col bg-abyss text-ink">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <div className="mr-2">
-          <div className="text-lg font-semibold tracking-[0.18em]">FATHOM</div>
-          <div className="text-xs text-muted">every carrier, its own speed</div>
+  const sel = `${inputClass} bg-abyss`
+  const spotsPx = SPOTS_WIDTH_PX[prefs.spotsWidth]
+  const gridColumns =
+    prefs.spotsSide === "left" ? `minmax(260px,${spotsPx}px) minmax(0,1fr)` : `minmax(0,1fr) minmax(260px,${spotsPx}px)`
+  const inputLabel = listener ? "Listener input" : "Input"
+
+  const waterfallPane = (
+    <section className="flex min-h-[320px] min-w-0 flex-col border-b border-line lg:border-b-0">
+      {prefs.showSpectrum ? (
+        <canvas
+          ref={spectrumRef}
+          className="h-16 w-full cursor-crosshair bg-abyss"
+          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom."
+          onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
+          onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+        />
+      ) : null}
+      <div className="relative min-h-0 flex-1">
+        <canvas
+          ref={waterfallRef}
+          className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
+          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom."
+          onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
+          onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+        />
+        {!analysis ? (
+          <div className="absolute inset-0 flex items-center justify-center p-6" data-testid="empty-state">
+            <div className="max-w-md rounded-lg border border-line bg-panel/90 p-5 text-sm text-ink/90 shadow-xl">
+              {mode === "live" ? (
+                <>
+                  <p className="mb-2 font-semibold text-ink">{live ? "Listening…" : "Ready to listen"}</p>
+                  <p className="mb-3 text-muted">
+                    {live
+                      ? "Stations appear here as soon as they are copied, usually within a few seconds."
+                      : listener
+                        ? "The listener is not sending audio yet. Check its input below."
+                        : "Pick your radio's audio input above (or I/Q for an SDR) and press Start."}
+                  </p>
+                  {!live && !listener ? (
+                    <Button onClick={() => void toggleMic()}>
+                      <Radio size={16} />
+                      Start
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p className="mb-2 font-semibold text-ink">Copy a recording</p>
+                  <p className="mb-3 text-muted">Drop a WAV, MP3, FLAC, or I/Q file anywhere here, or open one.</p>
+                  <Button disabled={busy} onClick={() => fileRef.current?.click()}>
+                    <Upload size={16} />
+                    Open a recording
+                  </Button>
+                </>
+              )}
+              {!catConnected && !listener ? (
+                <p className="mt-3 text-xs text-muted">
+                  No radio connected.{" "}
+                  <button type="button" className="text-amber underline" onClick={() => { setSettingsTab("radio"); setSettingsOpen(true) }}>
+                    Set one up
+                  </button>{" "}
+                  so the dial follows it and clicks tune it.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
+          {labels.map((label) => {
+            const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
+            return (
+              <button
+                key={label.mark.id}
+                type="button"
+                data-station={label.mark.call || undefined}
+                data-watched={star || undefined}
+                className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[11px] leading-4 shadow ${
+                  focus?.id === label.mark.id
+                    ? "border-amber bg-amber text-abyss"
+                    : star
+                      ? "border-pink-400 bg-pink-500/25 font-semibold text-pink-200"
+                      : label.mark.confirmed
+                        ? "border-amber/70 bg-abyss/85 font-semibold text-amber"
+                        : "border-line bg-abyss/75 text-ink/80"
+                }`}
+                style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
+                title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}`}
+                onClick={() => void pickStation(label.mark)}
+                onDoubleClick={() => void pickStation(label.mark, true)}
+              >
+                {star ? "★ " : ""}
+                {label.mark.call || "?"}
+                {label.mark.calling ? <span className="ml-1 text-[9px] opacity-80">CQ</span> : null}
+              </button>
+            )
+          })}
         </div>
-        <div
-          className="flex items-center gap-2 rounded-md border border-line px-2 py-1 text-xs"
-          title={rig?.error || rig?.link || "Radio control"}
-        >
-          <span
-            className={`h-2 w-2 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`}
-          />
-          <span className="text-muted">{rigLabel(rig)}</span>
-          {rig?.state === "connected" ? (
-            <span className="font-mono text-ink">
-              {((rig.frequencyHz ?? 0) / 1000).toFixed(3)} kHz {rig.mode} {rig.band ? `${rig.band} m` : ""}
-            </span>
+      </div>
+      <div className="relative h-6 border-t border-line text-[10px] text-muted">
+        {ticks.map((tick) => (
+          <span key={tick.left} className="absolute top-1 -translate-x-1/2 font-mono" style={{ left: tick.left }}>
+            {tick.label}
+          </span>
+        ))}
+      </div>
+      <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
+        <div className="float-right ml-4 flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
+          {focus?.call ? (
+            <Button variant="outline" size="sm" title="Copy the call for your logger (C)" onClick={() => void copyFocusCall()}>
+              Copy call
+            </Button>
+          ) : null}
+          {focus && (catConnected || listener) ? (
+            <Button variant="outline" size="sm" title="Tune the radio to this station (Enter)" onClick={() => void pickStation(focus, true)}>
+              Tune
+            </Button>
+          ) : null}
+          {live && !inputFormat.iq ? (
+            <div className="flex items-center gap-2" role="group" aria-label="Listen">
+              <Button
+                size="sm"
+                variant={listening ? "default" : "outline"}
+                aria-pressed={listening}
+                title="Hear the followed station through a narrow filter (L)"
+                onClick={() => setListening((on) => !on)}
+              >
+                {listening ? "Listening" : "Listen"}
+              </Button>
+              <span className="font-mono" data-testid="listen-at">
+                {monitorHz} Hz
+              </span>
+              <select
+                className={sel}
+                aria-label="Listen filter width"
+                value={monitorPrefs.widthHz}
+                onChange={(event) => setMonitorPrefs((p) => ({ ...p, widthHz: Number(event.target.value) }))}
+              >
+                {MONITOR_WIDTHS.map((width) => (
+                  <option key={width} value={width}>
+                    {width ? `${width} Hz` : "Wide"}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                className="w-24"
+                aria-label="Listen volume"
+                value={monitorPrefs.volume}
+                onChange={(event) => setMonitorPrefs((p) => ({ ...p, volume: Number(event.target.value) }))}
+              />
+            </div>
           ) : null}
         </div>
-        <Button variant="outline" onClick={() => setRadioOpen((open) => !open)}>
-          Radio
-        </Button>
-        <Button variant={settingsOpen ? "default" : "outline"} onClick={() => setSettingsOpen((open) => !open)}>
-          Settings
-        </Button>
-        <div className="flex rounded-md border border-line p-0.5">
-          <ModeButton active={mode === "offline"} onClick={() => setMode("offline")}>
-            Offline
-          </ModeButton>
-          <ModeButton active={mode === "live"} onClick={() => { followServer.current = true; setMode("live") }}>
-            Live
-          </ModeButton>
+        {focus ? (
+          <>
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span className="font-mono text-xl font-semibold tracking-wide text-amber">
+                {focus.call && watched(focus.call, watchRules) ? "★ " : ""}
+                {focus.call || "No call yet"}
+              </span>
+              <span className="font-mono text-sm text-ink">{(focus.rfHz / 1000).toFixed(2)} kHz</span>
+              <span className="font-mono text-xs text-muted">
+                {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.calling ? " · calling CQ" : ""}
+                {focus.confirmed ? " · confirmed" : ""}
+              </span>
+            </div>
+            <p
+              className="mt-2 max-h-24 overflow-auto font-mono leading-relaxed text-foam"
+              style={{ fontSize: `${prefs.copyPx + 2}px` }}
+              data-testid="tuned-copy"
+            >
+              {focusCopy
+                ? markCopy(focusCopy, focusCalls).map((segment, index) => (
+                    <span
+                      key={index}
+                      className={
+                        segment.kind === "call"
+                          ? "font-semibold text-amber"
+                          : segment.kind === "cue"
+                            ? "text-sky-300"
+                            : segment.kind === "report"
+                              ? "text-pink-300"
+                              : undefined
+                      }
+                    >
+                      {segment.text}
+                    </span>
+                  ))
+                : "…"}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-muted">
+            {marks.length
+              ? "Click a trace or a call, or press ↑ / ↓, to follow one station here. Press ? for every key."
+              : "Stations show up here, and on the waterfall, as soon as they are copied."}
+          </p>
+        )}
+      </section>
+    </section>
+  )
+
+  const spotsPane = (
+    <aside className={`flex min-h-0 min-w-0 flex-col ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
+        <span className="tracking-[0.16em]">SPOTS</span>
+        <span className="font-mono text-[11px]" data-testid="spot-count">
+          {listedSpots.length}
+          {listedSpots.length !== spotRows.length ? `/${spotRows.length}` : ""}
+        </span>
+        <input
+          className="h-7 w-20 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
+          placeholder="call"
+          aria-label="Find a call"
+          value={spotQuery.call}
+          onChange={(event) => setSpotQuery((query) => ({ ...query, call: event.target.value }))}
+        />
+        <select
+          className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
+          aria-label="Band filter"
+          value={spotQuery.band}
+          onChange={(event) => setSpotQuery((query) => ({ ...query, band: event.target.value }))}
+        >
+          <option value="">All bands</option>
+          {BANDS.map((band) => (
+            <option key={band.name} value={band.name}>
+              {band.name} m
+            </option>
+          ))}
+        </select>
+        <select
+          className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
+          aria-label="Confirmed filter"
+          value={spotQuery.validity}
+          onChange={(event) => setSpotQuery((query) => ({ ...query, validity: event.target.value as SpotQuery["validity"] }))}
+        >
+          <option value="all">All</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="unconfirmed">Unconfirmed</option>
+        </select>
+        <label className="flex items-center gap-1" title="Only stations calling CQ or TEST">
+          <input type="checkbox" checked={prefs.cqOnly} onChange={(event) => setPref("cqOnly", event.target.checked)} />
+          CQ only
+        </label>
+        <div className="ml-auto flex gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              hideSpots(spotRows, hiddenSpots.current)
+              setSpotRows([])
+            }}
+          >
+            Clear
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => downloadText("fathom-spots.csv", spotsToCsv(listedSpots), "text/csv")}>
+            CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => downloadText("fathom-spots.adi", spotsToAdif(listedSpots, utcDate()), "application/octet-stream")}
+          >
+            ADIF
+          </Button>
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Dial kHz
+      </div>
+      <div className="max-h-64 overflow-auto lg:max-h-none lg:flex-1">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 bg-abyss text-[10px] tracking-wide text-muted">
+            <tr>
+              <SpotHead label="UTC" sort="utc" query={spotQuery} onSort={pickSort} />
+              <SpotHead label="Call" sort="call" query={spotQuery} onSort={pickSort} />
+              <SpotHead label="kHz" sort="khz" query={spotQuery} onSort={pickSort} />
+              <SpotHead label="WPM" sort="wpm" query={spotQuery} onSort={pickSort} />
+              <SpotHead label="dB" sort="db" query={spotQuery} onSort={pickSort} />
+            </tr>
+          </thead>
+          <tbody>
+            {listedSpots.map((spot, index) => {
+              const star = Boolean(watched(spot.callsign, watchRules))
+              return (
+                <tr
+                  key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
+                  className={`cursor-pointer border-t border-line/70 hover:bg-panel ${spot.confirmed ? "" : "opacity-60"} ${star ? "bg-pink-500/10" : ""}`}
+                  title={
+                    spot.confirmed
+                      ? prefs.click === "follow"
+                        ? "Double-click to tune the radio to this spot"
+                        : "Tune the radio to this spot"
+                      : `Unconfirmed, ${spot.copies ?? 0} of ${spot.copiesNeeded ?? copies} copies`
+                  }
+                  onClick={() => {
+                    if (prefs.click === "tune") void clickSpot(spot)
+                    else if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                  }}
+                  onDoubleClick={() => void clickSpot(spot)}
+                >
+                  <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
+                  <td className={`px-3 py-1.5 font-mono ${star ? "font-semibold text-pink-300" : spot.confirmed ? "text-amber" : "text-muted"}`}>
+                    {star ? "★ " : ""}
+                    {spot.callsign}
+                    {isCalling(spot) ? <span className="ml-1.5 text-[9px] text-muted">CQ</span> : null}
+                    {spot.confirmed ? null : <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>}
+                  </td>
+                  <td className="px-3 py-1.5 font-mono">{spotRowKhz(spot)}</td>
+                  <td className="px-3 py-1.5 font-mono">{spot.wpm.toFixed(0)}</td>
+                  <td className="px-3 py-1.5 font-mono">{spot.snrDb.toFixed(0)}</td>
+                </tr>
+              )
+            })}
+            {!listedSpots.length ? (
+              <tr>
+                <td className="px-3 py-6 text-sm text-muted" colSpan={5}>
+                  {spotRows.length
+                    ? "No spot matches your filters. Clear the call box, or loosen CQ only and the limits in Settings → Spots."
+                    : "No spots yet. A call stays dim until it has been copied enough times near the same frequency."}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      {prefs.showCopy ? (
+        <>
+          <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
+            <span className="tracking-[0.16em]">COPY</span>
+            <Button size="sm" variant={copyPaused ? "default" : "outline"} onClick={() => setCopyPaused((paused) => !paused)}>
+              {copyPaused ? "Copy paused" : "Pause copy"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setCopyRows((rows) => clearCopy(rows))}>
+              Clear copy
+            </Button>
+          </div>
+          <div className="max-h-80 space-y-3 overflow-auto px-4 py-3 lg:max-h-72">
+            {copyRows.map((channel) => {
+              const call = marks.find((mark) => mark.id === channel.id)?.call
+              return (
+                <article
+                  key={channel.id}
+                  className={`cursor-pointer rounded-md border bg-panel p-3 ${focus?.id === channel.id ? "border-amber" : "border-line"}`}
+                  onClick={() => {
+                    const mark = marks.find((candidate) => candidate.id === channel.id)
+                    if (mark) setSelectedRf(mark.rfHz)
+                  }}
+                >
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
+                    {call ? <span className="font-semibold text-amber">{call}</span> : null}
+                    <span>{shownKhz(channel.frequencyHz)} kHz</span>
+                    <span>{channel.wpm.toFixed(0)} WPM</span>
+                    <span>{channel.snrDb.toFixed(0)} dB</span>
+                    <button
+                      className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setCopyRows((rows) => toggleLock(rows, channel.id))
+                      }}
+                    >
+                      {channel.locked ? "Locked" : "Follow"}
+                    </button>
+                  </div>
+                  <p className="mt-2 font-mono leading-relaxed text-foam" style={{ fontSize: `${prefs.copyPx}px` }}>
+                    {channel.text || "…"}
+                  </p>
+                </article>
+              )
+            })}
+          </div>
+        </>
+      ) : null}
+    </aside>
+  )
+
+  const backupRef = useRef<HTMLInputElement>(null)
+  const [backupNote, setBackupNote] = useState("")
+  const closeSettings = useCallback(() => setSettingsOpen(false), [])
+  const closeHelp = useCallback(() => setHelpOpen(false), [])
+
+  async function importBackup(file: File) {
+    try {
+      const settings = readBackup(await file.text())
+      for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value)
+      setBackupNote(`Imported ${Object.keys(settings).length} settings. Reloading…`)
+      window.setTimeout(() => window.location.reload(), 600)
+    } catch (err) {
+      setBackupNote(err instanceof Error ? err.message : "Could not read that file.")
+    }
+  }
+
+  function resetSettings() {
+    if (!window.confirm("Reset every Fathom setting on this computer to its default? Your radio link and call stay.")) return
+    for (const key of Object.keys(localStorage)) if (key.startsWith("fathom.") && key !== "fathom.apiToken") localStorage.removeItem(key)
+    window.location.reload()
+  }
+
+  const settingsTabs = [
+    { id: "station", label: "Station" },
+    { id: "radio", label: "Radio" },
+    { id: "decoder", label: "Decoder" },
+    { id: "spots", label: "Spots & alerts" },
+    { id: "waterfall", label: "Waterfall" },
+    { id: "display", label: "Display" },
+    { id: "backup", label: "Backup" },
+  ]
+
+  return (
+    <div
+      className="flex h-full min-h-screen flex-col bg-abyss text-ink"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault()
+        const file = event.dataTransfer.files[0]
+        if (file) void takeFile(file)
+      }}
+    >
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
+        <div className="text-base font-semibold tracking-[0.18em]" title="Fathom: every carrier, its own speed">
+          FATHOM
+        </div>
+        <div
+          className="flex items-center gap-2 rounded-md border border-line bg-panel px-2 py-1"
+          aria-label="Frequency"
+          title={rig?.error || rig?.link || "No radio. Type the dial, or set up a radio in Settings → Radio."}
+        >
+          <button
+            type="button"
+            className={`h-2.5 w-2.5 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`}
+            aria-label={`Radio: ${rigLabel(rig)}. Open radio settings`}
+            onClick={() => {
+              setSettingsTab("radio")
+              setSettingsOpen(true)
+            }}
+          />
           <input
-            className="h-8 w-28 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink read-only:text-muted"
+            className="h-8 w-32 bg-transparent text-right font-mono text-xl font-semibold text-ink outline-none read-only:cursor-default"
             inputMode="decimal"
-            readOnly={rig?.state === "connected"}
-            title={rig?.state === "connected" ? "The dial follows the radio" : "Dial frequency in kHz"}
-            value={dialKhz}
+            aria-label="Dial kHz"
+            readOnly={catConnected}
+            title={catConnected ? "The dial follows the radio" : "Dial frequency in kHz"}
+            value={catConnected ? dialKhz.toFixed(3) : dialKhz}
             onChange={(event) => setDialKhz(Number(event.target.value) || 0)}
           />
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted" title="Arrow keys nudge 10 Hz. Shift is 50 Hz. With the radio connected this is RIT and does not move the VFO.">
-          RIT Hz
-          <input
-            className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-            inputMode="numeric"
-            value={ritHz}
-            onChange={(event) => setRitHz(Number(event.target.value) || 0)}
-          />
-        </label>
-        <div className="ml-auto max-w-xl text-right text-xs text-muted">{status}</div>
+          <span className="text-xs text-muted">kHz</span>
+          <span className="font-mono text-xs text-muted">
+            {catConnected ? rig?.mode : "no radio"}
+            {currentBand ? ` · ${currentBand} m` : ""}
+          </span>
+          <label className="ml-1 flex items-center gap-1 text-[11px] text-muted" title="Arrow keys nudge 10 Hz, Shift 50 Hz. With a radio this is RIT and does not move the VFO.">
+            RIT
+            <input
+              className="h-7 w-14 rounded border border-line bg-abyss px-1 text-right font-mono text-xs text-ink"
+              inputMode="numeric"
+              aria-label="RIT Hz"
+              value={ritHz}
+              onChange={(event) => setRitHz(Number(event.target.value) || 0)}
+            />
+          </label>
+        </div>
+        <nav className="flex flex-wrap gap-0.5" aria-label="Bands">
+          {BANDS.map((band) => (
+            <button
+              key={band.name}
+              type="button"
+              className={`h-7 min-w-8 rounded px-1.5 font-mono text-xs ${
+                currentBand === band.name ? "bg-amber text-abyss" : "text-muted hover:bg-white/5 hover:text-ink"
+              }`}
+              title={`${band.name} m: ${bandTarget(band.name, prefs.bandMemory)?.toFixed(1)} kHz${catConnected ? "" : " (sets the dial label; no radio)"}`}
+              onClick={() => void goBand(band.name)}
+            >
+              {band.name}
+            </button>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-3">
+          <div className="flex rounded-md border border-line p-0.5">
+            <ModeButton active={mode === "offline"} onClick={() => setMode("offline")}>
+              Offline
+            </ModeButton>
+            <ModeButton
+              active={mode === "live"}
+              onClick={() => {
+                followServer.current = true
+                setMode("live")
+              }}
+            >
+              Live
+            </ModeButton>
+          </div>
+          <UtcClock seconds={prefs.utcSeconds} />
+          <button type="button" className="rounded-md p-1.5 text-muted hover:bg-white/5 hover:text-ink" aria-label="Help" title="Help and keys (?)" onClick={() => setHelpOpen(true)}>
+            <CircleHelp size={18} />
+          </button>
+          <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
+            <SettingsIcon size={15} />
+            Settings
+          </Button>
+        </div>
         {busy ? (
           <div className="h-1 basis-full overflow-hidden rounded-full bg-line">
             <div className="h-full bg-amber transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         ) : null}
       </header>
-      {radioOpen ? (
-        <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
-      ) : null}
-      {settingsOpen ? (
-        <section
-          aria-label="Settings"
-          className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3 text-xs text-muted"
-        >
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Pitch
-            <input
-              className="h-8 w-20 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              value={pitchHz}
-              onChange={(event) => setPitchHz(Number(event.target.value) || 0)}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Sideband
-            <select
-              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-              title="Auto follows the radio on the listener. In the browser it is CW."
-              value={sideband}
-              onChange={(event) => setSideband(event.target.value)}
-            >
-              <option value="auto">Auto</option>
-              <option value="cw">CW</option>
-              <option value="cw-r">CW-R</option>
-              <option value="usb">USB</option>
-              <option value="lsb">LSB</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Dial reads
-            <select
-              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-              title="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB."
-              value={dialReference}
-              onChange={(event) => setDialReference(event.target.value)}
-            >
-              <option value="auto">Auto</option>
-              <option value="carrier">Carrier</option>
-              <option value="suppressed">Suppressed carrier</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Copies
-            <input
-              className="h-8 w-14 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              title="Independent copies before a call is confirmed. Calls in Master.scp need one."
-              value={copies}
-              onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))}
-            />
-          </label>
-          <label
-            className="flex items-center gap-2 text-xs text-muted"
-            title="Only decode carriers between these audio frequencies. Narrower is faster. 0–0 decodes everything."
-          >
-            Decode Hz
-            <input
-              className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              aria-label="Decode band lower limit (Hz)"
-              value={bandLowHz}
-              onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))}
-            />
-            –
-            <input
-              className="h-8 w-16 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              aria-label="Decode band upper limit (Hz)"
-              value={bandHighHz}
-              onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))}
-            />
-          </label>
-          <Button variant="outline" onClick={() => masterRef.current?.click()}>
-            {masterName || "Master.scp"}
-          </Button>
-          {shell ? (
-            <div className="flex basis-full flex-wrap items-center gap-2" role="group" aria-label="Logger spot feed">
-              <span className="tracking-[0.12em]">LOGGER FEED</span>
-              <label className="flex items-center gap-2">
-                Your call
-                <input
-                  className="h-8 w-24 rounded-md border border-line bg-panel px-2 font-mono text-sm uppercase text-ink"
-                  aria-label="Spotter callsign"
-                  placeholder="N0CALL"
-                  value={spotCall}
-                  onChange={(event) => setSpotCall(event.target.value.toUpperCase())}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void applySpotCall()
-                  }}
-                />
-              </label>
-              <Button variant="outline" onClick={() => void applySpotCall()} disabled={spotCall === (spotFeed?.call ?? "")}>
-                Save
-              </Button>
-              <span className={spotFeed?.error || spotCallError ? "text-red-300" : ""} data-testid="spot-feed">
-                {spotCallError || (spotFeed ? describeFeed(spotFeed) : "Spot port starting…")}
-              </span>
-              <span title="In N1MM+ add it under Telnet clusters; in DXLab or Logger32 add a telnet cluster node.">
-                Point N1MM+, DXLab or Logger32 at this address as a telnet cluster.
-              </span>
-            </div>
-          ) : null}
-          <input
-            ref={masterRef}
-            className="hidden"
-            type="file"
-            accept=".scp,.txt,text/plain"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void takeMaster(file)
-            }}
-          />
-          <label className="flex items-center gap-2">
-            Floor
-            <input
-              type="range"
-              min="0"
-              max="0.8"
-              step="0.05"
-              value={waterfall.floor}
-              onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))}
-            />
-          </label>
-          <label className="flex items-center gap-2">
-            Contrast
-            <input
-              type="range"
-              min="0.1"
-              max="1"
-              step="0.05"
-              value={waterfall.range}
-              onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))}
-            />
-          </label>
-          <label className="flex items-center gap-2">
-            Palette
-            <select
-              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
-              value={waterfall.palette}
-              onChange={(event) =>
-                setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))
-              }
-            >
-              <option value="ocean">Ocean</option>
-              <option value="heat">Heat</option>
-              <option value="gray">Gray</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            Speed
-            <select
-              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
-              value={waterfall.speed}
-              onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}
-            >
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="4">4</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            History
-            <input
-              className="h-8 w-16 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              title="Waterfall columns kept"
-              value={waterfall.history}
-              onChange={(event) =>
-                setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))
-              }
-            />
-          </label>
-        </section>
-      ) : null}
 
-      {mode === "offline" ? (
-        <section
-          className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            const file = event.dataTransfer.files[0]
-            if (file) void takeFile(file)
-          }}
-        >
-          <Button disabled={busy} onClick={() => fileRef.current?.click()}>
-            <Upload size={16} />
-            Open a recording
-          </Button>
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Raw / IQ rate
-            <input
-              className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
-              inputMode="numeric"
-              value={rawRate}
-              onChange={(event) => setRawRate(Number(event.target.value) || 0)}
-            />
-          </label>
-          <p className="text-xs text-muted">
-            WAV, MP3, FLAC, Ogg, AAC, and raw s16, f32, cf32, cs16, cu8. {fileName}
-          </p>
-          <input
-            ref={fileRef}
-            className="hidden"
-            type="file"
-            accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac,.pcm,.s16,.f32,.cf32,.cs16,.cu8,.iq"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void takeFile(file)
-            }}
-          />
-        </section>
-      ) : (
-        <section className="flex flex-wrap items-center gap-3 border-b border-line bg-panel/60 px-4 py-3 text-sm">
-          {listener ? null : (
-            <Button variant={live || inputLost ? "default" : "outline"} onClick={() => void toggleMic()}>
-              <Radio size={16} />
-              {live || inputLost ? "Stop microphone" : "Microphone"}
+      <section className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel/60 px-4 py-2 text-sm" aria-label="Toolbar">
+        {mode === "offline" ? (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+              <Upload size={15} />
+              Open a recording
             </Button>
-          )}
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Input
-            <select
-              className="h-8 max-w-xs rounded-md border border-line bg-abyss px-2 text-sm text-ink"
-              value={listener ? serverDevice : browserDevice}
+            <label className="flex items-center gap-2 text-xs text-muted" title="Only raw files (s16, f32, cf32, cs16, cu8) need this. WAV and MP3 carry their own rate.">
+              Raw rate
+              <input
+                className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+                inputMode="numeric"
+                value={rawRate}
+                onChange={(event) => setRawRate(Number(event.target.value) || 0)}
+              />
+            </label>
+            <span className="truncate text-xs text-muted">{fileName || "WAV, MP3, FLAC, Ogg, AAC, I/Q WAV, raw s16/f32/cf32/cs16/cu8"}</span>
+            <input
+              ref={fileRef}
+              className="hidden"
+              type="file"
+              accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac,.pcm,.s16,.f32,.cf32,.cs16,.cu8,.iq"
               onChange={(event) => {
-                const value = event.target.value
-                if (listener) void pickServerInput(value)
-                else void pickBrowserInput(value)
+                const file = event.target.files?.[0]
+                if (file) void takeFile(file)
               }}
+            />
+          </>
+        ) : (
+          <>
+            {listener ? null : (
+              <Button size="sm" variant={live || inputLost ? "default" : "outline"} onClick={() => void toggleMic()}>
+                <Radio size={15} />
+                {live || inputLost ? "Stop" : "Start"}
+              </Button>
+            )}
+            <label className="flex items-center gap-2 text-xs text-muted">
+              {inputLabel}
+              <select
+                className="h-8 max-w-[16rem] rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+                aria-label="Input"
+                value={listener ? serverDevice : browserDevice}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (listener) void pickServerInput(value)
+                  else void pickBrowserInput(value)
+                }}
+              >
+                <option value="">{listener ? "Default input" : "Default input"}</option>
+                {listener
+                  ? (serverDevice && !serverInputs.includes(serverDevice) ? [serverDevice, ...serverInputs] : serverInputs).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))
+                  : [
+                      ...(browserDevice && !browserInputs.some((device) => device.id === browserDevice)
+                        ? [{ id: browserDevice, label: inputLost || "Saved input" }]
+                        : []),
+                      ...browserInputs,
+                    ].map((device) => (
+                      <option key={device.id} value={device.id}>
+                        {device.label}
+                      </option>
+                    ))}
+              </select>
+            </label>
+            {listener ? null : (
+              <>
+                <label
+                  className="flex items-center gap-2 text-xs text-muted"
+                  title="I/Q is the stereo output of an SDR or a radio's I/Q port: left I, right Q. The dial is the centre of the band you see."
+                >
+                  Format
+                  <select
+                    className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+                    aria-label="Input format"
+                    value={inputFormat.iq ? "iq" : "audio"}
+                    onChange={(event) => void changeInputFormat({ ...inputFormat, iq: event.target.value === "iq" })}
+                  >
+                    <option value="audio">Receiver audio</option>
+                    <option value="iq">I/Q (stereo)</option>
+                  </select>
+                </label>
+                {inputFormat.iq ? (
+                  <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
+                    <input
+                      type="checkbox"
+                      checked={inputFormat.swap}
+                      onChange={(event) => void changeInputFormat({ ...inputFormat, swap: event.target.checked })}
+                    />
+                    Swap I/Q
+                  </label>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={recording ? "default" : "outline"}
+                  disabled={!live}
+                  aria-pressed={recording}
+                  title={live ? "Record the input to a WAV you can open in Offline (R)" : "Start the input to record"}
+                  onClick={() => (recording ? finishRecording() : startRecording())}
+                >
+                  {recording ? `● Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
+                </Button>
+              </>
+            )}
+          </>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
+          <label className="flex items-center gap-1.5">
+            Zoom
+            <select
+              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+              aria-label="Zoom"
+              value={waterfall.zoom}
+              onChange={(event) => setWaterfall((view) => ({ ...view, zoom: Number(event.target.value) }))}
             >
-              <option value="">{listener ? "Default input" : "Default microphone"}</option>
-              {listener
-                ? (serverDevice && !serverInputs.includes(serverDevice) ? [serverDevice, ...serverInputs] : serverInputs).map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))
-                : [
-                    ...(browserDevice && !browserInputs.some((device) => device.id === browserDevice)
-                      ? [{ id: browserDevice, label: inputLost || "Saved input" }]
-                      : []),
-                    ...browserInputs,
-                  ].map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.label}
-                    </option>
-                  ))}
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
             </select>
           </label>
-          {listener ? null : (
-            <>
-              <label
-                className="flex items-center gap-2 text-xs text-muted"
-                title="I/Q is the stereo output of an SDR or a radio's I/Q port: left I, right Q. The dial is the centre of the band you see."
-              >
-                Format
-                <select
-                  className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
-                  aria-label="Input format"
-                  value={inputFormat.iq ? "iq" : "audio"}
-                  onChange={(event) => void changeInputFormat({ ...inputFormat, iq: event.target.value === "iq" })}
-                >
-                  <option value="audio">Receiver audio</option>
-                  <option value="iq">I/Q (stereo)</option>
-                </select>
-              </label>
-              {inputFormat.iq ? (
-                <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
-                  <input
-                    type="checkbox"
-                    checked={inputFormat.swap}
-                    onChange={(event) => void changeInputFormat({ ...inputFormat, swap: event.target.checked })}
-                  />
-                  Swap I/Q
-                </label>
-              ) : null}
-              <Button
-                variant={recording ? "default" : "outline"}
-                disabled={!live}
-                aria-pressed={recording}
-                title={live ? "Record the input to a WAV you can open in Offline" : "Start the input to record"}
-                onClick={() => (recording ? finishRecording() : startRecording())}
-              >
-                {recording ? `Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
-              </Button>
-            </>
-          )}
-          <p className="text-xs text-muted">
-            {listener
-              ? "Pick the sound card the listener decodes. DAX, AetherSDR, and a USB codec are listed here."
-              : "Shift-click the waterfall to center the zoom without retuning. Shift with ←/→ nudges 50 Hz."}
-          </p>
-        </section>
-      )}
+          <label className="flex items-center gap-1.5" title="Show only the part of the spectrum your receiver's filter fills (F)">
+            <input
+              type="checkbox"
+              checked={waterfall.fit}
+              onChange={(event) => setWaterfall((view) => ({ ...view, fit: event.target.checked, centerHz: null }))}
+            />
+            Fit
+          </label>
+          <Button
+            size="sm"
+            variant={waterfall.paused ? "default" : "outline"}
+            title="Space"
+            onClick={() => setWaterfall((view) => ({ ...view, paused: !view.paused }))}
+          >
+            {waterfall.paused ? "Paused" : "Pause"}
+          </Button>
+        </div>
+        <div className="basis-full truncate text-xs text-muted" aria-live="polite" data-testid="status">
+          {status}
+        </div>
+      </section>
 
       {listener ? (
         <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
-          <label className="flex items-center gap-2">
-            Sensitivity {sensitivity.toFixed(1)}
-            <input
-              type="range"
-              min="0.4"
-              max="3"
-              step="0.1"
-              value={sensitivity}
-              onChange={(event) => {
-                const value = Number(event.target.value)
-                setSensitivity(value)
-                void postListener({ sensitivity: value })
-              }}
-            />
-          </label>
+          <span className="tracking-[0.12em]">LISTENER</span>
           <label className="flex items-center gap-2">
             RTL gain dB
             <input
@@ -1498,313 +1938,382 @@ export default function App() {
           Input lost ({inputLost}). Fathom will listen again when that device comes back.
         </div>
       ) : null}
-      {error ? <div className="border-b border-red-900 bg-red-950/50 px-4 py-2 text-sm text-red-200">{error}</div> : null}
-
-
-      <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
-        <label className="flex items-center gap-2">
-          Zoom
-          <select
-            className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
-            value={waterfall.zoom}
-            onChange={(event) => setWaterfall((view) => ({ ...view, zoom: Number(event.target.value) }))}
-          >
-            <option value="1">1×</option>
-            <option value="2">2×</option>
-            <option value="4">4×</option>
-            <option value="8">8×</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2" title="Show only the part of the spectrum your receiver's filter fills">
-          <input
-            type="checkbox"
-            checked={waterfall.fit}
-            onChange={(event) => setWaterfall((view) => ({ ...view, fit: event.target.checked, centerHz: null }))}
-          />
-          Fit to passband
-        </label>
-        <Button
-          variant={waterfall.paused ? "default" : "outline"}
-          onClick={() => setWaterfall((view) => ({ ...view, paused: !view.paused }))}
-        >
-          {waterfall.paused ? "Waterfall paused" : "Pause waterfall"}
-        </Button>
-        <span className="ml-auto">
-          ↑/↓ next station · ←/→ nudge {catConnected ? "RIT" : "dial"} · click a trace or call to pick it
-        </span>
-      </section>
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
-        <section className="flex min-h-[320px] flex-col border-b border-line lg:border-r lg:border-b-0">
-          <canvas
-            ref={spectrumRef}
-            className="h-16 w-full cursor-crosshair bg-abyss"
-            title="Click to tune. Shift-click centers the zoom without zero-beating."
-            onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
-          />
-          <div className="relative min-h-0 flex-1">
-            <canvas
-              ref={waterfallRef}
-              className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
-              title="Click to tune. Shift-click centers the zoom without zero-beating."
-              onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
-            />
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
-              {labels.map((label) => (
-                <button
-                  key={label.mark.id}
-                  type="button"
-                  data-station={label.mark.call || undefined}
-                  className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[11px] leading-4 shadow ${
-                    focus?.id === label.mark.id
-                      ? "border-amber bg-amber text-abyss"
-                      : label.mark.confirmed
-                        ? "border-amber/70 bg-abyss/85 font-semibold text-amber"
-                        : "border-line bg-abyss/75 text-ink/80"
-                  }`}
-                  style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
-                  title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB`}
-                  onClick={() => void pickStation(label.mark)}
-                >
-                  {label.mark.call || "?"}
-                  {label.mark.calling ? <span className="ml-1 text-[9px] opacity-80">CQ</span> : null}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="relative h-6 border-t border-line text-[10px] text-muted">
-            {ticks.map((tick) => (
-              <span key={tick.left} className="absolute top-1 -translate-x-1/2 font-mono" style={{ left: tick.left }}>
-                {tick.label}
-              </span>
-            ))}
-          </div>
-          <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
-            {live && !inputFormat.iq ? (
-              <div className="float-right ml-4 flex items-center gap-2 text-xs text-muted" role="group" aria-label="Listen">
-                <Button
-                  variant={listening ? "default" : "outline"}
-                  aria-pressed={listening}
-                  title="Hear the followed station through a narrow filter (L)"
-                  onClick={() => setListening((on) => !on)}
-                >
-                  {listening ? "Listening" : "Listen"}
-                </Button>
-                <span className="font-mono" data-testid="listen-at">
-                  {monitorHz} Hz
-                </span>
-                <select
-                  className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-                  aria-label="Listen filter width"
-                  value={monitorPrefs.widthHz}
-                  onChange={(event) => setMonitorPrefs((prefs) => ({ ...prefs, widthHz: Number(event.target.value) }))}
-                >
-                  {MONITOR_WIDTHS.map((width) => (
-                    <option key={width} value={width}>
-                      {width ? `${width} Hz` : "Wide"}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  aria-label="Listen volume"
-                  value={monitorPrefs.volume}
-                  onChange={(event) => setMonitorPrefs((prefs) => ({ ...prefs, volume: Number(event.target.value) }))}
-                />
-              </div>
-            ) : null}
-            {focus ? (
-              <>
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  <span className="font-mono text-xl font-semibold tracking-wide text-amber">{focus.call || "No call yet"}</span>
-                  <span className="font-mono text-sm text-ink">{(focus.rfHz / 1000).toFixed(2)} kHz</span>
-                  <span className="font-mono text-xs text-muted">
-                    {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.calling ? " · calling CQ" : ""}
-                    {focus.confirmed ? " · confirmed" : ""}
-                  </span>
-                </div>
-                <p className="mt-2 max-h-20 overflow-auto font-mono text-base leading-relaxed text-foam" data-testid="tuned-copy">
-                  {focusCopy
-                    ? markCopy(focusCopy, focusCalls).map((segment, index) => (
-                        <span
-                          key={index}
-                          className={
-                            segment.kind === "call"
-                              ? "font-semibold text-amber"
-                              : segment.kind === "cue"
-                                ? "text-sky-300"
-                                : segment.kind === "report"
-                                  ? "text-pink-300"
-                                  : undefined
-                          }
-                        >
-                          {segment.text}
-                        </span>
-                      ))
-                    : "…"}
-                </p>
-              </>
-            ) : (
-              <p className="text-sm text-muted">
-                {marks.length
-                  ? "Click a trace or a call, or press ↑ / ↓, to follow one station here."
-                  : "Stations show up here, and on the waterfall, as soon as they are copied."}
-              </p>
-            )}
-          </section>
-        </section>
-        <aside className="flex min-h-0 flex-col">
-          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
-            <span className="tracking-[0.16em]">SPOTS</span>
-            <input
-              className="h-7 w-20 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
-              placeholder="call"
-              value={spotQuery.call}
-              onChange={(event) => setSpotQuery((query) => ({ ...query, call: event.target.value }))}
-            />
-            <select
-              className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
-              value={spotQuery.band}
-              onChange={(event) => setSpotQuery((query) => ({ ...query, band: event.target.value }))}
-            >
-              <option value="">All bands</option>
-              {["160", "80", "60", "40", "30", "20", "17", "15", "12", "10", "6"].map((band) => (
-                <option key={band} value={band}>
-                  {band} m
-                </option>
-              ))}
-            </select>
-            <select
-              className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
-              value={spotQuery.validity}
-              onChange={(event) =>
-                setSpotQuery((query) => ({ ...query, validity: event.target.value as SpotQuery["validity"] }))
-              }
-            >
-              <option value="all">All</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="unconfirmed">Unconfirmed</option>
-            </select>
-            <label className="flex items-center gap-1">
-              TTL min
-              <input
-                className="h-7 w-14 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
-                inputMode="numeric"
-                value={spotTtlMin}
-                onChange={(event) => setSpotTtlMin(Math.max(1, Number(event.target.value) || 1))}
-              />
-            </label>
-            <Button
-              variant="outline"
-              onClick={() => {
-                hideSpots(spotRows, hiddenSpots.current)
-                setSpotRows([])
-              }}
-            >
-              Clear
-            </Button>
-            <Button variant="outline" onClick={() => downloadText("fathom-spots.csv", spotsToCsv(listedSpots), "text/csv")}>
-              CSV
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => downloadText("fathom-spots.adi", spotsToAdif(listedSpots, utcDate()), "application/octet-stream")}
-            >
-              ADIF
-            </Button>
-          </div>
-          <div className="max-h-64 overflow-auto lg:max-h-none lg:flex-1">
-            <table className="w-full text-left text-sm">
-              <thead className="text-[10px] tracking-wide text-muted">
-                <tr>
-                  <SpotHead label="UTC" sort="utc" query={spotQuery} onSort={pickSort} />
-                  <SpotHead label="Call" sort="call" query={spotQuery} onSort={pickSort} />
-                  <SpotHead label="kHz" sort="khz" query={spotQuery} onSort={pickSort} />
-                  <SpotHead label="WPM" sort="wpm" query={spotQuery} onSort={pickSort} />
-                  <SpotHead label="dB" sort="db" query={spotQuery} onSort={pickSort} />
-                </tr>
-              </thead>
-              <tbody>
-                {listedSpots.map((spot, index) => (
-                  <tr
-                    key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
-                    className={`cursor-pointer border-t border-line/70 hover:bg-panel ${spot.confirmed ? "" : "opacity-60"}`}
-                    title={
-                      spot.confirmed
-                        ? "Tune the radio to this spot"
-                        : `Unconfirmed, ${spot.copies ?? 0} of ${spot.copiesNeeded ?? copies} copies`
-                    }
-                    onClick={() => void clickSpot(spot)}
-                  >
-                    <td className="px-3 py-2 font-mono text-xs text-muted">{spot.timeUtc}</td>
-                    <td className={`px-3 py-2 font-mono ${spot.confirmed ? "text-amber" : "text-muted"}`}>
-                      {spot.callsign}
-                      {spot.confirmed ? null : (
-                        <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 font-mono">{spotRowKhz(spot)}</td>
-                    <td className="px-3 py-2 font-mono">{spot.wpm.toFixed(0)}</td>
-                    <td className="px-3 py-2 font-mono">{spot.snrDb.toFixed(0)}</td>
-                  </tr>
-                ))}
-                {!listedSpots.length ? (
-                  <tr>
-                    <td className="px-3 py-6 text-sm text-muted" colSpan={5}>
-                      No spots yet. A call stays dim until it has been copied enough times near the same frequency.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
-            <span className="tracking-[0.16em]">COPY</span>
-            <Button variant={copyPaused ? "default" : "outline"} onClick={() => setCopyPaused((paused) => !paused)}>
-              {copyPaused ? "Copy paused" : "Pause copy"}
-            </Button>
-            <Button variant="outline" onClick={() => setCopyRows((rows) => clearCopy(rows))}>
-              Clear copy
-            </Button>
-          </div>
-          <div className="max-h-80 space-y-3 overflow-auto px-4 py-3 lg:max-h-72">
-            {copyRows.map((channel) => (
-              <article
-                key={channel.id}
-                className={`cursor-pointer rounded-md border bg-panel p-3 ${focus?.id === channel.id ? "border-amber" : "border-line"}`}
+      {error ? (
+        <div className="flex items-start gap-3 border-b border-red-900 bg-red-950/50 px-4 py-2 text-sm text-red-200" role="alert">
+          <span className="flex-1">{error}</span>
+          <button type="button" className="text-red-200/80 hover:text-red-100" aria-label="Dismiss" onClick={() => setError("")}>
+            ×
+          </button>
+        </div>
+      ) : null}
+      {alerts.length ? (
+        <div className="flex flex-wrap gap-2 border-b border-pink-500/40 bg-pink-500/10 px-4 py-2 text-sm" role="status" aria-label="Watch list alerts">
+          {alerts.map((alert) => (
+            <span key={alert.id} className="flex items-center gap-2 rounded border border-pink-400/50 px-2 py-0.5 font-mono text-pink-200">
+              <button
+                type="button"
+                className="hover:underline"
+                title="Tune to it"
                 onClick={() => {
-                  const mark = marks.find((candidate) => candidate.id === channel.id)
-                  if (mark) setSelectedRf(mark.rfHz)
+                  const spot = spotRows.find((row) => row.callsign === alert.call)
+                  if (spot) void clickSpot(spot)
                 }}
               >
-                <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
-                  {marks.find((mark) => mark.id === channel.id)?.call ? (
-                    <span className="font-semibold text-amber">{marks.find((mark) => mark.id === channel.id)?.call}</span>
-                  ) : null}
-                  <span>{shownKhz(channel.frequencyHz)} kHz</span>
-                  <span>{channel.wpm.toFixed(0)} WPM</span>
-                  <span>{channel.snrDb.toFixed(0)} dB</span>
-                  <button
-                    className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setCopyRows((rows) => toggleLock(rows, channel.id))
-                    }}
-                  >
-                    {channel.locked ? "Locked" : "Follow"}
-                  </button>
-                </div>
-                <p className="mt-2 font-mono text-sm leading-relaxed text-foam">{channel.text || "…"}</p>
-              </article>
-            ))}
-          </div>
-        </aside>
+                ★ {alert.call} {alert.khz.toFixed(1)}
+              </button>
+              <button type="button" aria-label="Dismiss alert" onClick={() => setAlerts((old) => old.filter((a) => a.id !== alert.id))}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: gridColumns }}>
+        {prefs.spotsSide === "left" ? (
+          <>
+            {spotsPane}
+            {waterfallPane}
+          </>
+        ) : (
+          <>
+            {waterfallPane}
+            {spotsPane}
+          </>
+        )}
       </main>
+
+      <Drawer open={settingsOpen} title="Settings" tabs={settingsTabs} tab={settingsTab} onTab={setSettingsTab} onClose={closeSettings}>
+        {settingsTab === "station" ? (
+          <>
+            <Group title="Logger feed">
+              {shell ? (
+                <div role="group" aria-label="Logger spot feed">
+                  <Field label="Your call" hint="Sent as the spotter on the telnet port (CALL-#). Saved on this computer.">
+                    <input
+                      className={`${inputClass} w-28 font-mono uppercase`}
+                      aria-label="Spotter callsign"
+                      placeholder="N0CALL"
+                      value={spotCall}
+                      onChange={(event) => setSpotCall(event.target.value.toUpperCase())}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") void applySpotCall()
+                      }}
+                    />
+                    <Button size="sm" variant="outline" onClick={() => void applySpotCall()} disabled={spotCall === (spotFeed?.call ?? "")}>
+                      Save
+                    </Button>
+                  </Field>
+                  <Field label="Status">
+                    <span className={spotFeed?.error || spotCallError ? "text-red-300" : "text-ink"} data-testid="spot-feed">
+                      {spotCallError || (spotFeed ? describeFeed(spotFeed) : "Spot port starting…")}
+                    </span>
+                  </Field>
+                  <p className="mt-1 text-xs text-muted">
+                    In N1MM+ add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> under Telnet clusters; in DXLab or Logger32 add it as a cluster node.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  The telnet spot port runs in the desktop app and on the Linux listener. This browser tab can still export CSV and ADIF from the spot list.
+                </p>
+              )}
+            </Group>
+            <Group title="Watch list">
+              <textarea
+                className="h-28 w-full rounded-md border border-line bg-panel p-2 font-mono text-sm text-ink"
+                aria-label="Watch list"
+                placeholder={"VP8*  3Y0J  */MM\nW1AW   # club station"}
+                value={prefs.watchList}
+                onChange={(event) => setPref("watchList", event.target.value.toUpperCase())}
+              />
+              <p className="mt-1 text-xs text-muted">
+                Calls to flag with ★, one or more per line. * matches any run, ? one character, # starts a note. {watchRules.length} pattern
+                {watchRules.length === 1 ? "" : "s"}.
+              </p>
+              <Field label="Beep">
+                <input type="checkbox" aria-label="Beep on a watched call" checked={prefs.alertSound} onChange={(event) => setPref("alertSound", event.target.checked)} />
+                <Button size="sm" variant="ghost" onClick={() => beep()}>
+                  Test
+                </Button>
+              </Field>
+              <Field label="Desktop notification" hint="Shows even when Fathom is behind your logger.">
+                <input
+                  type="checkbox"
+                  aria-label="Desktop notification"
+                  checked={prefs.alertNotify}
+                  onChange={(event) => {
+                    const on = event.target.checked
+                    setPref("alertNotify", on)
+                    if (on && typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission()
+                  }}
+                />
+              </Field>
+            </Group>
+          </>
+        ) : null}
+        {settingsTab === "radio" ? (
+          <>
+            <p className="mb-3 text-xs text-muted">
+              {catConnected
+                ? `Connected: ${rigLabel(rig)} · ${(dialKhz).toFixed(3)} kHz ${rig?.mode ?? ""}`
+                : "With a radio connected the dial follows the VFO, clicks tune it, and band buttons change band."}
+            </p>
+            <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
+          </>
+        ) : null}
+        {settingsTab === "decoder" ? (
+          <>
+            <Group title="Receiver">
+              <Field label="Pitch (sidetone) Hz" hint="Where your radio puts a zero-beat CW signal. Click-to-tune lands stations here.">
+                <input className={`${inputClass} w-24 font-mono`} inputMode="numeric" aria-label="Pitch" value={pitchHz} onChange={(event) => setPitchHz(Number(event.target.value) || 0)} />
+              </Field>
+              <Field label="Sideband" hint="Auto follows the radio on the listener. In the browser it is CW.">
+                <select className={sel} aria-label="Sideband" value={sideband} onChange={(event) => setSideband(event.target.value)}>
+                  <option value="auto">Auto</option>
+                  <option value="cw">CW</option>
+                  <option value="cw-r">CW-R</option>
+                  <option value="usb">USB</option>
+                  <option value="lsb">LSB</option>
+                </select>
+              </Field>
+              <Field label="Dial reads" hint="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB.">
+                <select className={sel} aria-label="Dial reads" value={dialReference} onChange={(event) => setDialReference(event.target.value)}>
+                  <option value="auto">Auto</option>
+                  <option value="carrier">Carrier</option>
+                  <option value="suppressed">Suppressed carrier</option>
+                </select>
+              </Field>
+            </Group>
+            <Group title="Copy">
+              <Field label="Sensitivity" hint="Higher hears weaker carriers, and more noise.">
+                <input
+                  type="range"
+                  min="0.4"
+                  max="3"
+                  step="0.1"
+                  aria-label="Sensitivity"
+                  value={sensitivity}
+                  onChange={(event) => {
+                    const value = Number(event.target.value)
+                    setSensitivity(value)
+                    if (listener) void postListener({ sensitivity: value })
+                  }}
+                />
+                <span className="font-mono text-xs">{sensitivity.toFixed(1)}</span>
+              </Field>
+              <Field label="Decode audio Hz" hint="Only decode carriers in this range (distance from centre for I/Q). 0 – 0 decodes everything.">
+                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band lower limit (Hz)" value={bandLowHz} onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))} />
+                –
+                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band upper limit (Hz)" value={bandHighHz} onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))} />
+              </Field>
+              <Field label="Copies to confirm" hint="Independent copies before a call is confirmed and sent to your logger. Calls in Master.scp need one.">
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Copies" value={copies} onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))} />
+              </Field>
+              <Field label="Master.scp" hint="A list of active calls (from supercheckpartial.com) makes busted calls rarer.">
+                <Button size="sm" variant="outline" onClick={() => masterRef.current?.click()}>
+                  {masterName || "Load Master.scp"}
+                </Button>
+                <input
+                  ref={masterRef}
+                  className="hidden"
+                  type="file"
+                  accept=".scp,.txt,text/plain"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void takeMaster(file)
+                  }}
+                />
+              </Field>
+            </Group>
+          </>
+        ) : null}
+        {settingsTab === "spots" ? (
+          <>
+            <Group title="Spot list">
+              <Field label="Keep spots (min)" hint="A spot leaves the list this long after it was last heard.">
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Spot lifetime minutes" value={spotTtlMin} onChange={(event) => setSpotTtlMin(Math.max(1, Number(event.target.value) || 1))} />
+              </Field>
+              <Field label="CQ only">
+                <input type="checkbox" aria-label="CQ only" checked={prefs.cqOnly} onChange={(event) => setPref("cqOnly", event.target.checked)} />
+              </Field>
+              <Field label="Weakest SNR dB" hint="Hide spots weaker than this.">
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Minimum SNR" value={prefs.minSnrDb} onChange={(event) => setPref("minSnrDb", Math.max(0, Number(event.target.value) || 0))} />
+              </Field>
+              <Field label="Speed WPM" hint="0 for no upper limit.">
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Minimum WPM" value={prefs.wpmMin} onChange={(event) => setPref("wpmMin", Math.max(0, Number(event.target.value) || 0))} />
+                –
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Maximum WPM" value={prefs.wpmMax} onChange={(event) => setPref("wpmMax", Math.max(0, Number(event.target.value) || 0))} />
+              </Field>
+            </Group>
+            <Group title="Clicks">
+              <Field label="Single click" hint="On a trace, a label, or a spot. Double-click (or Enter) always tunes.">
+                <select className={sel} aria-label="Single click" value={prefs.click} onChange={(event) => setPref("click", event.target.value as Prefs["click"])}>
+                  <option value="tune">Tunes the radio</option>
+                  <option value="follow">Only follows the station</option>
+                </select>
+              </Field>
+            </Group>
+            <p className="text-xs text-muted">The watch list and its alerts are under Station.</p>
+          </>
+        ) : null}
+        {settingsTab === "waterfall" ? (
+          <Group title="Waterfall">
+            <Field label="Palette">
+              <select className={sel} aria-label="Palette" value={waterfall.palette} onChange={(event) => setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))}>
+                <option value="ocean">Ocean</option>
+                <option value="heat">Heat</option>
+                <option value="gray">Gray</option>
+                <option value="red">Night red</option>
+              </select>
+            </Field>
+            <Field label="Floor" hint="Raise it to hide the noise.">
+              <input type="range" min="0" max="0.8" step="0.05" aria-label="Floor" value={waterfall.floor} onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))} />
+            </Field>
+            <Field label="Contrast">
+              <input type="range" min="0.1" max="1" step="0.05" aria-label="Contrast" value={waterfall.range} onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))} />
+            </Field>
+            <Field label="Speed">
+              <select className={sel} aria-label="Speed" value={waterfall.speed} onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}>
+                <option value="1">Normal</option>
+                <option value="2">Fast</option>
+                <option value="4">Fastest</option>
+              </select>
+            </Field>
+            <Field label="History (columns)">
+              <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="History" value={waterfall.history} onChange={(event) => setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))} />
+            </Field>
+            <Field label="Spectrum line" hint="The strip above the waterfall.">
+              <input type="checkbox" aria-label="Show spectrum" checked={prefs.showSpectrum} onChange={(event) => setPref("showSpectrum", event.target.checked)} />
+            </Field>
+          </Group>
+        ) : null}
+        {settingsTab === "display" ? (
+          <>
+            <Group title="Look">
+              <Field
+                label="Theme"
+                hint={prefs.theme === "system" ? describeSystemTheme(systemTheme) : "Night keeps everything red for a dark shack."}
+              >
+                <select className={sel} aria-label="Theme" value={prefs.theme} onChange={(event) => setPref("theme", event.target.value as Prefs["theme"])}>
+                  <option value="system">System (your Qt / GTK or OS theme)</option>
+                  <option value="deep">Deep (dark)</option>
+                  <option value="night">Night (red)</option>
+                  <option value="daylight">Daylight (light)</option>
+                </select>
+              </Field>
+              <Field label="Text size">
+                <select className={sel} aria-label="Text size" value={prefs.textScale} onChange={(event) => setPref("textScale", Number(event.target.value))}>
+                  <option value="0.9">Small</option>
+                  <option value="1">Normal</option>
+                  <option value="1.15">Large</option>
+                  <option value="1.3">Extra large</option>
+                </select>
+              </Field>
+              <Field label="Copy text px">
+                <input type="range" min="11" max="24" step="1" aria-label="Copy text size" value={prefs.copyPx} onChange={(event) => setPref("copyPx", Number(event.target.value))} />
+                <span className="font-mono text-xs">{prefs.copyPx}</span>
+              </Field>
+              <Field label="UTC seconds">
+                <input type="checkbox" aria-label="UTC seconds" checked={prefs.utcSeconds} onChange={(event) => setPref("utcSeconds", event.target.checked)} />
+              </Field>
+            </Group>
+            <Group title="Layout">
+              <Field label="Spots pane">
+                <select className={sel} aria-label="Spots side" value={prefs.spotsSide} onChange={(event) => setPref("spotsSide", event.target.value as Prefs["spotsSide"])}>
+                  <option value="right">Right</option>
+                  <option value="left">Left</option>
+                </select>
+                <select className={sel} aria-label="Spots width" value={prefs.spotsWidth} onChange={(event) => setPref("spotsWidth", event.target.value as Prefs["spotsWidth"])}>
+                  <option value="narrow">Narrow</option>
+                  <option value="normal">Normal</option>
+                  <option value="wide">Wide</option>
+                </select>
+              </Field>
+              <Field label="Copy cards" hint="The per-station copy under the spots.">
+                <input type="checkbox" aria-label="Show copy cards" checked={prefs.showCopy} onChange={(event) => setPref("showCopy", event.target.checked)} />
+              </Field>
+            </Group>
+            <Group title="Start-up">
+              <Field label="Open in">
+                <select className={sel} aria-label="Open in" value={prefs.startMode} onChange={(event) => setPref("startMode", event.target.value as Prefs["startMode"])}>
+                  <option value="last">The mode I used last</option>
+                  <option value="live">Live</option>
+                  <option value="offline">Offline</option>
+                </select>
+              </Field>
+              <Field label="Start the input" hint="Listen as soon as Fathom opens in Live.">
+                <input type="checkbox" aria-label="Start the input at launch" checked={prefs.autoStart} onChange={(event) => setPref("autoStart", event.target.checked)} />
+              </Field>
+            </Group>
+          </>
+        ) : null}
+        {settingsTab === "backup" ? (
+          <Group title="Backup">
+            <p className="mb-3 text-xs text-muted">
+              Everything on these tabs, your input choice, and band memory, in one file. Use it to move to another computer. The listener API token is left out.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => downloadText(`fathom-settings-${utcDate()}.json`, JSON.stringify(exportSettings(localStorage), null, 2), "application/json")}
+              >
+                Export settings
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => backupRef.current?.click()}>
+                Import settings
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => resetSettings()}>
+                Reset to defaults
+              </Button>
+              <input
+                ref={backupRef}
+                className="hidden"
+                type="file"
+                accept=".json,application/json"
+                aria-label="Settings file"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void importBackup(file)
+                  event.target.value = ""
+                }}
+              />
+            </div>
+            {backupNote ? <p className="mt-3 text-xs text-ink">{backupNote}</p> : null}
+          </Group>
+        ) : null}
+      </Drawer>
+      <HelpOverlay open={helpOpen} onClose={closeHelp} />
     </div>
   )
+}
+
+/** Two short tones for a watch-list call. Quiet enough not to drown the band. */
+let beepContext: AudioContext | null = null
+function beep() {
+  try {
+    beepContext ??= new AudioContext()
+    const context = beepContext
+    void context.resume()
+    const gain = context.createGain()
+    gain.connect(context.destination)
+    gain.gain.value = 0.0001
+    const start = context.currentTime + 0.01
+    for (const [at, hz] of [[0, 880], [0.16, 1175]] as const) {
+      const tone = context.createOscillator()
+      tone.frequency.value = hz
+      tone.connect(gain)
+      tone.start(start + at)
+      tone.stop(start + at + 0.12)
+    }
+    gain.gain.setValueAtTime(0.0001, start)
+    gain.gain.exponentialRampToValueAtTime(0.15, start + 0.02)
+    gain.gain.setValueAtTime(0.15, start + 0.26)
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3)
+  } catch {
+    // No audio output: the banner still shows.
+  }
 }
 
 const RIG_POLL_MS = 250

@@ -1,0 +1,64 @@
+import { useEffect } from "react"
+import { X } from "lucide-react"
+
+export const SHORTCUTS: [string, string][] = [
+  ["↑ / ↓", "Next station up or down the band"],
+  ["Enter", "Tune the radio to the followed station"],
+  ["Esc", "Stop following; close a panel"],
+  ["← / →", "Nudge RIT (or the dial without a radio) 10 Hz; Shift for 50 Hz"],
+  ["L", "Listen to the followed station"],
+  ["C", "Copy the followed call, to paste into your logger"],
+  ["R", "Start or stop recording"],
+  ["Space", "Pause or run the waterfall"],
+  ["+ / −", "Zoom the waterfall in or out"],
+  ["F", "Fit the waterfall to the receiver passband"],
+  ["[ / ]", "Previous or next band (with a radio)"],
+  ["S", "Settings"],
+  ["?", "This help"],
+]
+
+export function HelpOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || event.key === "?") {
+        event.stopPropagation()
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [open, onClose])
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section role="dialog" aria-label="Help" className="max-h-full w-full max-w-2xl overflow-auto rounded-lg border border-line bg-abyss p-5 shadow-2xl">
+        <div className="mb-3 flex items-center">
+          <h2 className="text-sm font-semibold tracking-[0.16em]">QUICK START</h2>
+          <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close help" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <ol className="mb-5 list-decimal space-y-1 pl-5 text-sm text-ink/90">
+          <li>Settings → Radio: pick your radio so the dial follows it and clicks can tune it.</li>
+          <li>Live: choose the radio's audio (or I/Q) input and press Start.</li>
+          <li>Calls appear on the waterfall and in Spots. Click one, or use ↑ / ↓, to follow it.</li>
+          <li>Settings → Station: your call for the logger feed, and a watch list for alerts.</li>
+        </ol>
+        <h2 className="mb-2 text-sm font-semibold tracking-[0.16em]">KEYS</h2>
+        <table className="w-full text-sm">
+          <tbody>
+            {SHORTCUTS.map(([key, what]) => (
+              <tr key={key} className="border-t border-line/60">
+                <td className="w-28 py-1.5 pr-3 font-mono text-amber">{key}</td>
+                <td className="py-1.5 text-ink/90">{what}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-4 text-xs text-muted">Keys are ignored while you type in a box.</p>
+      </section>
+    </div>
+  )
+}

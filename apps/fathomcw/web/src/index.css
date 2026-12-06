@@ -35,3 +35,52 @@ input,
 select {
   font: inherit;
 }
+
+/* Night: red only, dim, for a dark shack. */
+:root[data-theme="night"] {
+  --color-abyss: #070101;
+  --color-panel: #120404;
+  --color-line: #3b1010;
+  --color-ink: #ff8f7a;
+  --color-muted: #a8584c;
+  --color-amber: #ff4d2e;
+  --color-foam: #ff7a5c;
+}
+
+/* Daylight: high contrast for a bright room or a laptop outdoors. */
+:root[data-theme="daylight"] {
+  --color-abyss: #eef2f5;
+  --color-panel: #ffffff;
+  --color-line: #b9c6d1;
+  --color-ink: #0b1620;
+  --color-muted: #475b6a;
+  --color-amber: #a65f00;
+  --color-foam: #005f4e;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 1px;
+}
+
+/* System: follow the desktop. The OS light/dark setting picks the base, and
+   the desktop app overrides these with the Qt or GTK palette when it can read
+   one (see system-theme.ts). */
+:root[data-theme="system"] {
+  color-scheme: light dark;
+  --color-abyss: Canvas;
+  --color-panel: color-mix(in srgb, CanvasText 5%, Canvas);
+  --color-line: color-mix(in srgb, CanvasText 20%, Canvas);
+  --color-ink: CanvasText;
+  --color-muted: color-mix(in srgb, CanvasText 58%, Canvas);
+}
+@supports (color: AccentColor) {
+  :root[data-theme="system"] {
+    --color-amber: AccentColor;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --color-foam: #005f4e;
+  }
+}
