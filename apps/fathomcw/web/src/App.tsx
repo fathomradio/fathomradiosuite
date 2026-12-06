@@ -36,7 +36,7 @@ import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
 import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
-import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, type SpotFeedStatus } from "./spot-feed"
+import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, setSpotTune, type SpotFeedStatus } from "./spot-feed"
 
 function savedSettings() {
   try {
@@ -321,6 +321,16 @@ export default function App() {
     if (!listener) return
     void publishTune({ pitchHz, sideband, dialReference, iq: false })
   }, [listener, pitchHz, sideband, dialReference])
+
+  // The desktop app's spot port tunes the radio for SKIMMER/QSY from a logger.
+  useEffect(() => {
+    if (listener) return
+    void setSpotTune({
+      pitchHz,
+      sideband: sideband === "auto" ? resolved.sideband : sideband,
+      dialReference: dialReference === "auto" ? resolved.dial : dialReference,
+    })
+  }, [listener, pitchHz, sideband, dialReference, resolved.sideband, resolved.dial])
 
   useEffect(() => {
     try {

@@ -3,7 +3,8 @@
 //! N1MM+, DXLab, Logger32 or an RBN Aggregator connect to `127.0.0.1:7300`
 //! like any skimmer. The page decodes; it hands its confirmed spots here, and
 //! [`SpotGate`] keeps each station to one line per ten minutes. `SKIMMER/QSY`
-//! from the logger turns the radio through the same CAT thread as a click.
+//! from the logger turns the radio through the same CAT thread as a click,
+//! with the same pitch and sideband offset the page uses for click-to-tune.
 //!
 //! `FATHOM_TELNET` changes the address (for example `0.0.0.0:7300` to serve
 //! another computer on the LAN). The spotter call lives in `spots.toml`.
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use fathom_core::{format_cluster_spot, is_plausible_callsign, Spot};
+use fathom_core::{format_cluster_spot, is_plausible_callsign, BandSource, Spot, Tune};
 use fathom_rig::CatWatch;
 use fathom_telnet::{SpotGate, SpotHistory, TelnetIdentity};
 use parking_lot::Mutex;
@@ -32,6 +33,8 @@ pub struct SpotDesk {
     error: Arc<Mutex<Option<String>>>,
     sent: AtomicU64,
     file: PathBuf,
+    /// Pitch, sideband and dial reference from the page, for `SKIMMER/QSY`.
+    tune: Arc<Mutex<Tune>>,
 }
 
 #[derive(serde::Serialize)]
@@ -66,13 +69,15 @@ impl SpotDesk {
             error: Arc::new(Mutex::new(None)),
             sent: AtomicU64::new(0),
             file,
+            tune: Arc::new(Mutex::new(Tune::cw_audio())),
         };
         let dial_khz = Arc::new(Mutex::new(0.0));
         let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
         let bridge_dial = Arc::clone(&dial_khz);
+        let bridge_tune = Arc::clone(&desk.tune);
         std::thread::Builder::new()
             .name("fathom-spot-cat".into())
-            .spawn(move || cat_bridge(watch, qsy_rx, bridge_dial))
+            .spawn(move || cat_bridge(watch, qsy_rx, bridge_dial, bridge_tune))
             .ok();
         let identity = TelnetIdentity {
             spotter: Arc::clone(&desk.spotter),
@@ -127,6 +132,12 @@ impl SpotDesk {
         Ok(self.status())
     }
 
+    /// The page's pitch, sideband and dial reference. A CAT radio is a dial.
+    pub fn set_tune(&self, mut tune: Tune) {
+        tune.source = BandSource::Audio;
+        *self.tune.lock() = tune;
+    }
+
     /// Sends what the gate lets through. Returns how many lines went out.
     pub fn publish(&self, spots: &[Spot]) -> usize {
         let now = SystemTime::now();
@@ -149,12 +160,19 @@ impl SpotDesk {
 }
 
 /// Keeps `SKIMMER/SETT` on the radio's dial and turns the radio for `SKIMMER/QSY`.
-fn cat_bridge(watch: CatWatch, qsy: std::sync::mpsc::Receiver<f64>, dial_khz: Arc<Mutex<f64>>) {
+fn cat_bridge(
+    watch: CatWatch,
+    qsy: std::sync::mpsc::Receiver<f64>,
+    dial_khz: Arc<Mutex<f64>>,
+    tune: Arc<Mutex<Tune>>,
+) {
     loop {
         match qsy.recv_timeout(Duration::from_secs(1)) {
-            // Same as the listener: the logger's spot frequency goes to the radio as is.
+            // The logger sends the station's frequency. The radio gets the dial
+            // that puts it on the sidetone, the same as a click on the waterfall.
             Ok(hz) => {
-                let _ = watch.qsy(hz);
+                let dial = qsy_dial(&tune.lock(), hz);
+                let _ = watch.qsy(dial);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -163,6 +181,14 @@ fn cat_bridge(watch: CatWatch, qsy: std::sync::mpsc::Receiver<f64>, dial_khz: Ar
             *dial_khz.lock() = hz / 1000.0;
         }
     }
+}
+
+/// Dial for a station at `station_hz`. A carrier-dial radio gets the station
+/// itself; USB or LSB dials are moved off by the pitch.
+fn qsy_dial(tune: &Tune, station_hz: f64) -> f64 {
+    let mut tune = *tune;
+    tune.source = BandSource::Audio;
+    tune.qsy_hz(station_hz)
 }
 
 pub fn read_call(path: &Path) -> Option<String> {
@@ -205,6 +231,20 @@ mod tests {
         write_call(&file, "").unwrap();
         assert_eq!(read_call(&file).as_deref(), Some(""));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `SKIMMER/QSY 14025.0` lands the station on the sidetone, like a click.
+    #[test]
+    fn logger_qsy_uses_the_pitch_and_sideband() {
+        let cw = Tune::from_labels(600.0, "CW", "carrier", false).unwrap();
+        assert_eq!(qsy_dial(&cw, 14_025_000.0), 14_025_000.0);
+        let usb = Tune::from_labels(600.0, "USB", "suppressed", false).unwrap();
+        assert_eq!(qsy_dial(&usb, 14_025_000.0), 14_024_400.0);
+        let lsb = Tune::from_labels(700.0, "LSB", "suppressed", false).unwrap();
+        assert_eq!(qsy_dial(&lsb, 7_025_000.0), 7_025_700.0);
+        // An IQ setting from the page still means a CAT dial here.
+        let iq = Tune::from_labels(600.0, "USB", "suppressed", true).unwrap();
+        assert_eq!(qsy_dial(&iq, 14_025_000.0), 14_024_400.0);
     }
 
     fn heard(call: &str, khz: f64) -> Spot {

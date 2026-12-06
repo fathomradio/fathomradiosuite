@@ -12,7 +12,20 @@ use std::path::Path;
 
 use crate::callsign::{call_occurrences, is_plausible_callsign};
 use crate::decode::levenshtein;
-use crate::spot::{SkimQuality, Spot};
+use crate::spot::{activity_tag, SkimQuality, Spot};
+
+/// A copy of a call this far from a louder copy of the same call, heard at
+/// the same time, is that station bleeding into another channel: key clicks
+/// and splatter from a loud signal decode as the same text kilohertz away.
+/// One station is on one frequency at a time, so across a receiver's slice
+/// the louder copy is the real one.
+const BLEED_KHZ: f64 = 25.0;
+/// How recently the louder copy has to have been heard. The decoder only
+/// reports a call when it copies one cleanly, so a running station can go a
+/// minute between reports while its clicks keep decoding next door.
+const BLEED_SECS: u64 = 120;
+/// How much weaker than the real copy a bleed copy is.
+const BLEED_DB: f32 = 6.0;
 
 /// How many copies it takes to publish.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +178,9 @@ impl CopyLedger {
             if call != spot.callsign.to_ascii_uppercase() {
                 self.note_bust(spot, at_secs);
             }
+            if self.is_bleed(&call, spot, at_secs, cfg) {
+                continue;
+            }
             if call == spot.callsign.to_ascii_uppercase() {
                 self.absorb_weaker(&call, spot.frequency_khz, master, cfg);
             }
@@ -240,6 +256,25 @@ impl CopyLedger {
             .unwrap_or(call)
     }
 
+    /// The same call, away from where it is being heard much louder right now.
+    /// A loud signal leaks into other channels, and that copy is not a second
+    /// station or a QSY. A real move stops on the
+    /// old frequency, so once that copy ages out the new one counts.
+    fn is_bleed(&self, call: &str, spot: &Spot, at_secs: u64, cfg: &ConfirmConfig) -> bool {
+        self.sightings.iter().any(|sighting| {
+            let gap = (sighting.spot.frequency_khz - spot.frequency_khz).abs();
+            sighting.spot.callsign == call
+                && !near(
+                    sighting.spot.frequency_khz,
+                    spot.frequency_khz,
+                    cfg.tolerance_khz,
+                )
+                && gap <= BLEED_KHZ
+                && at_secs.saturating_sub(sighting.at_secs) <= BLEED_SECS
+                && sighting.spot.snr_db >= spot.snr_db + BLEED_DB
+        })
+    }
+
     /// A weaker one-character miss already on this frequency takes the winner's call.
     fn absorb_weaker(&mut self, winner: &str, freq: f64, master: &MasterList, cfg: &ConfirmConfig) {
         for sighting in &mut self.sightings {
@@ -277,11 +312,7 @@ impl CopyLedger {
             if copies > prev.copies {
                 prev.copies = copies;
             }
-            if spot.snr_db > prev.spot.snr_db {
-                let published = prev.published;
-                prev.spot = labeled(spot, &call);
-                prev.published = published;
-            }
+            prev.spot = stronger_copy(&prev.spot, &labeled(spot, &call));
             return;
         }
         let mut stored = labeled(spot, &call);
@@ -317,9 +348,9 @@ impl CopyLedger {
                 group.published |= sighting.published;
                 group.indexes.push(index);
                 if sighting.spot.snr_db > group.spot.snr_db {
-                    group.spot = sighting.spot.clone();
                     group.freq_khz = sighting.spot.frequency_khz;
                 }
+                group.spot = stronger_copy(&group.spot, &sighting.spot);
             } else {
                 groups.push(Group {
                     call: sighting.spot.callsign.clone(),
@@ -433,6 +464,31 @@ struct Group {
     published: bool,
     spot: Spot,
     indexes: Vec<usize>,
+}
+
+/// The louder of two copies of one station. A slow CQ is longer than the
+/// live window, so the louder copy can start after the `CQ`. The text that
+/// still shows the station calling is kept, so the spot keeps its CQ tag.
+fn stronger_copy(old: &Spot, new: &Spot) -> Spot {
+    let (mut best, other) = if new.snr_db > old.snr_db {
+        (new.clone(), old)
+    } else {
+        (old.clone(), new)
+    };
+    if !shows_calling(&best.text) && shows_calling(&other.text) {
+        best.text = other.text.clone();
+    }
+    best
+}
+
+/// `CQ`, `TEST`, `DX` or a beacon marker in the text.
+fn shows_calling(text: &str) -> bool {
+    if !activity_tag(text, "").is_empty() {
+        return true;
+    }
+    text.to_ascii_uppercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|token| token == "TEST")
 }
 
 fn labeled(spot: &Spot, call: &str) -> Spot {
@@ -600,7 +656,8 @@ mod tests {
         let update = ledger.observe(
             &[
                 spot("K7AXSS", 7002.1, 18.0, "CQ DE K7AXSS K7AXSS"),
-                spot("K7AXSS", 7002.5, 12.0, "CQ DE K7AXSS"),
+                // Close in strength, so not one station bleeding into the next.
+                spot("K7AXSS", 7002.5, 16.0, "CQ DE K7AXSS"),
             ],
             5_000,
             &MasterList::default(),
@@ -764,5 +821,98 @@ mod tests {
         assert_eq!(moved.publish.len(), 1);
         assert_eq!(moved.publish[0].quality, SkimQuality::Qsy);
         assert!((moved.publish[0].frequency_khz - 14026.0).abs() < 1e-6);
+    }
+
+    /// A loud K3AXLR leaks into the weak station 300 Hz up. That copy used to be
+    /// confirmed and sent to the logger as a second, `QSY` spot.
+    #[test]
+    fn a_weak_copy_beside_a_loud_one_is_not_a_qsy() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let mut sent = Vec::new();
+        for n in 0..8u64 {
+            let at = 1_000 + n * 12;
+            let update = ledger.observe(
+                &[
+                    spot("K3AXLR", 14025.4, 23.0, "CQ TEST K3AXLR K3AXLR"),
+                    spot("K3AXLR", 14025.7, 5.0, "TEST K3AXLR K3AXLR"),
+                ],
+                at,
+                &master,
+                &cfg(),
+            );
+            sent.extend(update.publish);
+        }
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].quality, SkimQuality::Valid);
+        assert!((sent[0].frequency_khz - 14025.4).abs() < 1e-6);
+    }
+
+    /// The bleed rule leaves a real move alone: the call stopped on the old
+    /// frequency and turns up 400 Hz away at a similar strength.
+    #[test]
+    fn a_nearby_move_at_the_same_strength_is_still_a_qsy() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let first = ledger.observe(
+            &[spot("K3AXLR", 14025.4, 20.0, "CQ TEST K3AXLR K3AXLR")],
+            1_000,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(first.publish.len(), 1);
+        let moved = ledger.observe(
+            &[spot("K3AXLR", 14025.8, 18.0, "CQ TEST K3AXLR K3AXLR")],
+            1_010,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(moved.publish.len(), 1);
+        assert_eq!(moved.publish[0].quality, SkimQuality::Qsy);
+    }
+
+    /// 12 WPM: the first window holds `CQ DE W4AXAA`, the louder one a few
+    /// seconds later starts after the CQ. The spot keeps its CQ tag.
+    #[test]
+    fn a_slow_cq_keeps_its_cq_tag() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        ledger.observe(
+            &[spot("W4AXAA", 14025.1, 25.0, "CQ DE W4AXAA E")],
+            1_009,
+            &master,
+            &cfg(),
+        );
+        let update = ledger.observe(
+            &[spot("W4AXAA", 14025.1, 26.0, "K DE W4AXAA W4AXAA")],
+            1_013,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(update.publish.len(), 1);
+        let line = crate::format_cluster_spot("N0CALL", &update.publish[0]);
+        assert!(line.contains(" CQ "), "{line}");
+    }
+
+    /// Two separate copies a minute apart, the louder one without the CQ.
+    #[test]
+    fn the_cq_tag_survives_across_copies() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        ledger.observe(
+            &[spot("W4AXAA", 14025.1, 12.0, "CQ DE W4AXAA")],
+            1_000,
+            &master,
+            &cfg(),
+        );
+        let update = ledger.observe(
+            &[spot("W4AXAA", 14025.1, 20.0, "DE W4AXAA K")],
+            1_060,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(update.publish.len(), 1);
+        assert_eq!(crate::activity_tag(&update.publish[0].text, "W4AXAA"), "CQ");
+        assert!((update.publish[0].snr_db - 20.0).abs() < 1e-6);
     }
 }

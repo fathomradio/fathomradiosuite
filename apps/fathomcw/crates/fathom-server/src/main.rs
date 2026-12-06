@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 use tower_http::services::{ServeDir, ServeFile};
 
-use fathom_server::rtl::{decimate_iq, RtlTcp};
+use fathom_server::rtl::{IqDecimator, RtlTcp};
 
 /// A practice MP3 is larger than axum's 2 MB default. The 18 WPM tape is about 17 MB.
 const UPLOAD_LIMIT: usize = 32 * 1024 * 1024;
@@ -891,6 +891,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
     let _clear = RtlTuneGuard(state);
     set_input(state, "rtl_tcp", "running", None);
     let mut monitor = Monitor::new(live_config(state, out_rate, true));
+    let mut decimator = IqDecimator::new(factor);
     loop {
         while let Ok(hz) = rx.try_recv() {
             if let Err(err) = rtl.set_frequency(hz as u32) {
@@ -916,7 +917,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
                 }
             }
         };
-        let (i, q) = decimate_iq(&i, &q, factor);
+        let (i, q) = decimator.push(&i, &q);
         publish_live(state, monitor.push_iq(&i, &q));
     }
 }
@@ -2055,8 +2056,12 @@ fn pref_value(state: &AppState) -> Value {
     })
 }
 
-fn apply_skimmer_qsy(state: &AppState, hz: f64) {
+/// `SKIMMER/QSY` from a logger. The logger sends the station's frequency; the
+/// radio or rtl_tcp center gets the dial that puts it on the sidetone, the
+/// same as click-to-tune in the page.
+fn apply_skimmer_qsy(state: &AppState, station_hz: f64) {
     let has_cat = state.cat.lock().link.is_some();
+    let hz = skimmer_qsy_dial(state, station_hz, has_cat);
     if has_cat {
         let mut cat = state.cat.lock();
         if let Some(radio) = cat.radio.as_mut() {
@@ -2066,7 +2071,7 @@ fn apply_skimmer_qsy(state: &AppState, hz: f64) {
                     cat.state = "connected".into();
                     drop(cat);
                     *state.dial_khz.lock() = hz / 1000.0;
-                    tracing::info!(hz, "SKIMMER/QSY moved the rig");
+                    tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig");
                 }
                 Err(err) => tracing::warn!(%err, "SKIMMER/QSY"),
             }
@@ -2077,9 +2082,13 @@ fn apply_skimmer_qsy(state: &AppState, hz: f64) {
         if tx.send(hz.round() as u64).is_err() {
             tracing::warn!("SKIMMER/QSY had no rtl_tcp stream");
         } else {
-            tracing::info!(hz, "SKIMMER/QSY moved the rtl center");
+            tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rtl center");
         }
     }
+}
+
+fn skimmer_qsy_dial(state: &AppState, station_hz: f64, cat: bool) -> f64 {
+    current_tune(state, !cat).qsy_hz(station_hz)
 }
 
 #[derive(Deserialize)]
@@ -2758,5 +2767,27 @@ mod tests {
         let text = frame.to_text().unwrap().to_string();
         assert!(text.contains("CQ DE W1AW"), "{text}");
         assert!(text.contains("columns"), "{text}");
+    }
+
+    /// A logger's `SKIMMER/QSY` puts the station on the sidetone, like a click.
+    #[test]
+    fn logger_qsy_moves_the_rtl_center_by_the_pitch() {
+        let state = test_state();
+        let (tx, rx) = std::sync::mpsc::channel();
+        *state.rtl_tune.lock() = Some(tx);
+        apply_skimmer_qsy(&state, 14_025_000.0);
+        assert_eq!(rx.try_recv().unwrap(), 14_024_400, "600 Hz below on CW");
+        *state.tune.lock() = tune_from_flags(700.0, "lsb", "suppressed", None).unwrap();
+        apply_skimmer_qsy(&state, 7_025_000.0);
+        assert_eq!(rx.try_recv().unwrap(), 7_025_700, "LSB puts the center above");
+    }
+
+    #[test]
+    fn logger_qsy_dial_matches_click_to_tune_on_a_radio() {
+        let state = test_state();
+        *state.tune.lock() = tune_from_flags(600.0, "usb", "suppressed", None).unwrap();
+        assert_eq!(skimmer_qsy_dial(&state, 14_025_000.0, true), 14_024_400.0);
+        *state.tune.lock() = tune_from_flags(600.0, "cw", "carrier", None).unwrap();
+        assert_eq!(skimmer_qsy_dial(&state, 14_025_000.0, true), 14_025_000.0);
     }
 }

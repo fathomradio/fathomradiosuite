@@ -106,39 +106,97 @@ pub fn iq_from_u8(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
     (i, q)
 }
 
-/// Low-pass then keep every `factor`-th sample.
+/// Low-pass then keep every `factor`-th sample, for one buffer on its own.
 ///
-/// A boxcar average aliases anything between the new Nyquist and the old one
-/// straight into the passband. This is a windowed-sinc FIR whose cutoff sits
-/// just under the output Nyquist, then a plain downsample.
+/// A live stream should use [`IqDecimator`], which carries the filter history
+/// from one read to the next.
 #[must_use]
 pub fn decimate_iq(i: &[f32], q: &[f32], factor: usize) -> (Vec<f32>, Vec<f32>) {
-    let factor = factor.max(1);
-    if factor == 1 {
-        let n = i.len().min(q.len());
-        return (i[..n].to_vec(), q[..n].to_vec());
-    }
-    let taps = lowpass_taps(factor);
-    let i = fir_filter(i, &taps);
-    let q = fir_filter(q, &taps);
-    let n = i.len().min(q.len()) / factor;
-    let mut out_i = Vec::with_capacity(n);
-    let mut out_q = Vec::with_capacity(n);
-    for block in 0..n {
-        let at = block * factor + taps.len() / 2;
-        if at >= i.len() || at >= q.len() {
-            break;
-        }
-        out_i.push(i[at]);
-        out_q.push(q[at]);
-    }
-    (out_i, out_q)
+    IqDecimator::new(factor).push(i, q)
 }
 
-/// Hamming-windowed sinc. Cutoff is 0.9 / factor, in cycles per input sample.
+/// Streaming complex decimator.
+///
+/// The output is complex at `rate / factor`, so it holds `±rate / (2 * factor)`.
+/// Anything past that edge folds back onto the wrong side of the center, so
+/// the low-pass has to be closed before the output Nyquist, not after it. The
+/// cutoff sits at 86% of that edge and the stopband starts just under it.
+/// Only the kept samples are computed, and the last `taps` input samples are
+/// carried into the next read so a block boundary leaves no gap or click.
+pub struct IqDecimator {
+    factor: usize,
+    taps: Vec<f32>,
+    hist_i: Vec<f32>,
+    hist_q: Vec<f32>,
+    /// Input samples to skip before the next kept output.
+    phase: usize,
+}
+
+impl IqDecimator {
+    #[must_use]
+    pub fn new(factor: usize) -> Self {
+        let factor = factor.max(1);
+        let taps = if factor == 1 {
+            vec![1.0]
+        } else {
+            lowpass_taps(factor)
+        };
+        let keep = taps.len() - 1;
+        Self {
+            factor,
+            taps,
+            hist_i: vec![0.0; keep],
+            hist_q: vec![0.0; keep],
+            phase: 0,
+        }
+    }
+
+    pub fn push(&mut self, i: &[f32], q: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        let n = i.len().min(q.len());
+        let keep = self.taps.len() - 1;
+        let mut buf_i = std::mem::take(&mut self.hist_i);
+        let mut buf_q = std::mem::take(&mut self.hist_q);
+        buf_i.extend_from_slice(&i[..n]);
+        buf_q.extend_from_slice(&q[..n]);
+        let mut out_i = Vec::with_capacity(n / self.factor + 1);
+        let mut out_q = Vec::with_capacity(n / self.factor + 1);
+        // `at` is the newest input sample of the window, in `buf` coordinates.
+        let mut at = keep + self.phase;
+        while at < buf_i.len() {
+            let window_i = &buf_i[at - keep..=at];
+            let window_q = &buf_q[at - keep..=at];
+            let mut acc_i = 0.0f32;
+            let mut acc_q = 0.0f32;
+            for ((tap, a), b) in self
+                .taps
+                .iter()
+                .zip(window_i.iter().rev())
+                .zip(window_q.iter().rev())
+            {
+                acc_i += tap * a;
+                acc_q += tap * b;
+            }
+            out_i.push(acc_i);
+            out_q.push(acc_q);
+            at += self.factor;
+        }
+        self.phase = at - buf_i.len();
+        let tail = buf_i.len() - keep;
+        self.hist_i = buf_i.split_off(tail);
+        self.hist_q = buf_q.split_off(tail);
+        (out_i, out_q)
+    }
+}
+
+/// Cutoff as a fraction of the output Nyquist.
+const PASSBAND: f32 = 0.86;
+
+/// Hamming-windowed sinc, 48 taps per factor. The cutoff is `0.43 / factor`
+/// cycles per input sample, so the transition band ends just inside the
+/// output Nyquist at `0.5 / factor`.
 fn lowpass_taps(factor: usize) -> Vec<f32> {
-    let taps = (factor.saturating_mul(16).max(31)) | 1;
-    let cutoff = 0.90 / factor as f32;
+    let taps = (factor.saturating_mul(48).max(95)) | 1;
+    let cutoff = PASSBAND * 0.5 / factor as f32;
     let mid = (taps / 2) as f32;
     let mut coeffs = Vec::with_capacity(taps);
     let mut sum = 0.0f32;
@@ -161,20 +219,6 @@ fn lowpass_taps(factor: usize) -> Vec<f32> {
         }
     }
     coeffs
-}
-
-fn fir_filter(input: &[f32], taps: &[f32]) -> Vec<f32> {
-    let mut out = vec![0.0; input.len()];
-    for (n, sample) in out.iter_mut().enumerate() {
-        let mut acc = 0.0;
-        for (k, tap) in taps.iter().enumerate() {
-            if n >= k {
-                acc += tap * input[n - k];
-            }
-        }
-        *sample = acc;
-    }
-    out
 }
 
 #[cfg(test)]
@@ -280,11 +324,6 @@ mod tests {
                 .collect()
         };
         let zeros = vec![0.0; n];
-        let rms = |samples: &[f32]| -> f32 {
-            let skip = samples.len() / 5;
-            let body = &samples[skip..];
-            (body.iter().map(|s| s * s).sum::<f32>() / body.len() as f32).sqrt()
-        };
         let (kept, _) = decimate_iq(&tone(800.0), &zeros, factor);
         let (aliased, _) = decimate_iq(&tone(6_000.0), &zeros, factor);
         let in_band = rms(&kept);
@@ -294,5 +333,85 @@ mod tests {
             in_band / folded > 30.0,
             "alias rejection {in_band:.3} / {folded:.4} is under 30 dB-ish"
         );
+    }
+
+    fn rms(samples: &[f32]) -> f32 {
+        let skip = samples.len() / 5;
+        let body = &samples[skip..];
+        (body.iter().map(|s| s * s).sum::<f32>() / body.len() as f32).sqrt()
+    }
+
+    fn complex_tone(rate: u32, hz: f32, n: usize) -> (Vec<f32>, Vec<f32>) {
+        let w = 2.0 * std::f64::consts::PI * f64::from(hz) / f64::from(rate);
+        let i = (0..n).map(|k| (w * k as f64).cos() as f32).collect();
+        let q = (0..n).map(|k| (w * k as f64).sin() as f32).collect();
+        (i, q)
+    }
+
+    /// rtl_tcp at 240 kHz down to 24 kHz. A station 12 to 22 kHz off the
+    /// center used to fold back onto the other side, so 14043.0 with the
+    /// center at 14031.0 was spotted at 14019.0.
+    #[test]
+    fn stations_past_the_output_edge_do_not_fold_back() {
+        let rate = 240_000u32;
+        let factor = 10usize;
+        let n = 96_000usize;
+        for hz in [
+            12_000.0f32,
+            13_000.0,
+            15_000.0,
+            18_000.0,
+            21_600.0,
+            -12_000.0,
+            -16_000.0,
+        ] {
+            let (i, q) = complex_tone(rate, hz, n);
+            let (oi, oq) = decimate_iq(&i, &q, factor);
+            let mag: Vec<f32> = oi
+                .iter()
+                .zip(&oq)
+                .map(|(a, b)| (a * a + b * b).sqrt())
+                .collect();
+            let level = rms(&mag);
+            assert!(
+                level < 0.01,
+                "{hz} Hz leaked into the 24 kHz slice at {level:.4}"
+            );
+        }
+        for hz in [0.0f32, 3_000.0, -7_000.0, 9_000.0] {
+            let (i, q) = complex_tone(rate, hz, n);
+            let (oi, oq) = decimate_iq(&i, &q, factor);
+            let mag: Vec<f32> = oi
+                .iter()
+                .zip(&oq)
+                .map(|(a, b)| (a * a + b * b).sqrt())
+                .collect();
+            let level = rms(&mag);
+            assert!(
+                level > 0.9,
+                "{hz} Hz is inside the slice but came out at {level:.3}"
+            );
+        }
+    }
+
+    #[test]
+    fn streaming_reads_match_one_buffer() {
+        let rate = 240_000u32;
+        let (i, q) = complex_tone(rate, 4_321.0, 50_000);
+        let (whole_i, whole_q) = decimate_iq(&i, &q, 10);
+        let mut dec = IqDecimator::new(10);
+        let mut got_i = Vec::new();
+        let mut got_q = Vec::new();
+        for (ci, cq) in i.chunks(4_097).zip(q.chunks(4_097)) {
+            let (a, b) = dec.push(ci, cq);
+            got_i.extend(a);
+            got_q.extend(b);
+        }
+        assert_eq!(got_i.len(), whole_i.len());
+        for k in 0..got_i.len() {
+            assert!((got_i[k] - whole_i[k]).abs() < 1e-5, "I differs at {k}");
+            assert!((got_q[k] - whole_q[k]).abs() < 1e-5, "Q differs at {k}");
+        }
+        assert_eq!(whole_i.len(), 5_000, "one output per factor inputs");
     }
 }

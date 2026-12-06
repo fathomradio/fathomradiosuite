@@ -221,6 +221,22 @@ fn spot_set_call(desk: State<'_, SpotDesk>, call: String) -> Result<SpotStatus, 
     desk.set_call(&call)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TuneRequest {
+    pitch_hz: f64,
+    sideband: String,
+    dial_reference: String,
+}
+
+/// Keeps `SKIMMER/QSY` from the logger on the page's pitch and sideband.
+#[tauri::command]
+fn spot_set_tune(desk: State<'_, SpotDesk>, tune: TuneRequest) -> Result<(), String> {
+    let tune = Tune::from_labels(tune.pitch_hz, &tune.sideband, &tune.dial_reference, false)?;
+    desk.set_tune(tune);
+    Ok(())
+}
+
 /// The page hands over every spot it has; only new confirmed stations go out.
 #[tauri::command]
 fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> usize {
@@ -287,6 +303,7 @@ fn main() {
             cat_apply,
             spot_status,
             spot_set_call,
+            spot_set_tune,
             publish_spots,
             system_theme
         ])

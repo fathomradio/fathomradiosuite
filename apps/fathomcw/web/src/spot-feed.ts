@@ -44,6 +44,17 @@ export async function readSpotFeed(): Promise<SpotFeedStatus | null> {
   }
 }
 
+/** Pitch and sideband for SKIMMER/QSY from a logger, so it tunes like a click. */
+export async function setSpotTune(tune: { pitchHz: number; sideband: string; dialReference: string }): Promise<void> {
+  const invoke = invoker()
+  if (!invoke) return
+  try {
+    await invoke("spot_set_tune", { tune })
+  } catch {
+    // An older shell without the command keeps the carrier dial.
+  }
+}
+
 export async function saveSpotCall(call: string): Promise<SpotFeedStatus> {
   const invoke = invoker()
   if (!invoke) throw new Error("The spot port runs in the desktop app")
