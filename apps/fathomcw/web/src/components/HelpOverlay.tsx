@@ -19,7 +19,27 @@ export const SHORTCUTS: [string, string][] = [
   ["?", "This help"],
 ]
 
-export function HelpOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Keys as they work on this page. On a listener page, R and L only work on a recording opened here. */
+export function shortcutsFor(listener: boolean): [string, string][] {
+  if (!listener) return SHORTCUTS
+  return SHORTCUTS.map(([key, what]): [string, string] => {
+    if (key === "L") return [key, "Listen to the followed station while a recording plays (the listener sends no audio)"]
+    if (key === "R") return [key, "Not on a listener page: record where the listener runs"]
+    return [key, what]
+  })
+}
+
+export function HelpOverlay({
+  open,
+  onClose,
+  listener = false,
+  desktop = true,
+}: {
+  open: boolean
+  onClose: () => void
+  listener?: boolean
+  desktop?: boolean
+}) {
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
@@ -44,14 +64,24 @@ export function HelpOverlay({ open, onClose }: { open: boolean; onClose: () => v
         </div>
         <ol className="mb-5 list-decimal space-y-1 pl-5 text-sm text-ink/90">
           <li>Settings → Radio: pick your radio so the dial follows it and clicks can tune it.</li>
-          <li>Live: choose the radio's audio (or I/Q) input and press Start.</li>
+          <li>
+            {listener
+              ? "Live: the listener is already capturing. Offline opens a recording in this tab instead."
+              : "Live: choose the radio's audio (or I/Q) input and press Start."}
+          </li>
           <li>Calls appear on the waterfall and in Spots. Click one, or use ↑ / ↓, to follow it.</li>
-          <li>Settings → Station: your call for the logger feed, and a watch list for alerts.</li>
+          <li>
+            {listener
+              ? "Settings → Station: the call the listener spots as (set with its --call option), and a watch list for alerts."
+              : desktop
+                ? "Settings → Station: your call for the logger feed, and a watch list for alerts."
+                : "Settings → Station: a watch list for alerts. The logger feed runs in the desktop app and on the Linux listener."}
+          </li>
         </ol>
         <h2 className="mb-2 text-sm font-semibold tracking-[0.16em]">KEYS</h2>
         <table className="w-full text-sm">
           <tbody>
-            {SHORTCUTS.map(([key, what]) => (
+            {shortcutsFor(listener).map(([key, what]) => (
               <tr key={key} className="border-t border-line/60">
                 <td className="w-28 py-1.5 pr-3 font-mono text-amber">{key}</td>
                 <td className="py-1.5 text-ink/90">{what}</td>

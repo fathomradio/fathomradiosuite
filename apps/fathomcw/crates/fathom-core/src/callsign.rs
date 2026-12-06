@@ -102,7 +102,7 @@ fn is_prefix_designator(part: &str) -> bool {
 pub fn is_plausible_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
     let base = base_call(&s);
-    if !is_callsign(base) {
+    if !is_callsign(base) || !allocated_prefix(base) {
         return false;
     }
     let mut counts = [0u8; 26];
@@ -121,6 +121,33 @@ pub fn is_plausible_callsign(token: &str) -> bool {
         return false;
     }
     true
+}
+
+/// False for a call whose prefix the ITU has not given to anyone, such as
+/// `D1ADC` (a bust of `K1ABC`), `Q2ABC` or `0A1B`. Every two-letter block
+/// is allocated, so only these are checked: a `Q` start, a `0` or `1` start
+/// (except `1A` and `1S`, which are DXCC entities), and the letter-digit
+/// blocks below that no country holds.
+fn allocated_prefix(base: &str) -> bool {
+    let b = base.as_bytes();
+    let (Some(&first), Some(&second)) = (b.first(), b.get(1)) else {
+        return false;
+    };
+    match first {
+        b'Q' => false,
+        b'0' => false,
+        b'1' => matches!(second, b'A' | b'S'),
+        _ if first.is_ascii_alphabetic() && second.is_ascii_digit() => {
+            const UNALLOCATED: &[&str] = &[
+                "A01", "C01", "D01", "E0189", "H015", "J019", "P01", "S14", "T01", "V019",
+                "Z014579",
+            ];
+            !UNALLOCATED
+                .iter()
+                .any(|row| row.as_bytes()[0] == first && row.as_bytes()[1..].contains(&second))
+        }
+        _ => true,
+    }
 }
 
 /// How many times `call` is spelled in `text`, including a repeated call.
@@ -235,6 +262,21 @@ fn style_b(b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unallocated_prefixes_are_not_plausible() {
+        for bust in [
+            "D1ADC", "Q1ABC", "QA1B", "0A1B", "1B1AB", "E9XY", "H5AB", "V1ABC", "Z9AA",
+        ] {
+            assert!(!is_plausible_callsign(bust), "{bust}");
+        }
+        for call in [
+            "K1ABC", "DL1AABC", "D2AB", "E7AA", "H4XY", "J8AB", "P4AB", "S5AB", "T8AB", "V5AB",
+            "Z8AB", "1A0KM", "1S1A", "4U1A", "3D2AB", "9A1A", "S0AB", "W1AW/4", "DL/K1ABC",
+        ] {
+            assert!(is_plausible_callsign(call), "{call}");
+        }
+    }
 
     #[test]
     fn accepts_common_calls() {

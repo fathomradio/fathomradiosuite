@@ -33,7 +33,6 @@ unsafe extern "C" {
     fn rig_set_conf(rig: *mut OpaqueRig, token: c_long, val: *const c_char) -> c_int;
     fn rig_token_lookup(rig: *mut OpaqueRig, name: *const c_char) -> c_long;
     fn rig_get_caps(model: u32) -> *const RigCaps;
-    fn rigerror(errnum: c_int) -> *const c_char;
     fn rig_strrmode(mode: u64) -> *const c_char;
     static hamlib_version2: *const c_char;
 }
@@ -59,9 +58,11 @@ impl Rig {
             if baud > 0 {
                 set_conf(raw, "serial_speed", &baud.to_string())?;
             }
-            // Default Hamlib timeouts are several seconds. A dead TCP port must not sit there.
-            let _ = set_conf_if_present(raw, "timeout", "300");
-            let _ = set_conf_if_present(raw, "retry", "0");
+            // Hamlib's defaults can be several seconds, too long for a dead TCP port. But a
+            // CI-V bus shared with another controller, or a paced reply, needs a retry and a
+            // slow round trip, or every glitch becomes a disconnect.
+            let _ = set_conf_if_present(raw, "timeout", "1000");
+            let _ = set_conf_if_present(raw, "retry", "2");
             let rc = rig_open(raw);
             if rc != 0 {
                 let msg = err_string(rc);
@@ -172,15 +173,39 @@ fn check(rc: c_int, what: &str) -> Result<(), String> {
     }
 }
 
+/// Hamlib's own wording for its error codes. `rigerror()` is not used: from
+/// 4.5 on it returns the whole debug buffer (frame.c traces, hex dumps) with
+/// the message somewhere in it, first or last depending on the version.
 fn err_string(rc: c_int) -> String {
-    unsafe {
-        let ptr = rigerror(rc);
-        if ptr.is_null() {
-            format!("error {rc}")
-        } else {
-            CStr::from_ptr(ptr).to_string_lossy().into_owned()
-        }
-    }
+    const MESSAGES: [&str; 23] = [
+        "Command completed successfully",
+        "Invalid parameter",
+        "Invalid configuration",
+        "Memory shortage",
+        "Feature not implemented",
+        "Communication timed out",
+        "IO error",
+        "Internal Hamlib error",
+        "Protocol error",
+        "Command rejected by the rig",
+        "Command performed, but arg truncated",
+        "Feature not available",
+        "Target VFO unaccessible",
+        "Communication bus error",
+        "Communication bus collision",
+        "NULL RIG handle or invalid pointer parameter",
+        "Invalid VFO",
+        "Argument out of domain of func",
+        "Function deprecated",
+        "Security error",
+        "Rig is not powered on",
+        "Limit exceeded",
+        "Access denied",
+    ];
+    let code = rc.unsigned_abs() as usize;
+    MESSAGES
+        .get(code)
+        .map_or_else(|| format!("error {rc}"), |text| (*text).to_string())
 }
 
 fn cstr(ptr: *const c_char) -> String {
@@ -188,5 +213,18 @@ fn cstr(ptr: *const c_char) -> String {
         String::new()
     } else {
         unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::err_string;
+
+    #[test]
+    fn errors_are_short_hamlib_messages_not_the_debug_dump() {
+        assert_eq!(err_string(-6), "IO error");
+        assert_eq!(err_string(-8), "Protocol error");
+        assert_eq!(err_string(-5), "Communication timed out");
+        assert_eq!(err_string(-99), "error -99");
     }
 }

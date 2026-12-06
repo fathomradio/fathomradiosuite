@@ -53,6 +53,7 @@ import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import { playedLength, RecordingPlayer } from "./player"
 import { autoTune } from "./rig-mode"
+import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
   describePsk,
@@ -169,6 +170,11 @@ export default function App() {
   const [sideband, setSideband] = useState(initialSettings.sideband)
   const [dialReference, setDialReference] = useState(initialSettings.dialReference)
   const [listener, setListener] = useState(false)
+  // What the listener captures from ("rtl_tcp", "stdin pcm", "audio input") and the call it spots as.
+  const [serverSource, setServerSource] = useState("")
+  const [serverCall, setServerCall] = useState("")
+  // The dial box while it is being typed in, so "7030." keeps its point.
+  const [dialDraft, setDialDraft] = useState<string | null>(null)
   const [copies, setCopies] = useState(initialSettings.copies)
   const [sensitivity, setSensitivity] = useState(1)
   const [noiseBlanker, setNoiseBlanker] = useState<NoiseBlanker>(initialSettings.noiseBlanker)
@@ -256,7 +262,7 @@ export default function App() {
   const startMicRef = useRef<(deviceId: string) => Promise<void>>(async () => {})
   const micLive = useRef(false)
   micLive.current = live
-  const followServer = useRef(true)
+  const followServer = useRef(savedPrefs().startMode !== "offline")
   const ringRef = useRef(new ColumnRing())
   const freshRef = useRef<number | "all">("all")
   const viewRef = useRef(waterfall)
@@ -313,6 +319,7 @@ export default function App() {
           tune?: { pitchHz?: number; sideband?: string; dial?: string }
           tunePreference?: { pitchHz?: number; sideband?: string; dialReference?: string }
           quality?: { copies?: number }
+          spotter?: string
         }
         const preference = body.tunePreference
         if (preference?.pitchHz) setPitchHz(preference.pitchHz)
@@ -330,6 +337,8 @@ export default function App() {
         if (body.quality?.copies) setCopies(body.quality.copies)
         if (typeof body.dialKhz === "number") setDialKhz(body.dialKhz)
         setServerDevice(body.audioDevice ?? "")
+        setServerSource(body.source ?? "")
+        setServerCall(body.spotter ?? "")
         setListener(true)
         void loadServerInputs()
         if (cancelled) return
@@ -352,6 +361,7 @@ export default function App() {
           if (message.type === "hello") {
             if (typeof message.dialKhz === "number") setDialKhz(message.dialKhz)
             const source = message.source ?? body.source ?? "server"
+            setServerSource(source)
             if (source && source !== "idle") {
               setMode("live")
               setStatus(source === "audio input" || source === "rtl_tcp" || source === "stdin pcm"
@@ -1453,7 +1463,7 @@ export default function App() {
   }
 
   async function goBookmark(khz: number) {
-    if (!catConnected && !listener) {
+    if (!catConnected && (!listener || mode === "offline")) {
       setDialKhz(khz)
       setStatus(`Dial set to ${khz.toFixed(2)} kHz. Tune your radio there too.`)
       return
@@ -1481,7 +1491,8 @@ export default function App() {
   async function goBand(name: string) {
     const khz = bandTarget(name, prefs.bandMemory)
     if (khz === null) return
-    if (!catConnected && !listener) {
+    // No radio to move (or a recording open in Offline): the buttons set the dial label.
+    if (!catConnected && (!listener || mode === "offline")) {
       setDialKhz(khz)
       setStatus(`Dial set to ${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
       return
@@ -1525,12 +1536,15 @@ export default function App() {
     } else if (key === "Enter") {
       if (focus) void pickStation(focus, true)
     } else if (key === "l" || key === "L") {
-      setListening((on) => !on)
+      if (listener && !(mode === "offline" && player)) {
+        setStatus("Listen plays audio captured on this computer. The listener only sends the waterfall and spots, so there is nothing to play here.")
+      } else setListening((on) => !on)
     } else if (key === "c" || key === "C") {
       void copyFocusCall()
     } else if (key === "r" || key === "R") {
       if (recordSeconds !== null) finishRecording()
       else if (live) startRecording()
+      else if (listener) setStatus("Recording works on audio captured on this computer. To keep the listener's audio, record it where the listener runs.")
     } else if (key === " ") {
       event.preventDefault()
       if (mode === "offline" && player) togglePlay()
@@ -2229,8 +2243,16 @@ export default function App() {
             aria-label="Dial kHz"
             readOnly={catConnected}
             title={catConnected ? "The dial follows the radio" : "Dial frequency in kHz"}
-            value={catConnected ? dialKhz.toFixed(3) : dialKhz}
-            onChange={(event) => setDialKhz(Number(event.target.value) || 0)}
+            value={catConnected ? dialKhz.toFixed(3) : (dialDraft ?? String(dialKhz))}
+            onChange={(event) => {
+              setDialDraft(event.target.value)
+              const khz = parseDialKhz(event.target.value)
+              if (khz !== null) setDialKhz(khz)
+            }}
+            onBlur={() => setDialDraft(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur()
+            }}
           />
           <span className="text-xs text-muted">kHz</span>
           <span className="font-mono text-xs text-muted">
@@ -2265,7 +2287,18 @@ export default function App() {
         </nav>
         <div className="ml-auto flex items-center gap-3">
           <div className="flex rounded-md border border-line p-0.5">
-            <ModeButton active={mode === "offline"} onClick={() => setMode("offline")}>
+            <ModeButton
+              active={mode === "offline"}
+              onClick={() => {
+                if (listener && followServer.current) {
+                  // Leave the listener running, but stop drawing it so a recording can be opened here.
+                  followServer.current = false
+                  if (!player) setAnalysis(null)
+                  setStatus("Offline. The listener keeps running; press Live to watch it again.")
+                }
+                setMode("offline")
+              }}
+            >
               Offline
             </ModeButton>
             <ModeButton
@@ -2439,8 +2472,8 @@ export default function App() {
         </div>
       </section>
 
-      {listener ? (
-        <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
+      {listener && serverSource === "rtl_tcp" && mode === "live" ? (
+        <section className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted" aria-label="RTL-SDR tuner">
           <span className="tracking-[0.12em]">LISTENER</span>
           <label className="flex items-center gap-2">
             RTL gain dB
@@ -2566,6 +2599,17 @@ export default function App() {
                   </Field>
                   <p className="mt-1 text-xs text-muted">
                     In N1MM+ add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> under Telnet clusters; in DXLab or Logger32 add it as a cluster node.
+                  </p>
+                </div>
+              ) : listener ? (
+                <div role="group" aria-label="Logger feed">
+                  <Field label="Your call">
+                    <span className="font-mono text-ink" data-testid="listener-call">
+                      {serverCall || "not set"}
+                    </span>
+                  </Field>
+                  <p className="mt-1 text-xs text-muted">
+                    The listener spots under this call and serves the telnet port for N1MM+ and other loggers. Change it with the listener's --call option (or call = in its config file) and restart it.
                   </p>
                 </div>
               ) : (
@@ -3137,7 +3181,7 @@ export default function App() {
           </Group>
         ) : null}
       </Drawer>
-      <HelpOverlay open={helpOpen} onClose={closeHelp} />
+      <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
     </div>
   )
 }
