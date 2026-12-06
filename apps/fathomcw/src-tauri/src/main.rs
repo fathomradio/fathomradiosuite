@@ -9,6 +9,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod spots;
+
 use std::path::PathBuf;
 
 use fathom_core::{round_spot_khz, BandSource, Tune};
@@ -17,6 +19,7 @@ use fathom_rig::{
     CatWatch, Radio, RadioLink,
 };
 use serde::Deserialize;
+use spots::{SpotDesk, SpotStatus};
 use tauri::State;
 
 struct ShellRadio {
@@ -125,7 +128,11 @@ async fn cat_test(cat: String) -> CatStatus {
 #[tauri::command]
 async fn cat_apply(state: State<'_, ShellRadio>, cat: String) -> Result<CatStatus, String> {
     let cat = cat.trim().to_string();
-    let saved = if cat.is_empty() { None } else { Some(cat.clone()) };
+    let saved = if cat.is_empty() {
+        None
+    } else {
+        Some(cat.clone())
+    };
     write_cat_setting(&cat_file(), saved.as_deref())?;
     let env = std::env::var("FATHOM_CAT").ok();
     let overridden = env
@@ -148,7 +155,9 @@ fn probe(link: RadioLink) -> Result<(f64, String), String> {
 }
 
 fn status_from(snap: &fathom_rig::CatSnapshot, overridden: bool) -> CatStatus {
-    let band = snap.frequency_hz.map(|hz| band_name(hz / 1000.0).to_string());
+    let band = snap
+        .frequency_hz
+        .map(|hz| band_name(hz / 1000.0).to_string());
     CatStatus {
         state: snap.state.clone(),
         link: snap.link.clone(),
@@ -201,17 +210,34 @@ impl CatStatus {
     }
 }
 
-fn cat_file() -> PathBuf {
+#[tauri::command]
+fn spot_status(desk: State<'_, SpotDesk>) -> SpotStatus {
+    desk.status()
+}
+
+#[tauri::command]
+fn spot_set_call(desk: State<'_, SpotDesk>, call: String) -> Result<SpotStatus, String> {
+    desk.set_call(&call)
+}
+
+/// The page hands over every spot it has; only new confirmed stations go out.
+#[tauri::command]
+fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> usize {
+    desk.publish(&spots)
+}
+
+fn config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("FATHOM_CONFIG_DIR") {
-        return PathBuf::from(dir).join("cat.toml");
+        return PathBuf::from(dir);
     }
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".into());
-    PathBuf::from(home)
-        .join(".config")
-        .join("fathom")
-        .join("cat.toml")
+    PathBuf::from(home).join(".config").join("fathom")
+}
+
+fn cat_file() -> PathBuf {
+    config_dir().join("cat.toml")
 }
 
 fn band_name(khz: f64) -> &'static str {
@@ -237,18 +263,22 @@ fn main() {
         std::env::var("FATHOM_CAT").ok().as_deref(),
         saved.as_deref(),
     );
+    let watch = CatWatch::start(link);
+    let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
     tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .manage(ShellRadio {
-            watch: CatWatch::start(link),
-        })
+        .manage(ShellRadio { watch })
+        .manage(desk)
         .invoke_handler(tauri::generate_handler![
             tune_qsy,
             cat_presets,
             cat_ports,
             cat_status,
             cat_test,
-            cat_apply
+            cat_apply,
+            spot_status,
+            spot_set_call,
+            publish_spots
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fathom");

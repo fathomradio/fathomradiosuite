@@ -662,7 +662,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let telnet_tx = spots_tx.clone();
     let telnet_history = Arc::clone(&spot_history);
     let telnet_identity = TelnetIdentity {
-        spotter: args.call.clone(),
+        spotter: Arc::new(parking_lot::Mutex::new(args.call.clone())),
         version: env!("CARGO_PKG_VERSION").into(),
         password: if args.telnet_password.is_empty() {
             None

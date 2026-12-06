@@ -7,7 +7,10 @@
 use std::collections::VecDeque;
 
 use crate::analyze::{analyze_audio, analyze_iq, AnalyzeOptions, ChannelResult};
-use crate::detect::{aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db};
+use crate::callsign::call_occurrences;
+use crate::detect::{
+    aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
+};
 use crate::fft::{fft, hann};
 use crate::spot::Spot;
 use crate::tune::Tune;
@@ -78,8 +81,8 @@ pub struct Monitor {
     total: u64,
     since_scan: usize,
     channels: Vec<ChannelResult>,
-    /// callsign, quantized RF in 50 Hz steps, sample index of the last spot
-    seen: Vec<(String, i64, u64)>,
+    /// Calls already reported: call, 50 Hz RF bucket, when, most copies in one window.
+    seen: Vec<(String, i64, u64, u32)>,
     /// One entry per station heard recently, keyed by RF so it survives a retune.
     tracks: Vec<Track>,
     next_track_id: u32,
@@ -253,7 +256,10 @@ impl Monitor {
         // whenever the caller hands over a backlog: a 5 s batch would trigger
         // five full rescans of identical audio.
         let scan_every = self.cfg.sample_rate as usize;
-        if self.rescan_enabled && self.since_scan >= scan_every && self.preroll_i.len() >= self.cfg.sample_rate as usize * 2 {
+        if self.rescan_enabled
+            && self.since_scan >= scan_every
+            && self.preroll_i.len() >= self.cfg.sample_rate as usize * 2
+        {
             self.since_scan = 0;
             new_spots.extend(self.rescan());
         }
@@ -412,7 +418,8 @@ impl Monitor {
         }
         let ttl = (TRACK_TTL_SEC * rate) as u64;
         let now = self.total;
-        self.tracks.retain(|t| now.saturating_sub(t.last_seen) <= ttl);
+        self.tracks
+            .retain(|t| now.saturating_sub(t.last_seen) <= ttl);
         out
     }
 
@@ -438,16 +445,34 @@ impl Monitor {
         self.channels = self.follow(analysis.channels);
         let mut fresh = Vec::new();
         for spot in analysis.spots {
-            let key_f = (spot.rf_hz / 50.0).round() as i64;
-            let recent = self.seen.iter().any(|(call, f, at)| {
-                call == &spot.callsign
-                    && (*f - key_f).abs() <= 1
-                    && self.total.saturating_sub(*at) < self.cfg.sample_rate as u64 * 120
-            });
-            if recent {
+            // The window ends mid-transmission. A call that is still the last word
+            // may be missing its tail (`DE K7S` while the second S is keyed), so
+            // wait for the rescan that shows a word gap after it.
+            if !call_is_finished(&spot.text, &spot.callsign) {
                 continue;
             }
-            self.seen.push((spot.callsign.clone(), key_f, self.total));
+            let key_f = (spot.rf_hz / 50.0).round() as i64;
+            // Report a call again only when this window holds more copies of it
+            // than any earlier report, so "DE K7AXSS K7AXSS" counts twice without the
+            // same transmission being credited once per rescan.
+            let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
+            let window = self.cfg.sample_rate as u64 * 120;
+            let total = self.total;
+            self.seen
+                .retain(|(_, _, at, _)| total.saturating_sub(*at) < window);
+            if let Some(prev) = self
+                .seen
+                .iter_mut()
+                .find(|(call, f, _, _)| call == &spot.callsign && (*f - key_f).abs() <= 1)
+            {
+                if copies <= prev.3 {
+                    continue;
+                }
+                prev.3 = copies;
+            } else {
+                self.seen
+                    .push((spot.callsign.clone(), key_f, total, copies));
+            }
             fresh.push(spot);
         }
         fresh
@@ -513,7 +538,11 @@ fn shift_complex(i: &mut VecDeque<f32>, q: &mut VecDeque<f32>, shift_hz: f64, ra
         if to <= -half || to >= half {
             continue;
         }
-        let slot = if to < 0 { (to + size as i64) as usize } else { to as usize };
+        let slot = if to < 0 {
+            (to + size as i64) as usize
+        } else {
+            to as usize
+        };
         out_re[slot] = re[k as usize];
         out_im[slot] = im[k as usize];
     }
@@ -605,6 +634,21 @@ struct Track {
     word_break: bool,
 }
 
+/// True when `call` appears in `text` with another word after it.
+fn call_is_finished(text: &str, call: &str) -> bool {
+    let want = call.split('/').next().unwrap_or(call);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words
+        .iter()
+        .take(words.len().saturating_sub(1))
+        .any(|word| {
+            word.split('/')
+                .next()
+                .unwrap_or(word)
+                .eq_ignore_ascii_case(want)
+        })
+}
+
 fn push_char(text: &mut String, ch: char) {
     if ch == ' ' && (text.is_empty() || text.ends_with(' ')) {
         return;
@@ -665,20 +709,30 @@ mod tests {
     }
 
     fn rf_of(m: &Monitor, ch: &ChannelResult) -> f64 {
-        m.cfg.tune.rf_hz(m.cfg.dial_khz * 1000.0, f64::from(ch.frequency_hz))
+        m.cfg
+            .tune
+            .rf_hz(m.cfg.dial_khz * 1000.0, f64::from(ch.frequency_hz))
     }
 
     #[test]
     fn a_retune_does_not_put_each_station_in_two_places() {
         let mut m = monitor(7025.0);
         let (before, _) = feed(&mut m, &band(0.0, 12.0));
-        assert_eq!(before.len(), 3, "three stations before the retune: {before:?}");
+        assert_eq!(
+            before.len(),
+            3,
+            "three stations before the retune: {before:?}"
+        );
         let before_rf: Vec<(u32, f64)> = before.iter().map(|ch| (ch.id, rf_of(&m, ch))).collect();
 
         // The radio moves down 250 Hz, so every station sounds 250 Hz higher.
         m.set_dial_khz(7024.75);
         let (after, spots) = feed(&mut m, &band(250.0, 12.0));
-        assert_eq!(after.len(), 3, "still three stations after the retune: {after:?}");
+        assert_eq!(
+            after.len(),
+            3,
+            "still three stations after the retune: {after:?}"
+        );
         for ch in &after {
             let rf = rf_of(&m, ch);
             let (id, _) = before_rf
@@ -690,7 +744,9 @@ mod tests {
         // Every spot after the retune is on a real station.
         for spot in &spots {
             assert!(
-                before_rf.iter().any(|(_, rf)| (rf - spot.rf_hz).abs() < 60.0),
+                before_rf
+                    .iter()
+                    .any(|(_, rf)| (rf - spot.rf_hz).abs() < 60.0),
                 "spot {} at {} Hz is not on any station",
                 spot.callsign,
                 spot.rf_hz
@@ -714,7 +770,10 @@ mod tests {
         freqs.sort_by(f32::total_cmp);
         assert_eq!(freqs.len(), 3, "{freqs:?}");
         for (got, want) in freqs.iter().zip([750.0, 1050.0, 1350.0]) {
-            assert!((got - want).abs() < 15.0, "moved to {got} Hz, wanted {want}");
+            assert!(
+                (got - want).abs() < 15.0,
+                "moved to {got} Hz, wanted {want}"
+            );
         }
         // A sideband change cannot be followed, so that history goes.
         let mut flipped = m.cfg.tune;
@@ -728,8 +787,12 @@ mod tests {
         let n = 4096;
         let rate = 8000.0;
         let tone = 500.0_f64;
-        let mut i: VecDeque<f32> = (0..n).map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).cos() as f32).collect();
-        let mut q: VecDeque<f32> = (0..n).map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).sin() as f32).collect();
+        let mut i: VecDeque<f32> = (0..n)
+            .map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).cos() as f32)
+            .collect();
+        let mut q: VecDeque<f32> = (0..n)
+            .map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).sin() as f32)
+            .collect();
         shift_complex(&mut i, &mut q, -1000.0, rate);
         // Now at -500 Hz: q lags i by a quarter turn the other way.
         let k = 1000;
@@ -750,8 +813,15 @@ mod tests {
                 continue;
             }
             for ch in &update.channels {
-                if let Some((_, id)) = seen.iter().find(|(f, _)| (f - ch.frequency_hz).abs() < 30.0) {
-                    assert_eq!(ch.id, *id, "the carrier at {} Hz changed id", ch.frequency_hz);
+                if let Some((_, id)) = seen
+                    .iter()
+                    .find(|(f, _)| (f - ch.frequency_hz).abs() < 30.0)
+                {
+                    assert_eq!(
+                        ch.id, *id,
+                        "the carrier at {} Hz changed id",
+                        ch.frequency_hz
+                    );
                 } else {
                     seen.push((ch.frequency_hz, ch.id));
                 }
@@ -775,6 +845,44 @@ mod tests {
         // Each 12 s file sends W1AW twice. One 12 s rescan can only hold two,
         // so four means the copy carried over from the first file.
         let calls = w1aw.text.matches("W1AW").count();
-        assert!(calls >= 4, "copy should hold both messages: {:?}", w1aw.text);
+        assert!(
+            calls >= 4,
+            "copy should hold both messages: {:?}",
+            w1aw.text
+        );
+    }
+
+    /// Live spots must not be calls cut off by the end of the window, and a
+    /// call sent twice must reach two copies so it can be confirmed.
+    #[test]
+    fn live_spots_wait_for_the_whole_call() {
+        let mut m = monitor(7025.0);
+        let (_, spots) = feed(&mut m, &band(0.0, 24.0));
+        let real = ["W1AW", "K3AXLR", "N4AXZR"];
+        for spot in &spots {
+            assert!(
+                real.contains(&spot.callsign.as_str()),
+                "only whole calls are spotted, got {} from {:?}",
+                spot.callsign,
+                spot.text
+            );
+        }
+        for call in real {
+            let best = spots
+                .iter()
+                .filter(|spot| spot.callsign == call)
+                .map(|spot| call_occurrences(&spot.text, call))
+                .max()
+                .unwrap_or(0);
+            assert!(best >= 2, "{call} reported with {best} copies: {spots:?}");
+        }
+    }
+
+    #[test]
+    fn a_call_needs_a_word_after_it() {
+        assert!(!call_is_finished("CQ DE K7S", "K7S"));
+        assert!(call_is_finished("CQ DE K7AXSS K", "K7AXSS"));
+        assert!(call_is_finished("DE K7AXSS/P K", "K7AXSS/P"));
+        assert!(!call_is_finished("", "K7AXSS"));
     }
 }

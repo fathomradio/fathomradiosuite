@@ -524,6 +524,7 @@ dependencies = [
  "cpal",
  "fathom-core",
  "fathom-rig",
+ "fathom-telnet",
  "futures-util",
  "parking_lot",
  "serde",
@@ -537,6 +538,17 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "fathom-telnet"
+version = "0.1.0"
+dependencies = [
+ "fathom-core",
+ "parking_lot",
+ "socket2",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

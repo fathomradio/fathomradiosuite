@@ -25,6 +25,8 @@ import {
 } from "./spots-view"
 import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
 import { markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
+import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
+import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, type SpotFeedStatus } from "./spot-feed"
 
 function savedSettings() {
   try {
@@ -39,6 +41,14 @@ function savedWaterfall() {
     return readWaterfall(localStorage.getItem(WATERFALL_KEY))
   } catch {
     return readWaterfall(null)
+  }
+}
+
+function savedMonitor() {
+  try {
+    return readMonitor(localStorage.getItem(MONITOR_KEY))
+  } catch {
+    return readMonitor(null)
   }
 }
 
@@ -83,6 +93,13 @@ export default function App() {
   /** The station being followed, by RF so it survives a retune. */
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
+  const [listening, setListening] = useState(false)
+  const [monitorPrefs, setMonitorPrefs] = useState(savedMonitor)
+  /** Bumped when a capture starts, so the monitor effect applies to the new chain. */
+  const [monitorTick, setMonitorTick] = useState(0)
+  const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
+  const [spotCall, setSpotCall] = useState("")
+  const [spotCallError, setSpotCallError] = useState("")
   const shell = hasTauri()
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
@@ -393,6 +410,10 @@ export default function App() {
         setSelectedRf(null)
         return
       }
+      if ((event.key === "l" || event.key === "L") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        setListening((on) => !on)
+        return
+      }
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
       event.preventDefault()
       const step = nudgeHz(event.shiftKey) * (event.key === "ArrowLeft" ? -1 : 1)
@@ -542,6 +563,7 @@ export default function App() {
     liveFrame.current = 0
     livePending.current = null
     current.node.disconnect()
+    current.monitor.dispose()
     current.source.disconnect()
     for (const track of current.stream.getTracks()) {
       track.onended = null
@@ -627,7 +649,11 @@ export default function App() {
         setError(msg.message)
         return
       }
-      if (msg.role === "decode") liveChannels.current = msg.channels
+      if (msg.role === "decode") {
+        liveChannels.current = msg.channels
+        // The desktop app's telnet port. Repeats are dropped in the shell.
+        if (shell) void publishSpots(msg.spots)
+      }
       const incoming: LiveUpdate = {
         ...msg,
         channels: liveChannels.current,
@@ -686,7 +712,9 @@ export default function App() {
     }
     source.connect(node)
     node.connect(context.destination)
-    captureRef.current = { stream, context, source, node, workers }
+    const monitor = new AudioMonitor(context, source)
+    captureRef.current = { stream, context, source, node, monitor, workers }
+    setMonitorTick((tick) => tick + 1)
     lostDeviceRef.current = null
     setInputLost(null)
     setLive(true)
@@ -791,6 +819,49 @@ export default function App() {
   })()
   const focus = stationAt(marks, selectedRf) ?? stationAt(marks, tunedRf, 40)
   const focusRow = focus ? copyRows.find((row) => row.id === focus.id) : undefined
+  // Listen where the followed station is in the audio, or at the pitch where a
+  // click-to-tune puts it.
+  const monitorHz = focus && !iq ? Math.round(focus.offsetHz) : pitchHz
+
+  useEffect(() => {
+    captureRef.current?.monitor.set(monitorHz, monitorPrefs.widthHz, listening && live, monitorPrefs.volume)
+  }, [monitorHz, monitorPrefs, listening, live, monitorTick])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MONITOR_KEY, writeMonitor(monitorPrefs))
+    } catch {
+      // Private windows can refuse storage. The controls still work.
+    }
+  }, [monitorPrefs])
+
+  useEffect(() => {
+    if (!shell) return
+    let stopped = false
+    const poll = async () => {
+      const status = await readSpotFeed()
+      if (stopped || !status) return
+      setSpotFeed(status)
+      setSpotCall((typed) => (typed === "" ? status.call : typed))
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), settingsOpen ? 2000 : 10_000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [shell, settingsOpen])
+
+  async function applySpotCall() {
+    try {
+      const status = await saveSpotCall(spotCall)
+      setSpotFeed(status)
+      setSpotCall(status.call)
+      setSpotCallError("")
+    } catch (err) {
+      setSpotCallError(err instanceof Error ? err.message : String(err))
+    }
+  }
   const focusCopy = focusRow?.text ?? ""
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
@@ -1043,6 +1114,33 @@ export default function App() {
           <Button variant="outline" onClick={() => masterRef.current?.click()}>
             {masterName || "Master.scp"}
           </Button>
+          {shell ? (
+            <div className="flex basis-full flex-wrap items-center gap-2" role="group" aria-label="Logger spot feed">
+              <span className="tracking-[0.12em]">LOGGER FEED</span>
+              <label className="flex items-center gap-2">
+                Your call
+                <input
+                  className="h-8 w-24 rounded-md border border-line bg-panel px-2 font-mono text-sm uppercase text-ink"
+                  aria-label="Spotter callsign"
+                  placeholder="N0CALL"
+                  value={spotCall}
+                  onChange={(event) => setSpotCall(event.target.value.toUpperCase())}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void applySpotCall()
+                  }}
+                />
+              </label>
+              <Button variant="outline" onClick={() => void applySpotCall()} disabled={spotCall === (spotFeed?.call ?? "")}>
+                Save
+              </Button>
+              <span className={spotFeed?.error || spotCallError ? "text-red-300" : ""} data-testid="spot-feed">
+                {spotCallError || (spotFeed ? describeFeed(spotFeed) : "Spot port starting…")}
+              </span>
+              <span title="In N1MM+ add it under Telnet clusters; in DXLab or Logger32 add a telnet cluster node.">
+                Point N1MM+, DXLab or Logger32 at this address as a telnet cluster.
+              </span>
+            </div>
+          ) : null}
           <input
             ref={masterRef}
             className="hidden"
@@ -1347,7 +1445,43 @@ export default function App() {
               </span>
             ))}
           </div>
-          <section aria-label="Tuned station" className="min-h-24 border-t border-line bg-panel/70 px-4 py-3">
+          <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
+            {live ? (
+              <div className="float-right ml-4 flex items-center gap-2 text-xs text-muted" role="group" aria-label="Listen">
+                <Button
+                  variant={listening ? "default" : "outline"}
+                  aria-pressed={listening}
+                  title="Hear the followed station through a narrow filter (L)"
+                  onClick={() => setListening((on) => !on)}
+                >
+                  {listening ? "Listening" : "Listen"}
+                </Button>
+                <span className="font-mono" data-testid="listen-at">
+                  {monitorHz} Hz
+                </span>
+                <select
+                  className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+                  aria-label="Listen filter width"
+                  value={monitorPrefs.widthHz}
+                  onChange={(event) => setMonitorPrefs((prefs) => ({ ...prefs, widthHz: Number(event.target.value) }))}
+                >
+                  {MONITOR_WIDTHS.map((width) => (
+                    <option key={width} value={width}>
+                      {width ? `${width} Hz` : "Wide"}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  aria-label="Listen volume"
+                  value={monitorPrefs.volume}
+                  onChange={(event) => setMonitorPrefs((prefs) => ({ ...prefs, volume: Number(event.target.value) }))}
+                />
+              </div>
+            ) : null}
             {focus ? (
               <>
                 <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -1563,6 +1697,7 @@ interface LiveCapture {
   context: AudioContext
   source: MediaStreamAudioSourceNode
   node: AudioWorkletNode
+  monitor: AudioMonitor
   workers: readonly Worker[]
 }
 

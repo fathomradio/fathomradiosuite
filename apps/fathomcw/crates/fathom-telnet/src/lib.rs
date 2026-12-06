@@ -22,7 +22,8 @@ const PROMPT_PASSWORD: &str = "Please enter your password:";
 /// Who this port says it is. Nothing here is sent off the machine.
 #[derive(Clone, Debug)]
 pub struct TelnetIdentity {
-    pub spotter: String,
+    /// Shared so the desktop app can change the call without restarting the port.
+    pub spotter: Arc<Mutex<String>>,
     pub version: String,
     pub password: Option<String>,
     pub grid: String,
@@ -171,7 +172,7 @@ async fn session(
     let banner = format!(
         "Welcome to the Fathom telnet cluster port!\r\nFathom {}  spotter {}\r\n{PROMPT_CALL} ",
         identity.version,
-        fathom_core::spotter_id(&identity.spotter)
+        fathom_core::spotter_id(&identity.spotter.lock())
     );
     write.write_all(banner.as_bytes()).await?;
     write.flush().await?;
@@ -324,19 +325,15 @@ fn login_call_ok(call: &str) -> bool {
 }
 
 fn sett_reply(identity: &TelnetIdentity) -> String {
-    let call = identity
-        .spotter
-        .split('-')
-        .next()
-        .unwrap_or(identity.spotter.as_str())
-        .trim();
+    let spotter = identity.spotter.lock().clone();
+    let call = spotter.split('-').next().unwrap_or(spotter.as_str()).trim();
     let dial = *identity.dial_khz.lock();
     format!(
         "Callsign={call}\r\nGrid={grid}\r\nQTH={qth}\r\nSoft=Fathom\r\nVersion={version}\r\nSpotter={spotter}\r\nDial={dial:.1}\r\nBand={band}\r\nCQOnly=0\r\n",
         grid = identity.grid,
         qth = identity.qth,
         version = identity.version,
-        spotter = fathom_core::spotter_id(&identity.spotter),
+        spotter = fathom_core::spotter_id(&spotter),
         band = band_of(dial),
     )
 }
@@ -621,6 +618,61 @@ async fn next_line<R: AsyncReadExt + Unpin>(read: &mut R) -> io::Result<Option<S
     Ok(Some(String::from_utf8_lossy(&buf).trim().to_string()))
 }
 
+/// How long a station stays quiet on the port after it was spotted.
+pub const RESPOT_AFTER: Duration = Duration::from_secs(10 * 60);
+/// Two spots of one call this close together are the same station.
+pub const SAME_STATION_KHZ: f64 = 1.0;
+
+/// Lets each confirmed station through once per [`RESPOT_AFTER`].
+///
+/// The live decoder reports every station it still hears on each rescan, so a
+/// logger would otherwise see the same call every second. A station that moves
+/// more than [`SAME_STATION_KHZ`] is a new spot.
+#[derive(Clone, Debug, Default)]
+pub struct SpotGate {
+    sent: Vec<(String, f64, SystemTime)>,
+}
+
+impl SpotGate {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// True when this spot should go out now. Records it if so.
+    pub fn admit(&mut self, spot: &fathom_core::Spot, now: SystemTime) -> bool {
+        if !spot.confirmed || spot.callsign.trim().is_empty() {
+            return false;
+        }
+        self.sent.retain(|(_, _, at)| {
+            now.duration_since(*at)
+                .map(|age| age < RESPOT_AFTER)
+                .unwrap_or(true)
+        });
+        let call = spot.callsign.trim().to_ascii_uppercase();
+        let khz = spot.frequency_khz;
+        let seen = self
+            .sent
+            .iter()
+            .any(|(c, k, _)| *c == call && (k - khz).abs() <= SAME_STATION_KHZ);
+        if seen {
+            return false;
+        }
+        self.sent.push((call, khz, now));
+        true
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.sent.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sent.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,7 +682,7 @@ mod tests {
 
     fn identity() -> TelnetIdentity {
         TelnetIdentity {
-            spotter: "N0CALL".into(),
+            spotter: Arc::new(Mutex::new("N0CALL".into())),
             version: "0.1.0".into(),
             password: None,
             grid: "FN31".into(),
@@ -997,5 +1049,42 @@ mod tests {
             }
         }
         assert_eq!(shown, 20);
+    }
+
+    fn heard(call: &str, khz: f64, confirmed: bool) -> Spot {
+        Spot {
+            callsign: call.into(),
+            frequency_khz: khz,
+            rf_hz: khz * 1000.0,
+            frequency_hz: 600.0,
+            wpm: 22.0,
+            snr_db: 18.0,
+            time_utc: "1200".into(),
+            text: format!("CQ {call}"),
+            confirmed,
+            copies: 2,
+            copies_needed: 2,
+            in_master: false,
+            quality: SkimQuality::default(),
+        }
+    }
+
+    #[test]
+    fn gate_spots_a_station_once_per_window() {
+        let mut gate = SpotGate::new();
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        assert!(
+            !gate.admit(&heard("K1ABC", 7025.0, false), t0),
+            "unconfirmed stays local"
+        );
+        assert!(gate.admit(&heard("K1ABC", 7025.0, true), t0));
+        assert!(!gate.admit(&heard("k1abc", 7025.4, true), t0 + Duration::from_secs(5)));
+        assert!(gate.admit(&heard("W2AXYZ", 7025.0, true), t0 + Duration::from_secs(5)));
+        assert!(
+            gate.admit(&heard("K1ABC", 7030.0, true), t0 + Duration::from_secs(6)),
+            "moved, new spot"
+        );
+        assert!(!gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(599)));
+        assert!(gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(601)));
     }
 }

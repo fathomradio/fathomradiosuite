@@ -5,6 +5,7 @@ members = [
     "crates/fathom-rig",
     "crates/fathom-wasm",
     "crates/fathom-server",
+    "crates/fathom-telnet",
 ]
 # The desktop shell links a system webview. It is built with `cargo tauri`, not
 # `cargo test --workspace`.

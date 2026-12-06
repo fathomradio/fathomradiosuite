@@ -12,10 +12,13 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 fathom-core = { path = "../crates/fathom-core", features = ["serde"] }
 fathom-rig = { path = "../crates/fathom-rig" }
+fathom-telnet = { path = "../crates/fathom-telnet" }
+parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-window-state = "2"
+tokio = { version = "1", features = ["sync"] }
 
 [features]
 default = ["custom-protocol"]

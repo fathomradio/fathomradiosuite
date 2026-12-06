@@ -5,4 +5,5 @@ pub mod audio;
 pub mod config;
 pub mod practice;
 pub mod rtl;
-pub mod telnet;
+/// The telnet spot port lives in its own crate so the desktop app can run it too.
+pub use fathom_telnet as telnet;

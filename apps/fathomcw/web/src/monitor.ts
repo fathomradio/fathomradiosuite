@@ -1,0 +1,170 @@
+// Listen to one station: the live input through two band-pass stages centred on
+// the station's audio offset, so a crowded band sounds like a single signal.
+
+/** Filter widths offered in the tuned-station pane. 0 means the whole passband. */
+export const MONITOR_WIDTHS = [100, 250, 500, 0] as const
+
+export const MONITOR_KEY = "fathom.monitor"
+
+export type MonitorPrefs = { widthHz: number; volume: number }
+
+export const DEFAULT_MONITOR: MonitorPrefs = { widthHz: 250, volume: 0.5 }
+
+export function readMonitor(raw: string | null): MonitorPrefs {
+  if (!raw) return { ...DEFAULT_MONITOR }
+  try {
+    const parsed = JSON.parse(raw) as Partial<MonitorPrefs>
+    const widthHz = (MONITOR_WIDTHS as readonly number[]).includes(parsed.widthHz as number)
+      ? (parsed.widthHz as number)
+      : DEFAULT_MONITOR.widthHz
+    const volume =
+      typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1 ? parsed.volume : DEFAULT_MONITOR.volume
+    return { widthHz, volume }
+  } catch {
+    return { ...DEFAULT_MONITOR }
+  }
+}
+
+export function writeMonitor(prefs: MonitorPrefs): string {
+  return JSON.stringify({ widthHz: prefs.widthHz, volume: prefs.volume })
+}
+
+export type MonitorFilter = {
+  type: BiquadFilterType
+  frequency: number
+  Q: number
+}
+
+/**
+ * Fourth-order Butterworth low-pass poles (angles from the positive real
+ * axis). Each becomes one band-pass resonator, so the station is flat across
+ * the width and a neighbour 1.2 widths away is about 30 dB down. Identical
+ * stages in a row cannot do that: their skirts stay soft.
+ */
+const BUTTERWORTH_4 = [112.5, 157.5, 202.5, 247.5].map((deg) => (deg * Math.PI) / 180)
+
+/** Where to listen, in real audio. IQ offsets are signed; odd values fall back to 600 Hz. */
+export function monitorCenter(centerHz: number, sampleRate: number): number {
+  return Math.min(Math.max(Number.isFinite(centerHz) ? Math.abs(centerHz) : 600, 100), sampleRate / 2 - 100)
+}
+
+export function monitorStages(centerHz: number, widthHz: number, sampleRate: number): MonitorFilter[] {
+  const nyquist = sampleRate / 2
+  const center = monitorCenter(centerHz, sampleRate)
+  if (!(widthHz > 0)) return BUTTERWORTH_4.map(() => ({ type: "allpass" as BiquadFilterType, frequency: center, Q: 0.0001 }))
+  // Edges sit width/2 either side of the station; the transform's centre is
+  // their geometric mean.
+  const low = Math.max(center - Math.max(widthHz, 20) / 2, 30)
+  const high = Math.min(center + Math.max(widthHz, 20) / 2, nyquist - 30)
+  const w0 = 2 * Math.PI * Math.sqrt(low * high)
+  const bw = 2 * Math.PI * (high - low)
+  return BUTTERWORTH_4.map((angle) => {
+    // Low-pass pole p, band-pass poles solve s^2 - p*B*s + w0^2 = 0. Keep the
+    // root in the upper half plane; its conjugate comes with the biquad.
+    const pr = Math.cos(angle) * bw
+    const pi = Math.sin(angle) * bw
+    // disc = (pB)^2 - 4 w0^2
+    const dr = pr * pr - pi * pi - 4 * w0 * w0
+    const di = 2 * pr * pi
+    const mag = Math.hypot(dr, di)
+    let sr = Math.sqrt((mag + dr) / 2)
+    let si = Math.sign(di || 1) * Math.sqrt(Math.max(mag - dr, 0) / 2)
+    // Pick the root with positive imaginary part.
+    let rr = (pr + sr) / 2
+    let ri = (pi + si) / 2
+    if (ri < 0) {
+      sr = -sr
+      si = -si
+      rr = (pr + sr) / 2
+      ri = (pi + si) / 2
+    }
+    const natural = Math.hypot(rr, ri)
+    const frequency = Math.min(natural / (2 * Math.PI), nyquist - 20)
+    return { type: "bandpass" as BiquadFilterType, frequency, Q: Math.min(natural / (2 * Math.max(-rr, 1e-6)), 500) }
+  })
+}
+
+/** |H| of one Web Audio band-pass stage (RBJ, 0 dB peak) at `hz`. */
+export function stageGain(stage: MonitorFilter, hz: number, sampleRate: number): number {
+  if (stage.type !== "bandpass") return 1
+  const w0 = (2 * Math.PI * stage.frequency) / sampleRate
+  const alpha = Math.sin(w0) / (2 * stage.Q)
+  const w = (2 * Math.PI * hz) / sampleRate
+  const c1 = Math.cos(w)
+  const s1 = Math.sin(w)
+  const c2 = Math.cos(2 * w)
+  const s2 = Math.sin(2 * w)
+  const num = Math.hypot(alpha - alpha * c2, alpha * s2)
+  const a1 = -2 * Math.cos(w0)
+  const a2 = 1 - alpha
+  const den = Math.hypot(1 + alpha + a1 * c1 + a2 * c2, a1 * s1 + a2 * s2)
+  return num / den
+}
+
+export function chainGain(stages: MonitorFilter[], hz: number, sampleRate: number): number {
+  return stages.reduce((gain, stage) => gain * stageGain(stage, hz, sampleRate), 1)
+}
+
+/** Listening gain from a 0..1 slider. Squared so the low end is usable. */
+export function monitorGain(on: boolean, volume: number): number {
+  if (!on) return 0
+  const v = Math.min(Math.max(volume, 0), 1)
+  return v * v * 4
+}
+
+export class AudioMonitor {
+  private readonly context: AudioContext
+  private readonly stages: BiquadFilterNode[]
+  private readonly gain: GainNode
+  private center = 600
+  private width = 250
+  /** Brings the passband back to unity after the staggered stages. */
+  private makeup = 1
+
+  constructor(context: AudioContext, source: AudioNode) {
+    this.context = context
+    this.stages = BUTTERWORTH_4.map(() => context.createBiquadFilter())
+    this.gain = context.createGain()
+    this.gain.gain.value = 0
+    let tail: AudioNode = source
+    for (const stage of this.stages) {
+      tail.connect(stage)
+      tail = stage
+    }
+    tail.connect(this.gain)
+    this.gain.connect(context.destination)
+    this.apply(true)
+  }
+
+  set(center: number, width: number, on: boolean, volume: number) {
+    const moved = center !== this.center || width !== this.width
+    this.center = center
+    this.width = width
+    if (moved) this.apply(false)
+    // A short ramp, so switching on or hopping stations does not click.
+    this.gain.gain.setTargetAtTime(monitorGain(on, volume) * this.makeup, this.context.currentTime, 0.02)
+  }
+
+  dispose() {
+    this.gain.disconnect()
+    for (const stage of this.stages) stage.disconnect()
+  }
+
+  private apply(now: boolean) {
+    const filters = monitorStages(this.center, this.width, this.context.sampleRate)
+    const rate = this.context.sampleRate
+    const peak = chainGain(filters, monitorCenter(this.center, rate), rate)
+    this.makeup = peak > 1e-6 ? Math.min(1 / peak, 1000) : 1
+    this.stages.forEach((stage, index) => {
+      const filter = filters[index]
+      stage.type = filter.type
+      if (now) {
+        stage.frequency.value = filter.frequency
+        stage.Q.value = filter.Q
+      } else {
+        stage.frequency.setTargetAtTime(filter.frequency, this.context.currentTime, 0.015)
+        stage.Q.setTargetAtTime(filter.Q, this.context.currentTime, 0.015)
+      }
+    })
+  }
+}
