@@ -1,5 +1,6 @@
 import init from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
+import type { Recording } from "./player"
 import { isIqWavName } from "./recorder"
 
 let ready: Promise<void> | undefined
@@ -31,13 +32,14 @@ export class DecodeCancelled extends Error {
 }
 
 type WorkerProgress = DecodeUpdate & { kind: "progress"; id: number }
-type WorkerDone = { kind: "done"; id: number; analysis: Analysis }
+type WorkerDone = { kind: "done"; id: number; analysis: Analysis; audio?: Recording }
 type WorkerError = { kind: "error"; id: number; message: string }
 
 type Job = {
   resolve: (analysis: Analysis) => void
   reject: (err: Error) => void
   onProgress?: (update: DecodeUpdate) => void
+  onAudio?: (audio: Recording) => void
 }
 
 const worker = new Worker(new URL("./decode.worker.ts", import.meta.url), { type: "module" })
@@ -55,7 +57,10 @@ worker.onmessage = (event: MessageEvent<WorkerProgress | WorkerDone | WorkerErro
   jobs.delete(msg.id)
   if (msg.kind === "error") job.reject(new Error(msg.message))
   else if (!msg.analysis) job.reject(new Error("The recording produced no audio."))
-  else job.resolve(msg.analysis)
+  else {
+    if (msg.audio) job.onAudio?.(msg.audio)
+    job.resolve(msg.analysis)
+  }
 }
 
 worker.onerror = () => {
@@ -74,11 +79,12 @@ function enqueue(
   message: object,
   transfer: Transferable[],
   onProgress?: (update: DecodeUpdate) => void,
+  onAudio?: (audio: Recording) => void,
 ): Promise<Analysis> {
   cancelOutstanding()
   const id = ++nextId
   return new Promise((resolve, reject) => {
-    jobs.set(id, { resolve, reject, onProgress })
+    jobs.set(id, { resolve, reject, onProgress, onAudio })
     worker.postMessage({ ...message, id }, transfer)
   })
 }
@@ -98,6 +104,7 @@ export async function decodeFile(
   dialKhz: number,
   tune: DecodeTune,
   onProgress?: (update: DecodeUpdate) => void,
+  onAudio?: (audio: Recording) => void,
 ): Promise<Analysis> {
   const buffer = await file.arrayBuffer()
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "auto"
@@ -106,7 +113,7 @@ export async function decodeFile(
   const bytes = new Uint8Array(buffer)
   try {
     const copy = bytes.slice()
-    return await enqueue({ kind: "file", bytes: copy, hint, sampleRate, dialKhz, ...tune }, [copy.buffer], onProgress)
+    return await enqueue({ kind: "file", bytes: copy, hint, sampleRate, dialKhz, ...tune }, [copy.buffer], onProgress, onAudio)
   } catch (err) {
     if (err instanceof DecodeCancelled || isRawName(file.name) || iqWav) throw err
     const audio = await decodeBuffer(buffer.slice(0))
@@ -115,6 +122,7 @@ export async function decodeFile(
       { kind: "pcm", samples: mixed, sampleRate: audio.sampleRate, dialKhz, ...tune },
       [mixed.buffer],
       onProgress,
+      onAudio,
     )
   }
 }

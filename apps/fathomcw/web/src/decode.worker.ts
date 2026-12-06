@@ -1,6 +1,7 @@
 import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, prepare_offline } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis, Channel, Spectrogram, Spot } from "./types"
+import { charsBetween, joinChars, mergeChannels } from "./timed-copy.ts"
 
 const CHUNK_SECONDS = 90
 const OVERLAP_SECONDS = 4
@@ -52,8 +53,8 @@ function boot() {
   return ready
 }
 
-function post(message: object) {
-  self.postMessage(message)
+function post(message: object, transfer: Transferable[] = []) {
+  self.postMessage(message, { transfer })
 }
 
 self.onmessage = (event: MessageEvent<PcmJob | FileJob | CancelJob>) => {
@@ -121,10 +122,12 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
     const last = end === frames
     const keepFrom = first ? 0 : OVERLAP_SECONDS / 2
     const keepTo = last ? duration + 1 : duration - OVERLAP_SECONDS / 2
-    const spoken = analysis.channels.map((channel) => ({
-      ...channel,
-      text: textBetween(channel, keepFrom, keepTo),
-    }))
+    const startSec = frame / sampleRate
+    const spoken = analysis.channels.map((channel) => {
+      if (!channel.chars || channel.chars.length === 0) return { ...channel, chars: undefined }
+      const chars = charsBetween(channel.chars, keepFrom, keepTo, startSec)
+      return { ...channel, text: joinChars(chars), chars }
+    })
     const spec = first ? analysis.spectrogram : dropLeading(analysis.spectrogram, OVERLAP_SECONDS, sampleRate)
     columns = appendColumns(columns, spec)
     channels = mergeChannels(channels, spoken)
@@ -144,7 +147,9 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
     post({ kind: "error", id, message: "The recording produced no audio." })
     return
   }
-  post({ kind: "done", id, analysis })
+  // The samples go back for playback; this worker is done with them.
+  const audio = { samples, sampleRate, iq }
+  post({ kind: "done", id, analysis, audio }, [samples.buffer])
 }
 
 function progress(id: number, doneSeconds: number, totalSeconds: number, carriers: number, analysis: Analysis | null) {
@@ -218,16 +223,6 @@ function appendColumns(buf: ColumnBuf | null, spec: Spectrogram): ColumnBuf | nu
   }
 }
 
-function textBetween(channel: Channel, fromSec: number, toSec: number): string {
-  const chars = channel.chars
-  if (!chars || chars.length === 0) return channel.text
-  let text = ""
-  for (const timed of chars) {
-    if (timed.timeSec >= fromSec && timed.timeSec < toSec) text += timed.ch
-  }
-  return text
-}
-
 function dropLeading(spec: Spectrogram, seconds: number, sampleRate: number): Spectrogram {
   if (!spec.hop || spec.hop <= 0 || spec.columnCount <= 1) return spec
   const drop = Math.min(spec.columnCount - 1, Math.round((seconds * sampleRate) / spec.hop))
@@ -237,27 +232,6 @@ function dropLeading(spec: Spectrogram, seconds: number, sampleRate: number): Sp
     columns: spec.columns.slice(drop * spec.bins),
     columnCount: spec.columnCount - drop,
   }
-}
-
-function mergeChannels(current: Channel[], incoming: Channel[]): Channel[] {
-  const next = current.map((channel) => ({ ...channel, callsigns: [...channel.callsigns] }))
-  for (const channel of incoming) {
-    const text = channel.text.trim()
-    if (!text) continue
-    const match = next.find((item) => Math.abs(item.frequencyHz - channel.frequencyHz) < 80)
-    if (!match) {
-      next.push({ ...channel, text, callsigns: [...channel.callsigns] })
-      continue
-    }
-    if (!match.text.endsWith(text)) {
-      const gap = match.text && text && !match.text.endsWith(" ") && !text.startsWith(" ") ? " " : ""
-      match.text = `${match.text}${gap}${text}`.replace(/[ \t]{2,}/g, " ")
-    }
-    match.wpm = channel.wpm || match.wpm
-    match.snrDb = Math.max(match.snrDb, channel.snrDb)
-    match.callsigns = [...new Set([...match.callsigns, ...channel.callsigns])]
-  }
-  return next.map((channel, index) => ({ ...channel, id: index + 1 }))
 }
 
 function yieldThread() {

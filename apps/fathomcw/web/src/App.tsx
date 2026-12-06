@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleHelp, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
+import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
@@ -51,6 +51,7 @@ import {
 } from "./spot-feed"
 import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
+import { playedLength, RecordingPlayer } from "./player"
 import {
   applyLogEvents,
   buildContest,
@@ -198,6 +199,10 @@ export default function App() {
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
   const [listening, setListening] = useState(false)
+  // Playback of the recording copied offline.
+  const [player, setPlayer] = useState<RecordingPlayer | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [playSec, setPlaySec] = useState(0)
   const [monitorPrefs, setMonitorPrefs] = useState(savedMonitor)
   /** Bumped when a capture starts, so the monitor effect applies to the new chain. */
   const [monitorTick, setMonitorTick] = useState(0)
@@ -627,6 +632,7 @@ export default function App() {
     followServer.current = false
     setMode("offline")
     const token = ++requestRef.current
+    setPlayer(null)
     setBusy(true)
     setProgress(0.04)
     setFileName(file.name)
@@ -642,6 +648,9 @@ export default function App() {
         named ?? dialKhz,
         { pitchHz, sideband, dialReference, copies, masterCopies: 1, masterText },
         watchCopy(file.name),
+        (audio) => {
+          if (token === requestRef.current) setPlayer(new RecordingPlayer(audio))
+        },
       )
       if (token !== requestRef.current) return
       const kind = isIqWavName(file.name) ? "I/Q WAV" : isRawName(file.name) ? "raw / IQ" : "audio"
@@ -1031,6 +1040,65 @@ export default function App() {
     captureRef.current?.monitor.set(monitorHz, monitorPrefs.widthHz, listening && live && !inputFormat.iq, monitorPrefs.volume)
   }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq])
 
+  // A new recording (or none) stops the old one.
+  useEffect(() => {
+    setPlaying(false)
+    setPlaySec(0)
+    if (!player) return
+    player.onEnded = () => {
+      setPlaying(false)
+      setPlaySec(player.seconds)
+    }
+    return () => player.dispose()
+  }, [player])
+
+  useEffect(() => {
+    if (mode !== "offline") setPlayer(null)
+  }, [mode])
+
+  // The playhead moves about 15 times a second while playing.
+  useEffect(() => {
+    if (!player || !playing) return
+    let frame = 0
+    let last = 0
+    const step = (now: number) => {
+      if (now - last > 66) {
+        last = now
+        setPlaySec(player.position())
+      }
+      frame = window.requestAnimationFrame(step)
+    }
+    frame = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(frame)
+  }, [player, playing])
+
+  // Playback hears what Listen would: the followed station through the filter.
+  const focusOffset = focus ? focus.offsetHz : null
+  useEffect(() => {
+    player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume)
+  }, [player, focusOffset, monitorPrefs, listening])
+
+  function togglePlay() {
+    if (!player) return
+    if (player.playing) {
+      player.pause()
+      setPlaying(false)
+      setPlaySec(player.position())
+      return
+    }
+    setPlaying(true)
+    void player.play().catch(() => {
+      setPlaying(false)
+      setError("Could not play the recording on this computer's audio output.")
+    })
+  }
+
+  function seekTo(seconds: number) {
+    if (!player) return
+    player.seek(seconds)
+    setPlaySec(player.position())
+  }
+
   useEffect(() => {
     try {
       localStorage.setItem(PREFS_KEY, writePrefs(prefs))
@@ -1235,6 +1303,13 @@ export default function App() {
     }
   }
   const focusCopy = focusRow?.text ?? ""
+  // While a recording plays, copy not yet reached is dimmed.
+  const focusChannel = focus && player ? analysis?.channels.find((channel) => channel.id === focus.id) : undefined
+  const heardLength =
+    focusChannel && (playing || playSec > 0)
+      ? playedLength(focusChannel.chars, focusChannel.text.length, focusCopy, playSec)
+      : focusCopy.length
+  let segmentStart = 0
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
     if (!analysis) return []
@@ -1365,7 +1440,8 @@ export default function App() {
       else if (live) startRecording()
     } else if (key === " ") {
       event.preventDefault()
-      setWaterfall((view) => ({ ...view, paused: !view.paused }))
+      if (mode === "offline" && player) togglePlay()
+      else setWaterfall((view) => ({ ...view, paused: !view.paused }))
     } else if (key === "+" || key === "=") {
       setWaterfall((view) => ({ ...view, zoom: Math.min(8, view.zoom * 2) }))
     } else if (key === "-" || key === "_") {
@@ -1503,6 +1579,34 @@ export default function App() {
           onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
         />
+        {player && analysis ? (
+          <>
+            <div
+              className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-amber/90 shadow-[0_0_6px_rgba(240,162,2,0.8)]"
+              style={{ top: `${(playSec / Math.max(player.seconds, 0.001)) * 100}%` }}
+              data-testid="playhead"
+            />
+            <div
+              className="absolute inset-y-0 left-0 z-10 w-3 cursor-ns-resize bg-white/5 hover:bg-amber/20"
+              role="slider"
+              aria-label="Playback position (drag)"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(player.seconds)}
+              aria-valuenow={Math.round(playSec)}
+              title="Drag to move through the recording"
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId)
+                const rect = event.currentTarget.getBoundingClientRect()
+                seekTo(((event.clientY - rect.top) / (rect.height || 1)) * player.seconds)
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+                const rect = event.currentTarget.getBoundingClientRect()
+                seekTo(((event.clientY - rect.top) / (rect.height || 1)) * player.seconds)
+              }}
+            />
+          </>
+        ) : null}
         {!analysis ? (
           <div className="absolute inset-0 flex items-center justify-center p-6" data-testid="empty-state">
             <div className="max-w-md rounded-lg border border-line bg-panel/90 p-5 text-sm text-ink/90 shadow-xl">
@@ -1621,6 +1725,36 @@ export default function App() {
           </span>
         ))}
       </div>
+      {player && mode === "offline" ? (
+        <div className="flex items-center gap-3 border-t border-line px-3 py-1.5 text-xs text-muted" role="group" aria-label="Playback">
+          <Button size="sm" variant={playing ? "default" : "outline"} aria-label={playing ? "Pause" : "Play"} title="Play or pause the recording (Space)" onClick={togglePlay}>
+            {playing ? <Pause size={14} /> : <Play size={14} />}
+            {playing ? "Pause" : "Play"}
+          </Button>
+          <input
+            type="range"
+            className="min-w-0 flex-1"
+            min="0"
+            max={player.seconds}
+            step="0.1"
+            aria-label="Playback position"
+            value={playSec}
+            onChange={(event) => seekTo(Number(event.target.value))}
+          />
+          <span className="font-mono" data-testid="play-clock">
+            {formatClock(playSec)} / {formatClock(player.seconds)}
+          </span>
+          <span className="hidden xl:inline">
+            {player.recording.iq
+              ? focus
+                ? "Playing the followed station"
+                : "Follow a station to hear it"
+              : listening && focus
+                ? "Playing the followed station only"
+                : "Press L to hear only the followed station"}
+          </span>
+        </div>
+      ) : null}
       <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
         <div className="float-right ml-4 flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
           {focus?.call ? (
@@ -1633,7 +1767,7 @@ export default function App() {
               Tune
             </Button>
           ) : null}
-          {live && !inputFormat.iq ? (
+          {(live && !inputFormat.iq) || (player && mode === "offline") ? (
             <div className="flex items-center gap-2" role="group" aria-label="Listen">
               <Button
                 size="sm"
@@ -1706,6 +1840,8 @@ export default function App() {
             >
               {focusCopy
                 ? markCopy(focusCopy, focusCalls).flatMap((segment, index) => {
+                    const start = segmentStart
+                    segmentStart += segment.text.length
                     const colour =
                       segment.kind === "call"
                         ? "font-semibold text-amber"
@@ -1715,22 +1851,26 @@ export default function App() {
                             ? "text-pink-300"
                             : ""
                     // Each word is clickable: a call goes to the logger, a report or serial to the clipboard.
-                    return segment.text.split(/(\s+)/).map((piece, n) =>
-                      !piece || /^\s+$/.test(piece) ? (
+                    let at = start
+                    return segment.text.split(/(\s+)/).map((piece, n) => {
+                      const from = at
+                      at += piece.length
+                      return !piece || /^\s+$/.test(piece) ? (
                         piece
                       ) : (
                         <span
                           key={`${index}-${n}`}
                           role="button"
                           tabIndex={-1}
-                          className={`cursor-pointer rounded hover:bg-white/10 ${colour}`}
+                          data-ahead={from >= heardLength ? "" : undefined}
+                          className={`cursor-pointer rounded hover:bg-white/10 ${colour} ${from >= heardLength ? "opacity-35" : ""}`}
                           title={looksLikeCall(piece) ? "Send this call to your logger (and copy it)" : `Copy ${uncut(piece)} for the exchange`}
                           onClick={() => void takeWord(piece, focus.rfHz / 1000)}
                         >
                           {piece}
                         </span>
-                      ),
-                    )
+                      )
+                    })
                   })
                 : "…"}
             </p>
