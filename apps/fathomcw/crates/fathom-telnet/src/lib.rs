@@ -288,7 +288,7 @@ async fn session(
             spot = spots.recv() => {
                 match spot {
                     Ok(text) => {
-                        if filter.allows(&text) {
+                        if is_announcement(&text) || filter.allows(&text) {
                             write.write_all(text.as_bytes()).await?;
                             write.write_all(b"\r\n").await?;
                             write.flush().await?;
@@ -354,6 +354,34 @@ pub fn band_of(khz: f64) -> &'static str {
         50_000.0..=54_000.0 => "6",
         _ => "CW",
     }
+}
+
+/// The line CW Skimmer sends to every client when the operator clicks a call.
+/// Loggers read it to put the call in their entry window (`call` empty for a
+/// click on an empty part of the band).
+#[must_use]
+pub fn click_line(call: &str, khz: f64) -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_secs())
+        .unwrap_or(0);
+    click_line_at(call, khz, &fathom_core::hhmm_from_unix(secs))
+}
+
+fn click_line_at(call: &str, khz: f64, hhmm: &str) -> String {
+    let call: String = call
+        .trim()
+        .to_ascii_uppercase()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '/')
+        .take(16)
+        .collect();
+    format!("To ALL de SKIMMER <{hhmm}Z> : Clicked on \"{call}\" at {khz:.1}")
+}
+
+/// Announcements go to every client, whatever spot filter it set.
+fn is_announcement(line: &str) -> bool {
+    line.starts_with("To ALL de ")
 }
 
 fn utc_stamp() -> String {
@@ -674,6 +702,21 @@ impl SpotGate {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn click_announcement_matches_cw_skimmer() {
+        assert_eq!(
+            click_line_at("ti8/dl4mo", 14012.94, "2014"),
+            "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL4AXMO\" at 14012.9"
+        );
+        assert_eq!(
+            click_line_at("K1\"JT", 7030.0, "0000"),
+            "To ALL de SKIMMER <0000Z> : Clicked on \"K1JT\" at 7030.0"
+        );
+        assert!(is_announcement(&click_line("K1JT", 7030.0)));
+        assert!(!ClientFilter::default().allows(&click_line("K1JT", 7030.0)));
+    }
+
     use super::*;
     use fathom_core::{format_cluster_spot, SkimQuality, Spot};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

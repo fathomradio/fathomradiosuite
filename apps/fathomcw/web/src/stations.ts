@@ -93,6 +93,11 @@ export function baseCall(call: string): string {
   return parts.reduce((best, part) => (part.length > best.length ? part : best))
 }
 
+/** A callsign shape, portable calls included: K1JT, K1JT/4, DL/K1JT. */
+export function looksLikeCall(word: string): boolean {
+  return CALL_SHAPE.test(baseCall(word))
+}
+
 /** Split copy into words worth colouring: calls, cue words, and reports. */
 export function markCopy(text: string, calls: string[]): CopySegment[] {
   const wanted = new Set(calls.flatMap((call) => [call.toUpperCase(), baseCall(call)]))

@@ -26,7 +26,7 @@ import {
   type TrackedSpot,
 } from "./spots-view"
 import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
-import { markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
+import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
 import { Recorder, dialFromName, formatClock, isIqWavName, recordingName } from "./recorder"
 import { Drawer, Field, Group, inputClass } from "./components/Drawer"
@@ -37,7 +37,32 @@ import { BAND_PLAN, US_LICENSE_MARKS, addBookmark, offsetForRf, removeBookmark, 
 import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
-import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, setSpotTune, type SpotFeedStatus } from "./spot-feed"
+import {
+  announceClick,
+  describeFeed,
+  listenN1mm,
+  pollN1mm,
+  publishSpots,
+  readSpotFeed,
+  saveSpotCall,
+  setSpotTune,
+  type LogStatus,
+  type SpotFeedStatus,
+} from "./spot-feed"
+import { parseCty } from "./cty"
+import {
+  applyLogEvents,
+  buildContest,
+  describeStatus,
+  mergeLog,
+  readLog,
+  readSavedLog,
+  removeContact,
+  spotStatus,
+  uncut,
+  type Contact,
+  type SpotStatus,
+} from "./contest"
 
 function savedSettings() {
   try {
@@ -75,6 +100,25 @@ function savedPrefs(): Prefs {
   }
 }
 
+const LOG_KEY = "fathom.log"
+const CTY_KEY = "fathom.cty"
+
+function savedText(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** Colours for a contest spot: dupes fade and strike out, new multipliers stand out. */
+const STATUS_CLASS: Record<SpotStatus, string> = {
+  dupe: "line-through opacity-50",
+  mult: "font-bold text-rose-400",
+  new: "",
+  unknown: "",
+}
+
 function savedMonitor() {
   try {
     return readMonitor(localStorage.getItem(MONITOR_KEY))
@@ -87,6 +131,19 @@ export default function App() {
   const [initialSettings] = useState(savedSettings)
   const [prefs, setPrefs] = useState(savedPrefs)
   const setPref = useCallback(<K extends keyof Prefs>(key: K, value: Prefs[K]) => setPrefs((old) => ({ ...old, [key]: value })), [])
+  const [ctyText, setCtyText] = useState(() => savedText(CTY_KEY) ?? "")
+  const cty = useMemo(() => (ctyText ? parseCty(ctyText) : null), [ctyText])
+  const [contestLog, setContestLog] = useState<Contact[]>(() => readSavedLog(savedText(LOG_KEY)))
+  const contest = useMemo(() => buildContest(contestLog, prefs.contestMults, cty), [contestLog, prefs.contestMults, cty])
+  const contestOn = contestLog.length > 0 || prefs.contestMults !== "none"
+  const statusOf = (callsign: string, frequencyKhz: number): SpotStatus =>
+    contestOn ? spotStatus({ callsign, frequencyKhz }, contest, { mults: prefs.contestMults, dupes: prefs.contestDupes }, cty) : "unknown"
+  const [n1mmStatus, setN1mmStatus] = useState<LogStatus | null>(null)
+  const [n1mmTyped, setN1mmTyped] = useState(prefs.n1mmAddress)
+  const n1mmSeq = useRef(0)
+  const [clearArmed, setClearArmed] = useState(false)
+  const ctyRef = useRef<HTMLInputElement>(null)
+  const logRef = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>(() => startingMode(savedPrefs(), hasTauri()))
   const [settingsTab, setSettingsTab] = useState("station")
   const [helpOpen, setHelpOpen] = useState(false)
@@ -1006,6 +1063,105 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [shownDial])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOG_KEY, JSON.stringify(contestLog))
+    } catch {
+      // Storage full or refused: the log still holds for this visit.
+    }
+  }, [contestLog])
+  useEffect(() => {
+    try {
+      if (ctyText) localStorage.setItem(CTY_KEY, ctyText)
+      else localStorage.removeItem(CTY_KEY)
+    } catch {
+      // Storage full or refused: reload cty.dat next time.
+    }
+  }, [ctyText])
+
+  // N1MM+ contact broadcasts, desktop app only, and only when turned on.
+  useEffect(() => {
+    if (!shell) return
+    let stopped = false
+    if (!prefs.n1mmListen) {
+      void listenN1mm(null).then((status) => {
+        if (!stopped) setN1mmStatus(status)
+      })
+      return () => {
+        stopped = true
+      }
+    }
+    const take = (status: LogStatus | null) => {
+      if (stopped || !status) return
+      setN1mmStatus(status)
+      if (status.events.length) {
+        n1mmSeq.current = status.events[status.events.length - 1].seq
+        setContestLog((log) => applyLogEvents(log, status.events))
+      }
+    }
+    void listenN1mm(prefs.n1mmAddress).then(take)
+    const timer = window.setInterval(() => void pollN1mm(n1mmSeq.current).then(take), 2000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [shell, prefs.n1mmListen, prefs.n1mmAddress])
+
+  async function takeCty(file: File) {
+    const text = await file.text()
+    const parsed = parseCty(text)
+    if (parsed.entities < 10) {
+      setError(`${file.name} does not look like a cty.dat file.`)
+      return
+    }
+    setCtyText(text)
+    setStatus(`Loaded ${file.name}: ${parsed.entities} countries.`)
+  }
+
+  async function takeLog(file: File) {
+    const contacts = readLog(await file.text())
+    if (!contacts.length) {
+      setError(`No contacts with a call and a band were found in ${file.name}.`)
+      return
+    }
+    setContestLog((log) => mergeLog(log, contacts))
+    setStatus(`Read ${contacts.length} contacts from ${file.name}.`)
+  }
+
+  /** Mark the followed call worked on its band, or unmark it. */
+  function toggleWorked() {
+    if (!focus?.call) {
+      setStatus("Follow a station with a call first (click it, or press ↑ / ↓).")
+      return
+    }
+    const band = bandOf(focus.rfHz / 1000)
+    if (!band) return
+    const call = focus.call.toUpperCase()
+    const known = contestLog.some((qso) => qso.call === call && qso.band === band)
+    setContestLog((log) => (known ? removeContact(log, call, band) : mergeLog(log, [{ call, band }])))
+    setStatus(known ? `${call} is no longer marked worked on ${band} m.` : `${call} marked worked on ${band} m.`)
+  }
+
+  /** CW Skimmer's click line for loggers on the spot port. Quiet when there is no port. */
+  function tellLogger(call: string, khz: number) {
+    if (call) void announceClick(call, khz, listener, apiToken())
+  }
+
+  /** A word in the copy: a call goes to the logger, anything else to the clipboard, cut numbers spelled out. */
+  async function takeWord(word: string, khz: number) {
+    const clean = word.trim().replace(/^<|>$/g, "")
+    if (!clean) return
+    const isCall = looksLikeCall(clean)
+    const text = isCall ? clean.toUpperCase() : uncut(clean)
+    if (isCall) tellLogger(text, khz)
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus(isCall ? `${text} sent to your logger and copied.` : `Copied ${text} for the exchange.`)
+    } catch {
+      setStatus(isCall ? `${text} sent to your logger.` : `Could not reach the clipboard. The word is ${text}.`)
+    }
+  }
+
   const watchRules = useMemo(() => parseWatchList(prefs.watchList), [prefs.watchList])
   useEffect(() => {
     const fresh = newAlerts(analysis?.spots ?? [], watchRules, alertMemory.current, Date.now())
@@ -1204,6 +1360,8 @@ export default function App() {
       setSettingsOpen((open) => !open)
     } else if (key === "b" || key === "B") {
       bookmarkHere()
+    } else if (key === "w" || key === "W") {
+      toggleWorked()
     } else if (key === "?") {
       setHelpOpen(true)
     }
@@ -1212,6 +1370,7 @@ export default function App() {
   /** Follow a station, and tune the radio to it unless the operator set clicks to only follow. */
   async function pickStation(mark: StationMark, force = false) {
     setSelectedRf(mark.rfHz)
+    tellLogger(mark.call, mark.rfHz / 1000)
     // Without a radio there is nothing to move: following it here is enough.
     if (!catConnected && !listener) return
     if (prefs.click === "follow" && !force) return
@@ -1276,6 +1435,7 @@ export default function App() {
   }
 
   async function clickSpot(spot: Spot) {
+    tellLogger(spot.callsign, (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000) / 1000)
     // A spot keeps the RF it was heard on. Its audio offset only meant that
     // frequency under the dial it was copied on, which may have moved since.
     if (typeof spot.rfHz !== "number" || !Number.isFinite(spot.rfHz)) {
@@ -1400,23 +1560,29 @@ export default function App() {
         <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
+            const status = label.mark.call ? statusOf(label.mark.call, label.mark.rfHz / 1000) : "unknown"
             return (
               <button
                 key={label.mark.id}
                 type="button"
                 data-station={label.mark.call || undefined}
                 data-watched={star || undefined}
+                data-contest={status === "unknown" ? undefined : status}
                 className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[11px] leading-4 shadow ${
                   focus?.id === label.mark.id
                     ? "border-amber bg-amber text-abyss"
                     : star
                       ? "border-pink-400 bg-pink-500/25 font-semibold text-pink-200"
-                      : label.mark.confirmed
+                      : status === "mult"
+                        ? "border-rose-400 bg-rose-500/25 font-bold text-rose-200"
+                        : status === "dupe"
+                          ? "border-line bg-abyss/60 text-ink/40 line-through"
+                          : label.mark.confirmed
                         ? "border-amber/70 bg-abyss/85 font-semibold text-amber"
                         : "border-line bg-abyss/75 text-ink/80"
                 }`}
                 style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
-                title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}`}
+                title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}`}
                 onClick={() => void pickStation(label.mark)}
                 onDoubleClick={() => void pickStation(label.mark, true)}
               >
@@ -1498,6 +1664,20 @@ export default function App() {
                 {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.calling ? " · calling CQ" : ""}
                 {focus.confirmed ? " · confirmed" : ""}
               </span>
+              {focus.call && statusOf(focus.call, focus.rfHz / 1000) !== "unknown" ? (
+                <span
+                  className={`rounded px-1.5 text-xs ${
+                    statusOf(focus.call, focus.rfHz / 1000) === "mult"
+                      ? "bg-rose-500/25 font-bold text-rose-300"
+                      : statusOf(focus.call, focus.rfHz / 1000) === "dupe"
+                        ? "bg-white/5 text-muted"
+                        : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                  data-testid="contest-status"
+                >
+                  {describeStatus(statusOf(focus.call, focus.rfHz / 1000))}
+                </span>
+              ) : null}
             </div>
             <p
               className="mt-2 max-h-24 overflow-auto font-mono leading-relaxed text-foam"
@@ -1505,22 +1685,33 @@ export default function App() {
               data-testid="tuned-copy"
             >
               {focusCopy
-                ? markCopy(focusCopy, focusCalls).map((segment, index) => (
-                    <span
-                      key={index}
-                      className={
-                        segment.kind === "call"
-                          ? "font-semibold text-amber"
-                          : segment.kind === "cue"
-                            ? "text-sky-300"
-                            : segment.kind === "report"
-                              ? "text-pink-300"
-                              : undefined
-                      }
-                    >
-                      {segment.text}
-                    </span>
-                  ))
+                ? markCopy(focusCopy, focusCalls).flatMap((segment, index) => {
+                    const colour =
+                      segment.kind === "call"
+                        ? "font-semibold text-amber"
+                        : segment.kind === "cue"
+                          ? "text-sky-300"
+                          : segment.kind === "report"
+                            ? "text-pink-300"
+                            : ""
+                    // Each word is clickable: a call goes to the logger, a report or serial to the clipboard.
+                    return segment.text.split(/(\s+)/).map((piece, n) =>
+                      !piece || /^\s+$/.test(piece) ? (
+                        piece
+                      ) : (
+                        <span
+                          key={`${index}-${n}`}
+                          role="button"
+                          tabIndex={-1}
+                          className={`cursor-pointer rounded hover:bg-white/10 ${colour}`}
+                          title={looksLikeCall(piece) ? "Send this call to your logger (and copy it)" : `Copy ${uncut(piece)} for the exchange`}
+                          onClick={() => void takeWord(piece, focus.rfHz / 1000)}
+                        >
+                          {piece}
+                        </span>
+                      ),
+                    )
+                  })
                 : "…"}
             </p>
           </>
@@ -1614,6 +1805,7 @@ export default function App() {
           <tbody>
             {listedSpots.map((spot, index) => {
               const star = Boolean(watched(spot.callsign, watchRules))
+              const status = statusOf(spot.callsign, spot.frequencyKhz)
               return (
                 <tr
                   key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
@@ -1627,14 +1819,23 @@ export default function App() {
                   }
                   onClick={() => {
                     if (prefs.click === "tune") void clickSpot(spot)
-                    else if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                    else {
+                      if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                      tellLogger(spot.callsign, spot.frequencyKhz)
+                    }
                   }}
                   onDoubleClick={() => void clickSpot(spot)}
                 >
                   <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
-                  <td className={`px-3 py-1.5 font-mono ${star ? "font-semibold text-pink-300" : spot.confirmed ? "text-amber" : "text-muted"}`}>
+                  <td
+                    className={`px-3 py-1.5 font-mono ${star ? "font-semibold text-pink-300" : spot.confirmed ? "text-amber" : "text-muted"}`}
+                    data-contest={status === "unknown" ? undefined : status}
+                  >
                     {star ? "★ " : ""}
-                    {spot.callsign}
+                    <span className={STATUS_CLASS[status]} title={describeStatus(status) || undefined}>
+                      {spot.callsign}
+                    </span>
+                    {status === "mult" ? <span className="ml-1 text-[9px] font-bold text-rose-400">MULT</span> : null}
                     <ActivityTag spot={spot} />
                     {spot.confirmed ? null : <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>}
                   </td>
@@ -1734,6 +1935,7 @@ export default function App() {
     { id: "radio", label: "Radio" },
     { id: "decoder", label: "Decoder" },
     { id: "spots", label: "Spots & alerts" },
+    { id: "contest", label: "Contest" },
     { id: "waterfall", label: "Waterfall" },
     { id: "bookmarks", label: "Bookmarks" },
     { id: "display", label: "Display" },
@@ -2311,6 +2513,127 @@ export default function App() {
               <input type="checkbox" aria-label="US license edges" checked={prefs.usEdges} disabled={!prefs.bandPlan} onChange={(event) => setPref("usEdges", event.target.checked)} />
             </Field>
           </Group>
+        ) : null}
+        {settingsTab === "contest" ? (
+          <>
+            <Group title="Dupes and multipliers">
+              <p className="mb-2 text-xs text-muted">
+                Spots and waterfall labels show <span className="text-ink/40 line-through">dupes</span> faded and{" "}
+                <span className="font-bold text-rose-400">new multipliers</span> in red. Press W to mark the followed call worked by hand.
+              </p>
+              <Field label="Multipliers" hint="Country and zone need a cty.dat file. WPX needs nothing.">
+                <select className={sel} aria-label="Multipliers" value={prefs.contestMults} onChange={(event) => setPref("contestMults", event.target.value as Prefs["contestMults"])}>
+                  <option value="none">None (dupes only)</option>
+                  <option value="dxcc-band">Country per band (ARRL DX)</option>
+                  <option value="zone-band">CQ zone per band</option>
+                  <option value="cqww">Country and zone per band (CQ WW)</option>
+                  <option value="wpx">Prefix once (CQ WPX)</option>
+                </select>
+              </Field>
+              <Field label="Dupes" hint="Most contests count each band again.">
+                <select className={sel} aria-label="Dupe rule" value={prefs.contestDupes} onChange={(event) => setPref("contestDupes", event.target.value as Prefs["contestDupes"])}>
+                  <option value="band">Once per band</option>
+                  <option value="contest">Once per contest</option>
+                </select>
+              </Field>
+              <Field label="cty.dat" hint="The country file your logger uses (from country-files.com). Load it from disk; Fathom never downloads it.">
+                <Button size="sm" variant="outline" onClick={() => ctyRef.current?.click()}>
+                  {cty ? `${cty.entities} countries loaded` : "Load cty.dat"}
+                </Button>
+                {cty ? (
+                  <Button size="sm" variant="outline" onClick={() => setCtyText("")}>
+                    Unload
+                  </Button>
+                ) : null}
+                <input
+                  ref={ctyRef}
+                  className="hidden"
+                  type="file"
+                  aria-label="cty.dat file"
+                  accept=".dat,.txt,text/plain"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void takeCty(file)
+                    event.target.value = ""
+                  }}
+                />
+              </Field>
+              {prefs.contestMults !== "none" && prefs.contestMults !== "wpx" && !cty ? (
+                <p className="text-xs text-amber">Load cty.dat to see country and zone multipliers.</p>
+              ) : null}
+            </Group>
+            <Group title="Your log">
+              <Field label="Worked" hint="Import an ADIF or Cabrillo file. Importing again adds only what is new.">
+                <span className="font-mono text-xs" data-testid="log-count">
+                  {contestLog.length} {contestLog.length === 1 ? "contact" : "contacts"}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => logRef.current?.click()}>
+                  Import log
+                </Button>
+                <Button
+                  size="sm"
+                  variant={clearArmed ? "default" : "outline"}
+                  disabled={!contestLog.length}
+                  onClick={() => {
+                    if (!clearArmed) {
+                      setClearArmed(true)
+                      window.setTimeout(() => setClearArmed(false), 4000)
+                      return
+                    }
+                    setContestLog([])
+                    setClearArmed(false)
+                  }}
+                >
+                  {clearArmed ? "Click again to clear" : "Clear log"}
+                </Button>
+                <input
+                  ref={logRef}
+                  className="hidden"
+                  type="file"
+                  aria-label="Log file"
+                  accept=".adi,.adif,.log,.cbr,.txt,text/plain"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void takeLog(file)
+                    event.target.value = ""
+                  }}
+                />
+              </Field>
+              {shell ? (
+                <>
+                  <Field
+                    label="N1MM+ contacts"
+                    hint="Add each contact as N1MM+ logs it. In N1MM+: Config → Configure Ports → Broadcast Data, tick Contacts, and add the address below. Only listens; nothing is sent."
+                  >
+                    <input type="checkbox" aria-label="Listen for N1MM+ contacts" checked={prefs.n1mmListen} onChange={(event) => setPref("n1mmListen", event.target.checked)} />
+                    <input
+                      className={`${inputClass} w-40 font-mono`}
+                      aria-label="N1MM+ broadcast address"
+                      value={n1mmTyped}
+                      onChange={(event) => setN1mmTyped(event.target.value)}
+                      onBlur={() => setPref("n1mmAddress", n1mmTyped.trim() || "127.0.0.1:12060")}
+                    />
+                  </Field>
+                  {prefs.n1mmListen && n1mmStatus ? (
+                    <p className={`text-xs ${n1mmStatus.error ? "text-rose-400" : "text-muted"}`}>
+                      {n1mmStatus.error
+                        ? n1mmStatus.error
+                        : n1mmStatus.listening
+                          ? `Listening on ${n1mmStatus.address} · ${n1mmStatus.received} from N1MM+`
+                          : "Starting…"}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </Group>
+            <Group title="Clicking a call">
+              <p className="text-xs text-muted">
+                Clicking a call (on the waterfall, in Spots, or in the tuned station's copy) sends CW Skimmer's click line to
+                loggers on the spot port, so a logger that reads it can put the call in its entry window. Clicking a report or
+                serial number in the copy copies it with cut numbers spelled out (5NN → 599, 1TT → 100).
+              </p>
+            </Group>
+          </>
         ) : null}
         {settingsTab === "bookmarks" ? (
           <Group title="Bookmarks">

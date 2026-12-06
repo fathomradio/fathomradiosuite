@@ -9,6 +9,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod n1mm;
 mod spots;
 mod theme;
 
@@ -243,6 +244,25 @@ fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> us
     desk.publish(&spots)
 }
 
+/// The operator clicked a call: loggers on the spot port get CW Skimmer's
+/// "Clicked on" line. Returns how many loggers were connected.
+#[tauri::command]
+fn spot_click(desk: State<'_, SpotDesk>, call: String, khz: f64) -> usize {
+    desk.announce_click(&call, khz)
+}
+
+/// Listen for N1MM+ contact broadcasts on `address`, or stop with none.
+#[tauri::command]
+fn log_listen(log: State<'_, n1mm::N1mmLog>, address: Option<String>) -> n1mm::LogStatus {
+    log.listen(address.as_deref())
+}
+
+/// Contacts N1MM+ logged (or deleted) since `since`.
+#[tauri::command]
+fn log_poll(log: State<'_, n1mm::N1mmLog>, since: u64) -> n1mm::LogStatus {
+    log.poll(since)
+}
+
 /// The desktop's Qt or GTK colours (Linux). Elsewhere the page uses the OS light/dark setting.
 #[tauri::command]
 async fn system_theme() -> theme::SystemTheme {
@@ -294,6 +314,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(ShellRadio { watch })
         .manage(desk)
+        .manage(n1mm::N1mmLog::default())
         .invoke_handler(tauri::generate_handler![
             tune_qsy,
             cat_presets,
@@ -305,6 +326,9 @@ fn main() {
             spot_set_call,
             spot_set_tune,
             publish_spots,
+            spot_click,
+            log_listen,
+            log_poll,
             system_theme
         ])
         .run(tauri::generate_context!())

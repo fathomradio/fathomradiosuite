@@ -44,8 +44,8 @@ pub use practice::{
 };
 pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
 pub use spot::{
-    activity_tag, format_cluster_spot, parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality,
-    Spot,
+    activity_tag, format_cluster_spot, hhmm_from_unix, parse_skimmer_spot, spotter_id, ParsedSpot,
+    SkimQuality, Spot,
 };
 pub use tune::{round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
 pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};

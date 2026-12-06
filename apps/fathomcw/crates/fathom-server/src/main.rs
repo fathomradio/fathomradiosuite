@@ -783,6 +783,7 @@ fn router(state: Arc<AppState>, web: PathBuf) -> Router {
         .route("/api/tune", post(set_tune))
         .route("/api/audio/device", post(set_audio_device))
         .route("/api/listener", post(set_listener))
+        .route("/api/click", post(click_call))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/api/health", get(health))
@@ -1800,6 +1801,22 @@ struct QsyBody {
     sideband: Option<String>,
     #[serde(rename = "dialReference")]
     dial_reference: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ClickBody {
+    call: String,
+    khz: f64,
+}
+
+/// The operator clicked a call in the page. Loggers on the telnet port get
+/// CW Skimmer's "Clicked on" line so they can fill their entry window.
+async fn click_call(State(state): State<Arc<AppState>>, Json(body): Json<ClickBody>) -> Json<Value> {
+    let sent = state
+        .spots
+        .send(fathom_telnet::click_line(&body.call, body.khz))
+        .unwrap_or(0);
+    Json(json!({"ok": true, "loggers": sent}))
 }
 
 async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {

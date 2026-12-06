@@ -67,3 +67,54 @@ export function describeFeed(status: SpotFeedStatus): string {
   const who = status.clients === 1 ? "1 logger" : `${status.clients} loggers`
   return `Telnet ${status.address} · ${who} connected · ${status.sent} sent`
 }
+
+/**
+ * The operator clicked a call. Loggers on the spot port get CW Skimmer's
+ * `Clicked on "CALL" at kHz` line and can put the call in their entry window.
+ * The desktop app sends it from its own port; a page served by the listener
+ * asks the listener. Returns false when neither is there.
+ */
+export async function announceClick(call: string, khz: number, viaListener: boolean, token = ""): Promise<boolean> {
+  const invoke = invoker()
+  if (invoke) {
+    try {
+      await invoke("spot_click", { call, khz })
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (!viaListener) return false
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" }
+    if (token) headers["x-api-token"] = token
+    const response = await fetch("/api/click", { method: "POST", headers, body: JSON.stringify({ call, khz }) })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+export type LogEvent = { seq: number; kind: "add" | "delete"; call: string; band: string }
+export type LogStatus = { listening: boolean; address: string; received: number; error: string | null; events: LogEvent[] }
+
+/** Start (address) or stop (null) listening for N1MM+ contact broadcasts. Desktop app only. */
+export async function listenN1mm(address: string | null): Promise<LogStatus | null> {
+  const invoke = invoker()
+  if (!invoke) return null
+  try {
+    return (await invoke("log_listen", { address })) as LogStatus
+  } catch {
+    return null
+  }
+}
+
+export async function pollN1mm(since: number): Promise<LogStatus | null> {
+  const invoke = invoker()
+  if (!invoke) return null
+  try {
+    return (await invoke("log_poll", { since })) as LogStatus
+  } catch {
+    return null
+  }
+}

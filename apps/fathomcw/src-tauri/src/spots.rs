@@ -138,6 +138,12 @@ impl SpotDesk {
         *self.tune.lock() = tune;
     }
 
+    /// Tell every logger the operator clicked `call` at `khz`, the way CW
+    /// Skimmer does, so the logger can put the call in its entry window.
+    pub fn announce_click(&self, call: &str, khz: f64) -> usize {
+        self.lines.send(fathom_telnet::click_line(call, khz)).unwrap_or(0)
+    }
+
     /// Sends what the gate lets through. Returns how many lines went out.
     pub fn publish(&self, spots: &[Spot]) -> usize {
         let now = SystemTime::now();

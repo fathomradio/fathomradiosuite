@@ -2,6 +2,7 @@
 // Everything here is cosmetic or a filter; decoder settings live in ui-settings.
 
 import { readBookmarks, type Bookmark } from "./bandplan.ts"
+import type { DupeRule, MultRule } from "./contest.ts"
 
 export const PREFS_KEY = "fathom.prefs"
 
@@ -42,6 +43,12 @@ export type Prefs = {
   /** Also mark the US Extra / General CW edges. */
   usEdges: boolean
   bookmarks: Bookmark[]
+  /** How multipliers count: none, DXCC per band, zone per band, CQWW (both), WPX prefix. */
+  contestMults: MultRule
+  contestDupes: DupeRule
+  /** Listen for N1MM+ contact broadcasts (desktop app). Off unless turned on. */
+  n1mmListen: boolean
+  n1mmAddress: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -69,6 +76,10 @@ export const DEFAULT_PREFS: Prefs = {
   bandPlan: true,
   usEdges: false,
   bookmarks: [],
+  contestMults: "none",
+  contestDupes: "band",
+  n1mmListen: false,
+  n1mmAddress: "127.0.0.1:12060",
 }
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -117,6 +128,11 @@ export function readPrefs(raw: string | null): Prefs {
     bandPlan: bool(parsed.bandPlan, d.bandPlan),
     usEdges: bool(parsed.usEdges, d.usEdges),
     bookmarks: readBookmarks(parsed.bookmarks),
+    contestMults: pick(parsed.contestMults, ["none", "dxcc-band", "zone-band", "cqww", "wpx"] as const, d.contestMults),
+    contestDupes: pick(parsed.contestDupes, ["band", "contest"] as const, d.contestDupes),
+    n1mmListen: bool(parsed.n1mmListen, d.n1mmListen),
+    n1mmAddress:
+      typeof parsed.n1mmAddress === "string" && parsed.n1mmAddress.trim() ? parsed.n1mmAddress.trim().slice(0, 64) : d.n1mmAddress,
   }
 }
 
@@ -134,9 +150,12 @@ export const SPOTS_WIDTH_PX: Record<PaneWidth, number> = { narrow: 300, normal: 
 
 // --- Backup ---------------------------------------------------------------
 
-/** Every saved setting is under this prefix. The listener API token is not exported. */
+/**
+ * Every saved setting is under this prefix. The listener API token is not
+ * exported, and neither is the loaded cty.dat (a reference file, reload it).
+ */
 const PREFIX = "fathom."
-const PRIVATE = new Set(["fathom.apiToken"])
+const PRIVATE = new Set(["fathom.apiToken", "fathom.cty"])
 
 export type Backup = { app: "fathom"; version: 1; savedAt: string; settings: Record<string, string> }
 

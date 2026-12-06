@@ -14,6 +14,7 @@ export const SHORTCUTS: [string, string][] = [
   ["F", "Fit the waterfall to the receiver passband"],
   ["[ / ]", "Previous or next band (with a radio)"],
   ["B", "Bookmark the followed station (or the tuned frequency)"],
+  ["W", "Mark the followed call worked (contest dupes)"],
   ["S", "Settings"],
   ["?", "This help"],
 ]
