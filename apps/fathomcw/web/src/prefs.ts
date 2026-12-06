@@ -155,7 +155,8 @@ export const SPOTS_WIDTH_PX: Record<PaneWidth, number> = { narrow: 300, normal: 
  * exported, and neither is the loaded cty.dat (a reference file, reload it).
  */
 const PREFIX = "fathom."
-const PRIVATE = new Set(["fathom.apiToken", "fathom.cty"])
+// PSK Reporter stays off on a restored computer until turned on there.
+const PRIVATE = new Set(["fathom.apiToken", "fathom.cty", "fathom.psk"])
 
 export type Backup = { app: "fathom"; version: 1; savedAt: string; settings: Record<string, string> }
 

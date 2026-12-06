@@ -72,6 +72,10 @@ pub struct FileConfig {
     pub qth: Option<String>,
     #[serde(alias = "api-token")]
     pub api_token: Option<String>,
+    /// Upload confirmed spots to PSK Reporter. Off unless set to true.
+    #[serde(alias = "psk-reporter")]
+    pub psk_reporter: Option<bool>,
+    pub antenna: Option<String>,
 }
 
 /// Flags the operator actually passed. `None` means "use the file, or the default".
@@ -113,6 +117,8 @@ pub struct ServeOverrides {
     pub grid: Option<String>,
     pub qth: Option<String>,
     pub api_token: Option<String>,
+    pub psk_reporter: Option<bool>,
+    pub antenna: Option<String>,
 }
 
 /// The listener settings after the file and the CLI have been merged.
@@ -155,6 +161,9 @@ pub struct ServeSettings {
     pub qth: String,
     pub api_token: Option<String>,
     pub config_path: Option<PathBuf>,
+    /// Off by default: PSK Reporter is the operator's choice.
+    pub psk_reporter: bool,
+    pub antenna: String,
 }
 
 impl ServeSettings {
@@ -199,6 +208,8 @@ impl ServeSettings {
             qth: String::new(),
             api_token: None,
             config_path: None,
+            psk_reporter: false,
+            antenna: String::new(),
         }
     }
 }
@@ -340,6 +351,12 @@ pub fn resolve(
             .clone()
             .or_else(|| nonempty(file.api_token.clone())),
         config_path,
+        psk_reporter: cli.psk_reporter.or(file.psk_reporter).unwrap_or(false),
+        antenna: cli
+            .antenna
+            .clone()
+            .or_else(|| file.antenna.clone())
+            .unwrap_or_default(),
     })
 }
 

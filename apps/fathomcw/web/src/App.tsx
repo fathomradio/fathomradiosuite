@@ -53,6 +53,17 @@ import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import { playedLength, RecordingPlayer } from "./player"
 import {
+  configurePsk,
+  describePsk,
+  normalizeGrid,
+  PSK_KEY,
+  pskBlocker,
+  readPsk,
+  readPskSettings,
+  type PskSettings,
+  type PskStatus,
+} from "./psk-reporter"
+import {
   applyLogEvents,
   buildContest,
   describeStatus,
@@ -214,6 +225,16 @@ export default function App() {
   const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
   const [spotCall, setSpotCall] = useState("")
   const [spotCallError, setSpotCallError] = useState("")
+  // PSK Reporter: off unless the operator turns it on.
+  const [pskSettings, setPskSettings] = useState<PskSettings>(() => {
+    try {
+      return readPskSettings(localStorage.getItem(PSK_KEY))
+    } catch {
+      return readPskSettings(null)
+    }
+  })
+  const [pskStatus, setPskStatus] = useState<PskStatus | null>(null)
+  const [pskError, setPskError] = useState("")
   const shell = hasTauri()
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
@@ -1077,6 +1098,72 @@ export default function App() {
   useEffect(() => {
     player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume)
   }, [player, focusOffset, monitorPrefs, listening])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PSK_KEY, JSON.stringify(pskSettings))
+    } catch {
+      // Private mode: it just won't be remembered.
+    }
+  }, [pskSettings])
+
+  // The desktop app reports only while this is on, as the spot port's call.
+  const spotterCall = spotFeed?.call ?? ""
+  useEffect(() => {
+    if (!shell || listener) return
+    let stale = false
+    void configurePsk(pskSettings, false).then((reply) => {
+      if (stale) return
+      setPskStatus(reply.status)
+      if (reply.error && pskSettings.enabled) {
+        setPskError(reply.error)
+        setPskSettings((old) => ({ ...old, enabled: false }))
+      }
+    })
+    return () => {
+      stale = true
+    }
+  }, [shell, listener, pskSettings, spotterCall])
+
+  // A listener keeps its own setting (its config file or --psk-reporter).
+  const pskVisible = settingsOpen && settingsTab === "station"
+  useEffect(() => {
+    if (!pskVisible || (!shell && !listener)) return
+    let stop = false
+    const tick = () =>
+      void readPsk(listener).then((status) => {
+        if (stop || !status) return
+        setPskStatus(status)
+        if (listener) setPskSettings((old) => (old.enabled === status.enabled ? old : { ...old, enabled: status.enabled, grid: status.grid || old.grid }))
+      })
+    tick()
+    const id = window.setInterval(tick, 10_000)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [pskVisible, shell, listener])
+
+  async function setPskOn(on: boolean) {
+    setPskError("")
+    if (on) {
+      const blocker = listener ? (normalizeGrid(pskSettings.grid) ? null : pskBlocker("x", pskSettings.grid)) : pskBlocker(spotterCall, pskSettings.grid)
+      if (blocker) {
+        setPskError(blocker)
+        return
+      }
+    }
+    const next = { ...pskSettings, enabled: on, grid: normalizeGrid(pskSettings.grid) ?? pskSettings.grid }
+    if (listener) {
+      const reply = await configurePsk(next, true)
+      if (reply.status) setPskStatus(reply.status)
+      if (reply.error) {
+        setPskError(reply.error)
+        return
+      }
+    }
+    setPskSettings(next)
+  }
 
   function togglePlay() {
     if (!player) return
@@ -2478,6 +2565,52 @@ export default function App() {
               ) : (
                 <p className="text-xs text-muted">
                   The telnet spot port runs in the desktop app and on the Linux listener. This browser tab can still export CSV and ADIF from the spot list.
+                </p>
+              )}
+            </Group>
+            <Group title="PSK Reporter">
+              {shell || listener ? (
+                <div role="group" aria-label="PSK Reporter">
+                  <p className="mb-2 text-xs text-muted">
+                    Off unless you turn it on. When on, {listener ? "the listener" : "Fathom"} sends pskreporter.info your call, grid and antenna, and every
+                    confirmed station it copies (call, frequency, SNR, time), at most every five minutes. Busted calls are never sent.
+                  </p>
+                  <Field label="Grid square" hint="Your Maidenhead locator, 4 or 6 characters.">
+                    <input
+                      className={`${inputClass} w-24 font-mono`}
+                      aria-label="PSK Reporter grid"
+                      placeholder="FN42hn"
+                      value={pskSettings.grid}
+                      disabled={pskSettings.enabled}
+                      onChange={(event) => setPskSettings((old) => ({ ...old, grid: event.target.value.trim().slice(0, 6) }))}
+                    />
+                  </Field>
+                  <Field label="Antenna" hint="Optional. Shown on the PSK Reporter map.">
+                    <input
+                      className={`${inputClass} w-48`}
+                      aria-label="PSK Reporter antenna"
+                      placeholder="Inverted V at 12 m"
+                      value={pskSettings.antenna}
+                      disabled={pskSettings.enabled}
+                      onChange={(event) => setPskSettings((old) => ({ ...old, antenna: event.target.value.slice(0, 64) }))}
+                    />
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      aria-label="Report spots to PSK Reporter"
+                      checked={pskSettings.enabled}
+                      onChange={(event) => void setPskOn(event.target.checked)}
+                    />
+                    Report my confirmed spots to PSK Reporter
+                  </label>
+                  <p className={`mt-2 text-xs ${pskError || pskStatus?.error ? "text-red-300" : "text-ink"}`} data-testid="psk-status">
+                    {pskError || describePsk(pskStatus)}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  PSK Reporter uploads run in the desktop app and on the Linux listener, and are off until you turn them on.
                 </p>
               )}
             </Group>

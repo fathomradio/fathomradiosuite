@@ -758,6 +758,7 @@ name = "fathom-desktop"
 version = "0.1.0"
 dependencies = [
  "fathom-core",
+ "fathom-pskreporter",
  "fathom-rig",
  "fathom-telnet",
  "parking_lot",
@@ -767,6 +768,16 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-window-state",
  "tokio",
+]
+
+[[package]]
+name = "fathom-pskreporter"
+version = "0.1.0"
+dependencies = [
+ "fathom-core",
+ "parking_lot",
+ "serde",
+ "tracing",
 ]
 
 [[package]]

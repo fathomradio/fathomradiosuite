@@ -27,6 +27,12 @@ audio = true
 # grid = "FN31"
 # qth = ""
 # telnet_password = ""
+
+# PSK Reporter: off unless set to true. Needs your call and grid above. Sends
+# your call, grid and antenna plus each confirmed station heard (call,
+# frequency, SNR, time) to pskreporter.info, at most every five minutes.
+# psk_reporter = false
+# antenna = ""
 # master_scp = "/var/lib/fathom/MASTER.SCP"
 # copies = 2
 # master_copies = 1

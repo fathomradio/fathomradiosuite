@@ -223,6 +223,10 @@ Please enter your callsign:
 
 The spotter is `--call` plus `-#` (`--call N0CALL` sends `N0CALL-#`). After the callsign the client gets `W1AW de FATHOM <date> <time>Z Fathom >`. Set `--telnet-password` only if you also type that password in the logger; otherwise the port asks for the callsign and nothing else. `--grid` and `--qth` are reported by `SKIMMER/SETT` and can be left empty. The socket uses TCP keepalives (30 seconds idle, then every 10 seconds).
 
+### PSK Reporter (off by default)
+
+Fathom never reports to PSK Reporter unless you turn it on. In the desktop app it is Settings → Station → PSK Reporter (your spot-port call plus a grid square). On the listener pass `--psk-reporter --grid FN42` (with a real `--call`), set `psk_reporter = true` in the config file, or turn it on from the page. When on, confirmed calls go to `report.pskreporter.info` as mode CW with frequency, SNR and time, in one datagram at most every five minutes; each call at most once per five minutes and once an hour on the same band. Busted calls are never sent. A settings backup does not carry this switch, so a restored computer starts with it off.
+
 Commands, any mix of case:
 
 | Command | What it does |

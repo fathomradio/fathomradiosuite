@@ -198,6 +198,12 @@ enum Command {
         grid: Option<String>,
         #[arg(long)]
         qth: Option<String>,
+        /// Upload confirmed spots to PSK Reporter (needs --call and --grid). Off by default.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        psk_reporter: Option<bool>,
+        /// Antenna description PSK Reporter shows, e.g. "Inverted V".
+        #[arg(long)]
+        antenna: Option<String>,
         /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
         #[arg(long)]
         api_token: Option<String>,
@@ -305,6 +311,10 @@ struct AppState {
     telnet_ready: Arc<AtomicBool>,
     telnet_clients: Arc<AtomicUsize>,
     last_sample_ms: AtomicU64,
+    /// PSK Reporter uploads; off unless turned on.
+    psk: fathom_pskreporter::PskReporter,
+    psk_grid: Mutex<String>,
+    psk_antenna: Mutex<String>,
 }
 
 #[derive(Clone)]
@@ -463,6 +473,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             grid,
             qth,
             api_token,
+            psk_reporter,
+            antenna,
         } => {
             let (file, config_path) = config::load_config(config)?;
             let settings = config::resolve(
@@ -503,6 +515,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     grid,
                     qth,
                     api_token,
+                    psk_reporter,
+                    antenna,
                 },
                 &file,
                 config_path,
@@ -663,7 +677,16 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         telnet_ready: Arc::clone(&telnet_ready),
         telnet_clients: Arc::clone(&telnet_clients),
         last_sample_ms: AtomicU64::new(0),
+        psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
+        psk_grid: Mutex::new(args.grid.clone()),
+        psk_antenna: Mutex::new(args.antenna.clone()),
     });
+    if args.psk_reporter {
+        match state.psk.configure(true, &args.call, &args.grid, &args.antenna) {
+            Ok(_) => println!("PSK Reporter on: reporting as {} in {}", args.call, args.grid),
+            Err(err) => eprintln!("PSK Reporter stays off: {err}"),
+        }
+    }
 
     let telnet_addr = args.telnet.to_string();
     let telnet_tx = spots_tx.clone();
@@ -1225,6 +1248,9 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
             "clients": state.telnet_clients.load(Ordering::Relaxed),
         },
         "lastSampleAgeMs": sample_age_ms(&state),
+        "pskReporter": state.psk.status(),
+        "pskGrid": *state.psk_grid.lock(),
+        "pskAntenna": *state.psk_antenna.lock(),
     }))
 }
 
@@ -2008,6 +2034,8 @@ fn send_cluster(state: &AppState, spots: &[Spot]) {
         state.spot_history.lock().push(line.clone());
         let _ = state.spots.send(line);
     }
+    // Nothing happens unless PSK Reporter was turned on.
+    state.psk.offer(spots);
 }
 
 fn print_judged(spotter: &str, judged: &QualityUpdate) {
@@ -2138,6 +2166,12 @@ struct ListenerBody {
     ppm: Option<i32>,
     #[serde(rename = "centerHz")]
     center_hz: Option<u64>,
+    #[serde(rename = "pskReporter")]
+    psk_reporter: Option<bool>,
+    #[serde(rename = "pskGrid")]
+    psk_grid: Option<String>,
+    #[serde(rename = "pskAntenna")]
+    psk_antenna: Option<String>,
 }
 
 async fn set_listener(
@@ -2191,9 +2225,25 @@ async fn set_listener(
         }
         *state.dial_khz.lock() = hz as f64 / 1000.0;
     }
+    let mut psk_error: Option<String> = None;
+    if let Some(grid) = body.psk_grid {
+        *state.psk_grid.lock() = grid;
+    }
+    if let Some(antenna) = body.psk_antenna {
+        *state.psk_antenna.lock() = antenna;
+    }
+    if let Some(on) = body.psk_reporter {
+        let grid = state.psk_grid.lock().clone();
+        let antenna = state.psk_antenna.lock().clone();
+        if let Err(err) = state.psk.configure(on, &state.spotter, &grid, &antenna) {
+            psk_error = Some(err);
+        }
+    }
     let hf = state.rtl_hf.lock().clone();
     Json(json!({
-        "ok": true,
+        "ok": psk_error.is_none(),
+        "reason": psk_error,
+        "pskReporter": state.psk.status(),
         "sensitivity": *state.sensitivity.lock(),
         "noiseBlanker": state.noise_blanker.lock().label(),
         "squelchDb": *state.squelch_db.lock(),
@@ -2371,6 +2421,9 @@ mod tests {
             telnet_ready: Arc::new(AtomicBool::new(true)),
             telnet_clients: Arc::new(AtomicUsize::new(0)),
             last_sample_ms: AtomicU64::new(0),
+            psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
+            psk_grid: Mutex::new(String::new()),
+            psk_antenna: Mutex::new(String::new()),
         })
     }
 

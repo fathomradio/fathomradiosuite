@@ -244,6 +244,28 @@ fn spot_set_tune(desk: State<'_, SpotDesk>, tune: TuneRequest) -> Result<(), Str
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PskRequest {
+    enabled: bool,
+    #[serde(default)]
+    grid: String,
+    #[serde(default)]
+    antenna: String,
+}
+
+/// PSK Reporter on or off. It reports as the spot port's callsign.
+#[tauri::command]
+fn psk_configure(desk: State<'_, SpotDesk>, request: PskRequest) -> Result<fathom_pskreporter::PskStatus, String> {
+    let call = desk.status().call;
+    desk.psk.configure(request.enabled, &call, &request.grid, &request.antenna)
+}
+
+#[tauri::command]
+fn psk_status(desk: State<'_, SpotDesk>) -> fathom_pskreporter::PskStatus {
+    desk.psk.status()
+}
+
 /// The page hands over every spot it has; only new confirmed stations go out.
 #[tauri::command]
 fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> usize {
@@ -330,6 +352,8 @@ fn main() {
             cat_test,
             cat_apply,
             spot_status,
+            psk_configure,
+            psk_status,
             spot_set_call,
             spot_set_tune,
             publish_spots,

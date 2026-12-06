@@ -37,6 +37,8 @@ pub struct SpotDesk {
     tune: Arc<Mutex<Tune>>,
     /// Transverter offset and calibration from the page.
     map: Arc<Mutex<DialMap>>,
+    /// PSK Reporter uploads. Off until the operator turns them on.
+    pub psk: fathom_pskreporter::PskReporter,
 }
 
 /// What the radio's dial means on the air: a transverter offset, then a
@@ -96,6 +98,7 @@ impl SpotDesk {
             file,
             tune: Arc::new(Mutex::new(Tune::cw_audio())),
             map: Arc::new(Mutex::new(DialMap::default())),
+            psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
         };
         let dial_khz = Arc::new(Mutex::new(0.0));
         let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
@@ -180,10 +183,12 @@ impl SpotDesk {
         let spotter = self.spotter.lock().clone();
         let mut gate = self.gate.lock();
         let mut count = 0;
+        let mut fresh = Vec::new();
         for spot in spots {
             if !gate.admit(spot, now) {
                 continue;
             }
+            fresh.push(spot.clone());
             let line = format_cluster_spot(&spotter, spot);
             self.history.lock().push(line.clone());
             // No client is fine: the history replays it on login.
@@ -191,6 +196,8 @@ impl SpotDesk {
             count += 1;
         }
         self.sent.fetch_add(count as u64, Ordering::Relaxed);
+        // Does nothing unless PSK Reporter is turned on.
+        self.psk.offer(&fresh);
         count
     }
 }
