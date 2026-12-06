@@ -247,9 +247,13 @@ struct TunePrefs {
     dial_reference: String,
 }
 
+/// The open radio. The poller and a QSY share it: whoever comes second waits
+/// for the other's command instead of finding no radio.
+type SharedRadio = Arc<parking_lot::Mutex<Radio>>;
+
 struct CatSession {
     link: Option<RadioLink>,
-    radio: Option<Radio>,
+    radio: Option<SharedRadio>,
     /// `off`, `connected`, or `reconnecting`.
     state: String,
     error: Option<String>,
@@ -1048,16 +1052,17 @@ fn service_cat_unlocked(state: &AppState) -> CatTick {
         }
         cat.link.clone().expect("link")
     };
-    let mut radio = {
-        let mut cat = state.cat.lock();
+    let radio = {
+        let cat = state.cat.lock();
         if cat.link.as_ref() != Some(&link) {
             return CatTick::Retry;
         }
-        cat.radio.take()
+        cat.radio.clone()
     };
-    if radio.is_none() {
-        match Radio::open(link.clone()) {
-            Ok(opened) => radio = Some(opened),
+    let radio = match radio {
+        Some(radio) => radio,
+        None => match Radio::open(link.clone()) {
+            Ok(opened) => Arc::new(parking_lot::Mutex::new(opened)),
             Err(err) => {
                 let mut cat = state.cat.lock();
                 if cat.link.as_ref() == Some(&link) {
@@ -1069,36 +1074,49 @@ fn service_cat_unlocked(state: &AppState) -> CatTick {
                 }
                 return CatTick::Retry;
             }
-        }
-    }
-    let mut radio = radio.expect("radio");
-    let info = radio.info().clone();
-    let hz = radio.frequency_hz();
-    let mode = if hz.is_ok() {
-        radio.mode()
-    } else {
-        Err("mode was not read".into())
+        },
+    };
+    // Only the radio is locked for the round trip, never the session: a QSY
+    // meanwhile waits a few milliseconds for this read and then tunes.
+    let (info, hz, mode) = {
+        let mut held = radio.lock();
+        let info = held.info().clone();
+        let hz = held.frequency_hz();
+        let mode = if hz.is_ok() {
+            held.mode()
+        } else {
+            Err("mode was not read".into())
+        };
+        (info, hz, mode)
     };
     let mut cat = state.cat.lock();
     if cat.link.as_ref() != Some(&link) {
         return CatTick::Retry;
     }
+    let ours = |cat: &CatSession| cat.radio.as_ref().map_or(true, |current| Arc::ptr_eq(current, &radio));
     let hz = match hz {
         Ok(hz) => hz,
         Err(err) => {
-            cat.radio = None;
-            cat.state = "reconnecting".into();
-            cat.error = Some(err);
-            cat.frequency_hz = None;
+            if ours(&cat) {
+                cat.radio = None;
+                cat.state = "reconnecting".into();
+                cat.error = Some(err);
+                cat.frequency_hz = None;
+                cat.mode = None;
+            }
             return CatTick::Retry;
         }
     };
     let mode = match mode {
         Ok(mode) => mode,
         Err(err) => {
-            cat.radio = None;
-            cat.state = "reconnecting".into();
-            cat.error = Some(err);
+            if ours(&cat) {
+                cat.radio = None;
+                cat.state = "reconnecting".into();
+                cat.error = Some(err);
+                cat.frequency_hz = None;
+                cat.mode = None;
+            }
             return CatTick::Retry;
         }
     };
@@ -1770,20 +1788,7 @@ async fn set_frequency(
 ) -> Result<Json<Value>, ApiError> {
     let hz = body.frequency_hz;
     let state = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || {
-        let mut cat = state.cat.lock();
-        let missing = cat
-            .error
-            .clone()
-            .unwrap_or_else(|| "no radio is connected".into());
-        let radio = cat.radio.as_mut().ok_or(missing)?;
-        radio.set_frequency_hz(hz)?;
-        cat.frequency_hz = Some(hz);
-        cat.state = "connected".into();
-        drop(cat);
-        *state.dial_khz.lock() = hz / 1000.0;
-        Ok::<_, String>(())
-    })
+    tokio::task::spawn_blocking(move || tune_radio_hz(&state, hz))
     .await
     .map_err(|err| err.to_string())??;
     Ok(Json(json!({"ok": true, "frequencyHz": hz})))
@@ -1888,19 +1893,7 @@ async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> J
     let dial_hz = destination.qsy_hz(body.rf_hz);
     if has_radio {
         let state = Arc::clone(&state);
-        let tuned = tokio::task::spawn_blocking(move || {
-            let mut cat = state.cat.lock();
-            let Some(radio) = cat.radio.as_mut() else {
-                return Err("No radio connected".to_string());
-            };
-            radio.set_frequency_hz(dial_hz)?;
-            cat.frequency_hz = Some(dial_hz);
-            cat.state = "connected".into();
-            drop(cat);
-            *state.dial_khz.lock() = dial_hz / 1000.0;
-            Ok(())
-        })
-        .await;
+        let tuned = tokio::task::spawn_blocking(move || tune_radio_hz(&state, dial_hz)).await;
         match tuned {
             Ok(Ok(())) => {}
             Ok(Err(err)) => return Json(json!({"ok": false, "reason": err})),
@@ -2117,18 +2110,9 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) {
     let has_cat = state.cat.lock().link.is_some();
     let hz = skimmer_qsy_dial(state, station_hz, has_cat);
     if has_cat {
-        let mut cat = state.cat.lock();
-        if let Some(radio) = cat.radio.as_mut() {
-            match radio.set_frequency_hz(hz) {
-                Ok(()) => {
-                    cat.frequency_hz = Some(hz);
-                    cat.state = "connected".into();
-                    drop(cat);
-                    *state.dial_khz.lock() = hz / 1000.0;
-                    tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig");
-                }
-                Err(err) => tracing::warn!(%err, "SKIMMER/QSY"),
-            }
+        match tune_radio_hz(state, hz) {
+            Ok(()) => tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig"),
+            Err(err) => tracing::warn!(%err, "SKIMMER/QSY did not tune"),
         }
         return;
     }
@@ -2139,6 +2123,28 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) {
             tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rtl center");
         }
     }
+}
+
+/// Sets the radio's dial. A poll in progress finishes first; only a radio
+/// that is really not connected is an error.
+fn tune_radio_hz(state: &AppState, hz: f64) -> Result<(), String> {
+    let radio = {
+        let cat = state.cat.lock();
+        match cat.radio.clone() {
+            Some(radio) => radio,
+            None => return Err(cat.error.clone().unwrap_or_else(|| "No radio connected".into())),
+        }
+    };
+    radio.lock().set_frequency_hz(hz)?;
+    {
+        let mut cat = state.cat.lock();
+        if cat.radio.as_ref().is_some_and(|current| Arc::ptr_eq(current, &radio)) {
+            cat.frequency_hz = Some(hz);
+            cat.state = "connected".into();
+        }
+    }
+    *state.dial_khz.lock() = hz / 1000.0;
+    Ok(())
 }
 
 fn skimmer_qsy_dial(state: &AppState, station_hz: f64, cat: bool) -> f64 {
@@ -2355,6 +2361,77 @@ mod tests {
         assert_eq!(next_delay(Duration::from_secs(1)), Duration::from_secs(2));
         assert_eq!(next_delay(Duration::from_secs(16)), Duration::from_secs(30));
         assert_eq!(next_delay(Duration::from_secs(30)), Duration::from_secs(30));
+    }
+
+    /// A slow rigctld: every reply takes 15 ms, like a CI-V round trip.
+    fn slow_rigctld() -> (u16, Arc<parking_lot::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sets = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&sets);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    let mut out = stream.try_clone().unwrap();
+                    let mut hz = 7_026_000u64;
+                    for line in BufReader::new(stream).lines() {
+                        let Ok(line) = line else { break };
+                        std::thread::sleep(Duration::from_millis(15));
+                        let line = line.trim().to_string();
+                        let reply = if line == "f" {
+                            format!("{hz}\n")
+                        } else if line == "m" {
+                            "CW\n500\n".to_string()
+                        } else if let Some(value) = line.strip_prefix("F ") {
+                            hz = value.trim().parse::<f64>().unwrap_or(0.0) as u64;
+                            seen.lock().push(value.trim().to_string());
+                            "RPRT 0\n".to_string()
+                        } else {
+                            "RPRT 0\n".to_string()
+                        };
+                        if out.write_all(reply.as_bytes()).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        (port, sets)
+    }
+
+    #[test]
+    fn qsy_waits_for_the_poller_instead_of_losing_the_radio() {
+        let (port, sets) = slow_rigctld();
+        let state = test_state();
+        state.cat.lock().link = Some(RadioLink::Rigctld { host: "127.0.0.1".into(), port });
+        assert!(matches!(service_cat(&state), CatTick::Connected));
+        let stop = Arc::new(AtomicBool::new(false));
+        let poller = {
+            let state = Arc::clone(&state);
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    service_cat(&state);
+                }
+            })
+        };
+        let mut failures = Vec::new();
+        for n in 0..40u64 {
+            let hz = 7_000_000.0 + n as f64 * 100.0;
+            if let Err(err) = tune_radio_hz(&state, hz) {
+                failures.push(err);
+            }
+            apply_skimmer_qsy(&state, 7_010_000.0 + n as f64 * 100.0);
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        stop.store(true, Ordering::Relaxed);
+        poller.join().unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        // Every click and every logger QSY reached the radio.
+        assert_eq!(sets.lock().len(), 80);
     }
 
     fn test_state() -> Arc<AppState> {

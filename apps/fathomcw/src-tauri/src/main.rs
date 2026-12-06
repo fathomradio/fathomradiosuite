@@ -15,7 +15,7 @@ mod theme;
 
 use std::path::PathBuf;
 
-use fathom_core::{round_spot_khz, BandSource, Tune};
+use fathom_core::{round_spot_khz, BandSource, Sideband, Tune};
 use fathom_rig::{
     cat_presets as preset_list, choose_cat_link, read_cat_setting, serial_ports, write_cat_setting,
     CatWatch, Radio, RadioLink,
@@ -49,7 +49,14 @@ struct QsyResponse {
 
 #[tauri::command]
 async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyResponse, String> {
-    let mut tune = Tune::from_labels(body.pitch_hz, &body.sideband, &body.dial_reference, false)?;
+    // "Auto" follows the radio's mode, so USB, LSB and their data modes get
+    // the pitch offset a CW dial does not.
+    let sideband = if body.sideband.trim().eq_ignore_ascii_case("auto") {
+        auto_sideband(state.watch.snapshot().mode.as_deref())
+    } else {
+        body.sideband.clone()
+    };
+    let mut tune = Tune::from_labels(body.pitch_hz, &sideband, &body.dial_reference, false)?;
     // A CAT radio is a dial, even when the spot was measured on an IQ file.
     tune.source = BandSource::Audio;
     let dial = tune.qsy_hz(body.rf_hz);
@@ -64,6 +71,17 @@ async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyR
         rf_hz: body.rf_hz,
         spot_khz: round_spot_khz(body.rf_hz),
     })
+}
+
+/// The sideband label "Auto" stands for with the radio in `mode`.
+fn auto_sideband(mode: Option<&str>) -> String {
+    match mode.and_then(Sideband::from_rig) {
+        Some(Sideband::CwR) => "cw-r",
+        Some(Sideband::Usb) => "usb",
+        Some(Sideband::Lsb) => "lsb",
+        _ => "cw",
+    }
+    .to_string()
 }
 
 #[tauri::command]
@@ -364,4 +382,26 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fathom");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_follows_the_radio_mode_including_data_modes() {
+        assert_eq!(auto_sideband(Some("CW")), "cw");
+        assert_eq!(auto_sideband(Some("CWR")), "cw-r");
+        assert_eq!(auto_sideband(Some("USB")), "usb");
+        assert_eq!(auto_sideband(Some("PKTUSB")), "usb");
+        assert_eq!(auto_sideband(Some("PKTLSB")), "lsb");
+        assert_eq!(auto_sideband(Some("FM")), "cw");
+        assert_eq!(auto_sideband(None), "cw");
+        // A USB-D dial at 7025.4 kHz hears a 600 Hz tone from 7026.0 kHz, and
+        // a click on that station puts the dial back there.
+        let tune = Tune::from_labels(600.0, &auto_sideband(Some("PKTUSB")), "auto", false).unwrap();
+        assert!((tune.qsy_hz(7_026_000.0) - 7_025_400.0).abs() < 1e-6);
+        let tune = Tune::from_labels(600.0, &auto_sideband(Some("PKTLSB")), "auto", false).unwrap();
+        assert!((tune.qsy_hz(7_026_000.0) - 7_026_600.0).abs() < 1e-6);
+    }
 }

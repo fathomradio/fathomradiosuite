@@ -52,6 +52,7 @@ import {
 import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import { playedLength, RecordingPlayer } from "./player"
+import { autoTune } from "./rig-mode"
 import {
   configurePsk,
   describePsk,
@@ -514,6 +515,11 @@ export default function App() {
           // A listener applies its own corrections; the desktop app's CAT dial gets ours.
           const air = listenerRef.current ? next.frequencyHz : airHz(next.frequencyHz, dialMapRef.current)
           setDialKhz(Number((air / 1000).toFixed(3)))
+          // The desktop app's "Auto" follows the radio's mode, as the listener's does.
+          if (!listenerRef.current) {
+            const auto = autoTune(next.mode)
+            setResolved((current) => (current.sideband === auto.sideband && current.dial === auto.dial ? current : auto))
+          }
         }
       } finally {
         busy = false
@@ -2723,7 +2729,7 @@ export default function App() {
               <Field label="Pitch (sidetone) Hz" hint="Where your radio puts a zero-beat CW signal. Click-to-tune lands stations here.">
                 <input className={`${inputClass} w-24 font-mono`} inputMode="numeric" aria-label="Pitch" value={pitchHz} onChange={(event) => setPitchHz(Number(event.target.value) || 0)} />
               </Field>
-              <Field label="Sideband" hint="Auto follows the radio on the listener. In the browser it is CW.">
+              <Field label="Sideband" hint="Auto follows the radio's mode over CAT (USB-D and LSB-D count as USB and LSB). With no radio it is CW.">
                 <select className={sel} aria-label="Sideband" value={sideband} onChange={(event) => setSideband(event.target.value)}>
                   <option value="auto">Auto</option>
                   <option value="cw">CW</option>

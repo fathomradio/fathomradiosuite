@@ -120,6 +120,13 @@ impl Sideband {
             "CWR" | "CW-R" | "CWL" => Some(Self::CwR),
             "USB" => Some(Self::Usb),
             "LSB" => Some(Self::Lsb),
+            // Data modes are the same sideband with the data audio path:
+            // Hamlib PKTUSB/PKTLSB (Icom USB-D/LSB-D), flrig and Kenwood
+            // spell them several ways.
+            "PKTUSB" | "PKT-USB" | "USB-D" | "USBD" | "USB-DATA" | "DATA-U" | "DATA-USB"
+            | "DIGU" => Some(Self::Usb),
+            "PKTLSB" | "PKT-LSB" | "LSB-D" | "LSBD" | "LSB-DATA" | "DATA-L" | "DATA-LSB"
+            | "DIGL" => Some(Self::Lsb),
             _ => None,
         }
     }
@@ -326,5 +333,13 @@ mod tests {
         assert_eq!(Sideband::from_rig("USB"), Some(Sideband::Usb));
         assert_eq!(Sideband::from_rig("LSB"), Some(Sideband::Lsb));
         assert_eq!(Sideband::from_rig("FM"), None);
+        // Icom USB-D/LSB-D through Hamlib, and other data-mode spellings.
+        for usb in ["PKTUSB", "pktusb", "USB-D", "DATA-U", "DIGU"] {
+            assert_eq!(Sideband::from_rig(usb), Some(Sideband::Usb), "{usb}");
+        }
+        for lsb in ["PKTLSB", "LSB-D", "DATA-L", "DIGL"] {
+            assert_eq!(Sideband::from_rig(lsb), Some(Sideband::Lsb), "{lsb}");
+        }
+        assert_eq!(Sideband::from_rig("PKTFM"), None);
     }
 }

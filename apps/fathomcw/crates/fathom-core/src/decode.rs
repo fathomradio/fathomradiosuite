@@ -287,6 +287,12 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32) -> Option<Timing> {
     })
 }
 
+/// A word space is 7 dits; a loose fist stretches it, but past this a gap is
+/// a pause between messages, not the edge of a word.
+const WORD_SPACE_MAX_DITS: f32 = 14.0;
+/// A pause between repeats of a message, in dits (under a second at 20 WPM).
+const PAUSE_MIN_DITS: f32 = 15.0;
+
 /// The pause that still belongs inside a word. Longer than this starts a new word.
 fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
     let fallback = (element_max * 2.6).max(dit * 5.2).min(dit * 8.5);
@@ -299,13 +305,49 @@ fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
         return fallback;
     }
     gaps.sort_by(|a, b| a.total_cmp(b));
-    let mut best_at = 0usize;
-    let mut best_ratio = 1.0f32;
-    for i in 2..gaps.len() {
-        let ratio = gaps[i] / gaps[i - 1].max(1.0);
-        if ratio > best_ratio {
-            best_ratio = ratio;
-            best_at = i;
+    // The biggest jump between neighbouring gaps splits letters from words.
+    // An operator's pause between calls (1-3 s) is a third, longer cluster:
+    // the jump up to it is often the biggest, and choosing it glues every
+    // word together. So a split whose upper side is still a normal word
+    // space wins when there is one; only Farnsworth spacing, where even
+    // letter gaps run long, falls through to the jumps above that.
+    let biggest_jump = |limit: f32| {
+        let mut best_at = 0usize;
+        let mut best_ratio = 1.0f32;
+        for i in 2..gaps.len() {
+            if gaps[i] > limit {
+                break;
+            }
+            let ratio = gaps[i] / gaps[i - 1].max(1.0);
+            if ratio > best_ratio {
+                best_ratio = ratio;
+                best_at = i;
+            }
+        }
+        (best_at, best_ratio)
+    };
+    let (mut best_at, mut best_ratio) = biggest_jump(f32::INFINITY);
+    // Two or more long pauses: a station repeating its call with a breath
+    // between. One long gap is usually the end of the message in noise.
+    let pauses = gaps
+        .iter()
+        .filter(|gap| **gap >= dit * PAUSE_MIN_DITS)
+        .count();
+    if best_at > 0 && gaps[best_at] > dit * WORD_SPACE_MAX_DITS && pauses >= 2 {
+        let (at, ratio) = biggest_jump(dit * WORD_SPACE_MAX_DITS);
+        // Only a split that looks like letters against words: the upper
+        // side at least a short word space, the lower side a letter gap.
+        let words = gaps[at..]
+            .iter()
+            .filter(|gap| **gap <= dit * WORD_SPACE_MAX_DITS)
+            .count();
+        if ratio >= 1.55
+            && at > 0
+            && words >= 2
+            && gaps[at] >= dit * 5.0
+            && gaps[at - 1] <= dit * 4.5
+        {
+            (best_at, best_ratio) = (at, ratio);
         }
     }
     if best_ratio >= 1.55 && best_at > 0 {

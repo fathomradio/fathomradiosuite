@@ -436,10 +436,9 @@ impl Radio {
             Kind::Hamlib(rig) => rig.frequency_hz(),
             Kind::Stream { link, port } => match link {
                 StreamLink::Rigctld => {
-                    let line = command(port, "f\n")?;
-                    line.trim()
-                        .parse::<f64>()
-                        .map_err(|_| format!("rigctld frequency '{line}'"))
+                    let line = rigctld(port, "f\n", 1)?.remove(0);
+                    line.parse::<f64>()
+                        .map_err(|_| format!("rigctld answered '{line}' for the frequency"))
                 }
                 StreamLink::Kenwood => {
                     let line = command(port, "FA;")?;
@@ -460,9 +459,9 @@ impl Radio {
             Kind::Hamlib(rig) => rig.set_frequency_hz(hz),
             Kind::Stream { link, port } => match link {
                 StreamLink::Rigctld => {
-                    let reply = command(port, &format!("F {hz:.0}\n"))?;
+                    let reply = rigctld(port, &format!("F {hz:.0}\n"), 1)?.remove(0);
                     if reply.contains("RPRT") && !reply.contains("RPRT 0") {
-                        return Err(reply);
+                        return Err(format!("rigctld refused the frequency: {reply}"));
                     }
                     Ok(())
                 }
@@ -481,8 +480,14 @@ impl Radio {
             Kind::Hamlib(rig) => rig.mode_name(),
             Kind::Stream { link, port } => match link {
                 StreamLink::Rigctld => {
-                    let mode = command(port, "m\n")?;
-                    Ok(mode.lines().next().unwrap_or("").trim().to_string())
+                    // The mode, then the passband on a second line. Some
+                    // rigctld stand-ins send only the mode, so the passband
+                    // gets a short wait and is then dropped either way.
+                    let mode = rigctld_reply(port, "m\n", 1, true)?.remove(0);
+                    if mode.starts_with("RPRT") {
+                        return Err(format!("rigctld answered '{mode}' for the mode"));
+                    }
+                    Ok(mode)
                 }
                 StreamLink::Kenwood => {
                     let line = command(port, "MD;")?;
@@ -502,7 +507,7 @@ impl Radio {
             Kind::Hamlib(rig) => rig.set_cw(passband_hz),
             Kind::Stream { link, port } => match link {
                 StreamLink::Rigctld => {
-                    let reply = command(port, &format!("M CW {passband_hz}\n"))?;
+                    let reply = rigctld(port, &format!("M CW {passband_hz}\n"), 1)?.remove(0);
                     if reply.contains("RPRT") && !reply.contains("RPRT 0") {
                         return Err(reply);
                     }
@@ -538,6 +543,91 @@ pub fn link_is_dead(err: &str) -> bool {
     ]
     .iter()
     .any(|needle| err.contains(needle))
+}
+
+/// One rigctld exchange: `lines` reply lines, or a single `RPRT` error line.
+///
+/// Anything already waiting on the socket is a late answer to an earlier
+/// command and is thrown away first; without that, a reply that missed its
+/// timeout was read as the answer to the next question ("frequency 'CW'").
+/// A command that gets no answer in time is an error the caller can retry
+/// on a fresh connection, never an empty answer.
+fn rigctld(stream: &mut IoPort, sentence: &str, lines: usize) -> Result<Vec<String>, String> {
+    rigctld_reply(stream, sentence, lines, false)
+}
+
+/// `then_one_more`: after the answer, take one more line if it comes within
+/// a moment (the passband after a mode), so it cannot answer the next command.
+fn rigctld_reply(
+    stream: &mut IoPort,
+    sentence: &str,
+    lines: usize,
+    then_one_more: bool,
+) -> Result<Vec<String>, String> {
+    drain(stream);
+    stream
+        .write_all(sentence.as_bytes())
+        .map_err(|err| err.to_string())?;
+    stream.flush().ok();
+    let mut pending = Vec::new();
+    let mut out = Vec::new();
+    let mut buf = [0_u8; 256];
+    loop {
+        while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+            let raw: Vec<u8> = pending.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&raw).trim().to_string();
+            if line.is_empty() {
+                continue;
+            }
+            let error = line.starts_with("RPRT");
+            out.push(line);
+            if out.len() >= lines || error {
+                if then_one_more && !error && !pending.contains(&b'\n') {
+                    skip_line(stream, Duration::from_millis(120));
+                }
+                return Ok(out);
+            }
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => return Err("connection closed".into()),
+            Ok(n) => pending.extend_from_slice(&buf[..n]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || err.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                return Err(format!("rigctld timed out after '{}'", sentence.trim()));
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+        if pending.len() > 1024 {
+            return Err("rigctld sent a reply too long to be an answer".into());
+        }
+    }
+}
+
+/// Waits up to `wait` for one more line and drops it.
+fn skip_line(stream: &mut IoPort, wait: Duration) {
+    stream.set_read_timeout(Some(wait));
+    let mut buf = [0_u8; 64];
+    if let Ok(n) = stream.read(&mut buf) {
+        if n > 0 && !buf[..n].contains(&b'\n') {
+            let _ = stream.read(&mut buf);
+        }
+    }
+    stream.set_read_timeout(Some(IO_TIMEOUT));
+}
+
+/// Reads and drops whatever is already waiting.
+fn drain(stream: &mut IoPort) {
+    stream.set_read_timeout(Some(Duration::from_millis(1)));
+    let mut buf = [0_u8; 256];
+    for _ in 0..16 {
+        match stream.read(&mut buf) {
+            Ok(n) if n > 0 => {}
+            _ => break,
+        }
+    }
+    stream.set_read_timeout(Some(IO_TIMEOUT));
 }
 
 fn command(stream: &mut IoPort, sentence: &str) -> Result<String, String> {
@@ -669,6 +759,53 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn rigctld_late_and_split_replies_do_not_shift_the_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let Ok(mut sock) = stream else { break };
+                thread::spawn(move || {
+                    let mut buf = [0_u8; 64];
+                    let mut asked = 0;
+                    loop {
+                        let Ok(got) = sock.read(&mut buf) else { break };
+                        if got == 0 {
+                            break;
+                        }
+                        let line = String::from_utf8_lossy(&buf[..got]).to_string();
+                        asked += 1;
+                        if line.starts_with('m') {
+                            // The passband line arrives in its own segment, late.
+                            sock.write_all(b"CW\n").unwrap();
+                            thread::sleep(Duration::from_millis(30));
+                            sock.write_all(b"500\n").unwrap();
+                        } else if line.starts_with('f') {
+                            if n == 0 && asked == 2 {
+                                // The first connection answers its second
+                                // frequency question too late.
+                                thread::sleep(IO_TIMEOUT + Duration::from_millis(150));
+                            }
+                            sock.write_all(b"7026000\n").unwrap();
+                        } else {
+                            sock.write_all(b"RPRT 0\n").unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        let mut radio = Radio::open(RadioLink::Rigctld { host: "127.0.0.1".into(), port }).unwrap();
+        assert_eq!(radio.mode().unwrap(), "CW");
+        // The slow answer times out, the link is reopened, and the retry is
+        // answered; the late line never becomes the next answer.
+        assert_eq!(radio.frequency_hz().unwrap(), 7_026_000.0);
+        assert_eq!(radio.mode().unwrap(), "CW");
+        assert_eq!(radio.frequency_hz().unwrap(), 7_026_000.0);
+        radio.set_frequency_hz(7_025_400.0).unwrap();
+        assert_eq!(radio.mode().unwrap(), "CW");
     }
 
     #[test]
