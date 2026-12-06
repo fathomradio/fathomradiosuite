@@ -1,5 +1,6 @@
 import { tune_rf_hz, tune_spot_khz } from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
+import { airHz, NO_MAP, radioHz, type DialMap } from "./dial-map.ts"
 
 export type TuneSettings = {
   pitchHz: number
@@ -22,7 +23,12 @@ export function recordingIsIq(analysis: Analysis | null) {
 
 type QsyReply = { ok?: boolean; reason?: string; frequencyHz?: number }
 
-export async function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettings): Promise<string> {
+/**
+ * Tune the radio so `rfHzValue` (on the air) sits at the pitch. `map` is the
+ * desktop app's transverter offset and calibration: the listener reads its
+ * radio's dial as is, so only the desktop path goes through it.
+ */
+export async function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettings, map: DialMap = NO_MAP): Promise<string> {
   const payload = {
     rfHz: rfHzValue,
     pitchHz: tune.pitchHz,
@@ -31,7 +37,7 @@ export async function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettin
   }
   const fromApi = await askListener(payload)
   if (fromApi === "no-radio") {
-    const fromShell = await askShell(payload)
+    const fromShell = await askShell({ ...payload, rfHz: radioHz(rfHzValue, map) }, map)
     if (fromShell) return fromShell
     return copyFrequency(khz)
   }
@@ -74,12 +80,12 @@ async function askListener(payload: object): Promise<string | "no-radio"> {
   }
 }
 
-async function askShell(payload: object): Promise<string | null> {
+async function askShell(payload: object, map: DialMap): Promise<string | null> {
   const tauri = (globalThis as { __TAURI__?: { core?: { invoke?: (cmd: string, args: object) => Promise<QsyReply> } } }).__TAURI__
   if (!tauri?.core?.invoke) return null
   try {
     const body = await tauri.core.invoke("tune_qsy", payload)
-    if (body?.ok) return tuned(body.frequencyHz)
+    if (body?.ok) return tuned(body.frequencyHz === undefined ? undefined : airHz(body.frequencyHz, map))
     return body?.reason ?? "No radio connected"
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

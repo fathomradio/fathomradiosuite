@@ -202,6 +202,7 @@ fn band_from(band: &str, rxfreq: &str) -> String {
         m if (24.8..25.0).contains(&m) => "12",
         m if (27.9..29.8).contains(&m) => "10",
         m if (49.9..54.1).contains(&m) => "6",
+        m if (143.9..148.1).contains(&m) => "2",
         _ => "",
     };
     if !from_band.is_empty() {

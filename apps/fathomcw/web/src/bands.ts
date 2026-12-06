@@ -15,6 +15,8 @@ export const BANDS: Band[] = [
   { name: "12", lowKhz: 24_890, highKhz: 24_990, cwKhz: 24_900 },
   { name: "10", lowKhz: 28_000, highKhz: 29_700, cwKhz: 28_025 },
   { name: "6", lowKhz: 50_000, highKhz: 54_000, cwKhz: 50_090 },
+  // Usually through a transverter: its button shows once an offset is set.
+  { name: "2", lowKhz: 144_000, highKhz: 148_000, cwKhz: 144_050 },
 ]
 
 /** The band a frequency is in, or "" outside the amateur bands listed here. */

@@ -39,8 +39,7 @@ impl AnalyzeOptions {
     #[must_use]
     pub fn in_band(&self, freq_hz: f32) -> bool {
         let distance = freq_hz.abs();
-        distance >= self.band_low_hz
-            && (self.band_high_hz <= 0.0 || distance <= self.band_high_hz)
+        distance >= self.band_low_hz && (self.band_high_hz <= 0.0 || distance <= self.band_high_hz)
     }
 }
 
@@ -347,7 +346,8 @@ fn call_is_sent(text: &str, call: &str) -> bool {
 /// away and well down in level. Two real stations never send the same text in
 /// step, so a weaker channel that copies a stronger neighbour is dropped.
 fn drop_echoes(channels: &mut Vec<ChannelResult>) {
-    let letters = |text: &str| -> String { text.chars().filter(char::is_ascii_alphanumeric).collect() };
+    let letters =
+        |text: &str| -> String { text.chars().filter(char::is_ascii_alphanumeric).collect() };
     let mut order: Vec<usize> = (0..channels.len()).collect();
     order.sort_by(|&a, &b| channels[b].snr_db.total_cmp(&channels[a].snr_db));
     let mut drop = vec![false; channels.len()];
@@ -361,7 +361,17 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
                 continue;
             }
             let (s, w) = (&channels[strong], &channels[weak]);
-            if (s.frequency_hz - w.frequency_hz).abs() > 600.0 || w.snr_db > s.snr_db - 6.0 {
+            if (s.frequency_hz - w.frequency_hz).abs() > 600.0 {
+                continue;
+            }
+            if w.snr_db > s.snr_db - 6.0 {
+                // As loud as the stronger one: not splatter. It can still be
+                // the same drifting carrier, found again further along its
+                // slide, sending the very same words.
+                if drift_twin(s, w, &letters(&s.text), &weak_text) {
+                    drop[weak] = true;
+                    break;
+                }
                 continue;
             }
             // Contest CQs share most of their letters. Different calls are
@@ -387,6 +397,24 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
         index += 1;
         keep
     });
+}
+
+/// A carrier that drifts while it sends is found at several places along its
+/// slide, and every one of them copies the same words. Two real stations near
+/// each other do not send a long, identical text, so a close match there is
+/// one station.
+fn drift_twin(s: &ChannelResult, w: &ChannelResult, strong: &str, weak: &str) -> bool {
+    const DRIFT_SPAN_HZ: f32 = 400.0;
+    if (s.frequency_hz - w.frequency_hz).abs() > DRIFT_SPAN_HZ {
+        return false;
+    }
+    let shared_call = s.callsigns.iter().any(|call| w.callsigns.contains(call));
+    let no_calls = s.callsigns.is_empty() && w.callsigns.is_empty();
+    if !shared_call && !(no_calls && weak.len() >= 16) {
+        return false;
+    }
+    let longest = strong.len().max(weak.len()).max(1);
+    weak.len() >= 10 && (crate::decode::levenshtein(strong, weak) as f32) <= 0.2 * longest as f32
 }
 
 fn same_carrier(a: &Spot, b: &Spot) -> bool {
@@ -555,7 +583,11 @@ mod tests {
         let mut channels = vec![
             heard(600.0, 21.0, "CQ DE W1AW W1AW K"),
             heard(800.0, 17.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSSK7AXSS"),
-            heard(995.0, 9.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSSK7AXSS I E E E"),
+            heard(
+                995.0,
+                9.0,
+                "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSSK7AXSS I E E E",
+            ),
         ];
         drop_echoes(&mut channels);
         let left: Vec<f32> = channels.iter().map(|c| c.frequency_hz).collect();

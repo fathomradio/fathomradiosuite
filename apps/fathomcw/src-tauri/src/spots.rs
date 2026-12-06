@@ -35,6 +35,31 @@ pub struct SpotDesk {
     file: PathBuf,
     /// Pitch, sideband and dial reference from the page, for `SKIMMER/QSY`.
     tune: Arc<Mutex<Tune>>,
+    /// Transverter offset and calibration from the page.
+    map: Arc<Mutex<DialMap>>,
+}
+
+/// What the radio's dial means on the air: a transverter offset, then a
+/// reference error in parts per million. The page keeps the same numbers
+/// (web/src/dial-map.ts); loggers see and send on-air frequencies.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DialMap {
+    pub transverter_khz: f64,
+    pub ppm: f64,
+}
+
+impl DialMap {
+    fn scale(&self) -> f64 {
+        1.0 + self.ppm / 1_000_000.0
+    }
+
+    pub fn air_hz(&self, radio_hz: f64) -> f64 {
+        (radio_hz + self.transverter_khz * 1000.0) * self.scale()
+    }
+
+    pub fn radio_hz(&self, air_hz: f64) -> f64 {
+        air_hz / self.scale() - self.transverter_khz * 1000.0
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -70,14 +95,16 @@ impl SpotDesk {
             sent: AtomicU64::new(0),
             file,
             tune: Arc::new(Mutex::new(Tune::cw_audio())),
+            map: Arc::new(Mutex::new(DialMap::default())),
         };
         let dial_khz = Arc::new(Mutex::new(0.0));
         let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
         let bridge_dial = Arc::clone(&dial_khz);
         let bridge_tune = Arc::clone(&desk.tune);
+        let bridge_map = Arc::clone(&desk.map);
         std::thread::Builder::new()
             .name("fathom-spot-cat".into())
-            .spawn(move || cat_bridge(watch, qsy_rx, bridge_dial, bridge_tune))
+            .spawn(move || cat_bridge(watch, qsy_rx, bridge_dial, bridge_tune, bridge_map))
             .ok();
         let identity = TelnetIdentity {
             spotter: Arc::clone(&desk.spotter),
@@ -133,15 +160,18 @@ impl SpotDesk {
     }
 
     /// The page's pitch, sideband and dial reference. A CAT radio is a dial.
-    pub fn set_tune(&self, mut tune: Tune) {
+    pub fn set_tune(&self, mut tune: Tune, map: DialMap) {
         tune.source = BandSource::Audio;
         *self.tune.lock() = tune;
+        *self.map.lock() = map;
     }
 
     /// Tell every logger the operator clicked `call` at `khz`, the way CW
     /// Skimmer does, so the logger can put the call in its entry window.
     pub fn announce_click(&self, call: &str, khz: f64) -> usize {
-        self.lines.send(fathom_telnet::click_line(call, khz)).unwrap_or(0)
+        self.lines
+            .send(fathom_telnet::click_line(call, khz))
+            .unwrap_or(0)
     }
 
     /// Sends what the gate lets through. Returns how many lines went out.
@@ -171,20 +201,21 @@ fn cat_bridge(
     qsy: std::sync::mpsc::Receiver<f64>,
     dial_khz: Arc<Mutex<f64>>,
     tune: Arc<Mutex<Tune>>,
+    map: Arc<Mutex<DialMap>>,
 ) {
     loop {
         match qsy.recv_timeout(Duration::from_secs(1)) {
             // The logger sends the station's frequency. The radio gets the dial
             // that puts it on the sidetone, the same as a click on the waterfall.
             Ok(hz) => {
-                let dial = qsy_dial(&tune.lock(), hz);
+                let dial = qsy_dial(&tune.lock(), map.lock().radio_hz(hz));
                 let _ = watch.qsy(dial);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
         if let Some(hz) = watch.snapshot().frequency_hz {
-            *dial_khz.lock() = hz / 1000.0;
+            *dial_khz.lock() = map.lock().air_hz(hz) / 1000.0;
         }
     }
 }
@@ -240,6 +271,20 @@ mod tests {
     }
 
     /// `SKIMMER/QSY 14025.0` lands the station on the sidetone, like a click.
+    #[test]
+    fn dial_map_round_trips_a_transverter_and_calibration() {
+        let map = DialMap {
+            transverter_khz: 116_000.0,
+            ppm: -1.5,
+        };
+        let air = map.air_hz(28_050_000.0);
+        assert!((air - 144_049_783.9).abs() < 1.0, "{air}");
+        assert!((map.radio_hz(air) - 28_050_000.0).abs() < 1e-3);
+        let qsy = qsy_dial(&Tune::cw_audio(), map.radio_hz(144_050_000.0));
+        assert!((qsy - 28_050_216.1).abs() < 1.0, "{qsy}");
+        assert_eq!(DialMap::default().air_hz(14_025_000.0), 14_025_000.0);
+    }
+
     #[test]
     fn logger_qsy_uses_the_pitch_and_sideband() {
         let cw = Tune::from_labels(600.0, "CW", "carrier", false).unwrap();

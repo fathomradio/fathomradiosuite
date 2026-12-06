@@ -228,13 +228,19 @@ struct TuneRequest {
     pitch_hz: f64,
     sideband: String,
     dial_reference: String,
+    #[serde(default)]
+    transverter_khz: f64,
+    #[serde(default)]
+    ppm: f64,
 }
 
-/// Keeps `SKIMMER/QSY` from the logger on the page's pitch and sideband.
+/// Keeps `SKIMMER/QSY` from the logger on the page's pitch and sideband, and
+/// on its transverter offset and calibration.
 #[tauri::command]
 fn spot_set_tune(desk: State<'_, SpotDesk>, tune: TuneRequest) -> Result<(), String> {
+    let map = spots::DialMap { transverter_khz: tune.transverter_khz, ppm: tune.ppm };
     let tune = Tune::from_labels(tune.pitch_hz, &tune.sideband, &tune.dial_reference, false)?;
-    desk.set_tune(tune);
+    desk.set_tune(tune, map);
     Ok(())
 }
 
@@ -298,6 +304,7 @@ fn band_name(khz: f64) -> &'static str {
         24_890.0..=24_990.0 => "12",
         28_000.0..=29_700.0 => "10",
         50_000.0..=54_000.0 => "6",
+        144_000.0..=148_000.0 => "2",
         _ => "CW",
     }
 }

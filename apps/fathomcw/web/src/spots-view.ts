@@ -34,6 +34,7 @@ export function bandOfKhz(khz: number) {
   if (khz >= 24_890 && khz <= 24_990) return "12"
   if (khz >= 28_000 && khz <= 29_700) return "10"
   if (khz >= 50_000 && khz <= 54_000) return "6"
+  if (khz >= 144_000 && khz <= 148_000) return "2"
   return ""
 }
 

@@ -50,6 +50,7 @@ import {
   type SpotFeedStatus,
 } from "./spot-feed"
 import { parseCty } from "./cty"
+import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import {
   applyLogEvents,
   buildContest,
@@ -158,6 +159,12 @@ export default function App() {
   const [copies, setCopies] = useState(initialSettings.copies)
   const [sensitivity, setSensitivity] = useState(1)
   const [noiseBlanker, setNoiseBlanker] = useState<NoiseBlanker>(initialSettings.noiseBlanker)
+  const [transverterKhz, setTransverterKhz] = useState(initialSettings.transverterKhz)
+  const [ppm, setPpm] = useState(initialSettings.ppm)
+  const dialMap = useMemo<DialMap>(() => ({ transverterKhz, ppm }), [transverterKhz, ppm])
+  const dialMapRef = useRef(dialMap)
+  dialMapRef.current = dialMap
+  const [calTrueKhz, setCalTrueKhz] = useState("")
   const noiseBlankerRef = useRef(noiseBlanker)
   noiseBlankerRef.current = noiseBlanker
   const sensitivityRef = useRef(sensitivity)
@@ -390,8 +397,10 @@ export default function App() {
       pitchHz,
       sideband: sideband === "auto" ? resolved.sideband : sideband,
       dialReference: dialReference === "auto" ? resolved.dial : dialReference,
+      transverterKhz,
+      ppm,
     })
-  }, [listener, pitchHz, sideband, dialReference, resolved.sideband, resolved.dial])
+  }, [listener, pitchHz, sideband, dialReference, resolved.sideband, resolved.dial, transverterKhz, ppm])
 
   useEffect(() => {
     try {
@@ -400,12 +409,12 @@ export default function App() {
       const savedDial = catConnected ? previous.dialKhz : dialKhz
       localStorage.setItem(
         SETTINGS_KEY,
-        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker }),
+        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm }),
       )
     } catch {
       // Private mode can reject storage. The page still works for this visit.
     }
-  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, catConnected])
+  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, catConnected])
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
@@ -476,7 +485,9 @@ export default function App() {
         if (stop || !next) return
         setRig(next)
         if (next.state === "connected" && typeof next.frequencyHz === "number") {
-          setDialKhz(Number((next.frequencyHz / 1000).toFixed(3)))
+          // A listener applies its own corrections; the desktop app's CAT dial gets ours.
+          const air = listenerRef.current ? next.frequencyHz : airHz(next.frequencyHz, dialMapRef.current)
+          setDialKhz(Number((air / 1000).toFixed(3)))
         }
       } finally {
         busy = false
@@ -1003,6 +1014,13 @@ export default function App() {
     }
   })()
   const focus = stationAt(marks, selectedRf) ?? stationAt(marks, tunedRf, 40)
+  // A drifting station keeps being followed: the selection moves with it, so
+  // it never slides out of the 60 Hz the selection reaches.
+  const followedRf = selectedRf !== null ? stationAt(marks, selectedRf)?.rfHz ?? null : null
+  useEffect(() => {
+    if (followedRf === null || selectedRf === null) return
+    if (Math.abs(followedRf - selectedRf) > 5) setSelectedRf(followedRf)
+  }, [followedRf, selectedRf])
   const focusRow = focus ? copyRows.find((row) => row.id === focus.id) : undefined
   // Listen where the followed station is in the audio, or at the pitch where a
   // click-to-tune puts it.
@@ -1274,7 +1292,7 @@ export default function App() {
     }
     try {
       setSelectedRf(khz * 1000)
-      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }))
+      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
@@ -1288,6 +1306,8 @@ export default function App() {
   }
 
   const currentBand = bandOf(shownDial)
+  // 2 m is only a button for a transverter (or a radio already there).
+  const bandButtons = BANDS.filter((band) => band.name !== "2" || transverterKhz > 0 || currentBand === "2")
 
   /** Band buttons: the radio goes to where you last were on that band, else its CW end. */
   async function goBand(name: string) {
@@ -1299,7 +1319,7 @@ export default function App() {
       return
     }
     try {
-      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }))
+      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change band.")
     }
@@ -1353,8 +1373,8 @@ export default function App() {
     } else if (key === "f" || key === "F") {
       setWaterfall((view) => ({ ...view, fit: !view.fit, centerHz: null }))
     } else if (key === "[" || key === "]") {
-      const index = BANDS.findIndex((band) => band.name === currentBand)
-      const next = BANDS[(index < 0 ? 3 : index + (key === "]" ? 1 : -1) + BANDS.length) % BANDS.length]
+      const index = bandButtons.findIndex((band) => band.name === currentBand)
+      const next = bandButtons[(index < 0 ? 3 : index + (key === "]" ? 1 : -1) + bandButtons.length) % bandButtons.length]
       void goBand(next.name)
     } else if (key === "s" || key === "S") {
       setSettingsOpen((open) => !open)
@@ -1376,7 +1396,7 @@ export default function App() {
     if (prefs.click === "follow" && !force) return
     try {
       const rf = mark.rfHz
-      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }))
+      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
@@ -1428,7 +1448,7 @@ export default function App() {
       const khz = spotKhz(shownDial * 1000, offsetHz, tune)
       // The displayed pitch uses the radio's resolved sideband. The listener
       // still stores "auto" when that is what the dropdown says.
-      setStatus(await tuneRadio(rf, khz, { pitchHz, sideband, dialReference, iq }))
+      setStatus(await tuneRadio(rf, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
@@ -1444,7 +1464,7 @@ export default function App() {
     }
     try {
       const rf = spot.rfHz + ritHz
-      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }))
+      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
@@ -1996,7 +2016,7 @@ export default function App() {
           </label>
         </div>
         <nav className="flex flex-wrap gap-0.5" aria-label="Bands">
-          {BANDS.map((band) => (
+          {bandButtons.map((band) => (
             <button
               key={band.name}
               type="button"
@@ -2362,6 +2382,66 @@ export default function App() {
                 : "With a radio connected the dial follows the VFO, clicks tune it, and band buttons change band."}
             </p>
             <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
+            <Group title="Frequency">
+              <p className="text-xs text-muted">
+                These change what the dial read over CAT means on the air, and are undone when Fathom tunes the radio. A listener on a Pi reads its own radio and does not use them.
+              </p>
+              <Field label="Transverter offset kHz" hint="Added to the radio's dial. A 2 m transverter on a 28 MHz IF is 116000. 0 without one.">
+                <input
+                  key={`xv-${transverterKhz}`}
+                  className={`${inputClass} w-28 font-mono`}
+                  inputMode="decimal"
+                  aria-label="Transverter offset kHz"
+                  defaultValue={transverterKhz}
+                  onBlur={(event) => setTransverterKhz(Number(event.target.value) || 0)}
+                  onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                />
+              </Field>
+              <Field label="Calibration ppm" hint="Reference error of the radio (or transverter). +1 ppm moves 14 MHz up 14 Hz.">
+                <input
+                  key={`ppm-${ppm}`}
+                  className={`${inputClass} w-20 font-mono`}
+                  inputMode="decimal"
+                  aria-label="Calibration ppm"
+                  defaultValue={ppm}
+                  onBlur={(event) => setPpm(Math.max(-200, Math.min(200, Number(event.target.value) || 0)))}
+                  onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                />
+              </Field>
+              <Field label="Calibrate" hint="Follow a signal whose frequency you know (a beacon, WWV, a net station), type where it really is, and press Calibrate.">
+                <input
+                  className={`${inputClass} w-28 font-mono`}
+                  inputMode="decimal"
+                  aria-label="Known frequency kHz"
+                  placeholder="kHz"
+                  value={calTrueKhz}
+                  onChange={(event) => setCalTrueKhz(event.target.value)}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!focus || !(Number(calTrueKhz) > 0)}
+                  onClick={() => {
+                    if (!focus) return
+                    const next = ppmFrom(focus.rfHz, Number(calTrueKhz) * 1000, ppm)
+                    if (Math.abs(next) > 200) {
+                      setError(`That would be ${next.toFixed(1)} ppm. Check the frequency and that you are following the right signal.`)
+                      return
+                    }
+                    setPpm(next)
+                    setStatus(`Calibrated: ${(focus.rfHz / 1000).toFixed(3)} kHz now reads ${Number(calTrueKhz).toFixed(3)} kHz (${next.toFixed(2)} ppm).`)
+                  }}
+                >
+                  Calibrate
+                </Button>
+                <span className="text-xs text-muted">{focus ? `Following ${focus.call || "a signal"} at ${(focus.rfHz / 1000).toFixed(3)} kHz` : "Follow a signal first"}</span>
+              </Field>
+              {!isIdentity(dialMap) ? (
+                <Button size="sm" variant="outline" onClick={() => { setTransverterKhz(0); setPpm(0) }}>
+                  Clear offset and calibration
+                </Button>
+              ) : null}
+            </Group>
           </>
         ) : null}
         {settingsTab === "decoder" ? (

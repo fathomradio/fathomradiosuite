@@ -8,6 +8,10 @@ export interface UiSettings {
   dialReference: string
   copies: number
   noiseBlanker: NoiseBlanker
+  /** Added to the radio's dial (transverter LO), kHz. */
+  transverterKhz: number
+  /** Reference calibration, parts per million. */
+  ppm: number
 }
 
 /** Impulse blanker on the incoming audio. Off unless the operator turns it on. */
@@ -21,6 +25,8 @@ export const DEFAULT_SETTINGS: UiSettings = {
   dialReference: "auto",
   copies: 2,
   noiseBlanker: "off",
+  transverterKhz: 0,
+  ppm: 0,
 }
 
 const SIDEBANDS = new Set(["auto", "cw", "cw-r", "usb", "lsb"])
@@ -45,6 +51,8 @@ export function readSettings(raw: string | null): UiSettings {
       noiseBlanker: NOISE_BLANKERS.includes(parsed.noiseBlanker as NoiseBlanker)
         ? (parsed.noiseBlanker as NoiseBlanker)
         : DEFAULT_SETTINGS.noiseBlanker,
+      transverterKhz: finiteNumber(parsed.transverterKhz, 0),
+      ppm: Math.max(-200, Math.min(200, finiteNumber(parsed.ppm, 0))),
     }
   } catch {
     return { ...DEFAULT_SETTINGS }
@@ -59,5 +67,7 @@ export function writeSettings(settings: UiSettings): string {
     dialReference: settings.dialReference,
     copies: settings.copies,
     noiseBlanker: settings.noiseBlanker,
+    transverterKhz: settings.transverterKhz,
+    ppm: settings.ppm,
   })
 }

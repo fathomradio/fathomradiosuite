@@ -44,8 +44,14 @@ export async function readSpotFeed(): Promise<SpotFeedStatus | null> {
   }
 }
 
-/** Pitch and sideband for SKIMMER/QSY from a logger, so it tunes like a click. */
-export async function setSpotTune(tune: { pitchHz: number; sideband: string; dialReference: string }): Promise<void> {
+/** Pitch, sideband and dial map for SKIMMER/QSY from a logger, so it tunes like a click. */
+export async function setSpotTune(tune: {
+  pitchHz: number
+  sideband: string
+  dialReference: string
+  transverterKhz?: number
+  ppm?: number
+}): Promise<void> {
   const invoke = invoker()
   if (!invoke) return
   try {
