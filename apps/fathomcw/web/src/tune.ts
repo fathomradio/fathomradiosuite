@@ -16,14 +16,6 @@ export function spotKhz(dialHz: number, offsetHz: number, tune: TuneSettings) {
   return tune_spot_khz(dialHz, offsetHz, tune.pitchHz, tune.sideband, tune.dialReference, tune.iq) as number
 }
 
-export function offsetHzAt(canvas: HTMLCanvasElement, analysis: Analysis, clientX: number) {
-  const rect = canvas.getBoundingClientRect()
-  const width = rect.width || 1
-  const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / width))
-  const spec = analysis.spectrogram
-  return spec.freqMinHz + fraction * spec.bins * spec.binHz
-}
-
 export function recordingIsIq(analysis: Analysis | null) {
   return (analysis?.spectrogram.freqMinHz ?? 0) < 0
 }

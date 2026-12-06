@@ -84,12 +84,6 @@ pub struct Analysis {
     pub spots: Vec<Spot>,
 }
 
-/// Decode one known audio carrier, trying a few detector bandwidths.
-#[must_use]
-pub fn decode_tone(samples: &[f32], sample_rate: u32, freq_hz: f32) -> DecodedStream {
-    best_real(samples, sample_rate, freq_hz, &[0.0], &[])
-}
-
 /// Analyze real receiver audio (sound card, WAV, or a demodulated SSB/CW slice).
 #[must_use]
 pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -> Analysis {

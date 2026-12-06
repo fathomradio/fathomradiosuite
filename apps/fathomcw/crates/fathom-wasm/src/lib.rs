@@ -7,18 +7,6 @@ use fathom_core::{
 };
 use wasm_bindgen::prelude::*;
 
-#[wasm_bindgen]
-pub fn analyze_wav(bytes: &[u8], dial_khz: f64, sensitivity: f32) -> Result<String, JsValue> {
-    let wav = fathom_core::parse_wav(bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
-    let opts = AnalyzeOptions {
-        dial_khz,
-        sensitivity: if sensitivity > 0.0 { sensitivity } else { 1.0 },
-        ..AnalyzeOptions::default()
-    };
-    let analysis = analyze_audio(&wav.samples, wav.sample_rate, &opts);
-    serde_json::to_string(&analysis).map_err(|err| JsValue::from_str(&err.to_string()))
-}
-
 fn browser_hhmm() -> String {
     let date = js_sys::Date::new_0();
     format!("{:02}{:02}", date.get_utc_hours(), date.get_utc_minutes())
@@ -146,42 +134,6 @@ pub fn analyze_iq_pcm(
         true,
     )?;
     let analysis = analyze_iq(&i, &q, sample_rate, &opts);
-    to_json(&analysis)
-}
-
-/// Offline copy of a file. `hint` is auto, wav, mp3, flac, ogg, s16, f32, u8, cf32, cs16, or cu8.
-#[wasm_bindgen]
-pub fn analyze_file(
-    bytes: &[u8],
-    hint: &str,
-    sample_rate: u32,
-    dial_khz: f64,
-    sensitivity: f32,
-    pitch_hz: f64,
-    sideband: &str,
-    dial_reference: &str,
-) -> Result<String, JsValue> {
-    let recording =
-        load_offline(bytes, hint, sample_rate).map_err(|err| JsValue::from_str(&err))?;
-    let iq = recording.layout == SampleLayout::Iq;
-    let opts = options(
-        dial_khz,
-        sensitivity,
-        pitch_hz,
-        sideband,
-        dial_reference,
-        iq,
-    )?;
-    let (real, imag) = recording.channels();
-    let analysis = match recording.layout {
-        SampleLayout::Real => analyze_audio(&real, recording.sample_rate, &opts),
-        SampleLayout::Iq => analyze_iq(
-            &real,
-            imag.as_deref().unwrap_or(&[]),
-            recording.sample_rate,
-            &opts,
-        ),
-    };
     to_json(&analysis)
 }
 
@@ -348,11 +300,6 @@ impl SpotQuality {
         }
     }
 
-    #[wasm_bindgen(getter)]
-    pub fn master_calls(&self) -> u32 {
-        self.master.len() as u32
-    }
-
     /// Tag `spots_json` and return every call still inside the window.
     pub fn assess(&mut self, spots_json: &str, at_secs: f64) -> Result<String, JsValue> {
         let spots: Vec<Spot> =
@@ -364,15 +311,3 @@ impl SpotQuality {
     }
 }
 
-/// Dial to command so `rf_hz` is heard at the sidetone.
-#[wasm_bindgen]
-pub fn tune_qsy_hz(
-    rf_hz: f64,
-    pitch_hz: f64,
-    sideband: &str,
-    dial_reference: &str,
-    iq: bool,
-) -> Result<f64, JsValue> {
-    let tune = Tune::from_labels(pitch_hz, sideband, dial_reference, iq).map_err(tune_err)?;
-    Ok(tune.qsy_hz(rf_hz))
-}

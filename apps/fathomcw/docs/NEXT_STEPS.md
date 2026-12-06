@@ -12,10 +12,8 @@ A strong tone used to open a channel on every key-click image. The carrier track
 
 ## Product gaps
 
-- Hear one carrier: an audio filter on the selected spot.
 - Wider than a 24 kHz slice, a second receiver, and the rest of an `rtl_tcp` passband, including SoapySDR.
 - PSK Reporter.
-- ADIF and CSV export.
 - Contest helpers: dupe and mult colors, `cty.dat`, cut numbers.
 
 No release has been published.

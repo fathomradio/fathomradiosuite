@@ -29,12 +29,6 @@ pub struct TimedChar {
     pub time_sec: f32,
 }
 
-/// Decode a decimated envelope sampled at `rate_hz`.
-#[must_use]
-pub fn decode_envelope(env: &[f32], rate_hz: f32) -> DecodedStream {
-    decode_envelope_window(env, rate_hz, 1.2)
-}
-
 fn empty() -> DecodedStream {
     DecodedStream {
         text: String::new(),

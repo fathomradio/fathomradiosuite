@@ -92,7 +92,6 @@ sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev   # Linux
 cargo install wasm-bindgen-cli --version 0.2.100 --locked
 rustup target add wasm32-unknown-unknown
 ./scripts/build-wasm.sh
-cargo run -p fathom-server --bin fathom -- generate web/public/demo.wav
 cd web && npm ci && npm run dev
 ```
 
@@ -114,30 +113,9 @@ cd ../src-tauri
 cargo tauri build
 ```
 
-`beforeDevCommand` and `beforeBuildCommand` run `npm` with their working directory set to `../web`, resolved from `src-tauri` (the folder that holds `tauri.conf.json`). That is the same place whether you start the CLI in the repo root or in `src-tauri`. `frontendDist` is `../web/dist`, which Tauri also resolves from `src-tauri`, so the built page is `web/dist`. The icon set (`icon.ico`, `icon.icns`, and the PNG sizes) is already in `src-tauri/icons` and listed in `bundle.icon`.
-
 `cargo tauri dev` opens a window against the Vite server. The **Radio** button in that window tests a link and saves it to `~/.config/fathom/cat.toml`. `FATHOM_CAT` still overrides the saved link. A click in the window tunes whichever one is active. The window size and position are restored on the next launch (`tauri-plugin-window-state`). Release bundles land in `src-tauri/target/release/bundle/`. On macOS that is a `.app` / `.dmg`. On Windows it is an `.msi` / `.exe`. Cross-compiling those installers needs to happen on the matching OS.
 
-CI builds unsigned desktop artifacts and uploads them. It does not publish a release, sign, or notarize.
-
-| Runner | Artifact |
-| --- | --- |
-| `macos-latest` (Apple silicon) | `fathom-macos-arm64` |
-| `macos-15-intel` | `fathom-macos-x64` |
-| `windows-latest` | `fathom-windows-x64` (NSIS installer, Hamlib DLLs beside the exe) |
-
-Code signing stays off until these repository secrets exist. The names are placeholders. Nothing in the workflow reads them yet.
-
-| Secret | Use |
-| --- | --- |
-| `APPLE_CERTIFICATE` | Developer ID Application `.p12`, base64 |
-| `APPLE_CERTIFICATE_PASSWORD` | Password for that `.p12` |
-| `APPLE_SIGNING_IDENTITY` | Developer ID Application name |
-| `APPLE_ID` | Apple ID for notarization |
-| `APPLE_PASSWORD` | App-specific password |
-| `APPLE_TEAM_ID` | Team ID |
-| `WINDOWS_CERTIFICATE` | Authenticode `.pfx`, base64 |
-| `WINDOWS_CERTIFICATE_PASSWORD` | Password for that `.pfx` |
+CI builds unsigned macOS and Windows bundles. Nothing is signed or notarized yet.
 
 The Mac bundle asks for the microphone. `src-tauri/Info.plist` supplies `NSMicrophoneUsageDescription`, and `src-tauri/Entitlements.plist` grants `com.apple.security.device.audio-input` so a hardened-runtime build can open the input. Without those, the desktop window's microphone button fails before any device is listed.
 
@@ -169,9 +147,7 @@ fathom serve --audio --web web/dist --dial-khz 7000
 fathom serve --audio --audio-device "DAX Audio RX 1" --web web/dist
 ```
 
-The Live page has an Input menu. In a browser or the desktop window it lists `enumerateDevices()` microphones, opens that device with `deviceId: { exact }`, and turns off echo cancellation, noise suppression, and auto gain so they don't squash CW. The choice is remembered in `localStorage` and the menu falls back to the default while that device is unplugged. Switching inputs restarts capture on the same page. Stop microphone stops the tracks, disconnects the processor, and closes the audio context. If the input disappears while listening, the page says the input was lost and opens it again when that device comes back.
-
-Dial, pitch, sideband, how the dial is read, and the copy count are also kept in `localStorage` (`fathom.settings`). A listener session still overwrites those from `/api/session` while the page is served by `fathom serve`.
+The Live page has an Input menu. In a browser or the desktop window it lists the sound cards and turns off echo cancellation, noise suppression, and auto gain so they don't squash CW. The choice is remembered, and if the input disappears the page reopens it when it comes back. A page served by `fathom serve` takes its dial and tuning from `/api/session`.
 
 When the page is served by `fathom serve`, that menu lists `GET /api/devices` instead. Choosing one calls `POST /api/audio/device` with `{"device":"DAX Audio RX 1"}` (an empty `device` is the default input) and the listener moves to that sound card without a restart. `/api/session` reports the open device as `audioDevice`. A listener that is reading stdin or `rtl_tcp` refuses the switch. `--audio-device` still accepts a substring; the menu sends the full name, and an exact name wins.
 
@@ -207,7 +183,7 @@ Spot frequency is not “dial plus the audio tone.” It uses the sidetone (defa
 
 Click a waterfall trace, the spectrum, or a spot row. The listener sends the QSY on the CAT port (`POST /api/rig/qsy`). The desktop window does the same when `FATHOM_CAT` is set to one of the links above. A browser tab with no radio copies the frequency and says so. Shift-click centers the waterfall zoom on that frequency and does not zero-beat. Arrow keys nudge 10 Hz, and shift-arrow nudges 50 Hz. While CAT is connected that nudge is RIT and does not move the VFO. The RIT box is the same offset.
 
-The waterfall row saves floor, contrast, palette, zoom, speed, pause, and history depth in `localStorage` (`fathom.waterfall`). The microphone path uses an AudioWorklet and a fixed column ring, and the waterfall repaints the rows that changed. The copy pane can pause, clear, and lock one channel so it stops following. Each channel keeps at most 4000 characters. The spot list sorts by column, filters by band, call, or confirmed state, drops rows older than the TTL, and exports the rows on screen to CSV or a basic ADIF file.
+The copy pane can pause, clear, and lock one channel so it stops following. The spot list sorts by column, filters by band, call, or confirmed state, drops rows older than the TTL, and exports the rows on screen to CSV or a basic ADIF file.
 
 ### Spot quality
 
@@ -234,7 +210,6 @@ The activity word is `CQ`, `DX`, `BEACON`, or `NCDXF` when the copy says so. NCD
 ### N1MM+ and the RBN Aggregator
 
 **In the desktop app (Windows and macOS)** the same port runs inside the app, on `127.0.0.1:7300`, whenever the app is open. Set your call under Settings → Logger feed; it is saved to `~/.config/fathom/spots.toml`. The status line there shows how many loggers are connected and how many spots went out. Each confirmed station is sent once every ten minutes, or again if it moves more than 1 kHz. `SKIMMER/QSY` from the logger turns the radio through the app's CAT link. Set `FATHOM_TELNET=0.0.0.0:7300` before starting the app to serve another computer on your network.
-
 
 Port 7300 stays on this machine. Fathom does not connect to the public Reverse Beacon Network or to any other cluster, and it does not forward spots.
 
@@ -310,8 +285,8 @@ Bind `127.0.0.1` and nothing off the machine can connect. Bind `0.0.0.0` (as the
 ## Decode one file from the shell
 
 ```bash
-fathom generate web/public/demo.wav
-fathom decode web/public/demo.wav --dial-khz 7000 --call N0CALL
+fathom generate demo.wav
+fathom decode demo.wav --dial-khz 7000 --call N0CALL
 ```
 
 ## Decoder bench
@@ -327,13 +302,10 @@ cargo run --release -p fathom-server -- bench --practice
 
 `scripts/fetch-practice.sh` checks the files in `bench/practice/manifest.json` and stores them in `bench/cache`. That directory is gitignored. The manifest covers 5 through 40 WPM, Farnsworth at 15 WPM character speed through 15 WPM, and standard timing from 18 WPM up, plus one older 5 WPM tape and one older 20 WPM tape.
 
-## Why Rust
-
-One decoder has to be trustworthy on a Pi and identical in a browser tab. Rust compiles to a native binary and to WebAssembly without a second implementation of the timing fit. Hamlib stays a system library on the native side, because rig control does not belong in the sample loop and does not belong in the browser.
-
 ## What is still thin
 
-- Desktop release icons for the stores (`cargo tauri icon`) are a step you run on the machine that packages the app. The window itself is the shared UI.
 - rtl_tcp watches the center 24 kHz of the dongle, not the full 240 kHz, so a busy band should be tuned so the signals you want sit near the center.
 - Live microphone copy in the browser updates as audio arrives, from the input chosen in the Live menu. A file in Offline mode is decoded in overlapping 90 second slices so a long upload stays responsive, and the text is taken from the middle of each slice.
 - SoapySDR is not linked yet. IQ from a file or from rtl_tcp already uses the complex decoder.
+
+The decoder roadmap is in `docs/NEXT_STEPS.md`.

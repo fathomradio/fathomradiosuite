@@ -1,4 +1,4 @@
-import init, { LiveDecoder } from "./pkg/fathom_wasm.js"
+import init from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
 import { isIqWavName } from "./recorder"
 
@@ -117,11 +117,6 @@ export async function decodeFile(
       onProgress,
     )
   }
-}
-
-export async function openLive(sampleRate: number, dialKhz: number) {
-  await startDecoder()
-  return new LiveDecoder(sampleRate, dialKhz)
 }
 
 let audioContext: AudioContext | undefined

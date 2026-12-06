@@ -2,7 +2,7 @@
 //!
 //! Logging programs and a Reverse Beacon Network aggregator accept the classic
 //! `DX de SPOTTER:` sentence. The line is padded so a simple scanner can split
-//! it, and [`parse_cluster_spot`] reads back what we write.
+//! it.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -257,23 +257,22 @@ fn snr_wpm(comment: &str) -> Option<(i32, i32)> {
     Some((snr_db, wpm))
 }
 
-/// Pull spotter, kHz, and call out of a cluster line we (or a peer) sent.
-#[must_use]
-pub fn parse_cluster_spot(line: &str) -> Option<(String, f64, String)> {
-    let rest = line.trim().strip_prefix("DX de ")?;
-    let (spotter, rest) = rest.split_once(':')?;
-    let mut parts = rest.split_whitespace();
-    let freq: f64 = parts.next()?.parse().ok()?;
-    let call = parts.next()?.to_string();
-    if spotter.is_empty() || call.is_empty() {
-        return None;
-    }
-    Some((spotter.to_string(), freq, call))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pull spotter, kHz, and call out of a cluster line we (or a peer) sent.
+    fn parse_cluster_spot(line: &str) -> Option<(String, f64, String)> {
+        let rest = line.trim().strip_prefix("DX de ")?;
+        let (spotter, rest) = rest.split_once(':')?;
+        let mut parts = rest.split_whitespace();
+        let freq: f64 = parts.next()?.parse().ok()?;
+        let call = parts.next()?.to_string();
+        if spotter.is_empty() || call.is_empty() {
+            return None;
+        }
+        Some((spotter.to_string(), freq, call))
+    }
 
     #[test]
     fn cluster_line_parses() {

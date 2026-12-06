@@ -59,19 +59,6 @@ pub fn hann(n: usize, i: usize) -> f32 {
     0.5 - 0.5 * (2.0 * PI * i as f32 / (n as f32)).cos()
 }
 
-/// Next power of two in `min..=max`, aiming near `target`.
-#[must_use]
-pub fn pow2_clamp(target: usize, min: usize, max: usize) -> usize {
-    let t = target.clamp(min, max).next_power_of_two();
-    if t > max {
-        max.next_power_of_two().min(max)
-    } else if t < min {
-        min.next_power_of_two()
-    } else {
-        t
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
