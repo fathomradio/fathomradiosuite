@@ -5,12 +5,92 @@
 //! spotted from that carrier.
 
 /// True for ordinary amateur calls: `W1AW`, `N0CALL`, `KH6AABC`, `5B4AXAG`, `9A1A`.
+/// A portable call (`W1AW/4`, `DL/W1AW`) counts by its home call.
 #[must_use]
 pub fn is_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
-    let s = s.split('/').next().unwrap_or("");
-    let b = s.as_bytes();
+    let b = base_call(&s).as_bytes();
     style_a(b) || style_b(b)
+}
+
+/// The home call inside a portable call: `W1AW` from `W1AW/4`, `DL/W1AW`,
+/// or `W1AW/P`. A token with no `/` is returned as it is.
+#[must_use]
+pub fn base_call(call: &str) -> &str {
+    let call = call.trim();
+    if !call.contains('/') {
+        return call;
+    }
+    let parts: Vec<&str> = call.split('/').collect();
+    let is_home = |part: &str| {
+        let up = part.to_ascii_uppercase();
+        style_a(up.as_bytes()) || style_b(up.as_bytes())
+    };
+    // `KH6/W1AW`: both halves are call-shaped. The home call is the longer.
+    parts
+        .iter()
+        .copied()
+        .filter(|part| is_home(part))
+        .max_by_key(|part| part.len())
+        .unwrap_or(parts[0])
+}
+
+/// The call as it is sent, portable designator kept: `W1AW/4`, `DL/W1AW`,
+/// `W1AW/P`, `W1AW/QRP`. A part after `/` that is no known designator (noise
+/// such as `W1AW/E`) is dropped, leaving the home call. `None` when there is
+/// no call at all.
+#[must_use]
+pub fn full_call(token: &str) -> Option<String> {
+    let up = token.trim().trim_matches('/').to_ascii_uppercase();
+    let home = base_call(&up).to_string();
+    if !is_callsign(&home) {
+        return None;
+    }
+    let parts: Vec<&str> = up.split('/').filter(|p| !p.is_empty()).collect();
+    let Some(at) = parts.iter().position(|part| *part == home) else {
+        return Some(home);
+    };
+    let mut out = String::new();
+    if at > 0 && is_prefix_designator(parts[at - 1]) {
+        out.push_str(parts[at - 1]);
+        out.push('/');
+    }
+    out.push_str(&home);
+    if let Some(after) = parts.get(at + 1) {
+        if is_suffix_designator(after) {
+            out.push('/');
+            out.push_str(after);
+        }
+    }
+    Some(out)
+}
+
+/// `/4`, `/P`, `/M`, `/MM`, `/AM`, `/QRP`, `/A`, or a country prefix (`/VE3`, `/KH6`).
+fn is_suffix_designator(part: &str) -> bool {
+    let b = part.as_bytes();
+    if b.len() == 1 && b[0].is_ascii_digit() {
+        return true;
+    }
+    matches!(part, "P" | "M" | "MM" | "AM" | "QRP" | "A")
+        || (part.len() >= 2 && is_prefix_designator(part))
+}
+
+/// A country or call-area prefix in front of a call: `DL/`, `VE3/`, `KH6/`, `F/`, `3D2/`.
+/// A lone letter is accepted only before the call, where noise rarely lands.
+fn is_prefix_designator(part: &str) -> bool {
+    let b = part.as_bytes();
+    if b.is_empty() || b.len() > 4 || !b.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    let letters = b.iter().filter(|c| c.is_ascii_alphabetic()).count();
+    let digits = b.len() - letters;
+    match b.len() {
+        1 => b[0].is_ascii_alphabetic(),
+        // `DL`, `VE`, `K6`, `4X`, `9A`
+        2 => letters >= 1,
+        // `VE3`, `KH6`, `3D2`, `VP2`
+        _ => letters >= 1 && (1..=2).contains(&digits) && b.last().is_some_and(u8::is_ascii_digit),
+    }
 }
 
 /// A callsign shape that is worth spotting.
@@ -21,7 +101,7 @@ pub fn is_callsign(token: &str) -> bool {
 #[must_use]
 pub fn is_plausible_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
-    let base = s.split('/').next().unwrap_or("");
+    let base = base_call(&s);
     if !is_callsign(base) {
         return false;
     }
@@ -46,20 +126,15 @@ pub fn is_plausible_callsign(token: &str) -> bool {
 /// How many times `call` is spelled in `text`, including a repeated call.
 #[must_use]
 pub fn call_occurrences(text: &str, call: &str) -> u32 {
-    let want = call.split('/').next().unwrap_or(call).to_ascii_uppercase();
+    let want = base_call(call).to_ascii_uppercase();
     tokenize(text)
         .into_iter()
-        .filter(|token| {
-            token
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .eq_ignore_ascii_case(&want)
-        })
+        .filter(|token| base_call(token).eq_ignore_ascii_case(&want))
         .count() as u32
 }
 
-/// Calls the station is sending, in order of appearance.
+/// Calls the station is sending, in order of appearance, portable
+/// designators kept (`W1AW/4`).
 #[must_use]
 pub fn extract_sending_calls(text: &str) -> Vec<String> {
     let tokens = tokenize(text);
@@ -90,19 +165,41 @@ fn tokenize(text: &str) -> Vec<&str> {
 }
 
 fn normalize_call(token: &str) -> Option<String> {
-    let up = token.to_ascii_uppercase();
-    let base = up.split('/').next().unwrap_or("");
-    if is_callsign(base) {
-        Some(base.to_string())
-    } else {
-        None
-    }
+    full_call(token)
 }
 
+/// One entry per home call. A later copy that carries the designator
+/// (`W1AW/4` after `W1AW`) replaces the bare one.
 fn push_unique(out: &mut Vec<String>, call: String) {
-    if !out.iter().any(|c| c == &call) {
-        out.push(call);
+    let home = base_call(&call).to_string();
+    if let Some(slot) = out.iter_mut().find(|c| base_call(c) == home) {
+        if call.len() > slot.len() {
+            *slot = call;
+        }
+        return;
     }
+    out.push(call);
+}
+
+/// The call `sender` is answering, from `K1JT DE NQ4AXZI`: the call just before
+/// `DE` when the sender is the call after it. `None` for a CQ or a bare call.
+#[must_use]
+pub fn answering(text: &str, sender: &str) -> Option<String> {
+    let tokens = tokenize(text);
+    let home = base_call(sender).to_ascii_uppercase();
+    let mut found = None;
+    for window in tokens.windows(3) {
+        let [them, de, me] = window else { continue };
+        if !de.eq_ignore_ascii_case("DE") || !base_call(me).eq_ignore_ascii_case(&home) {
+            continue;
+        }
+        if let Some(call) = full_call(them) {
+            if !base_call(&call).eq_ignore_ascii_case(&home) {
+                found = Some(call);
+            }
+        }
+    }
+    found
 }
 
 fn style_a(b: &[u8]) -> bool {
@@ -165,7 +262,45 @@ mod tests {
             extract_sending_calls("K1JT DE NQ4AXZI 599 14 K"),
             vec!["NQ4AXZI".to_string()]
         );
-        assert_eq!(extract_sending_calls("W1AW/P"), vec!["W1AW".to_string()]);
+        assert_eq!(extract_sending_calls("W1AW/P"), vec!["W1AW/P".to_string()]);
+    }
+
+    #[test]
+    fn portable_designators_are_kept() {
+        assert_eq!(
+            extract_sending_calls("CQ DE K1JT/4 K1JT/4 K"),
+            vec!["K1JT/4"]
+        );
+        assert_eq!(extract_sending_calls("CQ DE DL/W1AW K"), vec!["DL/W1AW"]);
+        assert_eq!(extract_sending_calls("CQ DE VE3/W1AW K"), vec!["VE3/W1AW"]);
+        assert_eq!(extract_sending_calls("DE W1AW/QRP K"), vec!["W1AW/QRP"]);
+        assert_eq!(extract_sending_calls("DE W1AW/MM"), vec!["W1AW/MM"]);
+        assert_eq!(extract_sending_calls("DE W1AW/KH6"), vec!["W1AW/KH6"]);
+        // Noise after the slash is not a designator.
+        assert_eq!(extract_sending_calls("DE W1AW/EEE K"), vec!["W1AW"]);
+        assert_eq!(extract_sending_calls("DE W1AW/E K"), vec!["W1AW"]);
+        // The first copy was bare, the second carried the /4.
+        assert_eq!(extract_sending_calls("DE W1AW DE W1AW/4"), vec!["W1AW/4"]);
+        assert_eq!(base_call("DL/W1AW"), "W1AW");
+        assert_eq!(base_call("KH6/W1AW"), "W1AW");
+        assert_eq!(base_call("W1AW/4"), "W1AW");
+        assert!(is_plausible_callsign("DL/W1AW"));
+        assert_eq!(call_occurrences("CQ DE W1AW/4 W1AW", "W1AW/4"), 2);
+    }
+
+    #[test]
+    fn who_is_being_answered() {
+        assert_eq!(
+            answering("K1JT DE NQ4AXZI 599 K", "NQ4AXZI").as_deref(),
+            Some("K1JT")
+        );
+        assert_eq!(
+            answering("K1JT/4 DE NQ4AXZI", "NQ4AXZI").as_deref(),
+            Some("K1JT/4")
+        );
+        assert_eq!(answering("CQ CQ DE NQ4AXZI K", "NQ4AXZI"), None);
+        assert_eq!(answering("NQ4AXZI DE K1JT", "NQ4AXZI"), None);
+        assert_eq!(answering("NQ4AXZI", "NQ4AXZI"), None);
     }
 
     #[test]

@@ -8,7 +8,7 @@ import { hasTauri, RadioSetup, readRig, rigLabel, type RigSnapshot } from "./rad
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
-import { SETTINGS_KEY, readSettings, writeSettings } from "./ui-settings"
+import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
 import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
 import { clearCopy, followChannels, toggleLock, type CopyEntry } from "./copy-pane"
 import {
@@ -20,7 +20,7 @@ import {
   spotsToAdif,
   spotsToCsv,
   limitSpots,
-  isCalling,
+  spotActivity,
   type SpotQuery,
   type SpotSort,
   type TrackedSpot,
@@ -33,6 +33,7 @@ import { Drawer, Field, Group, inputClass } from "./components/Drawer"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
+import { BAND_PLAN, US_LICENSE_MARKS, addBookmark, offsetForRf, removeBookmark, renameBookmark, type PlanMark } from "./bandplan"
 import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -99,6 +100,9 @@ export default function App() {
   const [listener, setListener] = useState(false)
   const [copies, setCopies] = useState(initialSettings.copies)
   const [sensitivity, setSensitivity] = useState(1)
+  const [noiseBlanker, setNoiseBlanker] = useState<NoiseBlanker>(initialSettings.noiseBlanker)
+  const noiseBlankerRef = useRef(noiseBlanker)
+  noiseBlankerRef.current = noiseBlanker
   const sensitivityRef = useRef(sensitivity)
   sensitivityRef.current = sensitivity
   const [masterText, setMasterText] = useState("")
@@ -339,12 +343,12 @@ export default function App() {
       const savedDial = catConnected ? previous.dialKhz : dialKhz
       localStorage.setItem(
         SETTINGS_KEY,
-        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies }),
+        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker }),
       )
     } catch {
       // Private mode can reject storage. The page still works for this visit.
     }
-  }, [dialKhz, pitchHz, sideband, dialReference, copies, catConnected])
+  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, catConnected])
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
@@ -471,6 +475,10 @@ export default function App() {
     const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [sensitivity])
+  useEffect(() => {
+    const msg: LiveIn = { kind: "blanker", level: noiseBlanker }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [noiseBlanker])
   const liveChannels = useRef<Analysis["channels"]>([])
   const [bandLowHz, setBandLowHz] = useState(() => readBand().low)
   const [bandHighHz, setBandHighHz] = useState(() => readBand().high)
@@ -693,6 +701,7 @@ export default function App() {
           sampleRate: context.sampleRate,
           tune: { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr },
           sensitivity: sensitivityRef.current,
+          noiseBlanker: noiseBlankerRef.current,
           band: bandRef.current,
           masterText,
           copies,
@@ -1069,6 +1078,52 @@ export default function App() {
     }
     return out
   })()
+  // Band-plan lines and bookmarks, placed by RF so they stay put while the
+  // waterfall zooms or the radio moves.
+  const placeRf = (khz: number): number | null => {
+    if (!analysis) return null
+    const spec = analysis.spectrogram
+    try {
+      const offset = offsetForRf(khz * 1000, (hz) => rfHz(shownDial * 1000, hz, tune))
+      return offset === null ? null : fractionInView(offset, spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    } catch {
+      return null
+    }
+  }
+  const planLines: { mark: PlanMark; left: number }[] = []
+  if (prefs.bandPlan) {
+    for (const mark of prefs.usEdges ? [...BAND_PLAN, ...US_LICENSE_MARKS] : BAND_PLAN) {
+      const left = placeRf(mark.khz)
+      if (left !== null) planLines.push({ mark, left })
+    }
+  }
+  const bookmarkFlags = prefs.bookmarks.flatMap((bookmark) => {
+    const left = placeRf(bookmark.khz)
+    return left === null ? [] : [{ bookmark, left }]
+  })
+
+  /** Bookmark the followed station, else where the radio listens, else the dial. */
+  function bookmarkHere() {
+    const khz = focus ? focus.rfHz / 1000 : tunedRf !== null ? tunedRf / 1000 : shownDial
+    const label = focus?.call || ""
+    setPrefs((old) => ({ ...old, bookmarks: addBookmark(old.bookmarks, khz, label) }))
+    setStatus(`Bookmarked ${label ? `${label} at ` : ""}${khz.toFixed(2)} kHz. Rename it in Settings → Bookmarks.`)
+  }
+
+  async function goBookmark(khz: number) {
+    if (!catConnected && !listener) {
+      setDialKhz(khz)
+      setStatus(`Dial set to ${khz.toFixed(2)} kHz. Tune your radio there too.`)
+      return
+    }
+    try {
+      setSelectedRf(khz * 1000)
+      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not tune.")
+    }
+  }
+
   const stepRef = useRef<(direction: 1 | -1) => void>(() => {})
   stepRef.current = (direction) => {
     const from = focus?.rfHz ?? selectedRf ?? tunedRf ?? (direction > 0 ? -Infinity : Infinity)
@@ -1147,6 +1202,8 @@ export default function App() {
       void goBand(next.name)
     } else if (key === "s" || key === "S") {
       setSettingsOpen((open) => !open)
+    } else if (key === "b" || key === "B") {
+      bookmarkHere()
     } else if (key === "?") {
       setHelpOpen(true)
     }
@@ -1308,6 +1365,38 @@ export default function App() {
             </div>
           </div>
         ) : null}
+        <div className="pointer-events-none absolute inset-0" aria-label="Band plan" data-testid="band-plan">
+          {planLines.map(({ mark, left }) => (
+            <div
+              key={`${mark.kind}-${mark.khz}`}
+              data-plan={mark.kind}
+              className={`absolute inset-y-0 border-l ${
+                mark.kind === "edge" ? "border-red-400/70" : mark.kind === "license" ? "border-dashed border-violet-300/50" : "border-dashed border-white/25"
+              }`}
+              style={{ left: `${left * 100}%` }}
+              title={`${mark.title} · ${mark.khz.toFixed(1)} kHz`}
+            >
+              <span className="absolute bottom-1 left-1 whitespace-nowrap rounded bg-black/55 px-1 font-mono text-[9px] leading-3 text-white/70">
+                {mark.label}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 h-6" aria-label="Bookmarks">
+          {bookmarkFlags.map(({ bookmark, left }) => (
+            <button
+              key={bookmark.khz}
+              type="button"
+              data-bookmark={bookmark.khz.toFixed(2)}
+              className="pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border border-emerald-400/80 bg-emerald-500/25 px-1.5 py-px font-mono text-[10px] leading-4 text-emerald-100 shadow"
+              style={{ left: `${left * 100}%` }}
+              title={`Bookmark ${bookmark.label} · ${bookmark.khz.toFixed(2)} kHz. Click to tune.`}
+              onClick={() => void goBookmark(bookmark.khz)}
+            >
+              ⚑ {bookmark.label}
+            </button>
+          ))}
+        </div>
         <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
@@ -1546,7 +1635,7 @@ export default function App() {
                   <td className={`px-3 py-1.5 font-mono ${star ? "font-semibold text-pink-300" : spot.confirmed ? "text-amber" : "text-muted"}`}>
                     {star ? "★ " : ""}
                     {spot.callsign}
-                    {isCalling(spot) ? <span className="ml-1.5 text-[9px] text-muted">CQ</span> : null}
+                    <ActivityTag spot={spot} />
                     {spot.confirmed ? null : <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>}
                   </td>
                   <td className="px-3 py-1.5 font-mono">{spotRowKhz(spot)}</td>
@@ -1646,6 +1735,7 @@ export default function App() {
     { id: "decoder", label: "Decoder" },
     { id: "spots", label: "Spots & alerts" },
     { id: "waterfall", label: "Waterfall" },
+    { id: "bookmarks", label: "Bookmarks" },
     { id: "display", label: "Display" },
     { id: "backup", label: "Backup" },
   ]
@@ -2112,6 +2202,24 @@ export default function App() {
                 />
                 <span className="font-mono text-xs">{sensitivity.toFixed(1)}</span>
               </Field>
+              <Field label="Noise blanker" hint="Silences static crashes and pops before decoding. Leave it off on a quiet band; try Low or Medium in summer QRN. High can nick the start of very loud, hard-keyed signals.">
+                <select
+                  className={sel}
+                  aria-label="Noise blanker"
+                  value={noiseBlanker}
+                  onChange={(event) => {
+                    const value = event.target.value as NoiseBlanker
+                    setNoiseBlanker(value)
+                    if (listener) void postListener({ noiseBlanker: value })
+                  }}
+                >
+                  {NOISE_BLANKERS.map((level) => (
+                    <option key={level} value={level}>
+                      {level[0].toUpperCase() + level.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <Field label="Decode audio Hz" hint="Only decode carriers in this range (distance from centre for I/Q). 0 – 0 decodes everything.">
                 <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band lower limit (Hz)" value={bandLowHz} onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))} />
                 –
@@ -2196,6 +2304,59 @@ export default function App() {
             <Field label="Spectrum line" hint="The strip above the waterfall.">
               <input type="checkbox" aria-label="Show spectrum" checked={prefs.showSpectrum} onChange={(event) => setPref("showSpectrum", event.target.checked)} />
             </Field>
+            <Field label="Band plan" hint="Faint lines at band edges, the end of the CW segment, QRP and FT8 frequencies, and NCDXF beacons.">
+              <input type="checkbox" aria-label="Show band plan" checked={prefs.bandPlan} onChange={(event) => setPref("bandPlan", event.target.checked)} />
+            </Field>
+            <Field label="US license edges" hint="Also mark where US General CW starts (Extra only below it) on 80, 40, 20 and 15 m.">
+              <input type="checkbox" aria-label="US license edges" checked={prefs.usEdges} disabled={!prefs.bandPlan} onChange={(event) => setPref("usEdges", event.target.checked)} />
+            </Field>
+          </Group>
+        ) : null}
+        {settingsTab === "bookmarks" ? (
+          <Group title="Bookmarks">
+            <p className="mb-2 text-xs text-muted">
+              Press B to bookmark the station you are following (or where the radio is listening). Bookmarks show as flags on
+              the waterfall; click one to tune there.
+            </p>
+            <div className="mb-3">
+              <Button size="sm" variant="outline" onClick={bookmarkHere}>
+                Bookmark here
+              </Button>
+            </div>
+            {prefs.bookmarks.length ? (
+              <table className="w-full text-sm" aria-label="Bookmark list">
+                <tbody>
+                  {prefs.bookmarks.map((bookmark) => (
+                    <tr key={bookmark.khz} className="border-t border-line/60">
+                      <td className="py-1 pr-2 font-mono text-xs">{bookmark.khz.toFixed(2)}</td>
+                      <td className="py-1 pr-2">
+                        <input
+                          className={`${inputClass} w-full`}
+                          aria-label={`Name for ${bookmark.khz.toFixed(2)} kHz`}
+                          value={bookmark.label}
+                          onChange={(event) => setPref("bookmarks", renameBookmark(prefs.bookmarks, bookmark.khz, event.target.value))}
+                        />
+                      </td>
+                      <td className="whitespace-nowrap py-1 text-right">
+                        <Button size="sm" variant="outline" onClick={() => void goBookmark(bookmark.khz)}>
+                          Tune
+                        </Button>{" "}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Delete bookmark ${bookmark.khz.toFixed(2)} kHz`}
+                          onClick={() => setPref("bookmarks", removeBookmark(prefs.bookmarks, bookmark.khz))}
+                        >
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="text-sm text-muted">No bookmarks yet.</p>
+            )}
           </Group>
         ) : null}
         {settingsTab === "display" ? (
@@ -2444,6 +2605,21 @@ function downloadText(name: string, text: string, type: string) {
 
 function utcDate() {
   return new Date().toISOString().slice(0, 10).replace(/-/g, "")
+}
+
+/** What the station is doing: calling CQ, answering someone, a beacon. */
+function ActivityTag({ spot }: { spot: { text: string; callsign: string } }) {
+  const activity = spotActivity(spot)
+  if (!activity.tag) return null
+  if (activity.tag === "QSO") {
+    return (
+      <span className="ml-1.5 text-[9px] text-muted" title={`Working ${activity.to}`}>
+        → {activity.to}
+      </span>
+    )
+  }
+  const label = activity.tag === "BEACON" ? "BCN" : activity.tag
+  return <span className="ml-1.5 text-[9px] text-muted">{label}</span>
 }
 
 function SpotHead({

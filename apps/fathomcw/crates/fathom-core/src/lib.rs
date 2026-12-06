@@ -8,6 +8,7 @@
 
 mod analyze;
 mod bench;
+mod blanker;
 mod callsign;
 mod decode;
 mod detect;
@@ -25,7 +26,11 @@ mod wav;
 
 pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult};
 pub use bench::{bench_cpu, bench_table, BenchRow};
-pub use callsign::{call_occurrences, extract_sending_calls, is_callsign, is_plausible_callsign};
+pub use blanker::{BlankerLevel, NoiseBlanker};
+pub use callsign::{
+    answering, base_call, call_occurrences, extract_sending_calls, full_call, is_callsign,
+    is_plausible_callsign,
+};
 pub use decode::{char_accuracy, levenshtein};
 pub use generate::{
     demo_recording, render_audio, render_iq, ExpectedStation, Fist, Station, MIX_PEAK,

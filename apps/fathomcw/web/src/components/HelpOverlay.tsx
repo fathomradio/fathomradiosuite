@@ -13,6 +13,7 @@ export const SHORTCUTS: [string, string][] = [
   ["+ / −", "Zoom the waterfall in or out"],
   ["F", "Fit the waterfall to the receiver passband"],
   ["[ / ]", "Previous or next band (with a radio)"],
+  ["B", "Bookmark the followed station (or the tuned frequency)"],
   ["S", "Settings"],
   ["?", "This help"],
 ]

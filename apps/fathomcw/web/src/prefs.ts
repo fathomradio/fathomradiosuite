@@ -1,6 +1,8 @@
 // How the operator likes the screen: theme, sizes, layout, alerts, filters.
 // Everything here is cosmetic or a filter; decoder settings live in ui-settings.
 
+import { readBookmarks, type Bookmark } from "./bandplan.ts"
+
 export const PREFS_KEY = "fathom.prefs"
 
 export type Theme = "system" | "deep" | "night" | "daylight"
@@ -35,6 +37,11 @@ export type Prefs = {
   /** 0 means no upper limit. */
   wpmMax: number
   bandMemory: Record<string, number>
+  /** Faint lines for CW segment ends, QRP, FT8, and beacons on the waterfall. */
+  bandPlan: boolean
+  /** Also mark the US Extra / General CW edges. */
+  usEdges: boolean
+  bookmarks: Bookmark[]
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -59,6 +66,9 @@ export const DEFAULT_PREFS: Prefs = {
   wpmMin: 0,
   wpmMax: 0,
   bandMemory: {},
+  bandPlan: true,
+  usEdges: false,
+  bookmarks: [],
 }
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -104,6 +114,9 @@ export function readPrefs(raw: string | null): Prefs {
     wpmMin: num(parsed.wpmMin, 0, 80, d.wpmMin),
     wpmMax: num(parsed.wpmMax, 0, 80, d.wpmMax),
     bandMemory: memory,
+    bandPlan: bool(parsed.bandPlan, d.bandPlan),
+    usEdges: bool(parsed.usEdges, d.usEdges),
+    bookmarks: readBookmarks(parsed.bookmarks),
   }
 }
 

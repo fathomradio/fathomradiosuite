@@ -6,7 +6,7 @@
 //! fist stretches a few dits.
 
 use crate::callsign::{extract_sending_calls, is_plausible_callsign};
-use crate::morse::char_for;
+use crate::morse::{char_for, prosign_for};
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -364,12 +364,18 @@ fn classify(runs: &[(bool, f32)], timing: &Timing, rate_hz: f32) -> (String, Vec
             });
         }
         *pending_space = false;
-        let ch = char_for(elements).unwrap_or('?');
-        text.push(ch);
-        chars.push(TimedChar {
-            ch,
-            time_sec: time / rate_hz,
-        });
+        let mut one = [0u8; 4];
+        let symbol = match prosign_for(elements) {
+            Some(prosign) => prosign,
+            None => char_for(elements).unwrap_or('?').encode_utf8(&mut one),
+        };
+        for ch in symbol.chars() {
+            text.push(ch);
+            chars.push(TimedChar {
+                ch,
+                time_sec: time / rate_hz,
+            });
+        }
         elements.clear();
     };
 

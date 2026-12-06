@@ -1,6 +1,6 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
-use crate::callsign::{extract_sending_calls, is_plausible_callsign};
+use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
 use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram};
 use crate::envelope::{quadrature_envelope, quadrature_envelope_iq};
@@ -338,8 +338,7 @@ fn call_is_sent(text: &str, call: &str) -> bool {
         let cue = pair[0].eq_ignore_ascii_case("DE")
             || pair[0].eq_ignore_ascii_case("CQ")
             || pair[0].eq_ignore_ascii_case("TEST");
-        let base = pair[1].split('/').next().unwrap_or("");
-        cue && base.eq_ignore_ascii_case(call)
+        cue && base_call(pair[1]).eq_ignore_ascii_case(base_call(call))
     })
 }
 

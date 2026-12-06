@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use clap::{Parser, Subcommand};
 use fathom_core::{
     analyze_audio, analyze_iq, format_cluster_spot, load_offline, write_wav, Analysis,
-    AnalyzeOptions, BandSource, ConfirmConfig, CopyLedger, DialChoice, DialReference, MasterList,
+    AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger, DialChoice, DialReference, MasterList,
     Monitor, MonitorConfig, QualityUpdate, SampleLayout, Sideband, Spot, Tune,
 };
 use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
@@ -154,6 +154,9 @@ enum Command {
         /// Detector openness. 1.0 is normal.
         #[arg(long)]
         sensitivity: Option<f32>,
+        /// Impulse noise blanker: off, low, medium, high. Default off.
+        #[arg(long)]
+        noise_blanker: Option<String>,
         /// Hide carriers quieter than this, in dB.
         #[arg(long)]
         squelch_db: Option<f32>,
@@ -289,6 +292,7 @@ struct AppState {
     audio_switch: Mutex<Option<Sender<AudioChoice>>>,
     audio_rate: Mutex<Option<u32>>,
     sensitivity: Mutex<f32>,
+    noise_blanker: Mutex<BlankerLevel>,
     squelch_db: Mutex<Option<f32>>,
     rtl_hf: Mutex<fathom_server::rtl::RtlHf>,
     rtl_hf_tx: Mutex<Option<std::sync::mpsc::Sender<fathom_server::rtl::RtlHf>>>,
@@ -442,6 +446,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             rtl_direct,
             rtl_ppm,
             sensitivity,
+            noise_blanker,
             squelch_db,
             audio_rate,
             log_level,
@@ -481,6 +486,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     rtl_direct,
                     rtl_ppm,
                     sensitivity,
+                    noise_blanker,
                     squelch_db,
                     audio_rate,
                     log_level,
@@ -640,6 +646,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         audio_switch: Mutex::new(None),
         audio_rate: Mutex::new(args.audio_rate),
         sensitivity: Mutex::new(args.sensitivity),
+        noise_blanker: Mutex::new(args.noise_blanker),
         squelch_db: Mutex::new(args.squelch_db),
         rtl_hf: Mutex::new(fathom_server::rtl::RtlHf {
             gain_db: args.rtl_gain,
@@ -806,6 +813,7 @@ fn sync_monitor(state: &AppState, monitor: &mut Monitor, complex: bool) {
     monitor.set_dial_khz(*state.dial_khz.lock());
     monitor.set_tune(current_tune(state, complex));
     monitor.set_sensitivity(*state.sensitivity.lock());
+    monitor.set_noise_blanker(*state.noise_blanker.lock());
 }
 
 fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConfig {
@@ -818,6 +826,7 @@ fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConf
         complex,
         time_utc: None,
         tune: current_tune(state, complex),
+        noise_blanker: *state.noise_blanker.lock(),
     }
 }
 
@@ -2094,6 +2103,8 @@ fn skimmer_qsy_dial(state: &AppState, station_hz: f64, cat: bool) -> f64 {
 #[derive(Deserialize)]
 struct ListenerBody {
     sensitivity: Option<f32>,
+    #[serde(rename = "noiseBlanker")]
+    noise_blanker: Option<String>,
     #[serde(rename = "squelchDb")]
     squelch_db: Option<f32>,
     #[serde(rename = "clearSquelch")]
@@ -2118,6 +2129,9 @@ async fn set_listener(
 ) -> Json<Value> {
     if let Some(sensitivity) = body.sensitivity {
         *state.sensitivity.lock() = sensitivity.clamp(0.4, 3.0);
+    }
+    if let Some(level) = body.noise_blanker.as_deref().and_then(BlankerLevel::parse) {
+        *state.noise_blanker.lock() = level;
     }
     if body.clear_squelch == Some(true) {
         *state.squelch_db.lock() = None;
@@ -2164,6 +2178,7 @@ async fn set_listener(
     Json(json!({
         "ok": true,
         "sensitivity": *state.sensitivity.lock(),
+        "noiseBlanker": state.noise_blanker.lock().label(),
         "squelchDb": *state.squelch_db.lock(),
         "audioRate": *state.audio_rate.lock(),
         "rtl": {
@@ -2327,6 +2342,7 @@ mod tests {
             audio_switch: Mutex::new(None),
             audio_rate: Mutex::new(None),
             sensitivity: Mutex::new(1.0),
+            noise_blanker: Mutex::new(BlankerLevel::Off),
             squelch_db: Mutex::new(None),
             rtl_hf: Mutex::new(fathom_server::rtl::RtlHf::default()),
             rtl_hf_tx: Mutex::new(None),

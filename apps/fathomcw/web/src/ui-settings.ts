@@ -1,4 +1,4 @@
-/** Dial, pitch, sideband, dial reference, and copy count. The chosen input is stored separately. */
+/** Dial, pitch, sideband, dial reference, copy count, and noise blanker. The chosen input is stored separately. */
 export const SETTINGS_KEY = "fathom.settings"
 
 export interface UiSettings {
@@ -7,7 +7,12 @@ export interface UiSettings {
   sideband: string
   dialReference: string
   copies: number
+  noiseBlanker: NoiseBlanker
 }
+
+/** Impulse blanker on the incoming audio. Off unless the operator turns it on. */
+export type NoiseBlanker = "off" | "low" | "medium" | "high"
+export const NOISE_BLANKERS: NoiseBlanker[] = ["off", "low", "medium", "high"]
 
 export const DEFAULT_SETTINGS: UiSettings = {
   dialKhz: 7000,
@@ -15,6 +20,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   sideband: "cw",
   dialReference: "auto",
   copies: 2,
+  noiseBlanker: "off",
 }
 
 const SIDEBANDS = new Set(["auto", "cw", "cw-r", "usb", "lsb"])
@@ -36,6 +42,9 @@ export function readSettings(raw: string | null): UiSettings {
       sideband: SIDEBANDS.has(parsed.sideband ?? "") ? (parsed.sideband as string) : DEFAULT_SETTINGS.sideband,
       dialReference: DIALS.has(parsed.dialReference ?? "") ? (parsed.dialReference as string) : DEFAULT_SETTINGS.dialReference,
       copies: Number.isInteger(copies) && copies >= 1 ? copies : DEFAULT_SETTINGS.copies,
+      noiseBlanker: NOISE_BLANKERS.includes(parsed.noiseBlanker as NoiseBlanker)
+        ? (parsed.noiseBlanker as NoiseBlanker)
+        : DEFAULT_SETTINGS.noiseBlanker,
     }
   } catch {
     return { ...DEFAULT_SETTINGS }
@@ -49,5 +58,6 @@ export function writeSettings(settings: UiSettings): string {
     sideband: settings.sideband,
     dialReference: settings.dialReference,
     copies: settings.copies,
+    noiseBlanker: settings.noiseBlanker,
   })
 }

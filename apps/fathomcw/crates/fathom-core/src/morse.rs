@@ -51,14 +51,33 @@ const TABLE: &[(&str, char)] = &[
     (".--.-.", '@'),
 ];
 
+/// Prosigns sent as one run with no letter gap, and shown in angle brackets.
+/// BT and AR keep their usual single-character forms, `=` and `+`.
+const PROSIGNS: &[(&str, &str)] = &[("...-.-", "<SK>"), ("-.--.", "<KN>")];
+
+/// The prosign a pattern spells, written as `<SK>` or `<KN>`.
+#[must_use]
+pub(crate) fn prosign_for(pattern: &str) -> Option<&'static str> {
+    PROSIGNS
+        .iter()
+        .find(|(p, _)| *p == pattern)
+        .map(|(_, s)| *s)
+}
+
 /// Encode `text` to a Morse string with spaces between letters and ` / ` between words.
-/// Unknown characters are skipped.
+/// `<SK>` and `<KN>` are sent as prosigns. Unknown characters are skipped.
 #[must_use]
 pub fn encode_morse(text: &str) -> String {
     let mut out = String::new();
     let mut word_open = false;
     let mut letter_open = false;
-    for ch in text.chars() {
+    let mut rest = text;
+    while let Some(ch) = rest.chars().next() {
+        let upper = rest.get(..4).map(str::to_ascii_uppercase);
+        let prosign = upper
+            .as_deref()
+            .and_then(|head| PROSIGNS.iter().find(|(_, s)| *s == head));
+        rest = &rest[if prosign.is_some() { 4 } else { ch.len_utf8() }..];
         if ch.is_whitespace() {
             if letter_open {
                 word_open = true;
@@ -66,9 +85,14 @@ pub fn encode_morse(text: &str) -> String {
             }
             continue;
         }
-        let up = ch.to_ascii_uppercase();
-        let Some(pattern) = pattern_for(up) else {
-            continue;
+        let pattern = match prosign {
+            Some((pattern, _)) => *pattern,
+            None => {
+                let Some(pattern) = pattern_for(ch.to_ascii_uppercase()) else {
+                    continue;
+                };
+                pattern
+            }
         };
         if letter_open {
             out.push(' ');
@@ -94,7 +118,10 @@ pub fn decode_morse(pattern: &str) -> String {
             }
             continue;
         }
-        out.push(char_for(token).unwrap_or('?'));
+        match prosign_for(token) {
+            Some(prosign) => out.push_str(prosign),
+            None => out.push(char_for(token).unwrap_or('?')),
+        }
     }
     out
 }
@@ -124,6 +151,17 @@ mod tests {
         let text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         let encoded = encode_morse(text);
         assert_eq!(decode_morse(&encoded), text);
+    }
+
+    #[test]
+    fn prosigns() {
+        assert_eq!(encode_morse("73 <SK>"), "--... ...-- / ...-.-");
+        assert_eq!(decode_morse("--... ...-- / ...-.-"), "73 <SK>");
+        assert_eq!(decode_morse(&encode_morse("TU <KN>")), "TU <KN>");
+        assert_eq!(
+            decode_morse(&encode_morse("QTH NC = NAME TJ +")),
+            "QTH NC = NAME TJ +"
+        );
     }
 
     #[test]

@@ -112,10 +112,11 @@ const NCDXF_BEACONS: &[&str] = &[
 ];
 
 /// `CQ`, `DX`, `BEACON`, or `NCDXF` when the text or the call says so.
+/// These are the tags loggers and aggregators read on the telnet comment.
 #[must_use]
 pub fn activity_tag(text: &str, call: &str) -> &'static str {
-    let base = call.split('/').next().unwrap_or(call).to_ascii_uppercase();
-    if NCDXF_BEACONS.contains(&base.as_str()) {
+    let up = call.to_ascii_uppercase();
+    if NCDXF_BEACONS.contains(&crate::callsign::base_call(&up)) {
         return "NCDXF";
     }
     let upper = text.to_ascii_uppercase();
@@ -129,7 +130,8 @@ pub fn activity_tag(text: &str, call: &str) -> &'static str {
     {
         return "BEACON";
     }
-    if tokens.iter().any(|token| *token == "CQ") {
+    // A contest CQ is `TEST W1AW`. Reverse-beacon spots tag it CQ as well.
+    if tokens.iter().any(|token| *token == "CQ" || *token == "TEST") {
         return "CQ";
     }
     if tokens.iter().any(|token| *token == "DX") {
@@ -318,6 +320,8 @@ mod tests {
         spot.quality = SkimQuality::Qsy;
         let dx = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
         assert_eq!(dx.activity, "DX");
+        assert_eq!(activity_tag("TEST K1JT/4", "K1JT/4"), "CQ");
+        assert_eq!(activity_tag("K1JT DE NQ4AXZI 5NN", "NQ4AXZI"), "");
         assert_eq!(dx.quality, SkimQuality::Qsy);
 
         spot.callsign = "4U1UN".into();

@@ -80,18 +80,29 @@ export function stationAt(marks: StationMark[], rf: number | null, within = 60):
 
 export type CopySegment = { text: string; kind: "call" | "cue" | "report" | "plain" }
 
-const CUES = new Set(["CQ", "DE", "TEST", "QRZ", "K", "KN", "SK", "TU", "BK"])
+const CUES = new Set(["CQ", "DE", "TEST", "QRZ", "K", "KN", "SK", "TU", "BK", "<SK>", "<KN>"])
+
+const CALL_SHAPE = /^(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,3})$/
+
+/** The home call inside a portable call: K1JT from K1JT/4, DL/K1JT, or K1JT/P. */
+export function baseCall(call: string): string {
+  const upper = call.trim().toUpperCase()
+  if (!upper.includes("/")) return upper
+  const parts = upper.split("/").filter((part) => CALL_SHAPE.test(part))
+  if (!parts.length) return upper.split("/")[0]
+  return parts.reduce((best, part) => (part.length > best.length ? part : best))
+}
 
 /** Split copy into words worth colouring: calls, cue words, and reports. */
 export function markCopy(text: string, calls: string[]): CopySegment[] {
-  const wanted = new Set(calls.map((call) => call.toUpperCase()))
+  const wanted = new Set(calls.flatMap((call) => [call.toUpperCase(), baseCall(call)]))
   const out: CopySegment[] = []
   for (const piece of text.split(/(\s+)/)) {
     if (!piece) continue
     const word = piece.toUpperCase()
     const kind: CopySegment["kind"] = /^\s+$/.test(piece)
       ? "plain"
-      : wanted.has(word.split("/")[0]) || wanted.has(word)
+      : wanted.has(baseCall(word)) || wanted.has(word)
         ? "call"
         : CUES.has(word)
           ? "cue"

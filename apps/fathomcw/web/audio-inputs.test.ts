@@ -37,6 +37,7 @@ test("dial, pitch, sideband, dial reference, and copies survive a reload", () =>
     sideband: "usb",
     dialReference: "suppressed",
     copies: 3,
+    noiseBlanker: "low",
   })
   assert.deepEqual(readSettings(saved), {
     dialKhz: 14025,
@@ -44,6 +45,7 @@ test("dial, pitch, sideband, dial reference, and copies survive a reload", () =>
     sideband: "usb",
     dialReference: "suppressed",
     copies: 3,
+    noiseBlanker: "low",
   })
   assert.equal(readSettings(null).dialKhz, 7000)
   assert.equal(readSettings("{").sideband, "cw")

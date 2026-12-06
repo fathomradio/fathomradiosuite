@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::callsign::{call_occurrences, is_plausible_callsign};
+use crate::callsign::{base_call, call_occurrences, is_plausible_callsign};
 use crate::decode::levenshtein;
 use crate::spot::{activity_tag, SkimQuality, Spot};
 
@@ -72,7 +72,7 @@ impl MasterList {
                 continue;
             }
             let token = line.split_whitespace().next().unwrap_or("");
-            let call = token.split('/').next().unwrap_or("").to_ascii_uppercase();
+            let call = base_call(&token.to_ascii_uppercase()).to_string();
             if is_plausible_callsign(&call) {
                 calls.insert(call);
             }
@@ -106,8 +106,8 @@ impl MasterList {
 
     #[must_use]
     pub fn contains(&self, call: &str) -> bool {
-        let base = call.split('/').next().unwrap_or(call).to_ascii_uppercase();
-        self.calls.contains(&base)
+        let up = call.to_ascii_uppercase();
+        self.calls.contains(base_call(&up))
     }
 
     #[must_use]
@@ -175,13 +175,17 @@ impl CopyLedger {
         let mut claimed: Vec<(String, f64)> = Vec::new();
         for spot in &batch {
             let call = self.canonical(spot, at_secs, master, cfg, &claimed);
-            if call != spot.callsign.to_ascii_uppercase() {
+            let heard = spot.callsign.to_ascii_uppercase();
+            if base_call(&call) != base_call(&heard) {
                 self.note_bust(spot, at_secs);
+            }
+            if call.contains('/') {
+                self.adopt_designator(&call, spot.frequency_khz, cfg);
             }
             if self.is_bleed(&call, spot, at_secs, cfg) {
                 continue;
             }
-            if call == spot.callsign.to_ascii_uppercase() {
+            if call == heard {
                 self.absorb_weaker(&call, spot.frequency_khz, master, cfg);
             }
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
@@ -200,6 +204,11 @@ impl CopyLedger {
         claimed: &[(String, f64)],
     ) -> String {
         let call = spot.callsign.to_ascii_uppercase();
+        // `W1AW` and `W1AW/4` on one frequency are one station. A copy that
+        // caught the designator names it.
+        if let Some(full) = self.designated(&call, spot.frequency_khz, at_secs, cfg, claimed) {
+            return full;
+        }
         if master.contains(&call) {
             return call;
         }
@@ -254,6 +263,45 @@ impl CopyLedger {
             })
             .max_by_key(|other| copies_of(other, spot.frequency_khz, &self.sightings, cfg))
             .unwrap_or(call)
+    }
+
+    /// The portable form of `call` (`W1AW/4` for `W1AW`) already heard on this frequency.
+    fn designated(
+        &self,
+        call: &str,
+        freq: f64,
+        at_secs: u64,
+        cfg: &ConfirmConfig,
+        claimed: &[(String, f64)],
+    ) -> Option<String> {
+        if call.contains('/') {
+            return None;
+        }
+        let recent = self
+            .sightings
+            .iter()
+            .filter(|sighting| at_secs.saturating_sub(sighting.at_secs) <= cfg.window_secs)
+            .map(|sighting| (&sighting.spot.callsign, sighting.spot.frequency_khz));
+        claimed
+            .iter()
+            .map(|(other, f)| (other, *f))
+            .chain(recent)
+            .find(|(other, f)| {
+                other.contains('/') && base_call(other) == call && near(freq, *f, cfg.tolerance_khz)
+            })
+            .map(|(other, _)| other.clone())
+    }
+
+    /// Bare copies of `call`'s home call on this frequency take its designator.
+    fn adopt_designator(&mut self, call: &str, freq: f64, cfg: &ConfirmConfig) {
+        let home = base_call(call);
+        for sighting in &mut self.sightings {
+            if sighting.spot.callsign == home
+                && near(freq, sighting.spot.frequency_khz, cfg.tolerance_khz)
+            {
+                sighting.spot.callsign = call.to_string();
+            }
+        }
     }
 
     /// The same call, away from where it is being heard much louder right now.
@@ -562,6 +610,34 @@ mod tests {
 
     fn cfg() -> ConfirmConfig {
         ConfirmConfig::default()
+    }
+
+    #[test]
+    fn a_bare_copy_and_a_portable_copy_are_one_station() {
+        let master = MasterList::default();
+        // First window heard the call before the /4, the next caught it.
+        let mut ledger = CopyLedger::default();
+        let first = ledger.observe(&[spot("K1JT", 7030.0, 15.0, "CQ DE K1JT K")], 100, &master, &cfg());
+        assert!(first.publish.is_empty());
+        let second = ledger.observe(
+            &[spot("K1JT/4", 7030.0, 16.0, "CQ DE K1JT/4 K")],
+            140,
+            &master,
+            &cfg(),
+        );
+        assert_eq!(second.spots.len(), 1, "{:?}", second.spots);
+        assert_eq!(second.spots[0].callsign, "K1JT/4");
+        assert!(second.spots[0].confirmed);
+        assert_eq!(second.publish.len(), 1);
+        // And the other way round: once /4 is known, a bare copy counts toward it.
+        let mut ledger = CopyLedger::default();
+        ledger.observe(&[spot("K1JT/4", 7030.0, 15.0, "CQ DE K1JT/4 K")], 100, &master, &cfg());
+        let later = ledger.observe(&[spot("K1JT", 7030.0, 15.0, "CQ DE K1JT K")], 140, &master, &cfg());
+        assert_eq!(later.spots.len(), 1);
+        assert_eq!(later.spots[0].callsign, "K1JT/4");
+        assert!(later.spots[0].confirmed);
+        // A busted spot is never filed for the bare call.
+        assert!(later.publish.iter().all(|s| s.quality != SkimQuality::Busted));
     }
 
     #[test]

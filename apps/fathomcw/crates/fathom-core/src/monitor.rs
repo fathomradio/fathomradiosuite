@@ -12,6 +12,7 @@ use crate::detect::{
     aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
 };
 use crate::fft::{fft, hann};
+use crate::blanker::{BlankerLevel, NoiseBlanker};
 use crate::spot::Spot;
 use crate::tune::Tune;
 
@@ -26,6 +27,8 @@ pub struct MonitorConfig {
     /// `HHMM` stamped on spots. `None` uses the system clock where that exists.
     pub time_utc: Option<String>,
     pub tune: Tune,
+    /// Impulse blanker on the incoming audio. Off unless the operator turns it on.
+    pub noise_blanker: BlankerLevel,
 }
 
 impl MonitorConfig {
@@ -39,6 +42,7 @@ impl MonitorConfig {
             complex: false,
             time_utc: None,
             tune: Tune::cw_audio(),
+            noise_blanker: BlankerLevel::Off,
         }
     }
 }
@@ -92,6 +96,7 @@ pub struct Monitor {
     rescan_enabled: bool,
     /// Decode band in detector Hz. (0, 0) means the whole passband.
     band: (f32, f32),
+    blanker: NoiseBlanker,
 }
 
 impl Monitor {
@@ -123,6 +128,7 @@ impl Monitor {
             im: vec![0.0; fft_size],
             rescan_enabled: true,
             band: (0.0, 0.0),
+            blanker: NoiseBlanker::new(cfg.sample_rate, cfg.noise_blanker),
             cfg,
         }
     }
@@ -143,13 +149,35 @@ impl Monitor {
 
     #[must_use]
     pub fn push_real(&mut self, samples: &[f32]) -> MonitorUpdate {
-        self.push(samples, None)
+        if self.blanker.level() == BlankerLevel::Off {
+            return self.push(samples, None);
+        }
+        let mut owned = samples.to_vec();
+        self.blanker.process_real(&mut owned);
+        self.push(&owned, None)
     }
 
     #[must_use]
     pub fn push_iq(&mut self, i: &[f32], q: &[f32]) -> MonitorUpdate {
         let n = i.len().min(q.len());
-        self.push(&i[..n], Some(&q[..n]))
+        if self.blanker.level() == BlankerLevel::Off {
+            return self.push(&i[..n], Some(&q[..n]));
+        }
+        let mut i = i[..n].to_vec();
+        let mut q = q[..n].to_vec();
+        self.blanker.process_iq(&mut i, &mut q);
+        self.push(&i, Some(&q))
+    }
+
+    /// Impulse blanker level for the audio that follows.
+    pub fn set_noise_blanker(&mut self, level: BlankerLevel) {
+        self.cfg.noise_blanker = level;
+        self.blanker.set_level(level);
+    }
+
+    #[must_use]
+    pub fn noise_blanker(&self) -> BlankerLevel {
+        self.cfg.noise_blanker
     }
 
     pub fn set_time_utc(&mut self, hhmm: impl Into<String>) {
@@ -636,17 +664,12 @@ struct Track {
 
 /// True when `call` appears in `text` with another word after it.
 fn call_is_finished(text: &str, call: &str) -> bool {
-    let want = call.split('/').next().unwrap_or(call);
+    let want = crate::callsign::base_call(call);
     let words: Vec<&str> = text.split_whitespace().collect();
     words
         .iter()
         .take(words.len().saturating_sub(1))
-        .any(|word| {
-            word.split('/')
-                .next()
-                .unwrap_or(word)
-                .eq_ignore_ascii_case(want)
-        })
+        .any(|word| crate::callsign::base_call(word).eq_ignore_ascii_case(want))
 }
 
 fn push_char(text: &mut String, ch: char) {

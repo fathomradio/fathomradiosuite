@@ -41,6 +41,9 @@ pub struct FileConfig {
     #[serde(alias = "rtl-ppm")]
     pub rtl_ppm: Option<i32>,
     pub sensitivity: Option<f32>,
+    /// Impulse noise blanker: off, low, medium, high.
+    #[serde(alias = "noise-blanker")]
+    pub noise_blanker: Option<String>,
     #[serde(alias = "squelch-db")]
     pub squelch_db: Option<f32>,
     #[serde(alias = "audio-rate")]
@@ -93,6 +96,7 @@ pub struct ServeOverrides {
     pub rtl_direct: Option<u8>,
     pub rtl_ppm: Option<i32>,
     pub sensitivity: Option<f32>,
+    pub noise_blanker: Option<String>,
     pub squelch_db: Option<f32>,
     pub audio_rate: Option<u32>,
     pub log_level: Option<String>,
@@ -133,6 +137,7 @@ pub struct ServeSettings {
     pub rtl_direct: u8,
     pub rtl_ppm: i32,
     pub sensitivity: f32,
+    pub noise_blanker: fathom_core::BlankerLevel,
     pub squelch_db: Option<f32>,
     pub audio_rate: Option<u32>,
     pub log_level: String,
@@ -176,6 +181,7 @@ impl ServeSettings {
             rtl_direct: 2,
             rtl_ppm: 0,
             sensitivity: 1.0,
+            noise_blanker: fathom_core::BlankerLevel::Off,
             squelch_db: None,
             audio_rate: None,
             log_level: "info".into(),
@@ -269,6 +275,12 @@ pub fn resolve(
             .sensitivity
             .or(file.sensitivity)
             .unwrap_or(base.sensitivity),
+        noise_blanker: match cli.noise_blanker.as_deref().or(file.noise_blanker.as_deref()) {
+            None => base.noise_blanker,
+            Some(text) => fathom_core::BlankerLevel::parse(text).ok_or_else(|| {
+                format!("noise_blanker {text:?}: use off, low, medium, or high")
+            })?,
+        },
         squelch_db: cli.squelch_db.or(file.squelch_db),
         audio_rate: cli.audio_rate.or(file.audio_rate),
         log_level: cli

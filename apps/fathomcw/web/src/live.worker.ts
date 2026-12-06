@@ -35,6 +35,8 @@ export type LiveStart = {
   sampleRate: number
   tune: LiveTune
   sensitivity: number
+  /** Impulse noise blanker: off, low, medium, high. */
+  noiseBlanker?: string
   /** Decode band in audio Hz. high 0 = no upper limit. */
   band: { low: number; high: number }
   masterText: string
@@ -47,8 +49,9 @@ export type LiveStart = {
 export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
 export type LiveSensitivity = { kind: "sensitivity"; value: number }
 export type LiveBand = { kind: "band"; low: number; high: number }
+export type LiveBlanker = { kind: "blanker"; level: string }
 export type LiveStop = { kind: "stop" }
-export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveStop
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveStop
 
 export type LiveUpdate = {
   kind: "update"
@@ -103,6 +106,15 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     session.tuneDirty = true
   } else if (msg.kind === "sensitivity" && session) session.decoder.set_sensitivity(msg.value)
   else if (msg.kind === "band" && session) session.decoder.set_band(msg.low, msg.high)
+  else if (msg.kind === "blanker" && session) setBlanker(session.decoder, msg.level)
+}
+
+function setBlanker(decoder: LiveDecoder, level: string) {
+  try {
+    decoder.set_noise_blanker(level)
+  } catch {
+    decoder.set_noise_blanker("off")
+  }
 }
 
 async function start(msg: LiveStart) {
@@ -115,6 +127,7 @@ async function start(msg: LiveStart) {
   }
   const decoder = msg.iq ? LiveDecoder.iq(msg.sampleRate, msg.tune.dialKhz) : new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
   decoder.set_sensitivity(msg.sensitivity)
+  setBlanker(decoder, msg.noiseBlanker ?? "off")
   decoder.set_rescan(msg.role === "decode")
   decoder.set_band(msg.band.low, msg.band.high)
   const s: Session = {

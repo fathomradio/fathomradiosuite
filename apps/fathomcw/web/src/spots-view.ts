@@ -1,4 +1,5 @@
 import type { Spot } from "./types"
+import { baseCall } from "./stations.ts"
 
 export type TrackedSpot = Spot & { seenAt: number }
 
@@ -156,6 +157,49 @@ export function spotsToAdif(rows: TrackedSpot[], yyyymmdd: string) {
 }
 
 export type SpotLimits = { cqOnly: boolean; minSnrDb: number; wpmMin: number; wpmMax: number }
+
+export type SpotActivity = {
+  /** CQ (or TEST), DX, BEACON, NCDXF, QSO (answering someone), or "". */
+  tag: "CQ" | "DX" | "BEACON" | "NCDXF" | "QSO" | ""
+  /** For QSO: the call being answered. */
+  to?: string
+}
+
+const NCDXF = new Set([
+  "4U1UN", "VE8AT", "W6WX", "KH6RS", "ZL6B", "VK6RBP", "JA2IGY", "RR9O", "VR2B", "4S7B", "ZS6DN",
+  "5Z4B", "4X6TU", "OH2B", "CS3B", "LU4AA", "OA4B", "YV5B",
+])
+const CALLISH = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,3})(?:\/[A-Z0-9]{1,4})?$/
+
+/**
+ * What the station is doing, from its copy. Matches the tags the telnet port
+ * sends (CQ, DX, BEACON, NCDXF), plus QSO for an answer such as
+ * "K1JT DE NQ4AXZI": NQ4AXZI is working K1JT. The newest exchange wins, so a
+ * station that called CQ and is now answering shows QSO.
+ */
+export function spotActivity(spot: { text: string; callsign: string }): SpotActivity {
+  const home = baseCall(spot.callsign)
+  if (NCDXF.has(home)) return { tag: "NCDXF" }
+  const words = spot.text.toUpperCase().split(/[^A-Z0-9/]+/).filter(Boolean)
+  if (words.includes("BEACON") || words.includes("VVV")) return { tag: "BEACON" }
+  let lastCq = -1
+  let lastAnswer = -1
+  let to = ""
+  for (let n = 0; n < words.length; n += 1) {
+    if (words[n] === "CQ" || words[n] === "TEST") lastCq = n
+    if (words[n] === "DE" && n > 0 && n + 1 < words.length && baseCall(words[n + 1]) === home) {
+      const them = words[n - 1]
+      if (CALLISH.test(them) && baseCall(them) !== home) {
+        lastAnswer = n
+        to = them
+      }
+    }
+  }
+  if (lastAnswer > lastCq) return { tag: "QSO", to }
+  if (lastCq >= 0) return { tag: "CQ" }
+  if (words.includes("DX")) return { tag: "DX" }
+  return { tag: "" }
+}
 
 /** The spot text shows the station calling CQ or TEST, so it is a running station. */
 export function isCalling(spot: { text: string }) {

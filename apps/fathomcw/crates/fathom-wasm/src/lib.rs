@@ -2,7 +2,7 @@
 //! crosses the JavaScript boundary.
 
 use fathom_core::{
-    analyze_audio, analyze_iq, load_offline, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
+    analyze_audio, analyze_iq, load_offline, BlankerLevel, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
     Monitor, MonitorConfig, SampleLayout, Spot, Tune,
 };
 use wasm_bindgen::prelude::*;
@@ -226,6 +226,14 @@ impl LiveDecoder {
     /// Periodic callsign rescans. Off for a spectrum-only decoder.
     pub fn set_rescan(&mut self, on: bool) {
         self.inner.set_rescan(on);
+    }
+
+    /// Impulse noise blanker: `off`, `low`, `medium`, or `high`.
+    pub fn set_noise_blanker(&mut self, level: &str) -> Result<(), JsValue> {
+        let level = BlankerLevel::parse(level)
+            .ok_or_else(|| JsValue::from_str("noise blanker is off, low, medium, or high"))?;
+        self.inner.set_noise_blanker(level);
+        Ok(())
     }
 
     /// Detector openness. 1.0 is normal. Higher hears weaker carriers.

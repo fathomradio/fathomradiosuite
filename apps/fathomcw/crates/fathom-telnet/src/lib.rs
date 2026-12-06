@@ -320,8 +320,7 @@ fn arm_keepalive(stream: &TcpStream) -> io::Result<()> {
 }
 
 fn login_call_ok(call: &str) -> bool {
-    let base = call.split('/').next().unwrap_or(call);
-    fathom_core::is_plausible_callsign(base)
+    fathom_core::is_plausible_callsign(fathom_core::base_call(call))
 }
 
 fn sett_reply(identity: &TelnetIdentity) -> String {
