@@ -13,7 +13,14 @@ const POST_MS = 66
 /** Drop audio older than this if we ever fall that far behind. */
 const MAX_BACKLOG_SECONDS = 3
 
-export type LiveTune = { dialKhz: number; pitchHz: number; sideband: string; dialReference: string }
+export type LiveTune = {
+  dialKhz: number
+  pitchHz: number
+  sideband: string
+  dialReference: string
+  /** The dial comes from CAT, so a change means the radio really moved. */
+  followsRadio?: boolean
+}
 
 /**
  * "spectrum" makes waterfall columns only and never rescans, so it stays real-time.
@@ -61,6 +68,7 @@ type Session = {
   sampleRate: number
   tune: LiveTune
   tuneDirty: boolean
+  configuredDial: number
   queue: Float32Array[]
   queued: number
   scheduled: boolean
@@ -111,6 +119,7 @@ async function start(msg: LiveStart) {
     sampleRate: msg.sampleRate,
     tune: msg.tune,
     tuneDirty: true,
+    configuredDial: msg.tune.dialKhz,
     queue: [],
     queued: 0,
     scheduled: false,
@@ -166,6 +175,10 @@ function drain(s: Session) {
 
   if (s.tuneDirty) {
     s.tuneDirty = false
+    // A CAT retune moves the stations in the audio. Move the buffered audio
+    // with them, or every station decodes twice for the next 12 seconds.
+    if (s.tune.followsRadio && s.tune.dialKhz !== s.configuredDial) s.decoder.radio_moved(s.tune.dialKhz)
+    s.configuredDial = s.tune.dialKhz
     try {
       s.decoder.configure(s.tune.dialKhz, s.tune.pitchHz, s.tune.sideband, s.tune.dialReference)
     } catch {

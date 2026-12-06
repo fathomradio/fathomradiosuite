@@ -105,3 +105,24 @@ test("spots age out, sort, and export to CSV and ADIF", () => {
   assert.ok(adif.includes("<QSO_DATE:8>20261122"))
   assert.ok(adif.includes("<EOR>"))
 })
+
+test("a retune slides the waterfall history instead of doubling traces", async () => {
+  const { retuneShiftBins } = await import("./src/column-ring.ts")
+  const ring = new ColumnRing()
+  ring.reset(8, 4)
+  ring.push([0, 0, 9, 0, 0, 0, 0, 0])
+  ring.push([0, 0, 9, 0, 0, 0, 0, 0])
+  // Dial down 20 Hz with 10 Hz bins: in CW every station sounds 20 Hz higher.
+  const by = retuneShiftBins(7025.0, 7024.98, 10, 1)
+  assert.equal(by, 2)
+  ring.shift(by)
+  assert.deepEqual(Array.from(ring.snapshot()), [0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0])
+  // CW-R flips the direction.
+  assert.equal(retuneShiftBins(7025.0, 7024.98, 10, -1), -2)
+  ring.shift(-4)
+  assert.deepEqual(Array.from(ring.snapshot()), [9, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0])
+  // Same dial: nothing moves. A jump wider than the passband clears it.
+  assert.equal(retuneShiftBins(7025.0, 7025.0, 10, 1), 0)
+  ring.shift(retuneShiftBins(7025.0, 7030.0, 10, 1))
+  assert.equal(ring.length, 0)
+})

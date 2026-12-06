@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 
 use crate::analyze::{analyze_audio, analyze_iq, AnalyzeOptions, ChannelResult};
-use crate::detect::{aggregate_frame, choose_fft_size, display_layout, mag_db, scale_db};
+use crate::detect::{aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db};
 use crate::fft::{fft, hann};
 use crate::spot::Spot;
 use crate::tune::Tune;
@@ -78,8 +78,11 @@ pub struct Monitor {
     total: u64,
     since_scan: usize,
     channels: Vec<ChannelResult>,
-    /// callsign, quantized frequency, sample index of the last spot
-    seen: Vec<(String, i32, u64)>,
+    /// callsign, quantized RF in 50 Hz steps, sample index of the last spot
+    seen: Vec<(String, i64, u64)>,
+    /// One entry per station heard recently, keyed by RF so it survives a retune.
+    tracks: Vec<Track>,
+    next_track_id: u32,
     re: Vec<f32>,
     im: Vec<f32>,
     /// Periodic full rescans (callsign decoding). Off for a spectrum-only monitor.
@@ -111,6 +114,8 @@ impl Monitor {
             since_scan: 0,
             channels: Vec::new(),
             seen: Vec::new(),
+            tracks: Vec::new(),
+            next_track_id: 1,
             re: vec![0.0; fft_size],
             im: vec![0.0; fft_size],
             rescan_enabled: true,
@@ -148,12 +153,66 @@ impl Monitor {
         self.cfg.time_utc = Some(hhmm.into());
     }
 
+    /// A new dial frequency.
+    ///
+    /// Audio already buffered was heard on the old dial. Decoding it against the
+    /// new one would put every station in two places and splice their copy
+    /// together. So the buffered audio is moved by the same amount the stations
+    /// moved, and the decoder carries on as if it had always been on this dial.
+    /// A move too large to follow (or a spectrum-only monitor, which keeps no
+    /// copy) just drops the old audio.
     pub fn set_dial_khz(&mut self, dial_khz: f64) {
+        let old = self.cfg.dial_khz;
+        if (dial_khz - old).abs() <= 1e-4 {
+            return;
+        }
+        self.cfg.dial_khz = dial_khz;
+        let tune = self.cfg.tune;
+        // RF is linear in the audio offset: rf = base(dial) + slope * offset.
+        let slope = tune.rf_hz(0.0, 1.0) - tune.rf_hz(0.0, 0.0);
+        let base_moved = tune.rf_hz(dial_khz * 1000.0, 0.0) - tune.rf_hz(old * 1000.0, 0.0);
+        let shift_hz = -base_moved / slope;
+        let nyquist = f64::from(self.cfg.sample_rate) / 2.0;
+        if !self.rescan_enabled || !shift_hz.is_finite() || shift_hz.abs() >= nyquist {
+            self.drop_audio();
+            return;
+        }
+        let rate = f64::from(self.cfg.sample_rate);
+        if self.cfg.complex {
+            shift_complex(&mut self.preroll_i, &mut self.preroll_q, shift_hz, rate);
+        } else {
+            shift_real(&mut self.preroll_i, shift_hz, rate);
+        }
+        self.channels.clear();
+    }
+
+    /// Correct the dial without moving the radio: the operator typed the
+    /// frequency the radio was already on. The audio is unchanged, so nothing
+    /// buffered moves; only the frequencies it is labelled with change.
+    pub fn relabel_dial_khz(&mut self, dial_khz: f64) {
         self.cfg.dial_khz = dial_khz;
     }
 
+    /// A new sideband or pitch moves every carrier in a way the buffered audio
+    /// cannot follow, so that audio is dropped.
     pub fn set_tune(&mut self, tune: Tune) {
+        if tune != self.cfg.tune {
+            self.drop_audio();
+        }
         self.cfg.tune = tune;
+    }
+
+    fn drop_audio(&mut self) {
+        self.pending_i.clear();
+        self.pending_q.clear();
+        self.preroll_i.clear();
+        self.preroll_q.clear();
+        self.channels.clear();
+        self.since_scan = 0;
+        // New audio does not continue the last word of anyone's copy.
+        for track in &mut self.tracks {
+            track.word_break = true;
+        }
     }
 
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
@@ -252,9 +311,10 @@ impl Monitor {
             complex: self.cfg.complex,
         };
         let mags = aggregate_frame(&frame, &stft_view, self.bins, self.bin_hz, self.freq_min);
-        let mut dbs: Vec<f32> = mags.iter().copied().map(mag_db).collect();
-        dbs.sort_by(|a, b| a.total_cmp(b));
-        let median = dbs[dbs.len() / 2];
+        // The receiver's filter leaves most of a 48 kHz sound card empty. Scale
+        // the picture to the noise inside the passband, or the passband itself
+        // turns solid white and no trace can be seen.
+        let median = mag_db(noise_floor(mags.clone()));
         self.noise_db = Some(match self.noise_db {
             Some(prev) => prev * 0.9 + median * 0.1,
             None => median,
@@ -268,6 +328,92 @@ impl Monitor {
             .collect();
         let t_sec = self.total as f32 / self.cfg.sample_rate as f32;
         Some(SpectrumColumn { t_sec, db })
+    }
+
+    /// Give each channel a lasting id and a growing copy.
+    ///
+    /// Every rescan decodes the last 12 s from scratch, and the analyzer numbers
+    /// channels in the order it found them. Matching by RF keeps one station on
+    /// one id from rescan to rescan and across a retune. Characters older than
+    /// [`COMMIT_GUARD_SEC`] are final, so they are appended once to the station's
+    /// copy. Newer characters are shown but may still change.
+    fn follow(&mut self, channels: Vec<ChannelResult>) -> Vec<ChannelResult> {
+        let rate = f64::from(self.cfg.sample_rate.max(1));
+        let window_end = self.total as f64 / rate;
+        let base = window_end - self.preroll_i.len() as f64 / rate;
+        let commit_before = window_end - COMMIT_GUARD_SEC;
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let mut used = vec![false; self.tracks.len()];
+        let mut out = Vec::with_capacity(channels.len());
+        for mut ch in channels {
+            let rf = self.cfg.tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
+            let near = self
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(k, t)| !used[*k] && (t.rf_hz - rf).abs() <= MATCH_HZ)
+                .min_by(|(_, a), (_, b)| (a.rf_hz - rf).abs().total_cmp(&(b.rf_hz - rf).abs()))
+                .map(|(k, _)| k);
+            let k = if let Some(k) = near {
+                k
+            } else {
+                self.tracks.push(Track {
+                    id: self.next_track_id,
+                    rf_hz: rf,
+                    committed: String::new(),
+                    committed_until: f64::NEG_INFINITY,
+                    last_seen: self.total,
+                    word_break: false,
+                });
+                self.next_track_id = self.next_track_id.wrapping_add(1).max(1);
+                used.push(false);
+                self.tracks.len() - 1
+            };
+            used[k] = true;
+            let track = &mut self.tracks[k];
+            // A station that went quiet for a while starts a new word.
+            if self.total.saturating_sub(track.last_seen) > (rate * BREAK_AFTER_SEC) as u64 {
+                track.word_break = true;
+            }
+            track.rf_hz = rf;
+            track.last_seen = self.total;
+            let mut live = String::new();
+            // A word space carries the time of the character after it, so two
+            // characters in one pass can share a time. Only compare against
+            // what earlier rescans committed.
+            let before = track.committed_until;
+            for c in &ch.chars {
+                let at = base + f64::from(c.time_sec);
+                if at <= before + SAME_CHAR_SEC {
+                    continue;
+                }
+                if at <= commit_before {
+                    if track.word_break {
+                        push_char(&mut track.committed, ' ');
+                        track.word_break = false;
+                    }
+                    push_char(&mut track.committed, c.ch);
+                    track.committed_until = at;
+                } else {
+                    push_char(&mut live, c.ch);
+                }
+            }
+            cap_front(&mut track.committed, COPY_CAP);
+            let mut text = track.committed.clone();
+            if track.word_break && !live.is_empty() {
+                push_char(&mut text, ' ');
+            }
+            for c in live.chars() {
+                push_char(&mut text, c);
+            }
+            ch.id = track.id;
+            ch.text = text.trim().to_string();
+            out.push(ch);
+        }
+        let ttl = (TRACK_TTL_SEC * rate) as u64;
+        let now = self.total;
+        self.tracks.retain(|t| now.saturating_sub(t.last_seen) <= ttl);
+        out
     }
 
     fn rescan(&mut self) -> Vec<Spot> {
@@ -289,10 +435,10 @@ impl Monitor {
         } else {
             analyze_audio(&i, self.cfg.sample_rate, &opts)
         };
-        self.channels = analysis.channels;
+        self.channels = self.follow(analysis.channels);
         let mut fresh = Vec::new();
         for spot in analysis.spots {
-            let key_f = (spot.frequency_hz / 50.0).round() as i32;
+            let key_f = (spot.rf_hz / 50.0).round() as i64;
             let recent = self.seen.iter().any(|(call, f, at)| {
                 call == &spot.callsign
                     && (*f - key_f).abs() <= 1
@@ -305,5 +451,330 @@ impl Monitor {
             fresh.push(spot);
         }
         fresh
+    }
+}
+
+/// Move every component of real audio up by `shift_hz` (down if negative).
+/// Anything pushed below 0 Hz or past Nyquist is dropped rather than folded back.
+fn shift_real(samples: &mut VecDeque<f32>, shift_hz: f64, rate: f64) {
+    let n = samples.len();
+    if n == 0 {
+        return;
+    }
+    let size = n.next_power_of_two();
+    let mut re: Vec<f64> = samples.iter().map(|&x| f64::from(x)).collect();
+    re.resize(size, 0.0);
+    let mut im = vec![0.0; size];
+    fft64(&mut re, &mut im, false);
+    let bins = (shift_hz * size as f64 / rate).round() as i64;
+    let half = (size / 2) as i64;
+    let mut out_re = vec![0.0; size];
+    let mut out_im = vec![0.0; size];
+    // Keep positive frequencies only (doubled), shifted by `bins`. The real part
+    // of the inverse is the shifted real signal.
+    for k in 1..half {
+        let to = k + bins;
+        if to <= 0 || to >= half {
+            continue;
+        }
+        out_re[to as usize] = 2.0 * re[k as usize];
+        out_im[to as usize] = 2.0 * im[k as usize];
+    }
+    if bins == 0 {
+        out_re[0] = re[0];
+    }
+    fft64(&mut out_re, &mut out_im, true);
+    for (slot, value) in samples.iter_mut().zip(out_re) {
+        *slot = value as f32;
+    }
+}
+
+/// Move complex baseband by `shift_hz`. Components pushed past either band
+/// edge are dropped rather than wrapped around.
+fn shift_complex(i: &mut VecDeque<f32>, q: &mut VecDeque<f32>, shift_hz: f64, rate: f64) {
+    let n = i.len().min(q.len());
+    if n == 0 {
+        return;
+    }
+    let size = n.next_power_of_two();
+    let mut re: Vec<f64> = i.iter().take(n).map(|&x| f64::from(x)).collect();
+    let mut im: Vec<f64> = q.iter().take(n).map(|&x| f64::from(x)).collect();
+    re.resize(size, 0.0);
+    im.resize(size, 0.0);
+    fft64(&mut re, &mut im, false);
+    let bins = (shift_hz * size as f64 / rate).round() as i64;
+    let half = (size / 2) as i64;
+    let mut out_re = vec![0.0; size];
+    let mut out_im = vec![0.0; size];
+    for k in 0..size as i64 {
+        // Signed frequency index: 0..half is positive, half..size negative.
+        let f = if k < half { k } else { k - size as i64 };
+        let to = f + bins;
+        if to <= -half || to >= half {
+            continue;
+        }
+        let slot = if to < 0 { (to + size as i64) as usize } else { to as usize };
+        out_re[slot] = re[k as usize];
+        out_im[slot] = im[k as usize];
+    }
+    fft64(&mut out_re, &mut out_im, true);
+    for (slot, value) in i.iter_mut().zip(&out_re) {
+        *slot = *value as f32;
+    }
+    for (slot, value) in q.iter_mut().zip(&out_im) {
+        *slot = *value as f32;
+    }
+}
+
+/// Double-precision radix-2 FFT with an exact twiddle table. The 32-bit FFT in
+/// `fft.rs` is fine for short frames; 12 s of audio needs a million points.
+/// `inverse` includes the 1/N scale.
+fn fft64(re: &mut [f64], im: &mut [f64], inverse: bool) {
+    let n = re.len();
+    debug_assert!(n.is_power_of_two() && im.len() == n);
+    if n < 2 {
+        return;
+    }
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let sign = if inverse { 1.0 } else { -1.0 };
+    let tw: Vec<(f64, f64)> = (0..n / 2)
+        .map(|k| {
+            let a = sign * 2.0 * std::f64::consts::PI * k as f64 / n as f64;
+            (a.cos(), a.sin())
+        })
+        .collect();
+    let mut len = 2;
+    while len <= n {
+        let step = n / len;
+        for start in (0..n).step_by(len) {
+            for k in 0..len / 2 {
+                let (w_re, w_im) = tw[k * step];
+                let a = start + k;
+                let b = a + len / 2;
+                let v_re = re[b] * w_re - im[b] * w_im;
+                let v_im = re[b] * w_im + im[b] * w_re;
+                re[b] = re[a] - v_re;
+                im[b] = im[a] - v_im;
+                re[a] += v_re;
+                im[a] += v_im;
+            }
+        }
+        len <<= 1;
+    }
+    if inverse {
+        let scale = 1.0 / n as f64;
+        for v in re.iter_mut().chain(im.iter_mut()) {
+            *v *= scale;
+        }
+    }
+}
+
+/// Characters this close to the newest audio may still change on the next rescan.
+const COMMIT_GUARD_SEC: f64 = 3.0;
+/// Two copies of a character this close in time are the same character.
+const SAME_CHAR_SEC: f64 = 0.06;
+/// A carrier within this many hertz of a known station is that station.
+const MATCH_HZ: f64 = 30.0;
+/// A station not heard for this long is forgotten.
+const TRACK_TTL_SEC: f64 = 120.0;
+/// A station silent for this long starts a new word when it comes back.
+const BREAK_AFTER_SEC: f64 = 3.0;
+/// Characters of copy kept per station.
+const COPY_CAP: usize = 4000;
+
+struct Track {
+    id: u32,
+    rf_hz: f64,
+    committed: String,
+    /// Absolute time, in seconds of input, of the last committed character.
+    committed_until: f64,
+    last_seen: u64,
+    /// The next committed character starts a new word.
+    word_break: bool,
+}
+
+fn push_char(text: &mut String, ch: char) {
+    if ch == ' ' && (text.is_empty() || text.ends_with(' ')) {
+        return;
+    }
+    text.push(ch);
+}
+
+fn cap_front(text: &mut String, cap: usize) {
+    let n = text.chars().count();
+    if n > cap {
+        *text = text.chars().skip(n - cap).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generate::{render_audio, Station};
+
+    const RATE: u32 = 8000;
+
+    fn band(shift_hz: f32, seconds: f32) -> Vec<f32> {
+        let station = |text: &str, freq: f32, wpm: f32, seed: u64| {
+            let mut s = Station::new(text, freq + shift_hz, wpm, 10.0);
+            s.seed = seed;
+            s
+        };
+        render_audio(
+            &[
+                station("CQ CQ DE W1AW W1AW K CQ CQ DE W1AW W1AW K", 500.0, 22.0, 1),
+                station("CQ CQ DE K3AXLR K3AXLR K CQ CQ DE K3AXLR K3AXLR K", 800.0, 28.0, 2),
+                station("CQ CQ DE N4AXZR N4AXZR K CQ CQ DE N4AXZR N4AXZR K", 1100.0, 18.0, 3),
+            ],
+            RATE,
+            seconds,
+            0.02,
+            7,
+        )
+    }
+
+    fn monitor(dial_khz: f64) -> Monitor {
+        let mut cfg = MonitorConfig::audio(RATE);
+        cfg.dial_khz = dial_khz;
+        cfg.time_utc = Some("0000".into());
+        Monitor::new(cfg)
+    }
+
+    /// Feed audio in 100 ms blocks, the way a sound card delivers it.
+    fn feed(m: &mut Monitor, audio: &[f32]) -> (Vec<ChannelResult>, Vec<Spot>) {
+        let mut channels = Vec::new();
+        let mut spots = Vec::new();
+        for block in audio.chunks(RATE as usize / 10) {
+            let update = m.push_real(block);
+            channels = update.channels;
+            spots.extend(update.spots);
+        }
+        (channels, spots)
+    }
+
+    fn rf_of(m: &Monitor, ch: &ChannelResult) -> f64 {
+        m.cfg.tune.rf_hz(m.cfg.dial_khz * 1000.0, f64::from(ch.frequency_hz))
+    }
+
+    #[test]
+    fn a_retune_does_not_put_each_station_in_two_places() {
+        let mut m = monitor(7025.0);
+        let (before, _) = feed(&mut m, &band(0.0, 12.0));
+        assert_eq!(before.len(), 3, "three stations before the retune: {before:?}");
+        let before_rf: Vec<(u32, f64)> = before.iter().map(|ch| (ch.id, rf_of(&m, ch))).collect();
+
+        // The radio moves down 250 Hz, so every station sounds 250 Hz higher.
+        m.set_dial_khz(7024.75);
+        let (after, spots) = feed(&mut m, &band(250.0, 12.0));
+        assert_eq!(after.len(), 3, "still three stations after the retune: {after:?}");
+        for ch in &after {
+            let rf = rf_of(&m, ch);
+            let (id, _) = before_rf
+                .iter()
+                .find(|(_, old)| (old - rf).abs() < 30.0)
+                .unwrap_or_else(|| panic!("no station before the retune at {rf} Hz"));
+            assert_eq!(ch.id, *id, "a station keeps its id across a retune");
+        }
+        // Every spot after the retune is on a real station.
+        for spot in &spots {
+            assert!(
+                before_rf.iter().any(|(_, rf)| (rf - spot.rf_hz).abs() < 60.0),
+                "spot {} at {} Hz is not on any station",
+                spot.callsign,
+                spot.rf_hz
+            );
+        }
+    }
+
+    #[test]
+    fn a_retune_moves_buffered_audio_with_the_stations() {
+        let mut m = monitor(7025.0);
+        let _ = feed(&mut m, &band(0.0, 6.0));
+        let kept = m.preroll_i.len();
+        m.set_dial_khz(7025.0);
+        assert_eq!(m.preroll_i.len(), kept, "the same dial is not a retune");
+        // Down 250 Hz: in CW every station now sounds 250 Hz higher.
+        m.set_dial_khz(7024.75);
+        assert_eq!(m.preroll_i.len(), kept, "the history is kept, moved");
+        let audio: Vec<f32> = m.preroll_i.iter().copied().collect();
+        let analysis = analyze_audio(&audio, RATE, &AnalyzeOptions::default());
+        let mut freqs: Vec<f32> = analysis.channels.iter().map(|ch| ch.frequency_hz).collect();
+        freqs.sort_by(f32::total_cmp);
+        assert_eq!(freqs.len(), 3, "{freqs:?}");
+        for (got, want) in freqs.iter().zip([750.0, 1050.0, 1350.0]) {
+            assert!((got - want).abs() < 15.0, "moved to {got} Hz, wanted {want}");
+        }
+        // A sideband change cannot be followed, so that history goes.
+        let mut flipped = m.cfg.tune;
+        flipped.pitch_hz += 100.0;
+        m.set_tune(flipped);
+        assert!(m.preroll_i.is_empty());
+    }
+
+    #[test]
+    fn an_iq_retune_moves_baseband_the_same_way() {
+        let n = 4096;
+        let rate = 8000.0;
+        let tone = 500.0_f64;
+        let mut i: VecDeque<f32> = (0..n).map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).cos() as f32).collect();
+        let mut q: VecDeque<f32> = (0..n).map(|k| (2.0 * std::f64::consts::PI * tone * k as f64 / rate).sin() as f32).collect();
+        shift_complex(&mut i, &mut q, -1000.0, rate);
+        // Now at -500 Hz: q lags i by a quarter turn the other way.
+        let k = 1000;
+        let phase = f64::from(q[k]).atan2(f64::from(i[k]));
+        let want = -2.0 * std::f64::consts::PI * 500.0 * k as f64 / rate;
+        let diff = (phase - want).sin().abs();
+        assert!(diff < 0.05, "phase off by {diff}");
+    }
+
+    #[test]
+    fn channel_ids_stay_put_between_rescans() {
+        let mut m = monitor(7025.0);
+        let audio = band(0.0, 16.0);
+        let mut seen: Vec<(f32, u32)> = Vec::new();
+        for block in audio.chunks(RATE as usize / 10) {
+            let update = m.push_real(block);
+            if m.total < u64::from(RATE) * 6 {
+                continue;
+            }
+            for ch in &update.channels {
+                if let Some((_, id)) = seen.iter().find(|(f, _)| (f - ch.frequency_hz).abs() < 30.0) {
+                    assert_eq!(ch.id, *id, "the carrier at {} Hz changed id", ch.frequency_hz);
+                } else {
+                    seen.push((ch.frequency_hz, ch.id));
+                }
+            }
+        }
+        assert_eq!(seen.len(), 3);
+    }
+
+    #[test]
+    fn copy_keeps_growing_past_the_rescan_window() {
+        let mut m = monitor(7025.0);
+        let first = band(0.0, 12.0);
+        let second = band(0.0, 12.0);
+        let mut audio = first;
+        audio.extend(second);
+        let (channels, _) = feed(&mut m, &audio);
+        let w1aw = channels
+            .iter()
+            .find(|ch| (ch.frequency_hz - 500.0).abs() < 30.0)
+            .expect("W1AW is still decoding");
+        // Each 12 s file sends W1AW twice. One 12 s rescan can only hold two,
+        // so four means the copy carried over from the first file.
+        let calls = w1aw.text.matches("W1AW").count();
+        assert!(calls >= 4, "copy should hold both messages: {:?}", w1aw.text);
     }
 }

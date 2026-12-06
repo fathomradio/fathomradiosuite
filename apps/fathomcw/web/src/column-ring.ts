@@ -44,6 +44,31 @@ export class ColumnRing {
     return stored
   }
 
+  /**
+   * Move every stored column `by` bins toward higher bins (negative: lower).
+   * Bins that slide in from the edge are empty. A retune uses this so old
+   * traces stay lined up with the stations that made them.
+   */
+  shift(by: number) {
+    const step = Math.round(by)
+    if (step === 0 || this.count === 0) return
+    if (Math.abs(step) >= this.bins) {
+      this.clear()
+      return
+    }
+    for (let column = 0; column < this.count; column += 1) {
+      const start = ((this.origin + column) % this.capacity) * this.bins
+      const row = this.data.subarray(start, start + this.bins)
+      if (step > 0) {
+        row.copyWithin(step, 0, this.bins - step)
+        row.fill(0, 0, step)
+      } else {
+        row.copyWithin(0, -step, this.bins)
+        row.fill(0, this.bins + step, this.bins)
+      }
+    }
+  }
+
   /** Oldest column first, for the painter. */
   snapshot(): Uint8Array {
     const out = new Uint8Array(this.count * this.bins)
@@ -71,4 +96,16 @@ export function absorbColumns(
     if (kept) ring.push(kept)
   } else if (replace) ring.clear()
   return ring.push(flat, speed)
+}
+
+/**
+ * Bins to slide the waterfall after the dial moves from `fromKhz` to `toKhz`.
+ * `rfSign` is +1 when a higher audio offset means a higher RF (CW, USB, IQ)
+ * and -1 when it means a lower one (CW-R, LSB).
+ */
+export function retuneShiftBins(fromKhz: number, toKhz: number, binHz: number, rfSign: number) {
+  if (!Number.isFinite(fromKhz) || !Number.isFinite(toKhz) || !(binHz > 0)) return 0
+  const deltaHz = (toKhz - fromKhz) * 1000
+  if (Math.abs(deltaHz) < 0.5) return 0
+  return Math.round((-deltaHz * (rfSign < 0 ? -1 : 1)) / binHz)
 }

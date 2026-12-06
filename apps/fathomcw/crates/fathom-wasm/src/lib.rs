@@ -207,7 +207,15 @@ impl LiveDecoder {
         serde_json::to_string(&update).unwrap_or_else(|_| "{}".into())
     }
 
+    /// The radio itself moved to `dial_khz` (CAT reported it). Audio already
+    /// buffered is moved with the stations so nothing is decoded twice.
+    pub fn radio_moved(&mut self, dial_khz: f64) {
+        self.inner.set_dial_khz(dial_khz);
+    }
+
     /// Dial, sidetone, and sideband for the next block. `auto` sideband is CW.
+    /// The dial here is a label: a typed correction, not a retune. Use
+    /// `radio_moved` when the radio changed frequency.
     pub fn configure(
         &mut self,
         dial_khz: f64,
@@ -217,8 +225,8 @@ impl LiveDecoder {
     ) -> Result<(), JsValue> {
         let tune =
             Tune::from_labels(pitch_hz, sideband, dial_reference, false).map_err(tune_err)?;
-        self.inner.set_dial_khz(dial_khz);
         self.inner.set_tune(tune);
+        self.inner.relabel_dial_khz(dial_khz);
         Ok(())
     }
 

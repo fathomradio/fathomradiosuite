@@ -103,6 +103,7 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
             channels.push(channel);
         }
     }
+    drop_echoes(&mut channels);
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -134,6 +135,7 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
             channels.push(channel);
         }
     }
+    drop_echoes(&mut channels);
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -343,6 +345,53 @@ fn call_is_sent(text: &str, call: &str) -> bool {
     })
 }
 
+/// A loud station's keying splatter can still be strong enough to copy. It
+/// then reads back the same words as the station itself, a few hundred hertz
+/// away and well down in level. Two real stations never send the same text in
+/// step, so a weaker channel that copies a stronger neighbour is dropped.
+fn drop_echoes(channels: &mut Vec<ChannelResult>) {
+    let letters = |text: &str| -> String { text.chars().filter(char::is_ascii_alphanumeric).collect() };
+    let mut order: Vec<usize> = (0..channels.len()).collect();
+    order.sort_by(|&a, &b| channels[b].snr_db.total_cmp(&channels[a].snr_db));
+    let mut drop = vec![false; channels.len()];
+    for (rank, &weak) in order.iter().enumerate() {
+        let weak_text = letters(&channels[weak].text);
+        if weak_text.len() < 8 {
+            continue;
+        }
+        for &strong in &order[..rank] {
+            if drop[strong] {
+                continue;
+            }
+            let (s, w) = (&channels[strong], &channels[weak]);
+            if (s.frequency_hz - w.frequency_hz).abs() > 600.0 || w.snr_db > s.snr_db - 6.0 {
+                continue;
+            }
+            // Contest CQs share most of their letters. Different calls are
+            // different stations, however alike the rest reads.
+            let calls_differ = !s.callsigns.is_empty()
+                && !w.callsigns.is_empty()
+                && !w.callsigns.iter().any(|call| s.callsigns.contains(call));
+            if calls_differ {
+                continue;
+            }
+            let strong_text = letters(&s.text);
+            let longest = strong_text.len().max(weak_text.len()).max(1);
+            let distance = crate::decode::levenshtein(&strong_text, &weak_text);
+            if (distance as f32) <= 0.35 * longest as f32 {
+                drop[weak] = true;
+                break;
+            }
+        }
+    }
+    let mut index = 0;
+    channels.retain(|_| {
+        let keep = !drop[index];
+        index += 1;
+        keep
+    });
+}
+
 fn same_carrier(a: &Spot, b: &Spot) -> bool {
     let df = (a.frequency_hz - b.frequency_hz).abs();
     if df < 42.0 {
@@ -477,5 +526,44 @@ mod tests {
         assert_eq!(cq[0].callsign, "W1AW");
         let bare = spots_from(&[channel("K3AXLR K3AXLR", "K3AXLR")], &opts);
         assert!(bare.is_empty());
+    }
+
+    fn heard(freq: f32, snr: f32, text: &str) -> ChannelResult {
+        ChannelResult {
+            id: 0,
+            frequency_hz: freq,
+            wpm: 30.0,
+            snr_db: snr,
+            text: text.into(),
+            chars: Vec::new(),
+            callsigns: extract_sending_calls(text),
+        }
+    }
+
+    #[test]
+    fn a_loud_stations_splatter_copy_is_dropped() {
+        let mut channels = vec![
+            heard(600.0, 21.0, "CQ DE W1AW W1AW K"),
+            heard(800.0, 17.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSSK7AXSS"),
+            heard(995.0, 9.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSSK7AXSS I E E E"),
+        ];
+        drop_echoes(&mut channels);
+        let left: Vec<f32> = channels.iter().map(|c| c.frequency_hz).collect();
+        assert_eq!(left, vec![600.0, 800.0]);
+    }
+
+    #[test]
+    fn stations_sending_different_text_all_stay() {
+        // Same level difference and spacing, but a different station: kept.
+        let mut channels = vec![
+            heard(800.0, 17.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSS"),
+            heard(995.0, 9.0, "CQ TEST DE N4AXZR N4AXZR CQ TEST DE N4AXZR"),
+            // One short contest CQ: most letters match, the call does not.
+            heard(500.0, 5.0, "CQ TEST DE K3AXLR"),
+            // Same text but about as loud: two real stations, not splatter.
+            heard(1300.0, 15.0, "CQ TEST DE K7AXSS K7AXSS CQ TEST DE K7AXSS"),
+        ];
+        drop_echoes(&mut channels);
+        assert_eq!(channels.len(), 4);
     }
 }

@@ -157,18 +157,13 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         trans[k] = flips;
     }
 
-    let mut floor_vals: Vec<f32> = p50
+    let floor_vals: Vec<f32> = p50
         .iter()
         .enumerate()
         .filter(|(k, _)| !skip_bin(*k, bins, stft))
         .map(|(_, v)| *v)
         .collect();
-    floor_vals.sort_by(|a, b| a.total_cmp(b));
-    let noise = if floor_vals.is_empty() {
-        1e-6
-    } else {
-        floor_vals[floor_vals.len() / 2].max(1e-8)
-    };
+    let noise = noise_floor(floor_vals);
 
     // A 100 ms FFT window swallows a dit, so keyed CW often looks like a
     // steady peak. Prominence above the noise floor finds those carriers.
@@ -205,12 +200,13 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
     // differently, so both stay.
     let mut kept: Vec<Detection> = Vec::new();
     let mut kept_act: Vec<Vec<f32>> = Vec::new();
-    for det in found {
+    for det in found.iter().cloned() {
         let act = track_activity(stft, det.frequency_hz);
         let ghost = kept
             .iter()
             .zip(&kept_act)
-            .any(|(other, other_act)| weaker_keying_image(other, &det, other_act, &act));
+            .any(|(other, other_act)| weaker_keying_image(other, &det, other_act, &act))
+            || kept.iter().any(|strong| keying_sideband(strong, &det, &p90, stft));
         if ghost {
             continue;
         }
@@ -218,6 +214,54 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         kept_act.push(act);
     }
     kept
+}
+
+/// Typical noise level per bin, from each bin's median magnitude.
+///
+/// A receiver's audio is band-limited: a 48 kHz sound card carrying a 2.4 kHz
+/// SSB or 500 Hz CW filter is mostly empty spectrum. The median over every bin
+/// is then the empty part, the floor collapses toward zero, and key-click
+/// sidebands and window sidelobes all look like stations. When there is a
+/// clearly emptier region, only the bins that carry receiver noise count.
+pub(crate) fn noise_floor(mut vals: Vec<f32>) -> f32 {
+    if vals.is_empty() {
+        return 1e-6;
+    }
+    vals.sort_by(|a, b| a.total_cmp(b));
+    let all = vals[vals.len() / 2].max(1e-8);
+    // Split the bins into an empty and an occupied group on a log scale
+    // (Otsu's method). Only a wide gap between the two means the audio was
+    // filtered; plain noise across the whole band has no such gap.
+    let logs: Vec<f64> = vals.iter().map(|v| f64::from(v.max(1e-12)).log10()).collect();
+    let n = logs.len();
+    let total: f64 = logs.iter().sum();
+    let mut below = 0.0;
+    let mut best = (0.0, 0usize);
+    for split in 1..n {
+        below += logs[split - 1];
+        let w0 = split as f64 / n as f64;
+        let w1 = 1.0 - w0;
+        let m0 = below / split as f64;
+        let m1 = (total - below) / (n - split) as f64;
+        let between = w0 * w1 * (m1 - m0) * (m1 - m0);
+        if between > best.0 {
+            best = (between, split);
+        }
+    }
+    let split = best.1;
+    if split == 0 {
+        return all;
+    }
+    let m0 = logs[..split].iter().sum::<f64>() / split as f64;
+    let m1 = logs[split..].iter().sum::<f64>() / (n - split) as f64;
+    let occupied = &vals[split..];
+    // 20 dB between the groups, and enough occupied bins to be a passband
+    // rather than a handful of carriers.
+    if m1 - m0 >= 1.0 && occupied.len() >= (n / 100).max(8) && occupied.len() * 2 < n {
+        occupied[occupied.len() / 2].max(1e-8)
+    } else {
+        all
+    }
 }
 
 /// Follow the loudest bin within a few tens of hertz so a drifting carrier
@@ -267,6 +311,27 @@ fn bin_of(freq_hz: f32, stft: &Stft) -> usize {
     (bin.round() as usize).clamp(0, max)
 }
 
+/// Hard keying puts sidebands on both sides of a strong carrier, at the same
+/// distance and about the same level. A weak peak whose mirror image across a
+/// much stronger carrier is just as loud is one of those sidebands, not a
+/// station. A real weak station has no twin at exactly the mirror frequency.
+fn keying_sideband(strong: &Detection, weak: &Detection, p90: &[f32], stft: &Stft) -> bool {
+    let ratio = weak.score / strong.score.max(1e-6);
+    let df = (weak.frequency_hz - strong.frequency_hz).abs();
+    if ratio >= 0.05 || !(100.0..600.0).contains(&df) {
+        return false;
+    }
+    let level = |freq: f32| {
+        let center = bin_of(freq, stft);
+        let lo = center.saturating_sub(2);
+        let hi = (center + 2).min(p90.len().saturating_sub(1));
+        p90[lo..=hi].iter().copied().fold(0.0f32, f32::max)
+    };
+    let here = level(weak.frequency_hz);
+    let mirror = level(2.0 * strong.frequency_hz - weak.frequency_hz);
+    here > 0.0 && (0.5..2.0).contains(&(mirror / here))
+}
+
 /// A much weaker peak beside a carrier, or a tiny image of it, is splatter.
 fn weaker_keying_image(
     strong: &Detection,
@@ -275,11 +340,16 @@ fn weaker_keying_image(
     weak_act: &[f32],
 ) -> bool {
     let ratio = weak.score / strong.score.max(1e-6);
+    let df = (strong.frequency_hz - weak.frequency_hz).abs();
+    // Closer than this, two peaks are one carrier split across FFT bins. No
+    // decoder could pull two stations that close apart anyway.
+    if df < 20.0 {
+        return true;
+    }
     // A second station this loud is not a click, whatever its offset.
     if ratio > 0.5 {
         return false;
     }
-    let df = (strong.frequency_hz - weak.frequency_hz).abs();
     // One peak straddling two bins.
     if df < 28.0 {
         return true;
@@ -361,20 +431,19 @@ fn interp_freq(k: usize, p90: &[f32], stft: &Stft) -> f32 {
 pub fn spectrogram(stft: &Stft) -> Spectrogram {
     let (bins, bin_hz, freq_min) = display_layout(stft.sample_rate, stft.complex);
     let mut columns = Vec::with_capacity(stft.frames.len() * bins);
-    let mut db_samples = Vec::new();
+    let mut mags = Vec::new();
     let mut raw_columns: Vec<Vec<f32>> = Vec::with_capacity(stft.frames.len());
     for frame in &stft.frames {
         let col = aggregate_frame(frame, stft, bins, bin_hz, freq_min);
-        for &mag in &col {
-            db_samples.push(mag_db(mag));
-        }
+        mags.extend_from_slice(&col);
         raw_columns.push(col);
     }
-    db_samples.sort_by(|a, b| a.total_cmp(b));
-    let noise = if db_samples.is_empty() {
+    // Scale to the noise inside the receiver's passband, not the empty
+    // spectrum a filtered recording leaves around it.
+    let noise = if mags.is_empty() {
         -80.0
     } else {
-        db_samples[db_samples.len() / 2]
+        mag_db(noise_floor(mags))
     };
     let db_min = noise - 6.0;
     let db_max = noise + 42.0;
@@ -501,5 +570,81 @@ mod tests {
             found.iter().any(|d| (d.frequency_hz - 1070.0).abs() < 25.0),
             "lost 1070: {found:?}"
         );
+    }
+
+    fn strong_band(extra: Option<Station>, rate: u32) -> Vec<f32> {
+        // A loud, hard-keyed 36 WPM machine next to a 30 WPM paddle. On a
+        // 48 kHz sound card the machine's keying sidebands, about 200 Hz either
+        // side, used to come out as extra copies of the same station.
+        let mut fast = Station::new("CQ DE K7AXSS K7AXSS K CQ DE K7AXSS K7AXSS K", 2720.0, 36.0, 16.0);
+        fast.seed = 25;
+        let mut other = Station::new("CQ TEST DE K3AXLR K3AXLR CQ TEST DE K3AXLR", 2240.0, 30.0, 16.0);
+        other.seed = 24;
+        other.fist = crate::generate::Fist::Paddle;
+        let mut stations = vec![fast, other];
+        stations.extend(extra);
+        render_audio(&stations, rate, 12.0, 0.02, 0xC0FFEE)
+    }
+
+    fn freqs(found: &[Detection]) -> Vec<String> {
+        found.iter().map(|d| format!("{:.0} Hz", d.frequency_hz)).collect()
+    }
+
+    #[test]
+    fn keying_sidebands_of_a_loud_station_are_not_stations() {
+        for rate in [8_000, 44_100, 48_000] {
+            let audio = strong_band(None, rate);
+            let found = detect_signals(&stft_real(&audio, rate), 1.0);
+            assert_eq!(found.len(), 2, "{rate} Hz: {:?}", freqs(&found));
+        }
+    }
+
+    #[test]
+    fn a_weak_station_beside_a_loud_one_is_kept() {
+        // Same distance as a sideband, but alone on that side: a real station.
+        let mut weak = Station::new("CQ DE W4AXAA W4AXAA K", 2930.0, 18.0, 4.0);
+        weak.seed = 26;
+        let audio = strong_band(Some(weak), 48_000);
+        let found = detect_signals(&stft_real(&audio, 48_000), 1.0);
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 2930.0).abs() < 15.0),
+            "weak station lost: {:?}",
+            freqs(&found)
+        );
+    }
+
+    /// What a sound card hands over from a receiver: audio band-limited to
+    /// 4 kHz, sampled at 48 kHz, so most of the spectrum is empty.
+    fn band_limited_48k(audio_8k: &[f32]) -> Vec<f32> {
+        let up = 6usize;
+        let half = 32i64;
+        (0..audio_8k.len() * up)
+            .map(|j| {
+                let t = j as f64 / up as f64;
+                let c = t.floor() as i64;
+                let mut acc = 0.0;
+                for k in (c - half + 1)..=(c + half) {
+                    if k < 0 || k as usize >= audio_8k.len() {
+                        continue;
+                    }
+                    let x = t - k as f64;
+                    let sinc = if x.abs() < 1e-9 {
+                        1.0
+                    } else {
+                        (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+                    };
+                    let w = 0.5 + 0.5 * (std::f64::consts::PI * x / half as f64).cos();
+                    acc += f64::from(audio_8k[k as usize]) * sinc * w;
+                }
+                acc as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn band_limited_receiver_audio_finds_each_station_once() {
+        let audio = band_limited_48k(&strong_band(None, 8_000));
+        let found = detect_signals(&stft_real(&audio, 48_000), 1.0);
+        assert_eq!(found.len(), 2, "{:?}", freqs(&found));
     }
 }

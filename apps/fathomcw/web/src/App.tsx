@@ -9,7 +9,7 @@ import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type Tu
 import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import { SETTINGS_KEY, readSettings, writeSettings } from "./ui-settings"
-import { ColumnRing, absorbColumns } from "./column-ring"
+import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
 import { clearCopy, followChannels, toggleLock, type CopyEntry } from "./copy-pane"
 import {
   DEFAULT_SPOT_QUERY,
@@ -114,6 +114,16 @@ export default function App() {
       dialReference: dialReference === "auto" ? resolved.dial : dialReference,
       iq,
     }
+  }
+
+  // Which way RF moves as the audio offset rises. The waterfall needs it to
+  // slide its history the right way after a retune.
+  const rfSignRef = useRef(1)
+  try {
+    const probe = tuneFor(recordingIsIq(analysis))
+    rfSignRef.current = rfHz(10_000_000, 1000, probe) >= rfHz(10_000_000, 0, probe) ? 1 : -1
+  } catch {
+    // The decoder is still loading. Keep the last answer.
   }
 
   const show = useCallback((next: Analysis, note: string) => {
@@ -221,6 +231,8 @@ export default function App() {
               viewRef.current,
               freshRef,
               !sameGrid,
+              rfSignRef.current,
+              followsRadioRef.current,
             )
           })
           if (typeof update.dialKhz === "number") setDialKhz(update.dialKhz)
@@ -335,7 +347,9 @@ export default function App() {
       }
     }
     void tick()
-    const id = window.setInterval(() => void tick(), 1000)
+    // Read the dial often. Audio heard after a QSY is decoded against the old
+    // dial until this notices the change.
+    const id = window.setInterval(() => void tick(), RIG_POLL_MS)
     return () => {
       stop = true
       window.clearInterval(id)
@@ -376,9 +390,13 @@ export default function App() {
   const livePending = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
   useEffect(() => {
-    const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference } }
+    const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference, followsRadio: catConnected } }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
-  }, [dialKhz, pitchHz, sideband, dialReference])
+  }, [dialKhz, pitchHz, sideband, dialReference, catConnected])
+  // Only a real radio move slides the waterfall. A typed dial correction
+  // relabels the scale and leaves the traces where they are.
+  const followsRadioRef = useRef(false)
+  followsRadioRef.current = catConnected || listener
   useEffect(() => {
     const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -626,6 +644,8 @@ export default function App() {
             viewRef.current,
             freshRef,
             !sameGrid,
+            rfSignRef.current,
+            followsRadioRef.current,
           )
         })
       })
@@ -736,6 +756,10 @@ export default function App() {
     }
   }
 
+  function spotRowKhz(spot: Spot) {
+    if (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)) return ((spot.rfHz + ritHz) / 1000).toFixed(1)
+    return spot.frequencyKhz.toFixed(1)
+  }
   function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean) {
     if (!analysis) return
     const spec = analysis.spectrogram
@@ -763,7 +787,18 @@ export default function App() {
   }
 
   async function clickSpot(spot: Spot) {
-    await clickOffset(spot.frequencyHz)
+    // A spot keeps the RF it was heard on. Its audio offset only meant that
+    // frequency under the dial it was copied on, which may have moved since.
+    if (typeof spot.rfHz !== "number" || !Number.isFinite(spot.rfHz)) {
+      await clickOffset(spot.frequencyHz)
+      return
+    }
+    try {
+      const rf = spot.rfHz + ritHz
+      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not tune.")
+    }
   }
 
   function pickSort(sort: SpotSort) {
@@ -1265,7 +1300,7 @@ export default function App() {
                         <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 font-mono">{shownKhz(spot.frequencyHz)}</td>
+                    <td className="px-3 py-2 font-mono">{spotRowKhz(spot)}</td>
                     <td className="px-3 py-2 font-mono">{spot.wpm.toFixed(0)}</td>
                     <td className="px-3 py-2 font-mono">{spot.snrDb.toFixed(0)}</td>
                   </tr>
@@ -1314,6 +1349,7 @@ export default function App() {
   )
 }
 
+const RIG_POLL_MS = 250
 const BAND_KEY = "fathom.decodeBand"
 /** Default decode band: a typical CW filter around a 600 Hz pitch. */
 const DEFAULT_BAND = { low: 300, high: 1200 }
@@ -1370,13 +1406,33 @@ function foldSpectrum(
   view: WaterfallView,
   fresh: { current: number | "all" },
   replace: boolean,
+  rfSign: number,
+  followsRadio: boolean,
 ): Analysis {
+  // The radio moved. Slide the history so old traces stay under their stations
+  // instead of showing every station twice.
+  const moved =
+    followsRadio && current && !replace && ring.bins === bins ? retuneShiftBins(current.dialKhz, dial, binHz, rfSign) : 0
+  if (moved !== 0) {
+    ring.shift(moved)
+    fresh.current = "all"
+  }
   if (view.paused && current && !replace) {
+    if (moved !== 0) {
+      const columns = ring.snapshot()
+      return {
+        ...current,
+        channels,
+        spots,
+        dialKhz: dial,
+        spectrogram: { ...current.spectrogram, columns, columnCount: Math.floor(columns.length / Math.max(1, bins)) },
+      }
+    }
     fresh.current = 0
     return { ...current, channels, spots, dialKhz: dial }
   }
   const stored = absorbColumns(ring, bins, view.history, flat, Math.max(1, Math.round(view.speed)), replace)
-  fresh.current = replace ? "all" : stored
+  fresh.current = replace || moved !== 0 ? "all" : stored
   const columns = ring.snapshot()
   return {
     sampleRate,
