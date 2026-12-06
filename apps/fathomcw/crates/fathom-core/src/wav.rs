@@ -72,6 +72,22 @@ pub fn encode_wav(sample_rate: u32, samples: &[f32]) -> Vec<u8> {
 }
 
 pub fn parse_wav(bytes: &[u8]) -> Result<WavData, WavError> {
+    let (sample_rate, _, samples) = decode_wav(bytes, false)?;
+    Ok(WavData { sample_rate, samples })
+}
+
+/// A two-channel WAV as interleaved I/Q (left I, right Q), as SDR programs and
+/// Fathom's own recorder write it. Returns the sample rate and `[i0, q0, i1, ...]`.
+pub fn parse_wav_iq(bytes: &[u8]) -> Result<(u32, Vec<f32>), WavError> {
+    let (sample_rate, channels, samples) = decode_wav(bytes, true)?;
+    if channels != 2 {
+        return Err(WavError::Format("I/Q needs a two-channel (stereo) WAV"));
+    }
+    Ok((sample_rate, samples))
+}
+
+/// `interleaved` keeps every channel; otherwise the channels are mixed to mono.
+fn decode_wav(bytes: &[u8], interleaved: bool) -> Result<(u32, u16, Vec<f32>), WavError> {
     if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(WavError::Format("not a RIFF WAVE file"));
     }
@@ -101,16 +117,19 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavData, WavError> {
     if sample_rate == 0 || channels == 0 {
         return Err(WavError::Format("incomplete fmt chunk"));
     }
+    // Decoding as one channel leaves the frames interleaved.
+    let lanes = if interleaved { 1 } else { channels };
     let samples = match (audio_format, bits) {
-        (1, 8) | (0xFFFE, 8) => decode_u8(data, channels)?,
-        (1, 16) | (0xFFFE, 16) => decode_i16(data, channels)?,
-        (1, 24) | (0xFFFE, 24) => decode_i24(data, channels)?,
-        (3, 32) => decode_f32(data, channels)?,
-        (1, 32) => decode_i32(data, channels)?,
+        (1, 8) | (0xFFFE, 8) => decode_u8(data, lanes)?,
+        (1, 16) | (0xFFFE, 16) => decode_i16(data, lanes)?,
+        (1, 24) | (0xFFFE, 24) => decode_i24(data, lanes)?,
+        (3, 32) => decode_f32(data, lanes)?,
+        (1, 32) => decode_i32(data, lanes)?,
         _ => return Err(WavError::Format("need 8, 16, or 24-bit PCM, or 32-bit float WAV")),
     };
-    Ok(WavData { sample_rate, samples })
+    Ok((sample_rate, channels, samples))
 }
+
 
 fn decode_u8(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
     mix(data, channels as usize, 1, |frame| {

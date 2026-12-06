@@ -1,7 +1,7 @@
 //! Offline recordings: containers the browser already understands, plus the
 //! raw and IQ files common on the air.
 
-use crate::wav::{parse_wav, WavData, WavError};
+use crate::wav::{parse_wav, parse_wav_iq, WavData, WavError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SampleLayout {
@@ -39,7 +39,7 @@ impl Recording {
 
 /// Load a file for offline copying.
 ///
-/// `hint` is `auto`, `wav`, `s16`, `f32`, `u8`, `cf32`, `cs16`, or `cu8`.
+/// `hint` is `auto`, `wav`, `wav-iq` (stereo WAV, left I and right Q), `s16`, `f32`, `u8`, `cf32`, `cs16`, or `cu8`.
 /// Raw and IQ files have no header, so `sample_rate` is required for those.
 /// `auto` accepts WAV and, when the crate is built with codecs, MP3, FLAC,
 /// and Ogg Vorbis.
@@ -54,6 +54,15 @@ pub fn load_offline(bytes: &[u8], hint: &str, sample_rate: u32) -> Result<Record
         "cs16" => Ok(iq_s16(bytes, sample_rate)?),
         "cu8" => Ok(iq_u8(bytes, sample_rate)?),
         "wav" | "wave" => wav_recording(bytes),
+        "wav-iq" | "iq-wav" => {
+            let (sample_rate, samples) = parse_wav_iq(bytes).map_err(|err| err.to_string())?;
+            Ok(Recording {
+                sample_rate,
+                layout: SampleLayout::Iq,
+                samples,
+                format: "wav-iq".into(),
+            })
+        }
         "mp3" | "flac" | "ogg" | "oga" | "vorbis" => decode_container(bytes),
         "auto" | "" => load_auto(bytes, sample_rate),
         other => Err(format!(
@@ -279,5 +288,50 @@ mod tests {
         let (i, q) = rec.channels();
         assert_eq!(i.len(), 2);
         assert!((q.unwrap()[0] + 0.5).abs() < 1e-5);
+    }
+
+    /// A stereo 16-bit WAV with left I and right Q, as the recorder writes it.
+    fn stereo_wav(frames: &[(i16, i16)], rate: u32) -> Vec<u8> {
+        let data_len = frames.len() * 4;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 4).to_le_bytes());
+        out.extend_from_slice(&4u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        for (i, q) in frames {
+            out.extend_from_slice(&i.to_le_bytes());
+            out.extend_from_slice(&q.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn stereo_wav_opens_as_iq_or_as_mono() {
+        let bytes = stereo_wav(&[(16384, -16384), (8192, 0), (0, 32767)], 48_000);
+        let rec = load_offline(&bytes, "wav-iq", 0).unwrap();
+        assert_eq!(rec.layout, SampleLayout::Iq);
+        assert_eq!(rec.sample_rate, 48_000);
+        let (i, q) = rec.channels();
+        let q = q.unwrap();
+        assert_eq!(i.len(), 3);
+        assert!((i[0] - 0.5).abs() < 0.01 && (q[0] + 0.5).abs() < 0.01);
+        assert!((i[1] - 0.25).abs() < 0.01 && q[1].abs() < 0.01);
+        assert!((q[2] - 1.0).abs() < 0.01);
+        // The plain WAV path still mixes to mono.
+        let mono = load_offline(&bytes, "wav", 0).unwrap();
+        assert_eq!(mono.layout, SampleLayout::Real);
+        assert_eq!(mono.samples.len(), 3);
+        assert!(mono.samples[0].abs() < 0.01);
+        // A mono file is not I/Q.
+        let one = crate::wav::encode_wav(8_000, &[0.1, 0.2]);
+        assert!(load_offline(&one, "wav-iq", 0).is_err());
     }
 }

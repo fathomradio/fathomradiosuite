@@ -26,6 +26,7 @@ import {
 import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
 import { markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
+import { Recorder, dialFromName, formatClock, isIqWavName, recordingName } from "./recorder"
 import { describeFeed, publishSpots, readSpotFeed, saveSpotCall, type SpotFeedStatus } from "./spot-feed"
 
 function savedSettings() {
@@ -41,6 +42,18 @@ function savedWaterfall() {
     return readWaterfall(localStorage.getItem(WATERFALL_KEY))
   } catch {
     return readWaterfall(null)
+  }
+}
+
+const INPUT_FORMAT_KEY = "fathom.inputFormat"
+
+/** Receiver audio, or stereo I/Q from an SDR sound card, and whether I and Q are swapped. */
+function savedInputFormat(): { iq: boolean; swap: boolean } {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(INPUT_FORMAT_KEY) ?? "{}") as { iq?: unknown; swap?: unknown }
+    return { iq: parsed.iq === true, swap: parsed.swap === true }
+  } catch {
+    return { iq: false, swap: false }
   }
 }
 
@@ -97,6 +110,11 @@ export default function App() {
   const [monitorPrefs, setMonitorPrefs] = useState(savedMonitor)
   /** Bumped when a capture starts, so the monitor effect applies to the new chain. */
   const [monitorTick, setMonitorTick] = useState(0)
+  const [inputFormat, setInputFormat] = useState(savedInputFormat)
+  const inputFormatRef = useRef(inputFormat)
+  inputFormatRef.current = inputFormat
+  const recorderRef = useRef<Recorder | null>(null)
+  const [recordSeconds, setRecordSeconds] = useState<number | null>(null)
   const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
   const [spotCall, setSpotCall] = useState("")
   const [spotCallError, setSpotCallError] = useState("")
@@ -523,16 +541,19 @@ export default function App() {
     setFileName(file.name)
     setError("")
     setStatus(`Reading ${file.name}`)
+    // A recording that names its dial (ours, HDSDR, SDR#) opens on that dial.
+    const named = catConnected ? null : dialFromName(file.name)
+    if (named !== null) setDialKhz(named)
     try {
       const next = await decodeFile(
         file,
         rawRate,
-        dialKhz,
+        named ?? dialKhz,
         { pitchHz, sideband, dialReference, copies, masterCopies: 1, masterText },
         watchCopy(file.name),
       )
       if (token !== requestRef.current) return
-      const kind = isRawName(file.name) ? "raw / IQ" : "audio"
+      const kind = isIqWavName(file.name) ? "I/Q WAV" : isRawName(file.name) ? "raw / IQ" : "audio"
       setProgress(1)
       show(next, `Offline · ${file.name} · ${kind} · ${next.channels.length} carriers`)
     } catch (err) {
@@ -562,6 +583,9 @@ export default function App() {
     if (liveFrame.current) window.cancelAnimationFrame(liveFrame.current)
     liveFrame.current = 0
     livePending.current = null
+    finishRecording()
+    current.tap.onmessage = null
+    current.tap.close()
     current.node.disconnect()
     current.monitor.dispose()
     current.source.disconnect()
@@ -595,7 +619,7 @@ export default function App() {
     wantLiveRef.current = true
     releaseCapture()
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined),
+      audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined, inputFormatRef.current.iq),
     })
     if (generation !== captureGen.current || !wantLiveRef.current) {
       stream.getTracks().forEach((track) => track.stop())
@@ -615,7 +639,28 @@ export default function App() {
       void context.close()
       return
     }
-    const node = new AudioWorkletNode(context, "fathom-mic")
+    const { iq, swap } = inputFormatRef.current
+    const node = new AudioWorkletNode(context, "fathom-mic", {
+      channelCount: iq ? 2 : 1,
+      channelCountMode: "explicit",
+      channelInterpretation: "discrete",
+      processorOptions: { stereo: iq },
+    })
+    node.port.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data?.kind === "mono") setError("That input gave one channel. I/Q needs a stereo SDR input (left I, right Q).")
+    }
+    // The recorder's copy of the input. Ignored unless a recording is running.
+    const tapPipe = new MessageChannel()
+    node.port.postMessage({ kind: "target", port: tapPipe.port1 }, [tapPipe.port1])
+    const tap = tapPipe.port2
+    tap.onmessage = (event: MessageEvent<Float32Array>) => {
+      const recorder = recorderRef.current
+      if (!recorder) return
+      if (!recorder.push(event.data)) {
+        finishRecording()
+        setStatus("Recording stopped at the size limit and saved.")
+      }
+    }
     // Two workers, each fed audio straight from the worklet:
     //  - "spectrum" makes waterfall columns and never blocks on decoding;
     //  - "decode" runs the slow callsign rescans (channels + spots).
@@ -636,6 +681,8 @@ export default function App() {
           band: bandRef.current,
           masterText,
           copies,
+          iq,
+          swapIq: swap,
         } satisfies LiveIn,
         [pipe.port2],
       )
@@ -713,7 +760,7 @@ export default function App() {
     source.connect(node)
     node.connect(context.destination)
     const monitor = new AudioMonitor(context, source)
-    captureRef.current = { stream, context, source, node, monitor, workers }
+    captureRef.current = { stream, context, source, node, monitor, workers, tap, iq }
     setMonitorTick((tick) => tick + 1)
     lostDeviceRef.current = null
     setInputLost(null)
@@ -721,10 +768,57 @@ export default function App() {
     setMode("live")
     setError("")
     const label = inputName(deviceId)
-    setStatus(`Live · ${label} at ${context.sampleRate} Hz`)
+    setStatus(`Live · ${label} at ${context.sampleRate} Hz${iq ? " · I/Q" : ""}`)
     await refreshBrowserInputs()
   }
   startMicRef.current = startMic
+
+  function startRecording() {
+    const capture = captureRef.current
+    if (!capture) return
+    recorderRef.current = new Recorder(capture.context.sampleRate, capture.iq ? 2 : 1)
+    setRecordSeconds(0)
+  }
+
+  /** Save what was recorded, if anything. Safe to call when nothing is recording. */
+  function finishRecording() {
+    const recorder = recorderRef.current
+    recorderRef.current = null
+    setRecordSeconds(null)
+    if (!recorder || recorder.seconds <= 0) return
+    const name = recordingName(recorder.startedAt, tuneRef.current.dialKhz, recorder.channels === 2)
+    const url = URL.createObjectURL(recorder.toBlob())
+    const link = document.createElement("a")
+    link.href = url
+    link.download = name
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    setStatus(`Saved ${name} (${formatClock(recorder.seconds)}). Open it in Offline to copy it again.`)
+  }
+
+  const recording = recordSeconds !== null
+  useEffect(() => {
+    if (!recording) return
+    const timer = window.setInterval(() => setRecordSeconds(recorderRef.current?.seconds ?? null), 500)
+    return () => window.clearInterval(timer)
+  }, [recording])
+
+  async function changeInputFormat(next: { iq: boolean; swap: boolean }) {
+    setInputFormat(next)
+    inputFormatRef.current = next
+    try {
+      localStorage.setItem(INPUT_FORMAT_KEY, JSON.stringify(next))
+    } catch {
+      // Storage refused: the choice still holds for this session.
+    }
+    if (!live && !wantLiveRef.current) return
+    setError("")
+    try {
+      await startMic(browserDevice)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That input could not be opened.")
+    }
+  }
 
   async function toggleMic() {
     if (live || inputLost) {
@@ -824,8 +918,9 @@ export default function App() {
   const monitorHz = focus && !iq ? Math.round(focus.offsetHz) : pitchHz
 
   useEffect(() => {
-    captureRef.current?.monitor.set(monitorHz, monitorPrefs.widthHz, listening && live, monitorPrefs.volume)
-  }, [monitorHz, monitorPrefs, listening, live, monitorTick])
+    // I/Q is not audio: playing it through a band-pass would not sound like the station.
+    captureRef.current?.monitor.set(monitorHz, monitorPrefs.widthHz, listening && live && !inputFormat.iq, monitorPrefs.volume)
+  }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq])
 
   useEffect(() => {
     try {
@@ -1289,6 +1384,44 @@ export default function App() {
                   ))}
             </select>
           </label>
+          {listener ? null : (
+            <>
+              <label
+                className="flex items-center gap-2 text-xs text-muted"
+                title="I/Q is the stereo output of an SDR or a radio's I/Q port: left I, right Q. The dial is the centre of the band you see."
+              >
+                Format
+                <select
+                  className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+                  aria-label="Input format"
+                  value={inputFormat.iq ? "iq" : "audio"}
+                  onChange={(event) => void changeInputFormat({ ...inputFormat, iq: event.target.value === "iq" })}
+                >
+                  <option value="audio">Receiver audio</option>
+                  <option value="iq">I/Q (stereo)</option>
+                </select>
+              </label>
+              {inputFormat.iq ? (
+                <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
+                  <input
+                    type="checkbox"
+                    checked={inputFormat.swap}
+                    onChange={(event) => void changeInputFormat({ ...inputFormat, swap: event.target.checked })}
+                  />
+                  Swap I/Q
+                </label>
+              ) : null}
+              <Button
+                variant={recording ? "default" : "outline"}
+                disabled={!live}
+                aria-pressed={recording}
+                title={live ? "Record the input to a WAV you can open in Offline" : "Start the input to record"}
+                onClick={() => (recording ? finishRecording() : startRecording())}
+              >
+                {recording ? `Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
+              </Button>
+            </>
+          )}
           <p className="text-xs text-muted">
             {listener
               ? "Pick the sound card the listener decodes. DAX, AetherSDR, and a USB codec are listed here."
@@ -1446,7 +1579,7 @@ export default function App() {
             ))}
           </div>
           <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
-            {live ? (
+            {live && !inputFormat.iq ? (
               <div className="float-right ml-4 flex items-center gap-2 text-xs text-muted" role="group" aria-label="Listen">
                 <Button
                   variant={listening ? "default" : "outline"}
@@ -1699,6 +1832,8 @@ interface LiveCapture {
   node: AudioWorkletNode
   monitor: AudioMonitor
   workers: readonly Worker[]
+  tap: MessagePort
+  iq: boolean
 }
 
 type LiveMessage = {

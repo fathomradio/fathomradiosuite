@@ -10,12 +10,14 @@ export interface AudioInput {
  * Constraints for a CW capture. Browser echo cancellation, noise suppression,
  * and auto gain squash dits, so they stay off. `deviceId` empty is the default.
  */
-export function micConstraints(deviceId: string, sampleRate?: number): MediaTrackConstraints {
+export function micConstraints(deviceId: string, sampleRate?: number, stereo = false): MediaTrackConstraints {
   const audio: MediaTrackConstraints = {
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
   }
+  // I/Q needs both channels of the card. Browsers mix to mono unless asked.
+  if (stereo) audio.channelCount = { ideal: 2 }
   if (deviceId) audio.deviceId = { exact: deviceId }
   if (sampleRate && sampleRate > 0) audio.sampleRate = { ideal: sampleRate }
   return audio

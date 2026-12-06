@@ -33,10 +33,14 @@ pub struct AnalyzeOptions {
 }
 
 impl AnalyzeOptions {
-    /// Whether a detected carrier falls inside the user's decode band.
+    /// Whether a detected carrier falls inside the user's decode band. For I/Q
+    /// the band is a distance from the centre, so stations below the centre
+    /// (negative offsets) are kept the same as those above it.
     #[must_use]
     pub fn in_band(&self, freq_hz: f32) -> bool {
-        freq_hz >= self.band_low_hz && (self.band_high_hz <= 0.0 || freq_hz <= self.band_high_hz)
+        let distance = freq_hz.abs();
+        distance >= self.band_low_hz
+            && (self.band_high_hz <= 0.0 || distance <= self.band_high_hz)
     }
 }
 
@@ -476,6 +480,19 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn iq_stations_below_the_centre_are_in_band() {
+        let all = super::AnalyzeOptions::default();
+        assert!(all.in_band(-6000.0) && all.in_band(0.0) && all.in_band(2500.0));
+        let narrow = super::AnalyzeOptions {
+            band_low_hz: 300.0,
+            band_high_hz: 3000.0,
+            ..super::AnalyzeOptions::default()
+        };
+        assert!(narrow.in_band(-1500.0) && narrow.in_band(1500.0));
+        assert!(!narrow.in_band(-6000.0) && !narrow.in_band(100.0));
+    }
+
     use super::*;
 
     fn channel(text: &str, call: &str) -> ChannelResult {

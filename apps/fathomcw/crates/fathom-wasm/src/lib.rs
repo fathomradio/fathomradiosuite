@@ -188,6 +188,8 @@ pub fn analyze_file(
 #[wasm_bindgen]
 pub struct LiveDecoder {
     inner: Monitor,
+    /// Stereo I/Q from an SDR sound card instead of receiver audio.
+    iq: bool,
 }
 
 #[wasm_bindgen]
@@ -198,7 +200,40 @@ impl LiveDecoder {
         cfg.dial_khz = dial_khz;
         LiveDecoder {
             inner: Monitor::new(cfg),
+            iq: false,
         }
+    }
+
+    /// Live I/Q: `dial_khz` is the centre of the stream, and stations sit
+    /// either side of it.
+    pub fn iq(sample_rate: u32, dial_khz: f64) -> LiveDecoder {
+        let mut cfg = MonitorConfig::audio(sample_rate.max(1));
+        cfg.dial_khz = dial_khz;
+        cfg.complex = true;
+        if let Ok(tune) = Tune::from_labels(600.0, "auto", "auto", true) {
+            cfg.tune = tune;
+        }
+        LiveDecoder {
+            inner: Monitor::new(cfg),
+            iq: true,
+        }
+    }
+
+    /// Interleaved frames `[i0, q0, i1, q1, ...]`. `swap` reads them as Q, I
+    /// for cards that wire the channels the other way round (the band shows
+    /// mirrored otherwise).
+    pub fn push_iq(&mut self, frames: &[f32], swap: bool) -> String {
+        self.inner.set_time_utc(browser_hhmm());
+        let n = frames.len() / 2;
+        let mut i = Vec::with_capacity(n);
+        let mut q = Vec::with_capacity(n);
+        for pair in frames.chunks_exact(2) {
+            let (a, b) = if swap { (pair[1], pair[0]) } else { (pair[0], pair[1]) };
+            i.push(a);
+            q.push(b);
+        }
+        let update = self.inner.push_iq(&i, &q);
+        serde_json::to_string(&update).unwrap_or_else(|_| "{}".into())
     }
 
     pub fn push(&mut self, samples: &[f32]) -> String {
@@ -224,7 +259,7 @@ impl LiveDecoder {
         dial_reference: &str,
     ) -> Result<(), JsValue> {
         let tune =
-            Tune::from_labels(pitch_hz, sideband, dial_reference, false).map_err(tune_err)?;
+            Tune::from_labels(pitch_hz, sideband, dial_reference, self.iq).map_err(tune_err)?;
         self.inner.set_tune(tune);
         self.inner.relabel_dial_khz(dial_khz);
         Ok(())

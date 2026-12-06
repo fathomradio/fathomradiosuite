@@ -43,7 +43,7 @@ pub use spot::{
     Spot,
 };
 pub use tune::{round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
-pub use wav::{parse_wav, read_wav, write_wav, WavData, WavError};
+pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
 
 /// Audio frequency of a display-spectrogram bin center, in hertz.
 #[must_use]

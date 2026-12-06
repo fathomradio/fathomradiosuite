@@ -39,6 +39,10 @@ export type LiveStart = {
   band: { low: number; high: number }
   masterText: string
   copies: number
+  /** Interleaved stereo I/Q from an SDR sound card; the dial is its centre. */
+  iq?: boolean
+  /** Read the frames as Q, I. */
+  swapIq?: boolean
 }
 export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
 export type LiveSensitivity = { kind: "sensitivity"; value: number }
@@ -66,6 +70,8 @@ type Session = {
   decoder: LiveDecoder
   quality: SpotQuality
   sampleRate: number
+  iq: boolean
+  swapIq: boolean
   tune: LiveTune
   tuneDirty: boolean
   configuredDial: number
@@ -107,7 +113,7 @@ async function start(msg: LiveStart) {
     self.postMessage({ kind: "error", message: err instanceof Error ? err.message : "Decoder failed to load." })
     return
   }
-  const decoder = new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
+  const decoder = msg.iq ? LiveDecoder.iq(msg.sampleRate, msg.tune.dialKhz) : new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
   decoder.set_sensitivity(msg.sensitivity)
   decoder.set_rescan(msg.role === "decode")
   decoder.set_band(msg.band.low, msg.band.high)
@@ -117,6 +123,8 @@ async function start(msg: LiveStart) {
     decoder,
     quality: new SpotQuality(msg.masterText, msg.copies, 1, 600, 0.2),
     sampleRate: msg.sampleRate,
+    iq: Boolean(msg.iq),
+    swapIq: Boolean(msg.swapIq),
     tune: msg.tune,
     tuneDirty: true,
     configuredDial: msg.tune.dialKhz,
@@ -157,7 +165,8 @@ function drain(s: Session) {
   if (session !== s || s.queue.length === 0) return
   // Take everything queued. If we are hopelessly behind, keep only the newest audio.
   // The decoder keeps up to 12 s of history anyway, so it may take a bigger batch.
-  const limit = Math.round(s.sampleRate * (s.role === "decode" ? 12 : MAX_BACKLOG_SECONDS))
+  // I/Q posts two values per frame.
+  const limit = Math.round(s.sampleRate * (s.role === "decode" ? 12 : MAX_BACKLOG_SECONDS)) * (s.iq ? 2 : 1)
   let chunks = s.queue
   let total = s.queued
   s.queue = []
@@ -186,7 +195,7 @@ function drain(s: Session) {
     }
   }
 
-  const update = JSON.parse(s.decoder.push(batch)) as {
+  const update = JSON.parse(s.iq ? s.decoder.push_iq(batch, s.swapIq) : s.decoder.push(batch)) as {
     columns?: { db: number[] }[]
     channels?: Analysis["channels"]
     spots?: Analysis["spots"]

@@ -1,5 +1,6 @@
 import init, { LiveDecoder } from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
+import { isIqWavName } from "./recorder"
 
 let ready: Promise<void> | undefined
 
@@ -100,13 +101,14 @@ export async function decodeFile(
 ): Promise<Analysis> {
   const buffer = await file.arrayBuffer()
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "auto"
-  const hint = isRawName(file.name) ? (ext === "iq" || ext === "cfloat" ? "cf32" : ext) : ext || "auto"
+  const iqWav = isIqWavName(file.name)
+  const hint = iqWav ? "wav-iq" : isRawName(file.name) ? (ext === "iq" || ext === "cfloat" ? "cf32" : ext) : ext || "auto"
   const bytes = new Uint8Array(buffer)
   try {
     const copy = bytes.slice()
     return await enqueue({ kind: "file", bytes: copy, hint, sampleRate, dialKhz, ...tune }, [copy.buffer], onProgress)
   } catch (err) {
-    if (err instanceof DecodeCancelled || isRawName(file.name)) throw err
+    if (err instanceof DecodeCancelled || isRawName(file.name) || iqWav) throw err
     const audio = await decodeBuffer(buffer.slice(0))
     const mixed = await mixToMono(audio)
     return enqueue(
