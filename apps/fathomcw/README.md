@@ -40,7 +40,7 @@ Offline mode does not need a radio. Open a recording and Fathom copies it in the
 | AAC / M4A | The browser's audio decoder |
 | Raw signed 16-bit or float PCM (`.s16`, `.pcm`, `.f32`) | Rust. Set the sample rate in the Offline bar |
 | Complex IQ (`.cf32`, `.cs16`, `.cu8`) | Rust. Set the sample rate; the file is the passband around the dial |
-| Stereo I/Q WAV (left I, right Q) named `*-iq.wav`, `*_IQ.wav`, `*_RF.wav`, or `*baseband*.wav` | Rust. Fathom's own recordings, HDSDR, and SDR# |
+| Stereo I/Q WAV (left I, right Q) named `*-iq.wav`, `*_IQ.wav`, `*_RF.wav`, or `*baseband*.wav`, or tagged `CHAN=I/Q` by Fathom | Rust. Fathom's own recordings, HDSDR, and SDR# |
 
 A dial in the file name (`7025.000kHz`, HDSDR's `7025kHz`, or SDR#'s `7025000Hz`) sets the dial when no radio is connected.
 
@@ -101,7 +101,7 @@ The dev server is [http://127.0.0.1:43117](http://127.0.0.1:43117). Choose **Off
 
 **Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q. Listen is for receiver audio only.
 
-**Record.** While the input runs, Record saves it to a 16-bit WAV, stereo for I/Q. The file is named with the UTC time and the dial (`fathom-20261206-0612Z-7025.000kHz-iq.wav`), so Offline reopens it on the same dial and as I/Q. A recording stops by itself at 400 MB, about 70 minutes of 48 kHz audio or 35 minutes of I/Q.
+**Record.** While the input runs, Record saves it to a 24-bit WAV, stereo for I/Q. The file is named with the UTC time and the dial (`fathom-20261206-0612Z-7025.000kHz-iq.wav`), and a LIST/INFO chunk inside it carries the same facts as tags: `CALL` (your call, when set), `QTH` (your PSK Reporter grid, when set), `QRG` (dial or I/Q centre in kHz), `CHAN` (`I/Q` or `audio`), plus `ICRD` and `ISFT`. Offline reads the tags first, so a renamed recording still reopens as I/Q on its dial. **Play last** opens the newest recording in Offline without a trip through Downloads; **Loop** repeats it and **Info** shows its format and tags. A recording stops by itself at 400 MB, about 46 minutes of 48 kHz audio or 23 minutes of I/Q.
 
 The desktop app is the web UI in a native window. The decoder still runs as WebAssembly, so a Mac build and a Windows build are the same page. The shell links libhamlib. On macOS, `brew install hamlib pkg-config`. On Windows, download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder next to `Fathom.exe`. Install [Rust](https://rustup.rs) and Node, then the Tauri CLI:
 

@@ -1,7 +1,7 @@
 import init from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
 import type { Recording } from "./player"
-import { isIqWavName } from "./recorder"
+import { isIqTagged, isIqWavName, readWavInfo } from "./recorder"
 
 let ready: Promise<void> | undefined
 
@@ -108,9 +108,10 @@ export async function decodeFile(
 ): Promise<Analysis> {
   const buffer = await file.arrayBuffer()
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "auto"
-  const iqWav = isIqWavName(file.name)
-  const hint = iqWav ? "wav-iq" : isRawName(file.name) ? (ext === "iq" || ext === "cfloat" ? "cf32" : ext) : ext || "auto"
   const bytes = new Uint8Array(buffer)
+  // Our recordings say they hold I/Q, so a renamed one still opens as I/Q.
+  const iqWav = isIqWavName(file.name) || isIqTagged(readWavInfo(bytes.subarray(0, 65_536), bytes.length))
+  const hint = iqWav ? "wav-iq" : isRawName(file.name) ? (ext === "iq" || ext === "cfloat" ? "cf32" : ext) : ext || "auto"
   try {
     const copy = bytes.slice()
     return await enqueue({ kind: "file", bytes: copy, hint, sampleRate, dialKhz, ...tune }, [copy.buffer], onProgress, onAudio)

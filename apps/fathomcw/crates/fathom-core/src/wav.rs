@@ -225,6 +225,50 @@ fn decode_f32(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Fathom's web recorder: 24-bit stereo I/Q with a LIST/INFO chunk of
+    /// station tags between fmt and data.
+    #[test]
+    fn reads_a_tagged_24_bit_iq_recording() {
+        let frames: [(i32, i32); 3] = [(0x40_0000, -0x40_0000), (0x7f_ffff, 0), (0, 0x20_0000)];
+        let mut info = b"INFO".to_vec();
+        for (id, value) in [(b"CALL", &b"K1AXTJ\0"[..]), (b"CHAN", &b"I/Q\0"[..])] {
+            info.extend_from_slice(id);
+            info.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            info.extend_from_slice(value);
+            if value.len() % 2 == 1 {
+                info.push(0);
+            }
+        }
+        let data_len = frames.len() * 6;
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&((4 + 24 + 8 + info.len() + 8 + data_len) as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&96_000u32.to_le_bytes());
+        out.extend_from_slice(&(96_000u32 * 6).to_le_bytes());
+        out.extend_from_slice(&6u16.to_le_bytes());
+        out.extend_from_slice(&24u16.to_le_bytes());
+        out.extend_from_slice(b"LIST");
+        out.extend_from_slice(&(info.len() as u32).to_le_bytes());
+        out.extend_from_slice(&info);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        for (i, q) in frames {
+            out.extend_from_slice(&i.to_le_bytes()[..3]);
+            out.extend_from_slice(&q.to_le_bytes()[..3]);
+        }
+        let (rate, iq) = parse_wav_iq(&out).unwrap();
+        assert_eq!(rate, 96_000);
+        assert_eq!(iq.len(), 6);
+        let want = [0.5f32, -0.5, 1.0, 0.0, 0.0, 0.25];
+        for (got, want) in iq.iter().zip(want) {
+            assert!((got - want).abs() < 1e-3, "{iq:?}");
+        }
+    }
+
     use super::*;
 
     #[test]

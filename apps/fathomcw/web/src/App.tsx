@@ -28,7 +28,17 @@ import {
 import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
-import { Recorder, dialFromName, formatClock, isIqWavName, recordingName } from "./recorder"
+import {
+  Recorder,
+  dialFromName,
+  dialFromTags,
+  formatClock,
+  isIqTagged,
+  isIqWavName,
+  readWavInfo,
+  recordingName,
+  type WavInfo,
+} from "./recorder"
 import { Drawer, Field, Group, inputClass } from "./components/Drawer"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
@@ -208,6 +218,15 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [fileName, setFileName] = useState("")
+  /** The open recording's format and tags, for the file-info view. */
+  const [fileInfo, setFileInfo] = useState<(WavInfo & { name: string; bytes: number }) | null>(null)
+  const [showFileInfo, setShowFileInfo] = useState(false)
+  const [loopPlay, setLoopPlay] = useState(false)
+  const loopRef = useRef(false)
+  loopRef.current = loopPlay
+  /** The last recording saved this session, to open again with Play last. */
+  const lastRecordingRef = useRef<File | null>(null)
+  const [hasLastRecording, setHasLastRecording] = useState(false)
   const [live, setLive] = useState(false)
   const [resolved, setResolved] = useState({ sideband: "cw", dial: "carrier" })
   const [inputLost, setInputLost] = useState<string | null>(null)
@@ -691,8 +710,13 @@ export default function App() {
     setFileName(file.name)
     setError("")
     setStatus(`Reading ${file.name}`)
-    // A recording that names its dial (ours, HDSDR, SDR#) opens on that dial.
-    const named = catConnected ? null : dialFromName(file.name)
+    const head = new Uint8Array(await file.slice(0, 65_536).arrayBuffer())
+    const info = readWavInfo(head, file.size)
+    setFileInfo(info ? { ...info, name: file.name, bytes: file.size } : null)
+    setShowFileInfo(false)
+    // A recording that names its dial (ours, HDSDR, SDR#) or carries it in
+    // its tags opens on that dial.
+    const named = catConnected ? null : (dialFromTags(info) ?? dialFromName(file.name))
     if (named !== null) setDialKhz(named)
     try {
       const next = await decodeFile(
@@ -706,7 +730,7 @@ export default function App() {
         },
       )
       if (token !== requestRef.current) return
-      const kind = isIqWavName(file.name) ? "I/Q WAV" : isRawName(file.name) ? "raw / IQ" : "audio"
+      const kind = isIqWavName(file.name) || isIqTagged(info) ? "I/Q WAV" : isRawName(file.name) ? "raw / IQ" : "audio"
       setProgress(1)
       show(next, `Offline · ${file.name} · ${kind} · ${next.channels.length} carriers`)
     } catch (err) {
@@ -951,13 +975,27 @@ export default function App() {
     setRecordSeconds(null)
     if (!recorder || recorder.seconds <= 0) return
     const name = recordingName(recorder.startedAt, tuneRef.current.dialKhz, recorder.channels === 2)
-    const url = URL.createObjectURL(recorder.toBlob())
+    const blob = recorder.toBlob({ call: spotterCall, qth: pskSettings.grid, qrgKhz: tuneRef.current.dialKhz })
+    lastRecordingRef.current = new File([blob], name, { type: "audio/wav" })
+    setHasLastRecording(true)
+    const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
     link.download = name
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    setStatus(`Saved ${name} (${formatClock(recorder.seconds)}). Open it in Offline to copy it again.`)
+    setStatus(`Saved ${name} (${formatClock(recorder.seconds)}). Play last opens it in Offline to copy it again.`)
+  }
+
+  /** Open the recording saved last in Offline, without a trip through Downloads. */
+  function playLast() {
+    const file = lastRecordingRef.current
+    if (!file) return
+    if (live) {
+      stopMic()
+      setLive(false)
+    }
+    void takeFile(file)
   }
 
   const recording = recordSeconds !== null
@@ -1099,6 +1137,10 @@ export default function App() {
     setPlaySec(0)
     if (!player) return
     player.onEnded = () => {
+      if (loopRef.current) {
+        void player.play(0).catch(() => setPlaying(false))
+        return
+      }
       setPlaying(false)
       setPlaySec(player.seconds)
     }
@@ -1904,6 +1946,26 @@ export default function App() {
           <span className="font-mono" data-testid="play-clock">
             {formatClock(playSec)} / {formatClock(player.seconds)}
           </span>
+          <Button
+            size="sm"
+            variant={loopPlay ? "default" : "outline"}
+            aria-pressed={loopPlay}
+            title="Start again from the top when the recording ends"
+            onClick={() => setLoopPlay((on) => !on)}
+          >
+            Loop
+          </Button>
+          {fileInfo ? (
+            <Button
+              size="sm"
+              variant={showFileInfo ? "default" : "outline"}
+              aria-pressed={showFileInfo}
+              title="Format and station tags of this recording"
+              onClick={() => setShowFileInfo((on) => !on)}
+            >
+              Info
+            </Button>
+          ) : null}
           <span className="hidden xl:inline">
             {player.recording.iq
               ? focus
@@ -1914,6 +1976,56 @@ export default function App() {
                 : "Press L to hear only the followed station"}
           </span>
         </div>
+      ) : null}
+      {player && mode === "offline" && showFileInfo && fileInfo ? (
+        <dl
+          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 border-t border-line px-3 py-2 text-xs text-muted sm:grid-cols-[auto_1fr_auto_1fr]"
+          aria-label="Recording info"
+          data-testid="file-info"
+        >
+          <dt>File</dt>
+          <dd className="truncate font-mono text-ink">{fileInfo.name}</dd>
+          <dt>Length</dt>
+          <dd className="font-mono text-ink">
+            {formatClock(fileInfo.seconds)} · {(fileInfo.bytes / 1_048_576).toFixed(1)} MB
+          </dd>
+          <dt>Format</dt>
+          <dd className="font-mono text-ink">
+            {fileInfo.sampleRate / 1000} kHz · {fileInfo.bits}-bit · {fileInfo.channels === 2 ? "stereo" : "mono"}
+          </dd>
+          <dt>Holds</dt>
+          <dd className="text-ink">{player.recording.iq ? "I/Q (left I, right Q)" : "receiver audio"}</dd>
+          {fileInfo.tags.CALL ? (
+            <>
+              <dt>Call</dt>
+              <dd className="font-mono text-ink">{fileInfo.tags.CALL}</dd>
+            </>
+          ) : null}
+          {fileInfo.tags.QTH ? (
+            <>
+              <dt>QTH</dt>
+              <dd className="font-mono text-ink">{fileInfo.tags.QTH}</dd>
+            </>
+          ) : null}
+          {fileInfo.tags.QRG ? (
+            <>
+              <dt>{player.recording.iq ? "Centre" : "Dial"}</dt>
+              <dd className="font-mono text-ink">{fileInfo.tags.QRG} kHz</dd>
+            </>
+          ) : null}
+          {fileInfo.tags.ICRD ? (
+            <>
+              <dt>Recorded</dt>
+              <dd className="font-mono text-ink">{fileInfo.tags.ICRD.replace("T", " ")}</dd>
+            </>
+          ) : null}
+          {fileInfo.tags.ISFT ? (
+            <>
+              <dt>By</dt>
+              <dd className="text-ink">{fileInfo.tags.ISFT}</dd>
+            </>
+          ) : null}
+        </dl>
       ) : null}
       <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
         <div className="float-right ml-4 flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
@@ -2484,6 +2596,11 @@ export default function App() {
                 >
                   {recording ? `● Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
                 </Button>
+                {hasLastRecording && !recording ? (
+                  <Button size="sm" variant="outline" title="Open the last recording in Offline and copy it again" onClick={playLast}>
+                    Play last
+                  </Button>
+                ) : null}
               </>
             )}
           </>
