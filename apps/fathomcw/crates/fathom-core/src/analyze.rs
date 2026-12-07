@@ -394,6 +394,54 @@ fn call_is_sent(text: &str, call: &str) -> bool {
             let after_cq = three[0].to_ascii_uppercase().starts_with("CQ");
             opener(three[0]) && ((after_cq && three[1].len() <= 2) || slip) && is_call(three[2])
         })
+        || behind_a_faded_copy(&tokens, call)
+}
+
+/// `CQ DE WEELAW W1AW`: a fade broke the first copy of the call, the second
+/// came through. Between `DE` and the call there are one to four words
+/// that together key about as many elements as the call itself, which is
+/// what a broken copy of it looks like. A word of noise is far shorter or
+/// far longer. Also `CQ TEE W1AW W1AW`: after a CQ, a call sent twice in a
+/// row is the station signing even when DE was lost.
+fn behind_a_faded_copy(tokens: &[&str], call: &str) -> bool {
+    let is_call = |token: &str| base_call(token).eq_ignore_ascii_case(base_call(call));
+    let elements = |text: &str| crate::morse::keying(text).len();
+    let want = elements(call);
+    if want == 0 {
+        return false;
+    }
+    for (at, token) in tokens.iter().enumerate() {
+        if !is_call(token) {
+            continue;
+        }
+        let cq_before = tokens[..at]
+            .iter()
+            .any(|word| word.to_ascii_uppercase().starts_with("CQ"));
+        if cq_before && at >= 1 && is_call(tokens[at - 1]) {
+            return true;
+        }
+        for gap in 1..=4 {
+            let Some(de) = at.checked_sub(gap + 1) else {
+                break;
+            };
+            if !tokens[de].eq_ignore_ascii_case("DE") {
+                continue;
+            }
+            // `DE W1AW TU K3AXLR`: the word after DE is the sender, and the
+            // call after it someone else.
+            if tokens[de + 1..at]
+                .iter()
+                .any(|word| is_plausible_callsign(word))
+            {
+                break;
+            }
+            let between: usize = tokens[de + 1..at].iter().map(|word| elements(word)).sum();
+            if (between * 2 >= want) && (between * 10 <= want * 16) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Same dits and dahs with gaps moved, and enough dahs that the match means
@@ -693,6 +741,10 @@ mod tests {
             ("CQEC W1AW TT", "W1AW"),
             ("TEST KSMLR K3AXLR", "K3AXLR"),
             ("TEST K3AXLT K3AXLR", "K3AXLR"),
+            ("CQ DE WEELAW W1AW", "W1AW"),
+            ("CQ DE L E T M W1AW", "W1AW"),
+            ("CQ DE KIATRET K3AXLR K", "K3AXLR"),
+            ("CQ TEE W1AW W1AW", "W1AW"),
         ] {
             let spots = spots_from(&[channel(text, call)], &opts);
             assert_eq!(spots.len(), 1, "{text}");
@@ -706,6 +758,8 @@ mod tests {
             ("CQ NOISE W1AW", "W1AW"),
             ("TU W1AW", "W1AW"),
             ("T E DE I S5E II", "S5E"),
+            ("K3AXLR DE W1AW TU K3AXLR", "K3AXLR"),
+            ("DE EEE ISH 5NN TTT W1AW", "W1AW"),
         ] {
             assert!(
                 spots_from(&[channel(text, call)], &opts).is_empty(),

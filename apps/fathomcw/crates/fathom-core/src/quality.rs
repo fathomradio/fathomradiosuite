@@ -186,10 +186,10 @@ impl CopyLedger {
             if self.is_bleed(&call, spot, at_secs, cfg) {
                 continue;
             }
-            if call == heard {
-                self.absorb_weaker(&call, spot.frequency_khz, master, cfg);
-            }
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
+            if call == heard {
+                self.absorb_weaker(&call, spot.frequency_khz, copies, master, cfg);
+            }
             self.credit(call.clone(), spot, copies, at_secs, cfg);
             claimed.push((call, spot.frequency_khz));
         }
@@ -325,8 +325,30 @@ impl CopyLedger {
     }
 
     /// A weaker one-character miss already on this frequency takes the winner's call.
-    fn absorb_weaker(&mut self, winner: &str, freq: f64, master: &MasterList, cfg: &ConfirmConfig) {
-        for sighting in &mut self.sightings {
+    ///
+    /// Weaker means fewer copies than the winner has with this one. In a fade
+    /// the real call and a bust of it are often each heard once; letting the
+    /// newer one take the older one's copy confirmed whichever came second,
+    /// and the real call then went out as its BUSTED form (N4AXZR heard once,
+    /// then N4AXZH once: N4AXZH went out VALID).
+    fn absorb_weaker(
+        &mut self,
+        winner: &str,
+        freq: f64,
+        incoming: u32,
+        master: &MasterList,
+        cfg: &ConfirmConfig,
+    ) {
+        let winner_copies = copies_of(winner, freq, &self.sightings, cfg) + incoming;
+        let totals: Vec<u32> = self
+            .sightings
+            .iter()
+            .map(|sighting| copies_of(&sighting.spot.callsign, freq, &self.sightings, cfg))
+            .collect();
+        for (sighting, other_copies) in self.sightings.iter_mut().zip(totals) {
+            if other_copies >= winner_copies {
+                continue;
+            }
             let other = sighting.spot.callsign.clone();
             if other == winner || master.contains(&other) {
                 continue;
@@ -1075,5 +1097,49 @@ mod tests {
         assert_eq!(update.publish.len(), 1);
         assert_eq!(crate::activity_tag(&update.publish[0].text, "W4AXAA"), "CQ");
         assert!((update.publish[0].snr_db - 20.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod fade_busts {
+    use super::*;
+    fn sp(call: &str, text: &str) -> Spot {
+        Spot {
+            callsign: call.into(),
+            frequency_khz: 7001.0,
+            rf_hz: 7_001_000.0,
+            frequency_hz: 1000.0,
+            wpm: 22.0,
+            snr_db: 10.0,
+            time_utc: "1200".into(),
+            text: text.into(),
+            confirmed: false,
+            copies: 0,
+            copies_needed: 0,
+            in_master: false,
+            quality: SkimQuality::Valid,
+        }
+    }
+    #[test]
+    fn a_bust_heard_once_does_not_take_the_real_calls_copy() {
+        let mut l = CopyLedger::default();
+        let m = MasterList::default();
+        let c = ConfirmConfig::default();
+        let mut valid = Vec::new();
+        let mut busted = Vec::new();
+        for (t, call, text) in [
+            (1000, "N4AXZR", "CQ DE N4AXZR T4AXZR"),
+            (1025, "N4AXZH", "ENQ DE N4AXZH N4G"),
+            (1050, "N4AXZR", "CQ DE N4AXZR N4G"),
+        ] {
+            for p in l.observe(&[sp(call, text)], t, &m, &c).publish {
+                if p.quality == SkimQuality::Busted {
+                    busted.push(p.callsign);
+                } else {
+                    valid.push(p.callsign);
+                }
+            }
+        }
+        assert_eq!(valid, vec!["N4AXZR".to_string()], "busted: {busted:?}");
     }
 }
