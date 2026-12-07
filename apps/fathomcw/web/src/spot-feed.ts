@@ -9,7 +9,13 @@ export type SpotFeedStatus = {
   call: string
   sent: number
   error: string | null
+  /** A logger sent SKIMMER/STOP; spots wait for SKIMMER/START. */
+  stopped?: boolean
 }
+
+/** A logger's color for a call, from SKIMMER/STATUS: DUPE, NEWCTY, BNDCTY or NOTCFM. */
+export type LoggerMark = { call: string; khz: number; code: string }
+export type LoggerState = { stopped: boolean; marks: LoggerMark[] }
 
 type Invoke = (command: string, args?: object) => Promise<unknown>
 
@@ -71,7 +77,8 @@ export function describeFeed(status: SpotFeedStatus): string {
   if (status.error) return `Spot port off: ${status.error}`
   if (!status.listening) return "Spot port starting…"
   const who = status.clients === 1 ? "1 logger" : `${status.clients} loggers`
-  return `Telnet ${status.address} · ${who} connected · ${status.sent} sent`
+  const held = status.stopped ? " · held by the logger (SKIMMER/STOP)" : ""
+  return `Telnet ${status.address} · ${who} connected · ${status.sent} sent${held}`
 }
 
 /**
@@ -98,6 +105,21 @@ export async function announceClick(call: string, khz: number, viaListener: bool
     return response.ok
   } catch {
     return false
+  }
+}
+
+/** What loggers set over the spot port, from the desktop app or the listener. */
+export async function readLogger(viaListener: boolean, token = ""): Promise<LoggerState | null> {
+  const invoke = invoker()
+  try {
+    if (invoke) return (await invoke("spot_logger")) as LoggerState
+    if (!viaListener) return null
+    const headers: Record<string, string> = {}
+    if (token) headers["x-api-token"] = token
+    const response = await fetch("/api/logger", { headers })
+    return response.ok ? ((await response.json()) as LoggerState) : null
+  } catch {
+    return null
   }
 }
 

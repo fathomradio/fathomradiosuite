@@ -16,7 +16,7 @@ export type DupeRule = "band" | "contest"
 export type ContestPrefs = { mults: MultRule; dupes: DupeRule }
 export const DEFAULT_CONTEST: ContestPrefs = { mults: "none", dupes: "band" }
 
-export type SpotStatus = "dupe" | "mult" | "new" | "unknown"
+export type SpotStatus = "dupe" | "mult" | "new" | "unconfirmed" | "unknown"
 
 export type ContestState = {
   /** `CALL|band`, and `CALL|*` for any band. Home calls, so K1JT/4 dupes K1JT. */
@@ -74,8 +74,32 @@ export function spotStatus(
   return keys.some((key) => !state.mults.has(key)) ? "mult" : "new"
 }
 
+/**
+ * A logger's SKIMMER/STATUS code, which wins over Fathom's own guess for a call
+ * on the band the logger meant. NEWCTY and BNDCTY (a new country) show as a
+ * multiplier; NOTCFM is worked but not confirmed.
+ */
+export function loggerStatus(
+  spot: { callsign: string; frequencyKhz: number },
+  marks: { call: string; khz: number; code: string }[],
+): SpotStatus | null {
+  const home = baseCall(spot.callsign)
+  const band = bandOfKhz(spot.frequencyKhz)
+  if (!home || !band) return null
+  for (let n = marks.length - 1; n >= 0; n -= 1) {
+    const mark = marks[n]
+    if (baseCall(mark.call) !== home || bandOfKhz(mark.khz) !== band) continue
+    if (mark.code === "DUPE") return "dupe"
+    if (mark.code === "NEWCTY" || mark.code === "BNDCTY") return "mult"
+    if (mark.code === "NOTCFM") return "unconfirmed"
+  }
+  return null
+}
+
 export function describeStatus(status: SpotStatus): string {
   switch (status) {
+    case "unconfirmed":
+      return "Worked, not confirmed (from your logger)"
     case "dupe":
       return "Dupe: already worked"
     case "mult":

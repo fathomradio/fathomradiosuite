@@ -197,7 +197,7 @@ Telnet lines carry SNR, WPM, an activity tag, and a quality tag. The columns are
 DX de N0CALL-#:   7000.4  W1AW          24 dB  18 WPM CQ        VALID 1730Z
 ```
 
-The activity word is `CQ`, `DX`, `BEACON`, or `NCDXF` when the copy says so. NCDXF beacon calls are tagged `NCDXF`. The quality word comes from the copy ledger:
+The activity word is `CQ` for a station calling CQ or TEST (including `CQ DX`), `DE` for a station answering someone (`K1JT DE N4AXZR`, as CW Skimmer marks it), `DX` when the copy has `DX` but no CQ, and `BEACON` or `NCDXF` for beacons. Whatever the station sent last wins: an answer after a CQ is `DE`, a CQ after an answer is `CQ`. The page's spot list uses the same rules (it shows `→ K1JT` for an answer). NCDXF beacon calls are tagged `NCDXF`. The quality word comes from the copy ledger:
 
 | Tag | When it is sent |
 | --- | --- |
@@ -236,6 +236,9 @@ Commands, any mix of case:
 | `SET/FILTER CQ` | Only spots tagged `CQ`. `SET/FILTER ALL` clears that |
 | `SKIMMER/SETT` | Callsign, grid, QTH, version, dial, and band. The Aggregator sends this |
 | `SKIMMER/QSY 14025.0` | Acknowledges a tune request |
+| `SKIMMER/STATUS S51WO 14017.0 DUPE` | Colors that call on that band in Fathom's waterfall and spot list. Codes as in CW Skimmer: `DUPE` (gray, struck out), `NEWCTY` or `BNDCTY` (new country, red), `NOTCFM` (worked, not confirmed, blue); any other code clears it. A logger's color wins over Fathom's own contest guess |
+| `SKIMMER/STOP`, `SKIMMER/START` | Hold spots back from every client, then let them through again. Decoding keeps running |
+| `SKIMMER/AUDIOIF`, `SKIMMER/LO_FREQ` | Answered with a note: Fathom has no SoftRock input to change |
 | `BYE` | Closes the session |
 
 **N1MM+ Logger+.** Open the Telnet window, edit the cluster list, and add `127.0.0.1:7300`. Put your call in the logon field. N1MM reads `Please enter your callsign:` and then the `DX de` lines. Spots from this port show the `-#` skimmer mark. Do not also point that entry at a public RBN node if you only want Fathom.

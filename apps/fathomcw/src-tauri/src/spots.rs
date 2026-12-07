@@ -39,6 +39,21 @@ pub struct SpotDesk {
     map: Arc<Mutex<DialMap>>,
     /// PSK Reporter uploads. Off until the operator turns them on.
     pub psk: fathom_pskreporter::PskReporter,
+    /// `SKIMMER/STATUS` colors and `SKIMMER/STOP` from a logger.
+    logger: Arc<fathom_telnet::LoggerDesk>,
+}
+
+#[derive(serde::Serialize)]
+pub struct LoggerMark {
+    pub call: String,
+    pub khz: f64,
+    pub code: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct LoggerState {
+    pub stopped: bool,
+    pub marks: Vec<LoggerMark>,
 }
 
 /// What the radio's dial means on the air: a transverter offset, then a
@@ -73,6 +88,8 @@ pub struct SpotStatus {
     pub call: String,
     pub sent: u64,
     pub error: Option<String>,
+    /// A logger sent `SKIMMER/STOP`; spots wait for `SKIMMER/START`.
+    pub stopped: bool,
 }
 
 impl SpotDesk {
@@ -99,6 +116,7 @@ impl SpotDesk {
             tune: Arc::new(Mutex::new(Tune::cw_audio())),
             map: Arc::new(Mutex::new(DialMap::default())),
             psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
+            logger: Arc::new(fathom_telnet::LoggerDesk::new()),
         };
         let dial_khz = Arc::new(Mutex::new(0.0));
         let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
@@ -116,6 +134,7 @@ impl SpotDesk {
             grid: String::new(),
             qth: String::new(),
             dial_khz,
+            logger: Arc::clone(&desk.logger),
         };
         let lines = desk.lines.clone();
         let history = Arc::clone(&desk.history);
@@ -149,6 +168,24 @@ impl SpotDesk {
             call: self.spotter.lock().clone(),
             sent: self.sent.load(Ordering::Relaxed),
             error: self.error.lock().clone(),
+            stopped: self.logger.stopped(),
+        }
+    }
+
+    /// Colors a logger sent with `SKIMMER/STATUS`, for the page to show.
+    pub fn logger(&self) -> LoggerState {
+        LoggerState {
+            stopped: self.logger.stopped(),
+            marks: self
+                .logger
+                .marks()
+                .into_iter()
+                .map(|mark| LoggerMark {
+                    call: mark.call,
+                    khz: mark.khz,
+                    code: mark.code,
+                })
+                .collect(),
         }
     }
 

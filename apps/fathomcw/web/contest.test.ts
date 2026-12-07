@@ -161,3 +161,17 @@ test("contest prefs default off and the backup skips cty.dat", () => {
   const backup = exportSettings({ length: keys.length, key: (n) => keys[n] ?? null, getItem: (k) => data[k] ?? null })
   assert.deepEqual(Object.keys(backup.settings), ["fathom.log"])
 })
+
+test("a logger's SKIMMER/STATUS colors a call on that band only", async () => {
+  const { loggerStatus } = await import("./src/contest.ts")
+  const marks = [
+    { call: "S51WO", khz: 14017, code: "DUPE" },
+    { call: "VP8ALDX", khz: 14025, code: "NEWCTY" },
+    { call: "K1ABC", khz: 7025, code: "NOTCFM" },
+  ]
+  assert.equal(loggerStatus({ callsign: "S51WO", frequencyKhz: 14019.5 }, marks), "dupe")
+  assert.equal(loggerStatus({ callsign: "S51WO", frequencyKhz: 7025 }, marks), null)
+  assert.equal(loggerStatus({ callsign: "VP8ALDX/P", frequencyKhz: 14025.2 }, marks), "mult")
+  assert.equal(loggerStatus({ callsign: "K1ABC", frequencyKhz: 7026 }, marks), "unconfirmed")
+  assert.equal(loggerStatus({ callsign: "W1AW", frequencyKhz: 7026 }, marks), null)
+})

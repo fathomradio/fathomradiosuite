@@ -287,6 +287,8 @@ struct AppState {
     spot_history: Arc<Mutex<SpotHistory>>,
     spotter: String,
     dial_khz: Arc<Mutex<f64>>,
+    /// `SKIMMER/STATUS` colors and `SKIMMER/STOP` from a logger on the telnet port.
+    logger: Arc<fathom_telnet::LoggerDesk>,
     cat: Mutex<CatSession>,
     tune: Mutex<Tune>,
     tune_prefs: Mutex<TunePrefs>,
@@ -627,6 +629,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         spot_history: Arc::clone(&spot_history),
         spotter: args.call.clone(),
         dial_khz: Arc::clone(&dial_khz),
+        logger: Arc::new(fathom_telnet::LoggerDesk::new()),
         cat: Mutex::new(CatSession {
             state: if cat_link.is_some() {
                 "reconnecting".into()
@@ -706,6 +709,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         grid: args.grid.clone(),
         qth: args.qth.clone(),
         dial_khz: Arc::clone(&dial_khz),
+        logger: Arc::clone(&state.logger),
     };
     let telnet_ready_task = Arc::clone(&telnet_ready);
     let telnet_clients_task = Arc::clone(&telnet_clients);
@@ -814,6 +818,7 @@ fn router(state: Arc<AppState>, web: PathBuf) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/logger", get(logger_status))
         .route("/api/session", get(session))
         .route("/api/analysis", get(analysis_json))
         .route("/api/presets", get(presets))
@@ -1234,6 +1239,21 @@ fn token_eq(expected: &str, got: &str) -> bool {
         diff |= left ^ right;
     }
     diff == 0
+}
+
+/// What loggers set over the telnet port: `SKIMMER/STATUS` colors by call,
+/// and whether `SKIMMER/STOP` is holding the spots back.
+async fn logger_status(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(logger_json(&state.logger))
+}
+
+fn logger_json(logger: &fathom_telnet::LoggerDesk) -> Value {
+    let marks: Vec<Value> = logger
+        .marks()
+        .into_iter()
+        .map(|mark| json!({ "call": mark.call, "khz": mark.khz, "code": mark.code }))
+        .collect();
+    json!({ "stopped": logger.stopped(), "marks": marks })
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -2449,6 +2469,7 @@ mod tests {
             spot_history: Arc::new(Mutex::new(SpotHistory::new())),
             spotter: "N0CALL".into(),
             dial_khz: dial,
+            logger: Arc::new(fathom_telnet::LoggerDesk::new()),
             cat: Mutex::new(CatSession {
                 link: None,
                 radio: None,
@@ -2693,6 +2714,19 @@ mod tests {
         );
         assert_eq!(state.cat.lock().state, "reconnecting");
         assert!(state.cat.lock().radio.is_none());
+    }
+
+    #[test]
+    fn logger_marks_are_served_for_the_page() {
+        let state = test_state();
+        state
+            .logger
+            .mark("S51WO", 14017.0, "DUPE", SystemTime::now());
+        state.logger.set_stopped(true);
+        let value = logger_json(&state.logger);
+        assert_eq!(value["stopped"], true);
+        assert_eq!(value["marks"][0]["call"], "S51WO");
+        assert_eq!(value["marks"][0]["code"], "DUPE");
     }
 
     #[tokio::test]

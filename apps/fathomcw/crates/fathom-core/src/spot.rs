@@ -111,17 +111,23 @@ const NCDXF_BEACONS: &[&str] = &[
     "5Z4B", "4X6TU", "OH2B", "CS3B", "LU4AA", "OA4B", "YV5B",
 ];
 
-/// `CQ`, `DX`, `BEACON`, or `NCDXF` when the text or the call says so.
+/// `CQ`, `DE`, `DX`, `BEACON`, or `NCDXF` when the text or the call says so.
 /// These are the tags loggers and aggregators read on the telnet comment.
+///
+/// The same rules as the page's spot list (web/src/spots-view.ts): the last
+/// thing the station did wins. `CQ DX DE VP8ALDX` is a CQ. `K1JT DE NQ4AXZI`
+/// after the CQ is an answer, tagged `DE` as CW Skimmer does for a station
+/// sending its own call without running.
 #[must_use]
 pub fn activity_tag(text: &str, call: &str) -> &'static str {
     let up = call.to_ascii_uppercase();
-    if NCDXF_BEACONS.contains(&crate::callsign::base_call(&up)) {
+    let home = crate::callsign::base_call(&up);
+    if NCDXF_BEACONS.contains(&home) {
         return "NCDXF";
     }
     let upper = text.to_ascii_uppercase();
     let tokens: Vec<&str> = upper
-        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '/')
         .filter(|token| !token.is_empty())
         .collect();
     if tokens
@@ -130,14 +136,30 @@ pub fn activity_tag(text: &str, call: &str) -> &'static str {
     {
         return "BEACON";
     }
-    // A contest CQ is `TEST W1AW`. Reverse-beacon spots tag it CQ as well.
-    if tokens.iter().any(|token| *token == "CQ" || *token == "TEST") {
-        return "CQ";
+    let mut last_cq = None;
+    let mut last_answer = None;
+    for (n, token) in tokens.iter().enumerate() {
+        // A contest CQ is `TEST W1AW`. Reverse-beacon spots tag it CQ as well.
+        if *token == "CQ" || *token == "TEST" {
+            last_cq = Some(n);
+        }
+        if *token == "DE" && n > 0 && !home.is_empty() {
+            let them = tokens[n - 1];
+            let me = tokens.get(n + 1).copied().unwrap_or("");
+            if crate::callsign::base_call(me) == home
+                && crate::callsign::is_callsign(them)
+                && crate::callsign::base_call(them) != home
+            {
+                last_answer = Some(n);
+            }
+        }
     }
-    if tokens.iter().any(|token| *token == "DX") {
-        return "DX";
+    match (last_cq, last_answer) {
+        (cq, Some(answer)) if cq.is_none_or(|cq| answer > cq) => "DE",
+        (Some(_), _) => "CQ",
+        _ if tokens.iter().any(|token| *token == "DX") => "DX",
+        _ => "",
     }
-    ""
 }
 
 /// Spotter call plus the skimmer `-#` suffix, at most 9 characters.
@@ -228,7 +250,7 @@ pub fn parse_skimmer_spot(line: &str) -> Option<ParsedSpot> {
         .rev()
         .find_map(SkimQuality::parse)
         .unwrap_or(SkimQuality::Valid);
-    let activity = ["NCDXF", "BEACON", "CQ", "DX"]
+    let activity = ["NCDXF", "BEACON", "CQ", "DE", "DX"]
         .into_iter()
         .find(|tag| comment.split_whitespace().any(|word| word == *tag))
         .unwrap_or("")
@@ -321,7 +343,16 @@ mod tests {
         let dx = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
         assert_eq!(dx.activity, "DX");
         assert_eq!(activity_tag("TEST K1JT/4", "K1JT/4"), "CQ");
-        assert_eq!(activity_tag("K1JT DE NQ4AXZI 5NN", "NQ4AXZI"), "");
+        assert_eq!(activity_tag("K1JT DE NQ4AXZI 5NN", "NQ4AXZI"), "DE");
+        assert_eq!(activity_tag("CQ DX DE VP8ALDX VP8ALDX K", "VP8ALDX"), "CQ");
+        assert_eq!(activity_tag("CQ CQ DE N4AXZR K1JT DE N4AXZR", "N4AXZR"), "DE");
+        assert_eq!(activity_tag("K1JT DE N4AXZR TU CQ N4AXZR", "N4AXZR"), "CQ");
+        assert_eq!(activity_tag("K1JT DE N4AXZR/4", "N4AXZR"), "DE");
+        assert_eq!(activity_tag("N4AXZR N4AXZR", "N4AXZR"), "");
+        spot.text = "K1JT DE W1AW 5NN".into();
+        let answer = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        assert_eq!(answer.activity, "DE");
+        spot.text = "DX DE W1AW".into();
         assert_eq!(dx.quality, SkimQuality::Qsy);
 
         spot.callsign = "4U1UN".into();

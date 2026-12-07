@@ -231,6 +231,11 @@ impl CatStatus {
 }
 
 #[tauri::command]
+fn spot_logger(desk: State<'_, SpotDesk>) -> spots::LoggerState {
+    desk.logger()
+}
+
+#[tauri::command]
 fn spot_status(desk: State<'_, SpotDesk>) -> SpotStatus {
     desk.status()
 }
@@ -370,6 +375,7 @@ fn main() {
             cat_test,
             cat_apply,
             spot_status,
+            spot_logger,
             psk_configure,
             psk_status,
             spot_set_call,

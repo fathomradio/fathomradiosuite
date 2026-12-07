@@ -30,6 +30,84 @@ pub struct TelnetIdentity {
     pub qth: String,
     /// Shared with the listener so SKIMMER/SETT follows the VFO.
     pub dial_khz: Arc<Mutex<f64>>,
+    /// What loggers told this port: `SKIMMER/STATUS` colors and `SKIMMER/STOP`.
+    pub logger: Arc<LoggerDesk>,
+}
+
+/// A logger's color for a call, from `SKIMMER/STATUS <call> <kHz> <code>`.
+/// CW Skimmer's codes: `DUPE` worked on this band, `NEWCTY` an all-time new
+/// country, `BNDCTY` a new country on this band, `NOTCFM` worked but not
+/// confirmed. Any other code clears the call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatusMark {
+    pub call: String,
+    pub khz: f64,
+    pub code: String,
+    pub at: SystemTime,
+}
+
+/// Marks are dropped after this long, and the list is capped.
+pub const MARK_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+pub const MARK_MAX_COUNT: usize = 5_000;
+const MARK_CODES: [&str; 4] = ["DUPE", "NEWCTY", "BNDCTY", "NOTCFM"];
+
+/// State a logger sets over the spot port, shared by every session.
+#[derive(Debug, Default)]
+pub struct LoggerDesk {
+    marks: Mutex<Vec<StatusMark>>,
+    stopped: AtomicBool,
+}
+
+impl LoggerDesk {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records (or, for an unknown code, clears) a logger's color for a call.
+    pub fn mark(&self, call: &str, khz: f64, code: &str, at: SystemTime) {
+        let call = fathom_core::base_call(&call.trim().to_ascii_uppercase()).to_string();
+        let code = code.trim().to_ascii_uppercase();
+        let mut marks = self.marks.lock();
+        marks.retain(|mark| mark.call != call);
+        let cutoff = at.checked_sub(MARK_MAX_AGE).unwrap_or(UNIX_EPOCH);
+        marks.retain(|mark| mark.at >= cutoff);
+        if !call.is_empty() && MARK_CODES.contains(&code.as_str()) {
+            marks.push(StatusMark {
+                call,
+                khz,
+                code,
+                at,
+            });
+        }
+        if marks.len() > MARK_MAX_COUNT {
+            let extra = marks.len() - MARK_MAX_COUNT;
+            marks.drain(0..extra);
+        }
+    }
+
+    #[must_use]
+    pub fn marks(&self) -> Vec<StatusMark> {
+        let cutoff = SystemTime::now()
+            .checked_sub(MARK_MAX_AGE)
+            .unwrap_or(UNIX_EPOCH);
+        self.marks
+            .lock()
+            .iter()
+            .filter(|mark| mark.at >= cutoff)
+            .cloned()
+            .collect()
+    }
+
+    /// `SKIMMER/STOP` holds spots back from every client until `SKIMMER/START`.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
+    pub fn set_stopped(&self, stopped: bool) {
+        self.stopped.store(stopped, Ordering::Relaxed);
+    }
 }
 
 /// How long a telnet spot is kept, and how many.
@@ -278,6 +356,20 @@ async fn session(
                         write.write_all(format!("filter WPM {lo} {hi}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
                         write.flush().await?;
                     }
+                    Command::Status(who, khz, code) => {
+                        identity.logger.mark(&who, khz, &code, SystemTime::now());
+                        write.write_all(format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Run(on) => {
+                        identity.logger.set_stopped(!on);
+                        write.write_all(format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::SoftRock(what) => {
+                        write.write_all(format!("{what} ignored: Fathom has no SoftRock input\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
                     Command::Ignore => {}
                     Command::Unknown => {
                         write.write_all(format!("Unknown command\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
@@ -288,7 +380,7 @@ async fn session(
             spot = spots.recv() => {
                 match spot {
                     Ok(text) => {
-                        if is_announcement(&text) || filter.allows(&text) {
+                        if is_announcement(&text) || (!identity.logger.stopped() && filter.allows(&text)) {
                             write.write_all(text.as_bytes()).await?;
                             write.write_all(b"\r\n").await?;
                             write.flush().await?;
@@ -421,6 +513,12 @@ enum Command {
     CqOnly(bool),
     Sett,
     Qsy(f64),
+    /// `SKIMMER/STATUS <call> <kHz> <code>`.
+    Status(String, f64, String),
+    /// `SKIMMER/START` (true) or `SKIMMER/STOP` (false).
+    Run(bool),
+    /// `SKIMMER/AUDIOIF` or `SKIMMER/LO_FREQ`, which need a SoftRock.
+    SoftRock(&'static str),
     NoFilter,
     Band(String),
     Freq(f64, f64),
@@ -489,6 +587,28 @@ fn command(text: &str) -> Command {
     }
     if upper.starts_with("SKIMMER/SETT") || upper == "SETT" {
         return Command::Sett;
+    }
+    if let Some(rest) = upper.strip_prefix("SKIMMER/STATUS") {
+        let mut words = rest.split_whitespace();
+        let who = words.next().unwrap_or("").to_string();
+        let khz = words.next().and_then(|w| w.parse().ok()).unwrap_or(0.0);
+        let code = words.next().unwrap_or("").to_string();
+        return if who.is_empty() {
+            Command::Unknown
+        } else {
+            Command::Status(who, khz, code)
+        };
+    }
+    match upper.as_str() {
+        "SKIMMER/START" => return Command::Run(true),
+        "SKIMMER/STOP" => return Command::Run(false),
+        _ => {}
+    }
+    if upper.starts_with("SKIMMER/AUDIOIF") {
+        return Command::SoftRock("AUDIOIF");
+    }
+    if upper.starts_with("SKIMMER/LO_FREQ") {
+        return Command::SoftRock("LO_FREQ");
     }
     if let Some(rest) = upper.strip_prefix("SKIMMER/QSY") {
         let khz = rest.trim().parse().unwrap_or(0.0);
@@ -731,6 +851,7 @@ mod tests {
             grid: "FN31".into(),
             qth: "local".into(),
             dial_khz: Arc::new(Mutex::new(7000.0)),
+            logger: Arc::new(LoggerDesk::new()),
         }
     }
 
@@ -883,6 +1004,76 @@ mod tests {
         let mut bye = String::new();
         lines.read_line(&mut bye).await.unwrap();
         assert!(bye.contains("73"), "{bye}");
+    }
+
+    #[tokio::test]
+    async fn a_logger_colors_calls_and_can_stop_and_start_the_spots() {
+        let (tx, _) = broadcast::channel(8);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let history = Arc::new(Mutex::new(SpotHistory::new()));
+        let who = identity();
+        let logger = Arc::clone(&who.logger);
+        let tx_loop = tx.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let rx = tx_loop.subscribe();
+                let history = Arc::clone(&history);
+                let who = who.clone();
+                tokio::spawn(async move {
+                    let _ = session(socket, rx, history, &who, None).await;
+                });
+            }
+        });
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W1AW").await;
+        for line in [
+            "SKIMMER/STATUS S51WO 14017.0 DUPE",
+            "skimmer/status vp8ldx/p 14025.0 newcty",
+            "SKIMMER/STATUS K1ABC 7025.0 NOTCFM",
+            "SKIMMER/STATUS K1ABC 7025.0 NONE",
+        ] {
+            write
+                .write_all(format!("{line}\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut prompt = String::new();
+            lines.read_line(&mut prompt).await.unwrap();
+            assert!(prompt.contains("Fathom >"), "{line}: {prompt}");
+        }
+        let marks = logger.marks();
+        let codes: Vec<(&str, &str)> = marks
+            .iter()
+            .map(|mark| (mark.call.as_str(), mark.code.as_str()))
+            .collect();
+        assert_eq!(codes, vec![("S51WO", "DUPE"), ("VP8ALDX", "NEWCTY")]);
+        assert!((marks[0].khz - 14017.0).abs() < 1e-9);
+
+        write.write_all(b"SKIMMER/STOP\r\n").await.unwrap();
+        lines.read_line(&mut String::new()).await.unwrap();
+        assert!(logger.stopped());
+        tx.send(spot("K3AXLR", "CQ DE K3AXLR K3AXLR", SkimQuality::Valid))
+            .unwrap();
+        let held = timeout(
+            Duration::from_millis(150),
+            lines.read_line(&mut String::new()),
+        )
+        .await;
+        assert!(held.is_err(), "no spots while stopped");
+        write.write_all(b"SKIMMER/START\r\n").await.unwrap();
+        lines.read_line(&mut String::new()).await.unwrap();
+        tx.send(spot("W1AW", "CQ DE W1AW", SkimQuality::Valid))
+            .unwrap();
+        let mut got = String::new();
+        lines.read_line(&mut got).await.unwrap();
+        assert_eq!(parse_skimmer_spot(got.trim()).unwrap().call, "W1AW");
+
+        write
+            .write_all(b"SKIMMER/LO_FREQ 7020000\r\n")
+            .await
+            .unwrap();
+        let mut note = String::new();
+        lines.read_line(&mut note).await.unwrap();
+        assert!(note.contains("LO_FREQ ignored"), "{note}");
     }
 
     #[tokio::test]

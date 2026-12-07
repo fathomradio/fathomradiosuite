@@ -43,10 +43,12 @@ import {
   listenN1mm,
   pollN1mm,
   publishSpots,
+  readLogger,
   readSpotFeed,
   saveSpotCall,
   setSpotTune,
   type LogStatus,
+  type LoggerMark,
   type SpotFeedStatus,
 } from "./spot-feed"
 import { parseCty } from "./cty"
@@ -72,6 +74,7 @@ import {
   mergeLog,
   readLog,
   readSavedLog,
+  loggerStatus,
   removeContact,
   spotStatus,
   uncut,
@@ -130,6 +133,7 @@ function savedText(key: string) {
 const STATUS_CLASS: Record<SpotStatus, string> = {
   dupe: "line-through opacity-50",
   mult: "font-bold text-rose-400",
+  unconfirmed: "text-sky-400",
   new: "",
   unknown: "",
 }
@@ -151,8 +155,11 @@ export default function App() {
   const [contestLog, setContestLog] = useState<Contact[]>(() => readSavedLog(savedText(LOG_KEY)))
   const contest = useMemo(() => buildContest(contestLog, prefs.contestMults, cty), [contestLog, prefs.contestMults, cty])
   const contestOn = contestLog.length > 0 || prefs.contestMults !== "none"
+  // Colors a logger sent over the spot port (SKIMMER/STATUS) win over Fathom's own guess.
+  const [loggerMarks, setLoggerMarks] = useState<LoggerMark[]>([])
   const statusOf = (callsign: string, frequencyKhz: number): SpotStatus =>
-    contestOn ? spotStatus({ callsign, frequencyKhz }, contest, { mults: prefs.contestMults, dupes: prefs.contestDupes }, cty) : "unknown"
+    loggerStatus({ callsign, frequencyKhz }, loggerMarks) ??
+    (contestOn ? spotStatus({ callsign, frequencyKhz }, contest, { mults: prefs.contestMults, dupes: prefs.contestDupes }, cty) : "unknown")
   const [n1mmStatus, setN1mmStatus] = useState<LogStatus | null>(null)
   const [n1mmTyped, setN1mmTyped] = useState(prefs.n1mmAddress)
   const n1mmSeq = useRef(0)
@@ -1395,6 +1402,22 @@ export default function App() {
     }
   }, [shell, settingsOpen])
 
+  // A logger on the spot port can color calls (SKIMMER/STATUS). Poll for them.
+  useEffect(() => {
+    if (!shell && !listener) return
+    let stopped = false
+    const poll = async () => {
+      const state = await readLogger(listener && !shell, apiToken())
+      if (!stopped && state) setLoggerMarks((old) => (sameMarks(old, state.marks) ? old : state.marks))
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 3000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [shell, listener])
+
   async function applySpotCall() {
     try {
       const status = await saveSpotCall(spotCall)
@@ -1808,6 +1831,8 @@ export default function App() {
                         ? "border-rose-400 bg-rose-500/25 font-bold text-rose-200"
                         : status === "dupe"
                           ? "border-line bg-abyss/60 text-ink/40 line-through"
+                          : status === "unconfirmed"
+                            ? "border-sky-400 bg-sky-500/20 text-sky-200"
                           : label.mark.confirmed
                         ? "border-amber/70 bg-abyss/85 font-semibold text-amber"
                         : "border-line bg-abyss/75 text-ink/80"
@@ -3400,4 +3425,8 @@ function ModeButton({ active, children, onClick }: { active: boolean; children: 
       {children}
     </button>
   )
+}
+
+function sameMarks(a: LoggerMark[], b: LoggerMark[]): boolean {
+  return a.length === b.length && a.every((mark, n) => mark.call === b[n].call && mark.code === b[n].code && mark.khz === b[n].khz)
 }
