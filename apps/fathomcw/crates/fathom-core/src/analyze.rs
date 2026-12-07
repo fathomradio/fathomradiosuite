@@ -93,10 +93,14 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     dets.truncate(opts.max_channels);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let decoded = best_real(samples, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
-        if let Some(channel) =
+        let (decoded, disputed) =
+            best_real(samples, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
+            if disputed {
+                channel.callsigns.clear();
+            }
             channels.push(channel);
         }
     }
@@ -125,10 +129,13 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     dets.truncate(opts.max_channels);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let decoded = best_iq(i, q, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
-        if let Some(channel) =
+        let (decoded, disputed) = best_iq(i, q, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
+            if disputed {
+                channel.callsigns.clear();
+            }
             channels.push(channel);
         }
     }
@@ -150,9 +157,8 @@ fn best_real(
     freq_hz: f32,
     offsets: &[f32],
     prior: &[String],
-) -> DecodedStream {
-    let mut best: Option<DecodedStream> = None;
-    let mut best_score = i32::MIN;
+) -> (DecodedStream, bool) {
+    let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     for &off in offsets {
         let freq = freq_hz + off;
         if freq < 150.0 || freq > sample_rate as f32 * 0.48 {
@@ -165,13 +171,11 @@ fn best_real(
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
-            if score > best_score {
-                best_score = score;
-                best = Some(decoded);
-            }
+            reads.push((score, decoded));
         }
     }
-    if let Some(found) = best.as_ref() {
+    let best = reads.iter().max_by_key(|(score, _)| *score);
+    if let Some((_, found)) = best {
         let known = extract_sending_calls(&found.text)
             .iter()
             .any(|call| is_plausible_callsign(call));
@@ -181,18 +185,60 @@ fn best_real(
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
-            if score > best_score {
-                best = Some(decoded);
-            }
+            reads.push((score, decoded));
         }
     }
-    best.unwrap_or(DecodedStream {
-        text: String::new(),
-        wpm: 0.0,
-        snr_db: 0.0,
-        confidence: 0.0,
-        chars: Vec::new(),
-    })
+    pick_read(reads)
+}
+
+/// Each bandwidth is another look at the same keying. When one read's call
+/// is copied by more of the looks than another's, it is more likely right,
+/// so agreement adds to a read's score.
+const AGREE_BONUS: i32 = 40;
+
+/// The chosen read, and whether the looks disagreed on the call: the winner's
+/// call came from that one look alone while another look copied a different
+/// call. A call like that is a guess, so it is shown but not spotted.
+fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
+    let calls: Vec<Vec<String>> = reads
+        .iter()
+        .map(|(_, d)| {
+            extract_sending_calls(&d.text)
+                .into_iter()
+                .filter(|call| is_plausible_callsign(call))
+                .collect()
+        })
+        .collect();
+    let votes = |call: &String| calls.iter().filter(|cs| cs.contains(call)).count() as i32;
+    let mut best: Option<(i32, usize)> = None;
+    for (k, (score, _)) in reads.iter().enumerate() {
+        let agree = calls[k].iter().map(votes).max().unwrap_or(1).max(1) - 1;
+        let total = score.saturating_add(AGREE_BONUS * agree);
+        if best.map_or(true, |(b, _)| total > b) {
+            best = Some((total, k));
+        }
+    }
+    match best {
+        Some((_, k)) => {
+            let alone = !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2);
+            let rival = calls
+                .iter()
+                .enumerate()
+                .any(|(j, cs)| j != k && cs.iter().any(|call| !calls[k].contains(call)));
+            let read = reads.into_iter().nth(k).map(|(_, d)| d).unwrap();
+            (read, alone && rival)
+        }
+        None => (
+            DecodedStream {
+                text: String::new(),
+                wpm: 0.0,
+                snr_db: 0.0,
+                confidence: 0.0,
+                chars: Vec::new(),
+            },
+            false,
+        ),
+    }
 }
 
 fn best_iq(
@@ -202,27 +248,17 @@ fn best_iq(
     freq_hz: f32,
     offsets: &[f32],
     prior: &[String],
-) -> DecodedStream {
-    let mut best: Option<DecodedStream> = None;
-    let mut best_score = i32::MIN;
+) -> (DecodedStream, bool) {
+    let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     for &off in offsets {
         for &bw in &[40.0f32, 80.0, 150.0] {
             let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz + off, bw);
             let decoded = decode_envelope_window(&env, rate, 1.25);
             let score = text_score(&decoded, prior);
-            if score > best_score {
-                best_score = score;
-                best = Some(decoded);
-            }
+            reads.push((score, decoded));
         }
     }
-    best.unwrap_or(DecodedStream {
-        text: String::new(),
-        wpm: 0.0,
-        snr_db: 0.0,
-        confidence: 0.0,
-        chars: Vec::new(),
-    })
+    pick_read(reads)
 }
 
 fn text_score(d: &DecodedStream, prior: &[String]) -> i32 {
@@ -408,10 +444,21 @@ fn drift_twin(s: &ChannelResult, w: &ChannelResult, strong: &str, weak: &str) ->
     if (s.frequency_hz - w.frequency_hz).abs() > DRIFT_SPAN_HZ {
         return false;
     }
-    let shared_call = s.callsigns.iter().any(|call| w.callsigns.contains(call));
-    let no_calls = s.callsigns.is_empty() && w.callsigns.is_empty();
+    // From the text: a channel whose looks disagreed keeps its copy but
+    // not its callsigns, and it is still the same carrier.
+    let s_calls = extract_sending_calls(&s.text);
+    let w_calls = extract_sending_calls(&w.text);
+    let shared_call = s_calls.iter().any(|call| w_calls.contains(call));
+    let no_calls = s_calls.is_empty() && w_calls.is_empty();
     if !shared_call && !(no_calls && weak.len() >= 16) {
         return false;
+    }
+    // A narrow filter on a sliding carrier copies only the stretch of the
+    // slide that passes through it, so the copies are different pieces of
+    // one text. One call at one speed is still one station.
+    let same_speed = (s.wpm - w.wpm).abs() <= 0.15 * s.wpm.max(w.wpm);
+    if shared_call && same_speed {
+        return true;
     }
     let longest = strong.len().max(weak.len()).max(1);
     weak.len() >= 10 && (crate::decode::levenshtein(strong, weak) as f32) <= 0.2 * longest as f32
@@ -501,6 +548,45 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
 
 #[cfg(test)]
 mod tests {
+
+    fn read(text: &str) -> DecodedStream {
+        DecodedStream {
+            text: text.into(),
+            wpm: 22.0,
+            snr_db: 10.0,
+            confidence: 0.8,
+            chars: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn looks_that_agree_on_the_call_outvote_one_louder_bust() {
+        let reads = vec![
+            (211, read("CQ DE W1AXSW K")),
+            (196, read("R DE W1AW K")),
+            (180, read("?Q DE W1AW K")),
+            (179, read("KQ DE W1AW")),
+        ];
+        let (picked, disputed) = pick_read(reads);
+        assert_eq!(picked.text, "R DE W1AW K");
+        assert!(!disputed);
+    }
+
+    #[test]
+    fn a_call_from_one_look_against_another_is_disputed() {
+        let reads = vec![
+            (194, read("CZ DE NZ4AXZI")),
+            (192, read("CGE DE NB4AXZI")),
+            (58, read("NTETE TIETEE")),
+        ];
+        let (picked, disputed) = pick_read(reads);
+        assert_eq!(picked.text, "CZ DE NZ4AXZI");
+        assert!(disputed);
+        // A lone call with nothing against it stands.
+        let (_, disputed) = pick_read(vec![(194, read("CQ DE NQ4AXZI")), (58, read("EEE TT"))]);
+        assert!(!disputed);
+    }
+
     #[test]
     fn iq_stations_below_the_centre_are_in_band() {
         let all = super::AnalyzeOptions::default();

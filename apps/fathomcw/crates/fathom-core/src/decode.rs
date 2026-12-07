@@ -228,6 +228,9 @@ fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<
     })
 }
 
+/// A silence this many dits long inside a short copy is a fade, not a pause.
+const HOLE_DITS: f32 = 14.0;
+
 /// Gaps and marks shorter than this many dits are not elements.
 const MEND_DITS: f32 = 0.35;
 
@@ -635,8 +638,16 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     // Short contest clips still take that search: a fade often needs it.
     let practice =
         flat.len() > (rate_hz * 20.0) as usize && letters >= 4 && bad == 0 && confidence >= 0.75;
-    let shaky =
-        !long_clean && !practice && (text.contains('?') || confidence < 0.62 || !has_call(&text));
+    // A fade can swallow a whole word and leave a clean-looking copy around
+    // the hole: a silence of many dits between two stretches of keying.
+    let dit_samples = 1.2 * rate_hz / wpm.max(5.0);
+    let hole = runs.len() > 2
+        && runs[1..runs.len() - 1]
+            .iter()
+            .any(|(mark, n)| !*mark && *n as f32 > HOLE_DITS * dit_samples);
+    let shaky = !long_clean
+        && !practice
+        && (text.contains('?') || confidence < 0.62 || !has_call(&text) || hole);
     if shaky {
         // A fade the peak tracker cannot follow leaves the weak half of the
         // copy under the threshold. Level by the loudest nearby element and
