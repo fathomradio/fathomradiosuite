@@ -11,7 +11,13 @@ export type SpotFeedStatus = {
   error: string | null
   /** A logger sent SKIMMER/STOP; spots wait for SKIMMER/START. */
   stopped?: boolean
+  passwordSet?: boolean
+  /** FATHOM_TELNET fixes the address; the page can't move the port. */
+  addressLocked?: boolean
 }
+
+/** The listener's telnet port, as /api/health reports it. Set with its flags. */
+export type ListenerTelnet = { state: string; address: string; passwordSet?: boolean; stopped?: boolean; clients: number }
 
 /** A logger's color for a call, from SKIMMER/STATUS: DUPE, NEWCTY, BNDCTY or NOTCFM. */
 export type LoggerMark = { call: string; khz: number; code: string }
@@ -71,6 +77,35 @@ export async function saveSpotCall(call: string): Promise<SpotFeedStatus> {
   const invoke = invoker()
   if (!invoke) throw new Error("The spot port runs in the desktop app")
   return (await invoke("spot_set_call", { call })) as SpotFeedStatus
+}
+
+/**
+ * Move the desktop port or change its password. `password` undefined keeps
+ * the current one; "" removes it.
+ */
+export async function saveSpotPort(address: string, password?: string): Promise<SpotFeedStatus> {
+  const invoke = invoker()
+  if (!invoke) throw new Error("The spot port runs in the desktop app")
+  return (await invoke("spot_set_port", { address, password: password ?? null })) as SpotFeedStatus
+}
+
+/** The address leaves this computer: other machines on the network can log in. */
+export function isOpenAddress(address: string): boolean {
+  const host = address.trim().replace(/:\d+$/, "").replace(/^\[|\]$/g, "")
+  return host !== "" && host !== "127.0.0.1" && host !== "localhost" && host !== "::1"
+}
+
+export async function readListenerTelnet(token = ""): Promise<ListenerTelnet | null> {
+  try {
+    const headers: Record<string, string> = {}
+    if (token) headers["x-api-token"] = token
+    const response = await fetch("/api/health", { headers })
+    if (!response.ok) return null
+    const body = (await response.json()) as { telnet?: ListenerTelnet }
+    return body.telnet ?? null
+  } catch {
+    return null
+  }
 }
 
 export function describeFeed(status: SpotFeedStatus): string {

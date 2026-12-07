@@ -6,8 +6,10 @@
 //! from the logger turns the radio through the same CAT thread as a click,
 //! with the same pitch and sideband offset the page uses for click-to-tune.
 //!
-//! `FATHOM_TELNET` changes the address (for example `0.0.0.0:7300` to serve
-//! another computer on the LAN). The spotter call lives in `spots.toml`.
+//! Settings → Station changes the address (for example `0.0.0.0:7300` to
+//! serve another computer on the LAN) and the login password; both live in
+//! `spots.toml` with the spotter call. `FATHOM_TELNET` still wins for the
+//! address when it is set.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -23,7 +25,14 @@ use tokio::sync::broadcast;
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7300";
 
 pub struct SpotDesk {
-    addr: String,
+    /// Where the port listens, and its login password. Saved in `spots.toml`.
+    addr: Mutex<String>,
+    password: Mutex<Option<String>>,
+    /// `FATHOM_TELNET` was set, so the address comes from there, not the page.
+    env_addr: bool,
+    identity: TelnetIdentity,
+    qsy_tx: std::sync::mpsc::Sender<f64>,
+    port_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     spotter: Arc<Mutex<String>>,
     history: Arc<Mutex<SpotHistory>>,
     lines: broadcast::Sender<String>,
@@ -90,21 +99,45 @@ pub struct SpotStatus {
     pub error: Option<String>,
     /// A logger sent `SKIMMER/STOP`; spots wait for `SKIMMER/START`.
     pub stopped: bool,
+    pub password_set: bool,
+    /// The address is fixed by `FATHOM_TELNET` and can't be changed here.
+    pub address_locked: bool,
 }
 
 impl SpotDesk {
     /// Opens the port on the Tauri runtime and starts the CAT bridge thread.
     pub fn start(file: PathBuf, watch: CatWatch) -> Self {
-        let addr = std::env::var("FATHOM_TELNET")
+        let saved = read_settings(&file);
+        let env = std::env::var("FATHOM_TELNET")
             .ok()
             .map(|text| text.trim().to_string())
-            .filter(|text| !text.is_empty())
+            .filter(|text| !text.is_empty());
+        let env_addr = env.is_some();
+        let addr = env
+            .or_else(|| saved.address.clone().filter(|a| !a.is_empty()))
             .unwrap_or_else(|| DEFAULT_ADDR.to_string());
-        let call = read_call(&file).unwrap_or_default();
         let (lines, _) = broadcast::channel::<String>(256);
+        let spotter = Arc::new(Mutex::new(saved.call.clone()));
+        let logger = Arc::new(fathom_telnet::LoggerDesk::new());
+        let dial_khz = Arc::new(Mutex::new(0.0));
+        let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
+        let identity = TelnetIdentity {
+            spotter: Arc::clone(&spotter),
+            version: env!("CARGO_PKG_VERSION").into(),
+            password: None,
+            grid: String::new(),
+            qth: String::new(),
+            dial_khz: Arc::clone(&dial_khz),
+            logger: Arc::clone(&logger),
+        };
         let desk = Self {
-            addr: addr.clone(),
-            spotter: Arc::new(Mutex::new(call)),
+            addr: Mutex::new(addr),
+            password: Mutex::new(saved.password.clone().filter(|p| !p.is_empty())),
+            env_addr,
+            identity,
+            qsy_tx,
+            port_task: Mutex::new(None),
+            spotter,
             history: Arc::new(Mutex::new(SpotHistory::new())),
             lines,
             gate: Mutex::new(SpotGate::new()),
@@ -116,59 +149,99 @@ impl SpotDesk {
             tune: Arc::new(Mutex::new(Tune::cw_audio())),
             map: Arc::new(Mutex::new(DialMap::default())),
             psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
-            logger: Arc::new(fathom_telnet::LoggerDesk::new()),
+            logger,
         };
-        let dial_khz = Arc::new(Mutex::new(0.0));
-        let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
-        let bridge_dial = Arc::clone(&dial_khz);
         let bridge_tune = Arc::clone(&desk.tune);
         let bridge_map = Arc::clone(&desk.map);
         std::thread::Builder::new()
             .name("fathom-spot-cat".into())
-            .spawn(move || cat_bridge(watch, qsy_rx, bridge_dial, bridge_tune, bridge_map))
+            .spawn(move || cat_bridge(watch, qsy_rx, dial_khz, bridge_tune, bridge_map))
             .ok();
-        let identity = TelnetIdentity {
-            spotter: Arc::clone(&desk.spotter),
-            version: env!("CARGO_PKG_VERSION").into(),
-            password: None,
-            grid: String::new(),
-            qth: String::new(),
-            dial_khz,
-            logger: Arc::clone(&desk.logger),
-        };
-        let lines = desk.lines.clone();
-        let history = Arc::clone(&desk.history);
-        let ready = Arc::clone(&desk.ready);
-        let clients = Arc::clone(&desk.clients);
-        let error = Arc::clone(&desk.error);
-        tauri::async_runtime::spawn(async move {
-            let result = fathom_telnet::serve(
-                addr,
-                lines,
-                history,
-                identity,
-                Arc::clone(&ready),
-                clients,
-                Some(qsy_tx),
-            )
-            .await;
-            ready.store(false, Ordering::Relaxed);
-            if let Err(err) = result {
-                *error.lock() = Some(err);
-            }
-        });
+        desk.open_port();
         desk
+    }
+
+    /// (Re)opens the port on the current address and password. Loggers that
+    /// are already logged in stay connected; new logins use the new settings.
+    fn open_port(&self) {
+        if let Some(old) = self.port_task.lock().take() {
+            old.abort();
+        }
+        self.ready.store(false, Ordering::Relaxed);
+        *self.error.lock() = None;
+        let addr = self.addr.lock().clone();
+        let mut identity = self.identity.clone();
+        identity.password = self.password.lock().clone();
+        let lines = self.lines.clone();
+        let history = Arc::clone(&self.history);
+        let ready = Arc::clone(&self.ready);
+        let clients = Arc::clone(&self.clients);
+        let error = Arc::clone(&self.error);
+        let qsy = self.qsy_tx.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            // The old port closes as its task is dropped; give it a moment.
+            let mut last = String::new();
+            for _ in 0..20 {
+                let result = fathom_telnet::serve(
+                    addr.clone(),
+                    lines.clone(),
+                    Arc::clone(&history),
+                    identity.clone(),
+                    Arc::clone(&ready),
+                    Arc::clone(&clients),
+                    Some(qsy.clone()),
+                )
+                .await;
+                ready.store(false, Ordering::Relaxed);
+                match result {
+                    Ok(()) => return,
+                    Err(err) => last = err,
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            *error.lock() = Some(last);
+        });
+        *self.port_task.lock() = Some(task);
+    }
+
+    /// Saves a new address (`127.0.0.1:7300`, or `0.0.0.0:7300` for the LAN)
+    /// and password, and reopens the port on them. `None` keeps the password;
+    /// an empty one removes it.
+    pub fn set_port(&self, address: &str, password: Option<&str>) -> Result<SpotStatus, String> {
+        let address = address.trim();
+        let current = self.password.lock().clone().unwrap_or_default();
+        let password = password.map_or(current.as_str(), str::trim).to_string();
+        if !self.env_addr {
+            address
+                .parse::<std::net::SocketAddr>()
+                .map_err(|_| format!("{address} is not an address and port, like 127.0.0.1:7300"))?;
+        }
+        if password.chars().any(|ch| ch == '"' || ch == '\\' || ch.is_control()) {
+            return Err("The password can't contain quotes, backslashes or line breaks".into());
+        }
+        let mut saved = read_settings(&self.file);
+        if !self.env_addr {
+            saved.address = Some(address.to_string());
+            *self.addr.lock() = address.to_string();
+        }
+        saved.password = Some(password.clone());
+        write_settings(&self.file, &saved)?;
+        *self.password.lock() = (!password.is_empty()).then_some(password);
+        self.open_port();
+        Ok(self.status())
     }
 
     pub fn status(&self) -> SpotStatus {
         SpotStatus {
             listening: self.ready.load(Ordering::Relaxed),
-            address: self.addr.clone(),
+            address: self.addr.lock().clone(),
             clients: self.clients.load(Ordering::Relaxed),
             call: self.spotter.lock().clone(),
             sent: self.sent.load(Ordering::Relaxed),
             error: self.error.lock().clone(),
             stopped: self.logger.stopped(),
+            password_set: self.password.lock().is_some(),
+            address_locked: self.env_addr,
         }
     }
 
@@ -194,7 +267,9 @@ impl SpotDesk {
         if !call.is_empty() && !is_plausible_callsign(&call) {
             return Err(format!("{call} does not look like a callsign"));
         }
-        write_call(&self.file, &call)?;
+        let mut saved = read_settings(&self.file);
+        saved.call = call.clone();
+        write_settings(&self.file, &saved)?;
         *self.spotter.lock() = call;
         Ok(self.status())
     }
@@ -272,31 +347,63 @@ fn qsy_dial(tune: &Tune, station_hz: f64) -> f64 {
     tune.qsy_hz(station_hz)
 }
 
-pub fn read_call(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    text.lines().find_map(|line| {
-        let line = line.trim();
-        if line.starts_with('#') {
-            return None;
-        }
-        let (key, value) = line.split_once('=')?;
-        (key.trim() == "call").then(|| value.trim().trim_matches('"').trim().to_ascii_uppercase())
-    })
+/// `spots.toml`: the spotter call, and the port's address and password.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpotFile {
+    pub call: String,
+    pub address: Option<String>,
+    pub password: Option<String>,
 }
 
-pub fn write_call(path: &Path, call: &str) -> Result<(), String> {
+pub fn read_settings(path: &Path) -> SpotFile {
+    let mut out = SpotFile::default();
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return out;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').trim().to_string();
+        match key.trim() {
+            "call" => out.call = value.to_ascii_uppercase(),
+            "address" => out.address = Some(value),
+            "password" => out.password = Some(value),
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn write_settings(path: &Path, file: &SpotFile) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| format!("{}: {err}", parent.display()))?;
         }
     }
-    let clean: String = call
+    let clean = |text: &str| -> String {
+        text.chars()
+            .filter(|ch| *ch != '"' && *ch != '\\' && !ch.is_control())
+            .collect()
+    };
+    let call: String = file
+        .call
         .chars()
         .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '/')
         .collect();
-    std::fs::write(path, format!("call = \"{clean}\"\n"))
-        .map_err(|err| format!("{}: {err}", path.display()))
+    let mut text = format!("call = \"{call}\"\n");
+    if let Some(address) = &file.address {
+        text.push_str(&format!("address = \"{}\"\n", clean(address)));
+    }
+    if let Some(password) = &file.password {
+        text.push_str(&format!("password = \"{}\"\n", clean(password)));
+    }
+    std::fs::write(path, text).map_err(|err| format!("{}: {err}", path.display()))
 }
 
 #[cfg(test)]
@@ -304,13 +411,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn call_round_trips_through_the_file() {
+    fn settings_round_trip_through_the_file() {
         let dir = std::env::temp_dir().join(format!("fathom-spots-{}", std::process::id()));
         let file = dir.join("spots.toml");
-        write_call(&file, "K1ABC").unwrap();
-        assert_eq!(read_call(&file).as_deref(), Some("K1ABC"));
-        write_call(&file, "").unwrap();
-        assert_eq!(read_call(&file).as_deref(), Some(""));
+        let saved = SpotFile {
+            call: "K1ABC".into(),
+            address: Some("0.0.0.0:7301".into()),
+            password: Some("s3cret word".into()),
+        };
+        write_settings(&file, &saved).unwrap();
+        assert_eq!(read_settings(&file), saved);
+        // An old file with only the call still reads.
+        std::fs::write(&file, "call = \"w1aw\"\n").unwrap();
+        assert_eq!(read_settings(&file).call, "W1AW");
+        assert_eq!(read_settings(&file).address, None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -412,6 +526,45 @@ mod tests {
         let sett = read_until(&mut reader, "CQOnly");
         assert!(sett.contains("Callsign=K1ABC"), "{sett}");
         assert_eq!(desk.status().sent, 2);
+
+        // With FATHOM_TELNET set the address is locked, but a password still applies.
+        assert!(desk.status().address_locked);
+        let status = desk.set_port("0.0.0.0:1", Some("letmein")).unwrap();
+        assert_eq!(status.address, "127.0.0.1:57391");
+        assert!(status.password_set);
+        let wait_open = |desk: &SpotDesk| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !desk.status().listening {
+                assert!(std::time::Instant::now() < deadline, "{:?}", desk.status().error);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        wait_open(&desk);
+        let login = |port: u16, password: Option<&str>| -> String {
+            let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            // The prompts end without a line break, so send the answers together.
+            let answers = match password {
+                Some(password) => format!("W1AW\r\n{password}\r\n"),
+                None => "W1AW\r\n".to_string(),
+            };
+            socket.write_all(answers.as_bytes()).unwrap();
+            read_until(&mut reader, "Fathom >")
+        };
+        assert!(login(57391, Some("letmein")).contains("W1AW de FATHOM"));
+
+        // Without it, the page moves the port and the old one closes.
+        std::env::remove_var("FATHOM_TELNET");
+        let other = dir.join("other.toml");
+        let moved = SpotDesk::start(other.clone(), CatWatch::start(None));
+        wait_open(&moved);
+        assert_eq!(moved.status().address, DEFAULT_ADDR);
+        moved.set_port("127.0.0.1:57393", None).unwrap();
+        wait_open(&moved);
+        assert!(login(57393, None).contains("W1AW de FATHOM"));
+        assert_eq!(read_settings(&other).address.as_deref(), Some("127.0.0.1:57393"));
+        assert!(moved.set_port("not an address", None).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

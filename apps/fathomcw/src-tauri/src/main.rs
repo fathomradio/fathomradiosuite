@@ -241,6 +241,11 @@ fn spot_status(desk: State<'_, SpotDesk>) -> SpotStatus {
 }
 
 #[tauri::command]
+fn spot_set_port(desk: State<'_, SpotDesk>, address: String, password: Option<String>) -> Result<SpotStatus, String> {
+    desk.set_port(&address, password.as_deref())
+}
+
+#[tauri::command]
 fn spot_set_call(desk: State<'_, SpotDesk>, call: String) -> Result<SpotStatus, String> {
     desk.set_call(&call)
 }
@@ -376,6 +381,7 @@ fn main() {
             cat_apply,
             spot_status,
             spot_logger,
+            spot_set_port,
             psk_configure,
             psk_status,
             spot_set_call,

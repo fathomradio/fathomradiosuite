@@ -209,7 +209,7 @@ The activity word is `CQ` for a station calling CQ or TEST (including `CQ DX`), 
 
 ### N1MM+ and the RBN Aggregator
 
-**In the desktop app (Windows and macOS)** the same port runs inside the app, on `127.0.0.1:7300`, whenever the app is open. Set your call under Settings → Logger feed; it is saved to `~/.config/fathom/spots.toml`. The status line there shows how many loggers are connected and how many spots went out. Each confirmed station is sent once every ten minutes, or again if it moves more than 1 kHz. `SKIMMER/QSY` from the logger turns the radio through the app's CAT link. Set `FATHOM_TELNET=0.0.0.0:7300` before starting the app to serve another computer on your network.
+**In the desktop app (Windows and macOS)** the same port runs inside the app, on `127.0.0.1:7300`, whenever the app is open. Set your call under Settings → Station → Logger feed; it is saved to `~/.config/fathom/spots.toml`. The status line there shows how many loggers are connected and how many spots went out. Each confirmed station is sent once every ten minutes, or again if it moves more than 1 kHz. `SKIMMER/QSY` from the logger turns the radio through the app's CAT link. To serve another computer on your network, set Port address to `0.0.0.0:7300` there (and a password, which loggers are asked for after the call). Both are saved in the same file and take effect at once; loggers already connected stay on. `FATHOM_TELNET=0.0.0.0:7300`, set before starting the app, still fixes the address.
 
 Port 7300 stays on this machine. Fathom does not connect to the public Reverse Beacon Network or to any other cluster, and it does not forward spots.
 

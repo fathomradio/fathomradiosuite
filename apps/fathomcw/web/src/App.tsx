@@ -43,11 +43,15 @@ import {
   listenN1mm,
   pollN1mm,
   publishSpots,
+  isOpenAddress,
+  readListenerTelnet,
   readLogger,
   readSpotFeed,
   saveSpotCall,
+  saveSpotPort,
   setSpotTune,
   type LogStatus,
+  type ListenerTelnet,
   type LoggerMark,
   type SpotFeedStatus,
 } from "./spot-feed"
@@ -238,6 +242,11 @@ export default function App() {
   const [recordSeconds, setRecordSeconds] = useState<number | null>(null)
   const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
   const [spotCall, setSpotCall] = useState("")
+  // The desktop port's address and a new password, as typed. "" password keeps the current one.
+  const [portAddress, setPortAddress] = useState("")
+  const [portPassword, setPortPassword] = useState("")
+  const [portError, setPortError] = useState("")
+  const [listenerTelnet, setListenerTelnet] = useState<ListenerTelnet | null>(null)
   const [spotCallError, setSpotCallError] = useState("")
   // PSK Reporter: off unless the operator turns it on.
   const [pskSettings, setPskSettings] = useState<PskSettings>(() => {
@@ -1393,6 +1402,7 @@ export default function App() {
       if (stopped || !status) return
       setSpotFeed(status)
       setSpotCall((typed) => (typed === "" ? status.call : typed))
+      setPortAddress((typed) => (typed === "" ? status.address : typed))
     }
     void poll()
     const timer = window.setInterval(() => void poll(), settingsOpen ? 2000 : 10_000)
@@ -1417,6 +1427,24 @@ export default function App() {
       window.clearInterval(timer)
     }
   }, [shell, listener])
+
+  async function applySpotPort(password?: string) {
+    try {
+      const status = await saveSpotPort(portAddress, password)
+      setSpotFeed(status)
+      setPortAddress(status.address)
+      setPortPassword("")
+      setPortError("")
+    } catch (err) {
+      setPortError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // The listener's port is set with its flags; show what it is using.
+  useEffect(() => {
+    if (!listener || !settingsOpen) return
+    void readListenerTelnet(apiToken()).then((telnet) => telnet && setListenerTelnet(telnet))
+  }, [listener, settingsOpen])
 
   async function applySpotCall() {
     try {
@@ -2622,8 +2650,64 @@ export default function App() {
                       {spotCallError || (spotFeed ? describeFeed(spotFeed) : "Spot port starting…")}
                     </span>
                   </Field>
+                  <Field
+                    label="Port address"
+                    hint={
+                      spotFeed?.addressLocked
+                        ? "Set by FATHOM_TELNET when the app started."
+                        : "127.0.0.1:7300 is this computer only. 0.0.0.0:7300 lets loggers on other computers connect."
+                    }
+                  >
+                    <input
+                      className={`${inputClass} w-40 font-mono`}
+                      aria-label="Telnet address"
+                      placeholder="127.0.0.1:7300"
+                      value={portAddress}
+                      disabled={spotFeed?.addressLocked}
+                      onChange={(event) => setPortAddress(event.target.value.trim())}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") void applySpotPort(portPassword || undefined)
+                      }}
+                    />
+                  </Field>
+                  <Field label="Password" hint={spotFeed?.passwordSet ? "A password is set. Type a new one to change it." : "None. Loggers log in with just a call."}>
+                    <input
+                      className={`${inputClass} w-40 font-mono`}
+                      type="password"
+                      aria-label="Telnet password"
+                      placeholder={spotFeed?.passwordSet ? "••••••" : "none"}
+                      value={portPassword}
+                      onChange={(event) => setPortPassword(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") void applySpotPort(portPassword || undefined)
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void applySpotPort(portPassword || undefined)}
+                      disabled={portPassword === "" && portAddress === (spotFeed?.address ?? "")}
+                    >
+                      Apply
+                    </Button>
+                    {spotFeed?.passwordSet ? (
+                      <Button size="sm" variant="outline" onClick={() => void applySpotPort("")}>
+                        Remove
+                      </Button>
+                    ) : null}
+                  </Field>
+                  {portError ? (
+                    <p className="text-xs text-red-300" role="alert">
+                      {portError}
+                    </p>
+                  ) : null}
+                  {isOpenAddress(spotFeed?.address ?? "") && !spotFeed?.passwordSet ? (
+                    <p className="text-xs text-amber" role="status">
+                      Other computers can reach this port with no password. Set one if the network is not yours alone.
+                    </p>
+                  ) : null}
                   <p className="mt-1 text-xs text-muted">
-                    In N1MM+ add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> under Telnet clusters; in DXLab or Logger32 add it as a cluster node.
+                    In N1MM+ add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> under Telnet clusters; in DXLab or Logger32 add it as a cluster node. Each logger can ask for CQ spots only with SET/FILTER CQ.
                   </p>
                 </div>
               ) : listener ? (
@@ -2633,8 +2717,15 @@ export default function App() {
                       {serverCall || "not set"}
                     </span>
                   </Field>
+                  <Field label="Telnet port">
+                    <span className="font-mono text-ink" data-testid="listener-telnet">
+                      {listenerTelnet
+                        ? `${listenerTelnet.address} · ${listenerTelnet.passwordSet ? "password set" : "no password"} · ${listenerTelnet.clients} logger${listenerTelnet.clients === 1 ? "" : "s"}${listenerTelnet.stopped ? " · held by the logger (SKIMMER/STOP)" : ""}`
+                        : "…"}
+                    </span>
+                  </Field>
                   <p className="mt-1 text-xs text-muted">
-                    The listener spots under this call and serves the telnet port for N1MM+ and other loggers. Change it with the listener's --call option (or call = in its config file) and restart it.
+                    The listener spots under this call and serves the telnet port for N1MM+ and other loggers. Change them with its --call, --telnet and --telnet-password options (or call =, telnet =, telnet_password = in its config file) and restart it.
                   </p>
                 </div>
               ) : (

@@ -175,3 +175,12 @@ test("a logger's SKIMMER/STATUS colors a call on that band only", async () => {
   assert.equal(loggerStatus({ callsign: "K1ABC", frequencyKhz: 7026 }, marks), "unconfirmed")
   assert.equal(loggerStatus({ callsign: "W1AW", frequencyKhz: 7026 }, marks), null)
 })
+
+test("only a loopback telnet address counts as this computer only", async () => {
+  const { isOpenAddress } = await import("./src/spot-feed.ts")
+  assert.equal(isOpenAddress("127.0.0.1:7300"), false)
+  assert.equal(isOpenAddress("localhost:7300"), false)
+  assert.equal(isOpenAddress("[::1]:7300"), false)
+  assert.equal(isOpenAddress("0.0.0.0:7300"), true)
+  assert.equal(isOpenAddress("192.168.1.20:7300"), true)
+})
