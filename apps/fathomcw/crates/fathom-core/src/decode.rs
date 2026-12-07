@@ -203,6 +203,74 @@ impl Timing {
     }
 }
 
+/// The hard slice again, with elements that a fade or the noise broke into
+/// pieces mended once the dit is known. Only tried when the plain reading is
+/// shaky, so a clean copy is never second-guessed.
+fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<SoftRead> {
+    let floats: Vec<(bool, f32)> = runs.iter().map(|(m, n)| (*m, *n as f32)).collect();
+    let cleaned = cleanup_runs(&floats, rate_hz);
+    let timing = fit_timing(&cleaned, rate_hz)?;
+    let mended = mend_runs(&cleaned, timing.dit * MEND_DITS, timing.dit * 3.8);
+    if mended.len() >= cleaned.len() {
+        return None;
+    }
+    let timing = fit_timing(&mended, rate_hz)?;
+    let (text, chars) = classify(&mended, &timing, rate_hz);
+    let score = copy_score(&text, timing.confidence);
+    let wpm = (1.2 * rate_hz / timing.dit.max(0.5)).clamp(0.0, 80.0);
+    Some(SoftRead {
+        text,
+        chars,
+        wpm,
+        confidence: timing.confidence,
+        bits: bits.to_vec(),
+        score,
+    })
+}
+
+/// Gaps and marks shorter than this many dits are not elements.
+const MEND_DITS: f32 = 0.35;
+
+/// Merge marks split by a gap shorter than `min`, and fold marks shorter than
+/// `min` into the space around them. A merge that would make a mark longer
+/// than `longest` (more than a dah) is two real elements, so it is left alone.
+fn mend_runs(runs: &[(bool, f32)], min: f32, longest: f32) -> Vec<(bool, f32)> {
+    let mut out: Vec<(bool, f32)> = Vec::new();
+    let mut n = 0;
+    while n < runs.len() {
+        let (mark, dur) = runs[n];
+        let inner = n > 0 && n + 1 < runs.len();
+        if dur < min && inner {
+            if !mark {
+                // A short gap between two marks joins them, unless the result
+                // would be longer than any element.
+                let before = out.last().map_or(0.0, |prev| prev.1);
+                let after = runs[n + 1].1;
+                if before + dur + after <= longest {
+                    if let Some(prev) = out.last_mut() {
+                        prev.1 += dur + after;
+                    }
+                    n += 2;
+                    continue;
+                }
+            } else {
+                // A speck of mark between two spaces is noise.
+                if let Some(prev) = out.last_mut() {
+                    prev.1 += dur;
+                }
+                n += 1;
+                continue;
+            }
+        }
+        match out.last_mut() {
+            Some(prev) if prev.0 == mark => prev.1 += dur,
+            _ => out.push((mark, dur)),
+        }
+        n += 1;
+    }
+    out
+}
+
 /// Drop spikes and merge a mark that was split by a tiny gap.
 fn cleanup_runs(runs: &[(bool, f32)], rate_hz: f32) -> Vec<(bool, f32)> {
     // Anything under ~8 ms is a click, not an element, even at 50 WPM (dit ~24 ms).
@@ -550,6 +618,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     let bits = binarize_window(&flat, window);
     let runs = bits_to_runs(&bits);
     let (mut text, mut chars, mut wpm, mut confidence) = decode_runs(&runs, rate_hz);
+    let bits_for_mend = bits.clone();
     let mut snr_bits = bits;
     // Sample-by-sample slicing falls apart near the noise floor. Integrate
     // one dit at a time and keep that reading when it copies a call the hard
@@ -569,6 +638,35 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     let shaky =
         !long_clean && !practice && (text.contains('?') || confidence < 0.62 || !has_call(&text));
     if shaky {
+        // A fade the peak tracker cannot follow leaves the weak half of the
+        // copy under the threshold. Level by the loudest nearby element and
+        // slice again; keep it only when it reads better.
+        let level = level_by_local_peak(&blanked, rate_hz);
+        let level_bits = binarize_window(&level, window);
+        let level_runs = bits_to_runs(&level_bits);
+        let (t2, c2, w2, conf2) = decode_runs(&level_runs, rate_hz);
+        let s2 = copy_score(&t2, conf2);
+        if s2 > hard_score {
+            hard_score = s2;
+            text = t2;
+            chars = c2;
+            wpm = w2;
+            confidence = conf2;
+            snr_bits = level_bits;
+        }
+    }
+    if shaky {
+        if let Some(soft) = mended_rescue(&runs, &bits_for_mend, rate_hz) {
+            // Mending is a guess; it may only win with a call in hand.
+            if soft.score > hard_score && has_call(&soft.text) {
+                hard_score = soft.score;
+                text = soft.text;
+                chars = soft.chars;
+                wpm = soft.wpm;
+                confidence = soft.confidence;
+                snr_bits = soft.bits;
+            }
+        }
         if let Some(soft) = soft_rescue(&flat, rate_hz, wpm) {
             if soft.score > hard_score {
                 hard_score = soft.score;
@@ -924,6 +1022,57 @@ fn viterbi_once(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<SoftRead> {
     })
 }
 
+/// Divide the envelope by the loudest element within `LEVEL_REACH_SEC` either
+/// side. That follows a fade down into its trough, where `flatten_qsb` holds
+/// the old peak. The divisor never drops below a few times the noise floor
+/// (or a tenth of the loudest keying), so a word gap is not turned up into
+/// marks.
+fn level_by_local_peak(env: &[f32], rate_hz: f32) -> Vec<f32> {
+    const LEVEL_REACH_SEC: f32 = 0.4;
+    const NOISE_TIMES: f32 = 3.0;
+    let n = env.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let reach = ((LEVEL_REACH_SEC * rate_hz) as usize).max(1);
+    // About 12 ms of smoothing, so one noise spike does not set the peak.
+    let k = ((0.012 * rate_hz) as usize).max(1);
+    let mut smooth = vec![0.0f32; n];
+    let mut sum = 0.0f32;
+    for i in 0..n {
+        sum += env[i];
+        if i >= k {
+            sum -= env[i - k];
+        }
+        smooth[i] = sum / (i + 1).min(k) as f32;
+    }
+    let mut sorted = smooth.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let noise = sorted[n / 5];
+    let top = sorted[(n - 1) * 98 / 100];
+    let floor = (noise * NOISE_TIMES).max(top * 0.1).min(top).max(1e-6);
+    // Sliding maximum over [i - reach, i + reach] with a monotone queue.
+    let mut out = Vec::with_capacity(n);
+    let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let mut next = 0usize;
+    for (i, &sample) in env.iter().enumerate() {
+        let last = (i + reach).min(n - 1);
+        while next <= last {
+            while queue.back().is_some_and(|&j| smooth[j] <= smooth[next]) {
+                queue.pop_back();
+            }
+            queue.push_back(next);
+            next += 1;
+        }
+        while queue.front().is_some_and(|&j| j + reach < i) {
+            queue.pop_front();
+        }
+        let peak = queue.front().map_or(floor, |&j| smooth[j].max(floor));
+        out.push(sample / peak);
+    }
+    out
+}
+
 fn emit_cost(sample: f32, mark: bool, on: f32, off: f32) -> f32 {
     let target = if mark { on } else { off };
     let scale = (on - off).max(0.08);
@@ -1143,5 +1292,61 @@ mod tests {
         paint(&mut env, "...", dit * 8);
         let decoded = decode_envelope_window(&env, rate, 1.2);
         assert_eq!(decoded.text, "TEXT IS", "{}", decoded.text);
+    }
+
+    #[test]
+    fn mend_joins_a_split_dah_but_not_two_elements() {
+        // A fade nicked a dah: 150 + 10 + 140 ms is one 300 ms element.
+        let split = vec![
+            (false, 400.0),
+            (true, 150.0),
+            (false, 10.0),
+            (true, 140.0),
+            (false, 400.0),
+        ];
+        let mended = mend_runs(&split, 35.0, 380.0);
+        assert_eq!(mended, vec![(false, 400.0), (true, 300.0), (false, 400.0)]);
+        // A dah, a short gap, and a dit would be longer than any element.
+        let two = vec![
+            (false, 400.0),
+            (true, 300.0),
+            (false, 30.0),
+            (true, 100.0),
+            (false, 400.0),
+        ];
+        assert_eq!(mend_runs(&two, 35.0, 380.0), two);
+        // A speck of mark in a space is noise.
+        let speck = vec![
+            (true, 100.0),
+            (false, 100.0),
+            (true, 8.0),
+            (false, 200.0),
+            (true, 100.0),
+        ];
+        assert_eq!(
+            mend_runs(&speck, 35.0, 380.0),
+            vec![(true, 100.0), (false, 308.0), (true, 100.0)]
+        );
+    }
+
+    #[test]
+    fn leveling_follows_a_fade_but_not_into_the_noise() {
+        // Keying at full level, then at a quarter level, then silence.
+        let rate = 1000.0f32;
+        let mut env = Vec::new();
+        for level in [1.0f32, 0.25] {
+            for _ in 0..10 {
+                env.extend(std::iter::repeat(level).take(60));
+                env.extend(std::iter::repeat(0.01).take(60));
+            }
+        }
+        env.extend(std::iter::repeat(0.01).take(1500));
+        let level = level_by_local_peak(&env, rate);
+        // A faded mark comes back up to near full scale.
+        let faded_mark = level[1200 + 600 + 30];
+        assert!(faded_mark > 0.9, "{faded_mark}");
+        // The noise after the last mark stays well below a mark.
+        let tail = level[level.len() - 10];
+        assert!(tail < 0.2, "{tail}");
     }
 }
