@@ -687,6 +687,10 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
             }
         }
     }
+    // The slicer reads the noise around a weak call as a row of E's and T's.
+    if let Some((core_start, core_end)) = keyed_core(slice, rate_hz) {
+        (text, chars) = trim_noise_words(chars, core_start, core_end);
+    }
     let offset = start as f32 / rate_hz;
     for ch in &mut chars {
         ch.time_sec += offset;
@@ -1172,6 +1176,92 @@ fn flatten_qsb(env: &[f32], rate_hz: f32) -> Vec<f32> {
 /// First and last sample of the keyed carrier. Noise outside the transmission
 /// used to be turned into extra letters because a long threshold window was
 /// still remembering the signal.
+/// Where the carrier is plainly keyed: from the first to the last run that
+/// stays above 40% of the peak for 30 ms. Noise near the floor rarely does
+/// that, so it marks where the signal starts and stops better than the
+/// looser test that `active_bounds` uses to decide where to look.
+fn keyed_core(env: &[f32], rate_hz: f32) -> Option<(f32, f32)> {
+    let mut sorted = env.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let peak = sorted[(sorted.len() - 1) * 99 / 100].max(1e-6);
+    let thresh = peak * 0.40;
+    let sustain = ((0.03 * rate_hz) as usize).max(2);
+    let mut first = None;
+    let mut last = 0usize;
+    let mut run = 0usize;
+    for (i, &sample) in env.iter().enumerate() {
+        if sample > thresh {
+            run += 1;
+            if run >= sustain {
+                first.get_or_insert(i + 1 - run);
+                last = i + 1;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    first.map(|first| (first as f32 / rate_hz, last as f32 / rate_hz))
+}
+
+/// Drop whole words that lie outside the keyed core. A word that touches the
+/// core stays, even if some of its elements are weak.
+fn trim_noise_words(
+    chars: Vec<TimedChar>,
+    core_start: f32,
+    core_end: f32,
+) -> (String, Vec<TimedChar>) {
+    const MARGIN_SEC: f32 = 0.05;
+    // Split into words with their start and end times.
+    let mut words: Vec<Vec<TimedChar>> = Vec::new();
+    let mut current: Vec<TimedChar> = Vec::new();
+    let mut spaces: Vec<Option<TimedChar>> = Vec::new();
+    for ch in chars {
+        if ch.ch == ' ' {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+                spaces.push(Some(ch));
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        words.push(current);
+        spaces.push(None);
+    }
+    let mut keep = vec![true; words.len()];
+    for (k, word) in words.iter().enumerate() {
+        let begins = word[0].time_sec;
+        // Characters are stamped where they start; allow the last one a
+        // little time to finish.
+        let ends = word[word.len() - 1].time_sec + 0.15;
+        if begins > core_end + MARGIN_SEC || ends < core_start - MARGIN_SEC {
+            keep[k] = false;
+        }
+    }
+    let mut text = String::new();
+    let mut out = Vec::new();
+    for (k, word) in words.into_iter().enumerate() {
+        if !keep[k] {
+            continue;
+        }
+        if !out.is_empty() {
+            if let Some(sp) = &spaces[k.saturating_sub(1)] {
+                text.push(' ');
+                out.push(TimedChar {
+                    ch: ' ',
+                    time_sec: sp.time_sec,
+                });
+            }
+        }
+        for ch in word {
+            text.push(ch.ch);
+            out.push(ch);
+        }
+    }
+    (text, out)
+}
+
 fn active_bounds(env: &[f32], rate_hz: f32) -> (usize, usize) {
     let mut sorted = env.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -1348,5 +1438,39 @@ mod tests {
         // The noise after the last mark stays well below a mark.
         let tail = level[level.len() - 10];
         assert!(tail < 0.2, "{tail}");
+    }
+
+    #[test]
+    fn noise_words_outside_the_keyed_core_are_dropped() {
+        let at = |text: &str, times: &[f32]| -> Vec<TimedChar> {
+            text.chars()
+                .zip(times)
+                .map(|(ch, &time_sec)| TimedChar { ch, time_sec })
+                .collect()
+        };
+        // "E" before, "CQ DE" in the core, then "E E" in the noise after it.
+        let chars = at(
+            "E CQ DE E E",
+            &[0.1, 0.9, 0.9, 1.4, 1.6, 1.8, 2.0, 2.4, 2.4, 3.0, 3.0],
+        );
+        let (text, kept) = trim_noise_words(chars, 0.85, 2.3);
+        assert_eq!(text, "CQ DE");
+        assert_eq!(kept.len(), 5);
+        // Nothing is dropped when every word touches the core.
+        let chars = at("CQ DE", &[0.9, 1.4, 1.6, 1.8, 2.0]);
+        assert_eq!(trim_noise_words(chars, 0.9, 2.2).0, "CQ DE");
+    }
+
+    #[test]
+    fn keyed_core_ignores_short_noise_spikes() {
+        let rate = 1000.0f32;
+        let mut env = vec![0.05f32; 3000];
+        // Two 10 ms spikes of noise, and keying from 1.0 s to 2.0 s.
+        env[200..210].fill(1.0);
+        env[2600..2610].fill(1.0);
+        env[1000..2000].fill(1.0);
+        let (start, end) = keyed_core(&env, rate).unwrap();
+        assert!((start - 1.0).abs() < 0.01, "{start}");
+        assert!((end - 2.0).abs() < 0.01, "{end}");
     }
 }
