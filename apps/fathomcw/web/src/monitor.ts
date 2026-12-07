@@ -6,6 +6,32 @@ export const MONITOR_WIDTHS = [100, 250, 500, 0] as const
 
 export const MONITOR_KEY = "fathom.monitor"
 
+/** Narrowest and widest Listen filter that drag, wheel and Ctrl+Up/Down reach. */
+export const MIN_LISTEN_HZ = 20
+export const MAX_LISTEN_HZ = 700
+
+/** Wheel and Ctrl+Up/Down steps: fine where it matters, coarse at the wide end. */
+export const LISTEN_STEPS = [20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 700] as const
+
+/** A width from anywhere (drag, saved settings): 0 is Wide, otherwise whole Hz in range. */
+export function clampWidth(widthHz: number): number {
+  if (!Number.isFinite(widthHz) || widthHz <= 0) return 0
+  return Math.round(Math.min(Math.max(widthHz, MIN_LISTEN_HZ), MAX_LISTEN_HZ))
+}
+
+/** One step wider (+1) or narrower (-1). Narrowing Wide lands on the widest filter. */
+export function stepWidth(widthHz: number, direction: 1 | -1): number {
+  const width = clampWidth(widthHz)
+  if (width === 0) return direction < 0 ? MAX_LISTEN_HZ : 0
+  if (direction > 0) return LISTEN_STEPS.find((step) => step > width) ?? MAX_LISTEN_HZ
+  return [...LISTEN_STEPS].reverse().find((step) => step < width) ?? MIN_LISTEN_HZ
+}
+
+/** Dragging a passband edge: the filter stays centred on the station, so the width is twice the distance. */
+export function widthFromEdge(centerHz: number, edgeHz: number): number {
+  return clampWidth(Math.max(2 * Math.abs(edgeHz - centerHz), MIN_LISTEN_HZ))
+}
+
 /** `agc`: level the station with the listening AGC (see agc-worklet.js). */
 export type MonitorPrefs = { widthHz: number; volume: number; agc: boolean }
 
@@ -15,9 +41,9 @@ export function readMonitor(raw: string | null): MonitorPrefs {
   if (!raw) return { ...DEFAULT_MONITOR }
   try {
     const parsed = JSON.parse(raw) as Partial<MonitorPrefs>
-    const widthHz = (MONITOR_WIDTHS as readonly number[]).includes(parsed.widthHz as number)
-      ? (parsed.widthHz as number)
-      : DEFAULT_MONITOR.widthHz
+    const saved = parsed.widthHz
+    const widthHz =
+      typeof saved === "number" && (saved === 0 || (saved >= MIN_LISTEN_HZ && saved <= MAX_LISTEN_HZ)) ? clampWidth(saved) : DEFAULT_MONITOR.widthHz
     const volume =
       typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1 ? parsed.volume : DEFAULT_MONITOR.volume
     const agc = typeof parsed.agc === "boolean" ? parsed.agc : DEFAULT_MONITOR.agc

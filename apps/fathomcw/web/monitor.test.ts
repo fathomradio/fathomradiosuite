@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { DEFAULT_MONITOR, chainGain, monitorCenter, monitorGain, monitorLevel, monitorStages, readMonitor, writeMonitor } from "./src/monitor.ts"
+import { DEFAULT_MONITOR, chainGain, monitorCenter, monitorGain, monitorLevel, monitorStages, clampWidth, stepWidth, widthFromEdge, MIN_LISTEN_HZ, MAX_LISTEN_HZ, readMonitor, writeMonitor } from "./src/monitor.ts"
 import { describeFeed, feedable } from "./src/spot-feed.ts"
 import type { Spot } from "./src/types.ts"
 
@@ -43,7 +43,10 @@ test("monitor prefs round-trip and reject junk", () => {
   assert.deepEqual(readMonitor(writeMonitor({ widthHz: 0, volume: 0, agc: false })), { widthHz: 0, volume: 0, agc: false })
   // Settings saved before the AGC existed turn it on.
   assert.deepEqual(readMonitor('{"widthHz":100,"volume":0.8}'), { widthHz: 100, volume: 0.8, agc: true })
-  assert.deepEqual(readMonitor('{"widthHz":333,"volume":9}'), DEFAULT_MONITOR)
+  assert.deepEqual(readMonitor('{"widthHz":900,"volume":9}'), DEFAULT_MONITOR)
+  assert.deepEqual(readMonitor('{"widthHz":5,"volume":0.5}'), DEFAULT_MONITOR)
+  // Any width a drag or the wheel can make is kept.
+  assert.equal(readMonitor('{"widthHz":333,"volume":0.5}').widthHz, 333)
   assert.deepEqual(readMonitor("not json"), DEFAULT_MONITOR)
 })
 
@@ -77,4 +80,40 @@ test("with the AGC levelling, the filter makeup is not applied twice", () => {
   assert.equal(monitorLevel(true, 0.5, true, 40), monitorGain(true, 0.5))
   assert.equal(monitorLevel(true, 0.5, false, 40), monitorGain(true, 0.5) * 40)
   assert.equal(monitorLevel(false, 0.5, true, 40), 0)
+})
+
+test("wheel and Ctrl+Up/Down step the Listen width from 20 to 700 Hz", () => {
+  assert.equal(stepWidth(250, 1), 300)
+  assert.equal(stepWidth(250, -1), 200)
+  assert.equal(stepWidth(20, -1), MIN_LISTEN_HZ, "stops at the narrowest")
+  assert.equal(stepWidth(700, 1), MAX_LISTEN_HZ, "stops at the widest")
+  assert.equal(stepWidth(0, -1), MAX_LISTEN_HZ, "narrowing Wide gives the widest filter")
+  assert.equal(stepWidth(0, 1), 0)
+  // A dragged width between steps moves to the next step.
+  assert.equal(stepWidth(333, 1), 400)
+  assert.equal(stepWidth(333, -1), 300)
+  let width = 250
+  for (let n = 0; n < 30; n += 1) width = stepWidth(width, -1)
+  assert.equal(width, 20)
+})
+
+test("dragging a passband edge sets a width centred on the station", () => {
+  assert.equal(widthFromEdge(600, 700), 200)
+  assert.equal(widthFromEdge(600, 500), 200, "either edge")
+  assert.equal(widthFromEdge(600, 603), MIN_LISTEN_HZ)
+  assert.equal(widthFromEdge(600, 2000), MAX_LISTEN_HZ)
+  assert.equal(widthFromEdge(-450, -400), 100, "signed I/Q offsets")
+  assert.equal(clampWidth(Number.NaN), 0)
+  assert.equal(clampWidth(123.4), 123)
+})
+
+test("every width from 20 to 700 Hz keeps the station flat and cuts a neighbour", () => {
+  const rate = 48_000
+  for (const width of [20, 40, 700]) {
+    const stages = monitorStages(600, width, rate)
+    const peak = chainGain(stages, 600, rate)
+    const rel = (hz: number) => db(chainGain(stages, hz, rate) / peak)
+    assert.ok(rel(600 + width / 4) > -1, `${width} Hz inside ${rel(600 + width / 4).toFixed(2)}`)
+    assert.ok(rel(600 + 1.5 * width) < -20, `${width} Hz neighbour ${rel(600 + 1.5 * width).toFixed(1)}`)
+  }
 })

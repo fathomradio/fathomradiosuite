@@ -7,6 +7,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop following; close a panel"],
   ["← / →", "Nudge RIT (or the dial without a radio) 10 Hz; Shift for 50 Hz"],
   ["L", "Listen to the followed station (live, or while a recording plays)"],
+  ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen filter (20 to 700 Hz)"],
   ["C", "Copy the followed call, to paste into your logger"],
   ["R", "Start or stop recording"],
   ["Space", "Play or pause a recording (Offline); pause or run the waterfall (Live)"],

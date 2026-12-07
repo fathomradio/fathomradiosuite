@@ -15,6 +15,7 @@ Everything you set is kept between runs. **Settings** (or `S`) opens one drawer 
 | `←` / `→` | Nudge RIT (or the dial with no radio); Shift for a bigger step |
 | `Esc` | Stop following, or close a panel |
 | `L` | Listen to the followed station |
+| `Ctrl+↑` / `Ctrl+↓` | Widen / narrow the Listen filter |
 | `C` | Copy its call for your logger |
 | `R` | Start or stop recording |
 | `Space` | Pause the waterfall |
@@ -101,7 +102,7 @@ The dev server is [http://127.0.0.1:43117](http://127.0.0.1:43117). Choose **Off
 
 **Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q. Listen is for receiver audio only.
 
-**Listen.** Press Listen (or `L`) to hear the followed station through a 100, 250 or 500 Hz filter. With AGC ticked (the default) the station is levelled after that filter, so a loud neighbour cannot pull it down, and loud and weak stations sound alike. The AGC looks 5 ms ahead, so the first dit of a loud station does not thump; it holds its gain for a second through the gaps, so the noise does not swell between dits; then it climbs back slowly, and hopping to another station starts it afresh. It never adds more than 60 dB, so an empty band stays quiet. Untick AGC to hear the true levels.
+**Listen.** Press Listen (or `L`) to hear the followed station through a filter from 20 to 700 Hz wide (or Wide). While you listen, the filter is drawn on the waterfall: drag either edge to set its width, turn the mouse wheel over it to step it, or press `Ctrl+↑` / `Ctrl+↓`. The width is saved. With AGC ticked (the default) the station is levelled after that filter, so a loud neighbour cannot pull it down, and loud and weak stations sound alike. The AGC looks 5 ms ahead, so the first dit of a loud station does not thump; it holds its gain for a second through the gaps, so the noise does not swell between dits; then it climbs back slowly, and hopping to another station starts it afresh. It never adds more than 60 dB, so an empty band stays quiet. Untick AGC to hear the true levels.
 
 **Record.** While the input runs, Record saves it to a 24-bit WAV, stereo for I/Q. The file is named with the UTC time and the dial (`fathom-20261206-0612Z-7025.000kHz-iq.wav`), and a LIST/INFO chunk inside it carries the same facts as tags: `CALL` (your call, when set), `QTH` (your PSK Reporter grid, when set), `QRG` (dial or I/Q centre in kHz), `CHAN` (`I/Q` or `audio`), plus `ICRD` and `ISFT`. Offline reads the tags first, so a renamed recording still reopens as I/Q on its dial. **Play last** opens the newest recording in Offline without a trip through Downloads; **Loop** repeats it and **Info** shows its format and tags. A recording stops by itself at 400 MB, about 46 minutes of 48 kHz audio or 23 minutes of I/Q.
 

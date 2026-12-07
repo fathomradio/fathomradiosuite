@@ -27,7 +27,7 @@ import {
 } from "./spots-view"
 import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
-import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY } from "./monitor"
+import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
   Recorder,
   dialFromName,
@@ -1179,6 +1179,49 @@ export default function App() {
     player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume, monitorPrefs.agc)
   }, [player, focusOffset, monitorPrefs, listening])
 
+  // The Listen filter, drawn on the waterfall while listening: drag its edges,
+  // or turn the wheel over it, to set the width.
+  const listenCenter =
+    mode === "offline" && player ? focusOffset : live && !inputFormat.iq ? monitorHz : null
+  const passband = (() => {
+    if (!listening || !analysis || listenCenter === null || !(monitorPrefs.widthHz > 0)) return null
+    const spec = analysis.spectrogram
+    const at = (hz: number) => fractionInView(hz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    const a = at(listenCenter - monitorPrefs.widthHz / 2)
+    const b = at(listenCenter + monitorPrefs.widthHz / 2)
+    if (a === null || b === null) return null
+    const left = Math.min(a, b)
+    const right = Math.max(a, b)
+    if (right < 0 || left > 1) return null
+    return { centerHz: listenCenter, left, right }
+  })()
+  function hzAtClientX(clientX: number): number | null {
+    const canvas = waterfallRef.current
+    if (!canvas || !analysis) return null
+    const spec = analysis.spectrogram
+    const rect = canvas.getBoundingClientRect()
+    return offsetHzInView((clientX - rect.left) / (rect.width || 1), spec.freqMinHz, spec.binHz, spec.bins, shownView)
+  }
+  const wheelRef = useRef<(event: WheelEvent) => void>(() => {})
+  wheelRef.current = (event: WheelEvent) => {
+    const canvas = waterfallRef.current
+    if (!passband || !canvas || event.deltaY === 0) return
+    const rect = canvas.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / (rect.width || 1)
+    // A narrow filter is a sliver at low zoom, so the wheel works near it too.
+    const margin = Math.max(12 / (rect.width || 1), (passband.right - passband.left) / 4)
+    if (x < passband.left - margin || x > passband.right + margin) return
+    event.preventDefault()
+    setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.deltaY < 0 ? 1 : -1) }))
+  }
+  useEffect(() => {
+    const canvas = waterfallRef.current
+    if (!canvas) return
+    const onWheel = (event: WheelEvent) => wheelRef.current(event)
+    canvas.addEventListener("wheel", onWheel, { passive: false })
+    return () => canvas.removeEventListener("wheel", onWheel)
+  }, [])
+
   useEffect(() => {
     try {
       localStorage.setItem(PSK_KEY, JSON.stringify(pskSettings))
@@ -1620,6 +1663,12 @@ export default function App() {
   keyRef.current = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
+    if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      // Ctrl+Up widens the Listen filter, Ctrl+Down narrows it.
+      event.preventDefault()
+      setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.key === "ArrowUp" ? 1 : -1) }))
+      return
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return
     const key = event.key
     if (key === "ArrowUp" || key === "ArrowDown") {
@@ -1872,6 +1921,42 @@ export default function App() {
             </div>
           ))}
         </div>
+        {passband ? (
+          <div
+            className="pointer-events-none absolute inset-y-0 z-10 border-x-2 border-amber/90 bg-amber/15"
+            style={{ left: `${passband.left * 100}%`, width: `${(passband.right - passband.left) * 100}%` }}
+            data-testid="listen-passband"
+            data-width={monitorPrefs.widthHz}
+          >
+            <span className="absolute bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-1 font-mono text-[10px] leading-4 text-amber">
+              {monitorPrefs.widthHz} Hz
+            </span>
+            {(["low", "high"] as const).map((side) => (
+              <div
+                key={side}
+                className={`pointer-events-auto absolute inset-y-0 w-2 cursor-ew-resize hover:bg-amber/40 ${side === "low" ? "-left-1" : "-right-1"}`}
+                role="slider"
+                aria-label={`Listen filter ${side === "low" ? "lower" : "upper"} edge`}
+                aria-valuemin={20}
+                aria-valuemax={700}
+                aria-valuenow={monitorPrefs.widthHz}
+                title="Drag to set the Listen filter width (20 to 700 Hz). The wheel over the passband steps it."
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                }}
+                onPointerMove={(event) => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+                  const hz = hzAtClientX(event.clientX)
+                  if (hz === null) return
+                  const widthHz = widthFromEdge(passband.centerHz, hz)
+                  setMonitorPrefs((p) => (p.widthHz === widthHz ? p : { ...p, widthHz }))
+                }}
+                onClick={(event) => event.stopPropagation()}
+              />
+            ))}
+          </div>
+        ) : null}
         <div className="pointer-events-none absolute inset-x-0 bottom-5 h-6" aria-label="Bookmarks">
           {bookmarkFlags.map(({ bookmark, left }) => (
             <button
@@ -2062,14 +2147,17 @@ export default function App() {
               <select
                 className={sel}
                 aria-label="Listen filter width"
+                title="Listen filter width. Ctrl+Up / Ctrl+Down, the mouse wheel over the passband, or its edges on the waterfall set any width from 20 to 700 Hz."
                 value={monitorPrefs.widthHz}
                 onChange={(event) => setMonitorPrefs((p) => ({ ...p, widthHz: Number(event.target.value) }))}
               >
-                {MONITOR_WIDTHS.map((width) => (
-                  <option key={width} value={width}>
-                    {width ? `${width} Hz` : "Wide"}
-                  </option>
-                ))}
+                {[...MONITOR_WIDTHS, ...((MONITOR_WIDTHS as readonly number[]).includes(monitorPrefs.widthHz) ? [] : [monitorPrefs.widthHz])]
+                  .sort((a, b) => (a || 1e9) - (b || 1e9))
+                  .map((width) => (
+                    <option key={width} value={width}>
+                      {width ? `${width} Hz` : "Wide"}
+                    </option>
+                  ))}
               </select>
               <label
                 className="flex items-center gap-1"
