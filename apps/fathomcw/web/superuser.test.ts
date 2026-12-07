@@ -5,7 +5,7 @@ import { BANDS, bandTarget, rememberBand } from "./src/bands.ts"
 import { DEFAULT_PREFS, exportSettings, readBackup, readPrefs, startingMode, writePrefs } from "./src/prefs.ts"
 
 test("watch list patterns", () => {
-  const rules = parseWatchList("VP8*, *\/MM  K1A?C\n# friends\nW1AW # club\nbad-entry jA*")
+  const rules = parseWatchList("VP8*, */MM  K1A?C\n# friends\nW1AW # club\nbad-entry jA*")
   assert.deepEqual(rules.map((r) => r.text), ["VP8*", "*/MM", "K1A?C", "W1AW", "JA*"])
   assert.ok(watched("vp8ldx", rules))
   assert.ok(watched("G4AABC/MM", rules))

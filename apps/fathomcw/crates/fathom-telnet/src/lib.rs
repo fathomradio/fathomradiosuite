@@ -208,6 +208,30 @@ impl Default for ClientFilter {
     }
 }
 
+/// A logger's `SKIMMER/QSY`: the station's frequency in hertz, and where the
+/// tuner sends back whether the radio moved. The logger is answered only
+/// once it has, so it is never told "QSY" for a radio that is not there.
+pub type QsyRequest = (f64, std::sync::mpsc::Sender<Result<(), String>>);
+
+/// How long a QSY may take before the logger is told it is still pending.
+const QSY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn qsy_outcome(qsy: Option<&std::sync::mpsc::Sender<QsyRequest>>, khz: f64) -> String {
+    let Some(tx) = qsy else {
+        return "QSY ignored: no radio connected".to_string();
+    };
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+    if tx.send((khz * 1000.0, reply_tx)).is_err() {
+        return "QSY ignored: no radio connected".to_string();
+    }
+    let outcome = tokio::task::spawn_blocking(move || reply_rx.recv_timeout(QSY_WAIT)).await;
+    match outcome {
+        Ok(Ok(Ok(()))) => format!("QSY {khz:.1}"),
+        Ok(Ok(Err(err))) => format!("QSY ignored: {err}"),
+        _ => format!("QSY {khz:.1} pending: the radio has not answered yet"),
+    }
+}
+
 pub async fn serve(
     addr: String,
     spots: broadcast::Sender<String>,
@@ -215,7 +239,7 @@ pub async fn serve(
     identity: TelnetIdentity,
     ready: Arc<AtomicBool>,
     clients: Arc<AtomicUsize>,
-    qsy: Option<std::sync::mpsc::Sender<f64>>,
+    qsy: Option<std::sync::mpsc::Sender<QsyRequest>>,
 ) -> Result<(), String> {
     let listener = TcpListener::bind(&addr)
         .await
@@ -242,7 +266,7 @@ async fn session(
     mut spots: broadcast::Receiver<String>,
     history: Arc<Mutex<SpotHistory>>,
     identity: &TelnetIdentity,
-    qsy: Option<std::sync::mpsc::Sender<f64>>,
+    qsy: Option<std::sync::mpsc::Sender<QsyRequest>>,
 ) -> io::Result<()> {
     let _ = arm_keepalive(&socket);
     let (read, mut write) = socket.into_split();
@@ -323,10 +347,10 @@ async fn session(
                         write.flush().await?;
                     }
                     Command::Qsy(khz) => {
-                        let reply = match &qsy {
-                            _ if !(khz.is_finite() && khz >= 30.0) => "QSY ignored: not a frequency".to_string(),
-                            Some(tx) if tx.send(khz * 1000.0).is_ok() => format!("QSY {khz:.1}"),
-                            _ => "QSY ignored: no radio connected".to_string(),
+                        let reply = if !(khz.is_finite() && khz >= 30.0) {
+                            "QSY ignored: not a frequency".to_string()
+                        } else {
+                            qsy_outcome(qsy.as_ref(), khz).await
                         };
                         write.write_all(format!("{reply}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
                         write.flush().await?;
@@ -1199,6 +1223,33 @@ mod tests {
         let mut denied = String::new();
         lines.read_line(&mut denied).await.unwrap();
         assert!(denied.contains("Password not recognized"), "{denied}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn qsy_is_answered_with_what_the_radio_did() {
+        assert_eq!(
+            qsy_outcome(None, 7025.0).await,
+            "QSY ignored: no radio connected"
+        );
+        let (tx, rx) = std::sync::mpsc::channel::<QsyRequest>();
+        let tuner = std::thread::spawn(move || {
+            let (hz, reply) = rx.recv().unwrap();
+            assert_eq!(hz, 7_025_000.0);
+            reply.send(Ok(())).unwrap();
+            let (_, reply) = rx.recv().unwrap();
+            reply.send(Err("no radio connected".into())).unwrap();
+        });
+        assert_eq!(qsy_outcome(Some(&tx), 7025.0).await, "QSY 7025.0");
+        assert_eq!(
+            qsy_outcome(Some(&tx), 7026.0).await,
+            "QSY ignored: no radio connected"
+        );
+        tuner.join().unwrap();
+        // The tuner is gone: nobody can move the radio.
+        assert_eq!(
+            qsy_outcome(Some(&tx), 7027.0).await,
+            "QSY ignored: no radio connected"
+        );
     }
 
     #[tokio::test]

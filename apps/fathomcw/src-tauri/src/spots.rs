@@ -31,7 +31,7 @@ pub struct SpotDesk {
     /// `FATHOM_TELNET` was set, so the address comes from there, not the page.
     env_addr: bool,
     identity: TelnetIdentity,
-    qsy_tx: std::sync::mpsc::Sender<f64>,
+    qsy_tx: std::sync::mpsc::Sender<fathom_telnet::QsyRequest>,
     port_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     spotter: Arc<Mutex<String>>,
     history: Arc<Mutex<SpotHistory>>,
@@ -120,7 +120,7 @@ impl SpotDesk {
         let spotter = Arc::new(Mutex::new(saved.call.clone()));
         let logger = Arc::new(fathom_telnet::LoggerDesk::new());
         let dial_khz = Arc::new(Mutex::new(0.0));
-        let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
+        let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<fathom_telnet::QsyRequest>();
         let identity = TelnetIdentity {
             spotter: Arc::clone(&spotter),
             version: env!("CARGO_PKG_VERSION").into(),
@@ -317,7 +317,7 @@ impl SpotDesk {
 /// Keeps `SKIMMER/SETT` on the radio's dial and turns the radio for `SKIMMER/QSY`.
 fn cat_bridge(
     watch: CatWatch,
-    qsy: std::sync::mpsc::Receiver<f64>,
+    qsy: std::sync::mpsc::Receiver<fathom_telnet::QsyRequest>,
     dial_khz: Arc<Mutex<f64>>,
     tune: Arc<Mutex<Tune>>,
     map: Arc<Mutex<DialMap>>,
@@ -326,9 +326,9 @@ fn cat_bridge(
         match qsy.recv_timeout(Duration::from_secs(1)) {
             // The logger sends the station's frequency. The radio gets the dial
             // that puts it on the sidetone, the same as a click on the waterfall.
-            Ok(hz) => {
+            Ok((hz, reply)) => {
                 let dial = qsy_dial(&tune.lock(), map.lock().radio_hz(hz));
-                let _ = watch.qsy(dial);
+                let _ = reply.send(watch.qsy(dial));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,

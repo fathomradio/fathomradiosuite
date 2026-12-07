@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
-import { hasTauri, RadioSetup, readRig, rigLabel, type RigSnapshot } from "./radio"
+import { RadioSetup } from "./radio"
+import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
@@ -40,6 +41,7 @@ import {
   type WavInfo,
 } from "./recorder"
 import { Drawer, Field, Group, inputClass } from "./components/Drawer"
+import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
@@ -195,6 +197,8 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(() => startingMode(savedPrefs(), hasTauri()))
   const [settingsTab, setSettingsTab] = useState("station")
   const [helpOpen, setHelpOpen] = useState(false)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
   const [alerts, setAlerts] = useState<{ id: number; call: string; khz: number; rfHz?: number }[]>([])
   const alertMemory = useRef<AlertMemory>(new Map())
   const [systemTheme, setSystemTheme] = useState<SystemTheme | null>(null)
@@ -310,6 +314,7 @@ export default function App() {
   const reopeningRef = useRef(false)
   const browserInputsRef = useRef<{ id: string; label: string }[]>([])
   const startMicRef = useRef<(deviceId: string) => Promise<void>>(async () => {})
+  const stopMicRef = useRef<() => void>(() => {})
   const micLive = useRef(false)
   micLive.current = live
   const followServer = useRef(savedPrefs().startMode !== "offline")
@@ -555,7 +560,7 @@ export default function App() {
 
   useEffect(() => {
     if (mode === "live" && !listener) return
-    stopMic()
+    stopMicRef.current()
     setLive(false)
   }, [mode, listener])
 
@@ -963,6 +968,7 @@ export default function App() {
     await refreshBrowserInputs()
   }
   startMicRef.current = startMic
+  stopMicRef.current = stopMic
 
   // Start the input at launch when the operator asked for that.
   const autoStarted = useRef(false)
@@ -1811,6 +1817,68 @@ export default function App() {
     if (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)) return ((spot.rfHz + ritHz) / 1000).toFixed(1)
     return spot.frequencyKhz.toFixed(1)
   }
+  /** Right-click on a station or spot: tune, listen, copy, bookmark. */
+  function openMenu(x: number, y: number, rf: number, call: string, tuneIt: () => void) {
+    const khz = rf / 1000
+    const canListen = Boolean((live && !inputFormat.iq) || (player && mode === "offline"))
+    const items: MenuItem[] = [{ label: "Tune the radio here", hint: "Enter", onSelect: tuneIt }]
+    if (canListen) {
+      items.push({
+        label: listening ? "Listen here (already on)" : "Listen here",
+        hint: "L",
+        onSelect: () => {
+          setSelectedRf(rf)
+          setListening(true)
+        },
+      })
+    }
+    if (call) items.push({ label: `Copy ${call}`, hint: "C", onSelect: () => void copyText(call, `Copied ${call}. Paste it into your logger.`) })
+    items.push({ label: `Copy ${khz.toFixed(1)} kHz`, onSelect: () => void copyText(khz.toFixed(1), `Copied ${khz.toFixed(1)} kHz.`) })
+    items.push({
+      label: "Bookmark",
+      hint: "B",
+      onSelect: () => {
+        setPrefs((old) => ({ ...old, bookmarks: addBookmark(old.bookmarks, khz, call) }))
+        setStatus(`Bookmarked ${call ? `${call} at ` : ""}${khz.toFixed(2)} kHz. Rename it in Settings → Bookmarks.`)
+      },
+    })
+    setMenu({ x, y, title: call ? `${call}  ${khz.toFixed(1)} kHz` : `${khz.toFixed(1)} kHz`, items })
+  }
+
+  async function copyText(text: string, done: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus(done)
+    } catch {
+      setStatus(`Could not reach the clipboard: ${text}`)
+    }
+  }
+
+  function menuFromWaterfall(event: ReactMouseEvent<HTMLCanvasElement>) {
+    event.preventDefault()
+    if (!analysis) return
+    const spec = analysis.spectrogram
+    const rect = event.currentTarget.getBoundingClientRect()
+    const hz = offsetHzInView((event.clientX - rect.left) / (rect.width || 1), spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    let rf: number
+    try {
+      rf = rfHz(shownDial * 1000, hz, tune)
+    } catch {
+      return
+    }
+    const hit = stationAt(marks, rf, 40)
+    setSelectedRf(hit ? hit.rfHz : rf)
+    const tuneIt = () => void (hit ? pickStation(hit, true) : clickOffset(hz))
+    openMenu(event.clientX, event.clientY, hit ? hit.rfHz : rf, hit?.call ?? "", tuneIt)
+  }
+
+  function menuFromSpot(event: ReactMouseEvent, spot: Spot) {
+    event.preventDefault()
+    const rf = typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz + ritHz : spot.frequencyKhz * 1000
+    if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+    openMenu(event.clientX, event.clientY, rf, spot.callsign, () => void clickSpot(spot))
+  }
+
   function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean, force = false) {
     if (!analysis) return
     const spec = analysis.spectrogram
@@ -1886,18 +1954,20 @@ export default function App() {
         <canvas
           ref={spectrumRef}
           className="h-16 w-full cursor-crosshair bg-abyss"
-          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom."
+          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
           onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+          onContextMenu={menuFromWaterfall}
         />
       ) : null}
       <div className="relative min-h-0 flex-1">
         <canvas
           ref={waterfallRef}
           className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
-          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom."
+          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
           onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+          onContextMenu={menuFromWaterfall}
         />
         {player && analysis ? (
           <>
@@ -2428,6 +2498,7 @@ export default function App() {
                     }
                   }}
                   onDoubleClick={() => void clickSpot(spot)}
+                  onContextMenu={(event) => menuFromSpot(event, spot)}
                 >
                   <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
                   <td
@@ -3620,6 +3691,7 @@ export default function App() {
         ) : null}
       </Drawer>
       <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
+      <ContextMenu menu={menu} onClose={closeMenu} />
     </div>
   )
 }

@@ -719,11 +719,11 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     };
     let telnet_ready_task = Arc::clone(&telnet_ready);
     let telnet_clients_task = Arc::clone(&telnet_clients);
-    let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<f64>();
+    let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<telnet::QsyRequest>();
     let qsy_state = Arc::clone(&state);
     std::thread::spawn(move || {
-        while let Ok(hz) = qsy_rx.recv() {
-            apply_skimmer_qsy(&qsy_state, hz);
+        while let Ok((hz, reply)) = qsy_rx.recv() {
+            let _ = reply.send(apply_skimmer_qsy(&qsy_state, hz));
         }
     });
     tokio::spawn(async move {
@@ -2167,23 +2167,30 @@ fn pref_value(state: &AppState) -> Value {
 /// `SKIMMER/QSY` from a logger. The logger sends the station's frequency; the
 /// radio or rtl_tcp center gets the dial that puts it on the sidetone, the
 /// same as click-to-tune in the page.
-fn apply_skimmer_qsy(state: &AppState, station_hz: f64) {
+fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<(), String> {
     let has_cat = state.cat.lock().link.is_some();
     let hz = skimmer_qsy_dial(state, station_hz, has_cat);
     if has_cat {
-        match tune_radio_hz(state, hz) {
-            Ok(()) => tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig"),
-            Err(err) => tracing::warn!(%err, "SKIMMER/QSY did not tune"),
-        }
-        return;
+        return match tune_radio_hz(state, hz) {
+            Ok(()) => {
+                tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig");
+                Ok(())
+            }
+            Err(err) => {
+                tracing::warn!(%err, "SKIMMER/QSY did not tune");
+                Err(err)
+            }
+        };
     }
-    if let Some(tx) = state.rtl_tune.lock().clone() {
-        if tx.send(hz.round() as u64).is_err() {
-            tracing::warn!("SKIMMER/QSY had no rtl_tcp stream");
-        } else {
-            tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rtl center");
-        }
+    let Some(tx) = state.rtl_tune.lock().clone() else {
+        return Err("no radio connected".into());
+    };
+    if tx.send(hz.round() as u64).is_err() {
+        tracing::warn!("SKIMMER/QSY had no rtl_tcp stream");
+        return Err("no rtl_tcp stream".into());
     }
+    tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rtl center");
+    Ok(())
 }
 
 /// Sets the radio's dial. A poll in progress finishes first; only a radio
@@ -2497,7 +2504,9 @@ mod tests {
             if let Err(err) = tune_radio_hz(&state, hz) {
                 failures.push(err);
             }
-            apply_skimmer_qsy(&state, 7_010_000.0 + n as f64 * 100.0);
+            if let Err(err) = apply_skimmer_qsy(&state, 7_010_000.0 + n as f64 * 100.0) {
+                failures.push(err);
+            }
             std::thread::sleep(Duration::from_millis(3));
         }
         stop.store(true, Ordering::Relaxed);
@@ -3027,11 +3036,20 @@ mod tests {
         let state = test_state();
         let (tx, rx) = std::sync::mpsc::channel();
         *state.rtl_tune.lock() = Some(tx);
-        apply_skimmer_qsy(&state, 14_025_000.0);
+        apply_skimmer_qsy(&state, 14_025_000.0).unwrap();
         assert_eq!(rx.try_recv().unwrap(), 14_024_400, "600 Hz below on CW");
         *state.tune.lock() = tune_from_flags(700.0, "lsb", "suppressed", None).unwrap();
-        apply_skimmer_qsy(&state, 7_025_000.0);
+        apply_skimmer_qsy(&state, 7_025_000.0).unwrap();
         assert_eq!(rx.try_recv().unwrap(), 7_025_700, "LSB puts the center above");
+    }
+
+    /// With no radio and no rtl_tcp stream, a logger's QSY is refused, so the
+    /// telnet port can tell the logger instead of acking a tune that never happened.
+    #[test]
+    fn logger_qsy_with_no_radio_is_refused() {
+        let state = test_state();
+        let err = apply_skimmer_qsy(&state, 14_025_000.0).unwrap_err();
+        assert!(err.contains("no radio"), "{err}");
     }
 
     #[test]

@@ -40,26 +40,29 @@ Qualifying-run audio is public, and the answer text is not. The run is what gets
 
 ## Synthetic
 
-SNR is inside 500 Hz. The generator's noise is full-band, and the bench converts. Busted spots stayed at 0 in every row.
+SNR is inside 500 Hz. The generator's noise is full-band, and the bench converts. "Before" is this table as last published, ahead of the decoder work in #14 to #35. Busted spots are 0 in every row.
 
-| Scenario | CER before | Call before | False before | CER after | Call after | False after | First spot |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| clean, +18 dB, 22 WPM | 0% | 100% | 0% | 0% | 100% | 0% | 5.76 s |
-| weak-0, 0 dB | 78% | 0% | 0% | 56% | 100% | 0% | 5.77 s |
+| Scenario | CER before | Call before | False before | CER now | Call now | False now | First spot |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| clean, +18 dB, 22 WPM | 0% | 100% | 0% | 0% | 100% | 0% | 5.78 s |
+| weak-0, 0 dB | 56% | 100% | 0% | 0% | 100% | 0% | 5.83 s |
 | weak-8, -8 dB | 100% | 0% | 0% | 100% | 0% | 0% | — |
 | weak-15, -15 dB | 100% | 0% | 0% | 100% | 0% | 0% | — |
-| speed-10, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 8.05 s |
-| speed-50, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 2.49 s |
-| hand, jitter 0.22, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 8.22 s |
-| qsb, 0.4 Hz, depth 0.75 | 44% | 0% | 0% | 100% | 0% | 0% | — |
-| qrn, 8 crashes/s, +10 dB | 0% | 100% | 0% | 0% | 100% | 0% | 6.32 s |
-| qrm-70, two calls, +6 dB | 22% | 100% | 0% | 25% | 100% | 0% | 6.20 s |
-| chirp, 45 Hz, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 5.01 s |
-| pileup, six stations | 35% | 67% | 20% | 32% | 67% | 0% | 4.80 s |
-| weak-6 | 100% | 0% | 0% | 100% | 0% | 0% | — |
-| weak-6 with W1AW in the prior | 100% | 0% | 0% | 100% | 0% | 0% | — |
+| speed-10, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 8.07 s |
+| speed-50, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 2.50 s |
+| hand, jitter 0.22, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 8.23 s |
+| qsb, 0.4 Hz, depth 0.75 | 100% | 0% | 0% | 11% | 100% | 0% | 5.85 s |
+| qrn, 8 crashes/s, +10 dB | 0% | 100% | 0% | 0% | 100% | 0% | 6.33 s |
+| qrm-70, two calls, +6 dB | 25% | 100% | 0% | 0% | 100% | 0% | 6.21 s |
+| chirp, 45 Hz, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 5.02 s |
+| pileup, six stations | 32% | 67% | 0% | 4% | 100% | 0% | 5.90 s |
+| weak-6 | 100% | 0% | 0% | 56% | 100% | 0% | 5.75 s |
+| weak-6 with W1AW in the prior | 100% | 0% | 0% | 56% | 100% | 0% | 5.75 s |
+| ghosts, one carrier plus nine images | — | — | — | 23% | 100% | 0% | 6.28 s |
 
-The call list does not help at -6 dB, because that carrier produces no text to repair. The fade row still does not copy: a dip to a quarter of the carrier is held like silence, so the leveler does not follow it. A spot is published only when the call follows `DE`, `CQ`, or `TEST`, so the garbage calls on weak-8, the fade, and the pileup (`E5I`, `TA5H`, `F5S`, `TR4ADZD`) are not spotted. `CQ TEST K3AXLR K3AXLR` is spotted. Copy on those rows is unchanged.
+What changed, in order: a boxcar envelope (a matched filter for a keyed carrier) in place of the one-pole low-pass, votes across bandwidths, a semi-Markov segment reader, fade leveling, and a letter reader. The letter reader keeps the complex baseband, scores each mark by the phasor summed over the whole mark, reads whole letters over the Morse tree, and follows a fade. It runs only when no two looks agree on a call.
+
+The bench has one station per row. A wider sweep (12 calls, three fists, -2 to -8 dB) shows where the floor is now: about half the calls copy at -4 dB, a quarter at -6 dB, almost none at -8 dB. A spot still needs the call after `DE`, `CQ`, or `TEST`, and the live ledger needs two copies.
 
 ## Key-click ghosts
 
@@ -67,8 +70,8 @@ A 20 second slice of the 20 WPM W1AW file opened 23 channels on one 750 Hz tone.
 
 ## 192 kHz
 
-Release build, 1.5 seconds, 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. This host found 9 channels in 0.660 seconds, 73.3 ms per channel, 2.27 times realtime. That is not a Pi measurement.
+Release build, 1.5 seconds, 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. This host found 9 channels in 0.691 seconds, 76.8 ms per channel, 2.17 times realtime. That is not a Pi measurement. The letter reader costs about 15% more on a band full of weak stations; strong, copied stations never run it.
 
 ## What to try next
 
-A short Viterbi on dit and dah, for the fades and for anything below about 0 dB in 500 Hz. The leveler needs a way to follow a fade without turning a Farnsworth word gap into noise. The carrier tracker above is only the key-click gate.
+-8 dB. With the timing known, tracking the carrier's phase across a whole transmission instead of one mark at a time is worth about 3 dB more in simulation. Deep fades on a carrier that is only +2 dB at its peak still do not copy.

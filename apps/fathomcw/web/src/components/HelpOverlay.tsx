@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { X } from "lucide-react"
 
-export const SHORTCUTS: [string, string][] = [
+const SHORTCUTS: [string, string][] = [
   ["↑ / ↓", "Next station up or down the band"],
   ["Enter", "Tune the radio to the followed station"],
   ["Esc", "Stop following; close a panel"],
@@ -21,7 +21,7 @@ export const SHORTCUTS: [string, string][] = [
 ]
 
 /** Keys as they work on this page. On a listener page, R and L only work on a recording opened here. */
-export function shortcutsFor(listener: boolean): [string, string][] {
+function shortcutsFor(listener: boolean): [string, string][] {
   if (!listener) return SHORTCUTS
   return SHORTCUTS.map(([key, what]): [string, string] => {
     if (key === "L") return [key, "Listen to the followed station while a recording plays (the listener sends no audio)"]
