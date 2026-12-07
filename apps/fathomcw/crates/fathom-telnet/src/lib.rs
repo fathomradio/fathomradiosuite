@@ -771,6 +771,18 @@ pub const RESPOT_AFTER: Duration = Duration::from_secs(10 * 60);
 /// Two spots of one call this close together are the same station.
 pub const SAME_STATION_KHZ: f64 = 1.0;
 
+/// Lowest and highest spot frequency worth sending to a logger. Below the
+/// 2200 m band the dial was not a dial (a garbled CAT reply, or no radio);
+/// the top leaves room for microwave transverters.
+pub const SPOT_MIN_KHZ: f64 = 30.0;
+pub const SPOT_MAX_KHZ: f64 = 300_000_000.0;
+
+/// True when `khz` can be a real station's frequency.
+#[must_use]
+pub fn plausible_spot_khz(khz: f64) -> bool {
+    khz.is_finite() && (SPOT_MIN_KHZ..=SPOT_MAX_KHZ).contains(&khz)
+}
+
 /// Lets each confirmed station through once per [`RESPOT_AFTER`].
 ///
 /// The live decoder reports every station it still hears on each rescan, so a
@@ -790,6 +802,9 @@ impl SpotGate {
     /// True when this spot should go out now. Records it if so.
     pub fn admit(&mut self, spot: &fathom_core::Spot, now: SystemTime) -> bool {
         if !spot.confirmed || spot.callsign.trim().is_empty() {
+            return false;
+        }
+        if !plausible_spot_khz(spot.frequency_khz) {
             return false;
         }
         self.sent.retain(|(_, _, at)| {
@@ -1320,5 +1335,17 @@ mod tests {
         );
         assert!(!gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(599)));
         assert!(gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(601)));
+    }
+
+    #[test]
+    fn gate_never_spots_from_a_garbled_dial() {
+        let mut gate = SpotGate::new();
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        // What a TS-2000 with auto-info on produced: dial read as 3 Hz.
+        for khz in [-0.2, 0.3, 0.7, 1.6, 2.1, 7.026e25, f64::NAN] {
+            assert!(!gate.admit(&heard("W1AW", khz, true), t0), "{khz}");
+        }
+        assert!(gate.admit(&heard("W1AW", 136.5, true), t0));
+        assert!(gate.admit(&heard("W1AW", 10_368_100.0, true), t0));
     }
 }

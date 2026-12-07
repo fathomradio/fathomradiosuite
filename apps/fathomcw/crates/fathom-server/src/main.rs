@@ -2045,6 +2045,14 @@ fn judge(state: &AppState, spots: &[Spot]) -> QualityUpdate {
 }
 
 fn send_cluster(state: &AppState, spots: &[Spot]) {
+    // A garbled dial (Kenwood auto-info read as a reply gave 3 Hz) puts
+    // stations at 0.3 kHz. Loggers would take those as real.
+    let spots: Vec<Spot> = spots
+        .iter()
+        .filter(|spot| fathom_telnet::plausible_spot_khz(spot.frequency_khz))
+        .cloned()
+        .collect();
+    let spots = spots.as_slice();
     for spot in spots {
         let line = format_cluster_spot(&state.spotter, spot);
         println!("{line}");

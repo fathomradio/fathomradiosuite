@@ -70,7 +70,14 @@ pub struct Radio {
 
 enum Kind {
     Hamlib(hamlib_sys::Rig),
-    Stream { link: StreamLink, port: IoPort },
+    /// `carry` holds bytes of a Kenwood sentence that had not finished
+    /// arriving when the last answer was found, so the next read does not
+    /// start in the middle of one.
+    Stream {
+        link: StreamLink,
+        port: IoPort,
+        carry: Vec<u8>,
+    },
 }
 
 enum IoPort {
@@ -335,9 +342,16 @@ impl Radio {
                 Self::open_stream(link, StreamLink::Rigctld, host, port, "Hamlib NET rigctl")
             }
             RadioLink::Kenwood { host, port } => {
-                Self::open_stream(link, StreamLink::Kenwood, host, port, "Kenwood TS-2000")
+                let mut radio =
+                    Self::open_stream(link, StreamLink::Kenwood, host, port, "Kenwood TS-2000")?;
+                radio.kenwood_auto_info_off();
+                Ok(radio)
             }
-            RadioLink::KenwoodSerial { port, baud } => Self::open_serial(link, port, baud),
+            RadioLink::KenwoodSerial { port, baud } => {
+                let mut radio = Self::open_serial(link, port, baud)?;
+                radio.kenwood_auto_info_off();
+                Ok(radio)
+            }
             RadioLink::Flrig { host, port } => {
                 let mut radio = Self::open_stream(link, StreamLink::Flrig, host, port, "flrig")?;
                 if let Kind::Stream { port, .. } = &mut radio.kind {
@@ -381,6 +395,7 @@ impl Radio {
             kind: Kind::Stream {
                 link: stream_link,
                 port: IoPort::Tcp(stream),
+                carry: Vec::new(),
             },
             info: RadioInfo {
                 backend: backend.into(),
@@ -399,6 +414,7 @@ impl Radio {
             kind: Kind::Stream {
                 link: StreamLink::Kenwood,
                 port: IoPort::Serial(port),
+                carry: Vec::new(),
             },
             info: RadioInfo {
                 backend: "Kenwood TS-2000".into(),
@@ -406,6 +422,17 @@ impl Radio {
             },
             link,
         })
+    }
+
+    /// A Kenwood radio with auto-information on (`AI1`/`AI2`, often turned on
+    /// by another program sharing the port) sends `IF`, `FA`, and `MD`
+    /// sentences on its own. Ask it to stop; replies are matched by their
+    /// prefix anyway, so a radio that ignores this still reads correctly.
+    fn kenwood_auto_info_off(&mut self) {
+        if let Kind::Stream { port, .. } = &mut self.kind {
+            let _ = port.write_all(b"AI0;");
+            let _ = port.flush();
+        }
     }
 
     fn retry_dead<T>(
@@ -427,21 +454,29 @@ impl Radio {
         &self.info
     }
 
+    /// The dial in Hz. A reading outside [`plausible_dial_hz`] is an error,
+    /// never a dial: spots computed from it would be junk to every logger.
     pub fn frequency_hz(&mut self) -> Result<f64, String> {
-        self.retry_dead(Self::frequency_once)
+        let hz = self.retry_dead(Self::frequency_once)?;
+        if !plausible_dial_hz(hz) {
+            return Err(format!(
+                "radio reported an impossible dial ({hz} Hz); not using it"
+            ));
+        }
+        Ok(hz)
     }
 
     fn frequency_once(&mut self) -> Result<f64, String> {
         match &mut self.kind {
             Kind::Hamlib(rig) => rig.frequency_hz(),
-            Kind::Stream { link, port } => match link {
+            Kind::Stream { link, port, carry } => match link {
                 StreamLink::Rigctld => {
                     let line = rigctld(port, "f\n", 1)?.remove(0);
                     line.parse::<f64>()
                         .map_err(|_| format!("rigctld answered '{line}' for the frequency"))
                 }
                 StreamLink::Kenwood => {
-                    let line = command(port, "FA;")?;
+                    let line = kenwood_query(port, carry, "FA;", "FA")?;
                     parse_kenwood_freq(&line)
                 }
                 StreamLink::Flrig => flrig::get_vfo_hz(port),
@@ -451,13 +486,16 @@ impl Radio {
 
     pub fn set_frequency_hz(&mut self, hz: f64) -> Result<(), String> {
         let hz = hz.round();
+        if !plausible_dial_hz(hz) {
+            return Err(format!("{hz} Hz is not a dial a radio can be on"));
+        }
         self.retry_dead(move |radio| radio.set_frequency_once(hz))
     }
 
     fn set_frequency_once(&mut self, hz: f64) -> Result<(), String> {
         match &mut self.kind {
             Kind::Hamlib(rig) => rig.set_frequency_hz(hz),
-            Kind::Stream { link, port } => match link {
+            Kind::Stream { link, port, carry } => match link {
                 StreamLink::Rigctld => {
                     let reply = rigctld(port, &format!("F {hz:.0}\n"), 1)?.remove(0);
                     if reply.contains("RPRT") && !reply.contains("RPRT 0") {
@@ -465,7 +503,7 @@ impl Radio {
                     }
                     Ok(())
                 }
-                StreamLink::Kenwood => kenwood_set_frequency(port, hz),
+                StreamLink::Kenwood => kenwood_set_frequency(port, carry, hz),
                 StreamLink::Flrig => flrig::set_frequency_hz(port, hz),
             },
         }
@@ -478,7 +516,7 @@ impl Radio {
     fn mode_once(&mut self) -> Result<String, String> {
         match &mut self.kind {
             Kind::Hamlib(rig) => rig.mode_name(),
-            Kind::Stream { link, port } => match link {
+            Kind::Stream { link, port, carry } => match link {
                 StreamLink::Rigctld => {
                     // The mode, then the passband on a second line. Some
                     // rigctld stand-ins send only the mode, so the passband
@@ -490,7 +528,7 @@ impl Radio {
                     Ok(mode)
                 }
                 StreamLink::Kenwood => {
-                    let line = command(port, "MD;")?;
+                    let line = kenwood_query(port, carry, "MD;", "MD")?;
                     Ok(kenwood_mode_name(&line).to_string())
                 }
                 StreamLink::Flrig => flrig::get_mode(port),
@@ -505,7 +543,7 @@ impl Radio {
     fn set_cw_once(&mut self, passband_hz: i32) -> Result<(), String> {
         match &mut self.kind {
             Kind::Hamlib(rig) => rig.set_cw(passband_hz),
-            Kind::Stream { link, port } => match link {
+            Kind::Stream { link, port, carry } => match link {
                 StreamLink::Rigctld => {
                     let reply = rigctld(port, &format!("M CW {passband_hz}\n"), 1)?.remove(0);
                     if reply.contains("RPRT") && !reply.contains("RPRT 0") {
@@ -514,8 +552,14 @@ impl Radio {
                     Ok(())
                 }
                 StreamLink::Kenwood => {
-                    let _ = command(port, "MD3;")?;
-                    Ok(())
+                    // A set has no answer; read the mode back so a reply
+                    // cannot be left over for the next question.
+                    write_sentence(port, "MD3;")?;
+                    let line = kenwood_query(port, carry, "MD;", "MD")?;
+                    match kenwood_mode_name(&line) {
+                        "CW" => Ok(()),
+                        other => Err(format!("Kenwood stayed in {other} after MD3")),
+                    }
                 }
                 // The passband stays in the decoder's pitch offset, as it does
                 // for a Kenwood `MD` sentence. flrig only receives the mode name.
@@ -630,25 +674,87 @@ fn drain(stream: &mut IoPort) {
     stream.set_read_timeout(Some(IO_TIMEOUT));
 }
 
-fn command(stream: &mut IoPort, sentence: &str) -> Result<String, String> {
+fn write_sentence(stream: &mut IoPort, sentence: &str) -> Result<(), String> {
     stream
         .write_all(sentence.as_bytes())
         .map_err(|err| err.to_string())?;
     stream.flush().ok();
-    read_reply(stream)
+    Ok(())
 }
 
-/// Kenwood `FA` set often has no answer. Wait briefly, drop auto-info, then read `FA;` back.
-fn kenwood_set_frequency(stream: &mut IoPort, hz: f64) -> Result<(), String> {
-    let sentence = format!("FA{hz:011.0};");
-    stream
-        .write_all(sentence.as_bytes())
-        .map_err(|err| err.to_string())?;
-    stream.flush().ok();
-    stream.set_read_timeout(Some(Duration::from_millis(80)));
-    let _ = read_reply(stream);
+/// Sends `sentence` and returns the first answer that starts with `want`
+/// (`FA`, `MD`). Everything else on the line is skipped: `IF` and `AI`
+/// auto-information, `FB`, echoes. A partial sentence stays in `carry` for
+/// the next call. No answer in time is an error, never a guess.
+fn kenwood_query(
+    stream: &mut IoPort,
+    carry: &mut Vec<u8>,
+    sentence: &str,
+    want: &str,
+) -> Result<String, String> {
+    // Sentences that already finished arriving answer something earlier.
+    // Keep only a trailing fragment, which is the start of a newer one.
+    kenwood_drain(stream, carry);
+    write_sentence(stream, sentence)?;
+    let mut buf = [0_u8; 256];
+    let mut skipped = 0;
+    loop {
+        while let Some(text) = take_sentence(carry) {
+            if text == "?" {
+                return Err(format!("Kenwood answered '?' to {sentence}"));
+            }
+            if let Some(rest) = text.strip_prefix(want) {
+                if !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                    return Ok(text);
+                }
+            }
+            skipped += 1;
+            if skipped > 64 {
+                return Err(format!("Kenwood sent no {want} answer to {sentence}"));
+            }
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => return Err("connection closed".into()),
+            Ok(n) => carry.extend_from_slice(&buf[..n]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || err.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                return Err(format!("Kenwood timed out after '{sentence}'"));
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+        if carry.len() > 4096 {
+            carry.clear();
+            return Err(format!("Kenwood sent no {want} answer to {sentence}"));
+        }
+    }
+}
+
+/// Reads what is already waiting into `carry`, then drops every finished
+/// sentence and keeps only the unfinished tail.
+fn kenwood_drain(stream: &mut IoPort, carry: &mut Vec<u8>) {
+    stream.set_read_timeout(Some(Duration::from_millis(1)));
+    let mut buf = [0_u8; 256];
+    for _ in 0..16 {
+        match stream.read(&mut buf) {
+            Ok(n) if n > 0 => carry.extend_from_slice(&buf[..n]),
+            _ => break,
+        }
+    }
     stream.set_read_timeout(Some(IO_TIMEOUT));
-    let line = command(stream, "FA;")?;
+    if let Some(end) = carry
+        .iter()
+        .rposition(|byte| *byte == b';' || *byte == b'\n')
+    {
+        carry.drain(..=end);
+    }
+}
+
+/// Kenwood `FA` set often has no answer. Read the dial back with `FA;`.
+fn kenwood_set_frequency(stream: &mut IoPort, carry: &mut Vec<u8>, hz: f64) -> Result<(), String> {
+    write_sentence(stream, &format!("FA{hz:011.0};"))?;
+    let line = kenwood_query(stream, carry, "FA;", "FA")?;
     let got = parse_kenwood_freq(&line)?;
     if (got - hz).abs() > 2.0 {
         return Err(format!(
@@ -658,44 +764,20 @@ fn kenwood_set_frequency(stream: &mut IoPort, hz: f64) -> Result<(), String> {
     Ok(())
 }
 
-fn read_reply(stream: &mut IoPort) -> Result<String, String> {
-    let mut pending = Vec::new();
-    let mut buf = [0_u8; 256];
-    loop {
-        if let Some(text) = take_sentence(&mut pending) {
-            if text.starts_with("AI") {
-                continue;
-            }
-            return Ok(text);
-        }
-        match stream.read(&mut buf) {
-            Ok(0) => return Err("connection closed".into()),
-            Ok(n) => pending.extend_from_slice(&buf[..n]),
-            Err(err)
-                if err.kind() == std::io::ErrorKind::WouldBlock
-                    || err.kind() == std::io::ErrorKind::TimedOut =>
-            {
-                return Ok(String::from_utf8_lossy(&pending).trim().to_string());
-            }
-            Err(err) => return Err(err.to_string()),
-        }
-        if pending.len() > 512 {
-            return Ok(String::from_utf8_lossy(&pending).trim().to_string());
-        }
-    }
-}
-
-/// Pull one `;` or newline sentence. `AI…` frames are auto-info and are not the answer.
+/// Pull one `;` or newline sentence.
 fn take_sentence(pending: &mut Vec<u8>) -> Option<String> {
-    let end = pending
-        .iter()
-        .position(|byte| *byte == b';' || *byte == b'\n')?;
-    let raw: Vec<u8> = pending.drain(..=end).collect();
-    let text = String::from_utf8_lossy(&raw).trim().to_string();
-    if text.is_empty() {
-        return take_sentence(pending);
+    loop {
+        let end = pending
+            .iter()
+            .position(|byte| *byte == b';' || *byte == b'\n')?;
+        let raw: Vec<u8> = pending.drain(..=end).collect();
+        let text = String::from_utf8_lossy(&raw)
+            .trim_matches(|ch: char| ch == ';' || ch.is_whitespace())
+            .to_string();
+        if !text.is_empty() {
+            return Some(text);
+        }
     }
-    Some(text)
 }
 
 impl IoPort {
@@ -713,24 +795,56 @@ impl IoPort {
     }
 }
 
-fn parse_kenwood_freq(line: &str) -> Result<f64, String> {
-    let digits: String = line.chars().filter(|ch| ch.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return Err(format!("Kenwood frequency '{line}'"));
-    }
-    digits
-        .parse::<f64>()
-        .map_err(|_| format!("Kenwood frequency '{line}'"))
+/// Lowest and highest dial Fathom will believe: below the 2200 m band
+/// and above 23 cm a reading is a garbled reply, not a radio.
+pub const DIAL_MIN_HZ: f64 = 30_000.0;
+pub const DIAL_MAX_HZ: f64 = 1_500_000_000.0;
+
+/// True for a dial a receiver can actually be on.
+#[must_use]
+pub fn plausible_dial_hz(hz: f64) -> bool {
+    hz.is_finite() && (DIAL_MIN_HZ..=DIAL_MAX_HZ).contains(&hz)
 }
 
+/// `FA00007026000` (11 digits after the prefix, as the TS-2000 sends) or
+/// an `IF` sentence, whose dial is the 11 digits after `IF`.
+fn parse_kenwood_freq(line: &str) -> Result<f64, String> {
+    let bad = || format!("Kenwood frequency '{line}'");
+    let digits = line
+        .strip_prefix("FA")
+        .or_else(|| line.strip_prefix("FB"))
+        .map(str::to_string)
+        .or_else(|| {
+            line.strip_prefix("IF")
+                .and_then(|rest| rest.get(..11))
+                .map(str::to_string)
+        })
+        .ok_or_else(bad)?;
+    if digits.is_empty() || digits.len() > 12 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    digits.parse::<f64>().map_err(|_| bad())
+}
+
+/// `MD3` → CW. Mode digits as the TS-2000/TS-590/TS-890 documents them.
+/// An `IF` sentence carries the mode at column 29.
 fn kenwood_mode_name(line: &str) -> &'static str {
-    match line.chars().find(|ch| ch.is_ascii_digit()) {
+    let digit = if let Some(rest) = line.strip_prefix("MD") {
+        rest.chars().next()
+    } else if line.starts_with("IF") {
+        line.chars().nth(29)
+    } else {
+        None
+    };
+    match digit {
         Some('1') => "LSB",
         Some('2') => "USB",
         Some('3') => "CW",
         Some('4') => "FM",
         Some('5') => "AM",
+        Some('6') => "RTTY",
         Some('7') => "CWR",
+        Some('9') => "RTTYR",
         _ => "UNKNOWN",
     }
 }
@@ -851,8 +965,12 @@ mod tests {
         thread::spawn(move || {
             let (mut sock, _) = listener.accept().unwrap();
             let mut buf = [0_u8; 64];
-            let n = sock.read(&mut buf).unwrap();
-            assert_eq!(&buf[..n], b"FA;");
+            let mut got = Vec::new();
+            while !String::from_utf8_lossy(&got).contains("FA;") {
+                let n = sock.read(&mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+            }
+            assert_eq!(String::from_utf8_lossy(&got), "AI0;FA;");
             sock.write_all(b"FA00014025000;").unwrap();
         });
         let mut radio = Radio::open(RadioLink::Kenwood {
@@ -1074,6 +1192,104 @@ mod tests {
             "FA set blocked for {:?}",
             started.elapsed()
         );
+    }
+
+    /// A TS-2000 with auto-information stuck on (another program keeps
+    /// turning it back on): every answer is surrounded by unsolicited `IF`
+    /// sentences, written in pieces that split sentences across reads.
+    #[test]
+    fn kenwood_auto_info_never_becomes_the_dial_or_mode() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_nodelay(true).ok();
+            let if_line = b"IF00007026000     -00500000003000000 ;";
+            let mut pending = Vec::new();
+            let mut buf = [0_u8; 256];
+            let mut dial = 7_026_000_u64;
+            loop {
+                let n = match sock.read(&mut buf) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => n,
+                };
+                pending.extend_from_slice(&buf[..n]);
+                while let Some(end) = pending.iter().position(|b| *b == b';') {
+                    let cmd: Vec<u8> = pending.drain(..=end).collect();
+                    let cmd = String::from_utf8_lossy(&cmd).to_string();
+                    let answer = if cmd == "FA;" {
+                        format!("FA{dial:011};")
+                    } else if cmd == "MD;" {
+                        "MD3;".to_string()
+                    } else if let Some(hz) = cmd.strip_prefix("FA") {
+                        dial = hz.trim_end_matches(';').parse().unwrap();
+                        String::new()
+                    } else {
+                        String::new()
+                    };
+                    let mut out = Vec::new();
+                    out.extend_from_slice(if_line);
+                    out.extend_from_slice(b"AI2;");
+                    out.extend_from_slice(answer.as_bytes());
+                    out.extend_from_slice(&if_line[..17]);
+                    for piece in out.chunks(7) {
+                        if sock.write_all(piece).is_err() {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    // The rest of the split IF arrives a moment later.
+                    thread::sleep(Duration::from_millis(5));
+                    if sock.write_all(&if_line[17..]).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        let mut radio = Radio::open(RadioLink::Kenwood {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
+        for _ in 0..10 {
+            assert_eq!(radio.frequency_hz().unwrap(), 7_026_000.0);
+            assert_eq!(radio.mode().unwrap(), "CW");
+        }
+        radio.set_frequency_hz(14_025_000.0).unwrap();
+        assert_eq!(radio.frequency_hz().unwrap(), 14_025_000.0);
+        radio.set_cw(500).unwrap();
+    }
+
+    #[test]
+    fn kenwood_sentences_parse_by_their_own_fields() {
+        assert_eq!(parse_kenwood_freq("FA00007026000").unwrap(), 7_026_000.0);
+        assert_eq!(
+            parse_kenwood_freq("IF00007026000     -00500000003000000 ").unwrap(),
+            7_026_000.0
+        );
+        // Concatenating every digit of an IF line gave 7e28 Hz.
+        assert!(parse_kenwood_freq("FA0000702600000500000003").is_err());
+        assert!(parse_kenwood_freq("AI2").is_err());
+        assert_eq!(kenwood_mode_name("MD6"), "RTTY");
+        assert_eq!(kenwood_mode_name("MD9"), "RTTYR");
+        assert_eq!(kenwood_mode_name("MD7"), "CWR");
+        assert_eq!(
+            kenwood_mode_name("IF00007026000     -00500000003000000 "),
+            "CW"
+        );
+        // The first digit of an IF line is part of the dial, not the mode.
+        assert_eq!(kenwood_mode_name("IF00014025000"), "UNKNOWN");
+    }
+
+    #[test]
+    fn impossible_dials_are_not_dials() {
+        assert!(plausible_dial_hz(7_026_000.0));
+        assert!(plausible_dial_hz(137_000.0));
+        assert!(plausible_dial_hz(1_296_100_000.0));
+        assert!(!plausible_dial_hz(3.0));
+        assert!(!plausible_dial_hz(7.026e28));
+        assert!(!plausible_dial_hz(f64::NAN));
+        assert!(!plausible_dial_hz(0.0));
     }
 
     fn xml_string(text: &str) -> String {
