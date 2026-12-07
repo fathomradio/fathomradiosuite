@@ -323,10 +323,20 @@ async fn session(
                         write.flush().await?;
                     }
                     Command::Qsy(khz) => {
-                        if let Some(tx) = &qsy {
-                            let _ = tx.send(khz * 1000.0);
-                        }
-                        write.write_all(format!("QSY {khz:.1}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        let reply = match &qsy {
+                            _ if !(khz.is_finite() && khz >= 30.0) => "QSY ignored: not a frequency".to_string(),
+                            Some(tx) if tx.send(khz * 1000.0).is_ok() => format!("QSY {khz:.1}"),
+                            _ => "QSY ignored: no radio connected".to_string(),
+                        };
+                        write.write_all(format!("{reply}\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Help => {
+                        write.write_all(format!("{HELP_TEXT}{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
+                        write.flush().await?;
+                    }
+                    Command::Accepted(what) => {
+                        write.write_all(format!("{what}: OK\r\n{call} de FATHOM {} Fathom >\r\n", utc_stamp()).as_bytes()).await?;
                         write.flush().await?;
                     }
                     Command::NoFilter => {
@@ -411,9 +421,33 @@ fn arm_keepalive(stream: &TcpStream) -> io::Result<()> {
     sock.set_tcp_keepalive(&keepalive)
 }
 
+/// A callsign, optionally with a cluster SSID (`W1AW-1`). Loggers that
+/// share one skimmer (N1MM+ next to the RBN Aggregator, SO2R, DXLab plus
+/// N1MM+) log in with `-1`, `-2`, ... so each session is distinct.
 fn login_call_ok(call: &str) -> bool {
-    fathom_core::is_plausible_callsign(fathom_core::base_call(call))
+    let bare = match call.rsplit_once('-') {
+        Some((head, ssid))
+            if !ssid.is_empty() && ssid.len() <= 2 && ssid.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            head
+        }
+        _ => call,
+    };
+    fathom_core::is_plausible_callsign(fathom_core::base_call(bare))
 }
+
+/// What `HELP` lists.
+const HELP_TEXT: &str = "Fathom understands:\r\n\
+  SH/DX [n]                     last n spots (default 10)\r\n\
+  SET/SKIMMERQUALITY VALID,QSY,BUSTED,UNIQUE\r\n\
+  SET/FILTER CQ | ALL | BAND b | FREQ lo hi | CALL pat | WPM lo hi\r\n\
+  SET/NOFILTER, UNSET/FILTER    clear every filter\r\n\
+  SKIMMER/SETT                  station settings\r\n\
+  SKIMMER/QSY kHz               tune the radio\r\n\
+  SKIMMER/STATUS call kHz code  logger status marks\r\n\
+  SKIMMER/STOP, SKIMMER/START   hold or resume spots\r\n\
+  BYE                           log out\r\n\
+Other SET/ and UNSET/ commands are accepted and ignored.\r\n";
 
 fn sett_reply(identity: &TelnetIdentity) -> String {
     let spotter = identity.spotter.lock().clone();
@@ -524,6 +558,11 @@ enum Command {
     Freq(f64, f64),
     CallPat(String),
     Wpm(i32, i32),
+    Help,
+    /// A cluster `SET/` or `UNSET/` command Fathom has no use for
+    /// (`SET/NAME`, `SET/QTH`, `SET/QRA`, ...). Loggers send these at login;
+    /// a real cluster acknowledges them, so Fathom does too.
+    Accepted(String),
     Ignore,
     Unknown,
 }
@@ -552,8 +591,11 @@ fn command(text: &str) -> Command {
     {
         return Command::Quality(parse_qualities(&upper));
     }
-    if upper == "SET/NOFILTER" {
+    if upper == "SET/NOFILTER" || upper.starts_with("UNSET/FILTER") || upper == "CLEAR/SPOTS" {
         return Command::NoFilter;
+    }
+    if matches!(upper.as_str(), "HELP" | "H" | "?" | "SH/HELP") || upper.starts_with("HELP ") {
+        return Command::Help;
     }
     if upper.starts_with("SET/FILTER") {
         let mut words = upper.split_whitespace();
@@ -613,6 +655,10 @@ fn command(text: &str) -> Command {
     if let Some(rest) = upper.strip_prefix("SKIMMER/QSY") {
         let khz = rest.trim().parse().unwrap_or(0.0);
         return Command::Qsy(khz);
+    }
+    if upper.starts_with("SET/") || upper.starts_with("UNSET/") {
+        let what = upper.split_whitespace().next().unwrap_or("SET").to_string();
+        return Command::Accepted(what);
     }
     Command::Unknown
 }
@@ -1347,5 +1393,38 @@ mod tests {
         }
         assert!(gate.admit(&heard("W1AW", 136.5, true), t0));
         assert!(gate.admit(&heard("W1AW", 10_368_100.0, true), t0));
+    }
+
+    #[test]
+    fn logins_with_a_cluster_ssid_are_accepted() {
+        for call in [
+            "W1AW", "W1AW-1", "W1AW-2", "W1AW-15", "W4/W1AW", "W1AW/P", "W1AW/P-1",
+        ] {
+            assert!(login_call_ok(call), "{call}");
+        }
+        for call in ["W1AW-", "W1AW-123", "W1AW-X", "-1", "HELLO"] {
+            assert!(!login_call_ok(call), "{call}");
+        }
+    }
+
+    #[test]
+    fn logger_housekeeping_commands_are_acknowledged() {
+        for line in [
+            "SET/NAME Hiram",
+            "set/qth Newington CT",
+            "SET/QRA FN31",
+            "SET/LOCATION 33 N 82 W",
+            "SET/PAGE 0",
+        ] {
+            assert!(matches!(command(line), Command::Accepted(_)), "{line}");
+        }
+        assert!(matches!(command("UNSET/FILTER"), Command::NoFilter));
+        assert!(matches!(command("unset/filter dx/1"), Command::NoFilter));
+        assert!(matches!(command("SET/NOFILTER"), Command::NoFilter));
+        assert!(matches!(command("HELP"), Command::Help));
+        assert!(matches!(command("help sh/dx"), Command::Help));
+        assert!(matches!(command("FOO/BAR"), Command::Unknown));
+        // The filters that do something are still parsed as before.
+        assert!(matches!(command("SET/FILTER CQ"), Command::CqOnly(true)));
     }
 }
