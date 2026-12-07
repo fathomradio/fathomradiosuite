@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::callsign::{base_call, call_occurrences, is_plausible_callsign};
 use crate::decode::levenshtein;
+use crate::morse::encode_morse;
 use crate::spot::{activity_tag, SkimQuality, Spot};
 
 /// A copy of a call this far from a louder copy of the same call, heard at
@@ -215,7 +216,7 @@ impl CopyLedger {
         let mut partners: Vec<String> = Vec::new();
         let mut add = |other: String| {
             if other != call
-                && levenshtein(&call, &other) == 1
+                && one_slip(&call, &other)
                 && !partners.iter().any(|have| have == &other)
             {
                 partners.push(other);
@@ -330,7 +331,7 @@ impl CopyLedger {
             if other == winner || master.contains(&other) {
                 continue;
             }
-            if levenshtein(winner, &other) != 1 {
+            if !one_slip(winner, &other) {
                 continue;
             }
             if !near(freq, sighting.spot.frequency_khz, cfg.tolerance_khz) {
@@ -489,9 +490,12 @@ impl CopyLedger {
 
     fn note_bust(&mut self, spot: &Spot, at_secs: u64) {
         let heard = spot.callsign.to_ascii_uppercase();
-        let already = self.busts.iter().any(|bust| {
-            !bust.emitted && bust.heard == heard && (bust.freq - spot.frequency_khz).abs() < 1.0
-        });
+        // One BUSTED line per bust per window. A recording or a station
+        // that repeats itself makes the same bust every time round.
+        let already = self
+            .busts
+            .iter()
+            .any(|bust| bust.heard == heard && (bust.freq - spot.frequency_khz).abs() < 1.0);
         if already {
             return;
         }
@@ -503,6 +507,26 @@ impl CopyLedger {
             emitted: false,
         });
     }
+}
+
+/// Two spellings one copying slip apart: one character added, dropped, or
+/// changed (`N4AXZR`/`N4AXZX`), or the same dits and dahs with a letter space
+/// in a different place. A long gap inside `L` (`.-..`) reads `RE`
+/// (`.-. .`), so `K3AXLR` comes out `K3ARER`; a short one between `K` and
+/// `1` reads `KWM`, so `K1ABC` comes out `KWMABC`.
+fn one_slip(a: &str, b: &str) -> bool {
+    a != b && (levenshtein(a, b) == 1 || same_keying(a, b))
+}
+
+fn same_keying(a: &str, b: &str) -> bool {
+    let keying = |call: &str| -> String {
+        encode_morse(call)
+            .chars()
+            .filter(|ch| matches!(ch, '.' | '-'))
+            .collect()
+    };
+    let (ka, kb) = (keying(a), keying(b));
+    !ka.is_empty() && ka == kb
 }
 
 struct Group {
@@ -874,6 +898,67 @@ mod tests {
                 .quality,
             SkimQuality::Valid
         );
+    }
+
+    #[test]
+    fn a_letter_split_by_a_long_gap_is_the_same_station() {
+        assert!(same_keying("K3AXLR", "K3ARER"));
+        assert!(same_keying("K1ABC", "KWMABC"));
+        assert!(!same_keying("K3AXLR", "K3AXLT"));
+        assert!(!one_slip("K3AXLR", "K3AXLR"));
+    }
+
+    /// Cursor's live run: a looping recording where K3AXLR is always copied
+    /// twice and once as K3ARER. K3ARER went out VALID five times.
+    #[test]
+    fn a_repeating_split_letter_bust_is_never_valid() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let mut valid = Vec::new();
+        let mut busted = 0;
+        for lap in 0..40_u64 {
+            let t = 1_000 + lap * 52;
+            for (offset, batch) in [
+                (0, vec![spot("K3AXLR", 7026.6, 18.0, "TEST K3AXLR K3AXLR")]),
+                (9, vec![spot("K3ARER", 7026.6, 12.0, "TEST K3ARER")]),
+            ] {
+                let update = ledger.observe(&batch, t + offset, &master, &cfg());
+                for published in update.publish {
+                    if published.quality == SkimQuality::Busted {
+                        busted += 1;
+                    } else {
+                        valid.push(published.callsign);
+                    }
+                }
+            }
+        }
+        assert!(!valid.iter().any(|call| call == "K3ARER"), "{valid:?}");
+        assert!(valid.iter().any(|call| call == "K3AXLR"));
+        // About 35 minutes: at most one BUSTED line per ten-minute window.
+        assert!(busted <= 4, "{busted} busted lines");
+    }
+
+    /// The bust can be heard before the real call has any copies.
+    #[test]
+    fn a_split_letter_bust_heard_first_is_still_folded() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let mut valid = Vec::new();
+        for lap in 0..20_u64 {
+            let t = 1_000 + lap * 52;
+            for (offset, batch) in [
+                (0, vec![spot("K3ARER", 7026.6, 12.0, "TEST K3ARER")]),
+                (9, vec![spot("K3AXLR", 7026.6, 18.0, "TEST K3AXLR K3AXLR")]),
+            ] {
+                let update = ledger.observe(&batch, t + offset, &master, &cfg());
+                for published in update.publish {
+                    if published.quality != SkimQuality::Busted {
+                        valid.push(published.callsign);
+                    }
+                }
+            }
+        }
+        assert!(!valid.iter().any(|call| call == "K3ARER"), "{valid:?}");
     }
 
     #[test]

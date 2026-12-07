@@ -134,6 +134,18 @@ function savedPrefs(): Prefs {
 
 const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
+const MASTER_KEY = "fathom.master"
+const MASTER_NAME_KEY = "fathom.masterName"
+
+/** Callsign lines in a MASTER.SCP file (comments start with `#` or `!`). */
+function masterCallCount(text: string) {
+  let count = 0
+  for (const line of text.split(/\r?\n/)) {
+    const token = line.trim()
+    if (token && !/^[#!;/]/.test(token) && /\d/.test(token) && /[A-Z]/i.test(token)) count += 1
+  }
+  return count
+}
 
 function savedText(key: string) {
   try {
@@ -209,8 +221,11 @@ export default function App() {
   noiseBlankerRef.current = noiseBlanker
   const sensitivityRef = useRef(sensitivity)
   sensitivityRef.current = sensitivity
-  const [masterText, setMasterText] = useState("")
-  const [masterName, setMasterName] = useState("")
+  // Kept across launches, like cty.dat, so the Master.scp check stays on
+  // once loaded. Never downloaded.
+  const [masterText, setMasterText] = useState(() => savedText(MASTER_KEY) ?? "")
+  const [masterName, setMasterName] = useState(() => (savedText(MASTER_KEY) ? savedText(MASTER_NAME_KEY) ?? "Master.scp" : ""))
+  const masterCalls = useMemo(() => masterCallCount(masterText), [masterText])
   const [rawRate, setRawRate] = useState(48000)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [status, setStatus] = useState("Drop a recording to copy it offline.")
@@ -687,9 +702,15 @@ export default function App() {
   }
 
   async function takeMaster(file: File) {
-    setMasterText(await file.text())
+    const text = await file.text()
+    const calls = masterCallCount(text)
+    if (calls === 0) {
+      setError(`${file.name} has no callsigns. Use MASTER.SCP from supercheckpartial.com.`)
+      return
+    }
+    setMasterText(text)
     setMasterName(file.name)
-    setStatus(`Loaded ${file.name}. Calls in that list confirm after one copy.`)
+    setStatus(`Loaded ${file.name} (${calls.toLocaleString()} calls). Calls in that list confirm after one copy, and it is kept for next time.`)
   }
 
   async function takeFile(file: File) {
@@ -1405,6 +1426,19 @@ export default function App() {
       // Storage full or refused: reload cty.dat next time.
     }
   }, [ctyText])
+  useEffect(() => {
+    try {
+      if (masterText) {
+        localStorage.setItem(MASTER_KEY, masterText)
+        localStorage.setItem(MASTER_NAME_KEY, masterName)
+      } else {
+        localStorage.removeItem(MASTER_KEY)
+        localStorage.removeItem(MASTER_NAME_KEY)
+      }
+    } catch {
+      // Storage full or refused: load Master.scp again next time.
+    }
+  }, [masterText, masterName])
 
   // N1MM+ contact broadcasts, desktop app only, and only when turned on.
   useEffect(() => {
@@ -3203,18 +3237,32 @@ export default function App() {
               <Field label="Copies to confirm" hint="Independent copies before a call is confirmed and sent to your logger. Calls in Master.scp need one.">
                 <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Copies" value={copies} onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))} />
               </Field>
-              <Field label="Master.scp" hint="A list of active calls (from supercheckpartial.com) makes busted calls rarer.">
+              <Field label="Master.scp" hint="The list of active contest calls (MASTER.SCP from supercheckpartial.com). It makes busted calls much rarer. Load it from disk once and it is kept; Fathom never downloads it.">
                 <Button size="sm" variant="outline" onClick={() => masterRef.current?.click()}>
-                  {masterName || "Load Master.scp"}
+                  {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Load Master.scp"}
                 </Button>
+                {masterText ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setMasterText("")
+                      setMasterName("")
+                    }}
+                  >
+                    Unload
+                  </Button>
+                ) : null}
                 <input
                   ref={masterRef}
                   className="hidden"
                   type="file"
+                  aria-label="Master.scp file"
                   accept=".scp,.txt,text/plain"
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (file) void takeMaster(file)
+                    event.target.value = ""
                   }}
                 />
               </Field>
