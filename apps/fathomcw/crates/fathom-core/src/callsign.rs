@@ -10,7 +10,7 @@
 pub fn is_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
     let b = base_call(&s).as_bytes();
-    style_a(b) || style_b(b)
+    style_a(b) || style_b(b) || style_c(b)
 }
 
 /// The home call inside a portable call: `W1AW` from `W1AW/4`, `DL/W1AW`,
@@ -24,7 +24,8 @@ pub fn base_call(call: &str) -> &str {
     let parts: Vec<&str> = call.split('/').collect();
     let is_home = |part: &str| {
         let up = part.to_ascii_uppercase();
-        style_a(up.as_bytes()) || style_b(up.as_bytes())
+        let b = up.as_bytes();
+        style_a(b) || style_b(b) || style_c(b)
     };
     // `KH6/W1AW`: both halves are call-shaped. The home call is the longer.
     parts
@@ -248,6 +249,20 @@ fn style_a(b: &[u8]) -> bool {
     rest[1..].iter().all(|c| c.is_ascii_alphabetic()) && rest[1..].len() <= 4
 }
 
+fn style_c(b: &[u8]) -> bool {
+    // [A-Z][0-9][0-9][A-Z]{1,3}   e.g. S50A, T88AB, E77AA, V51AB, P29XY.
+    // Only where a letter-digit block is its own country (S5 Slovenia, T8
+    // Palau); a `K12ABC` or `W10X` is noise, not a call.
+    if !(4..=6).contains(&b.len()) {
+        return false;
+    }
+    b"ACDEHJPSTVZ".contains(&b[0])
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_digit()
+        && b[3..].iter().all(u8::is_ascii_alphabetic)
+        && allocated_prefix(std::str::from_utf8(&b[..2]).unwrap_or(""))
+}
+
 fn style_b(b: &[u8]) -> bool {
     // [0-9][A-Z][0-9][A-Z]{1,4}   e.g. 5B4AXAG, 9A1A
     if !(4..=6).contains(&b.len()) {
@@ -262,6 +277,24 @@ fn style_b(b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letter_digit_digit_calls_count() {
+        for call in [
+            "S50A", "T88AB", "E77AA", "V51AB", "P29XY", "A61Q", "Z81X", "S01WS", "T77C/P",
+        ] {
+            assert!(is_plausible_callsign(call), "{call}");
+        }
+        assert_eq!(full_call("S50A/P").as_deref(), Some("S50A/P"));
+        assert_eq!(
+            extract_sending_calls("CQ TEST DE T88AB T88AB"),
+            vec!["T88AB".to_string()]
+        );
+        // Not a country block on its own, or no country at all.
+        for noise in ["K12ABC", "W10X", "N55AA", "D12AB", "E90A", "Q22AB"] {
+            assert!(!is_plausible_callsign(noise), "{noise}");
+        }
+    }
 
     #[test]
     fn unallocated_prefixes_are_not_plausible() {
