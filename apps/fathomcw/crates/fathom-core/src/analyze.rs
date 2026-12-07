@@ -369,12 +369,39 @@ fn call_is_sent(text: &str, call: &str) -> bool {
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '/')
         .filter(|token| !token.is_empty())
         .collect();
-    tokens.windows(2).any(|pair| {
-        let cue = pair[0].eq_ignore_ascii_case("DE")
-            || pair[0].eq_ignore_ascii_case("CQ")
-            || pair[0].eq_ignore_ascii_case("TEST");
-        cue && base_call(pair[1]).eq_ignore_ascii_case(base_call(call))
-    })
+    let is_call = |token: &str| base_call(token).eq_ignore_ascii_case(base_call(call));
+    let opener = |token: &str| {
+        let word = token.to_ascii_uppercase();
+        // A CQ whose tail broke up still opens a CQ (`CQEC`, `CQQ`).
+        matches!(word.as_str(), "DE" | "CQ" | "TEST")
+            || (word.starts_with("CQ")
+                && word.len() <= 4
+                && word.chars().all(|ch| ch.is_ascii_alphabetic()))
+    };
+    // A bare call, even repeated, is a caller in someone's pileup and is not
+    // spotted. A call after CQ, DE, or TEST is the station signing.
+    tokens
+        .windows(2)
+        .any(|pair| opener(pair[0]) && is_call(pair[1]))
+        || tokens.windows(3).any(|three| {
+            // The word between the opener and the call was broken: `CQ 6
+            // W1AW` (the gap inside DE lost), `CQ MT W1AW`, or the first of a
+            // doubled call with a misplaced gap (`TEST KSMLR K3AXLR`).
+            let middle = three[1].to_ascii_uppercase();
+            let slip = middle.len() >= 4
+                && (crate::decode::levenshtein(&middle, &call.to_ascii_uppercase()) == 1
+                    || same_keying_with_dahs(&middle, call));
+            let after_cq = three[0].to_ascii_uppercase().starts_with("CQ");
+            opener(three[0]) && ((after_cq && three[1].len() <= 2) || slip) && is_call(three[2])
+        })
+}
+
+/// Same dits and dahs with gaps moved, and enough dahs that the match means
+/// something: noise copies as runs of E, I, S, H, and `DSHEE` keys exactly
+/// like `B5EI`.
+fn same_keying_with_dahs(word: &str, call: &str) -> bool {
+    let keyed = crate::morse::keying(call);
+    keyed.matches('-').count() >= 3 && crate::morse::keying(word) == keyed
 }
 
 /// A loud station's keying splatter can still be strong enough to copy. It
@@ -650,6 +677,41 @@ mod tests {
         assert_eq!(cq[0].callsign, "W1AW");
         let bare = spots_from(&[channel("K3AXLR K3AXLR", "K3AXLR")], &opts);
         assert!(bare.is_empty());
+    }
+
+    /// Copies from the probe runs where the call was right but the word in
+    /// front of it was not.
+    #[test]
+    fn a_call_behind_a_broken_cq_or_doubled_call_is_spotted() {
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            ..AnalyzeOptions::default()
+        };
+        for (text, call) in [
+            ("CQ 6 W1AW K", "W1AW"),
+            ("CQ MT W1AW OE", "W1AW"),
+            ("CQEC W1AW TT", "W1AW"),
+            ("TEST KSMLR K3AXLR", "K3AXLR"),
+            ("TEST K3AXLT K3AXLR", "K3AXLR"),
+        ] {
+            let spots = spots_from(&[channel(text, call)], &opts);
+            assert_eq!(spots.len(), 1, "{text}");
+        }
+        // Noise that keys like a call is not a doubled call (`DSHEE` and
+        // `B5EI` are both a dah and eleven dits), and a long word between
+        // CQ and a call is not a broken DE.
+        for (text, call) in [
+            ("SI DSHEE B5EI IEII", "B5EI"),
+            ("CQ TEST DSHEE B5EI", "B5EI"),
+            ("CQ NOISE W1AW", "W1AW"),
+            ("TU W1AW", "W1AW"),
+            ("T E DE I S5E II", "S5E"),
+        ] {
+            assert!(
+                spots_from(&[channel(text, call)], &opts).is_empty(),
+                "{text}"
+            );
+        }
     }
 
     fn heard(freq: f32, snr: f32, text: &str) -> ChannelResult {

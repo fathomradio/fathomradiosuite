@@ -106,6 +106,17 @@ pub fn encode_morse(text: &str) -> String {
     out
 }
 
+/// Just the dits and dahs of `text`, letter and word spaces dropped. Two
+/// spellings with the same keying differ only in where a gap fell (`K3AXLR`
+/// and `KSMLR`: `3` is `...--`, `SM` is `... --`).
+#[must_use]
+pub(crate) fn keying(text: &str) -> String {
+    encode_morse(text)
+        .chars()
+        .filter(|ch| matches!(ch, '.' | '-'))
+        .collect()
+}
+
 /// Decode a Morse string (`.` `-`, letter spaces, `/` word gaps) into text.
 /// Unknown patterns become `?`.
 #[must_use]
