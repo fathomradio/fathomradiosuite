@@ -228,6 +228,12 @@ fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<
     })
 }
 
+/// A keyed level that swings this much across a copy is a fade. A steady
+/// carrier measures 1.1 to 1.3 even at 0 dB; the bench's 0.4 Hz, 0.75 deep
+/// fade measures about 1.8. A fade can bend a clean-looking copy (NQ4AXZI read
+/// as NZ4AXZI), so the rescues get a look.
+const FADE_SWING: f32 = 1.5;
+
 /// A silence this many dits long inside a short copy is a fade, not a pause.
 const HOLE_DITS: f32 = 14.0;
 
@@ -648,7 +654,8 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     let shaky = !long_clean
         && !practice
         && (text.contains('?') || confidence < 0.62 || !has_call(&text) || hole);
-    if shaky {
+    let faded = !long_clean && !practice && fade_swing(&blanked, rate_hz) > FADE_SWING;
+    if shaky || faded {
         // A fade the peak tracker cannot follow leaves the weak half of the
         // copy under the threshold. Level by the loudest nearby element and
         // slice again; keep it only when it reads better.
@@ -666,7 +673,11 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
             snr_bits = level_bits;
         }
     }
-    if shaky {
+    // On a fade alone, the dit-integrating rescues run on the unleveled
+    // envelope and invent letters for a drifting carrier; the segment
+    // reader fits its own levels, so only it and the mender are tried.
+    let fade_only = faded && !shaky;
+    if shaky || faded {
         if let Some(soft) = mended_rescue(&runs, &bits_for_mend, rate_hz) {
             // Mending is a guess; it may only win with a call in hand.
             if soft.score > hard_score && has_call(&soft.text) {
@@ -678,7 +689,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
                 snr_bits = soft.bits;
             }
         }
-        if let Some(soft) = soft_rescue(&flat, rate_hz, wpm) {
+        if let Some(soft) = soft_rescue(&flat, rate_hz, wpm).filter(|_| !fade_only) {
             if soft.score > hard_score {
                 hard_score = soft.score;
                 text = soft.text;
@@ -712,7 +723,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
                 }
             }
         }
-        if let Some(soft) = viterbi_rescue(&flat, rate_hz, wpm) {
+        if let Some(soft) = viterbi_rescue(&flat, rate_hz, wpm).filter(|_| !fade_only) {
             if soft.score > hard_score {
                 text = soft.text;
                 chars = soft.chars;
@@ -1067,11 +1078,30 @@ fn viterbi_once(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<SoftRead> {
 /// (or a tenth of the loudest keying), so a word gap is not turned up into
 /// marks.
 fn level_by_local_peak(env: &[f32], rate_hz: f32) -> Vec<f32> {
+    let (peaks, _) = local_peaks(env, rate_hz);
+    env.iter().zip(&peaks).map(|(x, p)| x / p).collect()
+}
+
+/// How far the keyed level swings across the copy: the ratio of the loudest
+/// to the faintest nearby peak, over stretches that are keyed at all.
+fn fade_swing(env: &[f32], rate_hz: f32) -> f32 {
+    let (peaks, floor) = local_peaks(env, rate_hz);
+    let mut keyed: Vec<f32> = peaks.into_iter().filter(|p| *p > floor * 1.5).collect();
+    if keyed.len() < 16 {
+        return 1.0;
+    }
+    keyed.sort_by(|a, b| a.total_cmp(b));
+    let lo = keyed[keyed.len() / 10];
+    let hi = keyed[keyed.len() * 9 / 10];
+    hi / lo.max(1e-6)
+}
+
+fn local_peaks(env: &[f32], rate_hz: f32) -> (Vec<f32>, f32) {
     const LEVEL_REACH_SEC: f32 = 0.4;
     const NOISE_TIMES: f32 = 3.0;
     let n = env.len();
     if n == 0 {
-        return Vec::new();
+        return (Vec::new(), 0.0);
     }
     let reach = ((LEVEL_REACH_SEC * rate_hz) as usize).max(1);
     // About 12 ms of smoothing, so one noise spike does not set the peak.
@@ -1094,7 +1124,7 @@ fn level_by_local_peak(env: &[f32], rate_hz: f32) -> Vec<f32> {
     let mut out = Vec::with_capacity(n);
     let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
     let mut next = 0usize;
-    for (i, &sample) in env.iter().enumerate() {
+    for i in 0..n {
         let last = (i + reach).min(n - 1);
         while next <= last {
             while queue.back().is_some_and(|&j| smooth[j] <= smooth[next]) {
@@ -1107,9 +1137,9 @@ fn level_by_local_peak(env: &[f32], rate_hz: f32) -> Vec<f32> {
             queue.pop_front();
         }
         let peak = queue.front().map_or(floor, |&j| smooth[j].max(floor));
-        out.push(sample / peak);
+        out.push(peak);
     }
-    out
+    (out, floor)
 }
 
 fn emit_cost(sample: f32, mark: bool, on: f32, off: f32) -> f32 {
@@ -1473,6 +1503,22 @@ mod tests {
         // The noise after the last mark stays well below a mark.
         let tail = level[level.len() - 10];
         assert!(tail < 0.2, "{tail}");
+    }
+
+    #[test]
+    fn fade_swing_tells_a_fade_from_a_steady_carrier() {
+        let rate = 1000.0f32;
+        let keyed = |level: &dyn Fn(usize) -> f32| -> Vec<f32> {
+            (0..6000)
+                .map(|i| if (i / 60) % 2 == 0 { level(i) } else { 0.02 })
+                .collect()
+        };
+        let steady = keyed(&|_| 1.0);
+        assert!(fade_swing(&steady, rate) < 1.2);
+        // 0.4 Hz, 0.75 deep, like the bench's qsb row.
+        let faded =
+            keyed(&|i| 1.0 - 0.375 * (1.0 - (std::f32::consts::TAU * 0.4 * i as f32 / rate).sin()));
+        assert!(fade_swing(&faded, rate) > FADE_SWING);
     }
 
     #[test]
