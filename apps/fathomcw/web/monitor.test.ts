@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { DEFAULT_MONITOR, chainGain, monitorCenter, monitorGain, monitorStages, readMonitor, writeMonitor } from "./src/monitor.ts"
+import { DEFAULT_MONITOR, chainGain, monitorCenter, monitorGain, monitorLevel, monitorStages, readMonitor, writeMonitor } from "./src/monitor.ts"
 import { describeFeed, feedable } from "./src/spot-feed.ts"
 import type { Spot } from "./src/types.ts"
 
@@ -39,8 +39,10 @@ test("gain is silent when off and squared when on", () => {
 })
 
 test("monitor prefs round-trip and reject junk", () => {
-  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 100, volume: 0.8 })), { widthHz: 100, volume: 0.8 })
-  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 0, volume: 0 })), { widthHz: 0, volume: 0 })
+  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 100, volume: 0.8, agc: true })), { widthHz: 100, volume: 0.8, agc: true })
+  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 0, volume: 0, agc: false })), { widthHz: 0, volume: 0, agc: false })
+  // Settings saved before the AGC existed turn it on.
+  assert.deepEqual(readMonitor('{"widthHz":100,"volume":0.8}'), { widthHz: 100, volume: 0.8, agc: true })
   assert.deepEqual(readMonitor('{"widthHz":333,"volume":9}'), DEFAULT_MONITOR)
   assert.deepEqual(readMonitor("not json"), DEFAULT_MONITOR)
 })
@@ -69,4 +71,10 @@ test("feed status reads plainly", () => {
   assert.equal(describeFeed(base), "Telnet 127.0.0.1:7300 · 1 logger connected · 4 sent")
   assert.equal(describeFeed({ ...base, clients: 0 }), "Telnet 127.0.0.1:7300 · 0 loggers connected · 4 sent")
   assert.match(describeFeed({ ...base, listening: false, error: "telnet 127.0.0.1:7300: address in use" }), /Spot port off/)
+})
+
+test("with the AGC levelling, the filter makeup is not applied twice", () => {
+  assert.equal(monitorLevel(true, 0.5, true, 40), monitorGain(true, 0.5))
+  assert.equal(monitorLevel(true, 0.5, false, 40), monitorGain(true, 0.5) * 40)
+  assert.equal(monitorLevel(false, 0.5, true, 40), 0)
 })

@@ -1128,7 +1128,13 @@ export default function App() {
 
   useEffect(() => {
     // I/Q is not audio: playing it through a band-pass would not sound like the station.
-    captureRef.current?.monitor.set(monitorHz, monitorPrefs.widthHz, listening && live && !inputFormat.iq, monitorPrefs.volume)
+    captureRef.current?.monitor.set(
+      monitorHz,
+      monitorPrefs.widthHz,
+      listening && live && !inputFormat.iq,
+      monitorPrefs.volume,
+      monitorPrefs.agc,
+    )
   }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq])
 
   // A new recording (or none) stops the old one.
@@ -1170,7 +1176,7 @@ export default function App() {
   // Playback hears what Listen would: the followed station through the filter.
   const focusOffset = focus ? focus.offsetHz : null
   useEffect(() => {
-    player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume)
+    player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume, monitorPrefs.agc)
   }, [player, focusOffset, monitorPrefs, listening])
 
   useEffect(() => {
@@ -2065,6 +2071,18 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              <label
+                className="flex items-center gap-1"
+                title="Level the station so loud and weak signals sound alike. Holds through the gaps, so the noise does not pump."
+              >
+                <input
+                  type="checkbox"
+                  aria-label="Listen AGC"
+                  checked={monitorPrefs.agc}
+                  onChange={(event) => setMonitorPrefs((p) => ({ ...p, agc: event.target.checked }))}
+                />
+                AGC
+              </label>
               <input
                 type="range"
                 min="0"

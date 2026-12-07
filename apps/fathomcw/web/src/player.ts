@@ -64,7 +64,7 @@ export class RecordingPlayer {
   private startedAt = 0
   private offset = 0
   private token = 0
-  private listen = { offsetHz: null as number | null, widthHz: 250, on: false, volume: 0.5 }
+  private listen = { offsetHz: null as number | null, widthHz: 250, on: false, volume: 0.5, agc: true }
   onEnded: (() => void) | null = null
 
   constructor(recording: Recording) {
@@ -114,8 +114,8 @@ export class RecordingPlayer {
   }
 
   /** The followed station (audio offset, signed for I/Q) and the Listen controls. */
-  setListen(offsetHz: number | null, widthHz: number, on: boolean, volume: number) {
-    this.listen = { offsetHz, widthHz, on, volume }
+  setListen(offsetHz: number | null, widthHz: number, on: boolean, volume: number, agc = true) {
+    this.listen = { offsetHz, widthHz, on, volume, agc }
     this.applyListen()
   }
 
@@ -168,13 +168,14 @@ export class RecordingPlayer {
 
   private applyListen() {
     if (!this.monitor || !this.graph) return
-    const { offsetHz, widthHz, on, volume } = this.listen
+    const { offsetHz, widthHz, on, volume, agc } = this.listen
+    // Plain playback is heard as recorded; the AGC only levels a Listen.
     if (this.recording.iq) {
       this.graph.tune(offsetHz ?? 0)
-      this.monitor.set(IQ_TONE_HZ, on ? widthHz : 0, true, volume)
+      this.monitor.set(IQ_TONE_HZ, on ? widthHz : 0, true, volume, agc && on)
     } else {
       const center = offsetHz === null ? 600 : Math.abs(offsetHz)
-      this.monitor.set(center, on ? widthHz : 0, true, volume)
+      this.monitor.set(center, on ? widthHz : 0, true, volume, agc && on)
     }
   }
 }

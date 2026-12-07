@@ -6,9 +6,10 @@ export const MONITOR_WIDTHS = [100, 250, 500, 0] as const
 
 export const MONITOR_KEY = "fathom.monitor"
 
-export type MonitorPrefs = { widthHz: number; volume: number }
+/** `agc`: level the station with the listening AGC (see agc-worklet.js). */
+export type MonitorPrefs = { widthHz: number; volume: number; agc: boolean }
 
-export const DEFAULT_MONITOR: MonitorPrefs = { widthHz: 250, volume: 0.5 }
+export const DEFAULT_MONITOR: MonitorPrefs = { widthHz: 250, volume: 0.5, agc: true }
 
 export function readMonitor(raw: string | null): MonitorPrefs {
   if (!raw) return { ...DEFAULT_MONITOR }
@@ -19,14 +20,15 @@ export function readMonitor(raw: string | null): MonitorPrefs {
       : DEFAULT_MONITOR.widthHz
     const volume =
       typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1 ? parsed.volume : DEFAULT_MONITOR.volume
-    return { widthHz, volume }
+    const agc = typeof parsed.agc === "boolean" ? parsed.agc : DEFAULT_MONITOR.agc
+    return { widthHz, volume, agc }
   } catch {
     return { ...DEFAULT_MONITOR }
   }
 }
 
 export function writeMonitor(prefs: MonitorPrefs): string {
-  return JSON.stringify({ widthHz: prefs.widthHz, volume: prefs.volume })
+  return JSON.stringify({ widthHz: prefs.widthHz, volume: prefs.volume, agc: prefs.agc })
 }
 
 export type MonitorFilter = {
@@ -112,6 +114,26 @@ export function monitorGain(on: boolean, volume: number): number {
   return v * v * 4
 }
 
+/** A centre move larger than this is a hop to another station. */
+const HOP_HZ = 40
+
+const agcModules = new WeakMap<BaseAudioContext, Promise<void>>()
+
+/** Loads the AGC worklet once per context. */
+function loadAgc(context: BaseAudioContext): Promise<void> {
+  let loading = agcModules.get(context)
+  if (!loading) {
+    loading = context.audioWorklet.addModule(new URL("./agc-worklet.js", import.meta.url))
+    agcModules.set(context, loading)
+  }
+  return loading
+}
+
+/** Final gain: the AGC already brings the station to a fixed level. */
+export function monitorLevel(on: boolean, volume: number, agc: boolean, makeup: number): number {
+  return monitorGain(on, volume) * (agc ? 1 : makeup)
+}
+
 export class AudioMonitor {
   private readonly context: AudioContext
   private readonly stages: BiquadFilterNode[]
@@ -120,6 +142,12 @@ export class AudioMonitor {
   private width = 250
   /** Brings the passband back to unity after the staggered stages. */
   private makeup = 1
+  private on = false
+  private volume = 0
+  private agcWanted = true
+  /** The AGC between the filter and the volume, once its worklet has loaded. */
+  private agc: AudioWorkletNode | null = null
+  private disposed = false
 
   constructor(context: AudioContext, source: AudioNode) {
     this.context = context
@@ -134,19 +162,66 @@ export class AudioMonitor {
     tail.connect(this.gain)
     this.gain.connect(context.destination)
     this.apply(true)
+    void this.insertAgc(tail)
   }
 
-  set(center: number, width: number, on: boolean, volume: number) {
+  /** Puts the AGC between the last filter stage and the volume. Without it, Listen still works, unlevelled. */
+  private async insertAgc(tail: AudioNode) {
+    try {
+      await loadAgc(this.context)
+    } catch {
+      return
+    }
+    if (this.disposed) return
+    const agc = new AudioWorkletNode(this.context, "fathom-agc", {
+      channelCount: 1,
+      channelCountMode: "explicit",
+      outputChannelCount: [1],
+    })
+    agc.port.postMessage({ enabled: this.agcWanted })
+    tail.disconnect(this.gain)
+    tail.connect(agc)
+    agc.connect(this.gain)
+    this.agc = agc
+    this.level()
+  }
+
+  set(center: number, width: number, on: boolean, volume: number, agc = true) {
     const moved = center !== this.center || width !== this.width
+    // Following a drifting station moves the centre a few Hz: same station.
+    const hopped = Math.abs(center - this.center) > HOP_HZ
     this.center = center
     this.width = width
+    this.on = on
+    this.volume = volume
     if (moved) this.apply(false)
+    // A new station: start levelling afresh rather than from the old one.
+    if (hopped) this.agc?.port.postMessage({ reset: true })
+    if (agc !== this.agcWanted) {
+      this.agcWanted = agc
+      this.agc?.port.postMessage({ enabled: agc })
+    }
+    this.level()
+  }
+
+  /** Whether the AGC is in the chain and on. */
+  get levelling(): boolean {
+    return this.agc !== null && this.agcWanted
+  }
+
+  private level() {
     // A short ramp, so switching on or hopping stations does not click.
-    this.gain.gain.setTargetAtTime(monitorGain(on, volume) * this.makeup, this.context.currentTime, 0.02)
+    this.gain.gain.setTargetAtTime(
+      monitorLevel(this.on, this.volume, this.levelling, this.makeup),
+      this.context.currentTime,
+      0.02,
+    )
   }
 
   dispose() {
+    this.disposed = true
     this.gain.disconnect()
+    this.agc?.disconnect()
     for (const stage of this.stages) stage.disconnect()
   }
 
