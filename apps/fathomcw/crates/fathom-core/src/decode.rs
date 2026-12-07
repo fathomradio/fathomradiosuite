@@ -1082,6 +1082,11 @@ fn level_by_local_peak(env: &[f32], rate_hz: f32) -> Vec<f32> {
     env.iter().zip(&peaks).map(|(x, p)| x / p).collect()
 }
 
+/// The keyed level swings like a fade (see [`FADE_SWING`]).
+pub(crate) fn is_fading(env: &[f32], rate_hz: f32) -> bool {
+    fade_swing(&blank_crashes(env), rate_hz) > FADE_SWING
+}
+
 /// How far the keyed level swings across the copy: the ratio of the loudest
 /// to the faintest nearby peak, over stretches that are keyed at all.
 fn fade_swing(env: &[f32], rate_hz: f32) -> f32 {

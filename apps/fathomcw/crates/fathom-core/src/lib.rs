@@ -16,6 +16,7 @@ mod envelope;
 mod fft;
 mod generate;
 mod ingest;
+mod letters;
 mod monitor;
 mod morse;
 mod practice;

@@ -1,9 +1,10 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
 use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
-use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
+use crate::decode::{decode_envelope_window, is_fading, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram};
 use crate::envelope::{quadrature_envelope, quadrature_envelope_iq};
+use crate::letters::{letter_read_iq, letter_read_real};
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
 
@@ -188,7 +189,58 @@ fn best_real(
             reads.push((score, decoded));
         }
     }
+    if !has_agreed_call(&reads) {
+        for (score, d) in &mut reads {
+            *score += repeat_bonus(&d.text);
+        }
+        // The letter reader holds one keyed level for the whole copy; in a
+        // fade it reads the trough as a different letter.
+        let (env, rate) = quadrature_envelope(samples, sample_rate, freq_hz, 45.0);
+        let steady = !is_fading(&env, rate);
+        if let Some(mut decoded) =
+            letter_read_real(samples, sample_rate, freq_hz).filter(|_| steady)
+        {
+            apply_prior(&mut decoded, prior);
+            let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
+            reads.push((score, decoded));
+        }
+    }
     pick_read(reads)
+}
+
+/// No call has been copied by two looks yet: the carrier is near the
+/// noise (a lone look still finds call-shaped noise there), where the letter
+/// reader is worth its cost.
+/// With no two looks agreeing, a look that spelled the same call twice
+/// agrees with itself: two sendings, the way two looks agree. Noise does not
+/// repeat a whole call.
+fn repeat_bonus(text: &str) -> i32 {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let twice = words
+        .iter()
+        .enumerate()
+        .any(|(k, w)| is_plausible_callsign(w) && words[k + 1..].contains(w));
+    if twice {
+        AGREE_BONUS
+    } else {
+        0
+    }
+}
+
+fn has_agreed_call(reads: &[(i32, DecodedStream)]) -> bool {
+    let calls: Vec<Vec<String>> = reads
+        .iter()
+        .map(|(_, d)| {
+            extract_sending_calls(&d.text)
+                .into_iter()
+                .filter(|call| is_plausible_callsign(call))
+                .collect()
+        })
+        .collect();
+    calls.iter().enumerate().any(|(k, cs)| {
+        cs.iter()
+            .any(|call| calls.iter().skip(k + 1).any(|other| other.contains(call)))
+    })
 }
 
 /// Each bandwidth is another look at the same keying. When one read's call
@@ -255,6 +307,17 @@ fn best_iq(
             let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz + off, bw);
             let decoded = decode_envelope_window(&env, rate, 1.25);
             let score = text_score(&decoded, prior);
+            reads.push((score, decoded));
+        }
+    }
+    if !has_agreed_call(&reads) {
+        for (score, d) in &mut reads {
+            *score += repeat_bonus(&d.text);
+        }
+        let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz, 45.0);
+        let steady = !is_fading(&env, rate);
+        if let Some(decoded) = letter_read_iq(i, q, sample_rate, freq_hz).filter(|_| steady) {
+            let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
             reads.push((score, decoded));
         }
     }
