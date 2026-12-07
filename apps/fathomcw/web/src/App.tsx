@@ -43,7 +43,7 @@ import { Drawer, Field, Group, inputClass } from "./components/Drawer"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
-import { BAND_PLAN, US_LICENSE_MARKS, addBookmark, offsetForRf, removeBookmark, renameBookmark, type PlanMark } from "./bandplan"
+import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
 import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -588,14 +588,6 @@ export default function App() {
     }
   }, [waterfall])
 
-  useEffect(() => {
-    setCopyRows((previous) => followChannels(previous, analysis?.channels ?? [], copyPaused))
-  }, [analysis, copyPaused])
-
-  useEffect(() => {
-    const incoming = analysis?.spots ?? []
-    setSpotRows((previous) => applySpotFeed(previous, incoming, Date.now(), spotTtlMin * 60_000, hiddenSpots.current))
-  }, [analysis, spotTtlMin])
 
   // The handler is rebuilt every render (keyRef below), so it always sees the
   // current station, band and radio.
@@ -877,7 +869,7 @@ export default function App() {
       if (msg.role === "decode") {
         liveChannels.current = msg.channels
         // The desktop app's telnet port. Repeats are dropped in the shell.
-        if (shell) void publishSpots(msg.spots)
+        if (shell) void publishSpots(keepSpotsRef.current(msg.spots))
       }
       const incoming: LiveUpdate = {
         ...msg,
@@ -1096,10 +1088,49 @@ export default function App() {
   const iq = recordingIsIq(analysis)
   const tune = tuneFor(iq)
   const shownDial = dialKhz + ritHz / 1000
+  // Decode only CW segments: stations and spots above the band's CW end are
+  // dropped everywhere: waterfall labels, copy, spot list, alerts, the telnet
+  // port and PSK Reporter.
+  const cwFilterKey = prefs.cwOnly ? `${prefs.planRegion}:${shownDial.toFixed(3)}:${JSON.stringify(tune)}` : "off"
+  function channelRfHz(offsetHz: number): number {
+    try {
+      return rfHz(shownDial * 1000, offsetHz, tune)
+    } catch {
+      return Number.NaN
+    }
+  }
+  function spotRfHz(spot: Spot): number {
+    return typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000
+  }
+  function keepRfHz(hz: number): boolean {
+    return !prefs.cwOnly || !Number.isFinite(hz) || inCwSegment(hz / 1000, prefs.planRegion)
+  }
+  function keepSpots<T extends Spot>(spots: T[]): T[] {
+    return prefs.cwOnly ? spots.filter((spot) => keepRfHz(spotRfHz(spot))) : spots
+  }
+  const keepSpotsRef = useRef(keepSpots)
+  keepSpotsRef.current = keepSpots
+
+  useEffect(() => {
+    const channels = (analysis?.channels ?? []).filter((channel) => keepRfHz(channelRfHz(channel.frequencyHz)))
+    setCopyRows((previous) => followChannels(previous, channels, copyPaused))
+    // keepRfHz and channelRfHz follow the dial and the CW-only setting, which are deps below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis, copyPaused, cwFilterKey])
+
+  useEffect(() => {
+    const incoming = keepSpots(analysis?.spots ?? [])
+    setSpotRows((previous) =>
+      applySpotFeed(previous.filter((spot) => keepRfHz(spotRfHz(spot))), incoming, Date.now(), spotTtlMin * 60_000, hiddenSpots.current),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis, spotTtlMin, cwFilterKey])
   const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, tune, 6, shownView) : []
   const marks: StationMark[] = (() => {
     try {
-      return stationMarks(analysis?.channels ?? [], spotRows, (offset) => rfHz(shownDial * 1000, offset, tune))
+      return stationMarks(analysis?.channels ?? [], spotRows, (offset) => rfHz(shownDial * 1000, offset, tune)).filter((mark) =>
+        keepRfHz(mark.rfHz),
+      )
     } catch {
       return []
     }
@@ -1460,7 +1491,7 @@ export default function App() {
 
   const watchRules = useMemo(() => parseWatchList(prefs.watchList), [prefs.watchList])
   useEffect(() => {
-    const fresh = newAlerts(analysis?.spots ?? [], watchRules, alertMemory.current, Date.now())
+    const fresh = newAlerts(keepSpotsRef.current(analysis?.spots ?? []), watchRules, alertMemory.current, Date.now())
     if (!fresh.length) return
     setAlerts((old) => [
       ...old.slice(-4),
@@ -1586,7 +1617,7 @@ export default function App() {
   }
   const planLines: { mark: PlanMark; left: number }[] = []
   if (prefs.bandPlan) {
-    for (const mark of prefs.usEdges ? [...BAND_PLAN, ...US_LICENSE_MARKS] : BAND_PLAN) {
+    for (const mark of prefs.usEdges ? [...bandPlanFor(prefs.planRegion), ...US_LICENSE_MARKS] : bandPlanFor(prefs.planRegion)) {
       const left = placeRf(mark.khz)
       if (left !== null) planLines.push({ mark, left })
     }
@@ -3250,6 +3281,26 @@ export default function App() {
             </Field>
             <Field label="Band plan" hint="Faint lines at band edges, the end of the CW segment, QRP and FT8 frequencies, and NCDXF beacons.">
               <input type="checkbox" aria-label="Show band plan" checked={prefs.bandPlan} onChange={(event) => setPref("bandPlan", event.target.checked)} />
+            </Field>
+            <Field label="Band plan region" hint="Sets where the CW segment ends on each band. Contest runs CW up to the FT8 frequency.">
+              <select
+                className={inputClass}
+                aria-label="Band plan region"
+                value={prefs.planRegion}
+                onChange={(event) => setPref("planRegion", event.target.value as PlanRegion)}
+              >
+                {PLAN_REGIONS.map((region) => (
+                  <option key={region.id} value={region.id}>
+                    {region.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Decode only CW segments"
+              hint={`Drop stations above the CW end of the band (FT8, RTTY, phone): no label, copy, spot, alert${listener ? "" : ", telnet spot or PSK Reporter report"}. 60 m, 2 m and frequencies outside the bands are kept.${listener ? " The listener's own telnet port is not filtered." : ""}`}
+            >
+              <input type="checkbox" aria-label="Decode only CW segments" checked={prefs.cwOnly} onChange={(event) => setPref("cwOnly", event.target.checked)} />
             </Field>
             <Field label="US license edges" hint="Also mark where US General CW starts (Extra only below it) on 80, 40, 20 and 15 m.">
               <input type="checkbox" aria-label="US license edges" checked={prefs.usEdges} disabled={!prefs.bandPlan} onChange={(event) => setPref("usEdges", event.target.checked)} />

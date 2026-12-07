@@ -1,7 +1,7 @@
 // How the operator likes the screen: theme, sizes, layout, alerts, filters.
 // Everything here is cosmetic or a filter; decoder settings live in ui-settings.
 
-import { readBookmarks, type Bookmark } from "./bandplan.ts"
+import { DEFAULT_REGION, readBookmarks, type Bookmark, type PlanRegion } from "./bandplan.ts"
 import type { DupeRule, MultRule } from "./contest.ts"
 
 export const PREFS_KEY = "fathom.prefs"
@@ -42,6 +42,10 @@ export type Prefs = {
   bandPlan: boolean
   /** Also mark the US Extra / General CW edges. */
   usEdges: boolean
+  /** Whose band plan sets the CW segment ends. */
+  planRegion: PlanRegion
+  /** Hide stations and spots outside the CW segment (telnet and PSK Reporter included). */
+  cwOnly: boolean
   bookmarks: Bookmark[]
   /** How multipliers count: none, DXCC per band, zone per band, CQWW (both), WPX prefix. */
   contestMults: MultRule
@@ -75,6 +79,8 @@ export const DEFAULT_PREFS: Prefs = {
   bandMemory: {},
   bandPlan: true,
   usEdges: false,
+  planRegion: DEFAULT_REGION,
+  cwOnly: false,
   bookmarks: [],
   contestMults: "none",
   contestDupes: "band",
@@ -127,6 +133,8 @@ export function readPrefs(raw: string | null): Prefs {
     bandMemory: memory,
     bandPlan: bool(parsed.bandPlan, d.bandPlan),
     usEdges: bool(parsed.usEdges, d.usEdges),
+    planRegion: pick(parsed.planRegion, ["r1", "r2", "r3", "contest"] as const, d.planRegion),
+    cwOnly: bool(parsed.cwOnly, d.cwOnly),
     bookmarks: readBookmarks(parsed.bookmarks),
     contestMults: pick(parsed.contestMults, ["none", "dxcc-band", "zone-band", "cqww", "wpx"] as const, d.contestMults),
     contestDupes: pick(parsed.contestDupes, ["band", "contest"] as const, d.contestDupes),
