@@ -15,8 +15,8 @@
 //!
 //! Integrating a dah coherently needs the tone within about a hertz, so the
 //! reader refines the frequency the detector gave it (within 2 Hz), and it
-//! finds its own speed. It holds one keyed level for the whole copy, so the
-//! caller skips it on a fading carrier.
+//! finds its own speed. The keyed level follows a fade, read from the
+//! loudest keying within about 0.4 s of each moment.
 
 use crate::decode::{DecodedStream, TimedChar};
 use crate::morse::encode_morse;
@@ -119,11 +119,29 @@ impl Baseband {
     }
 }
 
-/// Noise power per millisecond and keyed amplitude per millisecond.
-fn levels(bb: &Baseband) -> Option<(f64, f64)> {
-    const NOISE_MS: f64 = 15.0;
+/// Noise power per millisecond, and the keyed amplitude per millisecond as
+/// it moves through the copy.
+struct Levels {
+    noise: f64,
+    /// Over the whole copy.
+    amp: f64,
+    /// Near each moment, one value per [`LEVEL_MS`].
+    track: Vec<f64>,
+}
+
+const LEVEL_MS: f64 = 15.0;
+
+impl Levels {
+    /// Keyed amplitude at `ms` into the copy.
+    fn at(&self, ms: f64) -> f64 {
+        let k = ((ms / LEVEL_MS) as usize).min(self.track.len() - 1);
+        self.track[k]
+    }
+}
+
+fn levels(bb: &Baseband) -> Option<Levels> {
     const KEY_BINS: usize = 4;
-    let bins = bb.bins(NOISE_MS, 0.0);
+    let bins = bb.bins(LEVEL_MS, 0.0);
     if bins.len() < 4 * KEY_BINS {
         return None;
     }
@@ -131,18 +149,52 @@ fn levels(bb: &Baseband) -> Option<(f64, f64)> {
     power.sort_by(f64::total_cmp);
     // The noise power of a bin is exponential; its one-third point is
     // ln(1.5) of the mean. Key-up fills well over a third of any copy.
-    let noise = power[power.len() / 3] / NOISE_MS / 1.5f64.ln();
-    let mut keyed: Vec<f64> = bins
+    let noise = power[power.len() / 3] / LEVEL_MS / 1.5f64.ln();
+    let keyed: Vec<f64> = bins
         .windows(KEY_BINS)
         .map(|w| {
             let (a, b) = w.iter().fold((0.0, 0.0), |s, x| (s.0 + x.0, s.1 + x.1));
-            (a * a + b * b).sqrt() / (KEY_BINS as f64 * NOISE_MS)
+            (a * a + b * b).sqrt() / (KEY_BINS as f64 * LEVEL_MS)
         })
         .collect();
-    keyed.sort_by(f64::total_cmp);
-    let amp = keyed[keyed.len() * 9 / 10] * LEVEL_SHRINK;
-    (noise > 0.0 && amp > 0.0).then_some((noise, amp))
+    let top = |values: &[f64]| {
+        let mut v = values.to_vec();
+        v.sort_by(f64::total_cmp);
+        v[v.len() * 9 / 10] * LEVEL_SHRINK
+    };
+    let amp = top(&keyed);
+    // A fade moves the keyed level. Each moment takes the loudest keying
+    // near it, over a span short enough to sit inside a 0.4 Hz trough.
+    let moving: Vec<f64> = (0..bins.len())
+        .map(|i| {
+            let lo = i.saturating_sub(FADE_REACH).min(keyed.len() - 1);
+            let hi = (i + FADE_REACH).min(keyed.len()).max(lo + 1);
+            top(&keyed[lo..hi]).clamp(amp * FADE_FLOOR, amp)
+        })
+        .collect();
+    // Near the noise the local level wanders on its own. Only a copy that
+    // really fades, dipping under half its level between its loud parts,
+    // follows it. The silence before and after the keying is not a fade.
+    let loud = |l: &f64| *l >= amp * 0.8;
+    let first = moving.iter().position(loud).unwrap_or(0);
+    let last = moving.iter().rposition(loud).unwrap_or(0);
+    let fades = moving[first..=last.max(first)]
+        .iter()
+        .any(|l| *l < amp * FADE_DIP);
+    let track = if fades { moving } else { vec![amp; bins.len()] };
+    (noise > 0.0 && amp > 0.0).then_some(Levels { noise, amp, track })
 }
+
+/// A copy whose local level dips under this fraction of its own fades.
+const FADE_DIP: f64 = 0.5;
+/// The keyed level is read from this many [`LEVEL_MS`] steps either side
+/// (about 0.4 s).
+const FADE_REACH: usize = 25;
+/// A fade's trough is followed down to this fraction of the copy's level,
+/// no further: below it, a stretch of key-up would be scored against noise.
+/// The level never rises above the copy's own, so noise between calls is
+/// not read against a louder level than before.
+const FADE_FLOOR: f64 = 0.3;
 
 /// The Morse tree: node 0 is the root, each node one more dit or dah.
 struct Tree {
@@ -201,7 +253,7 @@ struct Read {
 }
 
 /// One pass at a fixed dit length: the best spelling of the bins.
-fn read_bins(bins: &[(f64, f64)], bin_ms: f64, noise: f64, amp: f64, tree: &Tree) -> Read {
+fn read_bins(bins: &[(f64, f64)], bin_ms: f64, lv: &Levels, tree: &Tree) -> Read {
     let n = bins.len();
     let mut pre = vec![(0.0f64, 0.0f64); n + 1];
     for (i, b) in bins.iter().enumerate() {
@@ -212,8 +264,8 @@ fn read_bins(bins: &[(f64, f64)], bin_ms: f64, noise: f64, amp: f64, tree: &Tree
     let mark = |a: usize, b: usize| -> f64 {
         let (x, y) = (pre[b].0 - pre[a].0, pre[b].1 - pre[a].1);
         let ms = (b - a) as f64 * bin_ms;
-        let var = noise * ms / 2.0;
-        let nu = amp * ms;
+        let var = lv.noise * ms / 2.0;
+        let nu = lv.at((a + b) as f64 * bin_ms / 2.0) * ms;
         -nu * nu / (2.0 * var) + ln_i0((x * x + y * y).sqrt() * nu / var)
     };
     let d = BINS_PER_DIT as f64;
@@ -414,12 +466,12 @@ pub(crate) fn letter_read_iq(
 }
 
 fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
-    let (noise, amp) = levels(bb)?;
+    let lv = levels(bb)?;
     let tree = Tree::new();
     let pass = |wpm: f32, offset: f32| {
         let bin_ms = 1_200.0 / f64::from(wpm) / BINS_PER_DIT as f64;
         let bins = bb.bins(bin_ms, offset);
-        (read_bins(&bins, bin_ms, noise, amp, &tree), bin_ms)
+        (read_bins(&bins, bin_ms, &lv, &tree), bin_ms)
     };
     // Speed first at the detector's tone, then the tone near that speed.
     let mut best: Option<(Read, f64, f32)> = None;
@@ -461,7 +513,7 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
     let evidence = letters.iter().map(|l| l.3).sum::<f64>() / letters.len() as f64;
     let confidence = ((evidence - CONFIDENT_FROM) / CONFIDENT_SPAN).clamp(0.0, 0.95) as f32;
     // Keyed amplitude against noise in 500 Hz (noise is per 1 kHz of bins).
-    let snr_db = (10.0 * (amp * amp / noise).log10() + 3.0) as f32;
+    let snr_db = (10.0 * (lv.amp * lv.amp / lv.noise).log10() + 3.0) as f32;
     Some(DecodedStream {
         text,
         wpm,
@@ -508,6 +560,25 @@ mod tests {
         let (i, q) = crate::generate::render_iq(&[st], 8_000, 12.0, 0.02, 93);
         let read = letter_read_iq(&i, &q, 8_000, 300.0).unwrap();
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
+    }
+
+    #[test]
+    fn follows_a_fade_through_its_trough() {
+        let mut copied = 0;
+        for seed in 0..4u64 {
+            let mut st = Station::new("CQ DE W1AW W1AW K", 900.0, 20.0, in_500(2.0));
+            st.seed = seed + 1;
+            st.start_sec = 0.3;
+            st.qsb_hz = 0.4;
+            st.qsb_depth = 0.75;
+            let audio = render_audio(&[st], 8_000, 12.0, 0.02, 60 + 2 * seed);
+            let read = letter_read_real(&audio, 8_000, 900.0).unwrap();
+            // One level for the whole copy reads none of these.
+            if read.text.contains("W1AW") {
+                copied += 1;
+            }
+        }
+        assert!(copied >= 3, "copied {copied}/4");
     }
 
     #[test]

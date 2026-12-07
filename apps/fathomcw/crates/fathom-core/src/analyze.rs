@@ -1,7 +1,7 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
 use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
-use crate::decode::{decode_envelope_window, is_fading, DecodedStream, TimedChar};
+use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram};
 use crate::envelope::{quadrature_envelope, quadrature_envelope_iq};
 use crate::letters::{letter_read_iq, letter_read_real};
@@ -193,13 +193,7 @@ fn best_real(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        // The letter reader holds one keyed level for the whole copy; in a
-        // fade it reads the trough as a different letter.
-        let (env, rate) = quadrature_envelope(samples, sample_rate, freq_hz, 45.0);
-        let steady = !is_fading(&env, rate);
-        if let Some(mut decoded) =
-            letter_read_real(samples, sample_rate, freq_hz).filter(|_| steady)
-        {
+        if let Some(mut decoded) = letter_read_real(samples, sample_rate, freq_hz) {
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
             reads.push((score, decoded));
@@ -314,9 +308,7 @@ fn best_iq(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz, 45.0);
-        let steady = !is_fading(&env, rate);
-        if let Some(decoded) = letter_read_iq(i, q, sample_rate, freq_hz).filter(|_| steady) {
+        if let Some(decoded) = letter_read_iq(i, q, sample_rate, freq_hz) {
             let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
             reads.push((score, decoded));
         }
