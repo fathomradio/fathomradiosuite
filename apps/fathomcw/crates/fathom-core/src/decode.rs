@@ -688,6 +688,30 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
                 snr_bits = soft.bits;
             }
         }
+        // The segment reader scores whole elements against a dit length, so
+        // it is run at a spread of speeds and the best copy kept.
+        {
+            // The speed whose element lengths fit the keying best, not the
+            // one that happens to spell the most letters.
+            let mut fitted: Vec<(SoftRead, f32)> = SEGMENT_WPM
+                .iter()
+                .filter_map(|w| segment_read(&blanked, rate_hz, 1.2 / w))
+                .collect();
+            fitted.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let fitted = fitted.into_iter().max_by_key(|(soft, _)| soft.score);
+            {
+                if let Some((soft, _)) = fitted {
+                    if soft.score > hard_score {
+                        hard_score = soft.score;
+                        text = soft.text;
+                        chars = soft.chars;
+                        wpm = soft.wpm;
+                        confidence = soft.confidence;
+                        snr_bits = soft.bits;
+                    }
+                }
+            }
+        }
         if let Some(soft) = viterbi_rescue(&flat, rate_hz, wpm) {
             if soft.score > hard_score {
                 text = soft.text;
@@ -1452,6 +1476,51 @@ mod tests {
     }
 
     #[test]
+    fn segment_reader_copies_keying_buried_in_noise() {
+        // "CQ DE W1AW" at 22 WPM, one sample per 5 ms, noise at half the
+        // keyed level per sample: the hard slicer breaks it up.
+        let rate = 200.0f32;
+        let dit = 11usize;
+        let morse = crate::morse::encode_morse("CQ DE W1AW");
+        let mut key = vec![false; dit * 10];
+        for (wi, word) in morse.split(" / ").enumerate() {
+            if wi > 0 {
+                key.extend(std::iter::repeat(false).take(dit * 7));
+            }
+            for (li, letter) in word.split(' ').enumerate() {
+                if li > 0 {
+                    key.extend(std::iter::repeat(false).take(dit * 3));
+                }
+                for (ei, e) in letter.chars().enumerate() {
+                    if ei > 0 {
+                        key.extend(std::iter::repeat(false).take(dit));
+                    }
+                    let n = if e == '-' { 3 * dit } else { dit };
+                    key.extend(std::iter::repeat(true).take(n));
+                }
+            }
+        }
+        key.extend(std::iter::repeat(false).take(dit * 10));
+        let mut seed = 12345u64;
+        let mut gauss = || {
+            let mut sum = 0.0f32;
+            for _ in 0..12 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                sum += (seed >> 40) as f32 / (1u64 << 24) as f32;
+            }
+            sum - 6.0
+        };
+        let env: Vec<f32> = key
+            .iter()
+            .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
+            .collect();
+        let (read, _) = segment_read(&env, rate, 1.2 / 22.0).unwrap();
+        assert!(read.text.contains("W1AW"), "{}", read.text);
+    }
+
+    #[test]
     fn noise_words_outside_the_keyed_core_are_dropped() {
         let at = |text: &str, times: &[f32]| -> Vec<TimedChar> {
             text.chars()
@@ -1484,4 +1553,199 @@ mod tests {
         assert!((start - 1.0).abs() < 0.01, "{start}");
         assert!((end - 2.0).abs() < 0.01, "{end}");
     }
+}
+
+/// Speeds the segment reader tries on a shaky copy.
+const SEGMENT_WPM: [f32; 9] = [14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 28.0, 32.0, 36.0];
+/// Neighbouring bins share noise through the matched filter, so each bin's
+/// evidence is worth about half its face value.
+const SEGMENT_EMISSION_WEIGHT: f32 = 0.5;
+/// Each mark has to pay its way: noise on its own makes short, lone dits.
+const SEGMENT_MARK_COST: f32 = 2.0;
+/// Keying this far above the noise is the hard slicer's job. Tried on a clean
+/// slow (Farnsworth) tape, the segment reader's faster speeds turn dits into
+/// dahs and spell more letters than are there.
+const SEGMENT_MAX_DPRIME: f32 = 5.0;
+
+/// Semi-Markov reader for weak keying. The envelope is cut into quarter-dit
+/// bins; marks and spaces are whole segments whose lengths are scored
+/// against one or three dits (and seven for a word gap), and each bin is
+/// scored against a fitted level and spread for key-down and key-up.
+/// Returns the read and its cost per bin.
+fn segment_read(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<(SoftRead, f32)> {
+    const BPD: usize = 4;
+    let bin_n = ((dit_sec * rate_hz) / BPD as f32).round().max(1.0) as usize;
+    let bins: Vec<f32> = env
+        .chunks_exact(bin_n)
+        .map(|c| c.iter().sum::<f32>() / bin_n as f32)
+        .collect();
+    let n = bins.len();
+    if n < 16 {
+        return None;
+    }
+    let (off, on) = fit_levels(&bins)?;
+    let dprime = (on.0 - off.0) / (0.5 * (on.1 * on.1 + off.1 * off.1)).sqrt();
+    if dprime > SEGMENT_MAX_DPRIME {
+        return None;
+    }
+    let emit = |x: f32, mark: bool| -> f32 {
+        let (mu, sd) = if mark { on } else { off };
+        let z = (x - mu) / sd;
+        SEGMENT_EMISSION_WEIGHT * (0.5 * z * z + sd.ln())
+    };
+    // Prefix sums of each class's cost, so a segment costs O(1).
+    let mut cum = [vec![0.0f32; n + 1], vec![0.0f32; n + 1]];
+    for (t, &x) in bins.iter().enumerate() {
+        cum[0][t + 1] = cum[0][t] + emit(x, false);
+        cum[1][t + 1] = cum[1][t] + emit(x, true);
+    }
+    let d = BPD as f32;
+    let mark_max = 4 * BPD;
+    let space_max = 10 * BPD;
+    let dur_cost = |len: usize, mark: bool| -> f32 {
+        let l = len as f32;
+        if mark {
+            let dit = ((l - d) / (0.35 * d)).powi(2);
+            let dah = ((l - 3.0 * d) / (0.6 * d)).powi(2);
+            0.5 * dit.min(dah + 0.4)
+        } else {
+            let a = ((l - d) / (0.35 * d)).powi(2);
+            let b = ((l - 3.0 * d) / (0.7 * d)).powi(2) + 0.4;
+            let c = if l >= 6.0 * d {
+                1.2
+            } else {
+                ((l - 7.0 * d) / (1.2 * d)).powi(2) + 1.2
+            };
+            0.5 * a.min(b).min(c)
+        }
+    };
+    // best[t][k]: cost of the best path whose last segment of kind k ends at t.
+    let mut best = vec![[f32::MAX; 2]; n + 1];
+    let mut back = vec![[(0usize, 0u8); 2]; n + 1];
+    best[0] = [0.0, 0.0];
+    for t in 1..=n {
+        for kind in 0..2usize {
+            let mark = kind == 1;
+            let max_len = if mark { mark_max } else { space_max };
+            for len in 1..=max_len.min(t) {
+                let s = t - len;
+                // At the edges a segment may be cut short, so it is not
+                // held to an element's length there.
+                let shape = if s == 0 || t == n {
+                    0.0
+                } else {
+                    dur_cost(len, mark) + if mark { SEGMENT_MARK_COST } else { 0.0 }
+                };
+                let seg = cum[kind][t] - cum[kind][s] + shape;
+                // A space may follow a space: silence longer than a word gap.
+                for prev in 0..2usize {
+                    if prev == kind && (mark || s == 0) {
+                        continue;
+                    }
+                    let base = if s == 0 { 0.0 } else { best[s][prev] };
+                    if base == f32::MAX {
+                        continue;
+                    }
+                    let extra = if prev == kind { 1.2 } else { 0.0 };
+                    let c = base + seg + extra;
+                    if c < best[t][kind] {
+                        best[t][kind] = c;
+                        back[t][kind] = (s, prev as u8);
+                    }
+                }
+            }
+        }
+    }
+    let mut kind = if best[n][1] < best[n][0] { 1usize } else { 0 };
+    let fit = best[n][kind] / n as f32;
+    let mut t = n;
+    let mut segs: Vec<(bool, usize)> = Vec::new();
+    while t > 0 {
+        let (s, prev) = back[t][kind];
+        segs.push((kind == 1, t - s));
+        t = s;
+        kind = prev as usize;
+    }
+    segs.reverse();
+    let mut runs: Vec<(bool, f32)> = Vec::new();
+    for (mark, len) in segs {
+        let dur = (len * bin_n) as f32;
+        match runs.last_mut() {
+            Some(last) if last.0 == mark => last.1 += dur,
+            _ => runs.push((mark, dur)),
+        }
+    }
+    let dit = (BPD * bin_n) as f32;
+    let timing = Timing {
+        dit,
+        mark_split: dit * 2.0,
+        element_max: dit * 2.2,
+        letter_max: dit * 5.2,
+        confidence: 0.72,
+    };
+    let (text, chars) = classify(&runs, &timing, rate_hz);
+    let mut bits = vec![false; env.len()];
+    let mut at = 0usize;
+    for &(mark, dur) in &runs {
+        let end = (at + dur as usize).min(bits.len());
+        if mark {
+            bits[at..end].fill(true);
+        }
+        at = end;
+    }
+    let score = copy_score(&text, timing.confidence);
+    Some((
+        SoftRead {
+            text,
+            chars,
+            wpm: (1.2 * rate_hz / dit).clamp(0.0, 80.0),
+            confidence: timing.confidence,
+            bits,
+            score,
+        },
+        fit,
+    ))
+}
+
+/// Fit key-up and key-down as two Gaussians (mean, spread) by EM.
+fn fit_levels(bins: &[f32]) -> Option<((f32, f32), (f32, f32))> {
+    let mut sorted = bins.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let q = |f: f32| sorted[((sorted.len() - 1) as f32 * f) as usize];
+    let mut m0 = q(0.25);
+    let mut m1 = q(0.9);
+    if m1 - m0 < 1e-6 {
+        return None;
+    }
+    let mut s0 = (m1 - m0) * 0.3;
+    let mut s1 = s0;
+    let mut w1 = 0.4f32;
+    for _ in 0..20 {
+        let (mut a0, mut b0, mut c0, mut a1, mut b1, mut c1) =
+            (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        for &x in bins {
+            let p0 = (1.0 - w1) / s0 * (-0.5 * ((x - m0) / s0).powi(2)).exp();
+            let p1 = w1 / s1 * (-0.5 * ((x - m1) / s1).powi(2)).exp();
+            let r = p1 / (p0 + p1).max(1e-30);
+            a1 += r;
+            b1 += r * x;
+            c1 += r * x * x;
+            a0 += 1.0 - r;
+            b0 += (1.0 - r) * x;
+            c0 += (1.0 - r) * x * x;
+        }
+        if a0 < 1.0 || a1 < 1.0 {
+            return None;
+        }
+        m0 = b0 / a0;
+        m1 = b1 / a1;
+        let floor = (m1 - m0).abs() * 0.05 + 1e-6;
+        s0 = (c0 / a0 - m0 * m0).max(0.0).sqrt().max(floor);
+        s1 = (c1 / a1 - m1 * m1).max(0.0).sqrt().max(floor);
+        w1 = (a1 / bins.len() as f32).clamp(0.1, 0.7);
+    }
+    if m1 <= m0 {
+        return None;
+    }
+    Some(((m0, s0), (m1, s1)))
 }

@@ -140,8 +140,22 @@ fn allocated_prefix(base: &str) -> bool {
         b'1' => matches!(second, b'A' | b'S'),
         _ if first.is_ascii_alphabetic() && second.is_ascii_digit() => {
             const UNALLOCATED: &[&str] = &[
-                "A01", "C01", "D01", "E0189", "H015", "J019", "P01", "S14", "T01", "V019",
+                "A01",
+                "C01",
+                "D01",
+                "E0189",
+                "H015",
+                "J019",
+                "P01",
+                "S14",
+                "T01",
+                "V019",
                 "Z014579",
+                // OAA-OZZ, UAA-UZZ and XAA-XZZ are all letter-letter series:
+                // no country holds O, U or X followed by a digit.
+                "O0123456789",
+                "U0123456789",
+                "X0123456789",
             ];
             !UNALLOCATED
                 .iter()
@@ -299,13 +313,15 @@ mod tests {
     #[test]
     fn unallocated_prefixes_are_not_plausible() {
         for bust in [
-            "D1ADC", "Q1ABC", "QA1B", "0A1B", "1B1AB", "E9XY", "H5AB", "V1ABC", "Z9AA",
+            "D1ADC", "Q1ABC", "QA1B", "0A1B", "1B1AB", "E9XY", "H5AB", "V1ABC", "Z9AA", "O1AXAW",
+            "U5AB", "X4AA",
         ] {
             assert!(!is_plausible_callsign(bust), "{bust}");
         }
         for call in [
             "K1ABC", "DL1AABC", "D2AB", "E7AA", "H4XY", "J8AB", "P4AB", "S5AB", "T8AB", "V5AB",
             "Z8AB", "1A0KM", "1S1A", "4U1A", "3D2AB", "9A1A", "S0AB", "W1AW/4", "DL/K1ABC",
+            "OH1AXAW", "UA9AABC", "XE1AB",
         ] {
             assert!(is_plausible_callsign(call), "{call}");
         }
