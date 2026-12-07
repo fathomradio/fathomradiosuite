@@ -141,7 +141,10 @@ fn read_http_body(stream: &mut impl Read) -> Result<String, String> {
         }
         match stream.read(&mut tmp) {
             Ok(0) => {
-                if let Some(body) = split_http(&buf) {
+                // An HTTP/1.0-style server may send no Content-Length and
+                // mark the end of the body by closing the socket. The next
+                // call then finds the socket closed and opens a new one.
+                if let Some(body) = split_http(&buf).or_else(|| body_until_close(&buf)) {
                     return Ok(body);
                 }
                 return Err("connection closed".into());
@@ -162,6 +165,12 @@ fn read_http_body(stream: &mut impl Read) -> Result<String, String> {
             return Err("flrig XML-RPC response is too large".into());
         }
     }
+}
+
+/// The whole body of a response that ended with the connection.
+fn body_until_close(buf: &[u8]) -> Option<String> {
+    let header_end = buf.windows(4).position(|window| window == b"\r\n\r\n")?;
+    Some(String::from_utf8_lossy(&buf[header_end + 4..]).into_owned())
 }
 
 fn split_http(buf: &[u8]) -> Option<String> {

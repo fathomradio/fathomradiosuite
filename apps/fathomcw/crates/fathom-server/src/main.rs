@@ -322,6 +322,9 @@ struct AppState {
     psk: fathom_pskreporter::PskReporter,
     psk_grid: Mutex<String>,
     psk_antenna: Mutex<String>,
+    /// Bumped by `/api/rig/connect` so the poller stops waiting out the
+    /// old link's backoff and tries the new one at once.
+    cat_generation: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -689,6 +692,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
         psk_grid: Mutex::new(args.grid.clone()),
         psk_antenna: Mutex::new(args.antenna.clone()),
+        cat_generation: AtomicU64::new(0),
     });
     if args.psk_reporter {
         match state.psk.configure(true, &args.call, &args.grid, &args.antenna) {
@@ -979,7 +983,7 @@ impl Drop for RtlTuneGuard<'_> {
 
 fn spawn_cat_poll(state: Arc<AppState>) {
     tokio::spawn(async move {
-        let mut delay = Duration::from_secs(1);
+        let mut failures: u32 = 0;
         let mut announced = false;
         loop {
             let tick = {
@@ -991,7 +995,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
             };
             match tick {
                 CatTick::Idle => {
-                    delay = Duration::from_secs(1);
+                    failures = 0;
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 CatTick::Connected => {
@@ -1011,7 +1015,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
                                 .unwrap_or_default()
                         );
                     }
-                    delay = Duration::from_secs(1);
+                    failures = 0;
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 CatTick::Retry => {
@@ -1022,9 +1026,19 @@ fn spawn_cat_poll(state: Arc<AppState>) {
                         .error
                         .clone()
                         .unwrap_or_else(|| "rig not connected".into());
+                    let delay = fathom_rig::retry_delay(failures);
+                    failures = failures.saturating_add(1);
                     eprintln!("CAT: {err}; retrying in {}s", delay.as_secs());
-                    tokio::time::sleep(delay).await;
-                    delay = next_delay(delay);
+                    // A new link from /api/rig/connect cuts the wait short.
+                    let generation = state.cat_generation.load(Ordering::Relaxed);
+                    let until = tokio::time::Instant::now() + delay;
+                    while tokio::time::Instant::now() < until {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        if state.cat_generation.load(Ordering::Relaxed) != generation {
+                            failures = 0;
+                            break;
+                        }
+                    }
                 }
                 CatTick::InProgress => {
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1660,6 +1674,7 @@ async fn connect_rig(
             Some(trimmed)
         },
     )?;
+    state.cat_generation.fetch_add(1, Ordering::Relaxed);
     {
         let mut cat = state.cat.lock();
         cat.link = link;
@@ -1875,7 +1890,21 @@ async fn click_call(State(state): State<Arc<AppState>>, Json(body): Json<ClickBo
 }
 
 async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {
-    let mode = state.cat.lock().mode.clone();
+    // The poller reads the mode once a second. A click right after the
+    // operator switched PKTLSB -> CW used the old sideband's offset, so ask
+    // the radio now (one short round trip) and fall back to the poll.
+    let radio = state.cat.lock().radio.clone();
+    let fresh = match radio {
+        Some(radio) => tokio::task::spawn_blocking(move || radio.lock().mode().ok())
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    if let Some(mode) = &fresh {
+        state.cat.lock().mode = Some(mode.clone());
+    }
+    let mode = fresh.or_else(|| state.cat.lock().mode.clone());
     let stored = *state.tune.lock();
     let prefs = state.tune_prefs.lock().clone();
     let pitch = body.pitch_hz.unwrap_or(stored.pitch_hz);
@@ -2389,6 +2418,18 @@ mod tests {
     }
 
     #[test]
+    fn cat_retries_stay_quick_before_backing_off() {
+        for failures in 0..10 {
+            assert_eq!(fathom_rig::retry_delay(failures), Duration::from_secs(1));
+        }
+        assert_eq!(fathom_rig::retry_delay(10), Duration::from_secs(2));
+        assert_eq!(fathom_rig::retry_delay(11), Duration::from_secs(4));
+        assert_eq!(fathom_rig::retry_delay(13), Duration::from_secs(16));
+        assert_eq!(fathom_rig::retry_delay(14), Duration::from_secs(30));
+        assert_eq!(fathom_rig::retry_delay(400), Duration::from_secs(30));
+    }
+
+    #[test]
     fn retry_backoff_caps_at_thirty_seconds() {
         assert_eq!(next_delay(Duration::from_secs(1)), Duration::from_secs(2));
         assert_eq!(next_delay(Duration::from_secs(16)), Duration::from_secs(30));
@@ -2535,6 +2576,7 @@ mod tests {
             psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
             psk_grid: Mutex::new(String::new()),
             psk_antenna: Mutex::new(String::new()),
+            cat_generation: AtomicU64::new(0),
         })
     }
 

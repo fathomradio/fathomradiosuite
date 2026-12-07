@@ -52,7 +52,14 @@ async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyR
     // "Auto" follows the radio's mode, so USB, LSB and their data modes get
     // the pitch offset a CW dial does not.
     let sideband = if body.sideband.trim().eq_ignore_ascii_case("auto") {
-        auto_sideband(state.watch.snapshot().mode.as_deref())
+        // Read the mode now: the poll can be a second old, and a click right
+        // after PKTLSB -> CW used the LSB offset.
+        let watch = state.watch.clone();
+        let fresh = tauri::async_runtime::spawn_blocking(move || watch.mode_now())
+            .await
+            .ok()
+            .flatten();
+        auto_sideband(fresh.or_else(|| state.watch.snapshot().mode).as_deref())
     } else {
         body.sideband.clone()
     };

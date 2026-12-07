@@ -41,6 +41,9 @@ enum Job {
         hz: f64,
         reply: Sender<Result<(), String>>,
     },
+    Mode {
+        reply: Sender<Option<String>>,
+    },
     Stop,
 }
 
@@ -117,6 +120,18 @@ impl CatWatch {
         self.inner.snap.lock().expect("cat snapshot").clone()
     }
 
+    /// The radio's mode read now, not at the last poll, so a click right
+    /// after a mode change uses the new sideband. `None` when no radio is
+    /// open or it does not answer; callers fall back to [`Self::snapshot`].
+    pub fn mode_now(&self) -> Option<String> {
+        if self.snapshot().state != "connected" {
+            return None;
+        }
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.inner.jobs.send(Job::Mode { reply: reply_tx }).ok()?;
+        reply_rx.recv_timeout(crate::IO_TIMEOUT * 2).ok().flatten()
+    }
+
     /// Move the VFO if a radio is already open. A down radio returns immediately.
     pub fn qsy(&self, hz: f64) -> Result<(), String> {
         let state = self.snapshot();
@@ -132,7 +147,7 @@ impl CatWatch {
             })
             .map_err(|_| "CAT stopped".to_string())?;
         reply_rx
-            .recv_timeout(Duration::from_millis(800))
+            .recv_timeout(crate::IO_TIMEOUT * 2)
             .map_err(|_| "CAT disconnected".to_string())?
     }
 }
@@ -151,7 +166,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
         .as_deref()
         .and_then(|text| RadioLink::parse(text).ok());
     let mut radio: Option<Radio> = None;
-    let mut delay = Duration::from_secs(1);
+    let mut failures: u32 = 0;
     let mut next_try = Instant::now();
     loop {
         let wait = next_try.saturating_duration_since(Instant::now());
@@ -175,8 +190,16 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                         .as_deref()
                         .and_then(|text| RadioLink::parse(text).ok());
                     radio = None;
-                    delay = Duration::from_secs(1);
+                    failures = 0;
                     next_try = Instant::now();
+                }
+                Job::Mode { reply } => {
+                    let mode = radio.as_mut().and_then(|radio| radio.mode().ok());
+                    if let Some(mode) = &mode {
+                        snap.lock().expect("cat snapshot").mode = Some(mode.clone());
+                    }
+                    let _ = reply.send(mode);
+                    continue;
                 }
                 Job::Qsy { hz, reply } => {
                     let result = match radio.as_mut() {
@@ -195,7 +218,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                             snap.state = "reconnecting".into();
                             snap.error = result.as_ref().err().cloned();
                         }
-                        next_try = Instant::now() + delay;
+                        next_try = Instant::now() + crate::retry_delay(failures);
                     }
                     let _ = reply.send(result);
                     continue;
@@ -226,8 +249,8 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                     snap.error = Some(err);
                     snap.frequency_hz = None;
                     snap.mode = None;
-                    next_try = Instant::now() + delay;
-                    delay = (delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
+                    next_try = Instant::now() + crate::retry_delay(failures);
+                    failures = failures.saturating_add(1);
                     continue;
                 }
             }
@@ -243,21 +266,21 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                     snap.frequency_hz = Some(hz);
                     snap.mode = Some(mode);
                     snap.error = None;
-                    delay = Duration::from_secs(1);
+                    failures = 0;
                     next_try = Instant::now() + Duration::from_secs(1);
                 }
                 Err(err) => {
                     radio = None;
                     note_retry(&snap, err);
-                    next_try = Instant::now() + delay;
-                    delay = (delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
+                    next_try = Instant::now() + crate::retry_delay(failures);
+                    failures = failures.saturating_add(1);
                 }
             },
             Err(err) => {
                 radio = None;
                 note_retry(&snap, err);
-                next_try = Instant::now() + delay;
-                delay = (delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
+                next_try = Instant::now() + crate::retry_delay(failures);
+                failures = failures.saturating_add(1);
             }
         }
     }

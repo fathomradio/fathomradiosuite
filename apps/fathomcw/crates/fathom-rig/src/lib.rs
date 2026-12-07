@@ -310,7 +310,23 @@ pub fn serial_ports() -> Vec<String> {
 /// A closed port on Windows retries SYNs for about two seconds. Stay well under that
 /// so a down radio cannot stall a caller that still does its own connect.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
-pub const IO_TIMEOUT: Duration = Duration::from_millis(400);
+/// A busy radio, a USB hub, or rigctld in front of a slow serial port can
+/// take most of a second to answer. 400 ms dropped the link on every slow
+/// reply; a dead link is still found by the next poll.
+pub const IO_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// How long to wait before CAT attempt `failures + 1`. A radio that was
+/// switched off, or a USB hub that dropped out, usually comes back within
+/// seconds, so the first ten tries are a second apart (a refused connect
+/// costs at most [`CONNECT_TIMEOUT`]); then it backs off to 30 s.
+#[must_use]
+pub fn retry_delay(failures: u32) -> Duration {
+    if failures < 10 {
+        Duration::from_secs(1)
+    } else {
+        Duration::from_secs((1_u64 << (failures - 9).min(5)).min(30))
+    }
+}
 
 fn split_host_port(text: &str) -> Result<(String, u16), String> {
     let (host, port) = text.rsplit_once(':').ok_or("expected host:port")?;
@@ -369,6 +385,15 @@ impl Radio {
     /// Drop the socket or Hamlib handle and open the same link again.
     pub fn reopen(&mut self) -> Result<(), String> {
         let link = self.link.clone();
+        if let RadioLink::Flrig { host, port } = link.clone() {
+            // Not `open`: its `rig.get_info` would spend the new socket of a
+            // server that closes after every reply (HTTP/1.0 style), and the
+            // call being retried would find it closed again.
+            let info = self.info.clone();
+            *self = Self::open_stream(link, StreamLink::Flrig, host, port, "flrig")?;
+            self.info = info;
+            return Ok(());
+        }
         *self = Self::open(link)?;
         Ok(())
     }
@@ -1112,10 +1137,13 @@ mod tests {
             for hz in ["14025000", "7000000"] {
                 let (mut sock, _) = listener.accept().unwrap();
                 sock.set_read_timeout(Some(Duration::from_secs(2))).ok();
-                let info = read_http(&mut sock);
-                assert!(info.contains("rig.get_info"), "{info}");
-                write_http(&mut sock, &xml_string("test"));
-                let freq = read_http(&mut sock);
+                // The first connection opens with rig.get_info; a reconnect
+                // goes straight back to the call that failed.
+                let mut freq = read_http(&mut sock);
+                if freq.contains("rig.get_info") {
+                    write_http(&mut sock, &xml_string("test"));
+                    freq = read_http(&mut sock);
+                }
                 assert!(freq.contains("rig.get_vfo"), "{freq}");
                 write_http(&mut sock, &xml_string(hz));
                 drop(sock);
@@ -1290,6 +1318,74 @@ mod tests {
         assert!(!plausible_dial_hz(7.026e28));
         assert!(!plausible_dial_hz(f64::NAN));
         assert!(!plausible_dial_hz(0.0));
+    }
+
+    /// N6: a reply 0.7 s late (busy radio, USB hub) is an answer, not a
+    /// dead link. The mock takes one connection only, so a reconnect fails.
+    #[test]
+    fn a_slow_rigctld_reply_keeps_the_link() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            drop(listener);
+            let mut buf = [0_u8; 64];
+            for _ in 0..3 {
+                let n = sock.read(&mut buf).unwrap();
+                assert!(buf[..n].starts_with(b"f"));
+                thread::sleep(Duration::from_millis(700));
+                sock.write_all(b"7026000\n").unwrap();
+            }
+        });
+        let mut radio = Radio::open(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
+        for _ in 0..3 {
+            assert_eq!(radio.frequency_hz().unwrap(), 7_026_000.0);
+        }
+    }
+
+    /// N8: an XML-RPC server that answers HTTP/1.0 style, with no
+    /// Content-Length, and closes after every reply.
+    #[test]
+    fn flrig_that_closes_after_each_reply_still_works() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for sock in listener.incoming() {
+                let Ok(mut sock) = sock else { return };
+                let mut buf = [0_u8; 4096];
+                let mut got = Vec::new();
+                while !String::from_utf8_lossy(&got).contains("</methodCall>") {
+                    match sock.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&got);
+                let body = if text.contains("rig.get_vfo") {
+                    xml_string("7026000")
+                } else if text.contains("rig.get_mode") {
+                    xml_string("CW")
+                } else {
+                    xml_string("TS-2000")
+                };
+                let _ = sock.write_all(
+                    format!("HTTP/1.0 200 OK\r\nContent-Type: text/xml\r\n\r\n{body}").as_bytes(),
+                );
+            }
+        });
+        let mut radio = Radio::open(RadioLink::Flrig {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
+        for _ in 0..3 {
+            assert_eq!(radio.frequency_hz().unwrap(), 7_026_000.0);
+            assert_eq!(radio.mode().unwrap(), "CW");
+        }
     }
 
     fn xml_string(text: &str) -> String {
