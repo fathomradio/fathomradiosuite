@@ -55,6 +55,9 @@ export type CopyPiece = { text: string; unsure: boolean }
  * confirmed call shows they are its misreads: a word that holds the call with
  * more run into it (`TESTK3AXLR`, `K1ABCK`), and a word a letter or two off it
  * (`KWMABC` for `K1ABC`). Sending either twice does not make it right.
+ * A confirmed call with a slash only counts as that call when the slash part
+ * is a real portable one (`W1AW/P`, `DL/W1AW`): `W1AW/S` or `W1AW/4K` is a
+ * misread, and so is `W1AW/5` once `W1AW/4` is the confirmed station.
  */
 export function unsureCalls(text: string, known: Iterable<string>): Set<string> {
   const trusted = new Set<string>()
@@ -68,7 +71,7 @@ export function unsureCalls(text: string, known: Iterable<string>): Set<string> 
   for (const word of words) count.set(word, (count.get(word) ?? 0) + 1)
   const out = new Set<string>()
   for (const word of words) {
-    if (trusted.has(word) || trusted.has(baseCall(word))) continue
+    if (trusted.has(word) || portableOfTrusted(word, trusted)) continue
     if (misreadOfTrusted(word, trusted)) {
       out.add(word)
       continue
@@ -78,6 +81,31 @@ export function unsureCalls(text: string, known: Iterable<string>): Set<string> 
     out.add(word)
   }
   return out
+}
+
+/** What may follow a call after a slash: a call area or a portable sign. */
+const PORTABLE_SUFFIX = /^(?:[0-9]|P|M|MM|AM|QRP|A)$/
+/** What may come before it: a country prefix such as `DL`, `F`, `VP2E`. */
+const PORTABLE_PREFIX = /^(?=.*[A-Z])[A-Z0-9]{1,4}$/
+
+/** A confirmed call sent as a portable call (`W1AW/P`, `DL/W1AW`). Not when
+ * a confirmed station already uses that call with another slash part: then
+ * `W1AW/5` beside a confirmed `W1AW/4` is its misread. */
+function portableOfTrusted(word: string, trusted: Set<string>): boolean {
+  if (!word.includes("/")) return false
+  const base = baseCall(word)
+  if (!trusted.has(base)) return false
+  const parts = word.split("/")
+  const at = parts.indexOf(base)
+  if (at < 0) return false
+  const ok = parts.every((part, n) =>
+    n === at ? true : n < at ? PORTABLE_PREFIX.test(part) : PORTABLE_SUFFIX.test(part),
+  )
+  if (!ok) return false
+  for (const call of trusted) {
+    if (call !== word && call.includes("/") && baseCall(call) === base) return false
+  }
+  return true
 }
 
 /** Words of a contest or ragchew exchange that a call can never be misread as. */

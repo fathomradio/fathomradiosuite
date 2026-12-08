@@ -146,6 +146,15 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.deepEqual([...unsureCalls("K1ABC KWMABC TEST", ["K1ABC"])], ["KWMABC"])
   // Exchange words and short words next to a confirmed call stay plain.
   assert.equal(unsureCalls("K1ABC 5NN TU TEST CQ EEE", ["K1ABC"]).size, 0)
+  // A slash part that is not a portable sign is a misread of the confirmed call.
+  assert.deepEqual(
+    [...unsureCalls("CQ DE W1AW/4 W1AW/S W1AW/4K W1AW/E W1AW/", ["W1AW/4", "W1AW"])].sort(),
+    ["W1AW/", "W1AW/4K", "W1AW/E", "W1AW/S"],
+  )
+  // Another call area beside a confirmed portable call is its misread too.
+  assert.deepEqual([...unsureCalls("W1AW/4 W1AW/5", ["W1AW/4"])], ["W1AW/5"])
+  // Real portable forms of a confirmed home call stay plain.
+  assert.equal(unsureCalls("CQ W1AW/P DL/W1AW W1AW/QRP W1AW/4", ["W1AW"]).size, 0)
   // A four-letter call only counts whole: K3AXLS beside K3AXLR is not taken for it.
   assert.equal(unsureCalls("K3AXLS K3AXLS", ["K3AXLR"]).size, 0)
   const pieces = copyPieces("CQ W9AXYZ W9AXYE", ["W9AXYZ"])
