@@ -7,6 +7,7 @@ use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
     quadrature_envelope_with,
 };
+use crate::cancel::cancel_carrier;
 use crate::letters::{letter_read_iq, letter_read_real};
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
@@ -95,14 +96,17 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     let mut dets = detect_signals(&stft, opts.sensitivity);
     dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
+    let cleaned = without_splatter(samples, sample_rate, &stft, &mut dets, opts);
     let carriers = Carriers::measure(&stft, &dets);
     let mut channels = Vec::new();
     let mut levels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
+        let beside_loud = cleaned.as_ref().filter(|c| c.covers(det.frequency_hz));
         let look = carriers.look(idx);
+        let audio = beside_loud.map_or(samples, |c| &c.audio[..]);
         let (decoded, disputed) =
-            best_real(samples, sample_rate, det.frequency_hz, look, &opts.prior);
-        if look.sharp && click_train(&decoded.text) {
+            best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior);
+        if (look.sharp || beside_loud.is_some()) && click_train(&decoded.text) {
             continue;
         }
         if let Some(mut channel) =
@@ -215,6 +219,125 @@ fn best_real(
         }
     }
     pick_read(reads)
+}
+
+/// Audio with the loudest carriers taken out, and which ones.
+struct Cleaned {
+    audio: Vec<f32>,
+    gone: Vec<f32>,
+}
+
+impl Cleaned {
+    fn covers(&self, freq: f32) -> bool {
+        beside(&self.gone, freq)
+    }
+}
+
+/// A carrier beside one taken out, not one of them, is read from the
+/// cleaned audio.
+fn beside(gone: &[f32], freq: f32) -> bool {
+    let near = gone.iter().any(|g| (g - freq).abs() <= SPLATTER_REACH_HZ);
+    let itself = gone.iter().any(|g| (g - freq).abs() < SPLATTER_SELF_HZ);
+    near && !itself
+}
+
+/// A carrier this far over the band's noise (in magnitude, 30 dB) splatters
+/// over anything weak beside it when it is keyed hard.
+const SPLATTER_OVER_NOISE: f32 = 31.6;
+/// How far from it a carrier is read from the cleaned audio, in hertz. Hard
+/// keying splatters across the whole passband.
+const SPLATTER_REACH_HZ: f32 = 3_000.0;
+/// A carrier found once the splatter is gone must stand this far over the
+/// noise (in magnitude, 20 dB).
+const SPLATTER_FOUND_OVER_NOISE: f32 = 10.0;
+/// A carrier found before must still stand this far over the noise (in
+/// magnitude, 12 dB) once the splatter is gone.
+const SPLATTER_KEPT_OVER_NOISE: f32 = 4.0;
+/// A carrier this close to one this many times stronger (in magnitude) is
+/// its keying sideband.
+const SIDEBAND_HZ: f32 = 25.0;
+const SIDEBAND_WEAKER: f32 = 3.0;
+/// What the subtraction leaves of a carrier's keying shows up within this
+/// many hertz of it: no new carrier is looked for there.
+const SPLATTER_NEW_FROM_HZ: f32 = 100.0;
+/// What is left of it in the cleaned audio sits this close, in hertz.
+const SPLATTER_SELF_HZ: f32 = 30.0;
+
+/// Take the loudest keyed carriers out of the audio and look again for
+/// carriers beside them: their splatter hid weak stations from the
+/// detector as well as from the decoder, and showed up as carriers of its
+/// own. `dets` loses those and gains the ones it hid.
+fn without_splatter(
+    samples: &[f32],
+    sample_rate: u32,
+    stft: &Stft,
+    dets: &mut Vec<crate::detect::Detection>,
+    opts: &AnalyzeOptions,
+) -> Option<Cleaned> {
+    let carriers = Carriers::measure(stft, dets);
+    let loud: Vec<f32> = carriers
+        .levels
+        .iter()
+        .filter(|&&(_, l)| carriers.noise > 0.0 && l > SPLATTER_OVER_NOISE * carriers.noise)
+        .map(|&(f, _)| f)
+        .collect();
+    let mut audio: Option<Vec<f32>> = None;
+    let mut gone = Vec::new();
+    for f in loud {
+        let from = audio.as_deref().unwrap_or(samples);
+        if let Some(c) = cancel_carrier(from, sample_rate, f) {
+            audio = Some(c);
+            gone.push(f);
+        }
+    }
+    let audio = audio?;
+    let stft = stft_real(&audio, sample_rate);
+    let all = detect_signals(&stft, opts.sensitivity);
+    let near = |f: f32, list: &[crate::detect::Detection]| {
+        list.iter()
+            .any(|d| (d.frequency_hz - f).abs() < SPLATTER_SELF_HZ / 2.0)
+    };
+    // A carrier found before that is gone now, or barely over the noise, was
+    // the splatter itself. One just beside a far stronger one is that one's
+    // keying sideband: the splatter used to drown its copy, so it was dropped
+    // as an echo of the loud station; now it would read its own junk.
+    let left = Carriers::measure(&stft, dets);
+    let sideband = |f: f32, level: f32| {
+        left.levels.iter().any(|&(g, l)| {
+            (g - f).abs() < SIDEBAND_HZ && (g - f).abs() > 1.0 && l > SIDEBAND_WEAKER * level
+        })
+    };
+    let keep: Vec<bool> = left
+        .levels
+        .iter()
+        .map(|&(f, level)| {
+            let stands = level > SPLATTER_KEPT_OVER_NOISE * left.noise;
+            !beside(&gone, f) || (near(f, &all) && stands && !sideband(f, level))
+        })
+        .collect();
+    let mut k = 0;
+    dets.retain(|_| {
+        k += 1;
+        keep[k - 1]
+    });
+    // Only a clear carrier joins: what the splatter hid is a station well
+    // over the noise, while what a click train leaves behind is spread thin.
+    let again: Vec<crate::detect::Detection> = all
+        .into_iter()
+        .filter(|det| {
+            let f = det.frequency_hz;
+            let by_gone = gone.iter().any(|g| (g - f).abs() < SPLATTER_NEW_FROM_HZ);
+            opts.in_band(f) && beside(&gone, f) && !by_gone && !near(f, dets)
+        })
+        .collect();
+    let found = Carriers::measure(&stft, &again);
+    for (k, det) in again.into_iter().enumerate() {
+        let clear = found.levels[k].1 > SPLATTER_FOUND_OVER_NOISE * found.noise;
+        if clear && dets.len() < opts.max_channels {
+            dets.push(det);
+        }
+    }
+    Some(Cleaned { audio, gone })
 }
 
 /// Each carrier's keyed level from the spectrogram, and the band's noise.

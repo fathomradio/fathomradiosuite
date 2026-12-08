@@ -10,6 +10,7 @@ mod analyze;
 mod bench;
 mod blanker;
 mod callsign;
+mod cancel;
 mod decode;
 mod detect;
 mod envelope;

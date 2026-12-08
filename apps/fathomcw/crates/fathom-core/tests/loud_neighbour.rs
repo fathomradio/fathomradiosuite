@@ -165,3 +165,60 @@ fn twin_stations_either_side_of_a_loud_one_are_both_spotted() {
     }
     assert_eq!(spotted, 6, "spotted {spotted} of 6");
 }
+
+/// The same stations, 150 and 250 Hz from a +40 dB carrier keyed with
+/// square edges (no shaping at all). Its splatter at every edge sits right
+/// on top of them, 5 dB or more over them, so no filter can help; the loud
+/// carrier is subtracted, splatter and all, before they are read.
+#[test]
+fn weak_stations_beside_a_square_keyed_carrier_are_copied() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    let mut copied = 0;
+    let mut wrong = Vec::new();
+    for seed in 0..4u64 {
+        let mut hard = loud(seed);
+        hard.clicks = false;
+        hard.hard = true;
+        let side = [150.0, -150.0, 250.0, -250.0][seed as usize];
+        let mut weak = Station::new(
+            "CQ W9AXYZ W9AXYZ TEST CQ W9AXYZ W9AXYZ TEST",
+            700.0 + side,
+            20.0,
+            in_500(8.0),
+        );
+        weak.seed = seed + 50;
+        weak.start_sec = 0.6;
+        let audio = render_audio(&[hard, weak], 8_000, 14.0, 0.02, 300 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        if analysis
+            .channels
+            .iter()
+            .filter(|ch| (ch.frequency_hz - 700.0 - side).abs() < 20.0)
+            .any(|ch| ch.text.split_whitespace().any(|w| w == "W9AXYZ"))
+        {
+            copied += 1;
+        }
+        for spot in &analysis.spots {
+            if !matches!(spot.callsign.as_str(), "K1ABC" | "W9AXYZ") {
+                wrong.push(spot.callsign.clone());
+            }
+        }
+        // The splatter is not shown as carriers of its own.
+        assert!(
+            analysis.channels.len() <= 4,
+            "{:?}",
+            analysis
+                .channels
+                .iter()
+                .map(|ch| format!("{:.0} Hz {}", ch.frequency_hz, ch.text))
+                .collect::<Vec<_>>()
+        );
+    }
+    // At 150 Hz the copy is still shaky (`CQ W9XYME W9XNMZ`), and a spot
+    // here is only a candidate until the ledger hears it again.
+    assert!(wrong.len() <= 1, "{wrong:?}");
+    assert!(copied >= 3, "copied in {copied} of 4 runs");
+}

@@ -1,0 +1,348 @@
+//! Take a loud keyed carrier out of the audio.
+//!
+//! A station keyed with square or sharp edges splatters: every edge of a
+//! +40 dB carrier throws a burst of energy hundreds of hertz either side,
+//! well over a weak station 150 Hz away. No filter on the weak station gets
+//! rid of it, because the burst sits on the weak station's own frequency.
+//!
+//! But the splatter is nothing more than the loud station's own keyed tone,
+//! and that tone is easy to measure: it is 30 dB or more over everything
+//! near it. So measure it (where each mark starts and ends, to a fraction of
+//! a sample, its phasor through each mark, and the shape of its edges,
+//! averaged over all of them) and subtract it, splatter and all.
+
+/// The phasor is read through a boxcar this long, in seconds: short enough
+/// to see an edge, long enough to stand over the noise.
+const LOOK_SEC: f32 = 0.002;
+/// The keyed level is this quantile of the phasor's size.
+const LEVEL_QUANTILE: f32 = 0.95;
+/// Marks and spaces shorter than this, in seconds, are noise.
+const SHORTEST_SEC: f32 = 0.006;
+/// Edge shapes are measured and painted this far either side, in seconds.
+const EDGE_SEC: f32 = 0.008;
+/// Too few edges to average a shape from.
+const FEWEST_EDGES: usize = 8;
+/// The carrier left after the subtraction must be at least this far down
+/// (power ratio), or the carrier was not a clean keyed tone and the audio is
+/// left alone.
+const LEFT_OVER: f64 = 0.03;
+
+/// `samples` with the keyed carrier at `freq_hz` subtracted, or `None` when
+/// it does not key cleanly enough to take out.
+pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) -> Option<Vec<f32>> {
+    let sr = sample_rate as f32;
+    let look = ((LOOK_SEC * sr).round() as usize).max(3) | 1;
+    let mut omega = std::f64::consts::TAU * f64::from(freq_hz) / f64::from(sr);
+    // The detector's frequency can be a few hertz off; a mark's phasor
+    // turns by that much, so fit it from the phase steps through the marks.
+    let mut base = mix(samples, omega);
+    let mut phasor = boxcar(&base, look);
+    for _ in 0..2 {
+        let level = quantile(&phasor, LEVEL_QUANTILE)?;
+        let lag = look * 2;
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for n in lag..phasor.len() {
+            let (a, b) = (phasor[n], phasor[n - lag]);
+            if mag(a) > 0.7 * level && mag(b) > 0.7 * level {
+                re += a.0 * b.0 + a.1 * b.1;
+                im += a.1 * b.0 - a.0 * b.1;
+            }
+        }
+        if re == 0.0 && im == 0.0 {
+            return None;
+        }
+        omega += im.atan2(re) / lag as f64;
+        base = mix(samples, omega);
+        phasor = boxcar(&base, look);
+    }
+    let level = quantile(&phasor, LEVEL_QUANTILE)?;
+    let marks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize);
+    if marks.len() < FEWEST_EDGES {
+        return None;
+    }
+    // Each mark's phasor from its middle, clear of both edges.
+    let reach = (EDGE_SEC * sr).round() as usize;
+    let phasors: Vec<(f64, f64)> = marks
+        .iter()
+        .map(|&(start, end)| {
+            let (a, b) = (start.floor() as usize + look, end.ceil() as usize);
+            let b = b.saturating_sub(look).max(a + 1).min(phasor.len());
+            let a = a.min(b - 1);
+            let n = (b - a) as f64;
+            let s = phasor[a..b]
+                .iter()
+                .fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+            (s.0 / n, s.1 / n)
+        })
+        .collect();
+    // The edge shapes, fitted over every edge. In the raw mix the noise and
+    // the weak stations average away; the image at twice the tone does not
+    // (it is as loud as the carrier), so it is fitted too: a real carrier's
+    // mix is g (m + conj(m) e^{-2j omega n}), with g the edge's shape.
+    let shape = |rising: bool| -> Vec<f64> {
+        let mut sum = vec![0.0f64; 2 * reach + 2];
+        let mut count = vec![0.0f64; 2 * reach + 2];
+        for (k, &(start, end)) in marks.iter().enumerate() {
+            let at = if rising { start } else { end };
+            if !at.is_finite() {
+                continue;
+            }
+            let m = phasors[k];
+            let p = m.0 * m.0 + m.1 * m.1;
+            if p <= 0.0 {
+                continue;
+            }
+            let first = (at - reach as f64).ceil().max(0.0) as usize;
+            let last = ((at + reach as f64).floor() as usize).min(base.len() - 1);
+            for (n, &z) in base.iter().enumerate().take(last + 1).skip(first) {
+                // u = z conj(m) / |m|^2 = g (1 + e^{j theta})
+                let u = ((z.0 * m.0 + z.1 * m.1) / p, (z.1 * m.0 - z.0 * m.1) / p);
+                let theta = -2.0 * omega * n as f64 - 2.0 * m.1.atan2(m.0);
+                let a = (1.0 + theta.cos(), theta.sin());
+                let num = a.0 * u.0 + a.1 * u.1;
+                let den = a.0 * a.0 + a.1 * a.1;
+                // Where this sample sits from the edge, between two bins.
+                let t = n as f64 - at + reach as f64;
+                let j = t.floor() as usize;
+                let fr = t - t.floor();
+                for (bin, w) in [(j, 1.0 - fr), (j + 1, fr)] {
+                    if bin < sum.len() {
+                        sum[bin] += w * num;
+                        count[bin] += w * den;
+                    }
+                }
+            }
+        }
+        sum.truncate(2 * reach + 1);
+        count.truncate(2 * reach + 1);
+        let mut out: Vec<f64> = sum
+            .iter()
+            .zip(&count)
+            .map(|(s, &c)| {
+                if c > 0.0 {
+                    (s / c).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        // Pin the ends: off before a rising edge, on after it.
+        let (off, on) = if rising { (0.0, 1.0) } else { (1.0, 0.0) };
+        let quarter = reach / 2;
+        for v in &mut out[..quarter] {
+            *v = off;
+        }
+        for v in &mut out[2 * reach + 1 - quarter..] {
+            *v = on;
+        }
+        out
+    };
+    let rise = shape(true);
+    let fall = shape(false);
+    let mut cleaned = samples.to_vec();
+    let (step_cos, step_sin) = (omega.cos(), omega.sin());
+    for (k, &(start, end)) in marks.iter().enumerate() {
+        let m = phasors[k];
+        let lo = (start - reach as f64).max(0.0) as usize;
+        let hi = ((end + reach as f64) as usize).min(samples.len());
+        if lo >= hi {
+            continue;
+        }
+        let (mut c, mut sn) = ((omega * lo as f64).cos(), (omega * lo as f64).sin());
+        for (n, out) in cleaned.iter_mut().enumerate().take(hi).skip(lo) {
+            let up = gain(&rise, n as f64 - start, reach);
+            let down = gain(&fall, n as f64 - end, reach);
+            let g = up.min(down);
+            if g > 0.0 {
+                // Re(g m e^{j omega n})
+                *out -= (g * (m.0 * c - m.1 * sn)) as f32;
+            }
+            let nc = c * step_cos - sn * step_sin;
+            sn = sn * step_cos + c * step_sin;
+            c = nc;
+        }
+    }
+    // Did it come out? What is left at the carrier, against what was there.
+    let after = boxcar(&mix(&cleaned, omega), look);
+    let (mut was, mut left) = (0.0f64, 0.0f64);
+    for &(start, end) in &marks {
+        let (a, b) = (start as usize + look, (end as usize).saturating_sub(look));
+        for n in a..b.min(after.len()) {
+            was += mag(phasor[n]).powi(2);
+            left += mag(after[n]).powi(2);
+        }
+    }
+    (was > 0.0 && left < LEFT_OVER * was).then_some(cleaned)
+}
+
+/// The edge shape at `offset` samples from the edge (between samples too),
+/// 0 or 1 beyond it.
+fn gain(shape: &[f64], offset: f64, reach: usize) -> f64 {
+    let i = offset + reach as f64;
+    if i <= 0.0 {
+        shape[0]
+    } else if i >= (shape.len() - 1) as f64 {
+        shape[shape.len() - 1]
+    } else {
+        let (k, fr) = (i.floor() as usize, i - i.floor());
+        shape[k] * (1.0 - fr) + shape[k + 1] * fr
+    }
+}
+
+fn mag(z: (f64, f64)) -> f64 {
+    (z.0 * z.0 + z.1 * z.1).sqrt()
+}
+
+/// Twice the samples turned down by `omega` per sample: the carrier's
+/// phasor, plus everything else.
+fn mix(samples: &[f32], omega: f64) -> Vec<(f64, f64)> {
+    let (step_cos, step_sin) = (omega.cos(), omega.sin());
+    let (mut c, mut s) = (1.0f64, 0.0f64);
+    samples
+        .iter()
+        .enumerate()
+        .map(|(n, &x)| {
+            let x = 2.0 * f64::from(x);
+            let out = (x * c, -x * s);
+            let nc = c * step_cos - s * step_sin;
+            s = s * step_cos + c * step_sin;
+            c = nc;
+            if n % 4096 == 4095 {
+                let norm = (c * c + s * s).sqrt();
+                c /= norm;
+                s /= norm;
+            }
+            out
+        })
+        .collect()
+}
+
+/// A centred moving average `len` samples long (odd).
+fn boxcar(z: &[(f64, f64)], len: usize) -> Vec<(f64, f64)> {
+    let half = len / 2;
+    let mut pre = vec![(0.0f64, 0.0f64); z.len() + 1];
+    for (i, v) in z.iter().enumerate() {
+        pre[i + 1] = (pre[i].0 + v.0, pre[i].1 + v.1);
+    }
+    (0..z.len())
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(half), (i + half + 1).min(z.len()));
+            let n = (b - a) as f64;
+            ((pre[b].0 - pre[a].0) / n, (pre[b].1 - pre[a].1) / n)
+        })
+        .collect()
+}
+
+fn quantile(z: &[(f64, f64)], q: f32) -> Option<f64> {
+    if z.is_empty() {
+        return None;
+    }
+    let mut m: Vec<f64> = z.iter().map(|&v| mag(v)).collect();
+    let at = ((m.len() as f32 * q) as usize).min(m.len() - 1);
+    m.select_nth_unstable_by(at, f64::total_cmp);
+    (m[at] > 0.0).then_some(m[at])
+}
+
+/// Marks as (start, end) in fractional samples: where the phasor's size
+/// crosses half the keyed level.
+fn find_marks(phasor: &[(f64, f64)], level: f64, shortest: usize) -> Vec<(f64, f64)> {
+    let half = level * 0.5;
+    let size: Vec<f64> = phasor.iter().map(|&z| mag(z)).collect();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for (n, &v) in size.iter().enumerate() {
+        match (start, v > half) {
+            (None, true) => start = Some(n),
+            (Some(s), false) => {
+                runs.push((s, n));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    // A mark still on at either end of the audio has no edge there: it is
+    // painted on to the end, and gives no edge to measure.
+    if let Some(s) = start {
+        runs.push((s, size.len()));
+    }
+    // Join marks split by a short dip, then drop short blips.
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for r in runs {
+        match joined.last_mut() {
+            Some(last) if r.0 - last.1 < shortest => last.1 = r.1,
+            _ => joined.push(r),
+        }
+    }
+    joined.retain(|r| r.1 - r.0 >= shortest);
+    let cross = |n: usize| -> f64 {
+        // Between samples n-1 and n.
+        let (a, b) = (size[n - 1], size[n]);
+        if (b - a).abs() < 1e-12 {
+            n as f64
+        } else {
+            (n - 1) as f64 + ((half - a) / (b - a)).clamp(0.0, 1.0)
+        }
+    };
+    let edge = |n: usize| -> f64 {
+        if n == 0 {
+            f64::NEG_INFINITY
+        } else if n >= size.len() {
+            f64::INFINITY
+        } else {
+            cross(n)
+        }
+    };
+    joined.iter().map(|&(s, e)| (edge(s), edge(e))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generate::{render_audio, Station};
+
+    fn in_500(db: f32) -> f32 {
+        db - 10.0 * (4_000.0f32 / 500.0).log10()
+    }
+
+    /// Power near `freq` over the whole clip.
+    fn power_at(samples: &[f32], freq: f32) -> f64 {
+        let omega = std::f64::consts::TAU * f64::from(freq) / 8_000.0;
+        let z = boxcar(&mix(samples, omega), 81);
+        z.iter().map(|&v| mag(v).powi(2)).sum::<f64>() / z.len() as f64
+    }
+
+    #[test]
+    fn a_square_keyed_carrier_and_its_splatter_come_out() {
+        let mut loud = Station::new("CQ TEST K1ABC K1ABC TEST", 700.0, 26.0, in_500(40.0));
+        loud.hard = true;
+        loud.seed = 3;
+        let audio = render_audio(&[loud], 8_000, 8.0, 0.02, 11);
+        let cleaned = cancel_carrier(&audio, 8_000, 703.0).expect("cancelled");
+        // The carrier, and its splatter 150 Hz away, are 20 dB down or more.
+        for f in [700.0, 850.0, 550.0] {
+            let ratio = power_at(&cleaned, f) / power_at(&audio, f);
+            assert!(ratio < 0.01, "{f} Hz: {ratio}");
+        }
+    }
+
+    #[test]
+    fn a_shaped_carrier_comes_out_too() {
+        let mut loud = Station::new("CQ TEST K1ABC K1ABC TEST", 700.0, 22.0, in_500(35.0));
+        loud.seed = 4;
+        let mut weak = Station::new("CQ VE3AXEJ VE3AXEJ TEST", 550.0, 20.0, in_500(15.0));
+        weak.seed = 9;
+        let audio = render_audio(&[loud, weak], 8_000, 8.0, 0.02, 12);
+        let cleaned = cancel_carrier(&audio, 8_000, 698.0).expect("cancelled");
+        let ratio = power_at(&cleaned, 700.0) / power_at(&audio, 700.0);
+        assert!(ratio < 0.01, "{ratio}");
+        // The weak station beside it stays.
+        let kept = power_at(&cleaned, 550.0) / power_at(&audio, 550.0);
+        assert!(kept > 0.1, "{kept}");
+    }
+
+    #[test]
+    fn noise_is_left_alone() {
+        let audio = render_audio(&[], 8_000, 4.0, 0.02, 13);
+        assert!(cancel_carrier(&audio, 8_000, 700.0).is_none());
+    }
+}

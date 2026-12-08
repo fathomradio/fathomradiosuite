@@ -41,6 +41,9 @@ pub struct Station {
     pub chirp_hz: f32,
     /// Broadband burst on each key edge.
     pub clicks: bool,
+    /// Square keying with no rise time: the splatter of a rig with no
+    /// keying shaping, sinc sidebands hundreds of hertz wide.
+    pub hard: bool,
 }
 
 impl Station {
@@ -59,6 +62,7 @@ impl Station {
             fist: Fist::Machine,
             chirp_hz: 0.0,
             clicks: false,
+            hard: false,
         }
     }
 }
@@ -257,7 +261,11 @@ fn keying_envelope(n: usize, sr: u32, station: &Station) -> Vec<f32> {
     let morse = encode_morse(&station.text);
     // Fast fists need a shorter rise so a 24 ms dit still has a flat top.
     let nominal = dit_seconds(station.wpm).max(0.008);
-    let rise = (nominal * 0.12 * sr_f).round().clamp(1.0, 0.006 * sr_f) as usize;
+    let rise = if station.hard {
+        1
+    } else {
+        (nominal * 0.12 * sr_f).round().clamp(1.0, 0.006 * sr_f) as usize
+    };
 
     let tokens: Vec<&str> = morse.split(' ').filter(|tok| !tok.is_empty()).collect();
     for (i, token) in tokens.iter().enumerate() {
@@ -536,6 +544,7 @@ fn station(
         fist,
         chirp_hz: 0.0,
         clicks: false,
+        hard: false,
     }
 }
 
