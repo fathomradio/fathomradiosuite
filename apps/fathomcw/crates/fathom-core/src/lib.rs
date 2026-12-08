@@ -45,7 +45,7 @@ pub use practice::{
 };
 pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
 pub use spot::{
-    activity_tag, format_cluster_spot, hhmm_from_unix, parse_skimmer_spot, spotter_id, ParsedSpot,
+    activity_tag, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix, parse_skimmer_spot, spotter_id, ParsedSpot,
     SkimQuality, Spot,
 };
 pub use tune::{round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};

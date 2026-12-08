@@ -302,12 +302,17 @@ async fn session(
     let hello = format!("{call} de FATHOM {} Fathom >\r\n", utc_stamp());
     write.write_all(hello.as_bytes()).await?;
     let mut filter = ClientFilter::default();
+    // The receiver was subscribed at connect, so a spot sent during the login
+    // is both in this replay and still queued on it. Each replayed line is
+    // skipped once when it comes through live.
+    let mut replayed: Vec<String> = Vec::new();
     {
         let backlog = history.lock().replay();
         for line in backlog.iter().filter(|line| filter.allows(line)) {
             write.write_all(line.as_bytes()).await?;
             write.write_all(b"\r\n").await?;
         }
+        replayed.extend(backlog);
     }
     write.flush().await?;
     loop {
@@ -414,6 +419,10 @@ async fn session(
             spot = spots.recv() => {
                 match spot {
                     Ok(text) => {
+                        if let Some(at) = replayed.iter().position(|line| *line == text) {
+                            replayed.swap_remove(at);
+                            continue;
+                        }
                         if is_announcement(&text) || (!identity.logger.stopped() && filter.allows(&text)) {
                             write.write_all(text.as_bytes()).await?;
                             write.write_all(b"\r\n").await?;
@@ -1353,6 +1362,41 @@ mod tests {
             history.replay().last().map(String::as_str),
             Some("line 599")
         );
+    }
+
+    #[tokio::test]
+    async fn a_spot_sent_during_login_arrives_once() {
+        let (tx, _) = broadcast::channel(8);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let history = Arc::new(Mutex::new(SpotHistory::new()));
+        // Subscribed at connect, the way `serve` does, before the spot goes out.
+        let rx = tx.subscribe();
+        let line = spot("K7AXSS", "CQ DE K7AXSS K7AXSS", SkimQuality::Valid);
+        history.lock().push(line.clone());
+        tx.send(line.clone()).unwrap();
+        let past = Arc::clone(&history);
+        let who = identity();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let _ = session(socket, rx, past, &who, None).await;
+        });
+        let (mut lines, _write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let mut seen = 0;
+        loop {
+            let mut got = String::new();
+            match timeout(Duration::from_millis(300), lines.read_line(&mut got)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    if got.trim_end() == line {
+                        seen += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+        assert_eq!(seen, 1, "the first spot came {seen} times");
+        // A later, new spot still comes through live.
+        let _ = tx.send(spot("W1AW", "CQ DE W1AW W1AW", SkimQuality::Valid));
     }
 
     #[tokio::test]

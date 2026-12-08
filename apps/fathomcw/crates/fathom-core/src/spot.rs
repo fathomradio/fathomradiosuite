@@ -192,6 +192,17 @@ pub fn format_cluster_spot(spotter: &str, spot: &Spot) -> String {
     format!("{head}{freq}  {call} {comment} {time}Z")
 }
 
+/// The cluster line as it goes out now, stamped with the time it is sent.
+/// A spot is confirmed only after a second copy, minutes after it was first
+/// heard; loggers and aggregators age spots out and sort them by this time,
+/// as they do for CW Skimmer and the RBN, which stamp the send time too.
+#[must_use]
+pub fn format_cluster_spot_now(spotter: &str, spot: &Spot) -> String {
+    let mut sent = spot.clone();
+    sent.time_utc = utc_hhmm();
+    format_cluster_spot(spotter, &sent)
+}
+
 fn comment_field(spot: &Spot) -> String {
     let snr = spot.snr_db.round().clamp(0.0, 999.0) as i32;
     let wpm = spot.wpm.round().clamp(0.0, 999.0) as i32;
@@ -437,4 +448,19 @@ mod tests {
         assert_eq!(line.get(70..74), Some("1730"), "{line}");
         assert!(line.ends_with('Z'));
     }
+
+    #[test]
+    fn a_sent_spot_carries_the_send_time() {
+        let spot = Spot {
+            time_utc: "0033".into(),
+            ..sample()
+        };
+        let before = utc_hhmm();
+        let line = format_cluster_spot_now("N0CALL", &spot);
+        let after = utc_hhmm();
+        let time = line.get(70..74).unwrap_or("");
+        assert!(time == before || time == after, "{line}");
+        assert!(line.ends_with('Z'));
+    }
+
 }

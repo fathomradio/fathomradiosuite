@@ -16,7 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
 use fathom_core::{
-    analyze_audio, analyze_iq, format_cluster_spot, load_offline, write_wav, Analysis,
+    analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline, write_wav, Analysis,
     AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger, DialChoice, DialReference, MasterList,
     Monitor, MonitorConfig, QualityUpdate, SampleLayout, Sideband, Spot, Tune,
 };
@@ -604,7 +604,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         let mut decoded = analyze_audio(&file.samples, file.sample_rate, &opts);
         let judged = quality.observe(&decoded.spots, unix_now(), &master, &confirm);
         for spot in &judged.publish {
-            let line = format_cluster_spot(&args.call, spot);
+            let line = format_cluster_spot_now(&args.call, spot);
             println!("{line}");
             spot_history.lock().push(line.clone());
             let _ = spots_tx.send(line);
@@ -2083,7 +2083,7 @@ fn send_cluster(state: &AppState, spots: &[Spot]) {
         .collect();
     let spots = spots.as_slice();
     for spot in spots {
-        let line = format_cluster_spot(&state.spotter, spot);
+        let line = format_cluster_spot_now(&state.spotter, spot);
         println!("{line}");
         state.spot_history.lock().push(line.clone());
         let _ = state.spots.send(line);

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use fathom_core::{format_cluster_spot, is_plausible_callsign, BandSource, Spot, Tune};
+use fathom_core::{format_cluster_spot_now, is_plausible_callsign, BandSource, Spot, Tune};
 use fathom_rig::CatWatch;
 use fathom_telnet::{SpotGate, SpotHistory, TelnetIdentity};
 use parking_lot::Mutex;
@@ -301,7 +301,7 @@ impl SpotDesk {
                 continue;
             }
             fresh.push(spot.clone());
-            let line = format_cluster_spot(&spotter, spot);
+            let line = format_cluster_spot_now(&spotter, spot);
             self.history.lock().push(line.clone());
             // No client is fine: the history replays it on login.
             let _ = self.lines.send(line);
