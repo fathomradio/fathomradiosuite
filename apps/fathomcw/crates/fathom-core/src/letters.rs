@@ -17,9 +17,12 @@
 //! reader refines the frequency the detector gave it (within 2 Hz), and it
 //! finds its own speed. The keyed level follows a fade, read from the
 //! loudest keying within about 0.4 s of each moment.
+//!
+//! A call sent several times is then read once more with the evidence of
+//! all its sendings summed (see [`combine_repeats`]).
 
-use crate::decode::{DecodedStream, TimedChar};
 use crate::callsign::is_plausible_callsign;
+use crate::decode::{levenshtein, DecodedStream, TimedChar};
 use crate::morse::encode_morse;
 
 /// Quarter-dit bins: fine enough for a paddle's uneven gaps.
@@ -248,27 +251,46 @@ fn ln_i0(x: f64) -> f64 {
 
 struct Read {
     score: f64,
-    /// Letter, end bin, whether a word gap (or silence) follows, and the
-    /// evidence for the letter over silence.
     letters: Vec<Letter>,
+    /// Every mark, first bin to last.
+    marks: Vec<(usize, usize)>,
 }
 
-/// One pass at a fixed dit length: the best spelling of the bins.
-fn read_bins(bins: &[(f64, f64)], bin_ms: f64, lv: &Levels, tree: &Tree) -> Read {
-    let n = bins.len();
-    let mut pre = vec![(0.0f64, 0.0f64); n + 1];
-    for (i, b) in bins.iter().enumerate() {
-        pre[i + 1] = (pre[i].0 + b.0, pre[i].1 + b.1);
+/// Bins at one dit length, summed so any mark's phasor is one subtraction.
+struct Keyed<'a> {
+    pre: Vec<(f64, f64)>,
+    bin_ms: f64,
+    lv: &'a Levels,
+}
+
+impl<'a> Keyed<'a> {
+    fn new(bins: &[(f64, f64)], bin_ms: f64, lv: &'a Levels) -> Self {
+        let mut pre = vec![(0.0f64, 0.0f64); bins.len() + 1];
+        for (i, b) in bins.iter().enumerate() {
+            pre[i + 1] = (pre[i].0 + b.0, pre[i].1 + b.1);
+        }
+        Self { pre, bin_ms, lv }
     }
-    // Log-likelihood that bins a..b are one keyed mark rather than noise:
-    // the summed phasor is Rician when keyed, Rayleigh when not.
-    let mark = |a: usize, b: usize| -> f64 {
+
+    fn len(&self) -> usize {
+        self.pre.len() - 1
+    }
+
+    /// Log-likelihood that bins a..b are one keyed mark rather than noise:
+    /// the summed phasor is Rician when keyed, Rayleigh when not.
+    fn mark(&self, a: usize, b: usize) -> f64 {
+        let (pre, bin_ms, lv) = (&self.pre, self.bin_ms, self.lv);
         let (x, y) = (pre[b].0 - pre[a].0, pre[b].1 - pre[a].1);
         let ms = (b - a) as f64 * bin_ms;
         let var = lv.noise * ms / 2.0;
         let nu = lv.at((a + b) as f64 * bin_ms / 2.0) * ms;
         -nu * nu / (2.0 * var) + ln_i0((x * x + y * y).sqrt() * nu / var)
-    };
+    }
+}
+
+/// One pass at a fixed dit length: the best spelling of `n` bins, where
+/// `mark` scores bins a..b as one keyed mark.
+fn read_bins(n: usize, mark: impl Fn(usize, usize) -> f64, tree: &Tree) -> Read {
     let d = BINS_PER_DIT as f64;
     let span = |lo: f64, hi: f64, nominal: f64| {
         (
@@ -384,6 +406,7 @@ fn read_bins(bins: &[(f64, f64)], bin_ms: f64, lv: &Levels, tree: &Tree) -> Read
         }
     }
     let mut letters = Vec::new();
+    let mut spans = Vec::new();
     let mut t = n;
     let mut broken = true;
     while t > 0 {
@@ -400,10 +423,11 @@ fn read_bins(bins: &[(f64, f64)], bin_ms: f64, lv: &Levels, tree: &Tree) -> Read
         let (mut node, mut end) = (node, s);
         loop {
             let start = mark_from[at(node, end)] as usize;
+            spans.push((start, end));
             let parent = tree.parent[node];
             if parent == 0 {
                 t = start;
-                letters.push((letter, s, word, top - root[start]));
+                letters.push((letter, s, word, top - root[start], start));
                 break;
             }
             end = gap_from[at(parent, start)] as usize;
@@ -411,9 +435,11 @@ fn read_bins(bins: &[(f64, f64)], bin_ms: f64, lv: &Levels, tree: &Tree) -> Read
         }
     }
     letters.reverse();
+    spans.reverse();
     Read {
         score: root[n],
         letters,
+        marks: spans,
     }
 }
 
@@ -426,7 +452,9 @@ const EDGE_EVIDENCE: f64 = 6.0;
 const CONFIDENT_FROM: f64 = 5.0;
 const CONFIDENT_SPAN: f64 = 20.0;
 
-type Letter = (char, usize, bool, f64);
+/// Letter, end bin, whether a word gap (or silence) follows, the evidence
+/// for the letter over silence, and its start bin.
+type Letter = (char, usize, bool, f64, usize);
 
 /// A call sent twice whose word gap the reader put one letter off:
 /// "KD9AXZT EKD9AZTE" for "KD9AZTE KD9AZTE". Near the noise a lone dit (E) or dah
@@ -485,6 +513,295 @@ fn mend_one_slip(letters: &mut [Letter]) -> bool {
     false
 }
 
+/// A word must have this many letters, one of them a digit, to be taken for
+/// a sending of a call.
+const REPEAT_MIN_LETTERS: usize = 3;
+/// A call's sending, in dits: longer reads have run two words together.
+const REPEAT_LONGEST_DITS: f64 = 110.0;
+/// Letters a read must share with the reference to be another sending.
+const REPEAT_MIN_MATCHED: usize = 2;
+/// Room read before and after the reference sending, in dits: a missed or
+/// split-off letter at either end, and the gap the reader ends a word on.
+const REPEAT_BEFORE_DITS: f64 = 10.0;
+const REPEAT_AFTER_DITS: f64 = 14.0;
+/// Words of the shared read closer than this, in dits, are one call.
+const REPEAT_SPLIT_DITS: f64 = 5.5;
+/// Each sending may move this many bins to fit the shared read, for this
+/// many rounds.
+const REPEAT_SHIFT_BINS: usize = 3;
+const REPEAT_SHIFT_ROUNDS: usize = 3;
+/// A sending whose own best read beats the shared one by more than this
+/// (log-likelihood) keys another way.
+const REPEAT_DISAGREE: f64 = 15.0;
+
+/// Line two reads of one call up letter by letter. The number of letters
+/// that match, and how many bins later the other read sits (the median over
+/// its matching letters).
+fn line_up(mine: &[Letter], theirs: &[Letter]) -> Option<(usize, i64)> {
+    let (m, t) = (mine.len(), theirs.len());
+    let mut cost = vec![vec![0usize; t + 1]; m + 1];
+    for (i, row) in cost.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=t {
+        cost[0][j] = j;
+    }
+    for i in 1..=m {
+        for j in 1..=t {
+            let same = usize::from(mine[i - 1].0 != theirs[j - 1].0);
+            cost[i][j] = (cost[i - 1][j] + 1)
+                .min(cost[i][j - 1] + 1)
+                .min(cost[i - 1][j - 1] + same);
+        }
+    }
+    let (mut i, mut j) = (m, t);
+    let mut offsets = Vec::new();
+    while i > 0 && j > 0 {
+        let same = usize::from(mine[i - 1].0 != theirs[j - 1].0);
+        if cost[i][j] == cost[i - 1][j - 1] + same {
+            if same == 0 {
+                offsets.push(theirs[j - 1].1 as i64 - mine[i - 1].1 as i64);
+            }
+            i -= 1;
+            j -= 1;
+        } else if cost[i][j] == cost[i - 1][j] + 1 {
+            i -= 1;
+        } else {
+            j -= 1;
+        }
+    }
+    if offsets.is_empty() {
+        return None;
+    }
+    offsets.sort_unstable();
+    Some((offsets.len(), offsets[offsets.len() / 2]))
+}
+
+/// Read a call sent several times as one: each sending's marks are scored
+/// together, so a letter the noise broke in one sending is held by the
+/// others. Near the noise every sending of "KD9AZTE" breaks somewhere
+/// ("KD9AXZD", "KM9AXZT", "KD9AOTE"), but rarely in the same place, and the
+/// evidence of four sendings read as one is worth about 6 dB.
+///
+/// A word read with a digit is taken as one sending. Other words that spell
+/// much the same are the other sendings, lined up by their matching letters
+/// and then to the bin by the shared read. All are read again as one, with
+/// a letter's room either side for a letter every read missed. The new read
+/// replaces them only when it is a plausible call close to most of their
+/// reads; a sending that keys another way is dropped first.
+fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
+    let d = BINS_PER_DIT as f64;
+    let n = keyed.len();
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut first = 0;
+    for (k, l) in letters.iter().enumerate() {
+        if l.2 || k + 1 == letters.len() {
+            words.push((first, k));
+            first = k + 1;
+        }
+    }
+    let spelled =
+        |&(a, b): &(usize, usize)| -> String { letters[a..=b].iter().map(|l| l.0).collect() };
+    let longest = (REPEAT_LONGEST_DITS * d) as usize;
+    let mut sendings: Vec<(usize, usize)> = words
+        .iter()
+        .copied()
+        .filter(|w| {
+            let t = spelled(w);
+            t.len() >= REPEAT_MIN_LETTERS
+                && t.chars().any(|c| c.is_ascii_digit())
+                && letters[w.1].1 - letters[w.0].4 <= longest
+        })
+        .collect();
+    // Strongest first: it is the reference the others are lined up with.
+    let evidence = |w: &(usize, usize)| -> f64 { letters[w.0..=w.1].iter().map(|l| l.3).sum() };
+    sendings.sort_by(|a, b| evidence(b).total_cmp(&evidence(a)));
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    let mut blocks: Vec<Vec<Letter>> = Vec::new();
+    for reference in sendings {
+        let mine = &letters[reference.0..=reference.1];
+        // Each sending: how well it matches, and how many bins after the
+        // reference it sits.
+        let mut found: Vec<(usize, i64)> = Vec::new();
+        for w in &words {
+            let theirs = &letters[w.0..=w.1];
+            if w.0 == reference.0 {
+                found.push((usize::MAX, 0));
+            } else if let Some(m) = line_up(mine, theirs) {
+                if m.0 >= REPEAT_MIN_MATCHED.max(mine.len() / 2) {
+                    found.push(m);
+                }
+            }
+        }
+        found.sort_by(|x, y| y.0.cmp(&x.0));
+        // The reference read may have missed a letter at either end, or
+        // split one off: read a letter's room either side, and keep the
+        // word that sits on the reference.
+        let (ref_lo, ref_hi) = (mine[0].4, mine[mine.len() - 1].1);
+        let core = ref_hi - ref_lo;
+        let before = (REPEAT_BEFORE_DITS * d) as usize;
+        let Some(lo) = ref_lo.checked_sub(before) else {
+            continue;
+        };
+        let span = core + before + (REPEAT_AFTER_DITS * d) as usize;
+        let free = |at: usize| {
+            let (a, b) = (at + before, at + before + core);
+            taken.iter().all(|&(x, y)| b <= x || y <= a)
+        };
+        let mut members: Vec<usize> = Vec::new();
+        for &(_, offset) in &found {
+            let at = lo as i64 + offset;
+            if at < 0 || at as usize + span > n {
+                continue;
+            }
+            let at = at as usize;
+            let clear = members.iter().all(|&m| at.abs_diff(m) > core);
+            if clear && free(at) {
+                members.push(at);
+            }
+        }
+        if members.len() < 2 || members[0] != lo {
+            continue;
+        }
+        let on = |at: usize, marks: &[(usize, usize)]| -> f64 {
+            marks.iter().map(|m| keyed.mark(at + m.0, at + m.1)).sum()
+        };
+        let mut rounds = 0;
+        let read = loop {
+            let read = read_bins(
+                span,
+                |a, b| members.iter().map(|&at| keyed.mark(at + a, at + b)).sum(),
+                tree,
+            );
+            // Line each sending up with the shared read to the bin: the
+            // letters alone can leave it a bin or two off, which smears dits.
+            let mut moved = false;
+            if rounds < REPEAT_SHIFT_ROUNDS {
+                rounds += 1;
+                for k in 1..members.len() {
+                    let at = members[k];
+                    let mut best = (on(at, &read.marks), at);
+                    for cand in at.saturating_sub(REPEAT_SHIFT_BINS)..=at + REPEAT_SHIFT_BINS {
+                        if cand + span > n {
+                            continue;
+                        }
+                        let v = on(cand, &read.marks);
+                        if v > best.0 {
+                            best = (v, cand);
+                        }
+                    }
+                    if best.1 != at {
+                        members[k] = best.1;
+                        moved = true;
+                    }
+                }
+            }
+            if moved {
+                continue;
+            }
+            // A sending that keys another way disagrees with the shared read
+            // far more than noise makes a true sending disagree: drop the
+            // worst until none does.
+            let mut worst = (f64::NEG_INFINITY, 0usize);
+            for (k, &at) in members.iter().enumerate().skip(1) {
+                let own = read_bins(span, |a, b| keyed.mark(at + a, at + b), tree);
+                let cost = on(at, &own.marks) - on(at, &read.marks);
+                if cost > worst.0 {
+                    worst = (cost, k);
+                }
+            }
+            if worst.0 > REPEAT_DISAGREE && members.len() > 2 {
+                members.remove(worst.1);
+                continue;
+            }
+            break read;
+        };
+        // The word of the shared read that sits most on the reference, with
+        // any word just a long letter gap away: near the noise the reader
+        // often splits a call's last E or T off ("KD9AXZT E").
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut first = 0;
+        for (k, l) in read.letters.iter().enumerate() {
+            if l.2 || k + 1 == read.letters.len() {
+                spans.push((first, k));
+                first = k + 1;
+            }
+        }
+        let on_core = |&(a, b): &(usize, usize)| {
+            let (lo, hi) = (read.letters[a].4, read.letters[b].1);
+            hi.min(before + core).saturating_sub(lo.max(before))
+        };
+        let Some(mut pick) = (0..spans.len()).max_by_key(|&k| on_core(&spans[k])) else {
+            continue;
+        };
+        if on_core(&spans[pick]) == 0 {
+            continue;
+        }
+        let split = (REPEAT_SPLIT_DITS * d) as usize;
+        let (mut a, mut b) = spans[pick];
+        while pick + 1 < spans.len()
+            && read.letters[spans[pick + 1].0].4 < read.letters[b].1 + split
+        {
+            pick += 1;
+            b = spans[pick].1;
+        }
+        while a > 0 && read.letters[a].4 < read.letters[a - 1].1 + split {
+            a = spans.iter().find(|w| w.1 == a - 1).map_or(a, |w| w.0);
+        }
+        let word = &read.letters[a..=b];
+        let (w_lo, w_hi) = (word[0].4, word[word.len() - 1].1);
+        let call: String = word.iter().map(|l| l.0).collect();
+        let reads: Vec<String> = members
+            .iter()
+            .map(|&at| {
+                letters
+                    .iter()
+                    .filter(|l| l.1 > at + w_lo && l.4 < at + w_hi)
+                    .map(|l| l.0)
+                    .collect()
+            })
+            .collect();
+        if !is_plausible_callsign(&call) {
+            continue;
+        }
+        // Most reads should be the call or near it; one far off may be
+        // another word that happened to share letters.
+        let near = reads
+            .iter()
+            .filter(|r| levenshtein(&call, r) <= 2 + usize::from(call.len() > 4))
+            .count();
+        if 2 * near < members.len() {
+            continue;
+        }
+        for &at in &members {
+            taken.push((at + w_lo, at + w_hi));
+            let last = word.len() - 1;
+            blocks.push(
+                word.iter()
+                    .enumerate()
+                    .map(|(k, l)| (l.0, l.1 + at, k == last, l.3, l.4 + at))
+                    .collect(),
+            );
+        }
+    }
+    if blocks.is_empty() {
+        return;
+    }
+    let inside = |l: &Letter| taken.iter().any(|&(a, b)| l.1 > a && l.4 < b);
+    let mut out: Vec<Letter> = letters.iter().copied().filter(|l| !inside(l)).collect();
+    let starts: Vec<usize> = blocks.iter().map(|b| b[0].4).collect();
+    for block in blocks {
+        out.extend(block);
+    }
+    out.sort_by_key(|l| l.1);
+    for k in 1..out.len() {
+        if starts.contains(&out[k].4) {
+            out[k - 1].2 = true;
+        }
+    }
+    *letters = out;
+}
+
 /// Drop the weak words at both ends.
 fn trim_edges(letters: &[Letter]) -> Vec<Letter> {
     let mut words: Vec<&[Letter]> = Vec::new();
@@ -529,8 +846,13 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
     let pass = |wpm: f32, offset: f32| {
         let bin_ms = 1_200.0 / f64::from(wpm) / BINS_PER_DIT as f64;
         let bins = bb.bins(bin_ms, offset);
-        (read_bins(&bins, bin_ms, &lv, &tree), bin_ms)
+        let keyed = Keyed::new(&bins, bin_ms, &lv);
+        (
+            read_bins(keyed.len(), |a, b| keyed.mark(a, b), &tree),
+            bin_ms,
+        )
     };
+    let mut tone = 0.0f32;
     // Speed first at the detector's tone, then the tone near that speed.
     let mut best: Option<(Read, f64, f32)> = None;
     let mut wpm = SLOWEST_WPM;
@@ -549,6 +871,7 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
         let (read, bin_ms) = pass(speed, step as f32 * TONE_STEP_HZ);
         if best.as_ref().is_none_or(|b| read.score > b.0.score) {
             best = Some((read, bin_ms, speed));
+            tone = step as f32 * TONE_STEP_HZ;
         }
     }
     let (read, bin_ms, wpm) = best?;
@@ -556,11 +879,13 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
     if letters.is_empty() {
         return None;
     }
+    let bins = bb.bins(bin_ms, tone);
+    combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv), &tree);
     mend_slipped_repeat(&mut letters);
     let mut text = String::new();
     let mut chars = Vec::new();
     let last = letters.len() - 1;
-    for (k, &(ch, end, word, _)) in letters.iter().enumerate() {
+    for (k, &(ch, end, word, _, _)) in letters.iter().enumerate() {
         let time_sec = (end as f64 * bin_ms / 1_000.0) as f32;
         text.push(ch);
         chars.push(TimedChar { ch, time_sec });
@@ -640,6 +965,27 @@ mod tests {
         assert!(copied >= 3, "copied {copied}/4");
     }
 
+    /// Cursor's b04 row: a call at -6 dB in 500 Hz, sent twice in each of
+    /// three CQs. Every sending reads with a letter or two wrong ("KD9AXZD",
+    /// "KM9AXZT", "KD9AOTE"); read as one they spell the call.
+    #[test]
+    fn a_call_sent_six_times_is_read_as_one() {
+        let text = "CQ CQ DE KD9AZTE KD9AZTE K CQ CQ DE KD9AZTE KD9AZTE K CQ CQ DE KD9AZTE KD9AZTE K";
+        let mut copied = 0;
+        for seed in 0..6u64 {
+            let wpm = 16.0 + 3.0 * seed as f32;
+            let mut st = Station::new(text, 700.0, wpm, in_500(-6.0));
+            st.seed = seed;
+            st.start_sec = 0.5;
+            let audio = render_audio(&[st], 8_000, 900.0 / wpm + 2.0, 0.02, 99 + seed);
+            let read = letter_read_real(&audio, 8_000, 700.0).unwrap();
+            if read.text.split(' ').filter(|w| *w == "KD9AZTE").count() >= 4 {
+                copied += 1;
+            }
+        }
+        assert!(copied >= 4, "copied {copied}/6");
+    }
+
     #[test]
     fn pure_noise_reads_as_little_or_nothing() {
         for seed in 0..4u64 {
@@ -658,7 +1004,7 @@ mod tests {
 
 #[cfg(test)]
 mod slip_tests {
-    use super::{mend_slipped_repeat, Letter};
+    use super::{line_up, mend_slipped_repeat, Letter};
 
     fn letters(text: &str) -> Vec<Letter> {
         let words: Vec<&str> = text.split(' ').collect();
@@ -666,7 +1012,7 @@ mod slip_tests {
         for word in &words {
             for (k, ch) in word.chars().enumerate() {
                 let last = k + 1 == word.len();
-                out.push((ch, out.len(), last, 10.0));
+                out.push((ch, out.len(), last, 10.0, out.len()));
             }
         }
         out
@@ -711,5 +1057,28 @@ mod slip_tests {
             mend_slipped_repeat(&mut l);
             assert_eq!(text(&l), read);
         }
+    }
+
+    #[test]
+    fn two_reads_line_up_on_their_matching_letters() {
+        // The same call 100 bins later, read with its D as an M and its
+        // last letter missed.
+        let mine: Vec<Letter> = "KD9AZTE"
+            .chars()
+            .enumerate()
+            .map(|(k, c)| (c, 10 * k + 9, false, 10.0, 10 * k))
+            .collect();
+        let theirs: Vec<Letter> = "KM9AXZT"
+            .chars()
+            .enumerate()
+            .map(|(k, c)| (c, 10 * k + 109, false, 10.0, 10 * k + 100))
+            .collect();
+        assert_eq!(line_up(&mine, &theirs), Some((4, 100)));
+        let other: Vec<Letter> = "CQ"
+            .chars()
+            .enumerate()
+            .map(|(k, c)| (c, k, false, 1.0, k))
+            .collect();
+        assert_eq!(line_up(&mine, &other), None);
     }
 }
