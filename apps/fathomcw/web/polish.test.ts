@@ -139,6 +139,15 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.deepEqual([...unsureCalls("CQ DE DL1AIAM", [])], ["DL1AIAM"])
   // Words that are not call-shaped are never marked.
   assert.equal(unsureCalls("CQ TEST 5NN TU EEE", []).size, 0)
+  // A confirmed call with more run into it is its misread, even sent twice.
+  assert.deepEqual([...unsureCalls("TESTK3AXLR K3AXLR TESTK3AXLR", ["K3AXLR"])], ["TESTK3AXLR"])
+  assert.deepEqual([...unsureCalls("CQ K1ABCK K1ABC", ["K1ABC"])], ["K1ABCK"])
+  // So is a word a letter or two off it, call-shaped or not.
+  assert.deepEqual([...unsureCalls("K1ABC KWMABC TEST", ["K1ABC"])], ["KWMABC"])
+  // Exchange words and short words next to a confirmed call stay plain.
+  assert.equal(unsureCalls("K1ABC 5NN TU TEST CQ EEE", ["K1ABC"]).size, 0)
+  // A four-letter call only counts whole: K3AXLS beside K3AXLR is not taken for it.
+  assert.equal(unsureCalls("K3AXLS K3AXLS", ["K3AXLR"]).size, 0)
   const pieces = copyPieces("CQ W9AXYZ W9AXYE", ["W9AXYZ"])
   assert.equal(pieces.map((piece) => piece.text).join(""), "CQ W9AXYZ W9AXYE")
   assert.deepEqual(

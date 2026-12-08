@@ -50,6 +50,11 @@ export type CopyPiece = { text: string; unsure: boolean }
  * call and not sent twice the same way in the row.
  * They are most often busts (`W9AXYE` beside `W9AXYZ`) or a broken report
  * that happens to look like a call (`57ON`), so the copy shows them faint.
+ *
+ * Two more kinds are faint whether or not they look like a call, because a
+ * confirmed call shows they are its misreads: a word that holds the call with
+ * more run into it (`TESTK3AXLR`, `K1ABCK`), and a word a letter or two off it
+ * (`KWMABC` for `K1ABC`). Sending either twice does not make it right.
  */
 export function unsureCalls(text: string, known: Iterable<string>): Set<string> {
   const trusted = new Set<string>()
@@ -63,11 +68,50 @@ export function unsureCalls(text: string, known: Iterable<string>): Set<string> 
   for (const word of words) count.set(word, (count.get(word) ?? 0) + 1)
   const out = new Set<string>()
   for (const word of words) {
-    if (!looksLikeCall(word) || trusted.has(word) || trusted.has(baseCall(word))) continue
+    if (trusted.has(word) || trusted.has(baseCall(word))) continue
+    if (misreadOfTrusted(word, trusted)) {
+      out.add(word)
+      continue
+    }
+    if (!looksLikeCall(word)) continue
     if ((count.get(word) ?? 0) >= 2) continue
     out.add(word)
   }
   return out
+}
+
+/** Words of a contest or ragchew exchange that a call can never be misread as. */
+const EXCHANGE_WORDS = new Set([
+  "CQ", "DE", "TEST", "QRZ", "TU", "TNX", "TKS", "UR", "RST", "NAME", "QTH", "HR", "ES",
+  "FB", "OP", "AGN", "PSE", "BK", "KN", "SK", "AR", "73", "88", "5NN", "599", "GM", "GA",
+  "GE", "DR", "OM", "YL", "WX", "RIG", "ANT", "PWR", "QSL", "QSO", "QRL", "QRS", "QRQ",
+])
+
+/** A confirmed call with more run into it, or the same length or so with one
+ * or two letters wrong. Short calls only count when the word holds them whole:
+ * a letter or two off a four-letter call is too easy to hit by chance. */
+function misreadOfTrusted(word: string, trusted: Set<string>): boolean {
+  if (word.length < 4 || EXCHANGE_WORDS.has(word) || !/^[A-Z0-9/]+$/.test(word)) return false
+  for (const call of trusted) {
+    if (call.length < 3 || call === word) continue
+    if (word.length > call.length && word.includes(call)) return true
+    if (call.length >= 5 && Math.abs(word.length - call.length) <= 1 && editDistance(word, call) <= 2) {
+      return true
+    }
+  }
+  return false
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    prev = row
+  }
+  return prev[b.length]
 }
 
 /** The row split at its spaces, each word marked when it is an unsure call. */
