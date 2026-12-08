@@ -55,7 +55,7 @@ SNR is inside 500 Hz. The generator's noise is full-band, and the bench converts
 | qrn, 8 crashes/s, +10 dB | 0% | 100% | 0% | 0% | 100% | 0% | 6.33 s |
 | qrm-70, two calls, +6 dB | 25% | 100% | 0% | 0% | 100% | 0% | 6.21 s |
 | chirp, 45 Hz, +8 dB | 0% | 100% | 0% | 0% | 100% | 0% | 5.02 s |
-| pileup, six stations | 32% | 67% | 0% | 4% | 100% | 0% | 5.90 s |
+| pileup, six stations | 32% | 67% | 0% | 1% | 100% | 0% | 5.90 s |
 | weak-6 | 100% | 0% | 0% | 56% | 100% | 0% | 5.75 s |
 | weak-6 with W1AW in the prior | 100% | 0% | 0% | 56% | 100% | 0% | 5.75 s |
 | ghosts, one carrier plus nine images | — | — | — | 23% | 100% | 0% | 6.28 s |
@@ -67,6 +67,18 @@ The bench has one station per row. A wider sweep (12 calls, three fists, -2 to -
 ## Key-click ghosts
 
 A 20 second slice of the 20 WPM W1AW file opened 23 channels on one 750 Hz tone. The search stops at 24, which is why a loud recording shows up as a dozen or more carriers. After the tracker that slice is one channel at 750 Hz, the text is unchanged, and it adds no spot. The `ghosts` bench row is the same shape made of one carrier plus nine quieter images. It comes back as one channel. The call is copied and there is no false spot. The text is a bit dirty (about 23% character error) because the images are still in the audio. Two different fists 70 Hz apart both stay.
+
+## A weak station beside a loud one
+
+A 30 to 50 dB station with weaker CQs 150 to 520 Hz away, fed through the live monitor at 48 kHz (24 runs, 45 weaker stations). Before, the loud station busted most of its neighbours and the clicks made calls like `K1ANE` beside `K1ABC`: 14 of 45 neighbours spotted, 8 wrong spots. Now 32 of 45 and no wrong spots.
+
+- The decoder's thresholds assumed the loudest carrier near full scale. A weak station 30 dB down sat far below them, and the same signal that copied cleanly alone busted beside a loud one. A clear carrier (4 times the band's noise between the loud station's elements) is now lifted to the loudest carrier's level before slicing. Noise is not lifted.
+- Beside a carrier 12 dB or more louder within 1.2 kHz, each look adds a second moving average half as long. One average lets a carrier 300 Hz away through at about -30 dB; two hold it near -50 dB. Elsewhere the single average stays, because the second one smears a fading signal.
+- The carrier search no longer drops a weak peak as splatter when its keying has nothing to do with the loud carrier's.
+- A copy keyed letter for letter in step with a louder neighbour is that neighbour's echo, even when it busts the call into a different one.
+- A copy that spells one call three ways (`N6AXTV TEST CQ N6AXTU N6AXTK`) spots none of them.
+
+The weak sweep, the fade ledger, and 1000 noise runs match main.
 
 ## 192 kHz
 

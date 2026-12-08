@@ -2,8 +2,8 @@
 
 use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
 use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
-use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram};
-use crate::envelope::{quadrature_envelope, quadrature_envelope_iq};
+use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
+use crate::envelope::{quadrature_envelope_iq, quadrature_envelope_with};
 use crate::letters::{letter_read_iq, letter_read_real};
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
@@ -92,10 +92,16 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     let mut dets = detect_signals(&stft, opts.sensitivity);
     dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
+    let carriers = Carriers::measure(&stft, &dets);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let (decoded, disputed) =
-            best_real(samples, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        let (decoded, disputed) = best_real(
+            samples,
+            sample_rate,
+            det.frequency_hz,
+            carriers.look(idx),
+            &opts.prior,
+        );
         if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
@@ -128,9 +134,17 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     let mut dets = detect_signals(&stft, opts.sensitivity);
     dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
+    let carriers = Carriers::measure(&stft, &dets);
     let mut channels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let (decoded, disputed) = best_iq(i, q, sample_rate, det.frequency_hz, &[0.0], &opts.prior);
+        let (decoded, disputed) = best_iq(
+            i,
+            q,
+            sample_rate,
+            det.frequency_hz,
+            carriers.look(idx),
+            &opts.prior,
+        );
         if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
@@ -156,19 +170,17 @@ fn best_real(
     samples: &[f32],
     sample_rate: u32,
     freq_hz: f32,
-    offsets: &[f32],
+    look: Look,
     prior: &[String],
 ) -> (DecodedStream, bool) {
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
-    for &off in offsets {
-        let freq = freq_hz + off;
-        if freq < 150.0 || freq > sample_rate as f32 * 0.48 {
-            continue;
-        }
+    if (150.0..=sample_rate as f32 * 0.48).contains(&freq_hz) {
         // Narrow when the carrier is near the noise, wider when the dit is short.
         // A second pass at the bandwidth the speed implies is the matched filter.
-        for &bw in &[32.0f32, 45.0, 70.0, 120.0, 200.0] {
-            let (env, rate) = quadrature_envelope(samples, sample_rate, freq, bw);
+        for bw in [32.0f32, 45.0, 70.0, 120.0, 200.0] {
+            let (env, rate) =
+                quadrature_envelope_with(samples, sample_rate, freq_hz, bw, look.sharp);
+            let env = look.lifted(env);
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
@@ -182,7 +194,9 @@ fn best_real(
             .any(|call| is_plausible_callsign(call));
         if !known && (8.0..60.0).contains(&found.wpm) {
             let matched = (found.wpm * 3.1).clamp(28.0, 200.0);
-            let (env, rate) = quadrature_envelope(samples, sample_rate, freq_hz, matched);
+            let (env, rate) =
+                quadrature_envelope_with(samples, sample_rate, freq_hz, matched, look.sharp);
+            let env = look.lifted(env);
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
@@ -200,6 +214,109 @@ fn best_real(
         }
     }
     pick_read(reads)
+}
+
+/// Each carrier's keyed level from the spectrogram, and the band's noise.
+///
+/// The decoder's thresholds were tuned with the loudest carrier near full
+/// scale. A weak station beside a loud one sits 30 dB or more below that and
+/// busted under them, so a clear carrier is lifted to the loudest one's level.
+/// Noise is not: the same thresholds are what keep a bare noise channel quiet.
+struct Carriers {
+    /// Frequency and keyed level per detection.
+    levels: Vec<(f32, f32)>,
+    noise: f32,
+    top: f32,
+}
+
+impl Carriers {
+    fn measure(stft: &Stft, dets: &[crate::detect::Detection]) -> Self {
+        let width = stft.frames.first().map_or(0, Vec::len) as i64;
+        let levels: Vec<(f32, f32)> = dets
+            .iter()
+            .map(|det| {
+                let bin = (det.frequency_hz / stft.bin_hz).round() as i64;
+                let mut peaks: Vec<f32> = stft
+                    .frames
+                    .iter()
+                    .map(|frame| {
+                        (bin - 1..=bin + 1)
+                            .map(|b| {
+                                if stft.complex {
+                                    b.rem_euclid(width.max(1))
+                                } else {
+                                    b
+                                }
+                            })
+                            .filter(|b| (0..width).contains(b))
+                            .map(|b| frame[b as usize])
+                            .fold(0.0f32, f32::max)
+                    })
+                    .collect();
+                if peaks.is_empty() {
+                    return (det.frequency_hz, 0.0);
+                }
+                // The loud end of its frames, so key-up gaps do not pull it down.
+                let at = (peaks.len() * 9 / 10).min(peaks.len() - 1);
+                peaks.select_nth_unstable_by(at, f32::total_cmp);
+                (det.frequency_hz, peaks[at])
+            })
+            .collect();
+        // The noise between a loud station's elements: while it is keyed down
+        // its keying spreads into every bin and the floor reads far too high.
+        let step = (stft.frames.len() / 48).max(1);
+        let mut floors: Vec<f32> = stft
+            .frames
+            .iter()
+            .step_by(step)
+            .map(|frame| crate::detect::noise_floor(frame.clone()))
+            .collect();
+        let noise = if floors.is_empty() {
+            0.0
+        } else {
+            let at = floors.len() / 5;
+            floors.select_nth_unstable_by(at, f32::total_cmp);
+            floors[at]
+        };
+        let top = levels.iter().map(|l| l.1).fold(0.0f32, f32::max);
+        Self { levels, noise, top }
+    }
+
+    /// How to look at one carrier: lifted to the loudest one's level when it
+    /// is clearly a carrier, and through the sharp filter when a carrier at
+    /// least 12 dB louder sits within 1.2 kHz.
+    fn look(&self, me: usize) -> Look {
+        const CLEAR_CARRIER: f32 = 4.0;
+        const LOUD_NEIGHBOUR: f32 = 4.0;
+        let (freq, level) = self.levels[me];
+        let sharp = self
+            .levels
+            .iter()
+            .any(|&(f, l)| (f - freq).abs() < 1_200.0 && l > LOUD_NEIGHBOUR * level);
+        let lift = if level <= 0.0 || level < CLEAR_CARRIER * self.noise {
+            1.0
+        } else {
+            (self.top / level).max(1.0)
+        };
+        Look { lift, sharp }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    lift: f32,
+    sharp: bool,
+}
+
+impl Look {
+    fn lifted(self, mut env: Vec<f32>) -> Vec<f32> {
+        if self.lift != 1.0 {
+            for v in &mut env {
+                *v *= self.lift;
+            }
+        }
+        env
+    }
 }
 
 /// No call has been copied by two looks yet: the carrier is near the
@@ -292,17 +409,16 @@ fn best_iq(
     q: &[f32],
     sample_rate: u32,
     freq_hz: f32,
-    offsets: &[f32],
+    look: Look,
     prior: &[String],
 ) -> (DecodedStream, bool) {
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
-    for &off in offsets {
-        for &bw in &[40.0f32, 80.0, 150.0] {
-            let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz + off, bw);
-            let decoded = decode_envelope_window(&env, rate, 1.25);
-            let score = text_score(&decoded, prior);
-            reads.push((score, decoded));
-        }
+    for bw in [40.0f32, 80.0, 150.0] {
+        let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz, bw, look.sharp);
+        let env = look.lifted(env);
+        let decoded = decode_envelope_window(&env, rate, 1.25);
+        let score = text_score(&decoded, prior);
+        reads.push((score, decoded));
     }
     if !has_agreed_call(&reads) {
         for (score, d) in &mut reads {
@@ -519,15 +635,21 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
     let mut drop = vec![false; channels.len()];
     for (rank, &weak) in order.iter().enumerate() {
         let weak_text = letters(&channels[weak].text);
-        if weak_text.len() < 8 {
-            continue;
-        }
+        // A short piece is only matched as a stop along a drifting carrier.
+        let short = weak_text.len() < 8;
         for &strong in &order[..rank] {
             if drop[strong] {
                 continue;
             }
             let (s, w) = (&channels[strong], &channels[weak]);
             if (s.frequency_hz - w.frequency_hz).abs() > 600.0 {
+                continue;
+            }
+            if short {
+                if drift_twin(s, w, &letters(&s.text), &weak_text) {
+                    drop[weak] = true;
+                    break;
+                }
                 continue;
             }
             if w.snr_db > s.snr_db - 6.0 {
@@ -539,6 +661,13 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
                     break;
                 }
                 continue;
+            }
+            // Key clicks key in step with the carrier, so a ghost copies the
+            // loud station letter for letter at the same moments, even where
+            // it busts the call into a different one.
+            if keyed_in_step(s, w) {
+                drop[weak] = true;
+                break;
             }
             // Contest CQs share most of their letters. Different calls are
             // different stations, however alike the rest reads.
@@ -563,6 +692,32 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
         index += 1;
         keep
     });
+}
+
+/// Most of the weaker copy is the stronger one's letters at the same moments.
+/// Two real stations never line up like this for more than a word.
+fn keyed_in_step(s: &ChannelResult, w: &ChannelResult) -> bool {
+    const SLACK_SEC: f32 = 0.1;
+    let letters = |ch: &ChannelResult| -> Vec<(char, f32)> {
+        ch.chars
+            .iter()
+            .filter(|c| c.ch.is_ascii_alphanumeric())
+            .map(|c| (c.ch, c.time_sec))
+            .collect()
+    };
+    let (strong, weak) = (letters(s), letters(w));
+    if weak.len() < 8 {
+        return false;
+    }
+    let matched = weak
+        .iter()
+        .filter(|(ch, t)| {
+            strong
+                .iter()
+                .any(|(sc, st)| sc == ch && (st - t).abs() <= SLACK_SEC)
+        })
+        .count();
+    matched >= 6 && matched as f32 >= 0.6 * weak.len() as f32
 }
 
 /// A carrier that drifts while it sends is found at several places along its
@@ -632,6 +787,27 @@ fn accept_channel(
     })
 }
 
+/// A copy that spells one call three ways (`N6AXTV TEST CQ N6AXTU N6AXTK`) busted
+/// at least two of them and cannot say which one stands, so it spots none of
+/// them. Two spellings once each are left to the copy ledger, which follows
+/// the station over several windows.
+fn outvoted_in_copy(text: &str, call: &str) -> bool {
+    let mine = crate::callsign::call_occurrences(text, call) as usize;
+    let rivals = text
+        .split_whitespace()
+        .filter(|word| {
+            base_call(word) != base_call(call)
+                // `W4AAAK` is the call run into a K, not another spelling.
+                && !word.starts_with(call)
+                && !call.starts_with(*word)
+                && word.len().abs_diff(call.len()) <= 1
+                && is_plausible_callsign(word)
+                && crate::decode::levenshtein(word, call) <= 2
+        })
+        .count();
+    rivals > mine
+}
+
 fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
     let time = opts.time_utc.clone().unwrap_or_else(utc_hhmm);
     let mut spots = Vec::new();
@@ -639,7 +815,7 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
         for call in &ch.callsigns {
             // A bare call-shaped token is how noise becomes a spot (`E5I`,
             // `TA5H`). The sender is the call after DE, CQ, or TEST.
-            if !call_is_sent(&ch.text, call) {
+            if !call_is_sent(&ch.text, call) || outvoted_in_copy(&ch.text, call) {
                 continue;
             }
             let rf_hz = opts
@@ -864,5 +1040,49 @@ mod tests {
         ];
         drop_echoes(&mut channels);
         assert_eq!(channels.len(), 4);
+    }
+
+    fn timed(freq: f32, snr: f32, text: &str, start: f32, step: f32) -> ChannelResult {
+        let mut ch = heard(freq, snr, text);
+        ch.chars = text
+            .chars()
+            .enumerate()
+            .map(|(k, c)| TimedChar {
+                ch: c,
+                time_sec: start + k as f32 * step,
+            })
+            .collect();
+        ch
+    }
+
+    #[test]
+    fn a_key_click_copy_under_another_call_is_dropped() {
+        // The clicks copy the loud station in step, but bust its call.
+        let mut channels = vec![
+            timed(700.0, 30.0, "CQ TEST K1ABC K1ABC TEST", 0.0, 0.2),
+            timed(390.0, 6.0, "CQ TEST K1ANE K1ABC TEST", 0.01, 0.2),
+        ];
+        drop_echoes(&mut channels);
+        assert_eq!(channels.len(), 1);
+        // The same words sent later by a weaker station are its own.
+        let mut channels = vec![
+            timed(700.0, 30.0, "CQ TEST K1ABC K1ABC TEST", 0.0, 0.2),
+            timed(390.0, 6.0, "CQ TEST K1ANE K1ANE TEST", 5.0, 0.2),
+        ];
+        drop_echoes(&mut channels);
+        assert_eq!(channels.len(), 2);
+    }
+
+    #[test]
+    fn a_call_the_copy_also_spells_otherwise_is_held() {
+        // Once each: left to the ledger.
+        assert!(!outvoted_in_copy("CQ N6AXTU N6AXTV", "N6AXTU"));
+        assert!(outvoted_in_copy("CQ N6AXTU N6AXTV N6AXTV", "N6AXTU"));
+        assert!(outvoted_in_copy("N6AXTV TEST CQ N6AXTU N6AXTK", "N6AXTK"));
+        assert!(outvoted_in_copy("N6AXTV TEST CQ N6AXTU N6AXTK", "N6AXTV"));
+        assert!(!outvoted_in_copy("CQ N6AXTU N6AXTV N6AXTV", "N6AXTV"));
+        // A call run into a K is not another spelling, nor is a portable.
+        assert!(!outvoted_in_copy("CQ DE W4AXAA W4AAAK", "W4AXAA"));
+        assert!(!outvoted_in_copy("CQ W1AW W1AW/4", "W1AW"));
     }
 }

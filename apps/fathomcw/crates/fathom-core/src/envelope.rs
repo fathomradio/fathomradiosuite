@@ -16,8 +16,21 @@ pub fn decimation_for(sample_rate: u32) -> usize {
 
 #[must_use]
 pub fn quadrature_envelope(samples: &[f32], sample_rate: u32, freq_hz: f32, bandwidth_hz: f32) -> (Vec<f32>, f32) {
+    quadrature_envelope_with(samples, sample_rate, freq_hz, bandwidth_hz, false)
+}
+
+/// `sharp` adds a second, half-length average for far better rejection of a
+/// loud neighbour.
+#[must_use]
+pub fn quadrature_envelope_with(
+    samples: &[f32],
+    sample_rate: u32,
+    freq_hz: f32,
+    bandwidth_hz: f32,
+    sharp: bool,
+) -> (Vec<f32>, f32) {
     let decim = decimation_for(sample_rate);
-    let mut state = QuadState::new(sample_rate, freq_hz, bandwidth_hz);
+    let mut state = QuadState::new(sample_rate, freq_hz, bandwidth_hz, sharp);
     let mut acc = 0.0f32;
     let mut n = 0usize;
     let mut out = Vec::with_capacity(samples.len() / decim + 1);
@@ -45,9 +58,10 @@ pub fn quadrature_envelope_iq(
     sample_rate: u32,
     freq_hz: f32,
     bandwidth_hz: f32,
+    sharp: bool,
 ) -> (Vec<f32>, f32) {
     let decim = decimation_for(sample_rate);
-    let mut state = QuadState::new(sample_rate, freq_hz, bandwidth_hz);
+    let mut state = QuadState::new(sample_rate, freq_hz, bandwidth_hz, sharp);
     let mut acc = 0.0f32;
     let mut n = 0usize;
     let len = i.len().min(q.len());
@@ -81,11 +95,22 @@ struct QuadState {
     at: usize,
     sum_i: f64,
     sum_q: f64,
+    ring2: Vec<(f64, f64)>,
+    at2: usize,
+    sum2_i: f64,
+    sum2_q: f64,
 }
 
 impl QuadState {
-    fn new(sample_rate: u32, freq_hz: f32, bandwidth_hz: f32) -> Self {
+    fn new(sample_rate: u32, freq_hz: f32, bandwidth_hz: f32, sharp: bool) -> Self {
         let bw = bandwidth_hz.clamp(15.0, sample_rate as f32 * 0.45);
+        let len = ((sample_rate as f32 / bw).round() as usize).max(1);
+        // Sharp: a second average half as long. One moving average's
+        // sidelobes fall off slowly, and a carrier 40 dB up a few hundred
+        // hertz away came through a narrow look at the weak station's level.
+        // It also smears the keying, which costs a fading signal its copy,
+        // so it is only used beside a much louder carrier.
+        let len2 = if sharp { (len / 2).max(1) } else { 1 };
         let dphi = f64::from(TAU) * f64::from(freq_hz) / f64::from(sample_rate.max(1));
         Self {
             cos: 1.0,
@@ -93,10 +118,14 @@ impl QuadState {
             step_cos: dphi.cos(),
             step_sin: dphi.sin(),
             ticks: 0,
-            ring: vec![(0.0, 0.0); ((sample_rate as f32 / bw).round() as usize).max(1)],
+            ring: vec![(0.0, 0.0); len],
             at: 0,
             sum_i: 0.0,
             sum_q: 0.0,
+            ring2: vec![(0.0, 0.0); len2],
+            at2: 0,
+            sum2_i: 0.0,
+            sum2_q: 0.0,
         }
     }
 
@@ -135,6 +164,19 @@ impl QuadState {
         }
         let len = self.ring.len() as f64;
         let (i_avg, q_avg) = (self.sum_i / len, self.sum_q / len);
+        if self.ring2.len() == 1 {
+            return (i_avg * i_avg + q_avg * q_avg).sqrt() as f32;
+        }
+        let (old_i, old_q) = self.ring2[self.at2];
+        self.ring2[self.at2] = (i_avg, q_avg);
+        self.at2 += 1;
+        if self.at2 == self.ring2.len() {
+            self.at2 = 0;
+        }
+        self.sum2_i += i_avg - old_i;
+        self.sum2_q += q_avg - old_q;
+        let len2 = self.ring2.len() as f64;
+        let (i_avg, q_avg) = (self.sum2_i / len2, self.sum2_q / len2);
         (i_avg * i_avg + q_avg * q_avg).sqrt() as f32
     }
 }
@@ -161,4 +203,21 @@ mod tests {
         let off = level(1_032.0);
         assert!(off < 0.05, "{off}");
     }
+
+    #[test]
+    fn the_sharp_look_rejects_a_loud_neighbour() {
+        let rate = 8_000;
+        let tone: Vec<f32> = (0..rate)
+            .map(|n| (TAU * 1_310.0 * n as f32 / rate as f32).cos())
+            .collect();
+        let leak = |sharp: bool| {
+            let (env, _) = quadrature_envelope_with(&tone, rate, 1_000.0, 45.0, sharp);
+            env[env.len() / 2..].iter().copied().fold(0.0f32, f32::max)
+        };
+        // 310 Hz away: one average lets it through at -36 dB, a 40 dB
+        // station's level beside a weak one. The sharp look is far lower.
+        let (plain, sharp) = (leak(false), leak(true));
+        assert!(sharp < plain / 4.0 && sharp < 0.004, "{plain} {sharp}");
+    }
+
 }

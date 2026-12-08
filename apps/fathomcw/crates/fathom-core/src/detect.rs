@@ -354,6 +354,14 @@ fn weaker_keying_image(
     if df < 28.0 {
         return true;
     }
+    // A fist of its own: its keying does not follow the carrier's at all.
+    // Splatter, clicks and sidelobes are only there while the carrier keys.
+    // A 10 dB station beside a 50 dB one is far weaker than any splatter
+    // limit below, and it is still a station.
+    let corr = activity_correlation(strong_act, weak_act);
+    if corr < 0.2 {
+        return false;
+    }
     // Key clicks and window sidelobes sit beside the carrier, well down.
     if df < 180.0 && ratio < 0.2 {
         return true;
@@ -367,7 +375,7 @@ fn weaker_keying_image(
         return true;
     }
     // Same on/off pattern when the magnitudes really do follow the carrier.
-    ratio < 0.35 && activity_correlation(strong_act, weak_act) >= 0.80
+    ratio < 0.35 && corr >= 0.80
 }
 
 fn activity_correlation(a: &[f32], b: &[f32]) -> f32 {
