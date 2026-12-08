@@ -3,7 +3,7 @@
 // frequency and SNR, with your call, grid and antenna, to pskreporter.info.
 // The browser never talks to PSK Reporter itself.
 
-import { apiToken } from "./tune.ts"
+import { apiToken } from "./api-token.ts"
 
 export type PskStatus = {
   enabled: boolean

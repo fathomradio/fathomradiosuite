@@ -1,5 +1,6 @@
 import { tune_rf_hz, tune_spot_khz } from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
+import { apiToken } from "./api-token.ts"
 import { airHz, NO_MAP, radioHz, type DialMap } from "./dial-map.ts"
 
 export type TuneSettings = {
@@ -44,13 +45,7 @@ export async function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettin
   return fromApi
 }
 
-export function apiToken(): string {
-  try {
-    return localStorage.getItem("fathom.apiToken") ?? ""
-  } catch {
-    return ""
-  }
-}
+export { apiToken }
 
 function authHeaders(json: boolean): HeadersInit {
   const headers: Record<string, string> = {}
