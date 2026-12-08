@@ -367,6 +367,23 @@ fn split_host_port(text: &str) -> Result<(String, u16), String> {
     Ok((host.to_string(), port))
 }
 
+/// One spelling per mode across Hamlib, rigctld, Kenwood and flrig. Names
+/// Hamlib already uses are kept; anything else is passed through upper-cased.
+#[must_use]
+pub fn mode_name(raw: &str) -> String {
+    let mode = raw.trim().to_ascii_uppercase();
+    let same = match mode.as_str() {
+        "" => "UNKNOWN",
+        "CWU" | "CW-U" => "CW",
+        "CW-R" | "CW_R" | "CWL" | "CW-L" => "CWR",
+        "RTTY-R" | "RTTY_R" => "RTTYR",
+        "PKT-USB" | "USB-D" | "USBD" | "USB-DATA" | "DATA-U" | "DATA-USB" | "DIGU" => "PKTUSB",
+        "PKT-LSB" | "LSB-D" | "LSBD" | "LSB-DATA" | "DATA-L" | "DATA-LSB" | "DIGL" => "PKTLSB",
+        other => return other.to_string(),
+    };
+    same.to_string()
+}
+
 impl Radio {
     pub fn open(link: RadioLink) -> Result<Self, String> {
         match link.clone() {
@@ -562,8 +579,11 @@ impl Radio {
         }
     }
 
+    /// The radio's mode, spelled one way whatever the backend: `CWR` for
+    /// flrig's `CW-R`, `PKTUSB` for `USB-D` or `DATA-U`, `UNKNOWN` for an
+    /// empty name (Hamlib's Flex backend for a mode it has no name for).
     pub fn mode(&mut self) -> Result<String, String> {
-        self.retry_dead(Self::mode_once)
+        self.retry_dead(Self::mode_once).map(|raw| mode_name(&raw))
     }
 
     fn mode_once(&mut self) -> Result<String, String> {
@@ -1336,6 +1356,27 @@ mod tests {
         // The first digit of an IF line is part of the dial, not the mode.
         assert_eq!(kenwood_mode_name("IF00014025000"), "UNKNOWN");
     }
+    #[test]
+    fn every_backend_spells_a_mode_the_same_way() {
+        for (raw, want) in [
+            ("CW-R", "CWR"),
+            ("CWR", "CWR"),
+            ("cw-l", "CWR"),
+            ("CW", "CW"),
+            ("CW-U", "CW"),
+            ("", "UNKNOWN"),
+            ("  ", "UNKNOWN"),
+            ("USB-D", "PKTUSB"),
+            ("DATA-L", "PKTLSB"),
+            ("PKTUSB", "PKTUSB"),
+            ("RTTY-R", "RTTYR"),
+            ("FM", "FM"),
+            ("usb", "USB"),
+        ] {
+            assert_eq!(mode_name(raw), want, "{raw:?}");
+        }
+    }
+
 
     #[test]
     fn impossible_dials_are_not_dials() {
