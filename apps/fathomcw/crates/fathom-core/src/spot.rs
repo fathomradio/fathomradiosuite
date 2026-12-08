@@ -4,6 +4,7 @@
 //! `DX de SPOTTER:` sentence. The line is padded so a simple scanner can split
 //! it.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,8 +85,7 @@ pub fn utc_hhmm() -> String {
     // The browser build has no OS clock. Callers there pass `time_utc` in.
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = SystemTime::UNIX_EPOCH;
-        return "0000".into();
+        "0000".into()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

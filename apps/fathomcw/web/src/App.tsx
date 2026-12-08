@@ -138,6 +138,7 @@ const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
 const MASTER_KEY = "fathom.master"
 const MASTER_NAME_KEY = "fathom.masterName"
+const DIAL_SET = "Dial set to "
 
 /** Callsign lines in a MASTER.SCP file (comments start with `#` or `!`). */
 function masterCallCount(text: string) {
@@ -478,6 +479,17 @@ export default function App() {
       socket?.close()
     }
   }, [])
+
+  // "Dial set to …" from a band button or bookmark names a dial. Once the
+  // dial moves (typed, or a radio connects), that line would be stale.
+  useEffect(() => {
+    setStatus((old) => {
+      if (!old.startsWith(DIAL_SET)) return old
+      const named = Number.parseFloat(old.slice(DIAL_SET.length))
+      if (Math.abs(named - dialKhz) < 0.05) return old
+      return catConnected ? `The radio is on ${dialKhz.toFixed(3)} kHz.` : `${DIAL_SET}${dialKhz.toFixed(2)} kHz. Tune your radio there too.`
+    })
+  }, [dialKhz, catConnected])
 
   useEffect(() => {
     if (!listener) return
@@ -1685,7 +1697,7 @@ export default function App() {
   async function goBookmark(khz: number) {
     if (!catConnected && (!listener || mode === "offline")) {
       setDialKhz(khz)
-      setStatus(`Dial set to ${khz.toFixed(2)} kHz. Tune your radio there too.`)
+      setStatus(`${DIAL_SET}${khz.toFixed(2)} kHz. Tune your radio there too.`)
       return
     }
     try {
@@ -1714,7 +1726,7 @@ export default function App() {
     // No radio to move (or a recording open in Offline): the buttons set the dial label.
     if (!catConnected && (!listener || mode === "offline")) {
       setDialKhz(khz)
-      setStatus(`Dial set to ${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
+      setStatus(`${DIAL_SET}${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
       return
     }
     try {

@@ -14,6 +14,7 @@ pub fn decimation_for(sample_rate: u32) -> usize {
     (sample_rate / 1_000).max(1) as usize
 }
 
+#[cfg(test)]
 #[must_use]
 pub fn quadrature_envelope(samples: &[f32], sample_rate: u32, freq_hz: f32, bandwidth_hz: f32) -> (Vec<f32>, f32) {
     quadrature_envelope_with(samples, sample_rate, freq_hz, bandwidth_hz, false)
