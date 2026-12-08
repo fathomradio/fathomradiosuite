@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { ColumnRing, absorbColumns } from "./src/column-ring.ts"
-import { capText, clearCopy, followChannels, toggleLock } from "./src/copy-pane.ts"
+import { capText, clearCopy, copyPieces, followChannels, toggleLock, unsureCalls } from "./src/copy-pane.ts"
 import { applySpotFeed, mergeSpots, sortSpots, spotsToAdif, spotsToCsv, type TrackedSpot } from "./src/spots-view.ts"
 import { nudgeHz, offsetHzInView, readWaterfall, scaleSample, visibleBins, DEFAULT_WATERFALL } from "./src/waterfall-view.ts"
 import type { Channel, Spot } from "./src/types.ts"
@@ -125,4 +125,24 @@ test("a retune slides the waterfall history instead of doubling traces", async (
   assert.equal(retuneShiftBins(7025.0, 7025.0, 10, 1), 0)
   ring.shift(retuneShiftBins(7025.0, 7030.0, 10, 1))
   assert.equal(ring.length, 0)
+})
+
+test("call-shaped words nothing backs up are marked unsure in the copy", () => {
+  // A bust beside the real call, and a broken report that looks like a call.
+  assert.deepEqual([...unsureCalls("CQ TEST W9AXYZ W9AXYE", ["W9AXYZ"])], ["W9AXYE"])
+  // Sent twice the same way, it is not a one-off bust.
+  assert.equal(unsureCalls("CQ CQ DE W9AXYE W9AXYE K", []).size, 0)
+  assert.deepEqual([...unsureCalls("UR RST IS7AXON NAME JOE", [])], ["IS7AXON"])
+  // A confirmed call stays plain, in its portable form too.
+  assert.equal(unsureCalls("CQ W1AW/4 K", ["W1AW"]).size, 0)
+  assert.equal(unsureCalls("DE K3AXLR K", ["", "K3AXLR"]).size, 0)
+  assert.deepEqual([...unsureCalls("CQ DE DL1AIAM", [])], ["DL1AIAM"])
+  // Words that are not call-shaped are never marked.
+  assert.equal(unsureCalls("CQ TEST 5NN TU EEE", []).size, 0)
+  const pieces = copyPieces("CQ W9AXYZ W9AXYE", ["W9AXYZ"])
+  assert.equal(pieces.map((piece) => piece.text).join(""), "CQ W9AXYZ W9AXYE")
+  assert.deepEqual(
+    pieces.filter((piece) => piece.unsure).map((piece) => piece.text),
+    ["W9AXYE"],
+  )
 })

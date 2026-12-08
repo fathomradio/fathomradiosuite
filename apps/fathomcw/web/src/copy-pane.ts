@@ -1,4 +1,5 @@
 import type { Channel } from "./types"
+import { baseCall, looksLikeCall } from "./stations.ts"
 
 export const COPY_CAP = 4000
 
@@ -40,4 +41,40 @@ export function clearCopy(previous: CopyEntry[]): CopyEntry[] {
 
 export function toggleLock(previous: CopyEntry[], id: number): CopyEntry[] {
   return previous.map((entry) => (entry.id === id ? { ...entry, locked: !entry.locked } : entry))
+}
+
+export type CopyPiece = { text: string; unsure: boolean }
+
+/**
+ * Call-shaped words in a row of copy that nothing backs up: not a confirmed
+ * call and not sent twice the same way in the row.
+ * They are most often busts (`W9AXYE` beside `W9AXYZ`) or a broken report
+ * that happens to look like a call (`57ON`), so the copy shows them faint.
+ */
+export function unsureCalls(text: string, known: Iterable<string>): Set<string> {
+  const trusted = new Set<string>()
+  for (const call of known) {
+    if (!call) continue
+    trusted.add(call.toUpperCase())
+    trusted.add(baseCall(call))
+  }
+  const words = text.toUpperCase().split(/\s+/).filter(Boolean)
+  const count = new Map<string, number>()
+  for (const word of words) count.set(word, (count.get(word) ?? 0) + 1)
+  const out = new Set<string>()
+  for (const word of words) {
+    if (!looksLikeCall(word) || trusted.has(word) || trusted.has(baseCall(word))) continue
+    if ((count.get(word) ?? 0) >= 2) continue
+    out.add(word)
+  }
+  return out
+}
+
+/** The row split at its spaces, each word marked when it is an unsure call. */
+export function copyPieces(text: string, known: Iterable<string>): CopyPiece[] {
+  const unsure = unsureCalls(text, known)
+  return text
+    .split(/(\s+)/)
+    .filter(Boolean)
+    .map((piece) => ({ text: piece, unsure: unsure.has(piece.toUpperCase()) }))
 }

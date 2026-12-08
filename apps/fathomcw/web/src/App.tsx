@@ -11,7 +11,7 @@ import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
 import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
-import { clearCopy, followChannels, toggleLock, type CopyEntry } from "./copy-pane"
+import { clearCopy, copyPieces, followChannels, toggleLock, unsureCalls, type CopyEntry } from "./copy-pane"
 import {
   DEFAULT_SPOT_QUERY,
   applySpotFeed,
@@ -136,6 +136,8 @@ function savedPrefs(): Prefs {
 
 const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
+/** Shown on a call-shaped word that nothing backs up yet. */
+const UNSURE_TITLE = "Not confirmed: heard once and not spotted, so it may be a bust"
 const MASTER_KEY = "fathom.master"
 const MASTER_NAME_KEY = "fathom.masterName"
 const DIAL_SET = "Dial set to "
@@ -1645,6 +1647,8 @@ export default function App() {
       ? playedLength(focusChannel.chars, focusChannel.text.length, focusCopy, playSec)
       : focusCopy.length
   let segmentStart = 0
+  const confirmedCalls = spotRows.filter((spot) => spot.confirmed).map((spot) => spot.callsign)
+  const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
     if (!analysis) return []
@@ -2395,8 +2399,15 @@ export default function App() {
                           role="button"
                           tabIndex={-1}
                           data-ahead={from >= heardLength ? "" : undefined}
-                          className={`cursor-pointer rounded hover:bg-white/10 ${colour} ${from >= heardLength ? "opacity-35" : ""}`}
-                          title={looksLikeCall(piece) ? "Send this call to your logger (and copy it)" : `Copy ${uncut(piece)} for the exchange`}
+                          data-unsure={focusUnsure.has(piece.toUpperCase()) ? "" : undefined}
+                          className={`cursor-pointer rounded hover:bg-white/10 ${colour} ${
+                            from >= heardLength ? "opacity-35" : focusUnsure.has(piece.toUpperCase()) ? "opacity-45" : ""
+                          }`}
+                          title={
+                            looksLikeCall(piece)
+                              ? `${focusUnsure.has(piece.toUpperCase()) ? `${UNSURE_TITLE}. ` : ""}Send this call to your logger (and copy it)`
+                              : `Copy ${uncut(piece)} for the exchange`
+                          }
                           onClick={() => void takeWord(piece, focus.rfHz / 1000)}
                         >
                           {piece}
@@ -2590,7 +2601,17 @@ export default function App() {
                     </button>
                   </div>
                   <p className="mt-2 font-mono leading-relaxed text-foam" style={{ fontSize: `${prefs.copyPx}px` }}>
-                    {channel.text || "…"}
+                    {channel.text
+                      ? copyPieces(channel.text, confirmedCalls).map((piece, n) =>
+                          piece.unsure ? (
+                            <span key={n} className="opacity-45" data-unsure="" title={UNSURE_TITLE}>
+                              {piece.text}
+                            </span>
+                          ) : (
+                            piece.text
+                          ),
+                        )
+                      : "…"}
                   </p>
                 </article>
               )
