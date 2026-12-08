@@ -577,6 +577,39 @@ fn line_up(mine: &[Letter], theirs: &[Letter]) -> Option<(usize, i64)> {
     Some((offsets.len(), offsets[offsets.len() / 2]))
 }
 
+/// The word of a shared read that sits most on the reference sending, with
+/// any word just a long letter gap away: near the noise the reader often
+/// splits a call's last E or T off ("KD9AXZT E"). Its first and last letter.
+fn word_on_core(read: &Read, before: usize, core: usize) -> Option<(usize, usize)> {
+    let d = BINS_PER_DIT as f64;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut first = 0;
+    for (k, l) in read.letters.iter().enumerate() {
+        if l.2 || k + 1 == read.letters.len() {
+            spans.push((first, k));
+            first = k + 1;
+        }
+    }
+    let on_core = |&(a, b): &(usize, usize)| {
+        let (lo, hi) = (read.letters[a].4, read.letters[b].1);
+        hi.min(before + core).saturating_sub(lo.max(before))
+    };
+    let mut pick = (0..spans.len()).max_by_key(|&k| on_core(&spans[k]))?;
+    if on_core(&spans[pick]) == 0 {
+        return None;
+    }
+    let split = (REPEAT_SPLIT_DITS * d) as usize;
+    let (mut a, mut b) = spans[pick];
+    while pick + 1 < spans.len() && read.letters[spans[pick + 1].0].4 < read.letters[b].1 + split {
+        pick += 1;
+        b = spans[pick].1;
+    }
+    while a > 0 && read.letters[a].4 < read.letters[a - 1].1 + split {
+        a = spans.iter().find(|w| w.1 == a - 1).map_or(a, |w| w.0);
+    }
+    Some((a, b))
+}
+
 /// Read a call sent several times as one: each sending's marks are scored
 /// together, so a letter the noise broke in one sending is held by the
 /// others. Near the noise every sending of "KD9AZTE" breaks somewhere
@@ -589,7 +622,7 @@ fn line_up(mine: &[Letter], theirs: &[Letter]) -> Option<(usize, i64)> {
 /// a letter's room either side for a letter every read missed. The new read
 /// replaces them only when it is a plausible call close to most of their
 /// reads; a sending that keys another way is dropped first.
-fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
+fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> bool {
     let d = BINS_PER_DIT as f64;
     let n = keyed.len();
     let mut words: Vec<(usize, usize)> = Vec::new();
@@ -603,6 +636,7 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
     let spelled =
         |&(a, b): &(usize, usize)| -> String { letters[a..=b].iter().map(|l| l.0).collect() };
     let longest = (REPEAT_LONGEST_DITS * d) as usize;
+    let row_words: Vec<String> = words.iter().map(spelled).collect();
     let mut sendings: Vec<(usize, usize)> = words
         .iter()
         .copied()
@@ -616,7 +650,11 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
     // Strongest first: it is the reference the others are lined up with.
     let evidence = |w: &(usize, usize)| -> f64 { letters[w.0..=w.1].iter().map(|l| l.3).sum() };
     sendings.sort_by(|a, b| evidence(b).total_cmp(&evidence(a)));
+    // Spans of sendings already read together, and of those whose letters
+    // the shared read replaces.
     let mut taken: Vec<(usize, usize)> = Vec::new();
+    let mut replaced: Vec<(usize, usize)> = Vec::new();
+    let mut combined = false;
     let mut blocks: Vec<Vec<Letter>> = Vec::new();
     for reference in sendings {
         let mine = &letters[reference.0..=reference.1];
@@ -716,38 +754,9 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
             }
             break read;
         };
-        // The word of the shared read that sits most on the reference, with
-        // any word just a long letter gap away: near the noise the reader
-        // often splits a call's last E or T off ("KD9AXZT E").
-        let mut spans: Vec<(usize, usize)> = Vec::new();
-        let mut first = 0;
-        for (k, l) in read.letters.iter().enumerate() {
-            if l.2 || k + 1 == read.letters.len() {
-                spans.push((first, k));
-                first = k + 1;
-            }
-        }
-        let on_core = |&(a, b): &(usize, usize)| {
-            let (lo, hi) = (read.letters[a].4, read.letters[b].1);
-            hi.min(before + core).saturating_sub(lo.max(before))
-        };
-        let Some(mut pick) = (0..spans.len()).max_by_key(|&k| on_core(&spans[k])) else {
+        let Some((a, b)) = word_on_core(&read, before, core) else {
             continue;
         };
-        if on_core(&spans[pick]) == 0 {
-            continue;
-        }
-        let split = (REPEAT_SPLIT_DITS * d) as usize;
-        let (mut a, mut b) = spans[pick];
-        while pick + 1 < spans.len()
-            && read.letters[spans[pick + 1].0].4 < read.letters[b].1 + split
-        {
-            pick += 1;
-            b = spans[pick].1;
-        }
-        while a > 0 && read.letters[a].4 < read.letters[a - 1].1 + split {
-            a = spans.iter().find(|w| w.1 == a - 1).map_or(a, |w| w.0);
-        }
         let word = &read.letters[a..=b];
         let (w_lo, w_hi) = (word[0].4, word[word.len() - 1].1);
         let call: String = word.iter().map(|l| l.0).collect();
@@ -773,8 +782,55 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
         if 2 * near < members.len() {
             continue;
         }
+        // A sending already read as a call stands on its own evidence. Two
+        // sendings that read the same call agree independently, which is
+        // worth more than the shared read: keep them and drop the merge.
+        let formed = |r: &String| {
+            r.len() >= REPEAT_MIN_LETTERS
+                && r.chars().any(|c| c.is_ascii_digit())
+                && is_plausible_callsign(r)
+        };
+        let twice_in_row =
+            |r: &String| formed(r) && row_words.iter().filter(|w| *w == r).count() >= 2;
+        let agree = reads
+            .iter()
+            .enumerate()
+            .any(|(k, r)| formed(r) && *r != call && reads[k + 1..].contains(r));
+        if agree {
+            continue;
+        }
         for &at in &members {
             taken.push((at + w_lo, at + w_hi));
+        }
+        combined = true;
+        // The shared read is one copy, however many sendings went into it:
+        // writing it into each would hand the confirmation rule copies that
+        // are not independent, and spell a bust the same way every time. Two
+        // halves of the sendings, read apart, are independent, so when both
+        // spell the call it is two copies.
+        let half_reads = |half: usize| -> Option<String> {
+            let part: Vec<usize> = members.iter().copied().skip(half).step_by(2).collect();
+            if part.len() == 1 {
+                return Some(reads[half].clone());
+            }
+            let r = read_bins(
+                span,
+                |a, b| part.iter().map(|&at| keyed.mark(at + a, at + b)).sum(),
+                tree,
+            );
+            let (a, b) = word_on_core(&r, before, core)?;
+            Some(r.letters[a..=b].iter().map(|l| l.0).collect())
+        };
+        let halves_agree = (0..2).all(|h| half_reads(h).as_deref() == Some(call.as_str()));
+        let wanted = 1 + usize::from(halves_agree);
+        // Sendings that read the call on their own hold it already. The rest
+        // goes into the other sendings, from the reference on, except one
+        // that reads as a call the row holds twice: that is never overwritten.
+        let have = reads.iter().filter(|r| **r == call).count();
+        let open = (0..members.len()).filter(|&k| !twice_in_row(&reads[k]));
+        for k in open.take(wanted.saturating_sub(have)) {
+            let at = members[k];
+            replaced.push((at + w_lo, at + w_hi));
             let last = word.len() - 1;
             blocks.push(
                 word.iter()
@@ -785,9 +841,9 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
         }
     }
     if blocks.is_empty() {
-        return;
+        return combined;
     }
-    let inside = |l: &Letter| taken.iter().any(|&(a, b)| l.1 > a && l.4 < b);
+    let inside = |l: &Letter| replaced.iter().any(|&(a, b)| l.1 > a && l.4 < b);
     let mut out: Vec<Letter> = letters.iter().copied().filter(|l| !inside(l)).collect();
     let starts: Vec<usize> = blocks.iter().map(|b| b[0].4).collect();
     for block in blocks {
@@ -800,6 +856,7 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) {
         }
     }
     *letters = out;
+    combined
 }
 
 /// Drop the weak words at both ends.
@@ -827,7 +884,7 @@ pub(crate) fn letter_read_real(
     samples: &[f32],
     sample_rate: u32,
     freq_hz: f32,
-) -> Option<DecodedStream> {
+) -> Option<LetterRead> {
     letter_read(&Baseband::real(samples, sample_rate, freq_hz))
 }
 
@@ -836,11 +893,19 @@ pub(crate) fn letter_read_iq(
     q: &[f32],
     sample_rate: u32,
     freq_hz: f32,
-) -> Option<DecodedStream> {
+) -> Option<LetterRead> {
     letter_read(&Baseband::iq(i, q, sample_rate, freq_hz))
 }
 
-fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
+/// A letter read, and whether repeated sendings of a call were read as one.
+/// The text then holds that call once, as one copy, though the read had the
+/// evidence of every sending.
+pub(crate) struct LetterRead {
+    pub decoded: DecodedStream,
+    pub combined: bool,
+}
+
+fn letter_read(bb: &Baseband) -> Option<LetterRead> {
     let lv = levels(bb)?;
     let tree = Tree::new();
     let pass = |wpm: f32, offset: f32| {
@@ -880,7 +945,7 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
         return None;
     }
     let bins = bb.bins(bin_ms, tone);
-    combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv), &tree);
+    let combined = combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv), &tree);
     mend_slipped_repeat(&mut letters);
     let mut text = String::new();
     let mut chars = Vec::new();
@@ -898,12 +963,15 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
     let confidence = ((evidence - CONFIDENT_FROM) / CONFIDENT_SPAN).clamp(0.0, 0.95) as f32;
     // Keyed amplitude against noise in 500 Hz (noise is per 1 kHz of bins).
     let snr_db = (10.0 * (lv.amp * lv.amp / lv.noise).log10() + 3.0) as f32;
-    Some(DecodedStream {
-        text,
-        wpm,
-        snr_db,
-        confidence,
-        chars,
+    Some(LetterRead {
+        decoded: DecodedStream {
+            text,
+            wpm,
+            snr_db,
+            confidence,
+            chars,
+        },
+        combined,
     })
 }
 
@@ -924,7 +992,7 @@ mod tests {
             st.seed = seed + 1;
             st.start_sec = 0.25;
             let audio = render_audio(&[st], 8_000, 12.0, 0.02, 40 + 2 * seed);
-            let read = letter_read_real(&audio, 8_000, 1_200.0).unwrap();
+            let read = letter_read_real(&audio, 8_000, 1_200.0).unwrap().decoded;
             if read.text.contains("W1AW") {
                 copied += 1;
             }
@@ -939,10 +1007,10 @@ mod tests {
         st.seed = 7;
         st.start_sec = 0.4;
         let audio = render_audio(std::slice::from_ref(&st), 8_000, 12.0, 0.02, 91);
-        let read = letter_read_real(&audio, 8_000, 300.0).unwrap();
+        let read = letter_read_real(&audio, 8_000, 300.0).unwrap().decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
         let (i, q) = crate::generate::render_iq(&[st], 8_000, 12.0, 0.02, 93);
-        let read = letter_read_iq(&i, &q, 8_000, 300.0).unwrap();
+        let read = letter_read_iq(&i, &q, 8_000, 300.0).unwrap().decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
     }
 
@@ -956,7 +1024,7 @@ mod tests {
             st.qsb_hz = 0.4;
             st.qsb_depth = 0.75;
             let audio = render_audio(&[st], 8_000, 12.0, 0.02, 60 + 2 * seed);
-            let read = letter_read_real(&audio, 8_000, 900.0).unwrap();
+            let read = letter_read_real(&audio, 8_000, 900.0).unwrap().decoded;
             // One level for the whole copy reads none of these.
             if read.text.contains("W1AW") {
                 copied += 1;
@@ -967,7 +1035,9 @@ mod tests {
 
     /// Cursor's b04 row: a call at -6 dB in 500 Hz, sent twice in each of
     /// three CQs. Every sending reads with a letter or two wrong ("KD9AXZD",
-    /// "KM9AXZT", "KD9AOTE"); read as one they spell the call.
+    /// "KM9AXZT", "KD9AOTE"); read as one they spell the call. The shared read
+    /// is written once per group of sendings, not into every sending, so a
+    /// bust the merge settles on is never repeated through the row.
     #[test]
     fn a_call_sent_six_times_is_read_as_one() {
         let text = "CQ CQ DE KD9AZTE KD9AZTE K CQ CQ DE KD9AZTE KD9AZTE K CQ CQ DE KD9AZTE KD9AZTE K";
@@ -978,10 +1048,23 @@ mod tests {
             st.seed = seed;
             st.start_sec = 0.5;
             let audio = render_audio(&[st], 8_000, 900.0 / wpm + 2.0, 0.02, 99 + seed);
-            let read = letter_read_real(&audio, 8_000, 700.0).unwrap();
-            if read.text.split(' ').filter(|w| *w == "KD9AZTE").count() >= 4 {
+            let read = letter_read_real(&audio, 8_000, 700.0).unwrap().decoded;
+            let words: Vec<&str> = read.text.split(' ').collect();
+            if words.contains(&"KD9AZTE") {
                 copied += 1;
             }
+            let echoed: Vec<&&str> = words
+                .iter()
+                .enumerate()
+                .filter(|(k, w)| {
+                    **w != "KD9AZTE"
+                        && w.chars().any(|c| c.is_ascii_digit())
+                        && is_plausible_callsign(w)
+                        && words[k + 1..].contains(w)
+                })
+                .map(|(_, w)| w)
+                .collect();
+            assert!(echoed.is_empty(), "{seed}: {:?} {echoed:?}", read.text);
         }
         assert!(copied >= 4, "copied {copied}/6");
     }
@@ -991,7 +1074,7 @@ mod tests {
         for seed in 0..4u64 {
             let audio = render_audio(&[], 8_000, 10.0, 0.02, 300 + 2 * seed);
             let text = letter_read_real(&audio, 8_000, 1_000.0)
-                .map(|d| d.text)
+                .map(|d| d.decoded.text)
                 .unwrap_or_default();
             let calls: Vec<String> = crate::callsign::extract_sending_calls(&text)
                 .into_iter()

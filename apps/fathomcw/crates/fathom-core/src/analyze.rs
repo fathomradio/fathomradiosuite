@@ -212,9 +212,10 @@ fn best_real(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        if let Some(mut decoded) = letter_read_real(samples, sample_rate, freq_hz) {
+        if let Some(read) = letter_read_real(samples, sample_rate, freq_hz) {
+            let mut decoded = read.decoded;
             apply_prior(&mut decoded, prior);
-            let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
+            let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
             reads.push((score, decoded));
         }
     }
@@ -558,6 +559,16 @@ fn repeat_bonus(text: &str) -> i32 {
     }
 }
 
+/// The letter reader writes a call it read from several sendings at once
+/// into its text only once, so the text alone no longer shows the repeat.
+fn letter_bonus(text: &str, combined: bool) -> i32 {
+    if combined {
+        AGREE_BONUS
+    } else {
+        repeat_bonus(text)
+    }
+}
+
 fn has_agreed_call(reads: &[(i32, DecodedStream)]) -> bool {
     let calls: Vec<Vec<String>> = reads
         .iter()
@@ -644,8 +655,9 @@ fn best_iq(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        if let Some(decoded) = letter_read_iq(i, q, sample_rate, freq_hz) {
-            let score = text_score(&decoded, prior) + repeat_bonus(&decoded.text);
+        if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz) {
+            let decoded = read.decoded;
+            let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
             reads.push((score, decoded));
         }
     }
