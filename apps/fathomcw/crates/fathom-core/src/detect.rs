@@ -206,7 +206,9 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
             .iter()
             .zip(&kept_act)
             .any(|(other, other_act)| weaker_keying_image(other, &det, other_act, &act))
-            || kept.iter().any(|strong| keying_sideband(strong, &det, &p90, stft));
+            || kept
+                .iter()
+                .any(|strong| keying_sideband(strong, &det, &p90, stft, noise));
         if ghost {
             continue;
         }
@@ -255,9 +257,16 @@ pub(crate) fn noise_floor(mut vals: Vec<f32>) -> f32 {
     let m0 = logs[..split].iter().sum::<f64>() / split as f64;
     let m1 = logs[split..].iter().sum::<f64>() / (n - split) as f64;
     let occupied = &vals[split..];
+    // A receiver's passband carries flat noise: its bins' medians sit within
+    // a few dB of each other. A very loud carrier's keying splatter also
+    // makes a wide group 20 dB over the floor, but one that falls away from
+    // the carrier, so its spread is wide. Taking that as the floor hid every
+    // weak station within a few hundred hertz of a +40 dB one.
+    let q = |f: f64| f64::from(occupied[((occupied.len() - 1) as f64 * f) as usize]).log10();
+    let flat = q(0.75) - q(0.25) < 0.35;
     // 20 dB between the groups, and enough occupied bins to be a passband
     // rather than a handful of carriers.
-    if m1 - m0 >= 1.0 && occupied.len() >= (n / 100).max(8) && occupied.len() * 2 < n {
+    if m1 - m0 >= 1.0 && flat && occupied.len() >= (n / 100).max(8) && occupied.len() * 2 < n {
         occupied[occupied.len() / 2].max(1e-8)
     } else {
         all
@@ -311,11 +320,21 @@ fn bin_of(freq_hz: f32, stft: &Stft) -> usize {
     (bin.round() as usize).clamp(0, max)
 }
 
+/// A peak this far over the noise floor (p90 against the median) is a
+/// carrier in its own right, not the floor's own spread.
+const CLEAR_OF_NOISE: f32 = 6.0;
+
 /// Hard keying puts sidebands on both sides of a strong carrier, at the same
 /// distance and about the same level. A weak peak whose mirror image across a
 /// much stronger carrier is just as loud is one of those sidebands, not a
 /// station. A real weak station has no twin at exactly the mirror frequency.
-fn keying_sideband(strong: &Detection, weak: &Detection, p90: &[f32], stft: &Stft) -> bool {
+fn keying_sideband(
+    strong: &Detection,
+    weak: &Detection,
+    p90: &[f32],
+    stft: &Stft,
+    noise: f32,
+) -> bool {
     let ratio = weak.score / strong.score.max(1e-6);
     let df = (weak.frequency_hz - strong.frequency_hz).abs();
     if ratio >= 0.05 || !(100.0..600.0).contains(&df) {
@@ -328,8 +347,21 @@ fn keying_sideband(strong: &Detection, weak: &Detection, p90: &[f32], stft: &Stf
         p90[lo..=hi].iter().copied().fold(0.0f32, f32::max)
     };
     let here = level(weak.frequency_hz);
-    let mirror = level(2.0 * strong.frequency_hz - weak.frequency_hz);
-    here > 0.0 && (0.5..2.0).contains(&(mirror / here))
+    let mirror_hz = 2.0 * strong.frequency_hz - weak.frequency_hz;
+    let mirror = level(mirror_hz);
+    if here <= 0.0 || !(0.5..2.0).contains(&(mirror / here)) {
+        return false;
+    }
+    // Sidebands key together. Two weak stations either side of a loud one,
+    // the same distance out, are two fists that do not. Only for clear
+    // carriers: near the floor both sides are mostly noise and the
+    // correlation says nothing.
+    if here < CLEAR_OF_NOISE * noise || mirror < CLEAR_OF_NOISE * noise {
+        return true;
+    }
+    let act = track_activity(stft, weak.frequency_hz);
+    let twin = track_activity(stft, mirror_hz);
+    activity_correlation(&act, &twin) >= 0.25
 }
 
 /// A much weaker peak beside a carrier, or a tiny image of it, is splatter.

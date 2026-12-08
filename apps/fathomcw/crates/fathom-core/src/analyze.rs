@@ -3,7 +3,10 @@
 use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
 use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
-use crate::envelope::{quadrature_envelope_iq, quadrature_envelope_with};
+use crate::envelope::{
+    quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
+    quadrature_envelope_with,
+};
 use crate::letters::{letter_read_iq, letter_read_real};
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
@@ -94,14 +97,14 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     dets.truncate(opts.max_channels);
     let carriers = Carriers::measure(&stft, &dets);
     let mut channels = Vec::new();
+    let mut levels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let (decoded, disputed) = best_real(
-            samples,
-            sample_rate,
-            det.frequency_hz,
-            carriers.look(idx),
-            &opts.prior,
-        );
+        let look = carriers.look(idx);
+        let (decoded, disputed) =
+            best_real(samples, sample_rate, det.frequency_hz, look, &opts.prior);
+        if look.sharp && click_train(&decoded.text) {
+            continue;
+        }
         if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
@@ -109,9 +112,10 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
                 channel.callsigns.clear();
             }
             channels.push(channel);
+            levels.push(carriers.level_db(idx));
         }
     }
-    drop_echoes(&mut channels);
+    drop_echoes_with(&mut channels, Some(&levels));
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -136,15 +140,13 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     dets.truncate(opts.max_channels);
     let carriers = Carriers::measure(&stft, &dets);
     let mut channels = Vec::new();
+    let mut levels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
-        let (decoded, disputed) = best_iq(
-            i,
-            q,
-            sample_rate,
-            det.frequency_hz,
-            carriers.look(idx),
-            &opts.prior,
-        );
+        let look = carriers.look(idx);
+        let (decoded, disputed) = best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior);
+        if look.sharp && click_train(&decoded.text) {
+            continue;
+        }
         if let Some(mut channel) =
             accept_channel(idx as u32 + 1, det.frequency_hz, decoded, opts.sensitivity)
         {
@@ -152,9 +154,10 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
                 channel.callsigns.clear();
             }
             channels.push(channel);
+            levels.push(carriers.level_db(idx));
         }
     }
-    drop_echoes(&mut channels);
+    drop_echoes_with(&mut channels, Some(&levels));
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -178,8 +181,7 @@ fn best_real(
         // Narrow when the carrier is near the noise, wider when the dit is short.
         // A second pass at the bandwidth the speed implies is the matched filter.
         for bw in [32.0f32, 45.0, 70.0, 120.0, 200.0] {
-            let (env, rate) =
-                quadrature_envelope_with(samples, sample_rate, freq_hz, bw, look.sharp);
+            let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, bw);
             let env = look.lifted(env);
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
@@ -194,8 +196,7 @@ fn best_real(
             .any(|call| is_plausible_callsign(call));
         if !known && (8.0..60.0).contains(&found.wpm) {
             let matched = (found.wpm * 3.1).clamp(28.0, 200.0);
-            let (env, rate) =
-                quadrature_envelope_with(samples, sample_rate, freq_hz, matched, look.sharp);
+            let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, matched);
             let env = look.lifted(env);
             let mut decoded = decode_envelope_window(&env, rate, 1.25);
             apply_prior(&mut decoded, prior);
@@ -282,6 +283,11 @@ impl Carriers {
         Self { levels, noise, top }
     }
 
+    /// A carrier's keyed level on the spectrum, in dB.
+    fn level_db(&self, me: usize) -> f32 {
+        20.0 * self.levels[me].1.max(1e-9).log10()
+    }
+
     /// How to look at one carrier: lifted to the loudest one's level when it
     /// is clearly a carrier, and through the sharp filter when a carrier at
     /// least 12 dB louder sits within 1.2 kHz.
@@ -298,17 +304,67 @@ impl Carriers {
         } else {
             (self.top / level).max(1.0)
         };
-        Look { lift, sharp }
+        // The loudest such carrier close by: its sidelobes are what a weak
+        // station there is buried under, so the averages null it exactly.
+        let null = self
+            .levels
+            .iter()
+            .filter(|&&(f, l)| {
+                let df = (f - freq).abs();
+                (NULL_FROM_HZ..NULL_TO_HZ).contains(&df) && l > LOUD_NEIGHBOUR * level
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|&(f, _)| f - freq);
+        Look { lift, sharp, null }
     }
 }
+
+/// A loud carrier's key clicks, read beside it: every click is a short
+/// burst, so the copy is a run of dit-only letters (E I S H 5) with no call
+/// in it. A weak station there sends its call.
+fn click_train(text: &str) -> bool {
+    let letters: Vec<char> = text.chars().filter(char::is_ascii_alphanumeric).collect();
+    if letters.len() < 8 {
+        return false;
+    }
+    let dit_only = |c: &char| matches!(c, 'E' | 'I' | 'S' | 'H' | '5');
+    let dits = letters.iter().filter(|c| dit_only(c)).count();
+    // Clicks spell call-shaped words too (S5E, EH5S): those do not count.
+    let has_call = extract_sending_calls(text)
+        .iter()
+        .any(|call| is_plausible_callsign(call) && !call.chars().all(|c| dit_only(&c)));
+    !has_call && dits * 4 >= letters.len() * 3
+}
+
+/// Offsets where a loud neighbour is nulled rather than only filtered.
+/// Closer than this the null's averages get too long for the keying; further
+/// out the sharp look already takes a 40 dB carrier down far enough.
+const NULL_FROM_HZ: f32 = 60.0;
+const NULL_TO_HZ: f32 = 450.0;
 
 #[derive(Clone, Copy)]
 struct Look {
     lift: f32,
     sharp: bool,
+    /// Offset of a loud carrier to null, in hertz.
+    null: Option<f32>,
 }
 
 impl Look {
+    fn envelope_real(self, samples: &[f32], rate: u32, freq: f32, bw: f32) -> (Vec<f32>, f32) {
+        match self.null {
+            Some(df) => quadrature_envelope_null(samples, rate, freq, bw, df),
+            None => quadrature_envelope_with(samples, rate, freq, bw, self.sharp),
+        }
+    }
+
+    fn envelope_iq(self, i: &[f32], q: &[f32], rate: u32, freq: f32, bw: f32) -> (Vec<f32>, f32) {
+        match self.null {
+            Some(df) => quadrature_envelope_iq_null(i, q, rate, freq, bw, df),
+            None => quadrature_envelope_iq(i, q, rate, freq, bw, self.sharp),
+        }
+    }
+
     fn lifted(self, mut env: Vec<f32>) -> Vec<f32> {
         if self.lift != 1.0 {
             for v in &mut env {
@@ -414,7 +470,7 @@ fn best_iq(
 ) -> (DecodedStream, bool) {
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     for bw in [40.0f32, 80.0, 150.0] {
-        let (env, rate) = quadrature_envelope_iq(i, q, sample_rate, freq_hz, bw, look.sharp);
+        let (env, rate) = look.envelope_iq(i, q, sample_rate, freq_hz, bw);
         let env = look.lifted(env);
         let decoded = decode_envelope_window(&env, rate, 1.25);
         let score = text_score(&decoded, prior);
@@ -627,11 +683,24 @@ fn same_keying_with_dahs(word: &str, call: &str) -> bool {
 /// then reads back the same words as the station itself, a few hundred hertz
 /// away and well down in level. Two real stations never send the same text in
 /// step, so a weaker channel that copies a stronger neighbour is dropped.
+#[cfg(test)]
 fn drop_echoes(channels: &mut Vec<ChannelResult>) {
+    drop_echoes_with(channels, None);
+}
+
+/// `levels`: each channel's carrier level in dB, measured on the spectrum.
+/// The decoded SNR is an on/off contrast: a ghost seen through the sharp
+/// filter can show more contrast than the loud carrier it echoes, so when the
+/// carrier levels are known they decide which of two copies is the echo.
+fn drop_echoes_with(channels: &mut Vec<ChannelResult>, levels: Option<&[f32]>) {
     let letters =
         |text: &str| -> String { text.chars().filter(char::is_ascii_alphanumeric).collect() };
+    let loudness: Vec<f32> = match levels {
+        Some(l) if l.len() == channels.len() => l.to_vec(),
+        _ => channels.iter().map(|c| c.snr_db).collect(),
+    };
     let mut order: Vec<usize> = (0..channels.len()).collect();
-    order.sort_by(|&a, &b| channels[b].snr_db.total_cmp(&channels[a].snr_db));
+    order.sort_by(|&a, &b| loudness[b].total_cmp(&loudness[a]));
     let mut drop = vec![false; channels.len()];
     for (rank, &weak) in order.iter().enumerate() {
         let weak_text = letters(&channels[weak].text);
@@ -652,7 +721,7 @@ fn drop_echoes(channels: &mut Vec<ChannelResult>) {
                 }
                 continue;
             }
-            if w.snr_db > s.snr_db - 6.0 {
+            if loudness[weak] > loudness[strong] - 6.0 {
                 // As loud as the stronger one: not splatter. It can still be
                 // the same drifting carrier, found again further along its
                 // slide, sending the very same words.
