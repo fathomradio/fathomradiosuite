@@ -513,6 +513,89 @@ fn mend_one_slip(letters: &mut [Letter]) -> bool {
     false
 }
 
+/// Two sendings of a call read as one word: "KM9AZTEIKD9AXZD" for "KD9AZTE
+/// KD9AZTE". Near the noise the word gap between them can read as a letter
+/// gap, or a noise dit can fill it, and then neither is a sending the shared
+/// read can use. A word that splits into two parts that each have a digit,
+/// are about the same length and spell much the same is split there; a lone
+/// E, I, T or S between them is the noise in the gap and is dropped.
+fn split_run_together(letters: &mut Vec<Letter>) {
+    for _ in 0..8 {
+        if !split_one_run(letters) {
+            break;
+        }
+    }
+}
+
+fn split_one_run(letters: &mut Vec<Letter>) -> bool {
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut first = 0;
+    for (k, l) in letters.iter().enumerate() {
+        if l.2 || k + 1 == letters.len() {
+            words.push((first, k));
+            first = k + 1;
+        }
+    }
+    let digit = |w: &[Letter]| w.iter().any(|l| l.0.is_ascii_digit());
+    for (a, b) in words {
+        let n = b + 1 - a;
+        if n < 2 * REPEAT_MIN_LETTERS
+            || letters[a..=b]
+                .iter()
+                .filter(|l| l.0.is_ascii_digit())
+                .count()
+                < 2
+        {
+            continue;
+        }
+        // How alike the parts are (matched letters, the same first letter,
+        // closer lengths), the gap at the split in bins, the first part's
+        // last letter, and the noise letter dropped, if any.
+        type Split = ((usize, bool, usize), usize, usize, Option<usize>);
+        let mut best: Option<Split> = None;
+        for k in a + REPEAT_MIN_LETTERS - 1..b {
+            for drop in [false, true] {
+                let s = k + 1 + usize::from(drop);
+                if s > b || (drop && !matches!(letters[k + 1].0, 'E' | 'I' | 'T' | 'S')) {
+                    continue;
+                }
+                let (one, two) = (&letters[a..=k], &letters[s..=b]);
+                if two.len() < REPEAT_MIN_LETTERS
+                    || one.len().abs_diff(two.len()) > 2
+                    || !digit(one)
+                    || !digit(two)
+                {
+                    continue;
+                }
+                let Some((matched, _)) = line_up(one, two) else {
+                    continue;
+                };
+                if 2 * matched < one.len().min(two.len()) + 1 {
+                    continue;
+                }
+                let gap = letters[s].4.saturating_sub(letters[k].1);
+                let alike = (
+                    matched,
+                    one[0].0 == two[0].0,
+                    usize::MAX - one.len().abs_diff(two.len()),
+                );
+                let cand = (alike, gap, k, drop.then_some(k + 1));
+                if best.is_none_or(|b| (cand.0, cand.1) > (b.0, b.1)) {
+                    best = Some(cand);
+                }
+            }
+        }
+        if let Some((_, _, k, drop)) = best {
+            letters[k].2 = true;
+            if let Some(d) = drop {
+                letters.remove(d);
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// A word must have this many letters, one of them a digit, to be taken for
 /// a sending of a call.
 const REPEAT_MIN_LETTERS: usize = 3;
@@ -944,6 +1027,7 @@ fn letter_read(bb: &Baseband) -> Option<LetterRead> {
     if letters.is_empty() {
         return None;
     }
+    split_run_together(&mut letters);
     let bins = bb.bins(bin_ms, tone);
     let combined = combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv), &tree);
     mend_slipped_repeat(&mut letters);
@@ -1087,7 +1171,7 @@ mod tests {
 
 #[cfg(test)]
 mod slip_tests {
-    use super::{line_up, mend_slipped_repeat, Letter};
+    use super::{line_up, mend_slipped_repeat, split_run_together, Letter};
 
     fn letters(text: &str) -> Vec<Letter> {
         let words: Vec<&str> = text.split(' ').collect();
@@ -1138,6 +1222,36 @@ mod slip_tests {
         ] {
             let mut l = letters(read);
             mend_slipped_repeat(&mut l);
+            assert_eq!(text(&l), read);
+        }
+    }
+
+    #[test]
+    fn two_sendings_read_as_one_word_are_split() {
+        for (read, want) in [
+            // Cursor's b04: a noise dit filled the word gap.
+            ("CQ KM9AZTEIKD9AXZD K", "CQ KM9AZTE KD9AXZD K"),
+            // The word gap read as a letter gap.
+            ("DE W1AWW1AW K", "DE W1AW W1AW K"),
+            ("DE KD9AXZTKD9AZTE K", "DE KD9AXZT KD9AZTE K"),
+        ] {
+            let mut l = letters(read);
+            split_run_together(&mut l);
+            assert_eq!(text(&l), want, "{read}");
+        }
+    }
+
+    #[test]
+    fn a_long_word_that_is_not_two_sendings_stays_whole() {
+        for read in [
+            "CQ VP2V1AB K",
+            "UR 5NN599 TU",
+            "KD9ODQM9ZD",
+            "W1AWK3AXLR",
+            "K1ABC",
+        ] {
+            let mut l = letters(read);
+            split_run_together(&mut l);
             assert_eq!(text(&l), read);
         }
     }
