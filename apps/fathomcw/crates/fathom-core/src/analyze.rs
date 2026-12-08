@@ -284,6 +284,10 @@ const SPLATTER_NEW_FROM_HZ: f32 = 60.0;
 /// What is left of it in the cleaned audio sits this close, in hertz.
 const SPLATTER_SELF_HZ: f32 = 30.0;
 
+/// A loud carrier at least this fraction of another's size (10 dB) is nulled
+/// while that one is taken out.
+const LOUD_RIVAL: f32 = 0.316;
+
 /// Take the loudest keyed carriers out of the audio and look again for
 /// carriers beside them: their splatter hid weak stations from the
 /// detector as well as from the decoder, and showed up as carriers of its
@@ -297,17 +301,33 @@ fn without_splatter(
 ) -> Option<Cleaned> {
     let carriers = Carriers::measure(stft, dets);
     let over = splatter_over_noise(stft);
-    let loud: Vec<f32> = carriers
+    let loud: Vec<(f32, f32)> = carriers
         .levels
         .iter()
-        .filter(|&&(_, l)| carriers.noise > 0.0 && l > over * carriers.noise)
-        .map(|&(f, _)| f)
+        .copied()
+        .filter(|&(_, l)| carriers.noise > 0.0 && l > over * carriers.noise)
         .collect();
     let mut audio: Option<Vec<f32>> = None;
     let mut gone = Vec::new();
-    for &f in &loud {
+    for &(f, level) in &loud {
+        // Only a neighbour about as loud spoils this one's take-out: one
+        // 10 dB down comes through the look 25 dB under it, and every null
+        // costs a pass over the whole phasor.
+        let rivals: Vec<f32> = loud
+            .iter()
+            .filter(|&&(g, l)| g != f && l >= LOUD_RIVAL * level)
+            .map(|&(g, _)| g)
+            .collect();
         let from = audio.as_deref().unwrap_or(samples);
-        if let Some(c) = cancel_carrier(from, sample_rate, f, &loud) {
+        // Nulls cost a pass over the phasor each, so try without them first.
+        let cleaned = cancel_carrier(from, sample_rate, f, &[]).or_else(|| {
+            if rivals.is_empty() {
+                None
+            } else {
+                cancel_carrier(from, sample_rate, f, &rivals)
+            }
+        });
+        if let Some(c) = cleaned {
             audio = Some(c);
             gone.push(f);
         }
