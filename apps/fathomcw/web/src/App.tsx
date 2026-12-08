@@ -230,6 +230,8 @@ export default function App() {
   const [masterText, setMasterText] = useState(() => savedText(MASTER_KEY) ?? "")
   const [masterName, setMasterName] = useState(() => (savedText(MASTER_KEY) ? savedText(MASTER_NAME_KEY) ?? "Master.scp" : ""))
   const masterCalls = useMemo(() => masterCallCount(masterText), [masterText])
+  // Shown beside the button: the page's error line is under the Settings drawer.
+  const [masterError, setMasterError] = useState("")
   const [rawRate, setRawRate] = useState(48000)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [status, setStatus] = useState("Drop a recording to copy it offline.")
@@ -710,9 +712,14 @@ export default function App() {
     const text = await file.text()
     const calls = masterCallCount(text)
     if (calls === 0) {
-      setError(`${file.name} has no callsigns. Use MASTER.SCP from supercheckpartial.com.`)
+      setMasterError(
+        masterText
+          ? `${file.name} has no callsigns, so it was not loaded. ${masterName} is still in use.`
+          : `${file.name} has no callsigns, so it was not loaded. Use MASTER.SCP from supercheckpartial.com.`,
+      )
       return
     }
+    setMasterError("")
     setMasterText(text)
     setMasterName(file.name)
     setStatus(`Loaded ${file.name} (${calls.toLocaleString()} calls). Calls in that list confirm after one copy, and it is kept for next time.`)
@@ -3319,6 +3326,7 @@ export default function App() {
                     onClick={() => {
                       setMasterText("")
                       setMasterName("")
+                      setMasterError("")
                     }}
                   >
                     Unload
@@ -3336,6 +3344,11 @@ export default function App() {
                     event.target.value = ""
                   }}
                 />
+                {masterError ? (
+                  <span role="alert" className="basis-full text-xs text-rose-400">
+                    {masterError}
+                  </span>
+                ) : null}
               </Field>
             </Group>
           </>
