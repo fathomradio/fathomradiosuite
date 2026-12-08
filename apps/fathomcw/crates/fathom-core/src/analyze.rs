@@ -1,13 +1,13 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
 use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
+use crate::cancel::cancel_carrier;
 use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
 use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
     quadrature_envelope_with,
 };
-use crate::cancel::cancel_carrier;
 use crate::letters::{letter_read_iq, letter_read_real};
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
@@ -250,9 +250,11 @@ const SPLATTER_REACH_HZ: f32 = 3_000.0;
 /// A carrier found once the splatter is gone must stand this far over the
 /// noise (in magnitude, 20 dB).
 const SPLATTER_FOUND_OVER_NOISE: f32 = 10.0;
-/// A carrier found before must still stand this far over the noise (in
-/// magnitude, 12 dB) once the splatter is gone.
-const SPLATTER_KEPT_OVER_NOISE: f32 = 4.0;
+/// A carrier found before must still stand this far (in magnitude, 6 dB)
+/// over what bare noise measures as a carrier once the splatter is gone.
+const SPLATTER_KEPT_OVER_IDLE: f32 = 2.0;
+/// Bare noise is measured as a carrier this often across the band, in hertz.
+const IDLE_STEP_HZ: f32 = 23.0;
 /// A carrier this close to one this many times stronger (in magnitude) is
 /// its keying sideband.
 const SIDEBAND_HZ: f32 = 25.0;
@@ -302,6 +304,7 @@ fn without_splatter(
     // keying sideband: the splatter used to drown its copy, so it was dropped
     // as an echo of the loud station; now it would read its own junk.
     let left = Carriers::measure(&stft, dets);
+    let idle = idle_level(&stft, &gone, opts);
     let sideband = |f: f32, level: f32| {
         left.levels.iter().any(|&(g, l)| {
             (g - f).abs() < SIDEBAND_HZ && (g - f).abs() > 1.0 && l > SIDEBAND_WEAKER * level
@@ -311,7 +314,7 @@ fn without_splatter(
         .levels
         .iter()
         .map(|&(f, level)| {
-            let stands = level > SPLATTER_KEPT_OVER_NOISE * left.noise;
+            let stands = level > SPLATTER_KEPT_OVER_IDLE * idle;
             !beside(&gone, f) || (near(f, &all) && stands && !sideband(f, level))
         })
         .collect();
@@ -338,6 +341,44 @@ fn without_splatter(
         }
     }
     Some(Cleaned { audio, gone })
+}
+
+/// What a carrier's keyed level reads where there is no carrier: the loud
+/// end of the noise in a few bins. Measured on a grid across the band
+/// beside the carriers taken out; most of it is bare noise, so the median
+/// is.
+fn idle_level(stft: &Stft, gone: &[f32], opts: &AnalyzeOptions) -> f32 {
+    let (Some(lo), Some(hi)) = (
+        gone.iter().copied().reduce(f32::min),
+        gone.iter().copied().reduce(f32::max),
+    ) else {
+        return 0.0;
+    };
+    let mut grid = Vec::new();
+    let mut f = lo - SPLATTER_REACH_HZ;
+    while f <= hi + SPLATTER_REACH_HZ {
+        if opts.in_band(f)
+            && beside(gone, f)
+            && !gone.iter().any(|g| (g - f).abs() < SPLATTER_NEW_FROM_HZ)
+        {
+            grid.push(crate::detect::Detection {
+                frequency_hz: f,
+                score: 0.0,
+            });
+        }
+        f += IDLE_STEP_HZ;
+    }
+    let mut levels: Vec<f32> = Carriers::measure(stft, &grid)
+        .levels
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    if levels.is_empty() {
+        return 0.0;
+    }
+    let mid = levels.len() / 2;
+    levels.select_nth_unstable_by(mid, f32::total_cmp);
+    levels[mid]
 }
 
 /// Each carrier's keyed level from the spectrogram, and the band's noise.

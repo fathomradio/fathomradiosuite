@@ -222,3 +222,28 @@ fn weak_stations_beside_a_square_keyed_carrier_are_copied() {
     assert!(wrong.len() <= 1, "{wrong:?}");
     assert!(copied >= 3, "copied in {copied} of 4 runs");
 }
+
+/// A square-keyed carrier 45 dB over the noise, alone. Once its splatter is
+/// taken out, the bare noise beside it is not read as carriers of its own.
+#[test]
+fn a_lone_square_keyed_carrier_opens_no_junk_channels() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    for seed in 0..2u64 {
+        let mut hard = loud(seed);
+        hard.clicks = false;
+        hard.hard = true;
+        hard.snr_db = in_500(45.0);
+        let audio = render_audio(&[hard], 8_000, 14.0, 0.02, 300 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        let junk: Vec<String> = analysis
+            .channels
+            .iter()
+            .filter(|ch| !ch.text.contains("K1ABC"))
+            .map(|ch| format!("{:.0} Hz {}", ch.frequency_hz, ch.text))
+            .collect();
+        assert!(junk.is_empty(), "{junk:?}");
+    }
+}
