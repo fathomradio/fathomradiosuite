@@ -247,3 +247,102 @@ fn a_lone_square_keyed_carrier_opens_no_junk_channels() {
         assert!(junk.is_empty(), "{junk:?}");
     }
 }
+
+/// Cursor's v5 L12: +12 dB, 100 Hz from a hard-keyed +40 dB carrier. The
+/// carrier came out, but nothing within 100 Hz of it was looked for again.
+#[test]
+fn a_weak_station_100_hz_from_a_loud_one_is_copied() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    let mut copied = 0;
+    let mut wrong = Vec::new();
+    for seed in 0..4u64 {
+        let side = if seed % 2 == 0 { 100.0 } else { -100.0 };
+        let mut weak = Station::new(
+            "CQ JA1AZLO JA1AZLO TEST CQ JA1AZLO JA1AZLO TEST",
+            700.0 + side,
+            20.0,
+            in_500(12.0),
+        );
+        weak.seed = seed + 50;
+        weak.start_sec = 0.6;
+        let mut loud = loud(seed);
+        loud.hard = true;
+        loud.clicks = false;
+        let audio = render_audio(&[loud, weak], 8_000, 14.0, 0.02, 300 + seed);
+        for spot in &analyze_audio(&audio, 8_000, &opts).spots {
+            match spot.callsign.as_str() {
+                "JA1AZLO" => copied += 1,
+                "K1ABC" => {}
+                other => wrong.push(format!("{other} at {:.0} Hz", spot.frequency_hz)),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(
+        copied >= 3,
+        "the weak station was spotted in {copied} of 4 runs"
+    );
+}
+
+/// Cursor's v5 L13: +8 dB halfway between two hard-keyed +38 dB carriers
+/// 400 Hz apart. Each carrier's phasor let the other through, so neither
+/// came out: the weak one was never found, and about twenty junk rows read
+/// the splatter of both.
+#[test]
+fn a_weak_station_between_two_loud_ones_is_copied() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    let mut copied = 0;
+    let mut extra = Vec::new();
+    for seed in 0..4u64 {
+        let mut low = Station::new(
+            "CQ TEST K1ABC K1ABC TEST CQ TEST K1ABC K1ABC TEST",
+            600.0,
+            26.0,
+            in_500(38.0),
+        );
+        low.seed = seed;
+        low.hard = true;
+        low.start_sec = 0.2;
+        let mut high = Station::new(
+            "CQ TEST K3AXLR K3AXLR TEST CQ TEST K3AXLR K3AXLR TEST",
+            1_000.0,
+            28.0,
+            in_500(38.0),
+        );
+        high.seed = seed + 20;
+        high.hard = true;
+        high.start_sec = 0.4;
+        let mut weak = Station::new(
+            "CQ W0AAIH W0AAIH TEST CQ W0AAIH W0AAIH TEST",
+            800.0,
+            20.0,
+            in_500(8.0),
+        );
+        weak.seed = seed + 50;
+        weak.start_sec = 0.6;
+        let audio = render_audio(&[low, high, weak], 8_000, 14.0, 0.02, 300 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        if analysis.spots.iter().any(|s| s.callsign == "W0AAIH") {
+            copied += 1;
+        }
+        for ch in &analysis.channels {
+            let near = [600.0, 800.0, 1_000.0]
+                .iter()
+                .any(|f| (ch.frequency_hz - f).abs() < 30.0);
+            if !near {
+                extra.push(format!("{:.0} Hz: {}", ch.frequency_hz, ch.text));
+            }
+        }
+    }
+    assert!(extra.is_empty(), "{extra:?}");
+    assert!(
+        copied >= 3,
+        "the weak station was spotted in {copied} of 4 runs"
+    );
+}

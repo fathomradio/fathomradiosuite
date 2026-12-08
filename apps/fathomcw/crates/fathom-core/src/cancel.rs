@@ -27,6 +27,12 @@ const FEWEST_EDGES: usize = 8;
 /// left alone.
 const LEFT_OVER: f64 = 0.03;
 
+/// Another loud carrier this far away, in hertz, is nulled in the phasor.
+/// Closer, the null would blur the edges; farther, the look already holds it
+/// under a tenth.
+const NULL_FROM_HZ: f32 = 120.0;
+const NULL_TO_HZ: f32 = 1_500.0;
+
 /// The phasor is read at about this rate, at most: it only has to see a
 /// 2 ms edge. At 192 kHz that keeps a minute's phasor to 15 MB instead of
 /// 180, and every pass over it twelve times shorter.
@@ -34,7 +40,18 @@ const PHASOR_RATE: u32 = 16_000;
 
 /// `samples` with the keyed carrier at `freq_hz` subtracted, or `None` when
 /// it does not key cleanly enough to take out.
-pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) -> Option<Vec<f32>> {
+///
+/// `others` are the other loud carriers: a 2 ms look lets a carrier a few
+/// hundred hertz away through at a fifth of its size, which, as loud as this
+/// one, spoils both the marks and the check that this one came out. The look
+/// is followed by a boxcar one cycle of that carrier's offset long, which
+/// nulls it.
+pub(crate) fn cancel_carrier(
+    samples: &[f32],
+    sample_rate: u32,
+    freq_hz: f32,
+    others: &[f32],
+) -> Option<Vec<f32>> {
     let sr = sample_rate as f32;
     // The phasor is kept in blocks of `step` samples; positions in it are
     // block indices, and a block's centre is `step * k + centre` samples.
@@ -42,6 +59,21 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
     let centre = (step as f64 - 1.0) / 2.0;
     let to_samples = |at: f64| at * step as f64 + centre;
     let look = ((LOOK_SEC * sr / step as f32).round() as usize).max(3) | 1;
+    let block_rate = sr / step as f32;
+    let nulls: Vec<usize> = others
+        .iter()
+        .map(|f| (f - freq_hz).abs())
+        .filter(|&off| (NULL_FROM_HZ..=NULL_TO_HZ).contains(&off))
+        // Odd, so it stays centred: within half a sample of a whole cycle,
+        // which still holds the other carrier 25 dB down.
+        .map(|off| ((block_rate / off - 1.0) / 2.0).round() as usize * 2 + 1)
+        .filter(|&len| len >= 3)
+        .collect();
+    let smooth = |z: &[(f64, f64)]| -> Vec<(f64, f64)> {
+        nulls
+            .iter()
+            .fold(boxcar(z, look), |z, &len| boxcar(&z, len))
+    };
     let start_omega = std::f64::consts::TAU * f64::from(freq_hz) / f64::from(sr);
     let mut omega = start_omega;
     // The detector's frequency can be a few hertz off; a mark's phasor
@@ -73,7 +105,7 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
             })
             .collect()
     };
-    let mut phasor = boxcar(&blocks, look);
+    let mut phasor = smooth(&blocks);
     for _ in 0..2 {
         let level = quantile(&phasor, LEVEL_QUANTILE)?;
         let lag = look * 2;
@@ -89,7 +121,7 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
             return None;
         }
         omega += im.atan2(re) / (lag * step) as f64;
-        phasor = boxcar(&retuned(omega), look);
+        phasor = smooth(&retuned(omega));
     }
     let level = quantile(&phasor, LEVEL_QUANTILE)?;
     let in_blocks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize / step);
@@ -232,7 +264,7 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
         .zip(&taken)
         .map(|(a, t)| (a.0 - t.0, a.1 - t.1))
         .collect();
-    let after = boxcar(&left_over, look);
+    let after = smooth(&left_over);
     let (mut was, mut left) = (0.0f64, 0.0f64);
     for &(start, end) in &in_blocks {
         let (a, b) = (start as usize + look, (end as usize).saturating_sub(look));
@@ -391,7 +423,7 @@ mod tests {
         loud.hard = true;
         loud.seed = 3;
         let audio = render_audio(&[loud], 8_000, 8.0, 0.02, 11);
-        let cleaned = cancel_carrier(&audio, 8_000, 703.0).expect("cancelled");
+        let cleaned = cancel_carrier(&audio, 8_000, 703.0, &[]).expect("cancelled");
         // The carrier, and its splatter 150 Hz away, are 20 dB down or more.
         for f in [700.0, 850.0, 550.0] {
             let ratio = power_at(&cleaned, f) / power_at(&audio, f);
@@ -406,7 +438,7 @@ mod tests {
         let mut weak = Station::new("CQ VE3AXEJ VE3AXEJ TEST", 550.0, 20.0, in_500(15.0));
         weak.seed = 9;
         let audio = render_audio(&[loud, weak], 8_000, 8.0, 0.02, 12);
-        let cleaned = cancel_carrier(&audio, 8_000, 698.0).expect("cancelled");
+        let cleaned = cancel_carrier(&audio, 8_000, 698.0, &[]).expect("cancelled");
         let ratio = power_at(&cleaned, 700.0) / power_at(&audio, 700.0);
         assert!(ratio < 0.01, "{ratio}");
         // The weak station beside it stays.
@@ -417,6 +449,6 @@ mod tests {
     #[test]
     fn noise_is_left_alone() {
         let audio = render_audio(&[], 8_000, 4.0, 0.02, 13);
-        assert!(cancel_carrier(&audio, 8_000, 700.0).is_none());
+        assert!(cancel_carrier(&audio, 8_000, 700.0, &[]).is_none());
     }
 }

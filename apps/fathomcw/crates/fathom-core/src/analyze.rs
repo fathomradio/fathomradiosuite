@@ -280,7 +280,7 @@ const SIDEBAND_HZ: f32 = 25.0;
 const SIDEBAND_WEAKER: f32 = 3.0;
 /// What the subtraction leaves of a carrier's keying shows up within this
 /// many hertz of it: no new carrier is looked for there.
-const SPLATTER_NEW_FROM_HZ: f32 = 100.0;
+const SPLATTER_NEW_FROM_HZ: f32 = 60.0;
 /// What is left of it in the cleaned audio sits this close, in hertz.
 const SPLATTER_SELF_HZ: f32 = 30.0;
 
@@ -305,9 +305,9 @@ fn without_splatter(
         .collect();
     let mut audio: Option<Vec<f32>> = None;
     let mut gone = Vec::new();
-    for f in loud {
+    for &f in &loud {
         let from = audio.as_deref().unwrap_or(samples);
-        if let Some(c) = cancel_carrier(from, sample_rate, f) {
+        if let Some(c) = cancel_carrier(from, sample_rate, f, &loud) {
             audio = Some(c);
             gone.push(f);
         }
