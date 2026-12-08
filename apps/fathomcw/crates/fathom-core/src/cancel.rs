@@ -27,16 +27,53 @@ const FEWEST_EDGES: usize = 8;
 /// left alone.
 const LEFT_OVER: f64 = 0.03;
 
+/// The phasor is read at about this rate, at most: it only has to see a
+/// 2 ms edge. At 192 kHz that keeps a minute's phasor to 15 MB instead of
+/// 180, and every pass over it twelve times shorter.
+const PHASOR_RATE: u32 = 16_000;
+
 /// `samples` with the keyed carrier at `freq_hz` subtracted, or `None` when
 /// it does not key cleanly enough to take out.
 pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) -> Option<Vec<f32>> {
     let sr = sample_rate as f32;
-    let look = ((LOOK_SEC * sr).round() as usize).max(3) | 1;
-    let mut omega = std::f64::consts::TAU * f64::from(freq_hz) / f64::from(sr);
+    // The phasor is kept in blocks of `step` samples; positions in it are
+    // block indices, and a block's centre is `step * k + centre` samples.
+    let step = (sample_rate / PHASOR_RATE).max(1) as usize;
+    let centre = (step as f64 - 1.0) / 2.0;
+    let to_samples = |at: f64| at * step as f64 + centre;
+    let look = ((LOOK_SEC * sr / step as f32).round() as usize).max(3) | 1;
+    let start_omega = std::f64::consts::TAU * f64::from(freq_hz) / f64::from(sr);
+    let mut omega = start_omega;
     // The detector's frequency can be a few hertz off; a mark's phasor
     // turns by that much, so fit it from the phase steps through the marks.
-    let mut base = mix(samples, omega);
-    let mut phasor = boxcar(&base, look);
+    // The audio is mixed down once; a retune of a few hertz only turns each
+    // block on (a block is far shorter than a cycle of the offset).
+    let blocks = mix(samples, omega, step);
+    let retuned = |omega: f64| -> Vec<(f64, f64)> {
+        let turn = (start_omega - omega) * step as f64;
+        let (step_cos, step_sin) = (turn.cos(), turn.sin());
+        let (mut c, mut s) = (
+            (turn / step as f64 * centre).cos(),
+            (turn / step as f64 * centre).sin(),
+        );
+        blocks
+            .iter()
+            .enumerate()
+            .map(|(k, &(x, y))| {
+                let out = (x * c - y * s, x * s + y * c);
+                let nc = c * step_cos - s * step_sin;
+                s = s * step_cos + c * step_sin;
+                c = nc;
+                if k % 4096 == 4095 {
+                    let norm = (c * c + s * s).sqrt();
+                    c /= norm;
+                    s /= norm;
+                }
+                out
+            })
+            .collect()
+    };
+    let mut phasor = boxcar(&blocks, look);
     for _ in 0..2 {
         let level = quantile(&phasor, LEVEL_QUANTILE)?;
         let lag = look * 2;
@@ -51,18 +88,21 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
         if re == 0.0 && im == 0.0 {
             return None;
         }
-        omega += im.atan2(re) / lag as f64;
-        base = mix(samples, omega);
-        phasor = boxcar(&base, look);
+        omega += im.atan2(re) / (lag * step) as f64;
+        phasor = boxcar(&retuned(omega), look);
     }
     let level = quantile(&phasor, LEVEL_QUANTILE)?;
-    let marks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize);
-    if marks.len() < FEWEST_EDGES {
+    let in_blocks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize / step);
+    if in_blocks.len() < FEWEST_EDGES {
         return None;
     }
+    let marks: Vec<(f64, f64)> = in_blocks
+        .iter()
+        .map(|&(a, b)| (to_samples(a), to_samples(b)))
+        .collect();
     // Each mark's phasor from its middle, clear of both edges.
     let reach = (EDGE_SEC * sr).round() as usize;
-    let phasors: Vec<(f64, f64)> = marks
+    let phasors: Vec<(f64, f64)> = in_blocks
         .iter()
         .map(|&(start, end)| {
             let (a, b) = (start.floor() as usize + look, end.ceil() as usize);
@@ -78,7 +118,9 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
     // The edge shapes, fitted over every edge. In the raw mix the noise and
     // the weak stations average away; the image at twice the tone does not
     // (it is as loud as the carrier), so it is fitted too: a real carrier's
-    // mix is g (m + conj(m) e^{-2j omega n}), with g the edge's shape.
+    // mix is g (m + conj(m) e^{-2j omega n}), with g the edge's shape. The
+    // mix is worked out only beside the edges, at the full rate.
+    let (step_cos, step_sin) = (omega.cos(), omega.sin());
     let shape = |rising: bool| -> Vec<f64> {
         let mut sum = vec![0.0f64; 2 * reach + 2];
         let mut count = vec![0.0f64; 2 * reach + 2];
@@ -93,12 +135,27 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
                 continue;
             }
             let first = (at - reach as f64).ceil().max(0.0) as usize;
-            let last = ((at + reach as f64).floor() as usize).min(base.len() - 1);
-            for (n, &z) in base.iter().enumerate().take(last + 1).skip(first) {
-                // u = z conj(m) / |m|^2 = g (1 + e^{j theta})
+            let last = ((at + reach as f64).floor() as usize).min(samples.len() - 1);
+            // e^{-2j arg m}, and the tone's phase turned on sample by sample.
+            let r = p.sqrt();
+            let (mc, ms) = (m.0 / r, m.1 / r);
+            let image = (mc * mc - ms * ms, -2.0 * mc * ms);
+            let (mut sin, mut cos) = (omega * first as f64).sin_cos();
+            for (n, &x) in samples.iter().enumerate().take(last + 1).skip(first) {
+                let x = 2.0 * f64::from(x);
+                let z = (x * cos, -x * sin);
+                // u = z conj(m) / |m|^2 = g (1 + e^{j theta}),
+                // theta = -2 omega n - 2 arg m
                 let u = ((z.0 * m.0 + z.1 * m.1) / p, (z.1 * m.0 - z.0 * m.1) / p);
-                let theta = -2.0 * omega * n as f64 - 2.0 * m.1.atan2(m.0);
-                let a = (1.0 + theta.cos(), theta.sin());
+                let twice = (cos * cos - sin * sin, -2.0 * cos * sin);
+                let turn = (
+                    twice.0 * image.0 - twice.1 * image.1,
+                    twice.0 * image.1 + twice.1 * image.0,
+                );
+                let a = (1.0 + turn.0, turn.1);
+                let next = cos * step_cos - sin * step_sin;
+                sin = sin * step_cos + cos * step_sin;
+                cos = next;
                 let num = a.0 * u.0 + a.1 * u.1;
                 let den = a.0 * a.0 + a.1 * a.1;
                 // Where this sample sits from the edge, between two bins.
@@ -140,7 +197,9 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
     let rise = shape(true);
     let fall = shape(false);
     let mut cleaned = samples.to_vec();
-    let (step_cos, step_sin) = (omega.cos(), omega.sin());
+    // What was taken out, mixed down as the audio was, so what is left at
+    // the carrier needs no second pass over the whole recording.
+    let mut taken = vec![(0.0f64, 0.0f64); blocks.len()];
     for (k, &(start, end)) in marks.iter().enumerate() {
         let m = phasors[k];
         let lo = (start - reach as f64).max(0.0) as usize;
@@ -155,7 +214,12 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
             let g = up.min(down);
             if g > 0.0 {
                 // Re(g m e^{j omega n})
-                *out -= (g * (m.0 * c - m.1 * sn)) as f32;
+                let v = g * (m.0 * c - m.1 * sn);
+                *out -= v as f32;
+                if let Some(t) = taken.get_mut(n / step) {
+                    t.0 += 2.0 * v * c / step as f64;
+                    t.1 -= 2.0 * v * sn / step as f64;
+                }
             }
             let nc = c * step_cos - sn * step_sin;
             sn = sn * step_cos + c * step_sin;
@@ -163,9 +227,14 @@ pub(crate) fn cancel_carrier(samples: &[f32], sample_rate: u32, freq_hz: f32) ->
         }
     }
     // Did it come out? What is left at the carrier, against what was there.
-    let after = boxcar(&mix(&cleaned, omega), look);
+    let left_over: Vec<(f64, f64)> = retuned(omega)
+        .iter()
+        .zip(&taken)
+        .map(|(a, t)| (a.0 - t.0, a.1 - t.1))
+        .collect();
+    let after = boxcar(&left_over, look);
     let (mut was, mut left) = (0.0f64, 0.0f64);
-    for &(start, end) in &marks {
+    for &(start, end) in &in_blocks {
         let (a, b) = (start as usize + look, (end as usize).saturating_sub(look));
         for n in a..b.min(after.len()) {
             was += mag(phasor[n]).powi(2);
@@ -194,27 +263,32 @@ fn mag(z: (f64, f64)) -> f64 {
 }
 
 /// Twice the samples turned down by `omega` per sample: the carrier's
-/// phasor, plus everything else.
-fn mix(samples: &[f32], omega: f64) -> Vec<(f64, f64)> {
+/// phasor, plus everything else. Averaged over blocks of `step` samples.
+fn mix(samples: &[f32], omega: f64, step: usize) -> Vec<(f64, f64)> {
     let (step_cos, step_sin) = (omega.cos(), omega.sin());
     let (mut c, mut s) = (1.0f64, 0.0f64);
-    samples
-        .iter()
-        .enumerate()
-        .map(|(n, &x)| {
-            let x = 2.0 * f64::from(x);
-            let out = (x * c, -x * s);
-            let nc = c * step_cos - s * step_sin;
-            s = s * step_cos + c * step_sin;
-            c = nc;
-            if n % 4096 == 4095 {
-                let norm = (c * c + s * s).sqrt();
-                c /= norm;
-                s /= norm;
-            }
-            out
-        })
-        .collect()
+    let mut out = Vec::with_capacity(samples.len() / step);
+    let (mut acc, mut count) = ((0.0f64, 0.0f64), 0usize);
+    for (n, &x) in samples.iter().enumerate() {
+        let x = 2.0 * f64::from(x);
+        acc.0 += x * c;
+        acc.1 -= x * s;
+        count += 1;
+        if count == step {
+            out.push((acc.0 / step as f64, acc.1 / step as f64));
+            acc = (0.0, 0.0);
+            count = 0;
+        }
+        let nc = c * step_cos - s * step_sin;
+        s = s * step_cos + c * step_sin;
+        c = nc;
+        if n % 4096 == 4095 {
+            let norm = (c * c + s * s).sqrt();
+            c /= norm;
+            s /= norm;
+        }
+    }
+    out
 }
 
 /// A centred moving average `len` samples long (odd).
@@ -307,7 +381,7 @@ mod tests {
     /// Power near `freq` over the whole clip.
     fn power_at(samples: &[f32], freq: f32) -> f64 {
         let omega = std::f64::consts::TAU * f64::from(freq) / 8_000.0;
-        let z = boxcar(&mix(samples, omega), 81);
+        let z = boxcar(&mix(samples, omega, 1), 81);
         z.iter().map(|&v| mag(v).powi(2)).sum::<f64>() / z.len() as f64
     }
 

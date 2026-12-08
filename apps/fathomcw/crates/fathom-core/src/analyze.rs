@@ -242,9 +242,27 @@ fn beside(gone: &[f32], freq: f32) -> bool {
     near && !itself
 }
 
-/// A carrier this far over the band's noise (in magnitude, 30 dB) splatters
-/// over anything weak beside it when it is keyed hard.
-const SPLATTER_OVER_NOISE: f32 = 31.6;
+/// A carrier this far over the noise in 500 Hz, in dB, is taken out before
+/// the stations beside it are read: keyed hard, its splatter covers a weak
+/// one 150 Hz away from about here up. Stations under it are left alone,
+/// since taking one out costs a pass over the whole recording.
+const SPLATTER_OVER_NOISE_DB: f32 = 16.0;
+
+/// [`SPLATTER_OVER_NOISE_DB`] as a ratio of a carrier's spectrum level to
+/// the spectrum's noise floor. A bin's noise grows with its width and a
+/// tone's peak with the frame length, so the same station stands a different
+/// height over the floor at each sample rate: at 8 kHz about 17 dB more than
+/// its SNR in 500 Hz, at 192 kHz (wider bins) about 13 dB.
+fn splatter_over_noise(stft: &Stft) -> f32 {
+    let half_band = stft.sample_rate as f32 / 2.0;
+    let per_bin = 10.0 * (stft.fft_size as f32 * 500.0 / half_band).log10() + SPECTRUM_OFFSET_DB;
+    10f32.powf((SPLATTER_OVER_NOISE_DB + per_bin) / 20.0)
+}
+
+/// How much less a carrier stands over the floor than the frame's gain
+/// implies: the Hann window, keying, and the floor being a low quantile.
+/// Measured at 8, 48 and 192 kHz.
+const SPECTRUM_OFFSET_DB: f32 = -4.0;
 /// How far from it a carrier is read from the cleaned audio, in hertz. Hard
 /// keying splatters across the whole passband.
 const SPLATTER_REACH_HZ: f32 = 3_000.0;
@@ -278,10 +296,11 @@ fn without_splatter(
     opts: &AnalyzeOptions,
 ) -> Option<Cleaned> {
     let carriers = Carriers::measure(stft, dets);
+    let over = splatter_over_noise(stft);
     let loud: Vec<f32> = carriers
         .levels
         .iter()
-        .filter(|&&(_, l)| carriers.noise > 0.0 && l > SPLATTER_OVER_NOISE * carriers.noise)
+        .filter(|&&(_, l)| carriers.noise > 0.0 && l > over * carriers.noise)
         .map(|&(f, _)| f)
         .collect();
     let mut audio: Option<Vec<f32>> = None;
@@ -1099,6 +1118,48 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Cursor's v5 report: the gate compared a carrier with the floor of one
+    /// spectrum bin, so how loud "loud" was moved with the sample rate, and
+    /// every 192 kHz band had a third of its stations taken out. Now the
+    /// same station is or is not taken out at every rate.
+    #[test]
+    fn only_a_loud_carrier_is_taken_out_at_any_rate() {
+        use crate::generate::{render_audio, Station};
+        for rate in [8_000u32, 48_000, 192_000] {
+            let in_500 = |db: f32| db - 10.0 * ((rate as f32 / 2.0) / 500.0).log10();
+            let mut stations = Vec::new();
+            for (k, db) in [3.0f32, 8.0, 11.0, 13.0].into_iter().enumerate() {
+                let mut st = Station::new(
+                    "CQ CQ DE W1AW W1AW K",
+                    600.0 + 500.0 * k as f32,
+                    22.0,
+                    in_500(db),
+                );
+                st.seed = k as u64;
+                stations.push(st);
+            }
+            let opts = AnalyzeOptions::default();
+            let ordinary = render_audio(&stations, rate, 6.0, 0.02, 3);
+            let stft = stft_real(&ordinary, rate);
+            let mut dets = detect_signals(&stft, opts.sensitivity);
+            let gone = without_splatter(&ordinary, rate, &stft, &mut dets, &opts).map(|c| c.gone);
+            assert!(gone.is_none(), "{rate} Hz: took out {gone:?}");
+            let mut loud = Station::new("CQ TEST K1ABC K1ABC TEST", 2_900.0, 26.0, in_500(40.0));
+            loud.hard = true;
+            loud.seed = 9;
+            stations.push(loud);
+            let with_loud = render_audio(&stations, rate, 6.0, 0.02, 3);
+            let stft = stft_real(&with_loud, rate);
+            let mut dets = detect_signals(&stft, opts.sensitivity);
+            let gone = without_splatter(&with_loud, rate, &stft, &mut dets, &opts).map(|c| c.gone);
+            let gone = gone.unwrap_or_default();
+            assert!(
+                gone.len() == 1 && (gone[0] - 2_900.0).abs() < 20.0,
+                "{rate} Hz: took out {gone:?}"
+            );
+        }
+    }
 
     fn read(text: &str) -> DecodedStream {
         DecodedStream {
