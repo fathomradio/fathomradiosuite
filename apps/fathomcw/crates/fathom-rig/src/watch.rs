@@ -166,7 +166,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
         .as_deref()
         .and_then(|text| RadioLink::parse(text).ok());
     let mut radio: Option<Radio> = None;
-    let mut failures: u32 = 0;
+    let mut outage = crate::Outage::default();
     let mut next_try = Instant::now();
     loop {
         let wait = next_try.saturating_duration_since(Instant::now());
@@ -190,7 +190,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                         .as_deref()
                         .and_then(|text| RadioLink::parse(text).ok());
                     radio = None;
-                    failures = 0;
+                    outage.clear();
                     next_try = Instant::now();
                 }
                 Job::Mode { reply } => {
@@ -218,7 +218,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                             snap.state = "reconnecting".into();
                             snap.error = result.as_ref().err().cloned();
                         }
-                        next_try = Instant::now() + crate::retry_delay(failures);
+                        next_try = Instant::now() + outage.delay();
                     }
                     let _ = reply.send(result);
                     continue;
@@ -249,8 +249,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                     snap.error = Some(err);
                     snap.frequency_hz = None;
                     snap.mode = None;
-                    next_try = Instant::now() + crate::retry_delay(failures);
-                    failures = failures.saturating_add(1);
+                    next_try = Instant::now() + outage.fail();
                     continue;
                 }
             }
@@ -266,21 +265,19 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                     snap.frequency_hz = Some(hz);
                     snap.mode = Some(mode);
                     snap.error = None;
-                    failures = 0;
+                    outage.clear();
                     next_try = Instant::now() + Duration::from_secs(1);
                 }
                 Err(err) => {
                     radio = None;
                     note_retry(&snap, err);
-                    next_try = Instant::now() + crate::retry_delay(failures);
-                    failures = failures.saturating_add(1);
+                    next_try = Instant::now() + outage.fail();
                 }
             },
             Err(err) => {
                 radio = None;
                 note_retry(&snap, err);
-                next_try = Instant::now() + crate::retry_delay(failures);
-                failures = failures.saturating_add(1);
+                next_try = Instant::now() + outage.fail();
             }
         }
     }

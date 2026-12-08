@@ -315,16 +315,44 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 /// reply; a dead link is still found by the next poll.
 pub const IO_TIMEOUT: Duration = Duration::from_millis(1500);
 
-/// How long to wait before CAT attempt `failures + 1`. A radio that was
-/// switched off, or a USB hub that dropped out, usually comes back within
-/// seconds, so the first ten tries are a second apart (a refused connect
-/// costs at most [`CONNECT_TIMEOUT`]); then it backs off to 30 s.
+/// How long to wait before the next CAT attempt, `outage` into an outage.
+/// A radio that was switched off, or a USB hub or rigctld that dropped out,
+/// usually comes back within seconds, so for the first minute it tries every
+/// second (a refused connect costs at most [`CONNECT_TIMEOUT`]); then it backs
+/// off, doubling each half minute, to 30 s.
+///
+/// This goes by time, not by count: one outage second can fail twice (a read
+/// and then a connect), which used to reach the long waits after five seconds.
 #[must_use]
-pub fn retry_delay(failures: u32) -> Duration {
-    if failures < 10 {
-        Duration::from_secs(1)
-    } else {
-        Duration::from_secs((1_u64 << (failures - 9).min(5)).min(30))
+pub fn retry_delay(outage: Duration) -> Duration {
+    const QUICK: Duration = Duration::from_secs(60);
+    if outage < QUICK {
+        return Duration::from_secs(1);
+    }
+    let steps = ((outage - QUICK).as_secs() / 30).min(5) as u32;
+    Duration::from_secs((2_u64 << steps).min(30))
+}
+
+/// When the current CAT outage began, for [`retry_delay`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Outage(Option<std::time::Instant>);
+
+impl Outage {
+    /// Back on the air: the next failure starts a new outage.
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    /// One more failed attempt; returns how long to wait before the next.
+    pub fn fail(&mut self) -> Duration {
+        let start = *self.0.get_or_insert_with(std::time::Instant::now);
+        retry_delay(start.elapsed())
+    }
+
+    /// The wait if it failed now, without counting an attempt.
+    #[must_use]
+    pub fn delay(&self) -> Duration {
+        retry_delay(self.0.map_or(Duration::ZERO, |start| start.elapsed()))
     }
 }
 

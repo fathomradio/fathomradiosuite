@@ -983,7 +983,7 @@ impl Drop for RtlTuneGuard<'_> {
 
 fn spawn_cat_poll(state: Arc<AppState>) {
     tokio::spawn(async move {
-        let mut failures: u32 = 0;
+        let mut outage = fathom_rig::Outage::default();
         let mut announced = false;
         loop {
             let tick = {
@@ -995,7 +995,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
             };
             match tick {
                 CatTick::Idle => {
-                    failures = 0;
+                    outage.clear();
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 CatTick::Connected => {
@@ -1015,7 +1015,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
                                 .unwrap_or_default()
                         );
                     }
-                    failures = 0;
+                    outage.clear();
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 CatTick::Retry => {
@@ -1026,8 +1026,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
                         .error
                         .clone()
                         .unwrap_or_else(|| "rig not connected".into());
-                    let delay = fathom_rig::retry_delay(failures);
-                    failures = failures.saturating_add(1);
+                    let delay = outage.fail();
                     eprintln!("CAT: {err}; retrying in {}s", delay.as_secs());
                     // A new link from /api/rig/connect cuts the wait short.
                     let generation = state.cat_generation.load(Ordering::Relaxed);
@@ -1035,7 +1034,7 @@ fn spawn_cat_poll(state: Arc<AppState>) {
                     while tokio::time::Instant::now() < until {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                         if state.cat_generation.load(Ordering::Relaxed) != generation {
-                            failures = 0;
+                            outage.clear();
                             break;
                         }
                     }
@@ -2425,15 +2424,28 @@ mod tests {
     }
 
     #[test]
-    fn cat_retries_stay_quick_before_backing_off() {
-        for failures in 0..10 {
-            assert_eq!(fathom_rig::retry_delay(failures), Duration::from_secs(1));
+    fn cat_retries_stay_quick_for_the_first_minute() {
+        let secs = |s: u64| fathom_rig::retry_delay(Duration::from_secs(s));
+        for s in [0, 1, 5, 20, 59] {
+            assert_eq!(secs(s), Duration::from_secs(1), "{s} s in");
         }
-        assert_eq!(fathom_rig::retry_delay(10), Duration::from_secs(2));
-        assert_eq!(fathom_rig::retry_delay(11), Duration::from_secs(4));
-        assert_eq!(fathom_rig::retry_delay(13), Duration::from_secs(16));
-        assert_eq!(fathom_rig::retry_delay(14), Duration::from_secs(30));
-        assert_eq!(fathom_rig::retry_delay(400), Duration::from_secs(30));
+        assert_eq!(secs(60), Duration::from_secs(2));
+        assert_eq!(secs(90), Duration::from_secs(4));
+        assert_eq!(secs(150), Duration::from_secs(16));
+        assert_eq!(secs(180), Duration::from_secs(30));
+        assert_eq!(secs(4000), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn two_failures_a_second_still_retry_every_second() {
+        // A read failure then a refused connect, ten times over: still the
+        // first seconds of the outage.
+        let mut outage = fathom_rig::Outage::default();
+        for _ in 0..20 {
+            assert_eq!(outage.fail(), Duration::from_secs(1));
+        }
+        outage.clear();
+        assert_eq!(outage.delay(), Duration::from_secs(1));
     }
 
     #[test]
