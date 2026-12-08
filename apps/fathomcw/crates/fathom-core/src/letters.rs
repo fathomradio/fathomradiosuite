@@ -19,6 +19,7 @@
 //! loudest keying within about 0.4 s of each moment.
 
 use crate::decode::{DecodedStream, TimedChar};
+use crate::callsign::is_plausible_callsign;
 use crate::morse::encode_morse;
 
 /// Quarter-dit bins: fine enough for a paddle's uneven gaps.
@@ -427,6 +428,63 @@ const CONFIDENT_SPAN: f64 = 20.0;
 
 type Letter = (char, usize, bool, f64);
 
+/// A call sent twice whose word gap the reader put one letter off:
+/// "KD9AXZT EKD9AZTE" for "KD9AZTE KD9AZTE". Near the noise a lone dit (E) or dah
+/// (T) is the weakest letter, so a missed E at the end of one sending and a
+/// noise dit at the start of the next shift the gap by one letter. Noise
+/// does not spell the same call twice, so when moving one E or T across
+/// the gap makes the two words the same plausible call, move it.
+fn mend_slipped_repeat(letters: &mut [Letter]) {
+    for _ in 0..8 {
+        if !mend_one_slip(letters) {
+            break;
+        }
+    }
+}
+
+fn mend_one_slip(letters: &mut [Letter]) -> bool {
+    let mut starts = vec![0usize];
+    for (k, l) in letters.iter().enumerate() {
+        if l.2 && k + 1 < letters.len() {
+            starts.push(k + 1);
+        }
+    }
+    starts.push(letters.len());
+    let word = |a: usize, b: usize, letters: &[Letter]| -> String {
+        letters[a..b].iter().map(|l| l.0).collect()
+    };
+    for w in 0..starts.len().saturating_sub(2) {
+        let (a, b, c) = (starts[w], starts[w + 1], starts[w + 2]);
+        let first = word(a, b, letters);
+        let second = word(b, c, letters);
+        if first.len() < 2 || second.len() < 2 {
+            continue;
+        }
+        let one_element = |ch: char| ch == 'E' || ch == 'T';
+        // The second word's first letter belongs at the end of the first.
+        let head = second.chars().next().unwrap_or(' ');
+        if one_element(head) {
+            let moved = format!("{first}{head}");
+            if moved == second[1..] && is_plausible_callsign(&moved) {
+                letters[b - 1].2 = false;
+                letters[b].2 = true;
+                return true;
+            }
+        }
+        // The first word's last letter belongs at the start of the second.
+        let tail = first.chars().last().unwrap_or(' ');
+        if one_element(tail) {
+            let moved = format!("{tail}{second}");
+            if moved == first[..first.len() - 1] && is_plausible_callsign(&moved) {
+                letters[b - 2].2 = true;
+                letters[b - 1].2 = false;
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Drop the weak words at both ends.
 fn trim_edges(letters: &[Letter]) -> Vec<Letter> {
     let mut words: Vec<&[Letter]> = Vec::new();
@@ -494,10 +552,11 @@ fn letter_read(bb: &Baseband) -> Option<DecodedStream> {
         }
     }
     let (read, bin_ms, wpm) = best?;
-    let letters = trim_edges(&read.letters);
+    let mut letters = trim_edges(&read.letters);
     if letters.is_empty() {
         return None;
     }
+    mend_slipped_repeat(&mut letters);
     let mut text = String::new();
     let mut chars = Vec::new();
     let last = letters.len() - 1;
@@ -593,6 +652,64 @@ mod tests {
                 .filter(|c| crate::callsign::is_plausible_callsign(c))
                 .collect();
             assert!(calls.is_empty(), "{text:?} {calls:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod slip_tests {
+    use super::{mend_slipped_repeat, Letter};
+
+    fn letters(text: &str) -> Vec<Letter> {
+        let words: Vec<&str> = text.split(' ').collect();
+        let mut out = Vec::new();
+        for word in &words {
+            for (k, ch) in word.chars().enumerate() {
+                let last = k + 1 == word.len();
+                out.push((ch, out.len(), last, 10.0));
+            }
+        }
+        out
+    }
+
+    fn text(letters: &[Letter]) -> String {
+        let mut s = String::new();
+        for (k, l) in letters.iter().enumerate() {
+            s.push(l.0);
+            if l.2 && k + 1 < letters.len() {
+                s.push(' ');
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_word_gap_one_letter_off_is_moved_back() {
+        for (read, want) in [
+            // A missed E at the end of one sending, a noise dit before the next.
+            ("W9AXZT EW9AZTE DE K", "W9AZTE W9AZTE DE K"),
+            // A T read onto the end of the first sending instead of the second.
+            ("CQ TA1AAWT A1AXAW", "CQ TA1AXAW TA1AXAW"),
+        ] {
+            let mut l = letters(read);
+            mend_slipped_repeat(&mut l);
+            assert_eq!(text(&l), want, "{read}");
+        }
+    }
+
+    #[test]
+    fn other_text_is_left_alone() {
+        for read in [
+            "K1AABT EK1AABE DE K",
+            "CQ EK1ABC K1ABC",
+            "CQ W1AAWT T",
+            "K1ABCE K1ABC",
+            "TE ETE",
+            "E E",
+        ] {
+            let mut l = letters(read);
+            mend_slipped_repeat(&mut l);
+            assert_eq!(text(&l), read);
         }
     }
 }
