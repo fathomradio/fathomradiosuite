@@ -922,6 +922,13 @@ fn drop_echoes_with(channels: &mut Vec<ChannelResult>, levels: Option<&[f32]>) {
             }
             let (s, w) = (&channels[strong], &channels[weak]);
             if (s.frequency_hz - w.frequency_hz).abs() > 600.0 {
+                // Far off, only a copy keyed letter for letter with a much
+                // louder carrier is its image: a harmonic, a sound card image
+                // or the click spectrum of a hard-keyed rig, kilohertz away.
+                if !short && loudness[weak] <= loudness[strong] - 6.0 && keyed_in_step(s, w) {
+                    drop[weak] = true;
+                    break;
+                }
                 continue;
             }
             if short {
@@ -984,16 +991,19 @@ fn keyed_in_step(s: &ChannelResult, w: &ChannelResult) -> bool {
             .map(|c| (c.ch, c.time_sec))
             .collect()
     };
-    let (strong, weak) = (letters(s), letters(w));
+    let (mut strong, weak) = (letters(s), letters(w));
     if weak.len() < 8 {
         return false;
     }
+    strong.sort_by(|a, b| a.1.total_cmp(&b.1));
     let matched = weak
         .iter()
         .filter(|(ch, t)| {
-            strong
+            let from = strong.partition_point(|(_, st)| *st < t - SLACK_SEC);
+            strong[from..]
                 .iter()
-                .any(|(sc, st)| sc == ch && (st - t).abs() <= SLACK_SEC)
+                .take_while(|(_, st)| *st <= t + SLACK_SEC)
+                .any(|(sc, _)| sc == ch)
         })
         .count();
     matched >= 6 && matched as f32 >= 0.6 * weak.len() as f32

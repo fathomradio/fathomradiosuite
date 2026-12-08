@@ -346,3 +346,35 @@ fn a_weak_station_between_two_loud_ones_is_copied() {
         "the weak station was spotted in {copied} of 4 runs"
     );
 }
+
+/// A copy of a loud hard-keyed station kilohertz away, keyed in step with it
+/// (a harmonic, a sound card image, its click spectrum), is not a second
+/// station: it is dropped from the copy, however far off it is.
+#[test]
+fn a_far_image_of_a_loud_station_is_dropped() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    let text = "CQ CQ DE K1ABC K1ABC K CQ CQ DE K1ABC K1ABC K";
+    for seed in 0..3u64 {
+        let mut main = Station::new(text, 700.0, 22.0, in_500(40.0));
+        main.seed = seed;
+        main.start_sec = 0.4;
+        main.hard = true;
+        main.clicks = true;
+        let mut image = main.clone();
+        image.freq_hz = 2_500.0;
+        image.snr_db = in_500(12.0);
+        image.clicks = false;
+        let audio = render_audio(&[main, image], 8_000, 34.0, 0.02, 900 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        let copies: Vec<String> = analysis
+            .channels
+            .iter()
+            .filter(|c| c.text.contains("K1ABC"))
+            .map(|c| format!("{:.0} Hz: {}", c.frequency_hz, c.text))
+            .collect();
+        assert_eq!(copies.len(), 1, "seed {seed}: {copies:?}");
+    }
+}
