@@ -633,7 +633,22 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
     }
     match best {
         Some((_, k)) => {
-            let alone = !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2);
+            // A call the read itself spells in two sendings, and another
+            // read spells too, if not after a DE, is backed: noise rarely
+            // spells one call three times over.
+            let text = &reads[k].1.text;
+            let twice = |call: &String| {
+                let mine = text.split_whitespace().filter(|w| *w == call).count();
+                mine >= 2
+                    && mine > spelled_other_ways(text, call)
+                    && reads.iter().enumerate().any(|(j, (_, d))| {
+                        j != k
+                            && d.text.split_whitespace().any(|w| {
+                                w.len() + 1 >= call.len() && crate::decode::levenshtein(w, call) <= 1
+                            })
+                    })
+            };
+            let alone = !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2 && !twice(call));
             let rival = calls
                 .iter()
                 .enumerate()
@@ -1057,7 +1072,13 @@ fn accept_channel(
 /// the station over several windows.
 fn outvoted_in_copy(text: &str, call: &str) -> bool {
     let mine = crate::callsign::call_occurrences(text, call) as usize;
-    let rivals = text
+    spelled_other_ways(text, call) > mine
+}
+
+/// Words of a copy that spell `call` another way: a plausible call a letter
+/// or two off it, not the call run into a K.
+fn spelled_other_ways(text: &str, call: &str) -> usize {
+    text
         .split_whitespace()
         .filter(|word| {
             base_call(word) != base_call(call)
@@ -1068,8 +1089,7 @@ fn outvoted_in_copy(text: &str, call: &str) -> bool {
                 && is_plausible_callsign(word)
                 && crate::decode::levenshtein(word, call) <= 2
         })
-        .count();
-    rivals > mine
+        .count()
 }
 
 fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
