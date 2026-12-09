@@ -333,7 +333,13 @@ fn without_splatter(
         }
     }
     let audio = audio?;
-    let stft = stft_real(&audio, sample_rate);
+    // Carriers are looked for again with the clicks blanked, but read from
+    // the audio as it is: the blanks would cut into their marks.
+    let edges = key_edges(samples, sample_rate, &gone);
+    let stft = match blank_clicks(&audio, sample_rate, &edges) {
+        Some(blanked) => stft_real(&blanked, sample_rate),
+        None => stft_real(&audio, sample_rate),
+    };
     let all = detect_signals(&stft, opts.sensitivity);
     let near = |f: f32, list: &[crate::detect::Detection]| {
         list.iter()
@@ -540,6 +546,67 @@ fn click_train(text: &str) -> bool {
     !has_call && dits * 4 >= letters.len() * 3
 }
 
+/// Either side of a loud carrier's key edge, in milliseconds, its clicks
+/// show in the envelope of a carrier anywhere in the band.
+const CLICK_REACH_MS: usize = 6;
+
+/// Where the carriers taken out key on or off, one flag a millisecond, with
+/// [`CLICK_REACH_MS`] either side. A hard-keyed rig clicks there, and the
+/// clicks spread across the whole passband.
+fn key_edges(samples: &[f32], rate: u32, gone: &[f32]) -> Vec<bool> {
+    let mut near: Vec<bool> = Vec::new();
+    for &f in gone {
+        let (env, _) = crate::envelope::quadrature_envelope_with(samples, rate, f, 200.0, false);
+        if near.is_empty() {
+            near = vec![false; env.len()];
+        }
+        let mut sorted = env.clone();
+        let [top] = crate::decode::order_stats(&mut sorted, &[(env.len().max(1) - 1) * 95 / 100]);
+        let half = 0.5 * top;
+        for k in 1..env.len().min(near.len()) {
+            if (env[k] > half) != (env[k - 1] > half) {
+                let a = k.saturating_sub(CLICK_REACH_MS);
+                let b = (k + CLICK_REACH_MS + 1).min(near.len());
+                near[a..b].iter_mut().for_each(|x| *x = true);
+            }
+        }
+    }
+    near
+}
+
+/// Power at the key edges over power away from them, in the audio once the
+/// loud carriers are out, past which their clicks are blanked.
+const CLICKY: f64 = 4.0;
+
+/// A hard-keyed rig's clicks are broadband bursts at its key edges, left in
+/// the audio when its carrier is taken out. Louder than everything else
+/// there, they stand up as carriers of their own wherever they bunch up.
+/// The audio with them silenced, when they are there.
+fn blank_clicks(audio: &[f32], rate: u32, edges: &[bool]) -> Option<Vec<f32>> {
+    let per = crate::envelope::decimation_for(rate);
+    let (mut at, mut n_at, mut away, mut n_away) = (0.0f64, 0usize, 0.0f64, 0usize);
+    for (k, x) in audio.iter().enumerate() {
+        let p = f64::from(*x) * f64::from(*x);
+        if edges.get(k / per).copied().unwrap_or(false) {
+            at += p;
+            n_at += 1;
+        } else {
+            away += p;
+            n_away += 1;
+        }
+    }
+    if n_at == 0 || n_away == 0 || at / n_at as f64 <= CLICKY * away / n_away as f64 {
+        return None;
+    }
+    let mut blanked = audio.to_vec();
+    for (k, x) in blanked.iter_mut().enumerate() {
+        if edges.get(k / per).copied().unwrap_or(false) {
+            *x = 0.0;
+        }
+    }
+    Some(blanked)
+}
+
 /// Offsets where a loud neighbour is nulled rather than only filtered.
 /// Closer than this the null's averages get too long for the keying; further
 /// out the sharp look already takes a 40 dB carrier down far enough.
@@ -661,12 +728,10 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
                 let mine = text.split_whitespace().filter(|w| *w == call).count();
                 mine >= 2
                     && mine > spelled_other_ways(text, call)
-                    && reads.iter().enumerate().any(|(j, (_, d))| {
-                        j != k
-                            && d.text.split_whitespace().any(|w| {
-                                w.len() + 1 >= call.len() && crate::decode::levenshtein(w, call) <= 1
-                            })
-                    })
+                    && (mine >= 3
+                        || reads.iter().enumerate().any(|(j, (_, d))| {
+                            j != k && d.text.split_whitespace().any(|w| near_in_word(w, call))
+                        }))
             };
             let alone = !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2 && !twice(call));
             let rival = calls
@@ -945,7 +1010,11 @@ fn drop_echoes_with(channels: &mut Vec<ChannelResult>, levels: Option<&[f32]>) {
                 // Far off, only a copy keyed letter for letter with a much
                 // louder carrier is its image: a harmonic, a sound card image
                 // or the click spectrum of a hard-keyed rig, kilohertz away.
-                if !short && loudness[weak] <= loudness[strong] - 6.0 && keyed_in_step(s, w) {
+                if !short
+                    && loudness[weak] <= loudness[strong] - 6.0
+                    && keyed_in_step(s, w)
+                    && !signs_own_call(s, w)
+                {
                     drop[weak] = true;
                     break;
                 }
@@ -971,7 +1040,7 @@ fn drop_echoes_with(channels: &mut Vec<ChannelResult>, levels: Option<&[f32]>) {
             // Key clicks key in step with the carrier, so a ghost copies the
             // loud station letter for letter at the same moments, even where
             // it busts the call into a different one.
-            if keyed_in_step(s, w) {
+            if keyed_in_step(s, w) && !signs_own_call(s, w) {
                 drop[weak] = true;
                 break;
             }
@@ -998,6 +1067,38 @@ fn drop_echoes_with(channels: &mut Vec<ChannelResult>, levels: Option<&[f32]>) {
         index += 1;
         keep
     });
+}
+
+/// Stations in a pileup can send the same exchange on the same instant at
+/// the same speed, so all but their calls key in step. An image copies the
+/// call too, letter for letter, even where it busts a letter or two; a real
+/// station signs a call of its own, whose letters the louder one is not
+/// sending at those moments.
+fn signs_own_call(s: &ChannelResult, w: &ChannelResult) -> bool {
+    const SLACK_SEC: f32 = 0.1;
+    let mut words: Vec<Vec<(char, f32)>> = vec![Vec::new()];
+    for c in &w.chars {
+        if c.ch.is_ascii_alphanumeric() {
+            words.last_mut().unwrap().push((c.ch, c.time_sec));
+        } else if !words.last().unwrap().is_empty() {
+            words.push(Vec::new());
+        }
+    }
+    words.into_iter().any(|word| {
+        let text: String = word.iter().map(|(ch, _)| *ch).collect();
+        if word.len() < 4 || !is_plausible_callsign(&text) || s.callsigns.contains(&text) {
+            return false;
+        }
+        let in_step = word
+            .iter()
+            .filter(|(ch, t)| {
+                s.chars
+                    .iter()
+                    .any(|c| c.ch == *ch && (c.time_sec - t).abs() <= SLACK_SEC)
+            })
+            .count();
+        in_step * 4 <= word.len()
+    })
 }
 
 /// Most of the weaker copy is the stronger one's letters at the same moments.
@@ -1103,6 +1204,21 @@ fn accept_channel(
 fn outvoted_in_copy(text: &str, call: &str) -> bool {
     let mine = crate::callsign::call_occurrences(text, call) as usize;
     spelled_other_ways(text, call) > mine
+}
+
+/// `word` is `call` a letter off, or holds it so, run in with other letters
+/// (`B?TDNTEKK9ZTE` for `KD9AZTE`): near the noise a look often loses the
+/// gap before a call.
+fn near_in_word(word: &str, call: &str) -> bool {
+    if word.len() + 1 >= call.len() && crate::decode::levenshtein(word, call) <= 1 {
+        return true;
+    }
+    let (w, n) = (word.as_bytes(), call.len());
+    w.len() > n
+        && w.windows(n).any(|part| {
+            let part = std::str::from_utf8(part).unwrap_or("");
+            crate::decode::levenshtein(part, call) <= 1
+        })
 }
 
 /// Words of a copy that spell `call` another way: a plausible call a letter
@@ -1427,6 +1543,24 @@ mod tests {
         ];
         drop_echoes(&mut channels);
         assert_eq!(channels.len(), 2);
+    }
+
+    #[test]
+    fn a_station_sending_the_same_exchange_in_step_is_kept() {
+        // Same exchange, same instant, same speed, its own call: a station.
+        let mut channels = vec![
+            timed(700.0, 30.0, "5NN 05 5NN 05 DE K1ABC", 0.0, 0.2),
+            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE N2AQRP", 0.01, 0.2),
+        ];
+        drop_echoes(&mut channels);
+        assert_eq!(channels.len(), 2);
+        // An image kilohertz away copies the call too, even busted.
+        let mut channels = vec![
+            timed(700.0, 30.0, "5NN 05 5NN 05 DE K1ABC", 0.0, 0.2),
+            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE K1AAHC", 0.01, 0.2),
+        ];
+        drop_echoes(&mut channels);
+        assert_eq!(channels.len(), 1);
     }
 
     #[test]

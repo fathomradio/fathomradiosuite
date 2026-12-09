@@ -155,6 +155,11 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.deepEqual([...unsureCalls("W1AW/4 W1AW/5", ["W1AW/4"])], ["W1AW/5"])
   // Real portable forms of a confirmed home call stay plain.
   assert.equal(unsureCalls("CQ W1AW/P DL/W1AW W1AW/QRP W1AW/4", ["W1AW"]).size, 0)
+  // A prefix that is call-shaped itself, and either form of the call confirmed.
+  assert.equal(unsureCalls("CQ VP2E/W1AW VP2E/W1AW/P", ["W1AW"]).size, 0)
+  assert.equal(unsureCalls("CQ VP2E/W1AW DL/W1AW", ["W1AW/4"]).size, 0)
+  // A portable sign beside a confirmed call area is not its misread.
+  assert.equal(unsureCalls("CQ W1AW/P W1AW/QRP", ["W1AW/4"]).size, 0)
   // A four-letter call only counts whole: K3AXLS beside K3AXLR is not taken for it.
   assert.equal(unsureCalls("K3AXLS K3AXLS", ["K3AXLR"]).size, 0)
   const pieces = copyPieces("CQ W9AXYZ W9AXYE", ["W9AXYZ"])

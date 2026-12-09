@@ -378,3 +378,82 @@ fn a_far_image_of_a_loud_station_is_dropped() {
         assert_eq!(copies.len(), 1, "seed {seed}: {copies:?}");
     }
 }
+
+/// Four stations sending the same exchange, started on the same instant at
+/// the same speed, key letter for letter in step with the loudest one. Each
+/// still signs its own call, so none of them is the loud one's image: all
+/// four are spotted, the one 11 dB under the loud one included.
+#[test]
+fn stations_keyed_in_step_with_their_own_calls_are_kept() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    let calls = [
+        ("K1ABC", 700.0, 35.0),
+        ("W4AKXY", 1_500.0, 26.0),
+        ("N2AQRP", 2_100.0, 24.0),
+        ("VE3AXEJ", 2_600.0, 17.0),
+    ];
+    for seed in 0..3u64 {
+        let stations: Vec<Station> = calls
+            .iter()
+            .enumerate()
+            .map(|(i, &(call, freq, db))| {
+                let text = format!("5NN 05 5NN 05 DE {call} 5NN 05 5NN 05 DE {call}");
+                let mut station = Station::new(text, freq, 26.0, in_500(db));
+                station.seed = seed * 10 + i as u64;
+                station.start_sec = 1.0;
+                station.hard = i == 0;
+                station
+            })
+            .collect();
+        let audio = render_audio(&stations, 8_000, 20.0, 0.02, 1_200 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        let mut spotted: Vec<&str> = analysis.spots.iter().map(|s| s.callsign.as_str()).collect();
+        spotted.sort_unstable();
+        spotted.dedup();
+        let rows: Vec<String> = analysis
+            .channels
+            .iter()
+            .map(|c| format!("{:.0} Hz: {}", c.frequency_hz, c.text))
+            .collect();
+        assert_eq!(
+            spotted,
+            ["K1ABC", "N2AQRP", "VE3AXEJ", "W4AKXY"],
+            "seed {seed}: {rows:?}"
+        );
+    }
+}
+
+/// The v7 report's L17: a lone +45 dB carrier, square keyed with loud key
+/// clicks. Once it is taken out its clicks are left, spread across the whole
+/// band, and every bump in them read as a junk row of E, I, S and H.
+#[test]
+fn key_clicks_across_the_band_open_no_junk_channels() {
+    let opts = AnalyzeOptions {
+        time_utc: Some("1200".into()),
+        ..AnalyzeOptions::default()
+    };
+    for seed in 0..3u64 {
+        let mut clicky = Station::new(
+            "CQ CQ DE K3AXLR K3AXLR K CQ CQ DE K3AXLR K3AXLR K",
+            1_500.0,
+            30.0,
+            in_500(45.0),
+        );
+        clicky.seed = seed;
+        clicky.start_sec = 0.5;
+        clicky.hard = true;
+        clicky.clicks = true;
+        let audio = render_audio(&[clicky], 8_000, 16.0, 0.02, 1_700 + seed);
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        let junk: Vec<String> = analysis
+            .channels
+            .iter()
+            .filter(|ch| !ch.text.contains("K3AXLR"))
+            .map(|ch| format!("{:.0} Hz {}", ch.frequency_hz, ch.text))
+            .collect();
+        assert!(junk.is_empty(), "seed {seed}: {junk:?}");
+    }
+}

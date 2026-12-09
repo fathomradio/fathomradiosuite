@@ -110,15 +110,56 @@ fn percentiles(values: &[f32]) -> (f32, f32, f32, f32) {
         return (0.0, 0.0, 0.0, 0.0);
     }
     let mut v = values.to_vec();
-    v.sort_by(|a, b| a.total_cmp(b));
-    let at = |p: f32| -> f32 {
-        let x = p * (v.len() - 1) as f32;
+    let last = v.len() - 1;
+    // Each level blends two neighbouring ranks of the sorted values.
+    let spot = |p: f32| -> (usize, usize, f32) {
+        let x = p * last as f32;
         let i = x.floor() as usize;
-        let j = (i + 1).min(v.len() - 1);
-        let t = x - i as f32;
-        v[i] * (1.0 - t) + v[j] * t
+        (i, (i + 1).min(last), x - i as f32)
     };
-    (at(0.10), at(0.25), at(0.75), at(0.98))
+    let spots = [spot(0.10), spot(0.25), spot(0.75), spot(0.98)];
+    let mut ranks = [0usize; 8];
+    for (k, &(i, j, _)) in spots.iter().enumerate() {
+        ranks[2 * k] = i;
+        ranks[2 * k + 1] = j;
+    }
+    let ranked = order_stats(&mut v, &ranks);
+    let at = |k: usize| {
+        let t = spots[k].2;
+        ranked[2 * k] * (1.0 - t) + ranked[2 * k + 1] * t
+    };
+    (at(0), at(1), at(2), at(3))
+}
+
+/// The values at these ranks (ascending) of `v` once sorted, as a full sort
+/// would give them, without sorting: the envelope's levels are taken this
+/// way many times a second for every station, and a sort was most of it.
+/// `v` is left reordered.
+pub(crate) fn order_stats<const N: usize>(v: &mut [f32], ranks: &[usize; N]) -> [f32; N] {
+    let mut out = [0.0f32; N];
+    // Everything below `lo` is already in place at or under the last rank.
+    let mut lo = 0usize;
+    let mut last: Option<usize> = None;
+    for (slot, &rank) in out.iter_mut().zip(ranks) {
+        debug_assert!(last.is_none_or(|l| rank >= l));
+        if last != Some(rank) {
+            if rank == lo && last.is_some() {
+                // The next rank up is the smallest of the rest.
+                let (at, _) = v[lo..]
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.total_cmp(b.1))
+                    .expect("rank in range");
+                v.swap(lo, lo + at);
+            } else {
+                v[lo..].select_nth_unstable_by(rank - lo, f32::total_cmp);
+            }
+            lo = rank + 1;
+            last = Some(rank);
+        }
+        *slot = v[rank];
+    }
+    out
 }
 
 fn bits_to_runs(bits: &[bool]) -> Vec<(bool, usize)> {
@@ -343,7 +384,7 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32) -> Option<Timing> {
         .copied()
         .filter(|gap| *gap < best_dit * 1.7 && *gap > 1.0)
         .collect();
-    short_gaps.sort_by(|a, b| a.total_cmp(b));
+    short_gaps.sort_unstable_by(f32::total_cmp);
     let element_max = if short_gaps.len() >= 3 {
         let p90 = short_gaps[(short_gaps.len() * 9) / 10];
         (p90 * 1.12).clamp(best_dit * 1.15, best_dit * 2.05)
@@ -381,7 +422,7 @@ fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
     if gaps.len() < 3 {
         return fallback;
     }
-    gaps.sort_by(|a, b| a.total_cmp(b));
+    gaps.sort_unstable_by(f32::total_cmp);
     // The biggest jump between neighbouring gaps splits letters from words.
     // An operator's pause between calls (1-3 s) is a third, longer cluster:
     // the jump up to it is often the biggest, and choosing it glues every
@@ -1090,9 +1131,8 @@ fn fade_swing(env: &[f32], rate_hz: f32) -> f32 {
     if keyed.len() < 16 {
         return 1.0;
     }
-    keyed.sort_by(|a, b| a.total_cmp(b));
-    let lo = keyed[keyed.len() / 10];
-    let hi = keyed[keyed.len() * 9 / 10];
+    let ranks = [keyed.len() / 10, keyed.len() * 9 / 10];
+    let [lo, hi] = order_stats(&mut keyed, &ranks);
     hi / lo.max(1e-6)
 }
 
@@ -1116,9 +1156,7 @@ fn local_peaks(env: &[f32], rate_hz: f32) -> (Vec<f32>, f32) {
         smooth[i] = sum / (i + 1).min(k) as f32;
     }
     let mut sorted = smooth.clone();
-    sorted.sort_by(|a, b| a.total_cmp(b));
-    let noise = sorted[n / 5];
-    let top = sorted[(n - 1) * 98 / 100];
+    let [noise, top] = order_stats(&mut sorted, &[n / 5, (n - 1) * 98 / 100]);
     let floor = (noise * NOISE_TIMES).max(top * 0.1).min(top).max(1e-6);
     // Sliding maximum over [i - reach, i + reach] with a monotone queue.
     let mut out = Vec::with_capacity(n);
@@ -1176,7 +1214,7 @@ fn blank_crashes(env: &[f32]) -> Vec<f32> {
         return env.to_vec();
     }
     let mut sorted = env.to_vec();
-    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted.sort_unstable_by(f32::total_cmp);
     let p95 = sorted[sorted.len() * 95 / 100];
     if p95 < 1e-5 {
         return env.to_vec();
@@ -1247,7 +1285,7 @@ fn flatten_qsb(env: &[f32], rate_hz: f32) -> Vec<f32> {
 /// looser test that `active_bounds` uses to decide where to look.
 fn keyed_core(env: &[f32], rate_hz: f32) -> Option<(f32, f32)> {
     let mut sorted = env.to_vec();
-    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted.sort_unstable_by(f32::total_cmp);
     let peak = sorted[(sorted.len() - 1) * 99 / 100].max(1e-6);
     let thresh = peak * 0.40;
     let sustain = ((0.03 * rate_hz) as usize).max(2);
@@ -1329,7 +1367,7 @@ fn trim_noise_words(
 
 fn active_bounds(env: &[f32], rate_hz: f32) -> (usize, usize) {
     let mut sorted = env.to_vec();
-    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted.sort_unstable_by(f32::total_cmp);
     // A short call in a long recording never reaches the 90th percentile, so
     // the peak has to come from the upper tail. Key-down sits there; noise does not.
     let peak_at = (sorted.len() - 1) * 99 / 100;
@@ -1503,6 +1541,37 @@ mod tests {
         // The noise after the last mark stays well below a mark.
         let tail = level[level.len() - 10];
         assert!(tail < 0.2, "{tail}");
+    }
+
+    #[test]
+    fn order_stats_match_a_full_sort() {
+        let mut seed = 7u64;
+        for len in [1usize, 2, 3, 9, 40, 257] {
+            let mut v: Vec<f32> = (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    // Repeats on purpose: ties must come out the same too.
+                    ((seed >> 40) % 23) as f32 * 0.5
+                })
+                .collect();
+            let mut sorted = v.clone();
+            sorted.sort_by(f32::total_cmp);
+            let last = len - 1;
+            let ranks = [
+                0,
+                last / 10,
+                last / 10 + 1,
+                last / 4,
+                last / 2,
+                last / 2,
+                last * 98 / 100,
+                last,
+            ];
+            let mut ranks = ranks.map(|r| r.min(last));
+            ranks.sort_unstable();
+            let got = order_stats(&mut v, &ranks);
+            assert_eq!(got, ranks.map(|r| sorted[r]), "len {len}");
+        }
     }
 
     #[test]
@@ -1756,7 +1825,7 @@ fn segment_read(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<(SoftRead, f3
 /// Fit key-up and key-down as two Gaussians (mean, spread) by EM.
 fn fit_levels(bins: &[f32]) -> Option<((f32, f32), (f32, f32))> {
     let mut sorted = bins.to_vec();
-    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted.sort_unstable_by(f32::total_cmp);
     let q = |f: f32| sorted[((sorted.len() - 1) as f32 * f) as usize];
     let mut m0 = q(0.25);
     let mut m1 = q(0.9);

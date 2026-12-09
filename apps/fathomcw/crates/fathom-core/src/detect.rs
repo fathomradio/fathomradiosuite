@@ -136,7 +136,7 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
 
     for k in 0..bins {
         let mut col: Vec<f32> = frames.iter().map(|f| f[k]).collect();
-        col.sort_by(|a, b| a.total_cmp(b));
+        col.sort_unstable_by(f32::total_cmp);
         p50[k] = col[col.len() / 2];
         p90[k] = col[(col.len() * 9) / 10];
         let mid = p50[k] + 0.45 * (p90[k] - p50[k]);
@@ -229,7 +229,7 @@ pub(crate) fn noise_floor(mut vals: Vec<f32>) -> f32 {
     if vals.is_empty() {
         return 1e-6;
     }
-    vals.sort_by(|a, b| a.total_cmp(b));
+    vals.sort_unstable_by(f32::total_cmp);
     let all = vals[vals.len() / 2].max(1e-8);
     // Split the bins into an empty and an occupied group on a log scale
     // (Otsu's method). Only a wide gap between the two means the audio was

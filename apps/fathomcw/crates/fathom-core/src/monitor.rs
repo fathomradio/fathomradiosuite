@@ -790,7 +790,7 @@ mod tests {
         let audio: Vec<f32> = m.preroll_i.iter().copied().collect();
         let analysis = analyze_audio(&audio, RATE, &AnalyzeOptions::default());
         let mut freqs: Vec<f32> = analysis.channels.iter().map(|ch| ch.frequency_hz).collect();
-        freqs.sort_by(f32::total_cmp);
+        freqs.sort_unstable_by(f32::total_cmp);
         assert_eq!(freqs.len(), 3, "{freqs:?}");
         for (got, want) in freqs.iter().zip([750.0, 1050.0, 1350.0]) {
             assert!(

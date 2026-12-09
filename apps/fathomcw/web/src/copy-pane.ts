@@ -88,22 +88,26 @@ const PORTABLE_SUFFIX = /^(?:[0-9]|P|M|MM|AM|QRP|A)$/
 /** What may come before it: a country prefix such as `DL`, `F`, `VP2E`. */
 const PORTABLE_PREFIX = /^(?=.*[A-Z])[A-Z0-9]{1,4}$/
 
-/** A confirmed call sent as a portable call (`W1AW/P`, `DL/W1AW`). Not when
- * a confirmed station already uses that call with another slash part: then
- * `W1AW/5` beside a confirmed `W1AW/4` is its misread. */
+/** A confirmed call sent as a portable call (`W1AW/P`, `DL/W1AW`,
+ * `VP2E/W1AW`). Not when a confirmed station already uses that call from
+ * another call area: then `W1AW/5` beside a confirmed `W1AW/4` is its
+ * misread, a dit apart. A portable sign (`W1AW/P` beside `W1AW/4`) keys
+ * nothing like a digit, so it stays plain. */
 function portableOfTrusted(word: string, trusted: Set<string>): boolean {
   if (!word.includes("/")) return false
-  const base = baseCall(word)
-  if (!trusted.has(base)) return false
   const parts = word.split("/")
-  const at = parts.indexOf(base)
+  // The home call is the confirmed part: `VP2E/W1AW` has two call shapes.
+  const at = parts.findIndex((part) => trusted.has(part))
   if (at < 0) return false
+  const base = parts[at]
   const ok = parts.every((part, n) =>
     n === at ? true : n < at ? PORTABLE_PREFIX.test(part) : PORTABLE_SUFFIX.test(part),
   )
   if (!ok) return false
+  const area = (call: string) => /\/[0-9]$/.test(call)
   for (const call of trusted) {
-    if (call !== word && call.includes("/") && baseCall(call) === base) return false
+    if (call === word || !call.includes("/") || !call.split("/").includes(base)) continue
+    if (area(call) && area(word)) return false
   }
   return true
 }
