@@ -9,7 +9,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod n1mm;
+mod contact_log;
 mod spots;
 mod theme;
 
@@ -307,22 +307,22 @@ fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> us
     desk.publish(&spots)
 }
 
-/// The operator clicked a call: loggers on the spot port get CW Skimmer's
+/// The operator clicked a call: loggers on the spot port get the skimmer
 /// "Clicked on" line. Returns how many loggers were connected.
 #[tauri::command]
 fn spot_click(desk: State<'_, SpotDesk>, call: String, khz: f64) -> usize {
     desk.announce_click(&call, khz)
 }
 
-/// Listen for N1MM+ contact broadcasts on `address`, or stop with none.
+/// Listen for a logger's UDP contact broadcasts on `address`, or stop with none.
 #[tauri::command]
-fn log_listen(log: State<'_, n1mm::N1mmLog>, address: Option<String>) -> n1mm::LogStatus {
+fn log_listen(log: State<'_, contact_log::ContactLog>, address: Option<String>) -> contact_log::LogStatus {
     log.listen(address.as_deref())
 }
 
-/// Contacts N1MM+ logged (or deleted) since `since`.
+/// Contacts the logger logged (or deleted) since `since`.
 #[tauri::command]
-fn log_poll(log: State<'_, n1mm::N1mmLog>, since: u64) -> n1mm::LogStatus {
+fn log_poll(log: State<'_, contact_log::ContactLog>, since: u64) -> contact_log::LogStatus {
     log.poll(since)
 }
 
@@ -378,7 +378,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(ShellRadio { watch })
         .manage(desk)
-        .manage(n1mm::N1mmLog::default())
+        .manage(contact_log::ContactLog::default())
         .invoke_handler(tauri::generate_handler![
             tune_qsy,
             cat_presets,

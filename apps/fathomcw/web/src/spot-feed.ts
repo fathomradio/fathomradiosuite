@@ -117,7 +117,7 @@ export function describeFeed(status: SpotFeedStatus): string {
 }
 
 /**
- * The operator clicked a call. Loggers on the spot port get CW Skimmer's
+ * The operator clicked a call. Loggers on the spot port get the skimmer
  * `Clicked on "CALL" at kHz` line and can put the call in their entry window.
  * The desktop app sends it from its own port; a page served by the listener
  * asks the listener. Returns false when neither is there.
@@ -161,8 +161,8 @@ export async function readLogger(viaListener: boolean, token = ""): Promise<Logg
 export type LogEvent = { seq: number; kind: "add" | "delete"; call: string; band: string }
 export type LogStatus = { listening: boolean; address: string; received: number; error: string | null; events: LogEvent[] }
 
-/** Start (address) or stop (null) listening for N1MM+ contact broadcasts. Desktop app only. */
-export async function listenN1mm(address: string | null): Promise<LogStatus | null> {
+/** Start (address) or stop (null) listening for a logger's UDP contact broadcasts. Desktop app only. */
+export async function listenContactLog(address: string | null): Promise<LogStatus | null> {
   const invoke = invoker()
   if (!invoke) return null
   try {
@@ -172,7 +172,7 @@ export async function listenN1mm(address: string | null): Promise<LogStatus | nu
   }
 }
 
-export async function pollN1mm(since: number): Promise<LogStatus | null> {
+export async function pollContactLog(since: number): Promise<LogStatus | null> {
   const invoke = invoker()
   if (!invoke) return null
   try {

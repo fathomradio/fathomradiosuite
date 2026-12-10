@@ -349,8 +349,8 @@ mod tests {
     }
 
     /// rtl_tcp at 240 kHz down to 24 kHz. A station 12 to 22 kHz off the
-    /// center used to fold back onto the other side, so 14043.0 with the
-    /// center at 14031.0 was spotted at 14019.0.
+    /// center must not fold back onto the other side (14043.0 with the
+    /// center at 14031.0 spotted at 14019.0).
     #[test]
     fn stations_past_the_output_edge_do_not_fold_back() {
         let rate = 240_000u32;

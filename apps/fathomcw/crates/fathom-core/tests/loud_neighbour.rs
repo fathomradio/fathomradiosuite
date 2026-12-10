@@ -63,8 +63,8 @@ fn loud(seed: u64) -> Station {
 }
 
 /// +10 dB, 150 Hz from a hard-keyed +40 dB carrier (in 500 Hz). The loud
-/// one's splatter used to be read as the noise floor, and its carrier came
-/// through the weak station's filter, so the weak one was never even found.
+/// one's splatter must not be read as the noise floor, and its carrier must
+/// not come through the weak station's filter and hide the weak one.
 #[test]
 fn a_weak_station_150_hz_from_a_loud_one_is_copied() {
     let opts = AnalyzeOptions {
@@ -248,8 +248,8 @@ fn a_lone_square_keyed_carrier_opens_no_junk_channels() {
     }
 }
 
-/// Cursor's v5 L12: +12 dB, 100 Hz from a hard-keyed +40 dB carrier. The
-/// carrier came out, but nothing within 100 Hz of it was looked for again.
+/// +12 dB, 100 Hz from a hard-keyed +40 dB carrier. Once the carrier is taken
+/// out, the band within 100 Hz of it is searched again.
 #[test]
 fn a_weak_station_100_hz_from_a_loud_one_is_copied() {
     let opts = AnalyzeOptions {
@@ -287,10 +287,10 @@ fn a_weak_station_100_hz_from_a_loud_one_is_copied() {
     );
 }
 
-/// Cursor's v5 L13: +8 dB halfway between two hard-keyed +38 dB carriers
-/// 400 Hz apart. Each carrier's phasor let the other through, so neither
-/// came out: the weak one was never found, and about twenty junk rows read
-/// the splatter of both.
+/// +8 dB halfway between two hard-keyed +38 dB carriers 400 Hz apart. Each
+/// carrier's phasor lets the other through unless both are nulled together;
+/// otherwise the weak one is never found and the splatter of both reads as
+/// junk rows.
 #[test]
 fn a_weak_station_between_two_loud_ones_is_copied() {
     let opts = AnalyzeOptions {
@@ -310,7 +310,7 @@ fn a_weak_station_between_two_loud_ones_is_copied() {
         low.hard = true;
         low.start_sec = 0.2;
         let mut high = Station::new(
-            "CQ TEST K3AXLR K3AXLR TEST CQ TEST K3AXLR K3AXLR TEST",
+            "CQ TEST K8AXLR K8AXLR TEST CQ TEST K8AXLR K8AXLR TEST",
             1_000.0,
             28.0,
             in_500(38.0),
@@ -426,9 +426,9 @@ fn stations_keyed_in_step_with_their_own_calls_are_kept() {
     }
 }
 
-/// The v7 report's L17: a lone +45 dB carrier, square keyed with loud key
-/// clicks. Once it is taken out its clicks are left, spread across the whole
-/// band, and every bump in them read as a junk row of E, I, S and H.
+/// A lone +45 dB carrier, square keyed with loud key clicks. Once it is taken
+/// out its clicks are left, spread across the whole band; no bump in them may
+/// read as a junk row of E, I, S and H.
 #[test]
 fn key_clicks_across_the_band_open_no_junk_channels() {
     let opts = AnalyzeOptions {
@@ -437,7 +437,7 @@ fn key_clicks_across_the_band_open_no_junk_channels() {
     };
     for seed in 0..3u64 {
         let mut clicky = Station::new(
-            "CQ CQ DE K3AXLR K3AXLR K CQ CQ DE K3AXLR K3AXLR K",
+            "CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K",
             1_500.0,
             30.0,
             in_500(45.0),
@@ -451,7 +451,7 @@ fn key_clicks_across_the_band_open_no_junk_channels() {
         let junk: Vec<String> = analysis
             .channels
             .iter()
-            .filter(|ch| !ch.text.contains("K3AXLR"))
+            .filter(|ch| !ch.text.contains("K8AXLR"))
             .map(|ch| format!("{:.0} Hz {}", ch.frequency_hz, ch.text))
             .collect();
         assert!(junk.is_empty(), "seed {seed}: {junk:?}");

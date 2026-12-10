@@ -223,7 +223,7 @@ fn push_unique(out: &mut Vec<String>, call: String) {
     out.push(call);
 }
 
-/// The call `sender` is answering, from `K1JT DE NQ4AXZI`: the call just before
+/// The call `sender` is answering, from `K1AXZT DE NQ7AXZI`: the call just before
 /// `DE` when the sender is the call after it. `None` for a CQ or a bare call.
 #[must_use]
 pub fn answering(text: &str, sender: &str) -> Option<String> {
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn accepts_common_calls() {
         for call in [
-            "W1AW", "K1JT", "N4AXZR", "NQ4AXZI", "K3AXLR", "N0CALL", "KH6AABC", "AA1AXZAXZA", "5B4AXAG", "9A1A",
+            "W1AW", "K1AXZT", "N7AXZR", "NQ7AXZI", "K8AXLR", "N0CALL", "KH6AABC", "AA1AXZAXZA", "5B4AXAG", "9A1A",
         ] {
             assert!(is_callsign(call), "{call}");
         }
@@ -350,8 +350,8 @@ mod tests {
             vec!["W1AW".to_string()]
         );
         assert_eq!(
-            extract_sending_calls("K1JT DE NQ4AXZI 599 14 K"),
-            vec!["NQ4AXZI".to_string()]
+            extract_sending_calls("K1AXZT DE NQ7AXZI 599 14 K"),
+            vec!["NQ7AXZI".to_string()]
         );
         assert_eq!(extract_sending_calls("W1AW/P"), vec!["W1AW/P".to_string()]);
     }
@@ -359,8 +359,8 @@ mod tests {
     #[test]
     fn portable_designators_are_kept() {
         assert_eq!(
-            extract_sending_calls("CQ DE K1JT/4 K1JT/4 K"),
-            vec!["K1JT/4"]
+            extract_sending_calls("CQ DE K1AXZT/4 K1AXZT/4 K"),
+            vec!["K1AXZT/4"]
         );
         assert_eq!(extract_sending_calls("CQ DE DL/W1AW K"), vec!["DL/W1AW"]);
         assert_eq!(extract_sending_calls("CQ DE VE3/W1AW K"), vec!["VE3/W1AW"]);
@@ -382,16 +382,16 @@ mod tests {
     #[test]
     fn who_is_being_answered() {
         assert_eq!(
-            answering("K1JT DE NQ4AXZI 599 K", "NQ4AXZI").as_deref(),
-            Some("K1JT")
+            answering("K1AXZT DE NQ7AXZI 599 K", "NQ7AXZI").as_deref(),
+            Some("K1AXZT")
         );
         assert_eq!(
-            answering("K1JT/4 DE NQ4AXZI", "NQ4AXZI").as_deref(),
-            Some("K1JT/4")
+            answering("K1AXZT/4 DE NQ7AXZI", "NQ7AXZI").as_deref(),
+            Some("K1AXZT/4")
         );
-        assert_eq!(answering("CQ CQ DE NQ4AXZI K", "NQ4AXZI"), None);
-        assert_eq!(answering("NQ4AXZI DE K1JT", "NQ4AXZI"), None);
-        assert_eq!(answering("NQ4AXZI", "NQ4AXZI"), None);
+        assert_eq!(answering("CQ CQ DE NQ7AXZI K", "NQ7AXZI"), None);
+        assert_eq!(answering("NQ7AXZI DE K1AXZT", "NQ7AXZI"), None);
+        assert_eq!(answering("NQ7AXZI", "NQ7AXZI"), None);
     }
 
     #[test]
@@ -404,6 +404,6 @@ mod tests {
         assert!(!is_plausible_callsign("A1AAAA"));
         assert!(!is_plausible_callsign("CQ"));
         assert_eq!(call_occurrences("CQ DE W1AW W1AW K", "W1AW"), 2);
-        assert_eq!(call_occurrences("K1JT DE NQ4AXZI", "NQ4AXZI"), 1);
+        assert_eq!(call_occurrences("K1AXZT DE NQ7AXZI", "NQ7AXZI"), 1);
     }
 }

@@ -232,7 +232,7 @@ mod tests {
     fn reads_a_tagged_24_bit_iq_recording() {
         let frames: [(i32, i32); 3] = [(0x40_0000, -0x40_0000), (0x7f_ffff, 0), (0, 0x20_0000)];
         let mut info = b"INFO".to_vec();
-        for (id, value) in [(b"CALL", &b"K1AXTJ\0"[..]), (b"CHAN", &b"I/Q\0"[..])] {
+        for (id, value) in [(b"CALL", &b"N0CALL\0"[..]), (b"CHAN", &b"I/Q\0"[..])] {
             info.extend_from_slice(id);
             info.extend_from_slice(&(value.len() as u32).to_le_bytes());
             info.extend_from_slice(value);

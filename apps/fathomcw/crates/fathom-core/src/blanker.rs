@@ -341,7 +341,7 @@ mod experiment {
     #[ignore]
     fn blanker_sweep() {
         let rate = 8_000;
-        let text = "CQ CQ DE W4AXAA W4AXAA K";
+        let text = "CQ CQ DE W8AXAA W8AXAA K";
         for snr in [-8.0f32, -6.0, -3.0] {
             for crashes in [8.0f32, 25.0, 60.0] {
                 let mut line = format!("snr {snr:5} crashes {crashes:3}:");

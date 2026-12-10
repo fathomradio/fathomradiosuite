@@ -191,8 +191,8 @@ pub(crate) fn decode_runs(
     let Some(timing) = fit_timing(&cleaned, rate_hz) else {
         return (String::new(), Vec::new(), 0.0, 0.0);
     };
-    // A fist that lands between two dit hypotheses used to be locked to the
-    // first fit. Try the neighbors and keep the reading with a real call.
+    // A fist can land between two dit hypotheses. Try the neighbors and keep
+    // the reading with a real call.
     let (text, chars) = classify(&cleaned, &timing, rate_hz);
     let mut best_score = copy_score(&text, timing.confidence);
     let mut best = (text, chars, timing.clone());
@@ -201,7 +201,7 @@ pub(crate) fn decode_runs(
         let (text, chars) = classify(&cleaned, &alt, rate_hz);
         let score = copy_score(&text, alt.confidence);
         // A longer dit that splits one element into two raises the letter
-        // count and used to beat the real reading. Accept a neighbor only
+        // count without improving the reading. Accept a neighbor only
         // when it removes a `?` or it is the first reading with a call.
         let fewer_holes = text.chars().filter(|c| *c == '?').count()
             < best.0.chars().filter(|c| *c == '?').count();
@@ -271,8 +271,8 @@ fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<
 
 /// A keyed level that swings this much across a copy is a fade. A steady
 /// carrier measures 1.1 to 1.3 even at 0 dB; the bench's 0.4 Hz, 0.75 deep
-/// fade measures about 1.8. A fade can bend a clean-looking copy (NQ4AXZI read
-/// as NZ4AXZI), so the rescues get a look.
+/// fade measures about 1.8. A fade can bend a clean-looking copy (NQ7AXZI read
+/// as NZ7AXZI), so the rescues get a look.
 const FADE_SWING: f32 = 1.5;
 
 /// A silence this many dits long inside a short copy is a fade, not a pause.
@@ -680,8 +680,8 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     // for a weak carrier, and it is expensive on a 15 minute practice file.
     let long_clean =
         flat.len() > (rate_hz * 45.0) as usize && letters > 40 && bad * 8 < letters.max(1);
-    // A practice tape has no callsign. A confident reading of one used to be
-    // thrown out, and the dit search then put a space between the letters.
+    // A practice tape has no callsign. A confident reading of one is kept as
+    // is; re-running the dit search on it would put spaces between letters.
     // Short contest clips still take that search: a fade often needs it.
     let practice =
         flat.len() > (rate_hz * 20.0) as usize && letters >= 4 && bad == 0 && confidence >= 0.75;
@@ -1276,9 +1276,9 @@ fn flatten_qsb(env: &[f32], rate_hz: f32) -> Vec<f32> {
     out
 }
 
-/// First and last sample of the keyed carrier. Noise outside the transmission
-/// used to be turned into extra letters because a long threshold window was
-/// still remembering the signal.
+/// First and last sample of the keyed carrier, so noise outside the
+/// transmission is not read as extra letters.
+///
 /// Where the carrier is plainly keyed: from the first to the last run that
 /// stays above 40% of the peak for 30 ms. Noise near the floor rarely does
 /// that, so it marks where the signal starts and stops better than the
@@ -1460,8 +1460,8 @@ mod tests {
 
     #[test]
     fn farnsworth_single_dit_stays_an_e() {
-        // A 1.2 s threshold window used to miss an 80 ms dit, so "TEXT" became
-        // "T XT" and the two dits of "I" glued into "T".
+        // A long threshold window can miss an 80 ms dit, turning "TEXT" into
+        // "T XT" and gluing the two dits of "I" into "T".
         let rate = 1000.0f32;
         let dit = 80usize;
         let mut env = vec![0.0; dit * 4];

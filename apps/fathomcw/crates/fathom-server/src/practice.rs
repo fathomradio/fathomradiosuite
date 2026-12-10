@@ -1,4 +1,4 @@
-//! Score cached W1AW practice tapes. The audio is not in git.
+//! Score cached code-practice recordings. The audio is not in git.
 
 use std::fs;
 use std::path::{Path, PathBuf};

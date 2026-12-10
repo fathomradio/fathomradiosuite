@@ -51,9 +51,8 @@ jobs:
         working-directory: web
         run: npm ci && npm run build
 
-  # Unsigned desktop bundles. These jobs upload artifacts only. They do not
-  # create a GitHub release or notarize. Signing secrets are documented in
-  # the README and are intentionally unused here.
+  # Unsigned desktop bundles. These jobs upload build artifacts only; they do
+  # not create a GitHub release, sign, or notarize.
   desktop:
     strategy:
       fail-fast: false

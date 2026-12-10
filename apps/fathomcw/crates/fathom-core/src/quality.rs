@@ -329,8 +329,8 @@ impl CopyLedger {
     /// Weaker means fewer copies than the winner has with this one. In a fade
     /// the real call and a bust of it are often each heard once; letting the
     /// newer one take the older one's copy confirmed whichever came second,
-    /// and the real call then went out as its BUSTED form (N4AXZR heard once,
-    /// then N4AXZH once: N4AXZH went out VALID).
+    /// and the real call then went out as its BUSTED form (N7AXZR heard once,
+    /// then N7AXZH once: N7AXZH went out VALID).
     fn absorb_weaker(
         &mut self,
         winner: &str,
@@ -532,9 +532,9 @@ impl CopyLedger {
 }
 
 /// Two spellings one copying slip apart: one character added, dropped, or
-/// changed (`N4AXZR`/`N4AXZX`), or the same dits and dahs with a letter space
+/// changed (`N7AXZR`/`N7AXZX`), or the same dits and dahs with a letter space
 /// in a different place. A long gap inside `L` (`.-..`) reads `RE`
-/// (`.-. .`), so `K3AXLR` comes out `K3ARER`; a short one between `K` and
+/// (`.-. .`), so `K8AXLR` comes out `K8ARER`; a short one between `K` and
 /// `1` reads `KWM`, so `K1ABC` comes out `KWMABC`.
 fn one_slip(a: &str, b: &str) -> bool {
     a != b && (levenshtein(a, b) == 1 || same_keying(a, b))
@@ -663,24 +663,24 @@ mod tests {
         let master = MasterList::default();
         // First window heard the call before the /4, the next caught it.
         let mut ledger = CopyLedger::default();
-        let first = ledger.observe(&[spot("K1JT", 7030.0, 15.0, "CQ DE K1JT K")], 100, &master, &cfg());
+        let first = ledger.observe(&[spot("K1AXZT", 7030.0, 15.0, "CQ DE K1AXZT K")], 100, &master, &cfg());
         assert!(first.publish.is_empty());
         let second = ledger.observe(
-            &[spot("K1JT/4", 7030.0, 16.0, "CQ DE K1JT/4 K")],
+            &[spot("K1AXZT/4", 7030.0, 16.0, "CQ DE K1AXZT/4 K")],
             140,
             &master,
             &cfg(),
         );
         assert_eq!(second.spots.len(), 1, "{:?}", second.spots);
-        assert_eq!(second.spots[0].callsign, "K1JT/4");
+        assert_eq!(second.spots[0].callsign, "K1AXZT/4");
         assert!(second.spots[0].confirmed);
         assert_eq!(second.publish.len(), 1);
         // And the other way round: once /4 is known, a bare copy counts toward it.
         let mut ledger = CopyLedger::default();
-        ledger.observe(&[spot("K1JT/4", 7030.0, 15.0, "CQ DE K1JT/4 K")], 100, &master, &cfg());
-        let later = ledger.observe(&[spot("K1JT", 7030.0, 15.0, "CQ DE K1JT K")], 140, &master, &cfg());
+        ledger.observe(&[spot("K1AXZT/4", 7030.0, 15.0, "CQ DE K1AXZT/4 K")], 100, &master, &cfg());
+        let later = ledger.observe(&[spot("K1AXZT", 7030.0, 15.0, "CQ DE K1AXZT K")], 140, &master, &cfg());
         assert_eq!(later.spots.len(), 1);
-        assert_eq!(later.spots[0].callsign, "K1JT/4");
+        assert_eq!(later.spots[0].callsign, "K1AXZT/4");
         assert!(later.spots[0].confirmed);
         // A busted spot is never filed for the bare call.
         assert!(later.publish.iter().all(|s| s.quality != SkimQuality::Busted));
@@ -732,14 +732,14 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         let first = ledger.observe(
-            &[spot("N4AXZR", 14025.0, 15.0, "CQ DE N4AXZR K")],
+            &[spot("N7AXZR", 14025.0, 15.0, "CQ DE N7AXZR K")],
             10_000,
             &master,
             &cfg(),
         );
         assert!(first.publish.is_empty());
         let second = ledger.observe(
-            &[spot("N4AXZR", 14025.1, 16.0, "CQ DE N4AXZR K")],
+            &[spot("N7AXZR", 14025.1, 16.0, "CQ DE N7AXZR K")],
             10_040,
             &master,
             &cfg(),
@@ -756,13 +756,13 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         ledger.observe(
-            &[spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR")],
+            &[spot("K8AXLR", 7001.6, 18.0, "CQ DE K8AXLR")],
             1_000,
             &master,
             &cfg(),
         );
         let later = ledger.observe(
-            &[spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR")],
+            &[spot("K8AXLR", 7001.6, 18.0, "CQ DE K8AXLR")],
             1_000 + 601,
             &master,
             &cfg(),
@@ -777,9 +777,9 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let update = ledger.observe(
             &[
-                spot("K7AXSS", 7002.1, 18.0, "CQ DE K7AXSS K7AXSS"),
+                spot("K6AXSS", 7002.1, 18.0, "CQ DE K6AXSS K6AXSS"),
                 // Close in strength, so not one station bleeding into the next.
-                spot("K7AXSS", 7002.5, 16.0, "CQ DE K7AXSS"),
+                spot("K6AXSS", 7002.5, 16.0, "CQ DE K6AXSS"),
             ],
             5_000,
             &MasterList::default(),
@@ -801,12 +801,12 @@ mod tests {
         let master = MasterList::parse("! sample\nW1AW\n# comment\nN0CALL/P\n");
         assert!(master.contains("W1AW"));
         assert!(master.contains("N0CALL"));
-        assert!(!master.contains("K3AXLR"));
+        assert!(!master.contains("K8AXLR"));
         let mut ledger = CopyLedger::default();
         let update = ledger.observe(
             &[
                 spot("W1AW", 7000.4, 20.0, "CQ DE W1AW K"),
-                spot("K3AXLR", 7001.6, 18.0, "CQ DE K3AXLR K"),
+                spot("K8AXLR", 7001.6, 18.0, "CQ DE K8AXLR K"),
             ],
             2_000,
             &master,
@@ -817,15 +817,15 @@ mod tests {
             .iter()
             .find(|spot| spot.callsign == "W1AW")
             .unwrap();
-        let k3lr = update
+        let k8lr = update
             .spots
             .iter()
-            .find(|spot| spot.callsign == "K3AXLR")
+            .find(|spot| spot.callsign == "K8AXLR")
             .unwrap();
         assert!(w1aw.confirmed && w1aw.in_master);
         assert_eq!(w1aw.copies_needed, 1);
-        assert!(!k3lr.confirmed && !k3lr.in_master);
-        assert_eq!(k3lr.copies_needed, 2);
+        assert!(!k8lr.confirmed && !k8lr.in_master);
+        assert_eq!(k8lr.copies_needed, 2);
         assert_eq!(update.publish.len(), 1);
         assert_eq!(update.publish[0].callsign, "W1AW");
     }
@@ -868,12 +868,12 @@ mod tests {
 
     #[test]
     fn two_real_master_calls_one_character_apart_both_stay() {
-        let master = MasterList::parse("K1JT\nK1JD\n");
+        let master = MasterList::parse("K1AXZT\nK1ZD\n");
         let mut ledger = CopyLedger::default();
         let update = ledger.observe(
             &[
-                spot("K1JT", 14070.0, 20.0, "CQ DE K1JT K1JT"),
-                spot("K1AXJD", 14070.1, 19.0, "CQ DE K1AXJD K1AXJD"),
+                spot("K1AXZT", 14070.0, 20.0, "CQ DE K1AXZT K1AXZT"),
+                spot("K1AXZD", 14070.1, 19.0, "CQ DE K1AXZD K1AXZD"),
             ],
             6_000,
             &master,
@@ -885,7 +885,7 @@ mod tests {
             .map(|spot| spot.callsign.as_str())
             .collect();
         assert!(
-            calls.contains(&"K1JT") && calls.contains(&"K1AXJD"),
+            calls.contains(&"K1AXZT") && calls.contains(&"K1AXZD"),
             "{calls:?}"
         );
     }
@@ -895,27 +895,27 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let update = ledger.observe(
             &[
-                spot("N4AXZR", 14025.0, 20.0, "CQ DE N4AXZR N4AXZR"),
-                spot("N4AXZX", 14025.1, 8.0, "CQ DE N4AXZX"),
+                spot("N7AXZR", 14025.0, 20.0, "CQ DE N7AXZR N7AXZR"),
+                spot("N7AXZX", 14025.1, 8.0, "CQ DE N7AXZX"),
             ],
             7_000,
             &MasterList::default(),
             &cfg(),
         );
         assert_eq!(update.spots.len(), 1);
-        assert_eq!(update.spots[0].callsign, "N4AXZR");
+        assert_eq!(update.spots[0].callsign, "N7AXZR");
         assert!(update.spots[0].confirmed);
         let bust = update
             .publish
             .iter()
-            .find(|spot| spot.callsign == "N4AXZX")
+            .find(|spot| spot.callsign == "N7AXZX")
             .expect("the miss is published as busted");
         assert_eq!(bust.quality, SkimQuality::Busted);
         assert_eq!(
             update
                 .publish
                 .iter()
-                .find(|spot| spot.callsign == "N4AXZR")
+                .find(|spot| spot.callsign == "N7AXZR")
                 .unwrap()
                 .quality,
             SkimQuality::Valid
@@ -924,14 +924,14 @@ mod tests {
 
     #[test]
     fn a_letter_split_by_a_long_gap_is_the_same_station() {
-        assert!(same_keying("K3AXLR", "K3ARER"));
+        assert!(same_keying("K8AXLR", "K8ARER"));
         assert!(same_keying("K1ABC", "KWMABC"));
-        assert!(!same_keying("K3AXLR", "K3AXLT"));
-        assert!(!one_slip("K3AXLR", "K3AXLR"));
+        assert!(!same_keying("K8AXLR", "K8AXLT"));
+        assert!(!one_slip("K8AXLR", "K8AXLR"));
     }
 
-    /// Cursor's live run: a looping recording where K3AXLR is always copied
-    /// twice and once as K3ARER. K3ARER went out VALID five times.
+    /// A looping recording where K8AXLR is always copied twice and once as
+    /// K8ARER. The split-letter bust must never go out VALID.
     #[test]
     fn a_repeating_split_letter_bust_is_never_valid() {
         let mut ledger = CopyLedger::default();
@@ -941,8 +941,8 @@ mod tests {
         for lap in 0..40_u64 {
             let t = 1_000 + lap * 52;
             for (offset, batch) in [
-                (0, vec![spot("K3AXLR", 7026.6, 18.0, "TEST K3AXLR K3AXLR")]),
-                (9, vec![spot("K3ARER", 7026.6, 12.0, "TEST K3ARER")]),
+                (0, vec![spot("K8AXLR", 7026.6, 18.0, "TEST K8AXLR K8AXLR")]),
+                (9, vec![spot("K8ARER", 7026.6, 12.0, "TEST K8ARER")]),
             ] {
                 let update = ledger.observe(&batch, t + offset, &master, &cfg());
                 for published in update.publish {
@@ -954,8 +954,8 @@ mod tests {
                 }
             }
         }
-        assert!(!valid.iter().any(|call| call == "K3ARER"), "{valid:?}");
-        assert!(valid.iter().any(|call| call == "K3AXLR"));
+        assert!(!valid.iter().any(|call| call == "K8ARER"), "{valid:?}");
+        assert!(valid.iter().any(|call| call == "K8AXLR"));
         // About 35 minutes: at most one BUSTED line per ten-minute window.
         assert!(busted <= 4, "{busted} busted lines");
     }
@@ -969,8 +969,8 @@ mod tests {
         for lap in 0..20_u64 {
             let t = 1_000 + lap * 52;
             for (offset, batch) in [
-                (0, vec![spot("K3ARER", 7026.6, 12.0, "TEST K3ARER")]),
-                (9, vec![spot("K3AXLR", 7026.6, 18.0, "TEST K3AXLR K3AXLR")]),
+                (0, vec![spot("K8ARER", 7026.6, 12.0, "TEST K8ARER")]),
+                (9, vec![spot("K8AXLR", 7026.6, 18.0, "TEST K8AXLR K8AXLR")]),
             ] {
                 let update = ledger.observe(&batch, t + offset, &master, &cfg());
                 for published in update.publish {
@@ -980,7 +980,7 @@ mod tests {
                 }
             }
         }
-        assert!(!valid.iter().any(|call| call == "K3ARER"), "{valid:?}");
+        assert!(!valid.iter().any(|call| call == "K8ARER"), "{valid:?}");
     }
 
     #[test]
@@ -1006,8 +1006,8 @@ mod tests {
         assert!((moved.publish[0].frequency_khz - 14026.0).abs() < 1e-6);
     }
 
-    /// A loud K3AXLR leaks into the weak station 300 Hz up. That copy used to be
-    /// confirmed and sent to the logger as a second, `QSY` spot.
+    /// A loud K8AXLR leaks into the weak station 300 Hz up. That copy must not
+    /// be confirmed and sent to the logger as a second, `QSY` spot.
     #[test]
     fn a_weak_copy_beside_a_loud_one_is_not_a_qsy() {
         let mut ledger = CopyLedger::default();
@@ -1017,8 +1017,8 @@ mod tests {
             let at = 1_000 + n * 12;
             let update = ledger.observe(
                 &[
-                    spot("K3AXLR", 14025.4, 23.0, "CQ TEST K3AXLR K3AXLR"),
-                    spot("K3AXLR", 14025.7, 5.0, "TEST K3AXLR K3AXLR"),
+                    spot("K8AXLR", 14025.4, 23.0, "CQ TEST K8AXLR K8AXLR"),
+                    spot("K8AXLR", 14025.7, 5.0, "TEST K8AXLR K8AXLR"),
                 ],
                 at,
                 &master,
@@ -1038,14 +1038,14 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         let first = ledger.observe(
-            &[spot("K3AXLR", 14025.4, 20.0, "CQ TEST K3AXLR K3AXLR")],
+            &[spot("K8AXLR", 14025.4, 20.0, "CQ TEST K8AXLR K8AXLR")],
             1_000,
             &master,
             &cfg(),
         );
         assert_eq!(first.publish.len(), 1);
         let moved = ledger.observe(
-            &[spot("K3AXLR", 14025.8, 18.0, "CQ TEST K3AXLR K3AXLR")],
+            &[spot("K8AXLR", 14025.8, 18.0, "CQ TEST K8AXLR K8AXLR")],
             1_010,
             &master,
             &cfg(),
@@ -1054,20 +1054,20 @@ mod tests {
         assert_eq!(moved.publish[0].quality, SkimQuality::Qsy);
     }
 
-    /// 12 WPM: the first window holds `CQ DE W4AXAA`, the louder one a few
+    /// 12 WPM: the first window holds `CQ DE W8AXAA`, the louder one a few
     /// seconds later starts after the CQ. The spot keeps its CQ tag.
     #[test]
     fn a_slow_cq_keeps_its_cq_tag() {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         ledger.observe(
-            &[spot("W4AXAA", 14025.1, 25.0, "CQ DE W4AXAA E")],
+            &[spot("W8AXAA", 14025.1, 25.0, "CQ DE W8AXAA E")],
             1_009,
             &master,
             &cfg(),
         );
         let update = ledger.observe(
-            &[spot("W4AXAA", 14025.1, 26.0, "K DE W4AXAA W4AXAA")],
+            &[spot("W8AXAA", 14025.1, 26.0, "K DE W8AXAA W8AXAA")],
             1_013,
             &master,
             &cfg(),
@@ -1083,19 +1083,19 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         ledger.observe(
-            &[spot("W4AXAA", 14025.1, 12.0, "CQ DE W4AXAA")],
+            &[spot("W8AXAA", 14025.1, 12.0, "CQ DE W8AXAA")],
             1_000,
             &master,
             &cfg(),
         );
         let update = ledger.observe(
-            &[spot("W4AXAA", 14025.1, 20.0, "DE W4AXAA K")],
+            &[spot("W8AXAA", 14025.1, 20.0, "DE W8AXAA K")],
             1_060,
             &master,
             &cfg(),
         );
         assert_eq!(update.publish.len(), 1);
-        assert_eq!(crate::activity_tag(&update.publish[0].text, "W4AXAA"), "CQ");
+        assert_eq!(crate::activity_tag(&update.publish[0].text, "W8AXAA"), "CQ");
         assert!((update.publish[0].snr_db - 20.0).abs() < 1e-6);
     }
 }
@@ -1128,9 +1128,9 @@ mod fade_busts {
         let mut valid = Vec::new();
         let mut busted = Vec::new();
         for (t, call, text) in [
-            (1000, "N4AXZR", "CQ DE N4AXZR T4AXZR"),
-            (1025, "N4AXZH", "ENQ DE N4AXZH N4G"),
-            (1050, "N4AXZR", "CQ DE N4AXZR N4G"),
+            (1000, "N7AXZR", "CQ DE N7AXZR T7AXZR"),
+            (1025, "N7AXZH", "ENQ DE N7AXZH N7G"),
+            (1050, "N7AXZR", "CQ DE N7AXZR N7G"),
         ] {
             for p in l.observe(&[sp(call, text)], t, &m, &c).publish {
                 if p.quality == SkimQuality::Busted {
@@ -1140,6 +1140,6 @@ mod fade_busts {
                 }
             }
         }
-        assert_eq!(valid, vec!["N4AXZR".to_string()], "busted: {busted:?}");
+        assert_eq!(valid, vec!["N7AXZR".to_string()], "busted: {busted:?}");
     }
 }

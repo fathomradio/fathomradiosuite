@@ -1,7 +1,7 @@
 //! Reproducible decoder scenarios.
 //!
-//! SNR figures in this module are inside 500 Hz, the bandwidth a skimmer
-//! quotes. The generator's SNR is full-band, so each scenario converts.
+//! SNR figures in this module are inside 500 Hz, the bandwidth CW spotting
+//! networks quote. The generator's SNR is full-band, so each scenario converts.
 
 use std::time::Instant;
 
@@ -103,7 +103,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "10 WPM, +8 dB",
         rate,
         14.0,
-        &one("DE K3AXLR K", "K3AXLR", 900.0, 10.0, 8.0, rate),
+        &one("DE K8AXLR K", "K8AXLR", 900.0, 10.0, 8.0, rate),
         &[],
         false,
     ));
@@ -112,11 +112,11 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "50 WPM, +8 dB",
         rate,
         8.0,
-        &one("CQ DE K7AXSS K", "K7AXSS", 1500.0, 50.0, 8.0, rate),
+        &one("CQ DE K6AXSS K", "K6AXSS", 1500.0, 50.0, 8.0, rate),
         &[],
         false,
     ));
-    let mut hand = one("CQ DE N4AXZR K", "N4AXZR", 1100.0, 16.0, 8.0, rate);
+    let mut hand = one("CQ DE N7AXZR K", "N7AXZR", 1100.0, 16.0, 8.0, rate);
     hand[0].fist = Fist::Straight;
     hand[0].jitter = 0.22;
     rows.push(run(
@@ -128,7 +128,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         &[],
         false,
     ));
-    let mut faded = one("CQ DE NQ4AXZI K", "NQ4AXZI", 1300.0, 20.0, 8.0, rate);
+    let mut faded = one("CQ DE NQ7AXZI K", "NQ7AXZI", 1300.0, 20.0, 8.0, rate);
     faded[0].qsb_hz = 0.4;
     faded[0].qsb_depth = 0.75;
     rows.push(run(
@@ -145,7 +145,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "+10 dB plus 8 static crashes/s",
         rate,
         seconds,
-        &one("CQ DE W4AXAA K", "W4AXAA", 1000.0, 18.0, 10.0, rate),
+        &one("CQ DE W8AXAA K", "W8AXAA", 1000.0, 18.0, 10.0, rate),
         &[],
         true,
     ));
@@ -156,12 +156,12 @@ pub fn bench_rows() -> Vec<BenchRow> {
         seconds,
         &[
             machine(&fmt_cq("W1AW"), 1000.0, 24.0, snr_500(6.0, rate), 11),
-            machine(&fmt_cq("K3AXLR"), 1070.0, 28.0, snr_500(6.0, rate), 12),
+            machine(&fmt_cq("K8AXLR"), 1070.0, 28.0, snr_500(6.0, rate), 12),
         ],
         &[],
         false,
     ));
-    let mut chirpy = one("CQ DE K1JT K", "K1JT", 1400.0, 26.0, 8.0, rate);
+    let mut chirpy = one("CQ DE K1AXZT K", "K1AXZT", 1400.0, 26.0, 8.0, rate);
     chirpy[0].chirp_hz = 45.0;
     chirpy[0].clicks = true;
     rows.push(run(
@@ -241,20 +241,20 @@ fn fmt_cq(call: &str) -> String {
 fn pileup(rate: u32) -> Vec<Station> {
     let specs = [
         ("W1AW", "CQ TEST DE W1AW", 600.0, 28.0, 10.0, Fist::Machine),
-        ("K3AXLR", "W1AW DE K3AXLR 599 5", 980.0, 32.0, 4.0, Fist::Paddle),
-        ("N4AXZR", "CQ TEST DE N4AXZR", 1400.0, 22.0, 0.0, Fist::Straight),
+        ("K8AXLR", "W1AW DE K8AXLR 599 5", 980.0, 32.0, 4.0, Fist::Paddle),
+        ("N7AXZR", "CQ TEST DE N7AXZR", 1400.0, 22.0, 0.0, Fist::Straight),
         (
-            "K7AXSS",
-            "N4AXZR DE K7AXSS 599 10",
+            "K6AXSS",
+            "N7AXZR DE K6AXSS 599 10",
             1750.0,
             36.0,
             8.0,
             Fist::Machine,
         ),
-        ("NQ4AXZI", "CQ TEST DE NQ4AXZI", 2100.0, 18.0, -4.0, Fist::Paddle),
+        ("NQ7AXZI", "CQ TEST DE NQ7AXZI", 2100.0, 18.0, -4.0, Fist::Paddle),
         (
-            "W4AXAA",
-            "NQ4AXZI DE W4AXAA 599 15",
+            "W8AXAA",
+            "NQ7AXZI DE W8AXAA 599 15",
             2500.0,
             30.0,
             6.0,
@@ -438,7 +438,7 @@ pub fn bench_cpu(sample_rate: u32, seconds: f32) -> CpuRow {
     let count = 16usize;
     for i in 0..count {
         let freq = 800.0 + (nyquist - 1600.0) * i as f32 / (count as f32 - 1.0);
-        let call = ["W1AW", "K3AXLR", "N4AXZR", "K7AXSS", "NQ4AXZI", "W4AXAA"][i % 6];
+        let call = ["W1AW", "K8AXLR", "N7AXZR", "K6AXSS", "NQ7AXZI", "W8AXAA"][i % 6];
         stations.push(machine(
             &format!("CQ DE {call} {call} K"),
             freq,

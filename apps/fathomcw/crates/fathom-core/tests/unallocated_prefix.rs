@@ -42,7 +42,7 @@ fn a_twice_copied_unallocated_prefix_stays_unconfirmed() {
     let real = heard("CQ DE K1ABC K1ABC K", "K1ABC");
     assert_eq!(published_after_two_copies(&real), vec!["K1ABC".to_string()]);
 
-    // The decoder itself no longer offers the bust as a spot...
+    // The decoder itself does not offer the bust as a spot...
     let mut station = Station::new("CQ DE D1ADC D1ADC K", 700.0, 22.0, 20.0);
     station.start_sec = 0.5;
     let audio = render_audio(&[station], RATE, 9.0, 0.02, 7);

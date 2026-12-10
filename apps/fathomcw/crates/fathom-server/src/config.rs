@@ -476,14 +476,14 @@ mod tests {
         let file: FileConfig = toml::from_str(
             r#"
             dial-khz = 10100
-            audio-device = "DAX"
+            audio-device = "SDR Audio"
             api-token = "t"
             "#,
         )
         .unwrap();
         let settings = resolve(&ServeOverrides::default(), &file, None).unwrap();
         assert_eq!(settings.dial_khz, 10100.0);
-        assert_eq!(settings.audio_device.as_deref(), Some("DAX"));
+        assert_eq!(settings.audio_device.as_deref(), Some("SDR Audio"));
         assert_eq!(settings.api_token.as_deref(), Some("t"));
     }
 

@@ -4,28 +4,28 @@ import { deviceCameBack, deviceLabel, micConstraints, rememberedDevice } from ".
 import { readSettings, writeSettings } from "./src/ui-settings.ts"
 
 test("a saved microphone is kept only while it is still attached", () => {
-  const devices = [{ deviceId: "dax", label: "DAX Audio RX 1" }]
-  assert.equal(rememberedDevice("dax", devices), "dax")
+  const devices = [{ deviceId: "sdr", label: "SDR Audio RX 1" }]
+  assert.equal(rememberedDevice("sdr", devices), "sdr")
   assert.equal(rememberedDevice("gone", devices), "")
   assert.equal(rememberedDevice(null, devices), "")
-  assert.equal(rememberedDevice("dax", [{ deviceId: "", label: "" }]), "dax")
+  assert.equal(rememberedDevice("sdr", [{ deviceId: "", label: "" }]), "sdr")
 })
 
 test("microphone capture leaves the CW tone alone", () => {
-  const chosen = micConstraints("dax")
+  const chosen = micConstraints("sdr")
   assert.equal(chosen.echoCancellation, false)
   assert.equal(chosen.noiseSuppression, false)
   assert.equal(chosen.autoGainControl, false)
-  assert.deepEqual(chosen.deviceId, { exact: "dax" })
+  assert.deepEqual(chosen.deviceId, { exact: "sdr" })
   assert.equal("deviceId" in micConstraints(""), false)
 })
 
 test("a lost input reopens only when that device is listed again", () => {
-  const builtin = { deviceId: "builtin", label: "MacBook Microphone" }
-  const dax = { deviceId: "dax", label: "DAX Audio RX 1" }
-  assert.equal(deviceCameBack("dax", [builtin]), false)
-  assert.equal(deviceCameBack("dax", [builtin, dax]), true)
-  assert.equal(deviceCameBack("dax", [{ deviceId: "", label: "" }]), false)
+  const builtin = { deviceId: "builtin", label: "Built-in Microphone" }
+  const sdr = { deviceId: "sdr", label: "SDR Audio RX 1" }
+  assert.equal(deviceCameBack("sdr", [builtin]), false)
+  assert.equal(deviceCameBack("sdr", [builtin, sdr]), true)
+  assert.equal(deviceCameBack("sdr", [{ deviceId: "", label: "" }]), false)
   assert.equal(deviceCameBack("", []), false)
   assert.equal(deviceCameBack("", [builtin]), true)
 })

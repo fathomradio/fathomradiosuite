@@ -81,12 +81,12 @@ function spot(call: string, khz: number, wpm = 20): Spot {
 
 test("spots age out, sort, and export to CSV and ADIF", () => {
   const now = 10_000
-  let rows = mergeSpots([], [spot("W1AW", 7000.4), spot("K3AXLR", 14025)], now, 1000)
+  let rows = mergeSpots([], [spot("W1AW", 7000.4), spot("K8AXLR", 14025)], now, 1000)
   rows = mergeSpots(rows, [spot("W1AW", 7000.4)], now + 2000, 1000)
   assert.equal(rows.length, 1)
   assert.equal(rows[0].callsign, "W1AW")
   const tracked = [
-    { ...spot("K3AXLR", 14025, 30), seenAt: 1 },
+    { ...spot("K8AXLR", 14025, 30), seenAt: 1 },
     { ...spot("W1AW", 7000.4, 18), seenAt: 2 },
   ] as TrackedSpot[]
   const sorted = sortSpots(tracked, { band: "", call: "", validity: "all", sort: "khz", descending: false })
@@ -135,12 +135,12 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.deepEqual([...unsureCalls("UR RST IS7AXON NAME JOE", [])], ["IS7AXON"])
   // A confirmed call stays plain, in its portable form too.
   assert.equal(unsureCalls("CQ W1AW/4 K", ["W1AW"]).size, 0)
-  assert.equal(unsureCalls("DE K3AXLR K", ["", "K3AXLR"]).size, 0)
+  assert.equal(unsureCalls("DE K8AXLR K", ["", "K8AXLR"]).size, 0)
   assert.deepEqual([...unsureCalls("CQ DE DL1AIAM", [])], ["DL1AIAM"])
   // Words that are not call-shaped are never marked.
   assert.equal(unsureCalls("CQ TEST 5NN TU EEE", []).size, 0)
   // A confirmed call with more run into it is its misread, even sent twice.
-  assert.deepEqual([...unsureCalls("TESTK3AXLR K3AXLR TESTK3AXLR", ["K3AXLR"])], ["TESTK3AXLR"])
+  assert.deepEqual([...unsureCalls("TESTK8AXLR K8AXLR TESTK8AXLR", ["K8AXLR"])], ["TESTK8AXLR"])
   assert.deepEqual([...unsureCalls("CQ K1ABCK K1ABC", ["K1ABC"])], ["K1ABCK"])
   // So is a word a letter or two off it, call-shaped or not.
   assert.deepEqual([...unsureCalls("K1ABC KWMABC TEST", ["K1ABC"])], ["KWMABC"])
@@ -160,8 +160,8 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.equal(unsureCalls("CQ VP2E/W1AW DL/W1AW", ["W1AW/4"]).size, 0)
   // A portable sign beside a confirmed call area is not its misread.
   assert.equal(unsureCalls("CQ W1AW/P W1AW/QRP", ["W1AW/4"]).size, 0)
-  // A four-letter call only counts whole: K3AXLS beside K3AXLR is not taken for it.
-  assert.equal(unsureCalls("K3AXLS K3AXLS", ["K3AXLR"]).size, 0)
+  // A four-letter call only counts whole: K8AXLS beside K8AXLR is not taken for it.
+  assert.equal(unsureCalls("K8AXLS K8AXLS", ["K8AXLR"]).size, 0)
   const pieces = copyPieces("CQ W9AXYZ W9AXYE", ["W9AXYZ"])
   assert.equal(pieces.map((piece) => piece.text).join(""), "CQ W9AXYZ W9AXYE")
   assert.deepEqual(

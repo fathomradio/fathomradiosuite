@@ -563,7 +563,7 @@ mod tests {
     fn finds_two_tones() {
         let stations = vec![
             Station::new("CQ CQ DE W1AW W1AW K", 700.0, 20.0, 20.0),
-            Station::new("CQ DX DE N4AXZR N4AXZR K", 1400.0, 18.0, 16.0),
+            Station::new("CQ DX DE N7AXZR N7AXZR K", 1400.0, 18.0, 16.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 7);
         let stft = stft_real(&audio, 8_000);
@@ -598,7 +598,7 @@ mod tests {
     fn two_fists_seventy_hertz_apart_both_stay() {
         let stations = vec![
             Station::new("CQ TEST DE W1AW W1AW", 1000.0, 24.0, 18.0),
-            Station::new("CQ TEST DE K3AXLR K3AXLR", 1070.0, 28.0, 18.0),
+            Station::new("CQ TEST DE K8AXLR K8AXLR", 1070.0, 28.0, 18.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 11);
         let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
@@ -615,10 +615,10 @@ mod tests {
     fn strong_band(extra: Option<Station>, rate: u32) -> Vec<f32> {
         // A loud, hard-keyed 36 WPM machine next to a 30 WPM paddle. On a
         // 48 kHz sound card the machine's keying sidebands, about 200 Hz either
-        // side, used to come out as extra copies of the same station.
-        let mut fast = Station::new("CQ DE K7AXSS K7AXSS K CQ DE K7AXSS K7AXSS K", 2720.0, 36.0, 16.0);
+        // side, must not come out as extra copies of the same station.
+        let mut fast = Station::new("CQ DE K6AXSS K6AXSS K CQ DE K6AXSS K6AXSS K", 2720.0, 36.0, 16.0);
         fast.seed = 25;
-        let mut other = Station::new("CQ TEST DE K3AXLR K3AXLR CQ TEST DE K3AXLR", 2240.0, 30.0, 16.0);
+        let mut other = Station::new("CQ TEST DE K8AXLR K8AXLR CQ TEST DE K8AXLR", 2240.0, 30.0, 16.0);
         other.seed = 24;
         other.fist = crate::generate::Fist::Paddle;
         let mut stations = vec![fast, other];
@@ -642,7 +642,7 @@ mod tests {
     #[test]
     fn a_weak_station_beside_a_loud_one_is_kept() {
         // Same distance as a sideband, but alone on that side: a real station.
-        let mut weak = Station::new("CQ DE W4AXAA W4AXAA K", 2930.0, 18.0, 4.0);
+        let mut weak = Station::new("CQ DE W8AXAA W8AXAA K", 2930.0, 18.0, 4.0);
         weak.seed = 26;
         let audio = strong_band(Some(weak), 48_000);
         let found = detect_signals(&stft_real(&audio, 48_000), 1.0);

@@ -186,7 +186,8 @@ export function recordingName(at: Date, dialKhz: number, iq: boolean): string {
 
 /**
  * The dial or centre in a recording's name, in kHz: Fathom's `7025.000kHz`,
- * HDSDR's `_7025kHz_`, or SDR#'s `_7025000Hz_`. Null when there is none.
+ * or the `_7025kHz_` and `_7025000Hz_` forms common in SDR recordings. Null
+ * when there is none.
  */
 export function dialFromName(name: string): number | null {
   const khz = /(?:^|[^0-9.])(\d{3,6}(?:\.\d+)?)\s*khz/i.exec(name)
@@ -196,7 +197,7 @@ export function dialFromName(name: string): number | null {
   return null
 }
 
-/** A stereo WAV that holds I/Q: `-iq.wav`, HDSDR `_RF.wav`, SDR# `_IQ.wav` or `baseband`. */
+/** A stereo WAV that holds I/Q: `-iq.wav`, `_RF.wav`, `_IQ.wav` or `baseband` in the name. */
 export function isIqWavName(name: string): boolean {
   const lower = name.toLowerCase()
   if (!lower.endsWith(".wav")) return false

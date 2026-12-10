@@ -49,7 +49,7 @@ impl Station {
             return Err("PSK Reporter needs your own callsign".into());
         }
         let grid = normalize_grid(grid)
-            .ok_or("PSK Reporter needs your grid square, like FN42 or FN42hn")?;
+            .ok_or("PSK Reporter needs your grid square, like FN31 or FN31pr")?;
         Ok(Self {
             call,
             grid,
@@ -59,7 +59,7 @@ impl Station {
     }
 }
 
-/// `fn42HN` → `FN42hn`. Four or six characters, else None.
+/// `fn31HN` → `FN31pr`. Four or six characters, else None.
 pub fn normalize_grid(grid: &str) -> Option<String> {
     let g: Vec<char> = grid.trim().chars().collect();
     if g.len() != 4 && g.len() != 6 {
@@ -569,7 +569,7 @@ mod tests {
     use super::*;
 
     fn station() -> Station {
-        Station::new("n1mm", "fn42hn", "Dipole", "Fathom 0.1.0").unwrap()
+        Station::new("k1abc", "fn31pr", "Dipole", "Fathom 0.1.0").unwrap()
     }
 
     fn report(call: &str, hz: u64) -> Report {
@@ -583,13 +583,13 @@ mod tests {
 
     #[test]
     fn station_needs_a_real_call_and_grid() {
-        assert_eq!(station().call, "N1MM");
-        assert_eq!(station().grid, "FN42hn");
-        assert!(Station::new("", "FN42", "", "x").is_err());
-        assert!(Station::new("N0CALL", "FN42", "", "x").is_err());
-        assert!(Station::new("K1JT", "", "", "x").is_err());
-        assert!(Station::new("K1JT", "ZZ42", "", "x").is_err());
-        assert!(Station::new("K1JT", "FN4", "", "x").is_err());
+        assert_eq!(station().call, "K1ABC");
+        assert_eq!(station().grid, "FN31pr");
+        assert!(Station::new("", "FN31", "", "x").is_err());
+        assert!(Station::new("N0CALL", "FN31", "", "x").is_err());
+        assert!(Station::new("K1AXZT", "", "", "x").is_err());
+        assert!(Station::new("K1AXZT", "ZZ42", "", "x").is_err());
+        assert!(Station::new("K1AXZT", "FN4", "", "x").is_err());
         assert_eq!(normalize_grid("io91WM").as_deref(), Some("IO91wm"));
     }
 
@@ -619,11 +619,11 @@ mod tests {
     #[test]
     fn datagram_round_trips_and_is_padded() {
         let reports = vec![
-            report("K1JT", 14_025_300),
+            report("K1AXZT", 14_025_300),
             report("VP8AXLP/MM", 144_050_120),
             Report {
                 snr_db: -5,
-                ..report("W4AXAA", 7_011_000)
+                ..report("W8AXAA", 7_011_000)
             },
         ];
         let packet = encode(&station(), &reports, true, 1_765_000_123, 3, 0xDEADBEEF);
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(decode_reports(&packet), reports);
         // The receiver record carries call, grid, software and antenna.
         let text = String::from_utf8_lossy(&packet);
-        for part in ["N1MM", "FN42hn", "Fathom 0.1.0", "Dipole"] {
+        for part in ["K1ABC", "FN31pr", "Fathom 0.1.0", "Dipole"] {
             assert!(text.contains(part), "{part}");
         }
     }
@@ -653,9 +653,9 @@ mod tests {
     fn batches_wait_five_minutes_and_skip_repeats() {
         let start = 1_765_000_000;
         let mut batcher = Batcher::new(start, 42);
-        assert!(batcher.offer(report("K1JT", 14_025_000), start));
+        assert!(batcher.offer(report("K1AXZT", 14_025_000), start));
         assert!(
-            !batcher.offer(report("K1JT", 14_026_000), start + 1),
+            !batcher.offer(report("K1AXZT", 14_026_000), start + 1),
             "already queued"
         );
         assert!(batcher.take(&station(), start + 5).is_none(), "not due yet");
@@ -666,21 +666,21 @@ mod tests {
             first.len() > 16 + 52 + 44,
             "templates in the first datagram"
         );
-        assert!(batcher.offer(report("W4AXAA", 7_030_000), t1 + 1));
+        assert!(batcher.offer(report("W8AXAA", 7_030_000), t1 + 1));
         assert!(
             batcher.take(&station(), t1 + 2).is_none(),
             "five minutes between datagrams"
         );
         assert!(
-            !batcher.offer(report("K1JT", 14_025_000), t1 + 100),
+            !batcher.offer(report("K1AXZT", 14_025_000), t1 + 100),
             "five-minute rule"
         );
         assert!(
-            !batcher.offer(report("K1JT", 14_025_000), t1 + 1000),
+            !batcher.offer(report("K1AXZT", 14_025_000), t1 + 1000),
             "hourly rule on the same band"
         );
         assert!(
-            batcher.offer(report("K1JT", 7_025_000), t1 + 1000),
+            batcher.offer(report("K1AXZT", 7_025_000), t1 + 1000),
             "a new band is news"
         );
         let second = batcher.take(&station(), t1 + 1001).unwrap();
@@ -724,7 +724,7 @@ mod tests {
         let mut now = start;
         for n in 0..5 {
             now += 400;
-            batcher.offer(report(&format!("K{n}JT"), 14_025_000), now);
+            batcher.offer(report(&format!("K{n}ZT"), 14_025_000), now);
             lens.push(batcher.take(&station(), now + 100).unwrap().len());
             now += 100;
         }
@@ -744,14 +744,14 @@ mod tests {
         let reporter =
             PskReporter::start_to("Fathom test", server.local_addr().unwrap().to_string());
         let spot = Spot {
-            callsign: "K1JT".into(),
+            callsign: "K1AXZT".into(),
             frequency_khz: 14025.0,
             rf_hz: 14_025_040.0,
             frequency_hz: 600.0,
             wpm: 22.0,
             snr_db: 18.4,
             time_utc: "1200".into(),
-            text: "CQ K1JT".into(),
+            text: "CQ K1AXZT".into(),
             confirmed: true,
             copies: 2,
             copies_needed: 2,
@@ -761,15 +761,15 @@ mod tests {
         reporter.offer(&[spot.clone()]);
         assert!(!reporter.status().enabled);
         assert_eq!(reporter.status().queued, 0, "nothing is kept while off");
-        assert!(reporter.configure(true, "N0CALL", "FN42", "").is_err());
-        reporter.configure(true, "N1MM", "FN42", "").unwrap();
+        assert!(reporter.configure(true, "N0CALL", "FN31", "").is_err());
+        reporter.configure(true, "K1ABC", "FN31", "").unwrap();
         reporter.offer(&[spot]);
         reporter.force_due();
         let mut buf = [0u8; 2048];
         let (n, _) = server.recv_from(&mut buf).expect("datagram");
         let reports = decode_reports(&buf[..n]);
         assert_eq!(reports.len(), 1);
-        assert_eq!(reports[0].call, "K1JT");
+        assert_eq!(reports[0].call, "K1AXZT");
         assert_eq!(reports[0].hz, 14_025_040);
         assert_eq!(reports[0].snr_db, 18);
         std::thread::sleep(Duration::from_millis(1200));

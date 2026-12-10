@@ -1,7 +1,7 @@
-//! Local telnet spot port for N1MM+ and an RBN Aggregator.
+//! Local telnet spot port for contest loggers and spot aggregators.
 //!
-//! The session speaks the same prompt, `DX de` columns, and `SKIMMER/SETT`
-//! reply those programs already send to a skimmer. It never opens a connection
+//! The session speaks the prompt, `DX de` columns, and `SKIMMER/SETT` reply
+//! that those programs expect from a local skimmer. It never opens a connection
 //! of its own.
 
 use parking_lot::Mutex;
@@ -35,7 +35,7 @@ pub struct TelnetIdentity {
 }
 
 /// A logger's color for a call, from `SKIMMER/STATUS <call> <kHz> <code>`.
-/// CW Skimmer's codes: `DUPE` worked on this band, `NEWCTY` an all-time new
+/// Standard skimmer codes: `DUPE` worked on this band, `NEWCTY` an all-time new
 /// country, `BNDCTY` a new country on this band, `NOTCFM` worked but not
 /// confirmed. Any other code clears the call.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,7 +113,7 @@ impl LoggerDesk {
 /// How long a telnet spot is kept, and how many.
 pub const HISTORY_MAX_AGE: Duration = Duration::from_secs(30 * 60);
 pub const HISTORY_MAX_COUNT: usize = 500;
-/// CW Skimmer Server does not dump its whole log on login. A short tail is enough
+/// The whole log is not dumped on login. A short tail is enough
 /// for a client that connects a moment late; `SH/DX` still reads the capped log.
 pub const LOGIN_REPLAY: usize = 10;
 
@@ -455,8 +455,8 @@ fn arm_keepalive(stream: &TcpStream) -> io::Result<()> {
 }
 
 /// A callsign, optionally with a cluster SSID (`W1AW-1`). Loggers that
-/// share one skimmer (N1MM+ next to the RBN Aggregator, SO2R, DXLab plus
-/// N1MM+) log in with `-1`, `-2`, ... so each session is distinct.
+/// share one skimmer (a logger next to a spot aggregator, or two loggers on
+/// an SO2R station) log in with `-1`, `-2`, ... so each session is distinct.
 fn login_call_ok(call: &str) -> bool {
     let bare = match call.rsplit_once('-') {
         Some((head, ssid))
@@ -516,7 +516,7 @@ pub fn band_of(khz: f64) -> &'static str {
     }
 }
 
-/// The line CW Skimmer sends to every client when the operator clicks a call.
+/// The skimmer line sent to every client when the operator clicks a call.
 /// Loggers read it to put the call in their entry window (`call` empty for a
 /// click on an empty part of the band).
 #[must_use]
@@ -919,17 +919,17 @@ impl SpotGate {
 mod tests {
 
     #[test]
-    fn click_announcement_matches_cw_skimmer() {
+    fn click_announcement_matches_the_skimmer_format() {
         assert_eq!(
-            click_line_at("ti8/dl4mo", 14012.94, "2014"),
-            "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL4AXMO\" at 14012.9"
+            click_line_at("ti8/dl1abc", 14012.94, "2014"),
+            "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL1AABC\" at 14012.9"
         );
         assert_eq!(
-            click_line_at("K1\"JT", 7030.0, "0000"),
-            "To ALL de SKIMMER <0000Z> : Clicked on \"K1JT\" at 7030.0"
+            click_line_at("K1\"ZT", 7030.0, "0000"),
+            "To ALL de SKIMMER <0000Z> : Clicked on \"K1AXZT\" at 7030.0"
         );
-        assert!(is_announcement(&click_line("K1JT", 7030.0)));
-        assert!(!ClientFilter::default().allows(&click_line("K1JT", 7030.0)));
+        assert!(is_announcement(&click_line("K1AXZT", 7030.0)));
+        assert!(!ClientFilter::default().allows(&click_line("K1AXZT", 7030.0)));
     }
 
     use super::*;
@@ -1012,7 +1012,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn n1mm_columns_and_aggregator_comment_parse() {
+    async fn logger_columns_and_aggregator_comment_parse() {
         let (tx, _) = broadcast::channel(8);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1024,7 +1024,7 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let _ = session(socket, incoming.subscribe(), past, &who, None).await;
         });
-        let (mut lines, mut write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W8AXAA").await;
         let line = spot("W1AW", "CQ CQ DE W1AW W1AW", SkimQuality::Valid);
         history.lock().push(line.clone());
         tx.send(line.clone()).unwrap();
@@ -1121,7 +1121,7 @@ mod tests {
         });
         let (mut lines, mut write) = read_prompt_and_call(addr, "W1AW").await;
         for line in [
-            "SKIMMER/STATUS S51WO 14017.0 DUPE",
+            "SKIMMER/STATUS S52AB 14017.0 DUPE",
             "skimmer/status vp8ldx/p 14025.0 newcty",
             "SKIMMER/STATUS K1ABC 7025.0 NOTCFM",
             "SKIMMER/STATUS K1ABC 7025.0 NONE",
@@ -1139,13 +1139,13 @@ mod tests {
             .iter()
             .map(|mark| (mark.call.as_str(), mark.code.as_str()))
             .collect();
-        assert_eq!(codes, vec![("S51WO", "DUPE"), ("VP8ALDX", "NEWCTY")]);
+        assert_eq!(codes, vec![("S52AB", "DUPE"), ("VP8ALDX", "NEWCTY")]);
         assert!((marks[0].khz - 14017.0).abs() < 1e-9);
 
         write.write_all(b"SKIMMER/STOP\r\n").await.unwrap();
         lines.read_line(&mut String::new()).await.unwrap();
         assert!(logger.stopped());
-        tx.send(spot("K3AXLR", "CQ DE K3AXLR K3AXLR", SkimQuality::Valid))
+        tx.send(spot("K8AXLR", "CQ DE K8AXLR K8AXLR", SkimQuality::Valid))
             .unwrap();
         let held = timeout(
             Duration::from_millis(150),
@@ -1191,15 +1191,15 @@ mod tests {
             }
         });
         let (mut a_lines, _a_write) = read_prompt_and_call(addr, "W1AW").await;
-        let (mut b_lines, _b_write) = read_prompt_and_call(addr, "N4AXZR").await;
-        tx.send(spot("K3AXLR", "CQ DE K3AXLR K3AXLR", SkimQuality::Valid))
+        let (mut b_lines, _b_write) = read_prompt_and_call(addr, "N7AXZR").await;
+        tx.send(spot("K8AXLR", "CQ DE K8AXLR K8AXLR", SkimQuality::Valid))
             .unwrap();
         let mut a = String::new();
         let mut b = String::new();
         a_lines.read_line(&mut a).await.unwrap();
         b_lines.read_line(&mut b).await.unwrap();
-        assert_eq!(parse_skimmer_spot(a.trim()).unwrap().call, "K3AXLR");
-        assert_eq!(parse_skimmer_spot(b.trim()).unwrap().call, "K3AXLR");
+        assert_eq!(parse_skimmer_spot(a.trim()).unwrap().call, "K8AXLR");
+        assert_eq!(parse_skimmer_spot(b.trim()).unwrap().call, "K8AXLR");
     }
 
     #[tokio::test]
@@ -1225,7 +1225,7 @@ mod tests {
         let mut lines = BufReader::new(read);
         let banner = gather_until(&mut lines, PROMPT_CALL).await;
         assert!(banner.contains(PROMPT_CALL));
-        write.write_all(b"W4AXAA\r\n").await.unwrap();
+        write.write_all(b"W8AXAA\r\n").await.unwrap();
         let password = gather_until(&mut lines, PROMPT_PASSWORD).await;
         assert!(password.contains(PROMPT_PASSWORD), "{password}");
         write.write_all(b"nope\r\n").await.unwrap();
@@ -1372,7 +1372,7 @@ mod tests {
         let history = Arc::new(Mutex::new(SpotHistory::new()));
         // Subscribed at connect, the way `serve` does, before the spot goes out.
         let rx = tx.subscribe();
-        let line = spot("K7AXSS", "CQ DE K7AXSS K7AXSS", SkimQuality::Valid);
+        let line = spot("K6AXSS", "CQ DE K6AXSS K6AXSS", SkimQuality::Valid);
         history.lock().push(line.clone());
         tx.send(line.clone()).unwrap();
         let past = Arc::clone(&history);
@@ -1381,7 +1381,7 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let _ = session(socket, rx, past, &who, None).await;
         });
-        let (mut lines, _write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let (mut lines, _write) = read_prompt_and_call(addr, "W8AXAA").await;
         let mut seen = 0;
         loop {
             let mut got = String::new();
@@ -1416,7 +1416,7 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let _ = session(socket, tx.subscribe(), past, &who, None).await;
         });
-        let (mut lines, mut write) = read_prompt_and_call(addr, "W4AXAA").await;
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W8AXAA").await;
         let mut replayed = 0;
         loop {
             let mut line = String::new();

@@ -8,8 +8,8 @@ use fathom_core::{
 fn band() -> (Vec<f32>, u32) {
     let rate = 8_000;
     let stations = [
-        Station::new("CQ CQ DE K1JT/4 K1JT/4 K", 700.0, 24.0, 18.0),
-        Station::new("K1JT DE NQ4AXZI TU 73 <SK> NQ4AXZI", 1_400.0, 22.0, 18.0),
+        Station::new("CQ CQ DE K1AXZT/4 K1AXZT/4 K", 700.0, 24.0, 18.0),
+        Station::new("K1AXZT DE NQ7AXZI TU 73 <SK> NQ7AXZI", 1_400.0, 22.0, 18.0),
     ];
     (render_audio(&stations, rate, 16.0, 0.02, 5), rate)
 }
@@ -25,7 +25,7 @@ fn offline_copy_keeps_the_suffix_and_the_prosign() {
     let analysis = analyze_audio(&audio, rate, &opts);
     let texts: Vec<&str> = analysis.channels.iter().map(|c| c.text.as_str()).collect();
     assert!(
-        analysis.spots.iter().any(|spot| spot.callsign == "K1JT/4"),
+        analysis.spots.iter().any(|spot| spot.callsign == "K1AXZT/4"),
         "spots {:?}\ncopy {texts:?}",
         analysis
             .spots
@@ -34,11 +34,11 @@ fn offline_copy_keeps_the_suffix_and_the_prosign() {
             .collect::<Vec<_>>()
     );
     assert!(
-        !analysis.spots.iter().any(|spot| spot.callsign == "K1JT"),
+        !analysis.spots.iter().any(|spot| spot.callsign == "K1AXZT"),
         "the bare call should not be a second spot"
     );
     assert!(texts.iter().any(|t| t.contains("<SK>")), "{texts:?}");
-    assert!(analysis.spots.iter().any(|spot| spot.callsign == "NQ4AXZI"));
+    assert!(analysis.spots.iter().any(|spot| spot.callsign == "NQ7AXZI"));
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn live_monitor_keeps_the_suffix_with_the_blanker_on() {
             spots.extend(monitor.push_real(&vec![0.0; rate as usize / 2]).spots);
         }
         let calls: Vec<&str> = spots.iter().map(|s| s.callsign.as_str()).collect();
-        assert!(calls.contains(&"K1JT/4"), "{level:?}: {calls:?}");
-        assert!(!calls.contains(&"K1JT"), "{level:?}: {calls:?}");
+        assert!(calls.contains(&"K1AXZT/4"), "{level:?}: {calls:?}");
+        assert!(!calls.contains(&"K1AXZT"), "{level:?}: {calls:?}");
         let copy: Vec<&str> = monitor.channels().iter().map(|c| c.text.as_str()).collect();
         assert!(
             copy.iter().any(|t| t.contains("<SK>")),

@@ -28,19 +28,19 @@ function spot(call: string, hz: number, confirmed: boolean): Spot {
 test("each trace is named by the call it sends, a confirmed spot winning", () => {
   const marks = stationMarks(
     [
-      channel(3, 1300, "CQ TEST DE K3AXLR K3AXLR", ["K3AXLR"]),
+      channel(3, 1300, "CQ TEST DE K8AXLR K8AXLR", ["K8AXLR"]),
       channel(1, 600, "TU 5NN", []),
-      channel(2, 900, "DE N4AXZR N4AXZR K", ["N4AXZR"]),
+      channel(2, 900, "DE N7AXZR N7AXZR K", ["N7AXZR"]),
     ],
-    [spot("W1AW", 605, true), spot("N4AXZQ", 900, false)],
+    [spot("W1AW", 605, true), spot("N7AXZQ", 900, false)],
     rfOf,
   )
   assert.deepEqual(
     marks.map((m) => [m.id, m.call, m.confirmed, m.calling]),
     [
       [1, "W1AW", true, false],
-      [2, "N4AXZR", false, false],
-      [3, "K3AXLR", false, true],
+      [2, "N7AXZR", false, false],
+      [3, "K8AXLR", false, true],
     ],
   )
   assert.equal(marks[0].rfHz, 7_025_000)
@@ -48,11 +48,11 @@ test("each trace is named by the call it sends, a confirmed spot winning", () =>
 
 test("a clipped call loses to the one heard more often", () => {
   const [mark] = stationMarks(
-    [channel(1, 2720, "CQ DE K7S K7AXSS K", ["K7S", "K7AXSS"])],
-    [spot("K7AXSS", 2720, false), spot("K7S", 2722, false), spot("K7AXSS", 2719, false)],
+    [channel(1, 2720, "CQ DE K6S K6AXSS K", ["K6S", "K6AXSS"])],
+    [spot("K6AXSS", 2720, false), spot("K6S", 2722, false), spot("K6AXSS", 2719, false)],
     rfOf,
   )
-  assert.equal(mark.call, "K7AXSS")
+  assert.equal(mark.call, "K6AXSS")
 })
 
 test("up and down step to the next station, and stop at the band edge", () => {
@@ -67,10 +67,10 @@ test("up and down step to the next station, and stop at the band edge", () => {
 })
 
 test("copy is split so calls, cue words and reports stand out", () => {
-  const parts = markCopy("CQ TEST DE K3AXLR K3AXLR 5NN 599 TU", ["K3AXLR"])
+  const parts = markCopy("CQ TEST DE K8AXLR K8AXLR 5NN 599 TU", ["K8AXLR"])
   const kinds = parts.filter((p) => p.text.trim()).map((p) => `${p.text}:${p.kind}`)
-  assert.deepEqual(kinds, ["CQ:cue", "TEST:cue", "DE:cue", "K3AXLR:call", "K3AXLR:call", "5NN:report", "599:report", "TU:cue"])
-  assert.equal(parts.map((p) => p.text).join(""), "CQ TEST DE K3AXLR K3AXLR 5NN 599 TU")
+  assert.deepEqual(kinds, ["CQ:cue", "TEST:cue", "DE:cue", "K8AXLR:call", "K8AXLR:call", "5NN:report", "599:report", "TU:cue"])
+  assert.equal(parts.map((p) => p.text).join(""), "CQ TEST DE K8AXLR K8AXLR 5NN 599 TU")
 })
 
 test("a filtered receiver's passband is found, so the view can fit it", () => {

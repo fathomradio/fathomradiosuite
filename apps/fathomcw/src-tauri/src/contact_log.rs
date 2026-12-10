@@ -1,8 +1,9 @@
-//! Contacts N1MM Logger+ broadcasts as it logs them, so spots can be marked as
-//! dupes and new multipliers without importing the log again.
+//! Contact broadcasts a contest logger sends over UDP as it logs, so spots can
+//! be marked as dupes and new multipliers without importing the log again.
 //!
-//! In N1MM+: Config → Configure Ports… → Broadcast Data → tick Contacts and add
-//! `127.0.0.1:12060`. Off until the operator turns it on in Fathom. It only
+//! The logger's contact broadcast is pointed at `127.0.0.1:12060` (the usual
+//! port for these `<contactinfo>` packets). Off until the operator turns it on
+//! in Fathom. It only
 //! listens on this computer (or the LAN address the operator types); nothing
 //! is sent anywhere.
 
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-/// One change to the log, in the order N1MM+ sent them.
+/// One change to the log, in the order the logger sent them.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogEvent {
@@ -36,7 +37,7 @@ pub struct LogStatus {
 }
 
 #[derive(Default)]
-pub struct N1mmLog {
+pub struct ContactLog {
     inner: Mutex<Option<Running>>,
     events: Arc<Mutex<Vec<LogEvent>>>,
     seq: Arc<AtomicU64>,
@@ -49,7 +50,7 @@ struct Running {
     stop: Arc<AtomicBool>,
 }
 
-impl N1mmLog {
+impl ContactLog {
     /// Start listening on `address`, or stop with `None`.
     pub fn listen(&self, address: Option<&str>) -> LogStatus {
         let mut inner = self.inner.lock();
@@ -67,7 +68,7 @@ impl N1mmLog {
                     let seq = Arc::clone(&self.seq);
                     let received = Arc::clone(&self.received);
                     std::thread::Builder::new()
-                        .name("fathom-n1mm".into())
+                        .name("fathom-contact-log".into())
                         .spawn(move || receive(socket, thread_stop, events, seq, received))
                         .ok();
                     *inner = Some(Running {
@@ -186,7 +187,7 @@ fn tag(xml: &str, name: &str) -> String {
     xml[start..end].trim().to_string()
 }
 
-/// N1MM+ sends the band in MHz (`14`, `3.5`, or `3,5` with a comma locale) and
+/// The logger sends the band in MHz (`14`, `3.5`, or `3,5` with a comma locale) and
 /// `rxfreq` in tens of hertz.
 fn band_from(band: &str, rxfreq: &str) -> String {
     let mhz: f64 = band.replace(',', ".").parse().unwrap_or(0.0);
@@ -222,14 +223,14 @@ mod tests {
 
     const INFO: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <contactinfo>
-  <app>N1MM</app>
+  <app>Logger</app>
   <contestname>CQWWCW</contestname>
   <timestamp>2026-11-28 16:43:38</timestamp>
-  <mycall>NQ4AXZI</mycall>
+  <mycall>NQ7AXZI</mycall>
   <band>14</band>
   <rxfreq>1402519</rxfreq>
   <txfreq>1402519</txfreq>
-  <call>k1jt</call>
+  <call>k1zt</call>
   <mode>CW</mode>
 </contactinfo>"#;
 
@@ -237,27 +238,27 @@ mod tests {
     fn a_logged_contact_is_added() {
         assert_eq!(
             parse_packet(INFO),
-            vec![("add", "K1JT".to_string(), "20".to_string())]
+            vec![("add", "K1AXZT".to_string(), "20".to_string())]
         );
     }
 
     #[test]
     fn edits_and_deletes() {
         let replace = INFO.replace("contactinfo>", "contactreplace>").replace(
-            "<call>k1jt</call>",
-            "<call>K1AXJR</call><oldcall>K1JT</oldcall>",
+            "<call>k1zt</call>",
+            "<call>K1AXZR</call><oldcall>K1AXZT</oldcall>",
         );
         assert_eq!(
             parse_packet(&replace),
             vec![
-                ("delete", "K1JT".to_string(), "20".to_string()),
-                ("add", "K1AXJR".to_string(), "20".to_string())
+                ("delete", "K1AXZT".to_string(), "20".to_string()),
+                ("add", "K1AXZR".to_string(), "20".to_string())
             ]
         );
-        let delete = "<contactdelete><call>K1AXJR</call><band>3,5</band></contactdelete>";
+        let delete = "<contactdelete><call>K1AXZR</call><band>3,5</band></contactdelete>";
         assert_eq!(
             parse_packet(delete),
-            vec![("delete", "K1AXJR".to_string(), "80".to_string())]
+            vec![("delete", "K1AXZR".to_string(), "80".to_string())]
         );
         let by_freq =
             "<contactinfo><call>W1AW</call><band></band><rxfreq>702512</rxfreq></contactinfo>";
@@ -271,7 +272,7 @@ mod tests {
 
     #[test]
     fn listens_and_reports_over_udp() {
-        let log = N1mmLog::default();
+        let log = ContactLog::default();
         let probe = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = probe.local_addr().unwrap();
         drop(probe);
@@ -288,7 +289,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].call, "K1JT");
+        assert_eq!(got[0].call, "K1AXZT");
         assert!(log.poll(got[0].seq).events.is_empty());
         let off = log.listen(None);
         assert!(!off.listening);

@@ -11,9 +11,9 @@ pitch_hz = 600.0
 sideband = "auto"
 dial_reference = "auto"
 
-# Sound card. A substring is enough: "DAX Audio RX 1".
+# Sound card. A substring is enough: "USB Audio CODEC".
 audio = true
-# audio_device = "DAX Audio RX 1"
+# audio_device = "USB Audio CODEC"
 
 # Leave cat empty until the rig is on the network. The listener still starts.
 # cat = "rigctld:127.0.0.1:4532"

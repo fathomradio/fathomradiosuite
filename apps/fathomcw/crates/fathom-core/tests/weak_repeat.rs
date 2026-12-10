@@ -45,7 +45,7 @@ fn a_call_read_twice_by_one_look_is_spotted() {
     assert_eq!(confirmed, vec!["VE3AXEJ".to_string()]);
 }
 
-/// v7 N10: at -8 dB the letter read copies `9A1A` whole three times while
+/// At -8 dB the letter read copies `9A1A` whole three times while
 /// every other look loses it in the noise. A call spelled the same way
 /// three times, more often than any other way, is backed.
 #[test]

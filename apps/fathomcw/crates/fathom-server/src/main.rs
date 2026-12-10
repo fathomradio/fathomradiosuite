@@ -121,7 +121,7 @@ enum Command {
         /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
         #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
         audio: Option<bool>,
-        /// Optional substring, e.g. "DAX Audio RX 1".
+        /// Optional substring, e.g. "USB Audio CODEC".
         #[arg(long)]
         audio_device: Option<String>,
         /// Read signed 16-bit little-endian mono PCM from stdin.
@@ -216,11 +216,11 @@ enum Command {
         /// Time a 192 kHz passband. Use a release build for the number that matters.
         #[arg(long)]
         cpu: bool,
-        /// Score the cached W1AW practice files instead of the synthetic passbands.
+        /// Score the cached code-practice recordings instead of the synthetic passbands.
         #[arg(long)]
         practice: bool,
         /// Directory from scripts/fetch-practice.sh.
-        #[arg(long, default_value = "bench/cache/arrl")]
+        #[arg(long, default_value = "bench/cache/practice")]
         practice_dir: PathBuf,
         /// Manifest with URLs and checksums.
         #[arg(long, default_value = "bench/practice/manifest.json")]
@@ -228,7 +228,7 @@ enum Command {
         /// Decode only the first N seconds of each file.
         #[arg(long)]
         seconds: Option<f32>,
-        /// Resample to 48 kHz and decode in 20 second slices, which is what an MP3 upload used to do.
+        /// Resample to 48 kHz and decode in 20 second slices, as a browser upload is decoded.
         #[arg(long)]
         browser_path: bool,
         /// Decode in slices of this many seconds at the file's own sample rate.
@@ -1879,7 +1879,7 @@ struct ClickBody {
 }
 
 /// The operator clicked a call in the page. Loggers on the telnet port get
-/// CW Skimmer's "Clicked on" line so they can fill their entry window.
+/// the standard skimmer "Clicked on" line so they can fill their entry window.
 async fn click_call(State(state): State<Arc<AppState>>, Json(body): Json<ClickBody>) -> Json<Value> {
     let sent = state
         .spots
@@ -2407,7 +2407,7 @@ mod tests {
     fn a_sound_card_listener_can_change_devices() {
         let mut args = ServeSettings::defaults();
         args.audio = true;
-        args.audio_device = Some("DAX Audio RX 1".into());
+        args.audio_device = Some("USB Audio CODEC".into());
         assert_eq!(capture_block_reason(&args), "");
         assert_eq!(live_source(&args), "audio input");
         args.rtl_tcp = Some("127.0.0.1:1234".into());
@@ -2668,7 +2668,7 @@ mod tests {
     async fn offline_upload_route_does_not_publish_spots() {
         let state = test_state();
         let app = router(state.clone(), PathBuf::from("web/dist"));
-        let station = Station::new("CQ DE K3AXLR K3AXLR", 700.0, 22.0, 40.0);
+        let station = Station::new("CQ DE K8AXLR K8AXLR", 700.0, 22.0, 40.0);
         let audio = render_audio(&[station], 8_000, 12.0, 0.01, 3);
         let path = std::env::temp_dir().join(format!("fathom-upload-{}.wav", std::process::id()));
         write_wav(&path, 8_000, &audio).unwrap();
@@ -2696,8 +2696,8 @@ mod tests {
             .filter_map(|spot| spot["callsign"].as_str())
             .collect();
         assert!(
-            calls.iter().any(|call| *call == "K3AXLR"),
-            "expected the upload to decode K3AXLR, got {value}"
+            calls.iter().any(|call| *call == "K8AXLR"),
+            "expected the upload to decode K8AXLR, got {value}"
         );
         assert!(
             state.spot_history.lock().is_empty(),
@@ -2797,11 +2797,11 @@ mod tests {
         let state = test_state();
         state
             .logger
-            .mark("S51WO", 14017.0, "DUPE", SystemTime::now());
+            .mark("S52AB", 14017.0, "DUPE", SystemTime::now());
         state.logger.set_stopped(true);
         let value = logger_json(&state.logger);
         assert_eq!(value["stopped"], true);
-        assert_eq!(value["marks"][0]["call"], "S51WO");
+        assert_eq!(value["marks"][0]["call"], "S52AB");
         assert_eq!(value["marks"][0]["code"], "DUPE");
     }
 

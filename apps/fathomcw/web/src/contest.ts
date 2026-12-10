@@ -1,6 +1,6 @@
 // Contest helpers: what has been worked, which spots are dupes, and which
 // would be a new multiplier. The log comes from an ADIF or Cabrillo file, from
-// N1MM+ as it logs (desktop app), or from marking calls by hand.
+// a logger's UDP contact broadcasts (desktop app), or from marking calls by hand.
 
 import { bandOfKhz } from "./spots-view.ts"
 import { baseCall, looksLikeCall } from "./stations.ts"
@@ -19,7 +19,7 @@ export const DEFAULT_CONTEST: ContestPrefs = { mults: "none", dupes: "band" }
 export type SpotStatus = "dupe" | "mult" | "new" | "unconfirmed" | "unknown"
 
 export type ContestState = {
-  /** `CALL|band`, and `CALL|*` for any band. Home calls, so K1JT/4 dupes K1JT. */
+  /** `CALL|band`, and `CALL|*` for any band. Home calls, so K1AXZT/4 dupes K1AXZT. */
   worked: Set<string>
   /** Multiplier keys already in the log: `D:K|20`, `Z:5|20`, `P:K1`. */
   mults: Set<string>

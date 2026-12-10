@@ -107,8 +107,8 @@ pub fn encode_morse(text: &str) -> String {
 }
 
 /// Just the dits and dahs of `text`, letter and word spaces dropped. Two
-/// spellings with the same keying differ only in where a gap fell (`K3AXLR`
-/// and `KSMLR`: `3` is `...--`, `SM` is `... --`).
+/// spellings with the same keying differ only in where a gap fell (`K8AXLR`
+/// and `KOILR`: `8` is `---..`, `OI` is `--- ..`).
 #[must_use]
 pub(crate) fn keying(text: &str) -> String {
     encode_morse(text)
@@ -170,8 +170,8 @@ mod tests {
         assert_eq!(decode_morse("--... ...-- / ...-.-"), "73 <SK>");
         assert_eq!(decode_morse(&encode_morse("TU <KN>")), "TU <KN>");
         assert_eq!(
-            decode_morse(&encode_morse("QTH NC = NAME TJ +")),
-            "QTH NC = NAME TJ +"
+            decode_morse(&encode_morse("QTH OH = NAME BOB +")),
+            "QTH OH = NAME BOB +"
         );
     }
 

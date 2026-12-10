@@ -8,32 +8,32 @@ import { DEFAULT_PREFS, readPrefs, writePrefs } from "./src/prefs.ts"
 import { readSettings, writeSettings, DEFAULT_SETTINGS } from "./src/ui-settings.ts"
 
 test("answers are tagged with who is being worked", () => {
-  assert.deepEqual(spotActivity({ text: "K1JT DE NQ4AXZI 5NN TU", callsign: "NQ4AXZI" }), { tag: "QSO", to: "K1JT" })
-  assert.deepEqual(spotActivity({ text: "K1JT/4 DE NQ4AXZI K", callsign: "NQ4AXZI" }), { tag: "QSO", to: "K1JT/4" })
-  assert.deepEqual(spotActivity({ text: "CQ CQ DE NQ4AXZI NQ4AXZI K", callsign: "NQ4AXZI" }), { tag: "CQ" })
-  assert.deepEqual(spotActivity({ text: "TEST NQ4AXZI", callsign: "NQ4AXZI" }), { tag: "CQ" })
+  assert.deepEqual(spotActivity({ text: "K1AXZT DE NQ7AXZI 5NN TU", callsign: "NQ7AXZI" }), { tag: "QSO", to: "K1AXZT" })
+  assert.deepEqual(spotActivity({ text: "K1AXZT/4 DE NQ7AXZI K", callsign: "NQ7AXZI" }), { tag: "QSO", to: "K1AXZT/4" })
+  assert.deepEqual(spotActivity({ text: "CQ CQ DE NQ7AXZI NQ7AXZI K", callsign: "NQ7AXZI" }), { tag: "CQ" })
+  assert.deepEqual(spotActivity({ text: "TEST NQ7AXZI", callsign: "NQ7AXZI" }), { tag: "CQ" })
   // Called CQ, then answered a caller: the newest exchange wins.
-  assert.deepEqual(spotActivity({ text: "CQ DE NQ4AXZI K  K1JT DE NQ4AXZI 5NN", callsign: "NQ4AXZI" }), { tag: "QSO", to: "K1JT" })
+  assert.deepEqual(spotActivity({ text: "CQ DE NQ7AXZI K  K1AXZT DE NQ7AXZI 5NN", callsign: "NQ7AXZI" }), { tag: "QSO", to: "K1AXZT" })
   // Back to CQ after the QSO.
-  assert.equal(spotActivity({ text: "K1JT DE NQ4AXZI TU  CQ DE NQ4AXZI", callsign: "NQ4AXZI" }).tag, "CQ")
+  assert.equal(spotActivity({ text: "K1AXZT DE NQ7AXZI TU  CQ DE NQ7AXZI", callsign: "NQ7AXZI" }).tag, "CQ")
   assert.equal(spotActivity({ text: "CQ DX DE VP8ALDX", callsign: "VP8ALDX" }).tag, "CQ")
   assert.equal(spotActivity({ text: "DX DE VP8ALDX", callsign: "VP8ALDX" }).tag, "DX")
   assert.equal(spotActivity({ text: "VVV VVV DE K1ABC", callsign: "K1ABC" }).tag, "BEACON")
   assert.equal(spotActivity({ text: "4U1UN", callsign: "4U1UN" }).tag, "NCDXF")
-  // The other station's side of the QSO is not an answer from NQ4AXZI.
-  assert.equal(spotActivity({ text: "NQ4AXZI DE K1JT", callsign: "NQ4AXZI" }).tag, "")
-  assert.equal(spotActivity({ text: "5NN DE NQ4AXZI", callsign: "NQ4AXZI" }).tag, "")
+  // The other station's side of the QSO is not an answer from NQ7AXZI.
+  assert.equal(spotActivity({ text: "NQ7AXZI DE K1AXZT", callsign: "NQ7AXZI" }).tag, "")
+  assert.equal(spotActivity({ text: "5NN DE NQ7AXZI", callsign: "NQ7AXZI" }).tag, "")
 })
 
 test("portable calls keep their home call", () => {
-  assert.equal(baseCall("K1JT/4"), "K1JT")
-  assert.equal(baseCall("DL/K1JT"), "K1JT")
-  assert.equal(baseCall("KH6/K1JT"), "K1JT")
-  assert.equal(baseCall("k1jt/p"), "K1JT")
-  assert.equal(baseCall("K1JT"), "K1JT")
-  const copy = markCopy("CQ DE K1JT K1JT/4 <SK>", ["K1JT/4"])
+  assert.equal(baseCall("K1AXZT/4"), "K1AXZT")
+  assert.equal(baseCall("DL/K1AXZT"), "K1AXZT")
+  assert.equal(baseCall("KH6/K1AXZT"), "K1AXZT")
+  assert.equal(baseCall("k1zt/p"), "K1AXZT")
+  assert.equal(baseCall("K1AXZT"), "K1AXZT")
+  const copy = markCopy("CQ DE K1AXZT K1AXZT/4 <SK>", ["K1AXZT/4"])
   const calls = copy.filter((s) => s.kind === "call").map((s) => s.text)
-  assert.deepEqual(calls, ["K1JT", "K1JT/4"])
+  assert.deepEqual(calls, ["K1AXZT", "K1AXZT/4"])
   assert.ok(copy.some((s) => s.kind === "cue" && s.text === "<SK>"))
 })
 
@@ -52,13 +52,13 @@ test("band plan marks sit inside their bands", () => {
 
 test("bookmarks add, rename, dedupe, delete, and survive junk", () => {
   let list = addBookmark([], 7030.123, "QRP")
-  list = addBookmark(list, 7003.5, "K1JT")
+  list = addBookmark(list, 7003.5, "K1AXZT")
   assert.deepEqual(list.map((b) => b.khz), [7003.5, 7030.12])
   list = addBookmark(list, 7030.14, "")
   assert.equal(list.length, 2, "the same spot is renamed, not added twice")
   assert.equal(list[1].label, "7030.14 kHz")
-  list = renameBookmark(list, 7003.5, "Sked with K1JT")
-  assert.equal(list[0].label, "Sked with K1JT")
+  list = renameBookmark(list, 7003.5, "Sked with K1AXZT")
+  assert.equal(list[0].label, "Sked with K1AXZT")
   list = removeBookmark(list, 7003.5)
   assert.deepEqual(list.map((b) => b.khz), [7030.14])
   assert.deepEqual(addBookmark(list, Number.NaN, "x"), list)

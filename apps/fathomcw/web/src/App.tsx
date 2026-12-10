@@ -52,8 +52,8 @@ import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlis
 import {
   announceClick,
   describeFeed,
-  listenN1mm,
-  pollN1mm,
+  listenContactLog,
+  pollContactLog,
   publishSpots,
   isOpenAddress,
   readListenerTelnet,
@@ -191,9 +191,9 @@ export default function App() {
   const statusOf = (callsign: string, frequencyKhz: number): SpotStatus =>
     loggerStatus({ callsign, frequencyKhz }, loggerMarks) ??
     (contestOn ? spotStatus({ callsign, frequencyKhz }, contest, { mults: prefs.contestMults, dupes: prefs.contestDupes }, cty) : "unknown")
-  const [n1mmStatus, setN1mmStatus] = useState<LogStatus | null>(null)
-  const [n1mmTyped, setN1mmTyped] = useState(prefs.n1mmAddress)
-  const n1mmSeq = useRef(0)
+  const [contactLogStatus, setContactLogStatus] = useState<LogStatus | null>(null)
+  const [contactLogTyped, setContactLogTyped] = useState(prefs.contactLogAddress)
+  const contactLogSeq = useRef(0)
   const [clearArmed, setClearArmed] = useState(false)
   const ctyRef = useRef<HTMLInputElement>(null)
   const logRef = useRef<HTMLInputElement>(null)
@@ -585,7 +585,7 @@ export default function App() {
     let stop = false
     let busy = false
     const tick = async () => {
-      // A down radio used to block this call for seconds. Never stack those waits.
+      // A down radio can hold this call for seconds. Never stack those waits.
       if (busy) return
       busy = true
       try {
@@ -753,7 +753,7 @@ export default function App() {
     const info = readWavInfo(head, file.size)
     setFileInfo(info ? { ...info, name: file.name, bytes: file.size } : null)
     setShowFileInfo(false)
-    // A recording that names its dial (ours, HDSDR, SDR#) or carries it in
+    // A recording that names its dial (ours, or an SDR program's) or carries it in
     // its tags opens on that dial.
     const named = catConnected ? null : (dialFromTags(info) ?? dialFromName(file.name))
     if (named !== null) setDialKhz(named)
@@ -1467,13 +1467,13 @@ export default function App() {
     }
   }, [masterText, masterName])
 
-  // N1MM+ contact broadcasts, desktop app only, and only when turned on.
+  // Logger contact broadcasts, desktop app only, and only when turned on.
   useEffect(() => {
     if (!shell) return
     let stopped = false
-    if (!prefs.n1mmListen) {
-      void listenN1mm(null).then((status) => {
-        if (!stopped) setN1mmStatus(status)
+    if (!prefs.contactLogListen) {
+      void listenContactLog(null).then((status) => {
+        if (!stopped) setContactLogStatus(status)
       })
       return () => {
         stopped = true
@@ -1481,19 +1481,19 @@ export default function App() {
     }
     const take = (status: LogStatus | null) => {
       if (stopped || !status) return
-      setN1mmStatus(status)
+      setContactLogStatus(status)
       if (status.events.length) {
-        n1mmSeq.current = status.events[status.events.length - 1].seq
+        contactLogSeq.current = status.events[status.events.length - 1].seq
         setContestLog((log) => applyLogEvents(log, status.events))
       }
     }
-    void listenN1mm(prefs.n1mmAddress).then(take)
-    const timer = window.setInterval(() => void pollN1mm(n1mmSeq.current).then(take), 2000)
+    void listenContactLog(prefs.contactLogAddress).then(take)
+    const timer = window.setInterval(() => void pollContactLog(contactLogSeq.current).then(take), 2000)
     return () => {
       stopped = true
       window.clearInterval(timer)
     }
-  }, [shell, prefs.n1mmListen, prefs.n1mmAddress])
+  }, [shell, prefs.contactLogListen, prefs.contactLogAddress])
 
   async function takeCty(file: File) {
     const text = await file.text()
@@ -1530,7 +1530,7 @@ export default function App() {
     setStatus(known ? `${call} is no longer marked worked on ${band} m.` : `${call} marked worked on ${band} m.`)
   }
 
-  /** CW Skimmer's click line for loggers on the spot port. Quiet when there is no port. */
+  /** The skimmer click line for loggers on the spot port. Quiet when there is no port. */
   function tellLogger(call: string, khz: number) {
     if (call) void announceClick(call, khz, listener, apiToken())
   }
@@ -3106,7 +3106,7 @@ export default function App() {
                     </p>
                   ) : null}
                   <p className="mt-1 text-xs text-muted">
-                    In N1MM+ add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> under Telnet clusters; in DXLab or Logger32 add it as a cluster node. Each logger can ask for CQ spots only with SET/FILTER CQ.
+                    In your logger, add <span className="font-mono text-ink">{spotFeed?.address ?? "127.0.0.1:7300"}</span> as a telnet cluster node. Each logger can ask for CQ spots only with SET/FILTER CQ.
                   </p>
                 </div>
               ) : listener ? (
@@ -3124,7 +3124,7 @@ export default function App() {
                     </span>
                   </Field>
                   <p className="mt-1 text-xs text-muted">
-                    The listener spots under this call and serves the telnet port for N1MM+ and other loggers. Change them with its --call, --telnet and --telnet-password options (or call =, telnet =, telnet_password = in its config file) and restart it.
+                    The listener spots under this call and serves the telnet port for loggers. Change them with its --call, --telnet and --telnet-password options (or call =, telnet =, telnet_password = in its config file) and restart it.
                   </p>
                 </div>
               ) : (
@@ -3144,7 +3144,7 @@ export default function App() {
                     <input
                       className={`${inputClass} w-24 font-mono`}
                       aria-label="PSK Reporter grid"
-                      placeholder="FN42hn"
+                      placeholder="FN31pr"
                       value={pskSettings.grid}
                       disabled={pskSettings.enabled}
                       onChange={(event) => setPskSettings((old) => ({ ...old, grid: event.target.value.trim().slice(0, 6) }))}
@@ -3560,24 +3560,24 @@ export default function App() {
               {shell ? (
                 <>
                   <Field
-                    label="N1MM+ contacts"
-                    hint="Add each contact as N1MM+ logs it. In N1MM+: Config → Configure Ports → Broadcast Data, tick Contacts, and add the address below. Only listens; nothing is sent."
+                    label="Logger contacts"
+                    hint="Add each contact as your logger logs it. Turn on the logger's UDP contact broadcast and point it at the address below (12060 is the usual port). Only listens; nothing is sent."
                   >
-                    <input type="checkbox" aria-label="Listen for N1MM+ contacts" checked={prefs.n1mmListen} onChange={(event) => setPref("n1mmListen", event.target.checked)} />
+                    <input type="checkbox" aria-label="Listen for logger contacts" checked={prefs.contactLogListen} onChange={(event) => setPref("contactLogListen", event.target.checked)} />
                     <input
                       className={`${inputClass} w-40 font-mono`}
-                      aria-label="N1MM+ broadcast address"
-                      value={n1mmTyped}
-                      onChange={(event) => setN1mmTyped(event.target.value)}
-                      onBlur={() => setPref("n1mmAddress", n1mmTyped.trim() || "127.0.0.1:12060")}
+                      aria-label="Logger broadcast address"
+                      value={contactLogTyped}
+                      onChange={(event) => setContactLogTyped(event.target.value)}
+                      onBlur={() => setPref("contactLogAddress", contactLogTyped.trim() || "127.0.0.1:12060")}
                     />
                   </Field>
-                  {prefs.n1mmListen && n1mmStatus ? (
-                    <p className={`text-xs ${n1mmStatus.error ? "text-rose-400" : "text-muted"}`}>
-                      {n1mmStatus.error
-                        ? n1mmStatus.error
-                        : n1mmStatus.listening
-                          ? `Listening on ${n1mmStatus.address} · ${n1mmStatus.received} from N1MM+`
+                  {prefs.contactLogListen && contactLogStatus ? (
+                    <p className={`text-xs ${contactLogStatus.error ? "text-rose-400" : "text-muted"}`}>
+                      {contactLogStatus.error
+                        ? contactLogStatus.error
+                        : contactLogStatus.listening
+                          ? `Listening on ${contactLogStatus.address} · ${contactLogStatus.received} from the logger`
                           : "Starting…"}
                     </p>
                   ) : null}
@@ -3586,7 +3586,7 @@ export default function App() {
             </Group>
             <Group title="Clicking a call">
               <p className="text-xs text-muted">
-                Clicking a call (on the waterfall, in Spots, or in the tuned station's copy) sends CW Skimmer's click line to
+                Clicking a call (on the waterfall, in Spots, or in the tuned station's copy) sends the skimmer click line to
                 loggers on the spot port, so a logger that reads it can put the call in its entry window. Clicking a report or
                 serial number in the copy copies it with cut numbers spelled out (5NN → 599, 1TT → 100).
               </p>
@@ -3770,8 +3770,8 @@ function beep() {
 }
 
 const RIG_POLL_MS = 250
-// A new key: the old default (300–1200 Hz) was saved for everyone on first
-// load, and a skimmer should copy the whole passband unless told otherwise.
+// Versioned so an earlier saved default (300–1200 Hz) is not carried over: the
+// decoder should copy the whole passband unless told otherwise.
 const BAND_KEY = "fathom.decodeBand.v2"
 /** Default decode band: everything the receiver passes. */
 const DEFAULT_BAND = { low: 0, high: 0 }

@@ -1,7 +1,7 @@
 //! The same telnet spot port the Linux listener has, inside the desktop app.
 //!
-//! N1MM+, DXLab, Logger32 or an RBN Aggregator connect to `127.0.0.1:7300`
-//! like any skimmer. The page decodes; it hands its confirmed spots here, and
+//! Contest loggers and spot aggregators connect to `127.0.0.1:7300` as they
+//! would to any local skimmer. The page decodes; it hands its confirmed spots here, and
 //! [`SpotGate`] keeps each station to one line per ten minutes. `SKIMMER/QSY`
 //! from the logger turns the radio through the same CAT thread as a click,
 //! with the same pitch and sideband offset the page uses for click-to-tune.

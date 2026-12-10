@@ -50,9 +50,9 @@ export type Prefs = {
   /** How multipliers count: none, DXCC per band, zone per band, CQWW (both), WPX prefix. */
   contestMults: MultRule
   contestDupes: DupeRule
-  /** Listen for N1MM+ contact broadcasts (desktop app). Off unless turned on. */
-  n1mmListen: boolean
-  n1mmAddress: string
+  /** Listen for a logger's UDP contact broadcasts (desktop app). Off unless turned on. */
+  contactLogListen: boolean
+  contactLogAddress: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -84,8 +84,8 @@ export const DEFAULT_PREFS: Prefs = {
   bookmarks: [],
   contestMults: "none",
   contestDupes: "band",
-  n1mmListen: false,
-  n1mmAddress: "127.0.0.1:12060",
+  contactLogListen: false,
+  contactLogAddress: "127.0.0.1:12060",
 }
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -138,9 +138,9 @@ export function readPrefs(raw: string | null): Prefs {
     bookmarks: readBookmarks(parsed.bookmarks),
     contestMults: pick(parsed.contestMults, ["none", "dxcc-band", "zone-band", "cqww", "wpx"] as const, d.contestMults),
     contestDupes: pick(parsed.contestDupes, ["band", "contest"] as const, d.contestDupes),
-    n1mmListen: bool(parsed.n1mmListen, d.n1mmListen),
-    n1mmAddress:
-      typeof parsed.n1mmAddress === "string" && parsed.n1mmAddress.trim() ? parsed.n1mmAddress.trim().slice(0, 64) : d.n1mmAddress,
+    contactLogListen: bool(parsed.contactLogListen, d.contactLogListen),
+    contactLogAddress:
+      typeof parsed.contactLogAddress === "string" && parsed.contactLogAddress.trim() ? parsed.contactLogAddress.trim().slice(0, 64) : d.contactLogAddress,
   }
 }
 

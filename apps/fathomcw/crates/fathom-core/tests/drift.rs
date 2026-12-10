@@ -3,7 +3,7 @@
 
 use fathom_core::{analyze_audio, render_audio, AnalyzeOptions, Monitor, MonitorConfig, Station};
 
-const TEXT: &str = "CQ CQ DE W4AXAA W4AXAA W4AXAA K";
+const TEXT: &str = "CQ CQ DE W8AXAA W8AXAA W8AXAA K";
 
 fn drifting(drift_hz: f32) -> (Vec<f32>, u32) {
     let rate = 8_000;
@@ -27,7 +27,7 @@ fn a_drifting_station_is_one_channel_in_a_recording() {
             .map(|c| format!("{:.0} Hz {}", c.frequency_hz, c.text))
             .collect();
         assert_eq!(analysis.channels.len(), 1, "{drift} Hz drift: {copies:?}");
-        assert!(analysis.channels[0].text.contains("W4AXAA"));
+        assert!(analysis.channels[0].text.contains("W8AXAA"));
     }
 }
 
@@ -44,7 +44,7 @@ fn a_drifting_station_is_one_station_live() {
         let heard: Vec<_> = monitor
             .channels()
             .iter()
-            .filter(|c| c.text.contains("W4AXAA"))
+            .filter(|c| c.text.contains("W8AXAA"))
             .map(|c| format!("{} @ {:.0} Hz: {}", c.id, c.frequency_hz, c.text))
             .collect();
         assert_eq!(heard.len(), 1, "{drift} Hz drift: {heard:?}");
@@ -56,8 +56,8 @@ fn two_stations_sending_alike_are_kept_apart() {
     // Two different calls, same CQ, 150 Hz apart, same level: two stations.
     let rate = 8_000;
     let stations = [
-        Station::new("CQ CQ DE W4AXAA W4AXAA K", 900.0, 22.0, 12.0),
-        Station::new("CQ CQ DE K1JT K1JT K", 1_050.0, 22.0, 12.0),
+        Station::new("CQ CQ DE W8AXAA W8AXAA K", 900.0, 22.0, 12.0),
+        Station::new("CQ CQ DE K1AXZT K1AXZT K", 1_050.0, 22.0, 12.0),
     ];
     let audio = render_audio(&stations, rate, 12.0, 0.02, 4);
     let opts = AnalyzeOptions {
@@ -65,7 +65,7 @@ fn two_stations_sending_alike_are_kept_apart() {
         ..AnalyzeOptions::default()
     };
     let analysis = analyze_audio(&audio, rate, &opts);
-    for call in ["W4AXAA", "K1JT"] {
+    for call in ["W8AXAA", "K1AXZT"] {
         assert!(
             analysis.spots.iter().any(|s| s.callsign == call),
             "{call} missing: {:?}",

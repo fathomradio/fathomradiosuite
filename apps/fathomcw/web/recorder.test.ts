@@ -24,14 +24,14 @@ test("recordings are named with the UTC time, the dial, and I/Q", () => {
 test("the dial comes back from our names and from SDR programs", () => {
   assert.equal(dialFromName("fathom-20261206-0612Z-7025.000kHz.wav"), 7025)
   assert.equal(dialFromName("fathom-20261206-0612Z-14025.500kHz-iq.wav"), 14025.5)
-  assert.equal(dialFromName("HDSDR_20231201_123456Z_7025kHz_RF.wav"), 7025)
-  assert.equal(dialFromName("SDRSharp_20231201_123456Z_7025000Hz_IQ.wav"), 7025)
+  assert.equal(dialFromName("rec_20231201_123456Z_7025kHz_RF.wav"), 7025)
+  assert.equal(dialFromName("rec_20231201_123456Z_7025000Hz_IQ.wav"), 7025)
   assert.equal(dialFromName("pileup.wav"), null)
   assert.equal(dialFromName("cw-20wpm-600hz.wav"), null, "a tone is not a dial")
 })
 
 test("I/Q WAVs are recognised by name", () => {
-  for (const name of ["fathom-20261206-0612Z-7025.000kHz-iq.wav", "HDSDR_x_7025kHz_RF.wav", "SDRSharp_x_IQ.wav", "x_baseband.wav"])
+  for (const name of ["fathom-20261206-0612Z-7025.000kHz-iq.wav", "rec_x_7025kHz_RF.wav", "rec_x_IQ.wav", "x_baseband.wav"])
     assert.ok(isIqWavName(name), name)
   for (const name of ["fathom-20261206-0612Z-7025.000kHz.wav", "rfi.wav", "iq.cf32"]) assert.ok(!isIqWavName(name), name)
 })
@@ -58,7 +58,7 @@ test("recordings are 24-bit by default and carry their station tags", async () =
   assert.equal(rec.bits, 24)
   assert.ok(rec.push(new Float32Array([0.5, -0.5, 0.25, 0])))
   assert.equal(rec.seconds, 2 / 96_000)
-  const bytes = new Uint8Array(await rec.toBlob({ call: "k1tj", qth: "FN42", qrgKhz: 7025.5 }).arrayBuffer())
+  const bytes = new Uint8Array(await rec.toBlob({ call: "n0call", qth: "FN31", qrgKhz: 7025.5 }).arrayBuffer())
   const info = readWavInfo(bytes)
   assert.ok(info)
   assert.equal(info.sampleRate, 96_000)
@@ -68,8 +68,8 @@ test("recordings are 24-bit by default and carry their station tags", async () =
   assert.deepEqual(info.tags, {
     ISFT: "Fathom",
     ICRD: "2026-12-06T06:12:30Z",
-    CALL: "K1AXTJ",
-    QTH: "FN42",
+    CALL: "N0CALL",
+    QTH: "FN31",
     QRG: "7025.500",
     CHAN: "I/Q",
   })

@@ -474,14 +474,14 @@ impl Monitor {
         let mut fresh = Vec::new();
         for spot in analysis.spots {
             // The window ends mid-transmission. A call that is still the last word
-            // may be missing its tail (`DE K7S` while the second S is keyed), so
+            // may be missing its tail (`DE K6S` while the second S is keyed), so
             // wait for the rescan that shows a word gap after it.
             if !call_is_finished(&spot.text, &spot.callsign) {
                 continue;
             }
             let key_f = (spot.rf_hz / 50.0).round() as i64;
             // Report a call again only when this window holds more copies of it
-            // than any earlier report, so "DE K7AXSS K7AXSS" counts twice without the
+            // than any earlier report, so "DE K6AXSS K6AXSS" counts twice without the
             // same transmission being credited once per rescan.
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
             let window = self.cfg.sample_rate as u64 * 120;
@@ -702,8 +702,8 @@ mod tests {
         render_audio(
             &[
                 station("CQ CQ DE W1AW W1AW K CQ CQ DE W1AW W1AW K", 500.0, 22.0, 1),
-                station("CQ CQ DE K3AXLR K3AXLR K CQ CQ DE K3AXLR K3AXLR K", 800.0, 28.0, 2),
-                station("CQ CQ DE N4AXZR N4AXZR K CQ CQ DE N4AXZR N4AXZR K", 1100.0, 18.0, 3),
+                station("CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K", 800.0, 28.0, 2),
+                station("CQ CQ DE N7AXZR N7AXZR K CQ CQ DE N7AXZR N7AXZR K", 1100.0, 18.0, 3),
             ],
             RATE,
             seconds,
@@ -881,7 +881,7 @@ mod tests {
     fn live_spots_wait_for_the_whole_call() {
         let mut m = monitor(7025.0);
         let (_, spots) = feed(&mut m, &band(0.0, 24.0));
-        let real = ["W1AW", "K3AXLR", "N4AXZR"];
+        let real = ["W1AW", "K8AXLR", "N7AXZR"];
         for spot in &spots {
             assert!(
                 real.contains(&spot.callsign.as_str()),
@@ -903,9 +903,9 @@ mod tests {
 
     #[test]
     fn a_call_needs_a_word_after_it() {
-        assert!(!call_is_finished("CQ DE K7S", "K7S"));
-        assert!(call_is_finished("CQ DE K7AXSS K", "K7AXSS"));
-        assert!(call_is_finished("DE K7AXSS/P K", "K7AXSS/P"));
-        assert!(!call_is_finished("", "K7AXSS"));
+        assert!(!call_is_finished("CQ DE K6S", "K6S"));
+        assert!(call_is_finished("CQ DE K6AXSS K", "K6AXSS"));
+        assert!(call_is_finished("DE K6AXSS/P K", "K6AXSS/P"));
+        assert!(!call_is_finished("", "K6AXSS"));
     }
 }

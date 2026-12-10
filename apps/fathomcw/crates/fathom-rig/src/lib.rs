@@ -1,16 +1,16 @@
 //! Radio control for Fathom.
 //!
-//! One receiver is a CAT port plus, separately, an audio device. Slice Master,
-//! SmartSDR CAT, and AetherSDR all show up as one of these dialects. Nothing
-//! here is tied to a single radio program.
+//! One receiver is a CAT port plus, separately, an audio device. Most SDR
+//! control programs and radios publish a CAT port in one of these dialects.
+//! Nothing here is tied to a single radio program.
 //!
-//! * `rigctld:host:port` — Hamlib NET rigctl. AetherSDR's Rigctld dialect, a
-//!   local `rigctld`, and anything else that speaks that text protocol.
-//! * `kenwood:host:port` — Kenwood TS-2000 `FA` / `MD` sentences. AetherSDR's
-//!   TS-2000 dialect, SmartSDR CAT, and most loggers.
+//! * `rigctld:host:port` — Hamlib NET rigctl: a local `rigctld`, and anything
+//!   else that speaks that text protocol.
+//! * `kenwood:host:port` — Kenwood TS-2000 `FA` / `MD` sentences, which many
+//!   SDR programs and loggers emulate.
 //! * `hamlib:MODEL@host:port` — the Hamlib library itself. Model `2036` is the
-//!   Flex 6xxx definition Slice Master's TCP CAT listener and SmartSDR CAT are
-//!   known to answer. Model `1` is Hamlib's dummy rig, used in tests.
+//!   Flex 6xxx definition, for TCP CAT ports that emulate that radio. Model
+//!   `1` is Hamlib's dummy rig, used in tests.
 //! * `hamlib:MODEL@/dev/ttyUSB0` — a serial rig, baud optional as
 //!   `hamlib:3073@/dev/ttyUSB0,115200` (3073 is an IC-7300).
 //! * `flrig:host:port` — flrig's XML-RPC server. The usual address is
@@ -132,19 +132,19 @@ pub fn cat_presets() -> &'static [CatPreset] {
     &[
         CatPreset {
             name: "Hamlib NET rigctl",
-            detail: "AetherSDR Rigctld, rigctld, and any other NET rigctl port",
+            detail: "rigctld, and any other NET rigctl port",
             example: "rigctld:127.0.0.1:4532",
             kind: "rigctld",
         },
         CatPreset {
             name: "Flex 6xxx CAT",
-            detail: "Slice Master TCP CAT and SmartSDR CAT, through Hamlib model 2036",
+            detail: "TCP CAT ports that emulate a Flex 6xxx, through Hamlib model 2036",
             example: "hamlib:2036@127.0.0.1:7809",
             kind: "hamlib",
         },
         CatPreset {
             name: "Kenwood TS-2000",
-            detail: "TS-2000 sentences used by AetherSDR, SmartSDR CAT, and many loggers",
+            detail: "TS-2000 sentences, emulated by many SDR programs and loggers",
             example: "kenwood:127.0.0.1:5001",
             kind: "kenwood-tcp",
         },
@@ -322,7 +322,8 @@ pub const IO_TIMEOUT: Duration = Duration::from_millis(1500);
 /// off, doubling each half minute, to 30 s.
 ///
 /// This goes by time, not by count: one outage second can fail twice (a read
-/// and then a connect), which used to reach the long waits after five seconds.
+/// and then a connect), and counting attempts would reach the long waits
+/// after only a few seconds.
 #[must_use]
 pub fn retry_delay(outage: Duration) -> Duration {
     const QUICK: Duration = Duration::from_secs(60);
@@ -1389,7 +1390,7 @@ mod tests {
         assert!(!plausible_dial_hz(0.0));
     }
 
-    /// N6: a reply 0.7 s late (busy radio, USB hub) is an answer, not a
+    /// A reply 0.7 s late (busy radio, USB hub) is an answer, not a
     /// dead link. The mock takes one connection only, so a reconnect fails.
     #[test]
     fn a_slow_rigctld_reply_keeps_the_link() {
@@ -1416,7 +1417,7 @@ mod tests {
         }
     }
 
-    /// N8: an XML-RPC server that answers HTTP/1.0 style, with no
+    /// An XML-RPC server that answers HTTP/1.0 style, with no
     /// Content-Length, and closes after every reply.
     #[test]
     fn flrig_that_closes_after_each_reply_still_works() {

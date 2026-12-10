@@ -1,11 +1,11 @@
 #!/bin/sh
-# Download the W1AW practice tapes named in bench/practice/manifest.json.
+# Download the code-practice recordings named in bench/practice/manifest.json.
 # The audio stays in bench/cache and is not committed. Checksums are the ones
 # recorded when this set was frozen.
 set -eu
 cd "$(dirname "$0")/.."
 manifest=bench/practice/manifest.json
-cache=bench/cache/arrl
+cache=bench/cache/practice
 mkdir -p "$cache"
 python3 - "$manifest" "$cache" <<'PY'
 import hashlib, json, pathlib, sys, urllib.request

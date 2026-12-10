@@ -459,7 +459,7 @@ fn extract_expected_call(text: &str) -> String {
 pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
     vec![
         station(
-            "CQ DE W4AXAA W4AXAA K",
+            "CQ DE W8AXAA W8AXAA K",
             430.0,
             12.0,
             16.0,
@@ -469,7 +469,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "CQ DX DE N4AXZR N4AXZR K",
+            "CQ DX DE N7AXZR N7AXZR K",
             880.0,
             18.0,
             15.0,
@@ -489,7 +489,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "K1JT DE NQ4AXZI 599 K",
+            "K1AXZT DE NQ7AXZI 599 K",
             1780.0,
             27.0,
             14.0,
@@ -499,7 +499,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "CQ TEST DE K3AXLR K3AXLR",
+            "CQ TEST DE K8AXLR K8AXLR",
             2240.0,
             35.0,
             15.0,
@@ -509,7 +509,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "CQ DE K7AXSS K7AXSS K",
+            "CQ DE K6AXSS K6AXSS K",
             2720.0,
             48.0,
             16.0,

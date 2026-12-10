@@ -27,7 +27,7 @@ function invoker(): Invoke | null {
   return tauri?.core?.invoke ?? null
 }
 
-/** `fn42HN` → `FN42hn`, or null when it is not a 4- or 6-character Maidenhead square. */
+/** `fn31HN` → `FN31pr`, or null when it is not a 4- or 6-character Maidenhead square. */
 export function normalizeGrid(text: string): string | null {
   const grid = text.trim()
   if (!/^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$/.test(grid)) return null
@@ -38,7 +38,7 @@ export function normalizeGrid(text: string): string | null {
 export function pskBlocker(call: string, grid: string): string | null {
   const c = call.trim().toUpperCase()
   if (!c || c === "N0CALL") return "Set your callsign first (Logger feed above)."
-  if (!normalizeGrid(grid)) return "Enter your grid square, like FN42 or FN42hn."
+  if (!normalizeGrid(grid)) return "Enter your grid square, like FN31 or FN31pr."
   return null
 }
 

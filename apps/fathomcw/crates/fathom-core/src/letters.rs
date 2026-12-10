@@ -1117,7 +1117,7 @@ mod tests {
         assert!(copied >= 3, "copied {copied}/4");
     }
 
-    /// Cursor's b04 row: a call at -6 dB in 500 Hz, sent twice in each of
+    /// A call at -6 dB in 500 Hz, sent twice in each of
     /// three CQs. Every sending reads with a letter or two wrong ("KD9AXZD",
     /// "KM9AXZT", "KD9AOTE"); read as one they spell the call. The shared read
     /// is written once per group of sendings, not into every sending, so a
@@ -1229,7 +1229,7 @@ mod slip_tests {
     #[test]
     fn two_sendings_read_as_one_word_are_split() {
         for (read, want) in [
-            // Cursor's b04: a noise dit filled the word gap.
+            // A noise dit filled the word gap.
             ("CQ KM9AZTEIKD9AXZD K", "CQ KM9AZTE KD9AXZD K"),
             // The word gap read as a letter gap.
             ("DE W1AWW1AW K", "DE W1AW W1AW K"),
@@ -1247,7 +1247,7 @@ mod slip_tests {
             "CQ VP2V1AB K",
             "UR 5NN599 TU",
             "KD9ODQM9ZD",
-            "W1AWK3AXLR",
+            "W1AWK8AXLR",
             "K1ABC",
         ] {
             let mut l = letters(read);

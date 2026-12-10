@@ -1,7 +1,7 @@
 //! DX-cluster style spot lines.
 //!
-//! Logging programs and a Reverse Beacon Network aggregator accept the classic
-//! `DX de SPOTTER:` sentence. The line is padded so a simple scanner can split
+//! Logging programs and spot aggregators accept the classic `DX de SPOTTER:`
+//! sentence. The line is padded so a simple scanner can split
 //! it.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -115,8 +115,8 @@ const NCDXF_BEACONS: &[&str] = &[
 /// These are the tags loggers and aggregators read on the telnet comment.
 ///
 /// The same rules as the page's spot list (web/src/spots-view.ts): the last
-/// thing the station did wins. `CQ DX DE VP8ALDX` is a CQ. `K1JT DE NQ4AXZI`
-/// after the CQ is an answer, tagged `DE` as CW Skimmer does for a station
+/// thing the station did wins. `CQ DX DE VP8ALDX` is a CQ. `K1AXZT DE NQ7AXZI`
+/// after the CQ is an answer, tagged `DE`, the usual skimmer tag for a station
 /// sending its own call without running.
 #[must_use]
 pub fn activity_tag(text: &str, call: &str) -> &'static str {
@@ -195,7 +195,7 @@ pub fn format_cluster_spot(spotter: &str, spot: &Spot) -> String {
 /// The cluster line as it goes out now, stamped with the time it is sent.
 /// A spot is confirmed only after a second copy, minutes after it was first
 /// heard; loggers and aggregators age spots out and sort them by this time,
-/// as they do for CW Skimmer and the RBN, which stamp the send time too.
+/// so the send time is stamped, as other spotting networks do.
 #[must_use]
 pub fn format_cluster_spot_now(spotter: &str, spot: &Spot) -> String {
     let mut sent = spot.clone();
@@ -222,7 +222,7 @@ fn time4(time_utc: &str) -> String {
     }
 }
 
-/// A spot split the way N1MM+ and a skimmer aggregator split a local line.
+/// A spot split the way loggers and spot aggregators split a local line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParsedSpot {
     pub spotter: String,
@@ -351,17 +351,17 @@ mod tests {
         let mut spot = sample();
         spot.text = "DX DE W1AW".into();
         spot.quality = SkimQuality::Qsy;
-        let dx = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        let dx = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(dx.activity, "DX");
-        assert_eq!(activity_tag("TEST K1JT/4", "K1JT/4"), "CQ");
-        assert_eq!(activity_tag("K1JT DE NQ4AXZI 5NN", "NQ4AXZI"), "DE");
+        assert_eq!(activity_tag("TEST K1AXZT/4", "K1AXZT/4"), "CQ");
+        assert_eq!(activity_tag("K1AXZT DE NQ7AXZI 5NN", "NQ7AXZI"), "DE");
         assert_eq!(activity_tag("CQ DX DE VP8ALDX VP8ALDX K", "VP8ALDX"), "CQ");
-        assert_eq!(activity_tag("CQ CQ DE N4AXZR K1JT DE N4AXZR", "N4AXZR"), "DE");
-        assert_eq!(activity_tag("K1JT DE N4AXZR TU CQ N4AXZR", "N4AXZR"), "CQ");
-        assert_eq!(activity_tag("K1JT DE N4AXZR/4", "N4AXZR"), "DE");
-        assert_eq!(activity_tag("N4AXZR N4AXZR", "N4AXZR"), "");
-        spot.text = "K1JT DE W1AW 5NN".into();
-        let answer = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        assert_eq!(activity_tag("CQ CQ DE N7AXZR K1AXZT DE N7AXZR", "N7AXZR"), "DE");
+        assert_eq!(activity_tag("K1AXZT DE N7AXZR TU CQ N7AXZR", "N7AXZR"), "CQ");
+        assert_eq!(activity_tag("K1AXZT DE N7AXZR/4", "N7AXZR"), "DE");
+        assert_eq!(activity_tag("N7AXZR N7AXZR", "N7AXZR"), "");
+        spot.text = "K1AXZT DE W1AW 5NN".into();
+        let answer = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(answer.activity, "DE");
         spot.text = "DX DE W1AW".into();
         assert_eq!(dx.quality, SkimQuality::Qsy);
@@ -369,18 +369,18 @@ mod tests {
         spot.callsign = "4U1UN".into();
         spot.text = "VVV DE 4U1UN".into();
         spot.quality = SkimQuality::Valid;
-        let beacon = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        let beacon = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(beacon.activity, "NCDXF");
 
         spot.callsign = "W6WX".into();
         spot.text = "VVV DE W6WX".into();
-        let other = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        let other = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(other.activity, "NCDXF");
 
-        spot.callsign = "K7AXSS".into();
-        spot.text = "VVV DE K7AXSS".into();
+        spot.callsign = "K6AXSS".into();
+        spot.text = "VVV DE K6AXSS".into();
         spot.quality = SkimQuality::Busted;
-        let bust = parse_skimmer_spot(&format_cluster_spot("K3AXLR", &spot)).unwrap();
+        let bust = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(bust.activity, "BEACON");
         assert_eq!(bust.quality, SkimQuality::Busted);
         assert!(bust.comment.contains("BUSTED"), "{}", bust.comment);
@@ -404,14 +404,13 @@ mod tests {
         }
     }
 
-    /// CW Skimmer Server's local telnet port (the 2.1 capture used by loggers)
-    /// has no mode word. `dB` and `WPM` sit in the comment. Columns are the
-    /// ones N1MM and HRD already split: frequency 17–24, call 27–38,
-    /// comment 40–69, time 71–74.
+    /// A local skimmer port line has no mode word. `dB` and `WPM` sit in the
+    /// comment. Columns are the ones loggers split: frequency 17–24, call
+    /// 27–38, comment 40–69, time 71–74.
     #[test]
-    fn columns_match_cw_skimmer_server() {
+    fn columns_match_the_local_skimmer_format() {
         let line = format_cluster_spot(
-            "WA9APIE",
+            "W9AXYZ",
             &Spot {
                 callsign: "W1AW".into(),
                 frequency_khz: 7000.62,

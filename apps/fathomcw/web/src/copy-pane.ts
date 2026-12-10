@@ -53,7 +53,7 @@ export type CopyPiece = { text: string; unsure: boolean }
  *
  * Two more kinds are faint whether or not they look like a call, because a
  * confirmed call shows they are its misreads: a word that holds the call with
- * more run into it (`TESTK3AXLR`, `K1ABCK`), and a word a letter or two off it
+ * more run into it (`TESTK8AXLR`, `K1ABCK`), and a word a letter or two off it
  * (`KWMABC` for `K1ABC`). Sending either twice does not make it right.
  * A confirmed call with a slash only counts as that call when the slash part
  * is a real portable one (`W1AW/P`, `DL/W1AW`): `W1AW/S` or `W1AW/4K` is a

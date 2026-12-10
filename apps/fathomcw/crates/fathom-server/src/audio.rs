@@ -1,6 +1,6 @@
-//! Sound-card input. The device name is a substring, so "DAX Audio RX 1"
-//! (SmartSDR / Slice Master) and "AetherSDR DAX 1" are the same kind of choice
-//! as a plain microphone.
+//! Sound-card input. The device name is a substring, so an SDR program's
+//! virtual audio device ("SDR Audio RX 1") is the same kind of choice as a
+//! plain microphone.
 
 use std::sync::mpsc::{self, Receiver};
 
@@ -8,7 +8,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream};
 
 /// Samples from the device, or a fault that means it has to be opened again.
-/// An unplug used to arrive as an empty buffer, which the listener skipped.
+/// An unplug is reported as a fault rather than an empty buffer, so the
+/// listener reopens the device instead of skipping it.
 #[derive(Clone, Debug)]
 pub enum CaptureEvent {
     Samples(Vec<f32>),
@@ -32,7 +33,7 @@ pub fn list_inputs() -> Vec<String> {
 
 /// Resolve a menu choice or a `--audio-device` substring to one listed name.
 ///
-/// An exact name wins, so the picker can select "DAX Audio RX 1" even when
+/// An exact name wins, so the picker can select "SDR Audio RX 1" even when
 /// another device merely contains that text. Otherwise the first substring
 /// match is used, which is what the command line already did.
 pub fn match_input<'a>(names: &'a [String], needle: &str) -> Result<&'a str, String> {
@@ -159,27 +160,27 @@ mod tests {
     #[test]
     fn an_exact_device_name_beats_a_shorter_substring() {
         let names = vec![
-            "DAX Audio RX 1".into(),
-            "AetherSDR DAX 1".into(),
+            "SDR Audio RX 1".into(),
+            "Virtual SDR Audio RX 1".into(),
             "USB Audio CODEC".into(),
         ];
         assert_eq!(
-            match_input(&names, "DAX Audio RX 1").unwrap(),
-            "DAX Audio RX 1"
+            match_input(&names, "SDR Audio RX 1").unwrap(),
+            "SDR Audio RX 1"
         );
         assert_eq!(
             match_input(&names, "usb audio codec").unwrap(),
             "USB Audio CODEC"
         );
-        assert_eq!(match_input(&names, "Aether").unwrap(), "AetherSDR DAX 1");
+        assert_eq!(match_input(&names, "Virtual").unwrap(), "Virtual SDR Audio RX 1");
     }
 
     #[test]
     fn a_missing_device_names_what_is_plugged_in() {
         let names = vec!["USB Audio CODEC".into()];
-        let err = match_input(&names, "DAX").unwrap_err();
+        let err = match_input(&names, "SDR Audio").unwrap_err();
         assert!(err.contains("USB Audio CODEC"), "{err}");
-        assert!(err.contains("DAX"), "{err}");
+        assert!(err.contains("SDR Audio"), "{err}");
     }
 
     #[test]
