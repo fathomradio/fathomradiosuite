@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Local window permissions for the Fathom shell.",
   "windows": ["main"],
-  "permissions": ["core:default", "allow-tune-qsy", "window-state:default"]
+  "permissions": ["core:default", "allow-tune-qsy", "allow-spots", "allow-native-capture", "window-state:default"]
 }

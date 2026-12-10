@@ -24,3 +24,7 @@ tokio = { version = "1", features = ["sync", "time"] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=2.0.2"
+alsa = "0.9"

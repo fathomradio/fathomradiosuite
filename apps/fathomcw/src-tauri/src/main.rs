@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod contact_log;
+mod native_audio;
 mod spots;
 mod theme;
 
@@ -327,6 +328,43 @@ fn log_poll(log: State<'_, contact_log::ContactLog>, since: u64) -> contact_log:
 }
 
 /// The desktop's Qt or GTK colours (Linux). Elsewhere the page uses the OS light/dark setting.
+/// Sound cards the shell can open itself (Linux). Empty elsewhere.
+#[tauri::command]
+async fn native_inputs() -> Vec<native_audio::NativeInput> {
+    tauri::async_runtime::spawn_blocking(native_audio::list_inputs)
+        .await
+        .unwrap_or_default()
+}
+
+/// Open a card at an exact rate and stream interleaved f32 frames to the page.
+#[tauri::command]
+async fn native_capture_start(
+    app: tauri::AppHandle,
+    device: String,
+    rate: u32,
+    channels: u32,
+    on_samples: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+    on_status: tauri::ipc::Channel<native_audio::NativeStatus>,
+) -> Result<native_audio::NativeStarted, String> {
+    use tauri::Manager;
+    // Opening can wait for PipeWire to let go of the card, so not on the window thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<native_audio::NativeCapture>()
+            .start(&device, rate, channels, on_samples, on_status)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn native_capture_stop(app: tauri::AppHandle, token: Option<u64>) {
+    use tauri::Manager;
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<native_audio::NativeCapture>().stop(token);
+    })
+    .await;
+}
+
 #[tauri::command]
 async fn system_theme() -> theme::SystemTheme {
     tauri::async_runtime::spawn_blocking(theme::detect)
@@ -366,6 +404,26 @@ fn band_name(khz: f64) -> &'static str {
     }
 }
 
+/// WebKitGTK ships with getUserMedia off and denies every permission request the
+/// app does not answer. Turn media streams on and grant microphone access so the
+/// audio input list and capture work in the Linux window.
+#[cfg(target_os = "linux")]
+fn allow_linux_microphone(webview: &webkit2gtk::WebView) {
+    use webkit2gtk::glib::prelude::*;
+    use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt};
+    if let Some(settings) = WebViewExt::settings(webview) {
+        settings.set_enable_media_stream(true);
+    }
+    webview.connect_permission_request(|_, request| {
+        if request.is::<UserMediaPermissionRequest>() {
+            request.allow();
+            true
+        } else {
+            false
+        }
+    });
+}
+
 fn main() {
     let saved = read_cat_setting(&cat_file());
     let link = choose_cat_link(
@@ -379,6 +437,19 @@ fn main() {
         .manage(ShellRadio { watch })
         .manage(desk)
         .manage(contact_log::ContactLog::default())
+        .manage(native_audio::NativeCapture::default())
+        .setup(|app| {
+            #[cfg(target_os = "linux")]
+            {
+                use tauri::Manager;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.with_webview(|webview| allow_linux_microphone(&webview.inner()))?;
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             tune_qsy,
             cat_presets,
@@ -397,6 +468,9 @@ fn main() {
             spot_click,
             log_listen,
             log_poll,
+            native_inputs,
+            native_capture_start,
+            native_capture_stop,
             system_theme
         ])
         .run(tauri::generate_context!())

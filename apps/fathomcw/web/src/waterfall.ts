@@ -106,6 +106,8 @@ export function paintPassband(
   channels: Channel[],
   view: WaterfallView = DEFAULT_WATERFALL,
   fresh: number | "all" = "all",
+  /** Live: newest row at the top, so the waterfall runs downward. Offline keeps time running down the page. */
+  newestOnTop = false,
 ) {
   const spec = fitSpectrogram(analysis.spectrogram)
   const bins = spec.bins
@@ -161,20 +163,28 @@ export function paintPassband(
   image.data.set(pixels)
   octx.putImageData(image, 0, 0)
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(off, 0, 0, width, height)
+  if (newestOnTop) {
+    ctx.save()
+    ctx.translate(0, height)
+    ctx.scale(1, -1)
+    ctx.drawImage(off, 0, 0, width, height)
+    ctx.restore()
+  } else ctx.drawImage(off, 0, 0, width, height)
 
-  // A short marker under each station's label. A full-height line would
-  // cover the trace it points at.
+  // A short marker at the newest edge for each station. A full-height line
+  // would cover the trace it points at.
   ctx.fillStyle = "rgba(240, 162, 2, 0.9)"
   const mark = Math.max(4, 5 * dpr)
+  const edge = newestOnTop ? 0 : height
+  const tip = newestOnTop ? mark * 1.6 : height - mark * 1.6
   for (const channel of channels) {
     const bin = (channel.frequencyHz - spec.freqMinHz) / spec.binHz
     const x = ((bin - band.bin0) / span) * width
     if (x < 0 || x > width) continue
     ctx.beginPath()
-    ctx.moveTo(x - mark, height)
-    ctx.lineTo(x + mark, height)
-    ctx.lineTo(x, height - mark * 1.6)
+    ctx.moveTo(x - mark, edge)
+    ctx.lineTo(x + mark, edge)
+    ctx.lineTo(x, tip)
     ctx.closePath()
     ctx.fill()
   }

@@ -79,7 +79,7 @@ async function askShell(payload: object, map: DialMap): Promise<string | null> {
   const tauri = (globalThis as { __TAURI__?: { core?: { invoke?: (cmd: string, args: object) => Promise<QsyReply> } } }).__TAURI__
   if (!tauri?.core?.invoke) return null
   try {
-    const body = await tauri.core.invoke("tune_qsy", payload)
+    const body = await tauri.core.invoke("tune_qsy", { body: payload })
     if (body?.ok) return tuned(body.frequencyHz === undefined ? undefined : airHz(body.frequencyHz, map))
     return body?.reason ?? "No radio connected"
   } catch (err) {

@@ -9,6 +9,15 @@ import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
+import {
+  NATIVE_RATES,
+  NATIVE_RATE_KEY,
+  isNativeInput,
+  listNativeInputs,
+  savedNativeRate,
+  startNativeCapture,
+  type NativeCapture,
+} from "./native-capture"
 import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
 import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
 import { clearCopy, copyPieces, followChannels, toggleLock, unsureCalls, type CopyEntry } from "./copy-pane"
@@ -256,6 +265,10 @@ export default function App() {
   const [inputLost, setInputLost] = useState<string | null>(null)
   const [browserDevice, setBrowserDevice] = useState(() => localStorage.getItem(AUDIO_INPUT_KEY) ?? "")
   const [browserInputs, setBrowserInputs] = useState<{ id: string; label: string }[]>([])
+  /** Rate for a card the desktop shell opens itself; the browser picks its own. */
+  const [nativeRate, setNativeRate] = useState(savedNativeRate)
+  const nativeRateRef = useRef(nativeRate)
+  nativeRateRef.current = nativeRate
   const [serverDevice, setServerDevice] = useState("")
   const [serverInputs, setServerInputs] = useState<string[]>([])
   const [rig, setRig] = useState<RigSnapshot | null>(null)
@@ -526,10 +539,17 @@ export default function App() {
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
-    if (!media?.enumerateDevices) return []
-    const found = (await media.enumerateDevices())
-      .filter((device) => device.kind === "audioinput")
-      .map((device) => ({ deviceId: device.deviceId, label: device.label }))
+    // The Linux desktop window also lists cards its shell reads directly.
+    const native = hasTauri() ? await listNativeInputs() : []
+    if (!media?.enumerateDevices && !native.length) return []
+    const found = [
+      ...(media?.enumerateDevices
+        ? (await media.enumerateDevices())
+            .filter((device) => device.kind === "audioinput")
+            .map((device) => ({ deviceId: device.deviceId, label: device.label }))
+        : []),
+      ...native,
+    ]
     const saved = localStorage.getItem(AUDIO_INPUT_KEY)
     const chosen = rememberedDevice(saved, found)
     const listed = found.some((device) => device.deviceId)
@@ -667,8 +687,8 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [bandLowHz, bandHighHz])
 
-  const paintState = useRef({ analysis, waterfall: shownView, viewStamp })
-  paintState.current = { analysis, waterfall: shownView, viewStamp }
+  const paintState = useRef({ analysis, waterfall: shownView, viewStamp, newestOnTop: mode === "live" })
+  paintState.current = { analysis, waterfall: shownView, viewStamp, newestOnTop: mode === "live" }
   const paintFrame = useRef(0)
   useEffect(() => {
     return () => {
@@ -687,10 +707,18 @@ export default function App() {
       const viewChanged = stampRef.current !== latest.viewStamp
       stampRef.current = latest.viewStamp
       const fresh = viewChanged ? "all" : freshRef.current
-      paintPassband(canvas, spectrum, latest.analysis, latest.analysis.channels, latest.waterfall, fresh)
+      paintPassband(
+        canvas,
+        spectrum,
+        latest.analysis,
+        latest.analysis.channels,
+        latest.waterfall,
+        fresh,
+        latest.newestOnTop,
+      )
       freshRef.current = 0
     })
-  }, [analysis, waterfall, viewStamp])
+  }, [analysis, waterfall, viewStamp, mode])
 
   // Measure the part of the spectrum the receiver fills. Only a real change
   // moves the view, so it does not twitch.
@@ -800,16 +828,19 @@ export default function App() {
     liveFrame.current = 0
     livePending.current = null
     finishRecording()
-    current.tap.onmessage = null
-    current.tap.close()
-    current.node.disconnect()
-    current.monitor.dispose()
-    current.source.disconnect()
-    for (const track of current.stream.getTracks()) {
+    current.native?.stop()
+    if (current.tap) {
+      current.tap.onmessage = null
+      current.tap.close()
+    }
+    current.node?.disconnect()
+    current.monitor?.dispose()
+    current.source?.disconnect()
+    for (const track of current.stream?.getTracks() ?? []) {
       track.onended = null
       track.stop()
     }
-    void current.context.close()
+    if (current.context) void current.context.close()
   }
 
   function noteInputLost(deviceId: string) {
@@ -830,54 +861,12 @@ export default function App() {
     releaseCapture()
   }
 
-  async function startMic(deviceId: string) {
-    const generation = ++captureGen.current
-    wantLiveRef.current = true
-    releaseCapture()
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined, inputFormatRef.current.iq),
-    })
-    if (generation !== captureGen.current || !wantLiveRef.current) {
-      stream.getTracks().forEach((track) => track.stop())
-      return
-    }
-    const context = new AudioContext()
-    const source = context.createMediaStreamSource(stream)
-    try {
-      await context.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url))
-    } catch (err) {
-      stream.getTracks().forEach((track) => track.stop())
-      void context.close()
-      throw err
-    }
-    if (generation !== captureGen.current || !wantLiveRef.current) {
-      stream.getTracks().forEach((track) => track.stop())
-      void context.close()
-      return
-    }
-    const { iq, swap } = inputFormatRef.current
-    const node = new AudioWorkletNode(context, "fathom-mic", {
-      channelCount: iq ? 2 : 1,
-      channelCountMode: "explicit",
-      channelInterpretation: "discrete",
-      processorOptions: { stereo: iq },
-    })
-    node.port.onmessage = (event: MessageEvent<{ kind?: string }>) => {
-      if (event.data?.kind === "mono") setError("That input gave one channel. I/Q needs a stereo SDR input (left I, right Q).")
-    }
-    // The recorder's copy of the input. Ignored unless a recording is running.
-    const tapPipe = new MessageChannel()
-    node.port.postMessage({ kind: "target", port: tapPipe.port1 }, [tapPipe.port1])
-    const tap = tapPipe.port2
-    tap.onmessage = (event: MessageEvent<Float32Array>) => {
-      const recorder = recorderRef.current
-      if (!recorder) return
-      if (!recorder.push(event.data)) {
-        finishRecording()
-        setStatus("Recording stopped at the size limit and saved.")
-      }
-    }
-    // Two workers, each fed audio straight from the worklet:
+  /**
+   * The waterfall and decode workers for one live input. `attach` hands each
+   * worker's audio port to the source: the worklet, or the shell's capture.
+   */
+  function spawnLiveWorkers(sampleRate: number, iq: boolean, swap: boolean, attach: (port: MessagePort) => void): Worker[] {
+    // Two workers, each fed audio straight from the source:
     //  - "spectrum" makes waterfall columns and never blocks on decoding;
     //  - "decode" runs the slow callsign rescans (channels + spots).
     const { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr } = tuneRef.current
@@ -885,13 +874,13 @@ export default function App() {
     const workers = (["spectrum", "decode"] as const).map((role) => {
       const worker = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" })
       const pipe = new MessageChannel()
-      node.port.postMessage({ kind: "target", port: pipe.port1 }, [pipe.port1])
+      attach(pipe.port1)
       worker.postMessage(
         {
           kind: "start",
           role,
           port: pipe.port2,
-          sampleRate: context.sampleRate,
+          sampleRate,
           tune: { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr },
           sensitivity: sensitivityRef.current,
           noiseBlanker: noiseBlankerRef.current,
@@ -967,6 +956,111 @@ export default function App() {
         })
       })
     }
+    return workers
+  }
+
+  /** A card the desktop shell reads itself (Linux), past WebKitGTK's mono capture. */
+  async function startNative(deviceId: string, generation: number) {
+    const { iq, swap } = inputFormatRef.current
+    const ports: MessagePort[] = []
+    let native: NativeCapture | null = null
+    const onSamples = (frames: Float32Array) => {
+      for (const port of ports) {
+        const copy = frames.slice()
+        port.postMessage(copy, [copy.buffer])
+      }
+      const recorder = recorderRef.current
+      if (recorder && !recorder.push(frames)) {
+        finishRecording()
+        setStatus("Recording stopped at the size limit and saved.")
+      }
+    }
+    const onFault = (message: string) => {
+      if (generation !== captureGen.current || !wantLiveRef.current) return
+      if (!native || captureRef.current?.native !== native) return
+      noteInputLost(deviceId)
+      setError(message)
+    }
+    native = await startNativeCapture(deviceId, nativeRateRef.current, iq ? 2 : 1, onSamples, onFault)
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      native.stop()
+      return
+    }
+    const sampleRate = native.sampleRate
+    const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port))
+    captureRef.current = {
+      stream: null,
+      context: null,
+      source: null,
+      node: null,
+      monitor: null,
+      native,
+      sampleRate,
+      workers,
+      tap: null,
+      iq,
+    }
+    setMonitorTick((tick) => tick + 1)
+    lostDeviceRef.current = null
+    setInputLost(null)
+    setLive(true)
+    setMode("live")
+    setError("")
+    setStatus(`Live · ${inputName(deviceId)} at ${sampleRate} Hz${iq ? " · I/Q" : ""}`)
+    await refreshBrowserInputs()
+  }
+
+  async function startMic(deviceId: string) {
+    const generation = ++captureGen.current
+    wantLiveRef.current = true
+    releaseCapture()
+    if (isNativeInput(deviceId)) return startNative(deviceId, generation)
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined, inputFormatRef.current.iq),
+    })
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+    const context = new AudioContext()
+    const source = context.createMediaStreamSource(stream)
+    try {
+      await context.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url))
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop())
+      void context.close()
+      throw err
+    }
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      void context.close()
+      return
+    }
+    const { iq, swap } = inputFormatRef.current
+    const node = new AudioWorkletNode(context, "fathom-mic", {
+      channelCount: iq ? 2 : 1,
+      channelCountMode: "explicit",
+      channelInterpretation: "discrete",
+      processorOptions: { stereo: iq },
+    })
+    node.port.onmessage = (event: MessageEvent<{ kind?: string }>) => {
+      if (event.data?.kind === "mono") setError("That input gave one channel. I/Q needs a stereo SDR input (left I, right Q).")
+    }
+    // The recorder's copy of the input. Ignored unless a recording is running.
+    const tapPipe = new MessageChannel()
+    node.port.postMessage({ kind: "target", port: tapPipe.port1 }, [tapPipe.port1])
+    const tap = tapPipe.port2
+    tap.onmessage = (event: MessageEvent<Float32Array>) => {
+      const recorder = recorderRef.current
+      if (!recorder) return
+      if (!recorder.push(event.data)) {
+        finishRecording()
+        setStatus("Recording stopped at the size limit and saved.")
+      }
+    }
+    const workers = spawnLiveWorkers(context.sampleRate, iq, swap, (port) =>
+      node.port.postMessage({ kind: "target", port }, [port]),
+    )
     for (const track of stream.getTracks()) {
       track.onended = () => {
         if (generation !== captureGen.current || !wantLiveRef.current) return
@@ -977,7 +1071,18 @@ export default function App() {
     source.connect(node)
     node.connect(context.destination)
     const monitor = new AudioMonitor(context, source)
-    captureRef.current = { stream, context, source, node, monitor, workers, tap, iq }
+    captureRef.current = {
+      stream,
+      context,
+      source,
+      node,
+      monitor,
+      native: null,
+      sampleRate: context.sampleRate,
+      workers,
+      tap,
+      iq,
+    }
     setMonitorTick((tick) => tick + 1)
     lostDeviceRef.current = null
     setInputLost(null)
@@ -986,7 +1091,10 @@ export default function App() {
     setError("")
     const label = inputName(deviceId)
     setStatus(`Live · ${label} at ${context.sampleRate} Hz${iq ? " · I/Q" : ""}`)
-    await refreshBrowserInputs()
+    const inputs = await refreshBrowserInputs()
+    // WebKitGTK records one channel twice, which mirrors every station about the dial.
+    if (iq && inputs.some((device) => isNativeInput(device.deviceId)))
+      setError("This window's browser input is mono, so I/Q shows every station twice. Pick a “(direct)” input.")
   }
   startMicRef.current = startMic
   stopMicRef.current = stopMic
@@ -1004,7 +1112,7 @@ export default function App() {
   function startRecording() {
     const capture = captureRef.current
     if (!capture) return
-    recorderRef.current = new Recorder(capture.context.sampleRate, capture.iq ? 2 : 1)
+    recorderRef.current = new Recorder(capture.sampleRate, capture.iq ? 2 : 1)
     setRecordSeconds(0)
   }
 
@@ -1059,6 +1167,23 @@ export default function App() {
       await startMic(browserDevice)
     } catch (err) {
       setError(err instanceof Error ? err.message : "That input could not be opened.")
+    }
+  }
+
+  async function changeNativeRate(rate: number) {
+    setNativeRate(rate)
+    nativeRateRef.current = rate
+    try {
+      localStorage.setItem(NATIVE_RATE_KEY, String(rate))
+    } catch {
+      // Storage refused: the choice still holds for this session.
+    }
+    if (!live && !wantLiveRef.current) return
+    setError("")
+    try {
+      await startMic(browserDevice)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That rate did not open.")
     }
   }
 
@@ -1207,7 +1332,7 @@ export default function App() {
 
   useEffect(() => {
     // I/Q is not audio: playing it through a band-pass would not sound like the station.
-    captureRef.current?.monitor.set(
+    captureRef.current?.monitor?.set(
       monitorHz,
       monitorPrefs.widthHz,
       listening && live && !inputFormat.iq,
@@ -2858,6 +2983,26 @@ export default function App() {
                     <option value="iq">I/Q (stereo)</option>
                   </select>
                 </label>
+                {isNativeInput(browserDevice) ? (
+                  <label
+                    className="flex items-center gap-2 text-xs text-muted"
+                    title="The card runs at exactly this rate. With I/Q, that is how many hertz of band you see."
+                  >
+                    Rate
+                    <select
+                      className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+                      aria-label="Sample rate"
+                      value={nativeRate}
+                      onChange={(event) => void changeNativeRate(Number(event.target.value))}
+                    >
+                      {NATIVE_RATES.map((rate) => (
+                        <option key={rate} value={rate}>
+                          {rate / 1000} kHz
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {inputFormat.iq ? (
                   <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
                     <input
@@ -3788,13 +3933,17 @@ function readBand(): { low: number; high: number } {
 }
 
 interface LiveCapture {
-  stream: MediaStream
-  context: AudioContext
-  source: MediaStreamAudioSourceNode
-  node: AudioWorkletNode
-  monitor: AudioMonitor
+  /** The browser input's graph. Null when the desktop shell reads the card itself. */
+  stream: MediaStream | null
+  context: AudioContext | null
+  source: MediaStreamAudioSourceNode | null
+  node: AudioWorkletNode | null
+  monitor: AudioMonitor | null
+  /** The shell's own capture (Linux desktop window). */
+  native: NativeCapture | null
+  sampleRate: number
   workers: readonly Worker[]
-  tap: MessagePort
+  tap: MessagePort | null
   iq: boolean
 }
 
