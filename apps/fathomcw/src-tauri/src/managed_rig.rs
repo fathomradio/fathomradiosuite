@@ -321,4 +321,29 @@ mod tests {
         assert_eq!(rig.load().config, config);
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn blank_or_missing_serial_lines_load_as_driver_default() {
+        let dir = std::env::temp_dir().join(format!("fathom-rig-lines-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rigctld.json");
+        let rig = ManagedRig::new(path.clone());
+        for saved in [
+            r#"{"enabled":true,"config":{"model":1042,"device":"/dev/ttyUSB0","dtr":"","rts":""}}"#,
+            r#"{"enabled":true,"config":{"model":1042,"device":"/dev/ttyUSB0"}}"#,
+        ] {
+            std::fs::write(&path, saved).unwrap();
+            let config = rig.load().config;
+            assert_eq!((config.dtr.as_str(), config.rts.as_str()), ("", ""));
+            assert!(!config.args().unwrap().join(" ").contains("_state"));
+        }
+        std::fs::write(
+            &path,
+            r#"{"enabled":true,"config":{"model":1042,"device":"/dev/ttyUSB0","dtr":"OFF","rts":"ON"}}"#,
+        )
+        .unwrap();
+        let args = rig.load().config.args().unwrap().join(" ");
+        assert!(args.contains("dtr_state=OFF") && args.contains("rts_state=ON"), "{args}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

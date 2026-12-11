@@ -180,8 +180,7 @@ pub struct RigctldConfig {
     /// `None`, `XONXOFF` or `Hardware`.
     pub handshake: String,
     /// `ON`, `OFF`, or `Unset` to leave the line as the port opens it. Empty
-    /// means `OFF` on a named serial port: many CAT cables key the transmitter on
-    /// DTR or RTS, and an open port raises both.
+    /// passes nothing, so the radio's Hamlib driver decides.
     pub dtr: String,
     pub rts: String,
     /// Icom CI-V address, hex (`0x94`) or decimal (`-c`).
@@ -316,16 +315,15 @@ impl RigctldConfig {
             }
             for (name, value) in [("dtr_state", &self.dtr), ("rts_state", &self.rts)] {
                 let value = value.trim();
-                // With no port named there is no cable to key (the dummy and
-                // network models), and those models refuse the setting.
-                if value.is_empty() && self.device.trim().is_empty() {
+                // Blank is the driver's default: no setting is passed. Some
+                // radios ignore CAT with RTS held off, and some cables key
+                // the transmitter with it on, so only the operator decides.
+                if value.is_empty() {
                     continue;
                 }
                 let value = match value.to_ascii_uppercase().as_str() {
                     "ON" | "HIGH" | "1" => "ON",
-                    // Unset leaves the line as the port opens it, which is
-                    // raised; a cable that keys PTT on it then transmits.
-                    "OFF" | "LOW" | "0" | "" => "OFF",
+                    "OFF" | "LOW" | "0" => "OFF",
                     "UNSET" => "Unset",
                     other => return Err(format!("{name} '{other}' is not ON, OFF or Unset")),
                 };
@@ -1670,20 +1668,33 @@ mod tests {
     }
 
     #[test]
-    fn serial_lines_default_to_off_so_a_cable_on_dtr_or_rts_does_not_key_up() {
+    fn serial_lines_follow_the_driver_unless_chosen() {
         let mut config = RigctldConfig {
-            model: 3088,
+            model: 1042,
             device: "/dev/ttyUSB0".into(),
             ..RigctldConfig::default()
         };
-        let pairs = config.conf_pairs().unwrap();
-        assert!(pairs.contains(&("dtr_state".into(), "OFF".into())));
-        assert!(pairs.contains(&("rts_state".into(), "OFF".into())));
-        config.dtr = "on".into();
-        config.rts = "Unset".into();
-        let pairs = config.conf_pairs().unwrap();
-        assert!(pairs.contains(&("dtr_state".into(), "ON".into())));
-        assert!(pairs.contains(&("rts_state".into(), "Unset".into())));
+        let lines = |config: &RigctldConfig| {
+            config
+                .conf_pairs()
+                .unwrap()
+                .into_iter()
+                .filter(|(name, _)| name == "dtr_state" || name == "rts_state")
+                .collect::<Vec<_>>()
+        };
+        assert!(lines(&config).is_empty());
+        assert!(!config.args().unwrap().join(" ").contains("_state"));
+        for (chosen, passed) in [("on", "ON"), ("OFF", "OFF"), ("Unset", "Unset")] {
+            config.dtr = chosen.into();
+            config.rts = chosen.into();
+            assert_eq!(
+                lines(&config),
+                [
+                    ("dtr_state".to_string(), passed.to_string()),
+                    ("rts_state".to_string(), passed.to_string())
+                ]
+            );
+        }
         let dummy = RigctldConfig {
             model: 1,
             ..RigctldConfig::default()

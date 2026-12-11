@@ -3,6 +3,7 @@ import { Button } from "./components/ui/button"
 import { tauriInvoke } from "./rig-client"
 import { isNetworkDevice, modelLabel, searchModels, wantsCivAddress, type RigModel } from "./rig-models"
 import { useRigModels } from "./use-rig-models"
+import { lineChoice } from "./serial-lines"
 
 // The desktop app's managed rigctld: pick any radio the installed Hamlib
 // supports, say how it is connected, and Fathom starts and watches rigctld.
@@ -108,14 +109,6 @@ export function ModelPicker({
       {source ? <p className="text-[11px] text-muted">Models from {source}.</p> : null}
     </div>
   )
-}
-
-/** A saved DTR/RTS value as the select shows it: empty and OFF are both off. */
-function lineChoice(value: string) {
-  const upper = value.trim().toUpperCase()
-  if (upper === "ON" || upper === "HIGH" || upper === "1") return "ON"
-  if (upper === "UNSET") return "Unset"
-  return ""
 }
 
 function optionText(row: RigModel) {
@@ -333,9 +326,10 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
                 <label key={line} className={labelClass}>
                   {line.toUpperCase()}
                   <select className={selectClass} aria-label={line.toUpperCase()} value={lineChoice(config[line])} onChange={(event) => set(line, event.target.value)}>
-                    <option value="">Off (default)</option>
+                    <option value="">Driver default</option>
                     <option value="ON">On</option>
-                    <option value="Unset">Driver default</option>
+                    <option value="OFF">Off</option>
+                    <option value="Unset">Unset (as the port opens)</option>
                   </select>
                 </label>
               ))}
