@@ -47,16 +47,21 @@ export type LiveStart = {
   swapIq?: boolean
   /** Waterfall FFT; the spectrum role only. */
   display?: LiveDisplay
+  /** Passband whose peak SNR is measured; the spectrum role only. */
+  snrBand?: { low: number; high: number } | null
 }
 /** The waterfall's own FFT. It changes only the picture, never the decode. */
-export type LiveDisplay = { fftSize: number; window: string; rate: number }
+/** `nr` is display noise reduction: off, low, medium or high. */
+export type LiveDisplay = { fftSize: number; window: string; rate: number; nr?: string }
 export type LiveDisplayMsg = { kind: "display"; display: LiveDisplay }
 export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
 export type LiveSensitivity = { kind: "sensitivity"; value: number }
 export type LiveBand = { kind: "band"; low: number; high: number }
 export type LiveBlanker = { kind: "blanker"; level: string }
+/** Measure peak SNR between these audio Hz on every waterfall line; high <= low stops. */
+export type LiveSnrBand = { kind: "snrBand"; low: number; high: number }
 export type LiveStop = { kind: "stop" }
-export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveStop
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveSnrBand | LiveStop
 
 export type LiveUpdate = {
   kind: "update"
@@ -74,6 +79,8 @@ export type LiveUpdate = {
   dbMax: number
   /** The waterfall FFT length in use (spectrum role). */
   fftSize: number
+  /** Peak SNR in dB of each line in `columns`, when a band is set. */
+  snr?: number[]
 }
 export type LiveError = { kind: "error"; message: string }
 
@@ -85,6 +92,8 @@ type Session = {
   engine: SpectrumEngine | null
   display: LiveDisplay
   blanker: string
+  snrBand: { low: number; high: number } | null
+  snr: number[]
   quality: SpotQuality
   sampleRate: number
   iq: boolean
@@ -107,6 +116,8 @@ type Session = {
 
 let ready: Promise<void> | undefined
 let session: Session | null = null
+/** The newest SNR band asked for. Kept outside the session, so one sent while the decoder is still loading is not lost. */
+let snrBand: Session["snrBand"] = null
 
 function boot() {
   ready ??= init(wasmUrl).then(() => undefined)
@@ -130,16 +141,33 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     session.display = msg.display
     flushRows(session)
     session.engine?.free()
-    session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker)
+    session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker, session.snrBand)
+  } else if (msg.kind === "snrBand") {
+    snrBand = msg.high > msg.low ? { low: msg.low, high: msg.high } : null
+    if (session?.role === "spectrum") {
+      session.snrBand = snrBand
+      setSnrBand(session.engine, snrBand)
+    }
   }
 }
 
 const DEFAULT_DISPLAY: LiveDisplay = { fftSize: 0, window: "nuttall", rate: 25 }
 
-function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blanker: string) {
+function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blanker: string, snrBand: Session["snrBand"]) {
   const engine = new SpectrumEngine(sampleRate, iq, display.fftSize, display.window, display.rate)
   setBlanker(engine, blanker)
+  try {
+    engine.set_noise_reduction(display.nr ?? "off")
+  } catch {
+    engine.set_noise_reduction("off")
+  }
+  setSnrBand(engine, snrBand)
   return engine
+}
+
+function setSnrBand(engine: SpectrumEngine | null, band: Session["snrBand"]) {
+  if (band) engine?.set_snr_band(band.low, band.high)
+  else engine?.set_snr_band(0, 0)
 }
 
 function setBlanker(decoder: { set_noise_blanker(level: string): void }, level: string) {
@@ -152,6 +180,7 @@ function setBlanker(decoder: { set_noise_blanker(level: string): void }, level: 
 
 async function start(msg: LiveStart) {
   stop()
+  snrBand = msg.snrBand ?? null
   try {
     await boot()
   } catch (err) {
@@ -167,7 +196,7 @@ async function start(msg: LiveStart) {
   decoder.set_band(msg.band.low, msg.band.high)
   const display = msg.display ?? DEFAULT_DISPLAY
   const blanker = msg.noiseBlanker ?? "off"
-  const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker) : null
+  const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker, snrBand) : null
   const s: Session = {
     role: msg.role,
     port: msg.port,
@@ -175,6 +204,8 @@ async function start(msg: LiveStart) {
     engine,
     display,
     blanker,
+    snrBand,
+    snr: [],
     rows: [],
     quality: new SpotQuality(msg.masterText, msg.copies, 1, 600, 0.2),
     sampleRate: msg.sampleRate,
@@ -299,7 +330,15 @@ function spectrumDrain(s: Session, batch: Float32Array) {
   const dbMin = engine.db_min()
   const dbMax = engine.db_max()
   if (s.latest && s.rows.length && (s.latest.dbMin !== dbMin || s.latest.bins !== bins)) flushRows(s)
-  if (rows.length >= bins) s.rows.push(rows)
+  if (rows.length >= bins) {
+    s.rows.push(rows)
+    if (s.snrBand) {
+      const snr = engine.snr_rows()
+      // One value per line; a line without one (no band yet) reads NaN.
+      const lines = rows.length / bins
+      for (let i = 0; i < lines; i += 1) s.snr.push(i < snr.length ? snr[i] : Number.NaN)
+    }
+  }
   s.latest = {
     bins,
     binHz: engine.bin_hz(),
@@ -359,6 +398,8 @@ function post(s: Session) {
   s.columns = []
   const spots = JSON.parse(s.quality.assess(JSON.stringify(s.spots), Date.now() / 1000)) as Analysis["spots"]
   s.spots = []
-  const out: LiveUpdate = { kind: "update", role: s.role, ...s.latest, columns: flat, spots }
+  const snr = s.snr.length ? s.snr : undefined
+  s.snr = []
+  const out: LiveUpdate = { kind: "update", role: s.role, ...s.latest, columns: flat, spots, ...(snr ? { snr } : {}) }
   self.postMessage(out, { transfer: [flat.buffer] })
 }

@@ -40,6 +40,10 @@ export type WaterfallView = {
   /** Display FFT length. 0 picks one for the input. */
   fftSize: number
   fftWindow: FftWindow
+  /** Noise reduction on the drawn waterfall and spectrum. Decoding never sees it. */
+  displayNr: DisplayNr
+  /** Show the peak SNR history of the tuned passband. */
+  snrChart: boolean
   /** Waterfall lines per second. */
   rate: number
   zoom: number
@@ -69,6 +73,8 @@ export const DEFAULT_WATERFALL: WaterfallView = {
   averaging: 3,
   fftSize: 0,
   fftWindow: "nuttall",
+  displayNr: "off",
+  snrChart: false,
   rate: 25,
   zoom: 1,
   paused: false,
@@ -78,6 +84,9 @@ export const DEFAULT_WATERFALL: WaterfallView = {
 }
 
 export const MAX_ZOOM = 64
+
+export type DisplayNr = "off" | "low" | "medium" | "high"
+export const DISPLAY_NR_LEVELS: DisplayNr[] = ["off", "low", "medium", "high"]
 
 const WINDOWS = new Set<FftWindow>(["rectangular", "hann", "blackman", "nuttall"])
 
@@ -118,6 +127,8 @@ export function readWaterfall(raw: string | null): WaterfallView {
       averaging: Math.round(num("averaging", 1, 32)),
       fftSize: FFT_SIZES.includes(size) ? size : d.fftSize,
       fftWindow: WINDOWS.has(parsed.fftWindow as FftWindow) ? (parsed.fftWindow as FftWindow) : d.fftWindow,
+      displayNr: DISPLAY_NR_LEVELS.includes(parsed.displayNr as DisplayNr) ? (parsed.displayNr as DisplayNr) : d.displayNr,
+      snrChart: parsed.snrChart === true,
       rate: Math.round(num("rate", 2, 60)),
       zoom: num("zoom", 1, MAX_ZOOM),
       paused: parsed.paused === true,

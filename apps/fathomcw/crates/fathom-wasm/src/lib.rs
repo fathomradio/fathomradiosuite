@@ -5,7 +5,7 @@ use fathom_core::{
     analyze_audio, analyze_iq, load_offline, BlankerLevel, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
     Monitor, MonitorConfig, SampleLayout, Spot, Tune,
 };
-use fathom_core::display::{DisplayConfig, DisplayFft, DisplayWindow};
+use fathom_core::display::{DisplayConfig, DisplayFft, DisplayNr, DisplayWindow};
 use wasm_bindgen::prelude::*;
 
 fn browser_hhmm() -> String {
@@ -310,6 +310,26 @@ impl SpectrumEngine {
             .ok_or_else(|| JsValue::from_str("noise blanker is off, low, medium, or high"))?;
         self.inner.set_noise_blanker(level);
         Ok(())
+    }
+
+    /// Noise reduction for the drawn rows only: `off`, `low`, `medium`, or
+    /// `high`.
+    pub fn set_noise_reduction(&mut self, level: &str) -> Result<(), JsValue> {
+        let level = DisplayNr::parse(level)
+            .ok_or_else(|| JsValue::from_str("noise reduction is off, low, medium, or high"))?;
+        self.inner.set_noise_reduction(level);
+        Ok(())
+    }
+
+    /// Measure peak SNR between these row frequencies on every row. Pass
+    /// low >= high to stop.
+    pub fn set_snr_band(&mut self, low_hz: f32, high_hz: f32) {
+        self.inner.set_snr_band(Some((low_hz, high_hz)));
+    }
+
+    /// Peak SNR in dB of each row the last push returned.
+    pub fn snr_rows(&self) -> Vec<f32> {
+        self.inner.snr_rows().to_vec()
     }
 
     pub fn bins(&self) -> usize {

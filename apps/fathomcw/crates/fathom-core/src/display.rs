@@ -164,6 +164,155 @@ impl Plan {
     }
 }
 
+/// How hard the display noise reduction works. It changes only what is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DisplayNr {
+    #[default]
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+impl DisplayNr {
+    /// `off`, `low`, `medium` (or `med`), `high`, or 0 to 3.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "off" | "0" | "" => Some(Self::Off),
+            "low" | "1" => Some(Self::Low),
+            "medium" | "med" | "2" => Some(Self::Medium),
+            "high" | "3" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// Lowest power gain; how much of each bin's smoothed power carries from
+    /// one row to the next (more carry means calmer noise and slower fades);
+    /// and how many times the noise a bin must reach before it counts as
+    /// signal.
+    fn params(self) -> Option<(f32, f32, f32)> {
+        match self {
+            Self::Off => None,
+            Self::Low => Some((db_to_power(-10.0), 0.5, 1.5)),
+            Self::Medium => Some((db_to_power(-16.0), 0.65, 2.2)),
+            Self::High => Some((db_to_power(-22.0), 0.75, 3.0)),
+        }
+    }
+}
+
+fn db_to_power(db: f32) -> f32 {
+    10f32.powf(db / 10.0)
+}
+
+/// Spectral noise reduction for display rows.
+///
+/// The noise in each bin comes from the bins around it: the band is cut into
+/// blocks, a low percentile of each block (scaled to a mean) is the noise there,
+/// and bins in between are interpolated. Taking the noise across frequency
+/// rather than over time keeps a steady carrier from being mistaken for
+/// noise. Each bin then gets a gain from its signal-to-noise ratio, measured
+/// on power smoothed over a few rows.
+struct NoiseReducer {
+    level: DisplayNr,
+    /// Power per bin, smoothed over rows.
+    smooth: Vec<f32>,
+    /// Noise per block, in dB, smoothed over rows.
+    block_db: Vec<f32>,
+    block: usize,
+    noise: Vec<f32>,
+    scratch: Vec<f32>,
+    primed: bool,
+}
+
+impl NoiseReducer {
+    /// Blocks of about 100 Hz follow a receiver filter's skirts closely
+    /// enough that the noise just inside them is not taken for signal.
+    fn new(bins: usize, bin_hz: f32, level: DisplayNr) -> Self {
+        let per_100hz = (100.0 / bin_hz.max(1e-3)).round() as usize;
+        let block = per_100hz.clamp(16, 256).min(bins.max(1));
+        let blocks = bins.div_ceil(block).max(1);
+        Self {
+            level,
+            smooth: vec![0.0; bins],
+            block_db: vec![0.0; blocks],
+            block,
+            noise: vec![0.0; bins],
+            scratch: Vec::with_capacity(block),
+            primed: false,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.smooth.fill(0.0);
+        self.primed = false;
+    }
+
+    fn run(&mut self, power: &mut [f32]) {
+        let Some((floor, carry, margin)) = self.level.params() else {
+            return;
+        };
+        let bins = power.len().min(self.smooth.len());
+        if bins == 0 {
+            return;
+        }
+        // The 30th percentile of an exponential is 0.357 times its mean. A
+        // low percentile still reads the noise when signals fill much of a
+        // block.
+        let to_mean = 1.0 / 0.357;
+        for (b, slot) in self.block_db.iter_mut().enumerate() {
+            let lo = b * self.block;
+            let hi = (lo + self.block).min(bins);
+            if lo >= hi {
+                continue;
+            }
+            self.scratch.clear();
+            self.scratch.extend_from_slice(&power[lo..hi]);
+            let at = self.scratch.len() * 3 / 10;
+            let (_, m, _) = self.scratch.select_nth_unstable_by(at, f32::total_cmp);
+            let db = 10.0 * (*m * to_mean).max(1e-30).log10();
+            *slot = if self.primed && (db - *slot).abs() < 10.0 {
+                *slot * 0.9 + db * 0.1
+            } else {
+                db
+            };
+        }
+        self.primed = true;
+        // Interpolate between block centres.
+        let half = self.block as f32 / 2.0;
+        let last = self.block_db.len() - 1;
+        for (k, n) in self.noise[..bins].iter_mut().enumerate() {
+            let x = ((k as f32 + 0.5 - half) / self.block as f32).max(0.0);
+            let i = (x as usize).min(last);
+            let j = (i + 1).min(last);
+            let f = (x - i as f32).clamp(0.0, 1.0);
+            let db = self.block_db[i] * (1.0 - f) + self.block_db[j] * f;
+            *n = db_to_power(db);
+        }
+        let rows = power[..bins]
+            .iter_mut()
+            .zip(&mut self.smooth[..bins])
+            .zip(&self.noise[..bins]);
+        for ((slot, smoothed), &noise) in rows {
+            let n = noise.max(1e-30);
+            let p = *slot;
+            // Smoothing over a few rows steadies the noise so that it rarely
+            // looks like signal, while a key-down still shows within a row
+            // or two.
+            let smooth = carry * *smoothed + (1.0 - carry) * p;
+            *smoothed = smooth;
+            // The margin keeps noise peaks, which reach one and a half to
+            // three times the mean after smoothing, at the floor.
+            let snr = (smooth / n - margin).max(0.0);
+            let wiener = snr / (1.0 + snr);
+            let gain = wiener * wiener;
+            // Signal passes through. Noise is pulled down to the floor and
+            // half evened out, so it stays dark and calm but keeps some grain.
+            *slot = gain * p + (1.0 - gain) * floor * 0.5 * (n + p);
+        }
+    }
+}
+
 pub struct DisplayFft {
     cfg: DisplayConfig,
     fft_size: usize,
@@ -194,6 +343,11 @@ pub struct DisplayFft {
     /// e^(-i*pi*k/m) for splitting the packed real transform.
     split: Vec<(f32, f32)>,
     blanker: NoiseBlanker,
+    nr: NoiseReducer,
+    /// Band, in row Hz, whose peak SNR is measured on each row.
+    snr_band: Option<(f32, f32)>,
+    /// Peak SNR of each row the last push made, in dB.
+    snr: Vec<f32>,
 }
 
 impl DisplayFft {
@@ -260,6 +414,13 @@ impl DisplayFft {
                     .collect()
             },
             blanker: NoiseBlanker::new(rate, BlankerLevel::Off),
+            nr: NoiseReducer::new(
+                out_bins,
+                rate as f32 * group as f32 / fft_size as f32,
+                DisplayNr::Off,
+            ),
+            snr_band: None,
+            snr: Vec::new(),
             cfg: DisplayConfig {
                 rows_per_sec,
                 ..cfg
@@ -322,12 +483,40 @@ impl DisplayFft {
         self.blanker.set_level(level);
     }
 
+    pub fn set_noise_reduction(&mut self, level: DisplayNr) {
+        if self.nr.level != level {
+            self.nr.level = level;
+            self.nr.reset();
+        }
+    }
+
+    #[must_use]
+    pub fn noise_reduction(&self) -> DisplayNr {
+        self.nr.level
+    }
+
+    /// Measure the peak SNR between `low_hz` and `high_hz` (row frequencies,
+    /// as [`Self::freq_min_hz`] counts them) on every row. `None` stops it.
+    pub fn set_snr_band(&mut self, band: Option<(f32, f32)>) {
+        self.snr_band = band.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && hi > lo);
+    }
+
+    /// Peak SNR of each row the last push returned, in dB: the loudest bin
+    /// in the band over the mean noise per bin around it. It is measured
+    /// before noise reduction, so that setting does not change it. Empty
+    /// when no band is set.
+    #[must_use]
+    pub fn snr_rows(&self) -> &[f32] {
+        &self.snr
+    }
+
     /// Forget the audio so far, after the radio moved.
     pub fn clear(&mut self) {
         self.hist_i.fill(0.0);
         self.hist_q.fill(0.0);
         self.since_row = 0.0;
         self.filled = 0;
+        self.nr.reset();
     }
 
     /// Real audio in; rows out, `bins()` bytes each, oldest first.
@@ -353,6 +542,7 @@ impl DisplayFft {
 
     fn push(&mut self, i: &[f32], q: Option<&[f32]>) -> Vec<u8> {
         let mut powers: Vec<f32> = Vec::new();
+        self.snr.clear();
         let n = self.fft_size;
         let mut offset = 0;
         while offset < i.len() {
@@ -432,7 +622,35 @@ impl DisplayFft {
                 }
             }
         }
+        if let Some(band) = self.snr_band {
+            let snr = self.band_snr(band);
+            self.snr.push(snr);
+        }
+        self.nr.run(&mut self.power);
         self.rows += 1;
+    }
+
+    /// Peak SNR in `band` for the row in `self.power`. The noise is the
+    /// median of the bins within 1.5 kHz either side (or the band's own
+    /// width, if wider), scaled to a mean.
+    fn band_snr(&mut self, (lo, hi): (f32, f32)) -> f32 {
+        let bins = self.out_bins;
+        let bin_hz = self.bin_hz();
+        let base = self.freq_min_hz();
+        let at = |hz: f32| (((hz - base) / bin_hz).floor().max(0.0) as usize).min(bins);
+        let (b0, b1) = (at(lo), at(hi).max(at(lo) + 1).min(bins));
+        if b0 >= bins {
+            return f32::NAN;
+        }
+        let peak = self.power[b0..b1].iter().copied().fold(0.0f32, f32::max);
+        let reach = (hi - lo).max(1500.0);
+        let (n0, n1) = (at(lo - reach), at(hi + reach).max(at(lo - reach) + 1).min(bins));
+        self.scratch.clear();
+        self.scratch.extend_from_slice(&self.power[n0..n1]);
+        let mid = self.scratch.len() / 2;
+        let (_, median, _) = self.scratch.select_nth_unstable_by(mid, f32::total_cmp);
+        let noise = (*median / std::f32::consts::LN_2).max(1e-30);
+        10.0 * (peak.max(1e-30) / noise).log10()
     }
 
     fn encode(&mut self, powers: &[f32]) -> Vec<u8> {
@@ -626,5 +844,121 @@ mod tests {
             "median {median} noise {noise_db}"
         );
         assert!(f32::from(sorted[bins / 2]) > 40.0);
+    }
+
+    #[test]
+    fn noise_reduction_lowers_the_noise_but_not_a_steady_carrier() {
+        // Ten seconds of a carrier 30 dB over the noise per bin. Noise taken
+        // over time would swallow it; noise taken across the band does not.
+        let rate = 8000;
+        let secs = 10.0;
+        let mut audio = tone(rate, 1000.3, 0.05, secs);
+        for (a, n) in audio.iter_mut().zip(noise((rate as f32 * secs) as usize, 0.02)) {
+            *a += n;
+        }
+        let measure = |level| {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size: 4096,
+                ..DisplayConfig::audio(rate)
+            });
+            d.set_noise_reduction(level);
+            let rows = d.push_real(&audio);
+            let bins = d.bins();
+            let last = &rows[rows.len() - bins..];
+            let at = |v: u8| d.db_min() + f32::from(v) * DB_STEP;
+            let carrier = at(last[peak_bin(last)]);
+            let mut sorted = last.to_vec();
+            sorted.sort_unstable();
+            let median = at(sorted[bins / 2]);
+            // Spread of the noise: 90th minus 10th percentile.
+            let spread = at(sorted[bins * 9 / 10]) - at(sorted[bins / 10]);
+            (carrier, median, spread)
+        };
+        let (c0, n0, s0) = measure(DisplayNr::Off);
+        let (c1, n1, s1) = measure(DisplayNr::Medium);
+        assert!((c1 - c0).abs() < 1.5, "carrier {c0} -> {c1}");
+        assert!(n0 - n1 > 9.0, "noise {n0} -> {n1}");
+        assert!(s1 < s0, "noise spread {s0} -> {s1}");
+        // A higher level cuts deeper.
+        let (_, n3, _) = measure(DisplayNr::High);
+        assert!(n3 < n1 - 3.0, "medium {n1} high {n3}");
+    }
+
+    #[test]
+    fn noise_reduction_keeps_a_weak_keyed_signal() {
+        // A tone about 8 dB over the noise per bin, keyed 200 ms on and off.
+        // It should stand further above the noise with reduction on.
+        let rate = 8000;
+        let secs = 6.0;
+        let n = (rate as f32 * secs) as usize;
+        let carrier = tone(rate, 1500.3, 0.004, secs);
+        let hiss = noise(n, 0.02);
+        let audio: Vec<f32> = (0..n)
+            .map(|i| {
+                let on = (i / 1600) % 2 == 0;
+                hiss[i] + if on { carrier[i] } else { 0.0 }
+            })
+            .collect();
+        let contrast = |level| {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size: 4096,
+                ..DisplayConfig::audio(rate)
+            });
+            d.set_noise_reduction(level);
+            let rows = d.push_real(&audio);
+            let bins = d.bins();
+            let bin = ((1500.3 - d.freq_min_hz()) / d.bin_hz()) as usize;
+            // Average over the last 3 s, in byte steps (dB / 2).
+            let count = rows.len() / bins;
+            let mut on = 0.0;
+            let mut median = 0.0;
+            for r in count - 75..count {
+                let row = &rows[r * bins..(r + 1) * bins];
+                on += f32::from(row[bin - 1..=bin + 1].iter().copied().max().unwrap());
+                let mut sorted = row.to_vec();
+                sorted.sort_unstable();
+                median += f32::from(sorted[bins / 2]);
+            }
+            (on - median) / 75.0 * DB_STEP
+        };
+        let off = contrast(DisplayNr::Off);
+        let on = contrast(DisplayNr::Medium);
+        assert!(on > off + 4.0, "off {off} medium {on}");
+    }
+
+    #[test]
+    fn snr_is_measured_in_the_band_and_ignores_noise_reduction() {
+        let rate = 8000;
+        let mut audio = tone(rate, 700.3, 0.05, 3.0);
+        for (a, n) in audio.iter_mut().zip(noise(24_000, 0.02)) {
+            *a += n;
+        }
+        let measure = |band, level| {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size: 4096,
+                ..DisplayConfig::audio(rate)
+            });
+            d.set_noise_reduction(level);
+            d.set_snr_band(band);
+            let rows = d.push_real(&audio);
+            assert_eq!(d.snr_rows().len(), if band.is_some() { rows.len() / d.bins() } else { 0 });
+            d.snr_rows().last().copied()
+        };
+        let on = measure(Some((600.0, 800.0)), DisplayNr::Off).unwrap();
+        let off_tone = measure(Some((1600.0, 1800.0)), DisplayNr::Off).unwrap();
+        let with_nr = measure(Some((600.0, 800.0)), DisplayNr::High).unwrap();
+        // About 31 dB per bin (tone power over noise power in one bin), and
+        // a noise-only band reads a few dB from its peak bin.
+        assert!(on > 25.0 && on < 40.0, "tone band {on}");
+        assert!(off_tone < 12.0, "empty band {off_tone}");
+        assert!((on - with_nr).abs() < 0.01);
+        assert_eq!(measure(None, DisplayNr::Off), None);
+    }
+
+    #[test]
+    fn noise_reduction_levels_parse() {
+        assert_eq!(DisplayNr::parse("Med"), Some(DisplayNr::Medium));
+        assert_eq!(DisplayNr::parse("3"), Some(DisplayNr::High));
+        assert_eq!(DisplayNr::parse("loud"), None);
     }
 }

@@ -39,7 +39,7 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type FftWindow, type WaterfallView } from "./waterfall-view"
+import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
@@ -55,6 +55,8 @@ import {
 } from "./recorder"
 import { Drawer, Field, Group, inputClass } from "./components/Drawer"
 import { DigitDial } from "./components/DigitDial"
+import { SnrChart } from "./components/SnrChart"
+import { SnrHistory } from "./snr-history"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
@@ -677,6 +679,10 @@ export default function App() {
   }, [])
 
   const livePending = useRef<LiveUpdate[]>([])
+  // Peak SNR of the tuned passband, one point a second, for the SNR chart.
+  const [snrHistory] = useState(() => new SnrHistory())
+  const [snrVersion, setSnrVersion] = useState(0)
+  const snrBandRef = useRef<{ low: number; high: number } | null>(null)
   /** The newest waterfall grid from the spectrum role. */
   const spectrumGrid = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
@@ -695,7 +701,7 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [sensitivity])
   // The waterfall's FFT: size, window and line rate. Only the picture changes.
-  const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}`
+  const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}|${waterfall.displayNr}`
   useEffect(() => {
     const msg: LiveIn = { kind: "display", display: displayOf(viewRef.current) }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -1005,6 +1011,7 @@ export default function App() {
           iq,
           swapIq: swap,
           display: displayOf(viewRef.current),
+          snrBand: snrBandRef.current,
         } satisfies LiveIn,
         [pipe.port2],
       )
@@ -1018,6 +1025,7 @@ export default function App() {
         setError(msg.message)
         return
       }
+      if (msg.role === "spectrum" && msg.snr) snrHistory.push(msg.snr, Date.now())
       if (msg.role === "decode") {
         liveChannels.current = msg.channels
         // The desktop app's telnet port. Repeats are dropped in the shell.
@@ -1573,6 +1581,20 @@ export default function App() {
     if (right < 0 || left > 1) return null
     return { centerHz: boxCenter, left, right }
   })()
+  // The SNR chart measures the passband the box shows, in audio Hz.
+  const snrBand = waterfall.snrChart && listenCenter !== null && monitorPrefs.widthHz > 0 ? { low: listenCenter - monitorPrefs.widthHz / 2, high: listenCenter + monitorPrefs.widthHz / 2 } : null
+  snrBandRef.current = snrBand
+  const snrKey = snrBand ? `${snrBand.low}|${snrBand.high}` : ""
+  useEffect(() => {
+    const band = snrBandRef.current
+    const msg: LiveIn = { kind: "snrBand", low: band?.low ?? 0, high: band?.high ?? 0 }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [snrKey, live])
+  useEffect(() => {
+    if (!waterfall.snrChart) return
+    const timer = window.setInterval(() => setSnrVersion(snrHistory.version), 1000)
+    return () => window.clearInterval(timer)
+  }, [waterfall.snrChart, snrHistory])
   function hzAtClientX(clientX: number): number | null {
     const canvas = waterfallRef.current
     if (!canvas || !analysis) return null
@@ -2569,6 +2591,22 @@ export default function App() {
             </button>
           ))}
         </div>
+        {waterfall.snrChart ? (
+          <SnrChart
+            history={snrHistory}
+            version={snrVersion}
+            idle={!live ? "Measures live input only." : !snrBand ? "Tune a station (or click the waterfall) to measure its passband." : undefined}
+            onMark={() => {
+              snrHistory.mark(Date.now())
+              setSnrVersion(snrHistory.version)
+            }}
+            onClear={() => {
+              snrHistory.clear()
+              setSnrVersion(snrHistory.version)
+            }}
+            onClose={() => setWaterfall((view) => ({ ...view, snrChart: false }))}
+          />
+        ) : null}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-16" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
@@ -4009,6 +4047,9 @@ export default function App() {
                 </select>
               </div>
             </Field>
+            <Field label="Peak SNR chart" hint="A small chart of the tuned passband's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only.">
+              <input type="checkbox" aria-label="Show peak SNR chart" checked={waterfall.snrChart} onChange={(event) => setWaterfall((view) => ({ ...view, snrChart: event.target.checked }))} />
+            </Field>
           </Group>
           <Group title="Display FFT">
             <p className="text-xs text-muted">These change only the picture of live input, never what is decoded.</p>
@@ -4035,6 +4076,15 @@ export default function App() {
                 <input type="range" min="2" max="60" step="1" aria-label="Lines per second" value={waterfall.rate} onChange={(event) => setWaterfall((view) => ({ ...view, rate: Number(event.target.value) }))} />
                 <span className="w-12 font-mono text-xs">{waterfall.rate}/s</span>
               </div>
+            </Field>
+            <Field label="Noise reduction" hint="Darkens and calms the noise so weak traces stand out. It works on the picture only; decoding hears the radio as it is.">
+              <select className={sel} aria-label="Display noise reduction" value={waterfall.displayNr} onChange={(event) => setWaterfall((view) => ({ ...view, displayNr: event.target.value as DisplayNr }))}>
+                {DISPLAY_NR_LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {level[0].toUpperCase() + level.slice(1)}
+                  </option>
+                ))}
+              </select>
             </Field>
           </Group>
           <Group title="Band plan">
@@ -4512,7 +4562,7 @@ function DbRange({ label, auto, low, high, onChange }: { label: string; auto: bo
 }
 
 function displayOf(view: WaterfallView): LiveDisplay {
-  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate }
+  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate, nr: view.displayNr }
 }
 
 function downloadText(name: string, text: string, type: string) {
