@@ -3650,7 +3650,7 @@ export default function App() {
                       onChange={(event) => setPskSettings((old) => ({ ...old, antenna: event.target.value.slice(0, 64) }))}
                     />
                   </Field>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex w-fit items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       aria-label="Report spots to PSK Reporter"

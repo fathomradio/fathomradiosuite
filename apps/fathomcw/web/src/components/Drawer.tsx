@@ -77,14 +77,19 @@ export function Drawer({
   )
 }
 
-/** A labelled row in a settings tab, with an optional one-line hint under it. */
+/**
+ * A labelled row in a settings tab, with an optional one-line hint under it.
+ * The row is a plain div, not a <label>: a wrapping label forwards clicks on
+ * its empty space to the first control inside, so a click beside a button or
+ * checkbox would press it. Each control carries its own aria-label.
+ */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1.5">
+    <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1.5">
       <span className="text-xs text-muted">{label}</span>
       <span className="flex flex-wrap items-center gap-2">{children}</span>
       {hint ? <span className="col-start-2 text-[11px] leading-snug text-muted">{hint}</span> : null}
-    </label>
+    </div>
   )
 }
 
