@@ -1582,7 +1582,18 @@ export default function App() {
     return { centerHz: boxCenter, left, right }
   })()
   // The SNR chart measures the passband the box shows, in audio Hz.
-  const snrBand = waterfall.snrChart && listenCenter !== null && monitorPrefs.widthHz > 0 ? { low: listenCenter - monitorPrefs.widthHz / 2, high: listenCenter + monitorPrefs.widthHz / 2 } : null
+  // On I/Q there is no Listen passband, so it measures around the followed
+  // station instead, as wide as the Listen filter setting.
+  const snrCenter = listenCenter ?? (live && inputFormat.iq && focus ? focus.offsetHz : null)
+  const snrBand = waterfall.snrChart && snrCenter !== null && monitorPrefs.widthHz > 0 ? { low: snrCenter - monitorPrefs.widthHz / 2, high: snrCenter + monitorPrefs.widthHz / 2 } : null
+  const snrMarker = (() => {
+    if (!snrBand || listenCenter !== null || !analysis) return null
+    const spec = analysis.spectrogram
+    const a = fractionInView(snrBand.low, spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    const b = fractionInView(snrBand.high, spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    if (a === null || b === null) return null
+    return { left: Math.min(a, b), right: Math.max(a, b) }
+  })()
   snrBandRef.current = snrBand
   const snrKey = snrBand ? `${snrBand.low}|${snrBand.high}` : ""
   useEffect(() => {
@@ -2591,11 +2602,19 @@ export default function App() {
             </button>
           ))}
         </div>
+        {snrMarker ? (
+          <div
+            className="pointer-events-none absolute inset-y-0 z-10 border-x border-teal-300/60 bg-teal-300/5"
+            style={{ left: `${snrMarker.left * 100}%`, width: `${(snrMarker.right - snrMarker.left) * 100}%` }}
+            data-testid="snr-band"
+            title="Measured by the SNR chart"
+          />
+        ) : null}
         {waterfall.snrChart ? (
           <SnrChart
             history={snrHistory}
             version={snrVersion}
-            idle={!live ? "Measures live input only." : !snrBand ? "Tune a station (or click the waterfall) to measure its passband." : undefined}
+            idle={!live ? "Measures live input only." : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Tune a station (or click the waterfall) to measure its passband.") : undefined}
             onMark={() => {
               snrHistory.mark(Date.now())
               setSnrVersion(snrHistory.version)
@@ -4047,7 +4066,7 @@ export default function App() {
                 </select>
               </div>
             </Field>
-            <Field label="Peak SNR chart" hint="A small chart of the tuned passband's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only.">
+            <Field label="Peak SNR chart" hint="A small chart of the tuned passband's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only; on I/Q it measures the station you follow.">
               <input type="checkbox" aria-label="Show peak SNR chart" checked={waterfall.snrChart} onChange={(event) => setWaterfall((view) => ({ ...view, snrChart: event.target.checked }))} />
             </Field>
           </Group>
