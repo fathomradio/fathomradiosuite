@@ -52,6 +52,14 @@
       "icons/Square310x310Logo.png",
       "icons/StoreLogo.png"
     ],
+    "linux": {
+      "deb": {
+        "depends": ["libpipewire-0.3-0t64 | libpipewire-0.3-0"]
+      },
+      "rpm": {
+        "depends": ["pipewire-libs"]
+      }
+    },
     "macOS": {
       "hardenedRuntime": true,
       "entitlements": "Entitlements.plist",

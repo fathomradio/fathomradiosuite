@@ -1,33 +1,42 @@
-// Sound cards the Linux desktop window opens itself.
+// Sound cards the desktop window's shell opens itself, on every system.
 //
-// WebKitGTK gives getUserMedia a mono track at the page's rate: an I/Q input
-// arrives with Q equal to I (every station mirrored about the dial) and a
-// 96 or 192 kHz card is cut to 48 kHz. The shell reads these cards through
-// ALSA at the exact rate and streams interleaved f32 frames here instead.
+// Each desktop webview limits browser capture its own way: WebKitGTK (Linux)
+// gives a mono track at the page's rate, so an I/Q input arrives with Q equal
+// to I (every station mirrored about the dial) and a 96 or 192 kHz card is cut
+// to 48 kHz; WebView2 (Windows) and WKWebView (macOS) resample to the page's
+// rate and may fold stereo to mono. The shell reads the card natively instead
+// (WASAPI on Windows, Core Audio on macOS, PipeWire or ALSA on Linux) at the
+// exact rate and streams interleaved f32 frames here. The browser input is
+// only a fallback, for a plain browser or when the shell lists nothing.
 import { tauriInvoke } from "./rig-client"
-import type { AudioInput } from "./audio-inputs"
+import { NATIVE_PREFIX, asFloat32, type NativeInput } from "./native-inputs.ts"
 
-/** Input ids that belong to the shell, not to getUserMedia. */
-export const NATIVE_PREFIX = "native:"
-export const NATIVE_RATE_KEY = "fathom.nativeRate"
-export const NATIVE_RATES = [48000, 96000, 192000] as const
+export * from "./native-inputs.ts"
 
-export function isNativeInput(id: string): boolean {
-  return id.startsWith(NATIVE_PREFIX)
+/** A card as the shell sends it. */
+interface NativeRow {
+  id: string
+  label: string
+  rates?: number[]
+  defaultRate?: number | null
+  maxChannels?: number
+  isDefault?: boolean
 }
 
-export function savedNativeRate(): number {
-  const saved = Number(localStorage.getItem(NATIVE_RATE_KEY))
-  return (NATIVE_RATES as readonly number[]).includes(saved) ? saved : 48000
-}
-
-/** The shell's cards, as menu entries. Empty in a browser or off Linux. */
-export async function listNativeInputs(): Promise<AudioInput[]> {
+/** The shell's cards, as menu entries. Empty in a plain browser. */
+export async function listNativeInputs(): Promise<NativeInput[]> {
   const invoke = tauriInvoke()
   if (!invoke) return []
   try {
-    const rows = (await invoke("native_inputs")) as { id: string; label: string }[]
-    return rows.map((row) => ({ deviceId: NATIVE_PREFIX + row.id, label: row.label }))
+    const rows = (await invoke("native_inputs")) as NativeRow[]
+    return rows.map((row) => ({
+      deviceId: NATIVE_PREFIX + row.id,
+      label: row.label,
+      rates: Array.isArray(row.rates) ? row.rates.filter((rate) => rate > 0) : [],
+      defaultRate: row.defaultRate ?? null,
+      maxChannels: row.maxChannels ?? 0,
+      isDefault: Boolean(row.isDefault),
+    }))
   } catch (err) {
     // A refusal here (an ACL entry missing) would otherwise look like "no cards".
     console.warn("native_inputs failed", err)
@@ -40,17 +49,6 @@ type ChannelCtor = new () => TauriChannel
 
 function channelCtor(): ChannelCtor | null {
   return (globalThis as { __TAURI__?: { core?: { Channel?: ChannelCtor } } }).__TAURI__?.core?.Channel ?? null
-}
-
-/** Raw channel payloads arrive as an ArrayBuffer; tolerate a typed-array view too. */
-export function asFloat32(message: unknown): Float32Array | null {
-  if (message instanceof ArrayBuffer) return new Float32Array(message)
-  if (ArrayBuffer.isView(message)) {
-    const view = message as ArrayBufferView
-    if (view.byteLength % 4 !== 0) return null
-    return new Float32Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength))
-  }
-  return null
 }
 
 export interface NativeCapture {

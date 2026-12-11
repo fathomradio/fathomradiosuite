@@ -10,13 +10,16 @@ import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type Tu
 import { frequencyTicks, paintPassband } from "./waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import {
-  NATIVE_RATES,
   NATIVE_RATE_KEY,
+  defaultNativeInput,
   isNativeInput,
   listNativeInputs,
+  nativeRateFor,
+  nativeRatesFor,
   savedNativeRate,
   startNativeCapture,
   type NativeCapture,
+  type NativeInput,
 } from "./native-capture"
 import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
 import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
@@ -331,6 +334,9 @@ export default function App() {
   const captureGen = useRef(0)
   const reopeningRef = useRef(false)
   const browserInputsRef = useRef<{ id: string; label: string }[]>([])
+  /** The shell's own cards. Null until first listed; empty in a plain browser or when the shell has none. */
+  const nativeInputsRef = useRef<NativeInput[] | null>(null)
+  const [nativeInputs, setNativeInputs] = useState<NativeInput[]>([])
   const startMicRef = useRef<(deviceId: string) => Promise<void>>(async () => {})
   const stopMicRef = useRef<() => void>(() => {})
   const micLive = useRef(false)
@@ -539,19 +545,22 @@ export default function App() {
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
-    // The Linux desktop window also lists cards its shell reads directly.
+    // The desktop window reads cards natively on every system. The webview's
+    // own input is only listed when the shell offers none.
     const native = hasTauri() ? await listNativeInputs() : []
+    nativeInputsRef.current = native
+    setNativeInputs(native)
     if (!media?.enumerateDevices && !native.length) return []
-    const found = [
-      ...(media?.enumerateDevices
+    const found: AudioInput[] = native.length
+      ? native
+      : media?.enumerateDevices
         ? (await media.enumerateDevices())
             .filter((device) => device.kind === "audioinput")
             .map((device) => ({ deviceId: device.deviceId, label: device.label }))
-        : []),
-      ...native,
-    ]
+        : []
     const saved = localStorage.getItem(AUDIO_INPUT_KEY)
-    const chosen = rememberedDevice(saved, found)
+    // A browser input saved before the shell read cards itself falls to the system default.
+    const chosen = rememberedDevice(saved, found) || defaultNativeInput(native)
     const listed = found.some((device) => device.deviceId)
     const inputs = found
       .filter((device) => device.deviceId)
@@ -816,6 +825,19 @@ export default function App() {
     )
   }
 
+  /**
+   * The input to open. In the desktop window a browser id (or none) left from
+   * before means the shell's default card, so the webview's input is not used
+   * while the shell can read the card itself.
+   */
+  async function resolveInput(deviceId: string): Promise<string> {
+    if (!hasTauri() || isNativeInput(deviceId)) return deviceId
+    if (nativeInputsRef.current === null) await refreshBrowserInputs()
+    const native = nativeInputsRef.current ?? []
+    if (!native.length) return deviceId
+    return defaultNativeInput(native) || deviceId
+  }
+
   function releaseCapture() {
     const current = captureRef.current
     captureRef.current = null
@@ -959,15 +981,21 @@ export default function App() {
     return workers
   }
 
-  /** A card the desktop shell reads itself (Linux), past WebKitGTK's mono capture. */
+  /** A card the desktop shell reads itself, past the webview's own capture. */
   async function startNative(deviceId: string, generation: number) {
     const { iq, swap } = inputFormatRef.current
     const ports: MessagePort[] = []
     let native: NativeCapture | null = null
+    /** Listen's copy of the audio. Receiver audio only: I/Q is not played. */
+    let feed: MessagePort | null = null
     const onSamples = (frames: Float32Array) => {
       for (const port of ports) {
         const copy = frames.slice()
         port.postMessage(copy, [copy.buffer])
+      }
+      if (feed) {
+        const copy = frames.slice()
+        feed.postMessage(copy, [copy.buffer])
       }
       const recorder = recorderRef.current
       if (recorder && !recorder.push(frames)) {
@@ -981,19 +1009,29 @@ export default function App() {
       noteInputLost(deviceId)
       setError(message)
     }
-    native = await startNativeCapture(deviceId, nativeRateRef.current, iq ? 2 : 1, onSamples, onFault)
+    const card = nativeInputsRef.current?.find((input) => input.deviceId === deviceId)
+    const rate = nativeRateFor(card, nativeRateRef.current)
+    native = await startNativeCapture(deviceId, rate, iq ? 2 : 1, onSamples, onFault)
     if (generation !== captureGen.current || !wantLiveRef.current) {
       native.stop()
       return
     }
     const sampleRate = native.sampleRate
     const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port))
+    const listen = iq ? null : await nativeMonitor(sampleRate)
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      native.stop()
+      for (const worker of workers) worker.terminate()
+      if (listen) void listen.context.close()
+      return
+    }
+    feed = listen?.port ?? null
     captureRef.current = {
       stream: null,
-      context: null,
+      context: listen?.context ?? null,
       source: null,
-      node: null,
-      monitor: null,
+      node: listen?.node ?? null,
+      monitor: listen?.monitor ?? null,
       native,
       sampleRate,
       workers,
@@ -1010,10 +1048,37 @@ export default function App() {
     await refreshBrowserInputs()
   }
 
-  async function startMic(deviceId: string) {
+  /**
+   * Listen for a card the shell reads: its audio played into an AudioContext
+   * that the band-pass monitor filters. Null when the webview cannot play it;
+   * the input still decodes without Listen.
+   */
+  async function nativeMonitor(sampleRate: number) {
+    let context: AudioContext | null = null
+    try {
+      context = new AudioContext()
+      await context.audioWorklet.addModule(new URL("./feed-worklet.js", import.meta.url))
+      const node = new AudioWorkletNode(context, "fathom-feed", {
+        numberOfInputs: 0,
+        outputChannelCount: [1],
+        processorOptions: { inputRate: sampleRate },
+      })
+      const monitor = new AudioMonitor(context, node)
+      return { context, node, monitor, port: node.port }
+    } catch (err) {
+      console.warn("Listen is not available for this input", err)
+      if (context) void context.close()
+      return null
+    }
+  }
+
+  async function startMic(requested: string) {
     const generation = ++captureGen.current
     wantLiveRef.current = true
     releaseCapture()
+    const deviceId = await resolveInput(requested)
+    if (generation !== captureGen.current || !wantLiveRef.current) return
+    if (deviceId !== requested) setBrowserDevice(deviceId)
     if (isNativeInput(deviceId)) return startNative(deviceId, generation)
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: micConstraints(deviceId, rawRate > 0 ? rawRate : undefined, inputFormatRef.current.iq),
@@ -1332,6 +1397,8 @@ export default function App() {
 
   useEffect(() => {
     // I/Q is not audio: playing it through a band-pass would not sound like the station.
+    // A context made after the Start click's await can begin suspended.
+    if (listening && live) void captureRef.current?.context?.resume().catch(() => {})
     captureRef.current?.monitor?.set(
       monitorHz,
       monitorPrefs.widthHz,
@@ -2947,7 +3014,7 @@ export default function App() {
                   else void pickBrowserInput(value)
                 }}
               >
-                <option value="">{listener ? "Default input" : "Default input"}</option>
+                {listener || !nativeInputs.length ? <option value="">Default input</option> : null}
                 {listener
                   ? (serverDevice && !serverInputs.includes(serverDevice) ? [serverDevice, ...serverInputs] : serverInputs).map((name) => (
                       <option key={name} value={name}>
@@ -2983,26 +3050,32 @@ export default function App() {
                     <option value="iq">I/Q (stereo)</option>
                   </select>
                 </label>
-                {isNativeInput(browserDevice) ? (
-                  <label
-                    className="flex items-center gap-2 text-xs text-muted"
-                    title="The card runs at exactly this rate. With I/Q, that is how many hertz of band you see."
-                  >
-                    Rate
-                    <select
-                      className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
-                      aria-label="Sample rate"
-                      value={nativeRate}
-                      onChange={(event) => void changeNativeRate(Number(event.target.value))}
-                    >
-                      {NATIVE_RATES.map((rate) => (
-                        <option key={rate} value={rate}>
-                          {rate / 1000} kHz
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
+                {isNativeInput(browserDevice)
+                  ? (() => {
+                      const card = nativeInputs.find((input) => input.deviceId === browserDevice)
+                      const rates = nativeRatesFor(card)
+                      return (
+                        <label
+                          className="flex items-center gap-2 text-xs text-muted"
+                          title="The card runs at exactly this rate. With I/Q, that is how many hertz of band you see. Only the rates the card (or the system's sound settings) allow are listed."
+                        >
+                          Rate
+                          <select
+                            className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+                            aria-label="Sample rate"
+                            value={nativeRateFor(card, nativeRate)}
+                            onChange={(event) => void changeNativeRate(Number(event.target.value))}
+                          >
+                            {rates.map((rate) => (
+                              <option key={rate} value={rate}>
+                                {rate / 1000} kHz
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )
+                    })()
+                  : null}
                 {inputFormat.iq ? (
                   <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
                     <input
@@ -3933,13 +4006,13 @@ function readBand(): { low: number; high: number } {
 }
 
 interface LiveCapture {
-  /** The browser input's graph. Null when the desktop shell reads the card itself. */
+  /** The browser input's graph. With the shell's capture, `context`, `node` and `monitor` are Listen's player instead (or null). */
   stream: MediaStream | null
   context: AudioContext | null
   source: MediaStreamAudioSourceNode | null
   node: AudioWorkletNode | null
   monitor: AudioMonitor | null
-  /** The shell's own capture (Linux desktop window). */
+  /** The shell's own capture (desktop window). `context`/`node`/`monitor` are then Listen's player, if any. */
   native: NativeCapture | null
   sampleRate: number
   workers: readonly Worker[]
