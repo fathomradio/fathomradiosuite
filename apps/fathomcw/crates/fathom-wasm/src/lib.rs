@@ -5,6 +5,7 @@ use fathom_core::{
     analyze_audio, analyze_iq, load_offline, BlankerLevel, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
     Monitor, MonitorConfig, SampleLayout, Spot, Tune,
 };
+use fathom_core::display::{DisplayConfig, DisplayFft, DisplayWindow};
 use wasm_bindgen::prelude::*;
 
 fn browser_hhmm() -> String {
@@ -223,6 +224,12 @@ impl LiveDecoder {
         self.inner.set_band(low_hz, high_hz);
     }
 
+    /// Spectrum columns in each update. Off when the waterfall comes from a
+    /// [`SpectrumEngine`].
+    pub fn set_columns(&mut self, on: bool) {
+        self.inner.set_columns(on);
+    }
+
     /// Periodic callsign rescans. Off for a spectrum-only decoder.
     pub fn set_rescan(&mut self, on: bool) {
         self.inner.set_rescan(on);
@@ -239,6 +246,96 @@ impl LiveDecoder {
     /// Detector openness. 1.0 is normal. Higher hears weaker carriers.
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.inner.set_sensitivity(sensitivity);
+    }
+}
+
+/// Waterfall rows for the screen, apart from the decoder. FFT size, window
+/// and line rate change only the picture.
+#[wasm_bindgen]
+pub struct SpectrumEngine {
+    inner: DisplayFft,
+    iq: bool,
+}
+
+#[wasm_bindgen]
+impl SpectrumEngine {
+    /// `fft_size` 0 picks one for the rate. `window` is rectangular, hann,
+    /// blackman or nuttall.
+    #[wasm_bindgen(constructor)]
+    pub fn new(sample_rate: u32, iq: bool, fft_size: usize, window: &str, rows_per_sec: f32) -> SpectrumEngine {
+        let cfg = DisplayConfig {
+            sample_rate: sample_rate.max(1),
+            complex: iq,
+            fft_size,
+            window: DisplayWindow::parse(window).unwrap_or(DisplayWindow::Nuttall),
+            rows_per_sec,
+        };
+        SpectrumEngine {
+            inner: DisplayFft::new(cfg),
+            iq,
+        }
+    }
+
+    /// Mono audio in; rows of `bins()` bytes out, oldest first.
+    pub fn push(&mut self, samples: &[f32]) -> Vec<u8> {
+        if self.iq {
+            return Vec::new();
+        }
+        self.inner.push_real(samples)
+    }
+
+    /// Interleaved `[i0, q0, i1, q1, ...]`; `swap` reads them as Q, I.
+    pub fn push_iq(&mut self, frames: &[f32], swap: bool) -> Vec<u8> {
+        if !self.iq {
+            return Vec::new();
+        }
+        let n = frames.len() / 2;
+        let mut i = Vec::with_capacity(n);
+        let mut q = Vec::with_capacity(n);
+        for pair in frames.chunks_exact(2) {
+            let (a, b) = if swap { (pair[1], pair[0]) } else { (pair[0], pair[1]) };
+            i.push(a);
+            q.push(b);
+        }
+        self.inner.push_iq(&i, &q)
+    }
+
+    /// Forget buffered audio after the radio moved.
+    pub fn clear(&mut self) {
+        self.inner.clear();
+    }
+
+    pub fn set_noise_blanker(&mut self, level: &str) -> Result<(), JsValue> {
+        let level = BlankerLevel::parse(level)
+            .ok_or_else(|| JsValue::from_str("noise blanker is off, low, medium, or high"))?;
+        self.inner.set_noise_blanker(level);
+        Ok(())
+    }
+
+    pub fn bins(&self) -> usize {
+        self.inner.bins()
+    }
+
+    pub fn bin_hz(&self) -> f32 {
+        self.inner.bin_hz()
+    }
+
+    pub fn freq_min_hz(&self) -> f32 {
+        self.inner.freq_min_hz()
+    }
+
+    pub fn fft_size(&self) -> usize {
+        self.inner.fft_size()
+    }
+
+    /// dBFS of byte 0 in the rows the last push returned.
+    pub fn db_min(&self) -> f32 {
+        self.inner.db_min()
+    }
+
+    /// dBFS of byte 255 in the rows the last push returned.
+    pub fn db_max(&self) -> f32 {
+        self.inner.db_max()
     }
 }
 

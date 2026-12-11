@@ -5,7 +5,7 @@
 // handed to the decoder as ONE batch, so a slow rescan makes us skip ahead
 // instead of building an ever-growing backlog. Results go back to the UI at
 // most every POST_MS, with all spectrum columns produced since the last post.
-import init, { LiveDecoder, SpotQuality } from "./pkg/fathom_wasm.js"
+import init, { LiveDecoder, SpectrumEngine, SpotQuality } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis } from "./types"
 
@@ -45,13 +45,18 @@ export type LiveStart = {
   iq?: boolean
   /** Read the frames as Q, I. */
   swapIq?: boolean
+  /** Waterfall FFT; the spectrum role only. */
+  display?: LiveDisplay
 }
+/** The waterfall's own FFT. It changes only the picture, never the decode. */
+export type LiveDisplay = { fftSize: number; window: string; rate: number }
+export type LiveDisplayMsg = { kind: "display"; display: LiveDisplay }
 export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
 export type LiveSensitivity = { kind: "sensitivity"; value: number }
 export type LiveBand = { kind: "band"; low: number; high: number }
 export type LiveBlanker = { kind: "blanker"; level: string }
 export type LiveStop = { kind: "stop" }
-export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveStop
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveStop
 
 export type LiveUpdate = {
   kind: "update"
@@ -64,6 +69,11 @@ export type LiveUpdate = {
   dialKhz: number
   channels: Analysis["channels"]
   spots: Analysis["spots"]
+  /** dBFS of byte 0 and byte 255 in `columns`. */
+  dbMin: number
+  dbMax: number
+  /** The waterfall FFT length in use (spectrum role). */
+  fftSize: number
 }
 export type LiveError = { kind: "error"; message: string }
 
@@ -71,6 +81,10 @@ type Session = {
   role: LiveRole
   port: MessagePort
   decoder: LiveDecoder
+  /** The waterfall's FFT, in the spectrum role. */
+  engine: SpectrumEngine | null
+  display: LiveDisplay
+  blanker: string
   quality: SpotQuality
   sampleRate: number
   iq: boolean
@@ -84,6 +98,8 @@ type Session = {
   // accumulated since the last post
   columns: number[][]
   spots: Analysis["spots"]
+  /** Rows since the last post, all with the same byte range. */
+  rows: Uint8Array[]
   latest: Omit<LiveUpdate, "kind" | "role" | "columns" | "spots"> | null
   lastPost: number
   postTimer: ReturnType<typeof setTimeout> | 0
@@ -106,10 +122,27 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     session.tuneDirty = true
   } else if (msg.kind === "sensitivity" && session) session.decoder.set_sensitivity(msg.value)
   else if (msg.kind === "band" && session) session.decoder.set_band(msg.low, msg.high)
-  else if (msg.kind === "blanker" && session) setBlanker(session.decoder, msg.level)
+  else if (msg.kind === "blanker" && session) {
+    session.blanker = msg.level
+    setBlanker(session.decoder, msg.level)
+    if (session.engine) setBlanker(session.engine, msg.level)
+  } else if (msg.kind === "display" && session?.role === "spectrum") {
+    session.display = msg.display
+    flushRows(session)
+    session.engine?.free()
+    session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker)
+  }
 }
 
-function setBlanker(decoder: LiveDecoder, level: string) {
+const DEFAULT_DISPLAY: LiveDisplay = { fftSize: 0, window: "nuttall", rate: 25 }
+
+function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blanker: string) {
+  const engine = new SpectrumEngine(sampleRate, iq, display.fftSize, display.window, display.rate)
+  setBlanker(engine, blanker)
+  return engine
+}
+
+function setBlanker(decoder: { set_noise_blanker(level: string): void }, level: string) {
   try {
     decoder.set_noise_blanker(level)
   } catch {
@@ -129,11 +162,20 @@ async function start(msg: LiveStart) {
   decoder.set_sensitivity(msg.sensitivity)
   setBlanker(decoder, msg.noiseBlanker ?? "off")
   decoder.set_rescan(msg.role === "decode")
+  // The waterfall comes from the spectrum role's own FFT.
+  decoder.set_columns(false)
   decoder.set_band(msg.band.low, msg.band.high)
+  const display = msg.display ?? DEFAULT_DISPLAY
+  const blanker = msg.noiseBlanker ?? "off"
+  const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker) : null
   const s: Session = {
     role: msg.role,
     port: msg.port,
     decoder,
+    engine,
+    display,
+    blanker,
+    rows: [],
     quality: new SpotQuality(msg.masterText, msg.copies, 1, 600, 0.2),
     sampleRate: msg.sampleRate,
     iq: Boolean(msg.iq),
@@ -170,6 +212,7 @@ function stop() {
   s.port.close()
   if (s.postTimer) clearTimeout(s.postTimer)
   s.decoder.free()
+  s.engine?.free()
   s.quality.free()
 }
 
@@ -193,6 +236,11 @@ function drain(s: Session) {
   for (const chunk of chunks) {
     batch.set(chunk, offset)
     offset += chunk.length
+  }
+
+  if (s.engine) {
+    spectrumDrain(s, batch)
+    return
   }
 
   if (s.tuneDirty) {
@@ -229,9 +277,49 @@ function drain(s: Session) {
       sampleRate: update.sampleRate ?? s.sampleRate,
       dialKhz: update.dialKhz ?? s.tune.dialKhz,
       channels: update.channels ?? [],
+      dbMin: 0,
+      dbMax: 0,
+      fftSize: 0,
     }
     schedulePost(s)
   }
+}
+
+function spectrumDrain(s: Session, batch: Float32Array) {
+  const engine = s.engine
+  if (!engine) return
+  if (s.tuneDirty) {
+    s.tuneDirty = false
+    // The radio moved: the next lines start from the new audio only.
+    if (s.tune.followsRadio && s.tune.dialKhz !== s.configuredDial) engine.clear()
+    s.configuredDial = s.tune.dialKhz
+  }
+  const rows = s.iq ? engine.push_iq(batch, s.swapIq) : engine.push(batch)
+  const bins = engine.bins()
+  const dbMin = engine.db_min()
+  const dbMax = engine.db_max()
+  if (s.latest && s.rows.length && (s.latest.dbMin !== dbMin || s.latest.bins !== bins)) flushRows(s)
+  if (rows.length >= bins) s.rows.push(rows)
+  s.latest = {
+    bins,
+    binHz: engine.bin_hz(),
+    freqMinHz: engine.freq_min_hz(),
+    sampleRate: s.sampleRate,
+    dialKhz: s.tune.dialKhz,
+    channels: [],
+    dbMin,
+    dbMax,
+    fftSize: engine.fft_size(),
+  }
+  schedulePost(s)
+}
+
+/** Post the rows held so far now, before their byte range changes. */
+function flushRows(s: Session) {
+  if (!s.rows.length || !s.latest) return
+  if (s.postTimer) clearTimeout(s.postTimer)
+  s.postTimer = 0
+  post(s)
 }
 
 function sameChannels(a: Analysis["channels"], b: Analysis["channels"] | undefined) {
@@ -244,16 +332,33 @@ function schedulePost(s: Session) {
   s.postTimer = setTimeout(() => {
     s.postTimer = 0
     if (session !== s || !s.latest) return
-    s.lastPost = performance.now()
-    const bins = s.latest.bins
-    const flat = new Uint8Array(s.columns.length * bins)
+    post(s)
+  }, wait)
+}
+
+function post(s: Session) {
+  if (!s.latest) return
+  s.lastPost = performance.now()
+  const bins = s.latest.bins
+  let flat: Uint8Array
+  if (s.rows.length) {
+    const total = s.rows.reduce((sum, rows) => sum + rows.length, 0)
+    flat = new Uint8Array(total)
+    let at = 0
+    for (const rows of s.rows) {
+      flat.set(rows, at)
+      at += rows.length
+    }
+    s.rows = []
+  } else {
+    flat = new Uint8Array(s.columns.length * bins)
     s.columns.forEach((db, i) => {
       for (let b = 0; b < bins; b += 1) flat[i * bins + b] = db[b] ?? 0
     })
-    s.columns = []
-    const spots = JSON.parse(s.quality.assess(JSON.stringify(s.spots), Date.now() / 1000)) as Analysis["spots"]
-    s.spots = []
-    const out: LiveUpdate = { kind: "update", role: s.role, ...s.latest, columns: flat, spots }
-    self.postMessage(out, { transfer: [flat.buffer] })
-  }, wait)
+  }
+  s.columns = []
+  const spots = JSON.parse(s.quality.assess(JSON.stringify(s.spots), Date.now() / 1000)) as Analysis["spots"]
+  s.spots = []
+  const out: LiveUpdate = { kind: "update", role: s.role, ...s.latest, columns: flat, spots }
+  self.postMessage(out, { transfer: [flat.buffer] })
 }

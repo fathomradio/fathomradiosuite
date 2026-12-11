@@ -1,3 +1,5 @@
+import type { ColumnRing } from "./column-ring"
+
 export type TimedChar = {
   ch: string
   timeSec: number
@@ -36,6 +38,11 @@ export type Spectrogram = {
   freqMinHz: number
   columns: number[] | Uint8Array
   columnCount: number
+  /** dBFS of byte 0 and byte 255. */
+  dbMin?: number
+  dbMax?: number
+  /** Live history. When set, the painter reads rows here and `columns` is empty. */
+  ring?: ColumnRing
 }
 
 export type Analysis = {

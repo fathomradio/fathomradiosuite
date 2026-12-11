@@ -3,7 +3,7 @@ import test from "node:test"
 import { ColumnRing, absorbColumns } from "./src/column-ring.ts"
 import { capText, clearCopy, copyPieces, followChannels, toggleLock, unsureCalls } from "./src/copy-pane.ts"
 import { applySpotFeed, mergeSpots, sortSpots, spotsToAdif, spotsToCsv, type TrackedSpot } from "./src/spots-view.ts"
-import { nudgeHz, offsetHzInView, readWaterfall, scaleSample, visibleBins, DEFAULT_WATERFALL } from "./src/waterfall-view.ts"
+import { dbWindow, niceTicks, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, DEFAULT_WATERFALL } from "./src/waterfall-view.ts"
 import type { Channel, Spot } from "./src/types.ts"
 
 test("arrow keys step 10 Hz, and shift steps 50 Hz", () => {
@@ -30,10 +30,44 @@ test("zoom centers the window and a click fraction stays inside it", () => {
   assert.ok(hz <= window.minHz + (window.bin1 - window.bin0) * 10)
 })
 
-test("floor and contrast lift a sample", () => {
-  const view = { ...DEFAULT_WATERFALL, floor: 0.25, range: 0.5 }
-  assert.equal(scaleSample(0.25, view), 0)
-  assert.equal(scaleSample(0.75, view), 1)
+test("waterfall levels follow the noise or stay where they are set", () => {
+  const auto = { ...DEFAULT_WATERFALL, autoRange: true, wfAutoMinDb: -2, wfAutoMaxDb: 30 }
+  assert.deepEqual(dbWindow(auto, "waterfall", -110), { lo: -112, hi: -80 })
+  // Before any noise is measured, the fixed levels apply.
+  assert.deepEqual(dbWindow(auto, "waterfall", null), { lo: auto.wfMinDb, hi: auto.wfMaxDb })
+  const fixed = { ...DEFAULT_WATERFALL, autoRange: false, specMinDb: -150, specMaxDb: -40 }
+  assert.deepEqual(dbWindow(fixed, "spectrum", -110), { lo: -150, hi: -40 })
+})
+
+test("display settings are saved, and bad ones fall back", () => {
+  const view = { ...DEFAULT_WATERFALL, fftSize: 65536, fftWindow: "blackman" as const, rate: 12, peakHold: true, palette: "user-mine" }
+  const back = readWaterfall(writeWaterfall(view))
+  assert.equal(back.fftSize, 65536)
+  assert.equal(back.fftWindow, "blackman")
+  assert.equal(back.rate, 12)
+  assert.equal(back.peakHold, true)
+  assert.equal(back.palette, "user-mine")
+  const junk = readWaterfall(JSON.stringify({ fftSize: 1000, fftWindow: "kaiser", rate: 900, wfMinDb: -50, wfMaxDb: -60 }))
+  assert.equal(junk.fftSize, 0)
+  assert.equal(junk.fftWindow, "nuttall")
+  assert.equal(junk.rate, 60)
+  assert.equal(junk.wfMinDb, DEFAULT_WATERFALL.wfMinDb)
+  assert.equal(junk.wfMaxDb, DEFAULT_WATERFALL.wfMaxDb)
+})
+
+test("the frequency scale is labelled at round kHz and relabels as it zooms", () => {
+  const wide = niceTicks(7000, 7003)
+  assert.deepEqual(
+    wide.map((tick) => tick.label),
+    ["7000.5", "7001.0", "7001.5", "7002.0", "7002.5"],
+  )
+  const zoomed = niceTicks(7010.2, 7010.5)
+  assert.ok(zoomed.length >= 4)
+  assert.ok(zoomed.every((tick) => /\.\d{2}$/.test(tick.label)))
+  // Lower sideband runs backwards: labels still sit where their frequency is.
+  const reversed = niceTicks(7003, 7000)
+  const mark = reversed.find((tick) => tick.label === "7001.0")
+  assert.ok(mark && Math.abs(mark.fraction - 2 / 3) < 1e-9)
 })
 
 test("absorbing columns replaces the passband and keeps a fixed history", () => {
@@ -49,6 +83,27 @@ test("the column ring overwrites the oldest column instead of concatenating", ()
   assert.equal(ring.push([1, 2, 3, 4]), 2)
   assert.equal(ring.push([5, 6]), 1)
   assert.deepEqual(Array.from(ring.snapshot()), [3, 4, 5, 6])
+})
+
+test("each column keeps its own dB range, through a resize and a retune", () => {
+  const ring = new ColumnRing()
+  absorbColumns(ring, 2, 4, [1, 1], 1, true, [-120, -20])
+  absorbColumns(ring, 2, 4, [2, 2], 1, false, [-110, -10])
+  assert.deepEqual(ring.range(0), [-120, -20])
+  assert.deepEqual(ring.range(1), [-110, -10])
+  const before = ring.epoch
+  // A longer history keeps what is there with its ranges.
+  absorbColumns(ring, 2, 8, [3, 3], 1, false, [-100, 0])
+  assert.equal(ring.length, 3)
+  assert.deepEqual(ring.range(0), [-120, -20])
+  assert.deepEqual(ring.range(2), [-100, 0])
+  assert.ok(ring.epoch > before)
+  const written = ring.written
+  ring.shift(1)
+  assert.deepEqual(Array.from(ring.row(2)), [0, 3])
+  assert.equal(ring.written, written)
+  assert.deepEqual(Array.from(ring.recent(2)), [0, 2, 0, 3])
+  assert.deepEqual(ring.recentRanges(1), [[-100, 0]])
 })
 
 test("locked copy stays put and the buffer is capped", () => {

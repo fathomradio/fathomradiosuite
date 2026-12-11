@@ -34,6 +34,7 @@ pub struct Spectrogram {
     pub bin_hz: f32,
     /// Lowest frequency represented by display bin 0.
     pub freq_min_hz: f32,
+    /// dBFS of byte 0 and byte 255: a full-scale tone reads 0.
     pub db_min: f32,
     pub db_max: f32,
     /// Time-major, `bins` samples per column, 0 = dark, 255 = loud.
@@ -492,14 +493,16 @@ pub fn spectrogram(stft: &Stft) -> Spectrogram {
             columns.push(scale_db(mag_db(mag), db_min, db_max));
         }
     }
+    // Hann peak gain, so the reported range is in dBFS.
+    let full_scale = mag_db(stft.fft_size as f32 / if stft.complex { 2.0 } else { 4.0 });
     Spectrogram {
         sample_rate: stft.sample_rate,
         hop: stft.hop,
         bins,
         bin_hz,
         freq_min_hz: freq_min,
-        db_min,
-        db_max,
+        db_min: db_min - full_scale,
+        db_max: db_max - full_scale,
         column_count: raw_columns.len(),
         columns,
     }

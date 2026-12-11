@@ -133,26 +133,54 @@ export function occupiedBand(
   columnCount: number,
   binHz: number,
   freqMinHz: number,
+  /** dBFS of byte 0 and 255 per column, or one pair for all. Bytes are 46 dB full scale without it. */
+  ranges?: [number, number][],
 ): { lowHz: number; highHz: number } | null {
   if (bins < 16 || columnCount < 4) return null
   const rows = Math.min(columnCount, 120)
+  // Mean level per bin, in dB.
   const mean = new Float32Array(bins)
   for (let t = columnCount - rows; t < columnCount; t += 1) {
-    for (let b = 0; b < bins; b += 1) mean[b] += (columns[t * bins + b] ?? 0) / rows
+    const range = ranges?.length ? ranges[ranges.length === 1 ? 0 : t - (columnCount - ranges.length)] ?? ranges[0] : [0, 46]
+    const step = (range[1] - range[0]) / 255
+    for (let b = 0; b < bins; b += 1) mean[b] += (range[0] + (columns[t * bins + b] ?? 0) * step) / rows
   }
-  // The live picture puts receiver noise a few steps above black. An empty,
-  // filtered region is black.
-  const FILLED = 12
+  // Split the bins into a quiet group (the card's empty spectrum) and a loud
+  // one (the receiver's passband) where the split is cleanest (Otsu). Plain
+  // noise across the whole band has no clean split, so nothing is cut.
+  const sorted = Float32Array.from(mean).sort()
+  const n = sorted.length
+  let total = 0
+  for (const v of sorted) total += v
+  let below = 0
+  let best = -1
+  let threshold = Infinity
+  let gap = 0
+  for (let k = 1; k < n; k += 1) {
+    below += sorted[k - 1]
+    const m0 = below / k
+    const m1 = (total - below) / (n - k)
+    const between = k * (n - k) * (m1 - m0) * (m1 - m0)
+    if (between > best) {
+      best = between
+      threshold = (sorted[k - 1] + sorted[k]) / 2
+      gap = m1 - m0
+    }
+  }
+  if (gap < 6) return null
+  const FILLED_DB = threshold
   let low = -1
   let high = -1
   let filled = 0
   for (let b = 0; b < bins; b += 1) {
-    if (mean[b] < FILLED) continue
+    if (mean[b] < FILLED_DB) continue
     filled += 1
     if (low < 0) low = b
     high = b
   }
-  if (low < 0 || filled < bins * 0.03) return null
+  if (low < 0 || filled < bins * 0.03 || filled > bins * 0.9) return null
+  // A passband is filled from edge to edge; scattered loud stations are not.
+  if (filled < (high - low + 1) * 0.6) return null
   const fullHz = bins * binHz
   const lowHz = freqMinHz + low * binHz
   const highHz = freqMinHz + (high + 1) * binHz

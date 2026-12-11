@@ -1,0 +1,630 @@
+//! Waterfall and spectrum rows for the screen.
+//!
+//! This FFT only feeds the display. The detector keeps its own short FFT, so
+//! the FFT size, window and line rate picked here never change what is
+//! decoded. A long FFT gives narrow, sharp traces; a low-sidelobe window keeps
+//! a loud carrier's skirts from covering weak stations beside it.
+//!
+//! Each row is a byte per bin. Byte `v` is `db_min + v * DB_STEP` dB, where a
+//! full-scale tone reads 0 dBFS. `db_min` follows the band's noise, so the
+//! bytes cover from 20 dB below the noise to 107 dB above it.
+
+use crate::blanker::{BlankerLevel, NoiseBlanker};
+
+/// dB per byte step in a display row.
+pub const DB_STEP: f32 = 0.5;
+/// How far below the noise a row's byte 0 sits.
+const DB_BELOW_NOISE: f32 = 20.0;
+pub const MIN_FFT: usize = 512;
+pub const MAX_FFT: usize = 1 << 19;
+/// Most bins sent per row. Longer FFTs keep the loudest bin of each group.
+pub const MAX_BINS: usize = 16_384;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayWindow {
+    Rectangular,
+    Hann,
+    Blackman,
+    Nuttall,
+}
+
+impl DisplayWindow {
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "rectangular" | "rect" | "none" => Some(Self::Rectangular),
+            "hann" | "hanning" => Some(Self::Hann),
+            "blackman" => Some(Self::Blackman),
+            "nuttall" => Some(Self::Nuttall),
+            _ => None,
+        }
+    }
+
+    /// Periodic window of length `n`, sample `i`.
+    #[must_use]
+    pub fn sample(self, n: usize, i: usize) -> f32 {
+        if n <= 1 {
+            return 1.0;
+        }
+        let x = 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+        let w = match self {
+            Self::Rectangular => 1.0,
+            Self::Hann => 0.5 - 0.5 * x.cos(),
+            Self::Blackman => 0.42 - 0.5 * x.cos() + 0.08 * (2.0 * x).cos(),
+            Self::Nuttall => {
+                0.355_768 - 0.487_396 * x.cos() + 0.144_232 * (2.0 * x).cos()
+                    - 0.012_604 * (3.0 * x).cos()
+            }
+        };
+        w as f32
+    }
+}
+
+/// FFT size that gives bins of about 4 Hz at this rate.
+#[must_use]
+pub fn auto_fft_size(sample_rate: u32) -> usize {
+    clamp_fft_size((sample_rate as usize / 4).max(1).next_power_of_two())
+}
+
+/// Nearest allowed size: a power of two from [`MIN_FFT`] to [`MAX_FFT`].
+#[must_use]
+pub fn clamp_fft_size(size: usize) -> usize {
+    size.clamp(MIN_FFT, MAX_FFT)
+        .next_power_of_two()
+        .min(MAX_FFT)
+}
+
+#[derive(Clone, Debug)]
+pub struct DisplayConfig {
+    pub sample_rate: u32,
+    /// Complex baseband (I/Q) rather than real audio.
+    pub complex: bool,
+    /// 0 picks [`auto_fft_size`].
+    pub fft_size: usize,
+    pub window: DisplayWindow,
+    /// Waterfall lines per second.
+    pub rows_per_sec: f32,
+}
+
+impl DisplayConfig {
+    #[must_use]
+    pub fn audio(sample_rate: u32) -> Self {
+        Self {
+            sample_rate,
+            complex: false,
+            fft_size: 0,
+            window: DisplayWindow::Nuttall,
+            rows_per_sec: 25.0,
+        }
+    }
+}
+
+/// Radix-2 FFT with a fixed twiddle table, so long transforms stay accurate.
+struct Plan {
+    n: usize,
+    cos: Vec<f32>,
+    sin: Vec<f32>,
+    rev: Vec<u32>,
+}
+
+impl Plan {
+    fn new(n: usize) -> Self {
+        let half = n / 2;
+        let mut cos = Vec::with_capacity(half);
+        let mut sin = Vec::with_capacity(half);
+        for k in 0..half {
+            let a = -2.0 * std::f64::consts::PI * k as f64 / n as f64;
+            cos.push(a.cos() as f32);
+            sin.push(a.sin() as f32);
+        }
+        let bits = n.trailing_zeros();
+        let rev = (0..n as u32)
+            .map(|i| {
+                if bits == 0 {
+                    0
+                } else {
+                    i.reverse_bits() >> (32 - bits)
+                }
+            })
+            .collect();
+        Self { n, cos, sin, rev }
+    }
+
+    fn run(&self, re: &mut [f32], im: &mut [f32]) {
+        let n = self.n;
+        for i in 0..n {
+            let j = self.rev[i] as usize;
+            if i < j {
+                re.swap(i, j);
+                im.swap(i, j);
+            }
+        }
+        let mut len = 2;
+        while len <= n {
+            let half = len / 2;
+            let stride = n / len;
+            let mut start = 0;
+            while start < n {
+                for k in 0..half {
+                    let wr = self.cos[k * stride];
+                    let wi = self.sin[k * stride];
+                    let a = start + k;
+                    let b = a + half;
+                    let vr = re[b] * wr - im[b] * wi;
+                    let vi = re[b] * wi + im[b] * wr;
+                    re[b] = re[a] - vr;
+                    im[b] = im[a] - vi;
+                    re[a] += vr;
+                    im[a] += vi;
+                }
+                start += len;
+            }
+            len <<= 1;
+        }
+    }
+}
+
+pub struct DisplayFft {
+    cfg: DisplayConfig,
+    fft_size: usize,
+    window: Vec<f32>,
+    /// Subtracted from 10*log10(power) so a full-scale tone reads 0 dB.
+    norm_db: f32,
+    plan: Plan,
+    /// The last `fft_size` samples, as a ring.
+    hist_i: Vec<f32>,
+    hist_q: Vec<f32>,
+    write: usize,
+    /// Samples in the ring so far, up to `fft_size`. No row until it is full,
+    /// or the first rows would read low.
+    filled: usize,
+    hop: f64,
+    since_row: f64,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    /// Power of each output bin for the row being built.
+    power: Vec<f32>,
+    out_bins: usize,
+    group: usize,
+    noise_db: Option<f32>,
+    /// `db_min` used for the rows returned by the last push.
+    row_db_min: f32,
+    rows: u64,
+    scratch: Vec<f32>,
+    /// e^(-i*pi*k/m) for splitting the packed real transform.
+    split: Vec<(f32, f32)>,
+    blanker: NoiseBlanker,
+}
+
+impl DisplayFft {
+    #[must_use]
+    pub fn new(cfg: DisplayConfig) -> Self {
+        let rate = cfg.sample_rate.max(1);
+        let fft_size = if cfg.fft_size == 0 {
+            auto_fft_size(rate)
+        } else {
+            clamp_fft_size(cfg.fft_size)
+        };
+        let window: Vec<f32> = (0..fft_size)
+            .map(|i| cfg.window.sample(fft_size, i))
+            .collect();
+        let sum: f64 = window.iter().map(|&w| f64::from(w)).sum();
+        // A real tone of amplitude 1 peaks at sum/2; a complex one at sum.
+        let peak = if cfg.complex { sum } else { sum / 2.0 };
+        let norm_db = (20.0 * peak.max(1e-12).log10()) as f32;
+        // Real input packs two samples per complex point, so it runs a
+        // half-length transform.
+        let plan = Plan::new(if cfg.complex { fft_size } else { fft_size / 2 });
+        let fft_bins = if cfg.complex { fft_size } else { fft_size / 2 };
+        let group = fft_bins.div_ceil(MAX_BINS).max(1);
+        let out_bins = fft_bins.div_ceil(group);
+        let rows_per_sec = if cfg.rows_per_sec.is_finite() {
+            cfg.rows_per_sec.clamp(1.0, 100.0)
+        } else {
+            25.0
+        };
+        let hop = f64::from(rate) / f64::from(rows_per_sec);
+        Self {
+            fft_size,
+            window,
+            norm_db,
+            hist_i: vec![0.0; fft_size],
+            hist_q: if cfg.complex {
+                vec![0.0; fft_size]
+            } else {
+                Vec::new()
+            },
+            write: 0,
+            filled: 0,
+            hop,
+            since_row: 0.0,
+            re: vec![0.0; plan.n],
+            im: vec![0.0; plan.n],
+            plan,
+            power: vec![0.0; out_bins],
+            out_bins,
+            group,
+            noise_db: None,
+            row_db_min: -150.0,
+            rows: 0,
+            scratch: Vec::with_capacity(out_bins),
+            split: if cfg.complex {
+                Vec::new()
+            } else {
+                let m = fft_size / 2;
+                (0..m)
+                    .map(|k| {
+                        let a = -std::f64::consts::PI * k as f64 / m as f64;
+                        (a.cos() as f32, a.sin() as f32)
+                    })
+                    .collect()
+            },
+            blanker: NoiseBlanker::new(rate, BlankerLevel::Off),
+            cfg: DisplayConfig {
+                rows_per_sec,
+                ..cfg
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn fft_size(&self) -> usize {
+        self.fft_size
+    }
+
+    #[must_use]
+    pub fn bins(&self) -> usize {
+        self.out_bins
+    }
+
+    #[must_use]
+    pub fn bin_hz(&self) -> f32 {
+        self.cfg.sample_rate as f32 * self.group as f32 / self.fft_size as f32
+    }
+
+    /// Lower edge of bin 0. Bin `b` spans `freq_min + b*bin_hz` to the next,
+    /// so its middle is the middle of the FFT bins it holds.
+    #[must_use]
+    pub fn freq_min_hz(&self) -> f32 {
+        let fft_bin = self.cfg.sample_rate as f32 / self.fft_size as f32;
+        let base = if self.cfg.complex {
+            -(self.cfg.sample_rate as f32) / 2.0
+        } else {
+            0.0
+        };
+        base - fft_bin / 2.0
+    }
+
+    #[must_use]
+    pub fn sample_rate(&self) -> u32 {
+        self.cfg.sample_rate
+    }
+
+    /// dB of byte 0 in the rows the last push returned.
+    #[must_use]
+    pub fn db_min(&self) -> f32 {
+        self.row_db_min
+    }
+
+    /// dB of byte 255 in the rows the last push returned.
+    #[must_use]
+    pub fn db_max(&self) -> f32 {
+        self.row_db_min + 255.0 * DB_STEP
+    }
+
+    /// The band's noise, in dBFS per bin, once a row has been made.
+    #[must_use]
+    pub fn noise_db(&self) -> Option<f32> {
+        self.noise_db
+    }
+
+    pub fn set_noise_blanker(&mut self, level: BlankerLevel) {
+        self.blanker.set_level(level);
+    }
+
+    /// Forget the audio so far, after the radio moved.
+    pub fn clear(&mut self) {
+        self.hist_i.fill(0.0);
+        self.hist_q.fill(0.0);
+        self.since_row = 0.0;
+        self.filled = 0;
+    }
+
+    /// Real audio in; rows out, `bins()` bytes each, oldest first.
+    pub fn push_real(&mut self, samples: &[f32]) -> Vec<u8> {
+        if self.blanker.level() == BlankerLevel::Off {
+            return self.push(samples, None);
+        }
+        let mut owned = samples.to_vec();
+        self.blanker.process_real(&mut owned);
+        self.push(&owned, None)
+    }
+
+    pub fn push_iq(&mut self, i: &[f32], q: &[f32]) -> Vec<u8> {
+        let n = i.len().min(q.len());
+        if self.blanker.level() == BlankerLevel::Off {
+            return self.push(&i[..n], Some(&q[..n]));
+        }
+        let mut i = i[..n].to_vec();
+        let mut q = q[..n].to_vec();
+        self.blanker.process_iq(&mut i, &mut q);
+        self.push(&i, Some(&q))
+    }
+
+    fn push(&mut self, i: &[f32], q: Option<&[f32]>) -> Vec<u8> {
+        let mut powers: Vec<f32> = Vec::new();
+        let n = self.fft_size;
+        let mut offset = 0;
+        while offset < i.len() {
+            // Copy up to the next row boundary.
+            let need = (self.hop - self.since_row).ceil().max(1.0) as usize;
+            let take = need.min(i.len() - offset);
+            for k in 0..take {
+                self.hist_i[self.write] = i[offset + k];
+                if let Some(q) = q {
+                    if self.cfg.complex {
+                        self.hist_q[self.write] = q[offset + k];
+                    }
+                }
+                self.write = (self.write + 1) % n;
+            }
+            offset += take;
+            self.filled = (self.filled + take).min(n);
+            self.since_row += take as f64;
+            if self.since_row >= self.hop && self.filled < n {
+                self.since_row -= self.hop;
+            } else if self.since_row >= self.hop {
+                self.since_row -= self.hop;
+                self.make_row();
+                powers.extend_from_slice(&self.power);
+            }
+        }
+        self.encode(&powers)
+    }
+
+    fn make_row(&mut self) {
+        let n = self.fft_size;
+        if self.cfg.complex {
+            for k in 0..n {
+                let at = (self.write + k) % n;
+                self.re[k] = self.hist_i[at] * self.window[k];
+                self.im[k] = self.hist_q[at] * self.window[k];
+            }
+            self.plan.run(&mut self.re, &mut self.im);
+            // Natural order is 0..fs/2 then -fs/2..0; the row runs low to high.
+            self.power.fill(0.0);
+            let half = n / 2;
+            for b in 0..n {
+                let k = (b + half) % n;
+                let p = self.re[k] * self.re[k] + self.im[k] * self.im[k];
+                let slot = &mut self.power[b / self.group];
+                if p > *slot {
+                    *slot = p;
+                }
+            }
+        } else {
+            let m = n / 2;
+            for k in 0..m {
+                let a = (self.write + 2 * k) % n;
+                let b = (self.write + 2 * k + 1) % n;
+                self.re[k] = self.hist_i[a] * self.window[2 * k];
+                self.im[k] = self.hist_i[b] * self.window[2 * k + 1];
+            }
+            self.plan.run(&mut self.re, &mut self.im);
+            self.power.fill(0.0);
+            for k in 0..m {
+                // Split the packed transform into the real signal's spectrum.
+                let j = (m - k) % m;
+                let (zr, zi) = (self.re[k], self.im[k]);
+                let (cr, ci) = (self.re[j], -self.im[j]);
+                let er = 0.5 * (zr + cr);
+                let ei = 0.5 * (zi + ci);
+                // (z - conj) / 2j
+                let or = 0.5 * (zi - ci);
+                let oi = -0.5 * (zr - cr);
+                let (c, s) = self.split[k];
+                let xr = er + c * or - s * oi;
+                let xi = ei + c * oi + s * or;
+                let p = xr * xr + xi * xi;
+                let slot = &mut self.power[k / self.group];
+                if p > *slot {
+                    *slot = p;
+                }
+            }
+        }
+        self.rows += 1;
+    }
+
+    fn encode(&mut self, powers: &[f32]) -> Vec<u8> {
+        let bins = self.out_bins;
+        let rows = powers.len() / bins.max(1);
+        if rows == 0 {
+            return Vec::new();
+        }
+        let mut db: Vec<f32> = powers
+            .iter()
+            .map(|&p| 10.0 * p.max(1e-30).log10() - self.norm_db)
+            .collect();
+        // The noise is a low quantile of the newest row. It moves slowly so
+        // the byte scale stays steady from one push to the next.
+        let newest = &db[(rows - 1) * bins..rows * bins];
+        self.scratch.clear();
+        self.scratch.extend_from_slice(newest);
+        let at = self.scratch.len() * 3 / 10;
+        let (_, q, _) = self.scratch.select_nth_unstable_by(at, f32::total_cmp);
+        // Digital silence would put the scale far below anything real.
+        let quantile = q.clamp(-170.0, 0.0);
+        let noise = match self.noise_db {
+            Some(prev) if (quantile - prev).abs() < 6.0 => prev * 0.8 + quantile * 0.2,
+            _ => quantile,
+        };
+        let db_min = self.noise_db.unwrap_or(noise) - DB_BELOW_NOISE;
+        self.noise_db = Some(noise);
+        self.row_db_min = db_min;
+        for v in &mut db {
+            *v = ((*v - db_min) / DB_STEP).round().clamp(0.0, 255.0);
+        }
+        db.into_iter().map(|v| v as u8).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::PI;
+
+    fn tone(rate: u32, hz: f32, amp: f32, secs: f32) -> Vec<f32> {
+        let n = (rate as f32 * secs) as usize;
+        (0..n)
+            .map(|i| amp * (2.0 * PI * hz * i as f32 / rate as f32).sin())
+            .collect()
+    }
+
+    fn noise(n: usize, amp: f32) -> Vec<f32> {
+        let mut state = 0x1234_5678u32;
+        (0..n)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                amp * ((state as f32 / u32::MAX as f32) * 2.0 - 1.0)
+            })
+            .collect()
+    }
+
+    fn peak_bin(row: &[u8]) -> usize {
+        row.iter()
+            .enumerate()
+            .max_by_key(|(_, &v)| v)
+            .map(|(i, _)| i)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_tone_lands_on_its_frequency_at_0_dbfs() {
+        for window in [
+            DisplayWindow::Rectangular,
+            DisplayWindow::Hann,
+            DisplayWindow::Blackman,
+            DisplayWindow::Nuttall,
+        ] {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size: 4096,
+                window,
+                ..DisplayConfig::audio(8000)
+            });
+            let mut audio = tone(8000, 703.125, 1.0, 2.0);
+            for (a, n) in audio.iter_mut().zip(noise(16000, 1e-3)) {
+                *a += n;
+            }
+            let rows = d.push_real(&audio);
+            let bins = d.bins();
+            assert_eq!(bins, 2048);
+            let last = &rows[rows.len() - bins..];
+            let peak = peak_bin(last);
+            let hz = d.freq_min_hz() + (peak as f32 + 0.5) * d.bin_hz();
+            assert!((hz - 703.125).abs() < d.bin_hz(), "{window:?} peak at {hz}");
+            let level = d.db_min() + f32::from(last[peak]) * DB_STEP;
+            assert!(level.abs() < 1.5, "{window:?} tone reads {level} dBFS");
+        }
+    }
+
+    #[test]
+    fn row_rate_follows_the_setting() {
+        let mut d = DisplayFft::new(DisplayConfig {
+            rows_per_sec: 20.0,
+            ..DisplayConfig::audio(48_000)
+        });
+        // No rows until one FFT's worth of audio is in.
+        let first = d.push_real(&noise(16_000, 0.01));
+        assert!(first.is_empty());
+        let rows = d.push_real(&noise(48_000 * 3, 0.01));
+        assert_eq!(rows.len() / d.bins(), 60);
+        assert_eq!(d.fft_size(), 16_384);
+        assert!(d.bin_hz() < 3.0);
+    }
+
+    #[test]
+    fn low_sidelobe_windows_keep_a_weak_neighbour_visible() {
+        // A loud carrier 60 Hz from one 70 dB weaker. Without a taper the
+        // loud one's leakage buries the weak one.
+        let rate = 8000;
+        let mut audio = tone(rate, 1000.3, 1.0, 2.0);
+        for (a, b) in audio.iter_mut().zip(tone(rate, 1060.0, 3e-4, 2.0)) {
+            *a += b;
+        }
+        for (a, n) in audio.iter_mut().zip(noise(16_000, 1e-6)) {
+            *a += n;
+        }
+        let level_at = |window| {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size: 4096,
+                window,
+                ..DisplayConfig::audio(rate)
+            });
+            let rows = d.push_real(&audio);
+            let bins = d.bins();
+            let last = &rows[rows.len() - bins..];
+            let bin = ((1060.0 - d.freq_min_hz()) / d.bin_hz()) as usize;
+            let between = ((1030.0 - d.freq_min_hz()) / d.bin_hz()) as usize;
+            (f32::from(last[bin]) - f32::from(last[between])) * DB_STEP
+        };
+        assert!(level_at(DisplayWindow::Nuttall) > 20.0);
+        assert!(level_at(DisplayWindow::Rectangular) < 6.0);
+    }
+
+    #[test]
+    fn iq_rows_run_from_minus_to_plus() {
+        let rate = 48_000;
+        let n = rate as usize;
+        let i: Vec<f32> = (0..n)
+            .map(|t| (2.0 * PI * -5000.0 * t as f32 / rate as f32).cos())
+            .collect();
+        let q: Vec<f32> = (0..n)
+            .map(|t| (2.0 * PI * -5000.0 * t as f32 / rate as f32).sin())
+            .collect();
+        let mut d = DisplayFft::new(DisplayConfig {
+            complex: true,
+            fft_size: 8192,
+            ..DisplayConfig::audio(rate)
+        });
+        let hiss = noise(2 * n, 1e-3);
+        let i: Vec<f32> = i.iter().zip(&hiss[..n]).map(|(a, b)| a + b).collect();
+        let q: Vec<f32> = q.iter().zip(&hiss[n..]).map(|(a, b)| a + b).collect();
+        let rows = d.push_iq(&i, &q);
+        let bins = d.bins();
+        assert_eq!(bins, 8192);
+        let last = &rows[rows.len() - bins..];
+        let hz = d.freq_min_hz() + (peak_bin(last) as f32 + 0.5) * d.bin_hz();
+        assert!((hz + 5000.0).abs() < 10.0, "peak at {hz}");
+    }
+
+    #[test]
+    fn very_long_ffts_are_grouped_to_the_bin_cap() {
+        let d = DisplayFft::new(DisplayConfig {
+            fft_size: MAX_FFT,
+            ..DisplayConfig::audio(192_000)
+        });
+        assert!(d.bins() <= MAX_BINS);
+        assert_eq!(d.fft_size(), MAX_FFT);
+        assert_eq!(clamp_fft_size(3000), 4096);
+        assert_eq!(clamp_fft_size(1 << 24), MAX_FFT);
+    }
+
+    #[test]
+    fn the_byte_scale_sits_below_the_noise() {
+        let mut d = DisplayFft::new(DisplayConfig::audio(8000));
+        let rows = d.push_real(&noise(8000 * 2, 0.01));
+        let noise_db = d.noise_db().unwrap();
+        let bins = d.bins();
+        let last = &rows[rows.len() - bins..];
+        let mut sorted = last.to_vec();
+        sorted.sort_unstable();
+        let median = d.db_min() + f32::from(sorted[bins / 2]) * DB_STEP;
+        assert!(
+            (median - noise_db).abs() < 6.0,
+            "median {median} noise {noise_db}"
+        );
+        assert!(f32::from(sorted[bins / 2]) > 40.0);
+    }
+}

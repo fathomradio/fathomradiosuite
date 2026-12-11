@@ -1,14 +1,28 @@
-/** Fixed spectrogram history. New columns overwrite the oldest. No array concat. */
+/** Byte range of a column in dBFS when the source gives none: 46 dB above noise. */
+export const LEGACY_RANGE: [number, number] = [-106, -60]
+
+/**
+ * Fixed spectrogram history. New columns overwrite the oldest. No array concat.
+ * Each column keeps the dBFS of its byte 0 and byte 255.
+ */
 export class ColumnRing {
   bins = 0
   capacity = 1
   private data = new Uint8Array(0)
+  private lows = new Float32Array(0)
+  private highs = new Float32Array(0)
   private origin = 0
   private count = 0
+  /** Columns pushed since the last reset, clear or shift. */
+  written = 0
+  /** Bumped whenever stored columns change other than by a push. */
+  epoch = 0
 
   clear() {
     this.origin = 0
     this.count = 0
+    this.written = 0
+    this.epoch += 1
   }
 
   reset(bins: number, capacity: number) {
@@ -18,16 +32,32 @@ export class ColumnRing {
     this.bins = nextBins
     this.capacity = nextCap
     this.data = new Uint8Array(nextCap * nextBins)
+    this.lows = new Float32Array(nextCap)
+    this.highs = new Float32Array(nextCap)
     this.origin = 0
     this.count = 0
+    this.written = 0
+    this.epoch += 1
   }
 
   get length() {
     return this.count
   }
 
+  /** Column `t`, oldest first. A view: copy it before keeping it. */
+  row(t: number): Uint8Array {
+    const at = ((this.origin + t) % this.capacity) * this.bins
+    return this.data.subarray(at, at + this.bins)
+  }
+
+  /** dBFS of column `t`'s byte 0 and byte 255. */
+  range(t: number): [number, number] {
+    const at = (this.origin + t) % this.capacity
+    return [this.lows[at], this.highs[at]]
+  }
+
   /** Append flattened columns. Returns how many columns were stored. */
-  push(flat: ArrayLike<number>, stride = 1): number {
+  push(flat: ArrayLike<number>, stride = 1, range: [number, number] = LEGACY_RANGE): number {
     if (this.bins === 0) return 0
     const step = Math.max(1, Math.round(stride))
     const incoming = Math.floor(flat.length / this.bins)
@@ -38,9 +68,13 @@ export class ColumnRing {
       else this.origin = (this.origin + 1) % this.capacity
       const dest = write * this.bins
       const src = column * this.bins
-      for (let bin = 0; bin < this.bins; bin += 1) this.data[dest + bin] = flat[src + bin] ?? 0
+      if (flat instanceof Uint8Array) this.data.set(flat.subarray(src, src + this.bins), dest)
+      else for (let bin = 0; bin < this.bins; bin += 1) this.data[dest + bin] = flat[src + bin] ?? 0
+      this.lows[write] = range[0]
+      this.highs[write] = range[1]
       stored += 1
     }
+    this.written += stored
     return stored
   }
 
@@ -56,6 +90,7 @@ export class ColumnRing {
       this.clear()
       return
     }
+    this.epoch += 1
     for (let column = 0; column < this.count; column += 1) {
       const start = ((this.origin + column) % this.capacity) * this.bins
       const row = this.data.subarray(start, start + this.bins)
@@ -69,7 +104,30 @@ export class ColumnRing {
     }
   }
 
-  /** Oldest column first, for the painter. */
+  /** Copy of every column with its range, oldest first. */
+  saved(): { flat: Uint8Array; ranges: [number, number][] } {
+    const ranges: [number, number][] = []
+    for (let t = 0; t < this.count; t += 1) ranges.push(this.range(t))
+    return { flat: this.snapshot(), ranges }
+  }
+
+  /** Copy of the newest `n` columns, oldest first. */
+  recent(n: number): Uint8Array {
+    const take = Math.max(0, Math.min(this.count, Math.round(n)))
+    const out = new Uint8Array(take * this.bins)
+    for (let k = 0; k < take; k += 1) out.set(this.row(this.count - take + k), k * this.bins)
+    return out
+  }
+
+  /** Byte ranges of the newest `n` columns, oldest first. */
+  recentRanges(n: number): [number, number][] {
+    const take = Math.max(0, Math.min(this.count, Math.round(n)))
+    const out: [number, number][] = []
+    for (let k = 0; k < take; k += 1) out.push(this.range(this.count - take + k))
+    return out
+  }
+
+  /** Oldest column first. */
   snapshot(): Uint8Array {
     const out = new Uint8Array(this.count * this.bins)
     for (let column = 0; column < this.count; column += 1) {
@@ -88,14 +146,18 @@ export function absorbColumns(
   flat: ArrayLike<number>,
   speed: number,
   replace: boolean,
+  range: [number, number] = LEGACY_RANGE,
 ) {
   const cap = Math.max(1, Math.round(history))
   if (ring.bins !== bins || ring.capacity !== cap) {
-    const kept = !replace && ring.bins === bins ? ring.snapshot() : null
+    const kept = !replace && ring.bins === bins ? ring.saved() : null
     ring.reset(bins, cap)
-    if (kept) ring.push(kept)
+    if (kept) {
+      const from = Math.max(0, kept.ranges.length - cap)
+      for (let t = from; t < kept.ranges.length; t += 1) ring.push(kept.flat.subarray(t * bins, (t + 1) * bins), 1, kept.ranges[t])
+    }
   } else if (replace) ring.clear()
-  return ring.push(flat, speed)
+  return ring.push(flat, speed, range)
 }
 
 /**

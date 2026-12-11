@@ -13,6 +13,7 @@ mod callsign;
 mod cancel;
 mod decode;
 mod detect;
+pub mod display;
 mod envelope;
 mod fft;
 mod generate;

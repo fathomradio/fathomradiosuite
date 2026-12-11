@@ -1,13 +1,48 @@
 export const WATERFALL_KEY = "fathom.waterfall"
 
-export type PaletteName = "ocean" | "heat" | "gray" | "red"
+/** A built-in palette id, or a user palette's id. */
+export type PaletteName = string
+
+export type FftWindow = "rectangular" | "hann" | "blackman" | "nuttall"
+
+export const FFT_WINDOWS: { id: FftWindow; label: string }[] = [
+  { id: "nuttall", label: "Nuttall (cleanest beside loud signals)" },
+  { id: "blackman", label: "Blackman" },
+  { id: "hann", label: "Hann" },
+  { id: "rectangular", label: "Rectangular (sharpest, most leakage)" },
+]
+
+/** 0 is automatic: about 4 Hz bins at the input's rate. */
+export const FFT_SIZES = [0, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288]
 
 export type WaterfallView = {
-  floor: number
-  range: number
   palette: PaletteName
+  /** Follow the band's noise: the levels below are dB above the noise. */
+  autoRange: boolean
+  /** Waterfall color range in dBFS, when not following the noise. */
+  wfMinDb: number
+  wfMaxDb: number
+  /** Waterfall color range in dB above the noise. */
+  wfAutoMinDb: number
+  wfAutoMaxDb: number
+  /** Spectrum scale in dBFS, when not following the noise. */
+  specMinDb: number
+  specMaxDb: number
+  /** Spectrum scale in dB above the noise. */
+  specAutoMinDb: number
+  specAutoMaxDb: number
+  specFill: boolean
+  peakHold: boolean
+  /** How fast the peak trace falls, dB per second. */
+  peakDecayDb: number
+  /** Spectrum lines averaged. 1 is off. */
+  averaging: number
+  /** Display FFT length. 0 picks one for the input. */
+  fftSize: number
+  fftWindow: FftWindow
+  /** Waterfall lines per second. */
+  rate: number
   zoom: number
-  speed: number
   paused: boolean
   history: number
   centerHz: number | null
@@ -18,18 +53,31 @@ export type WaterfallView = {
 }
 
 export const DEFAULT_WATERFALL: WaterfallView = {
-  floor: 0,
-  range: 1,
   palette: "ocean",
+  autoRange: true,
+  wfMinDb: -130,
+  wfMaxDb: -70,
+  wfAutoMinDb: -2,
+  wfAutoMaxDb: 32,
+  specMinDb: -140,
+  specMaxDb: -30,
+  specAutoMinDb: -10,
+  specAutoMaxDb: 60,
+  specFill: true,
+  peakHold: false,
+  peakDecayDb: 10,
+  averaging: 3,
+  fftSize: 0,
+  fftWindow: "nuttall",
+  rate: 25,
   zoom: 1,
-  speed: 1,
   paused: false,
-  history: 360,
+  history: 400,
   centerHz: null,
   fit: true,
 }
 
-const PALETTES = new Set<PaletteName>(["ocean", "heat", "gray", "red"])
+const WINDOWS = new Set<FftWindow>(["rectangular", "hann", "blackman", "nuttall"])
 
 function clamp(value: number, min: number, max: number, fallback: number) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
@@ -39,15 +87,39 @@ export function readWaterfall(raw: string | null): WaterfallView {
   if (!raw) return { ...DEFAULT_WATERFALL }
   try {
     const parsed = JSON.parse(raw) as Partial<WaterfallView>
-    const palette = PALETTES.has(parsed.palette as PaletteName) ? (parsed.palette as PaletteName) : DEFAULT_WATERFALL.palette
+    const d = DEFAULT_WATERFALL
+    const num = (key: keyof WaterfallView, min: number, max: number) => clamp(Number(parsed[key] ?? d[key]), min, max, d[key] as number)
+    const pair = (lowKey: keyof WaterfallView, highKey: keyof WaterfallView, min: number, max: number): [number, number] => {
+      const low = num(lowKey, min, max)
+      const high = num(highKey, min, max)
+      return high - low >= 3 ? [low, high] : [d[lowKey] as number, d[highKey] as number]
+    }
+    const [wfMinDb, wfMaxDb] = pair("wfMinDb", "wfMaxDb", -200, 20)
+    const [wfAutoMinDb, wfAutoMaxDb] = pair("wfAutoMinDb", "wfAutoMaxDb", -40, 120)
+    const [specMinDb, specMaxDb] = pair("specMinDb", "specMaxDb", -200, 20)
+    const [specAutoMinDb, specAutoMaxDb] = pair("specAutoMinDb", "specAutoMaxDb", -40, 120)
+    const size = Number(parsed.fftSize)
     return {
-      floor: clamp(Number(parsed.floor), 0, 0.9, DEFAULT_WATERFALL.floor),
-      range: clamp(Number(parsed.range), 0.05, 1, DEFAULT_WATERFALL.range),
-      palette,
-      zoom: clamp(Number(parsed.zoom), 1, 16, DEFAULT_WATERFALL.zoom),
-      speed: clamp(Number(parsed.speed), 1, 8, DEFAULT_WATERFALL.speed),
+      palette: typeof parsed.palette === "string" && parsed.palette ? parsed.palette : d.palette,
+      autoRange: parsed.autoRange !== false,
+      wfMinDb,
+      wfMaxDb,
+      wfAutoMinDb,
+      wfAutoMaxDb,
+      specMinDb,
+      specMaxDb,
+      specAutoMinDb,
+      specAutoMaxDb,
+      specFill: parsed.specFill !== false,
+      peakHold: parsed.peakHold === true,
+      peakDecayDb: num("peakDecayDb", 0.5, 100),
+      averaging: Math.round(num("averaging", 1, 32)),
+      fftSize: FFT_SIZES.includes(size) ? size : d.fftSize,
+      fftWindow: WINDOWS.has(parsed.fftWindow as FftWindow) ? (parsed.fftWindow as FftWindow) : d.fftWindow,
+      rate: Math.round(num("rate", 2, 60)),
+      zoom: num("zoom", 1, 16),
       paused: parsed.paused === true,
-      history: Math.round(clamp(Number(parsed.history), 60, 2000, DEFAULT_WATERFALL.history)),
+      history: Math.round(num("history", 60, 2000)),
       centerHz: typeof parsed.centerHz === "number" && Number.isFinite(parsed.centerHz) ? parsed.centerHz : null,
       fit: parsed.fit !== false,
     }
@@ -59,6 +131,16 @@ export function readWaterfall(raw: string | null): WaterfallView {
 export function writeWaterfall(view: WaterfallView): string {
   const { band: _band, ...saved } = view
   return JSON.stringify(saved)
+}
+
+/** Color range of the waterfall, or scale of the spectrum, in dBFS. */
+export function dbWindow(view: WaterfallView, which: "waterfall" | "spectrum", noiseDb: number | null): { lo: number; hi: number } {
+  if (view.autoRange && noiseDb !== null && Number.isFinite(noiseDb)) {
+    return which === "waterfall"
+      ? { lo: noiseDb + view.wfAutoMinDb, hi: noiseDb + view.wfAutoMaxDb }
+      : { lo: noiseDb + view.specAutoMinDb, hi: noiseDb + view.specAutoMaxDb }
+  }
+  return which === "waterfall" ? { lo: view.wfMinDb, hi: view.wfMaxDb } : { lo: view.specMinDb, hi: view.specMaxDb }
 }
 
 export type VisibleBins = { bin0: number; bin1: number; minHz: number }
@@ -101,13 +183,31 @@ export function offsetHzInView(fraction: number, freqMinHz: number, binHz: numbe
   return window.minHz + clamped * (window.bin1 - window.bin0) * binHz
 }
 
-/** Map a 0–1 waterfall sample through floor and contrast. */
-export function scaleSample(sample: number, view: WaterfallView) {
-  const lifted = (sample - view.floor) / view.range
-  return Math.min(1, Math.max(0, lifted))
-}
-
 /** Arrow-key step. Shift is the coarser 50 Hz nudge. */
 export function nudgeHz(shiftKey: boolean) {
   return shiftKey ? 50 : 10
+}
+
+/**
+ * Round frequencies to label across the view. `leftKhz` and `rightKhz` are
+ * the RF at the view's edges (either way round: lower sideband runs
+ * backwards). Steps are 1, 2 or 5 times a power of ten, about `target` labels.
+ */
+export function niceTicks(leftKhz: number, rightKhz: number, target = 7): { khz: number; fraction: number; label: string }[] {
+  const width = rightKhz - leftKhz
+  if (!Number.isFinite(width) || Math.abs(width) < 1e-6) return []
+  const raw = Math.abs(width) / Math.max(1, target)
+  const power = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw) ?? 10 * power
+  const low = Math.min(leftKhz, rightKhz)
+  const high = Math.max(leftKhz, rightKhz)
+  const decimals = Math.max(0, Math.min(3, -Math.floor(Math.log10(step) + 1e-9)))
+  const ticks: { khz: number; fraction: number; label: string }[] = []
+  for (let k = Math.ceil(low / step - 1e-9); k * step <= high + 1e-9; k += 1) {
+    const khz = k * step
+    const fraction = (khz - leftKhz) / width
+    if (fraction < 0.02 || fraction > 0.98) continue
+    ticks.push({ khz, fraction, label: khz.toFixed(decimals) })
+  }
+  return ticks
 }

@@ -67,6 +67,11 @@ pub struct MonitorUpdate {
     pub freq_min_hz: f32,
     pub sample_rate: u32,
     pub dial_khz: f64,
+    /// dBFS of byte 0 and byte 255 in `columns`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub db_min: f32,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub db_max: f32,
 }
 
 pub struct Monitor {
@@ -97,6 +102,11 @@ pub struct Monitor {
     /// Decode band in detector Hz. (0, 0) means the whole passband.
     band: (f32, f32),
     blanker: NoiseBlanker,
+    /// Spectrum columns on. A decoder whose waterfall comes from elsewhere
+    /// turns them off and skips an FFT per hop.
+    columns_enabled: bool,
+    /// dBFS of the last column's byte range.
+    col_db: (f32, f32),
 }
 
 impl Monitor {
@@ -129,8 +139,15 @@ impl Monitor {
             rescan_enabled: true,
             band: (0.0, 0.0),
             blanker: NoiseBlanker::new(cfg.sample_rate, cfg.noise_blanker),
+            columns_enabled: true,
+            col_db: (-150.0, -104.0),
             cfg,
         }
+    }
+
+    /// Make spectrum columns, or only decode.
+    pub fn set_columns(&mut self, on: bool) {
+        self.columns_enabled = on;
     }
 
     /// Turn the periodic rescan (callsign decoding) on or off. A spectrum-only
@@ -300,6 +317,8 @@ impl Monitor {
             freq_min_hz: self.freq_min,
             sample_rate: self.cfg.sample_rate,
             dial_khz: self.cfg.dial_khz,
+            db_min: self.col_db.0,
+            db_max: self.col_db.1,
         }
     }
 
@@ -307,6 +326,13 @@ impl Monitor {
         let hop = self.hop;
         let fft_size = self.fft_size;
         if self.preroll_i.len() < fft_size {
+            return None;
+        }
+        if !self.columns_enabled {
+            self.pending_i.drain(0..hop.min(self.pending_i.len()));
+            if self.cfg.complex {
+                self.pending_q.drain(0..hop.min(self.pending_q.len()));
+            }
             return None;
         }
         // The hop just completed ends at the newest sample. The FFT looks at
@@ -356,6 +382,10 @@ impl Monitor {
         let noise = self.noise_db.unwrap_or(median);
         let db_min = noise - 6.0;
         let db_max = noise + 40.0;
+        // Hann peak gain: a full-scale tone reads 0 dBFS.
+        let gain = fft_size as f32 / if self.cfg.complex { 2.0 } else { 4.0 };
+        let full_scale = mag_db(gain);
+        self.col_db = (db_min - full_scale, db_max - full_scale);
         let db: Vec<u8> = mags
             .into_iter()
             .map(|m| scale_db(mag_db(m), db_min, db_max))

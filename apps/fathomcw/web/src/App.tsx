@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
-import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
+import type { LiveDisplay, LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
-import { frequencyTicks, paintPassband } from "./waterfall"
+import { frequencyTicks, noiseLevel, paintPassband } from "./waterfall"
+import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import {
   NATIVE_RATE_KEY,
@@ -38,7 +39,7 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, writeWaterfall, type WaterfallView } from "./waterfall-view"
+import { FFT_SIZES, FFT_WINDOWS, WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
@@ -57,7 +58,7 @@ import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMen
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
-import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
+import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
 import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -343,14 +344,25 @@ export default function App() {
   micLive.current = live
   const followServer = useRef(savedPrefs().startMode !== "offline")
   const ringRef = useRef(new ColumnRing())
-  const freshRef = useRef<number | "all">("all")
   const viewRef = useRef(waterfall)
   viewRef.current = waterfall
   const hiddenSpots = useRef(new Set<string>())
   // What the waterfall shows: the saved view, fitted to the receiver's passband.
   const shownView: WaterfallView = { ...waterfall, band: waterfall.fit ? occupied : null }
-  const viewStamp = `${waterfall.floor}|${waterfall.range}|${waterfall.palette}|${waterfall.zoom}|${waterfall.centerHz ?? ""}|${waterfall.fit ? `${occupied?.lowHz}-${occupied?.highHz}` : "all"}`
-  const stampRef = useRef(viewStamp)
+  const viewStamp = JSON.stringify(shownView)
+  const [userPalettes, setUserPalettes] = useState<Palette[]>(() => {
+    try {
+      return readUserPalettes(localStorage.getItem(PALETTES_KEY))
+    } catch {
+      return []
+    }
+  })
+  const palette = findPalette(waterfall.palette, userPalettes)
+  const paletteKey = `${palette.id}|${palette.colors.join(",")}`
+  const paletteLut = useMemo(() => paletteWords(palette.colors), [paletteKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [paletteError, setPaletteError] = useState("")
+  /** The noise level the auto range follows, shown in Settings. */
+  const [noiseShown, setNoiseShown] = useState<number | null>(null)
 
   function tuneFor(iq: boolean): TuneSettings {
     return {
@@ -372,7 +384,6 @@ export default function App() {
   }
 
   const show = useCallback((next: Analysis, note: string) => {
-    freshRef.current = "all"
     setAnalysis(next)
     setDialKhz(next.dialKhz || dialKhz)
     setStatus(note)
@@ -450,7 +461,6 @@ export default function App() {
             return
           }
           if (message.type === "analysis" && message.analysis?.spectrogram) {
-            freshRef.current = "all"
             setAnalysis(message.analysis)
             setDialKhz(message.analysis.dialKhz || body.dialKhz || 0)
             setMode("live")
@@ -478,10 +488,10 @@ export default function App() {
               update.channels ?? [],
               update.spots ?? [],
               viewRef.current,
-              freshRef,
               !sameGrid,
               rfSignRef.current,
               followsRadioRef.current,
+              typeof update.dbMin === "number" && typeof update.dbMax === "number" ? [update.dbMin, update.dbMax] : undefined,
             )
           })
           if (typeof update.dialKhz === "number") setDialKhz(update.dialKhz)
@@ -663,7 +673,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
-  const livePending = useRef<LiveUpdate | null>(null)
+  const livePending = useRef<LiveUpdate[]>([])
+  /** The newest waterfall grid from the spectrum role. */
+  const spectrumGrid = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
   useEffect(() => {
     const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference, followsRadio: catConnected } }
@@ -677,6 +689,12 @@ export default function App() {
     const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [sensitivity])
+  // The waterfall's FFT: size, window and line rate. Only the picture changes.
+  const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}`
+  useEffect(() => {
+    const msg: LiveIn = { kind: "display", display: displayOf(viewRef.current) }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [displayKey])
   useEffect(() => {
     const msg: LiveIn = { kind: "blanker", level: noiseBlanker }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -696,8 +714,8 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [bandLowHz, bandHighHz])
 
-  const paintState = useRef({ analysis, waterfall: shownView, viewStamp, newestOnTop: mode === "live" })
-  paintState.current = { analysis, waterfall: shownView, viewStamp, newestOnTop: mode === "live" }
+  const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey })
+  paintState.current = { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey }
   const paintFrame = useRef(0)
   useEffect(() => {
     return () => {
@@ -712,29 +730,80 @@ export default function App() {
       const canvas = waterfallRef.current
       const spectrum = spectrumRef.current
       const latest = paintState.current
-      if (!latest.analysis || !canvas || !spectrum) return
-      const viewChanged = stampRef.current !== latest.viewStamp
-      stampRef.current = latest.viewStamp
-      const fresh = viewChanged ? "all" : freshRef.current
-      paintPassband(
-        canvas,
-        spectrum,
-        latest.analysis,
-        latest.analysis.channels,
-        latest.waterfall,
-        fresh,
-        latest.newestOnTop,
-      )
-      freshRef.current = 0
+      if (!latest.analysis || !canvas) return
+      paintPassband(canvas, spectrum, latest.analysis, latest.analysis.channels, {
+        view: latest.waterfall,
+        newestOnTop: latest.newestOnTop,
+        palette: latest.paletteLut,
+        paletteId: latest.paletteId,
+      })
     })
-  }, [analysis, waterfall, viewStamp, mode])
+  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PALETTES_KEY, writeUserPalettes(userPalettes))
+    } catch {
+      // Storage unavailable: the palettes last this visit only.
+    }
+  }, [userPalettes])
+
+  function addPalettes(text: string, name: string) {
+    const { palettes, error } = parsePalettes(text, name || "My palette")
+    if (error || !palettes.length) {
+      setPaletteError(error ?? "No palette found in that file.")
+      return
+    }
+    setPaletteError("")
+    setUserPalettes((current) => [...current.filter((old) => !palettes.some((added) => added.id === old.id)), ...palettes])
+    setWaterfall((view) => ({ ...view, palette: palettes[0].id }))
+  }
+
+  function removePalette(id: string) {
+    setUserPalettes((current) => current.filter((old) => old.id !== id))
+    setWaterfall((view) => (view.palette === id ? { ...view, palette: BUILT_IN_PALETTES[0].id } : view))
+  }
+
+  /** Turning the noise follower off keeps the picture as it is now. */
+  function setAutoRange(on: boolean) {
+    const noise = noiseLevel(waterfallRef.current)
+    setWaterfall((view) => {
+      if (on || noise === null) return { ...view, autoRange: on }
+      const round = (db: number) => Math.round(db)
+      return {
+        ...view,
+        autoRange: false,
+        wfMinDb: round(noise + view.wfAutoMinDb),
+        wfMaxDb: round(noise + view.wfAutoMaxDb),
+        specMinDb: round(noise + view.specAutoMinDb),
+        specMaxDb: round(noise + view.specAutoMaxDb),
+      }
+    })
+  }
+
+  // The noise the auto range follows, for the Settings readout.
+  const waterfallSettingsOpen = settingsOpen && settingsTab === "waterfall"
+  useEffect(() => {
+    if (!waterfallSettingsOpen) return
+    const read = () => setNoiseShown(noiseLevel(waterfallRef.current))
+    read()
+    const id = window.setInterval(read, 1000)
+    return () => window.clearInterval(id)
+  }, [waterfallSettingsOpen])
 
   // Measure the part of the spectrum the receiver fills. Only a real change
   // moves the view, so it does not twitch.
+  const occupiedAt = useRef(0)
   useEffect(() => {
     if (!analysis) return
     const spec = analysis.spectrogram
-    const next = occupiedBand(spec.columns, spec.bins, spec.columnCount, spec.binHz, spec.freqMinHz)
+    // Live: once a second is plenty, and it reads the newest rows only.
+    const now = performance.now()
+    if (spec.ring && now - occupiedAt.current < 1000) return
+    occupiedAt.current = now
+    const next = spec.ring
+      ? occupiedBand(spec.ring.recent(120), spec.bins, Math.min(120, spec.ring.length), spec.binHz, spec.freqMinHz, spec.ring.recentRanges(120))
+      : occupiedBand(spec.columns, spec.bins, spec.columnCount, spec.binHz, spec.freqMinHz, typeof spec.dbMin === "number" && typeof spec.dbMax === "number" ? [[spec.dbMin, spec.dbMax]] : undefined)
     setOccupied((current) =>
       current?.lowHz === next?.lowHz && current?.highHz === next?.highHz ? current : next,
     )
@@ -743,7 +812,6 @@ export default function App() {
   function watchCopy(name: string) {
     return (update: DecodeUpdate) => {
       if (update.analysis) {
-      freshRef.current = "all"
       setAnalysis(update.analysis)
     }
       const fraction = update.totalSeconds > 0 ? Math.min(1, update.doneSeconds / update.totalSeconds) : 0.08
@@ -848,7 +916,8 @@ export default function App() {
     }
     if (liveFrame.current) window.cancelAnimationFrame(liveFrame.current)
     liveFrame.current = 0
-    livePending.current = null
+    livePending.current = []
+    spectrumGrid.current = null
     finishRecording()
     current.native?.stop()
     if (current.tap) {
@@ -911,6 +980,7 @@ export default function App() {
           copies,
           iq,
           swapIq: swap,
+          display: displayOf(viewRef.current),
         } satisfies LiveIn,
         [pipe.port2],
       )
@@ -935,46 +1005,43 @@ export default function App() {
         spots: msg.role === "decode" ? msg.spots : [],
         columns: msg.role === "spectrum" ? msg.columns : new Uint8Array(0),
       }
-      // Merge with anything not painted yet, then apply once per animation frame.
-      const pending = livePending.current
-      if (pending && (pending.bins === incoming.bins || incoming.columns.length === 0)) {
-        const merged = new Uint8Array(pending.columns.length + incoming.columns.length)
-        merged.set(pending.columns, 0)
-        merged.set(incoming.columns, pending.columns.length)
-        const grid = msg.role === "spectrum" ? incoming : pending
-        livePending.current = {
-          ...grid,
-          channels: liveChannels.current,
-          columns: merged,
-          spots: [...pending.spots, ...incoming.spots],
-        }
-      } else livePending.current = incoming
+      // Queue it, then apply everything queued once per animation frame.
+      // The decode role's grid is the detector's, not the waterfall's.
+      if (msg.role === "spectrum") spectrumGrid.current = incoming
+      livePending.current.push(incoming)
       if (liveFrame.current) return
       liveFrame.current = window.requestAnimationFrame(() => {
         liveFrame.current = 0
-        const update = livePending.current
-        livePending.current = null
-        if (!update) return
+        const queued = livePending.current
+        livePending.current = []
+        const grid = spectrumGrid.current ?? queued[queued.length - 1]
+        if (!queued.length || !grid) return
         setAnalysis((previous) => {
-          const sameGrid = previous?.spectrogram.bins === update.bins && previous.spectrogram.binHz === update.binHz
-          return foldSpectrum(
-            ringRef.current,
-            previous,
-            update.columns,
-            update.bins,
-            update.binHz,
-            update.freqMinHz,
-            update.sampleRate,
-            update.dialKhz,
-            0,
-            update.channels,
-            update.spots,
-            viewRef.current,
-            freshRef,
-            !sameGrid,
-            rfSignRef.current,
-            followsRadioRef.current,
-          )
+          let next = previous
+          const spots = queued.flatMap((update) => update.spots)
+          const rows = queued.filter((update) => update.role === "spectrum" && update.columns.length)
+          for (const update of rows.length ? rows : [grid]) {
+            const sameGrid = next?.spectrogram.bins === update.bins && next.spectrogram.binHz === update.binHz && next.spectrogram.ring === ringRef.current
+            next = foldSpectrum(
+              ringRef.current,
+              next,
+              update.role === "spectrum" ? update.columns : EMPTY_COLUMNS,
+              update.bins,
+              update.binHz,
+              update.freqMinHz,
+              update.sampleRate,
+              update.dialKhz,
+              0,
+              liveChannels.current,
+              [],
+              viewRef.current,
+              !sameGrid,
+              rfSignRef.current,
+              followsRadioRef.current,
+              [update.dbMin, update.dbMax],
+            )
+          }
+          return next ? { ...next, spots } : next
         })
       })
     }
@@ -1363,7 +1430,7 @@ export default function App() {
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis, spotTtlMin, cwFilterKey])
-  const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, tune, 6, shownView) : []
+  const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, (hz) => rfHz(shownDial * 1000, hz, tune), shownView, 10) : []
   const marks: StationMark[] = (() => {
     try {
       return stationMarks(analysis?.channels ?? [], spotRows, (offset) => rfHz(shownDial * 1000, offset, tune)).filter((mark) =>
@@ -1454,17 +1521,24 @@ export default function App() {
   // or turn the wheel over it, to set the width.
   const listenCenter =
     mode === "offline" && player ? focusOffset : live && !inputFormat.iq ? monitorHz : null
+  // The tuned passband: where a click-tuned station sits (the CW pitch) or
+  // the station being followed, as wide as the Listen filter. Drawn always;
+  // brighter while listening. Drag it to retune, drag its edges for width.
+  const [boxDrag, setBoxDrag] = useState<{ startX: number; grabHz: number; centerHz: number; moved: boolean } | null>(null)
+  const boxCenter = boxDrag?.moved ? boxDrag.centerHz : listenCenter
   const passband = (() => {
-    if (!listening || !analysis || listenCenter === null || !(monitorPrefs.widthHz > 0)) return null
+    if (!analysis || boxCenter === null || !(monitorPrefs.widthHz > 0)) return null
     const spec = analysis.spectrogram
     const at = (hz: number) => fractionInView(hz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
-    const a = at(listenCenter - monitorPrefs.widthHz / 2)
-    const b = at(listenCenter + monitorPrefs.widthHz / 2)
+    const lowHz = boxCenter - monitorPrefs.widthHz / 2
+    const highHz = boxCenter + monitorPrefs.widthHz / 2
+    const a = at(lowHz) ?? (at(highHz) !== null ? 0 : null)
+    const b = at(highHz) ?? (at(lowHz) !== null ? 1 : null)
     if (a === null || b === null) return null
     const left = Math.min(a, b)
     const right = Math.max(a, b)
     if (right < 0 || left > 1) return null
-    return { centerHz: listenCenter, left, right }
+    return { centerHz: boxCenter, left, right }
   })()
   function hzAtClientX(clientX: number): number | null {
     const canvas = waterfallRef.current
@@ -1877,6 +1951,29 @@ export default function App() {
       if (left !== null) planLines.push({ mark, left })
     }
   }
+  // The CW segment of the band on screen, shaded on the frequency scale.
+  const cwShade = (() => {
+    if (!prefs.bandPlan || !analysis) return null
+    const segment = cwSegment(shownDial, prefs.planRegion)
+    if (!segment) return null
+    const spec = analysis.spectrogram
+    const window = visibleBins(spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    const widthHz = (window.bin1 - window.bin0) * spec.binHz
+    const at = (khz: number) => {
+      try {
+        const offset = offsetForRf(khz * 1000, (hz) => rfHz(shownDial * 1000, hz, tune))
+        return offset === null || !(widthHz > 0) ? null : (offset - window.minHz) / widthHz
+      } catch {
+        return null
+      }
+    }
+    const a = at(segment.lowKhz)
+    const b = at(segment.highKhz)
+    if (a === null || b === null) return null
+    const left = Math.max(0, Math.min(a, b))
+    const right = Math.min(1, Math.max(a, b))
+    return right > left ? { left, right, ...segment } : null
+  })()
   const bookmarkFlags = prefs.bookmarks.flatMap((bookmark) => {
     const left = placeRf(bookmark.khz)
     return left === null ? [] : [{ bookmark, left }]
@@ -2104,6 +2201,12 @@ export default function App() {
       setWaterfall((view) => ({ ...view, centerHz: hz, zoom: Math.max(view.zoom, 2) }))
       return
     }
+    void tuneAtHz(hz, force)
+  }
+
+  /** Tune to an audio offset: the station there if there is one, else the spot itself. */
+  async function tuneAtHz(hz: number, force = false) {
+    if (!analysis) return
     try {
       const rf = rfHz(shownDial * 1000, hz, tune)
       const hit = stationAt(marks, rf, 40)
@@ -2273,12 +2376,49 @@ export default function App() {
         </div>
         {passband ? (
           <div
-            className="pointer-events-none absolute inset-y-0 z-10 border-x-2 border-amber/90 bg-amber/15"
+            className={`absolute inset-y-0 z-10 cursor-grab border-x-2 ${
+              listening ? "border-amber/90 bg-amber/15" : "border-white/55 bg-white/[0.07]"
+            } ${boxDrag?.moved ? "cursor-grabbing" : ""}`}
             style={{ left: `${passband.left * 100}%`, width: `${(passband.right - passband.left) * 100}%` }}
             data-testid="listen-passband"
             data-width={monitorPrefs.widthHz}
+            data-center={Math.round(passband.centerHz)}
+            title="Tuned passband. Drag to retune, drag an edge to set the width, or turn the wheel over it."
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+              const hz = hzAtClientX(event.clientX)
+              if (hz === null) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+              setBoxDrag({ startX: event.clientX, grabHz: hz - passband.centerHz, centerHz: passband.centerHz, moved: false })
+            }}
+            onPointerMove={(event) => {
+              if (!boxDrag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+              const moved = boxDrag.moved || Math.abs(event.clientX - boxDrag.startX) > 3
+              const hz = hzAtClientX(event.clientX)
+              if (!moved || hz === null) return
+              setBoxDrag({ ...boxDrag, moved: true, centerHz: hz - boxDrag.grabHz })
+            }}
+            onPointerUp={(event) => {
+              const drag = boxDrag
+              setBoxDrag(null)
+              if (!drag) return
+              if (drag.moved) void tuneAtHz(drag.centerHz, true)
+              else if (waterfallRef.current) tuneFromClick(waterfallRef.current, event.clientX, event.shiftKey)
+            }}
+            onPointerCancel={() => setBoxDrag(null)}
+            onDoubleClick={(event) => waterfallRef.current && tuneFromClick(waterfallRef.current, event.clientX, false, true)}
+            onContextMenu={(event) => {
+              const canvas = waterfallRef.current
+              if (canvas)
+                menuFromWaterfall({
+                  preventDefault: () => event.preventDefault(),
+                  currentTarget: canvas,
+                  clientX: event.clientX,
+                  clientY: event.clientY,
+                } as unknown as ReactMouseEvent<HTMLCanvasElement>)
+            }}
           >
-            <span className="absolute bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-1 font-mono text-[10px] leading-4 text-amber">
+            <span className={`pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-1 font-mono text-[10px] leading-4 ${listening ? "text-amber" : "text-white/75"}`}>
               {monitorPrefs.widthHz} Hz
             </span>
             {(["low", "high"] as const).map((side) => (
@@ -2295,6 +2435,7 @@ export default function App() {
                   event.stopPropagation()
                   event.currentTarget.setPointerCapture(event.pointerId)
                 }}
+                onPointerUp={(event) => event.stopPropagation()}
                 onPointerMove={(event) => {
                   if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
                   const hz = hzAtClientX(event.clientX)
@@ -2361,7 +2502,18 @@ export default function App() {
           })}
         </div>
       </div>
-      <div className="relative h-6 border-t border-line text-[10px] text-muted">
+      <div className="relative h-6 border-t border-line text-[10px] text-muted" aria-label="Frequency scale">
+        {cwShade ? (
+          <div
+            className="pointer-events-none absolute inset-y-0 border-x border-emerald-400/50 bg-emerald-500/15"
+            style={{ left: `${cwShade.left * 100}%`, width: `${(cwShade.right - cwShade.left) * 100}%` }}
+            data-testid="cw-segment"
+            title={`CW segment ${cwShade.lowKhz.toFixed(1)} to ${cwShade.highKhz.toFixed(1)} kHz`}
+          >
+            <span className="absolute -top-px left-0 h-0.5 w-full bg-emerald-400/80" />
+            <span className="absolute bottom-0 right-1 font-mono text-[9px] leading-3 text-emerald-200/80">CW</span>
+          </div>
+        ) : null}
         {ticks.map((tick) => (
           <span key={tick.left} className="absolute top-1 -translate-x-1/2 font-mono" style={{ left: tick.left }}>
             {tick.label}
@@ -3634,34 +3786,129 @@ export default function App() {
           </>
         ) : null}
         {settingsTab === "waterfall" ? (
+          <>
           <Group title="Waterfall">
-            <Field label="Palette">
-              <select className={sel} aria-label="Palette" value={waterfall.palette} onChange={(event) => setWaterfall((view) => ({ ...view, palette: event.target.value as WaterfallView["palette"] }))}>
-                <option value="ocean">Ocean</option>
-                <option value="heat">Heat</option>
-                <option value="gray">Gray</option>
-                <option value="red">Night red</option>
-              </select>
+            <Field label="Palette" hint="Load your own as a JSON list of hex colors, weakest first.">
+              <div className="flex flex-col gap-1.5">
+                <select
+                  className={sel}
+                  aria-label="Palette"
+                  value={palette.id}
+                  onChange={(event) => setWaterfall((view) => ({ ...view, palette: event.target.value }))}
+                >
+                  {[...BUILT_IN_PALETTES, ...userPalettes].map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="h-2.5 w-full rounded-sm" style={{ background: paletteGradient(palette.colors) }} data-testid="palette-preview" />
+                <div className="flex gap-2 text-xs">
+                  <label className="cursor-pointer text-amber underline">
+                    Load…
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      aria-label="Load palette"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ""
+                        if (file) void file.text().then((text) => addPalettes(text, file.name.replace(/\.json$/i, "")))
+                      }}
+                    />
+                  </label>
+                  {userPalettes.some((option) => option.id === palette.id) ? (
+                    <button type="button" className="text-muted underline" onClick={() => removePalette(palette.id)}>
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                {paletteError ? <p className="text-xs text-red-300">{paletteError}</p> : null}
+              </div>
             </Field>
-            <Field label="Floor" hint="Raise it to hide the noise.">
-              <input type="range" min="0" max="0.8" step="0.05" aria-label="Floor" value={waterfall.floor} onChange={(event) => setWaterfall((view) => ({ ...view, floor: Number(event.target.value) }))} />
+            <Field
+              label="Follow the noise"
+              hint={`Keeps the noise near black and adjusts as the band changes. The levels below are then dB above the noise${noiseShown !== null ? ` (now ${noiseShown.toFixed(0)} dBFS)` : ""}.`}
+            >
+              <input type="checkbox" aria-label="Follow the noise" checked={waterfall.autoRange} onChange={(event) => setAutoRange(event.target.checked)} />
             </Field>
-            <Field label="Contrast">
-              <input type="range" min="0.1" max="1" step="0.05" aria-label="Contrast" value={waterfall.range} onChange={(event) => setWaterfall((view) => ({ ...view, range: Number(event.target.value) }))} />
+            <DbRange
+              label="Waterfall levels"
+              auto={waterfall.autoRange}
+              low={waterfall.autoRange ? waterfall.wfAutoMinDb : waterfall.wfMinDb}
+              high={waterfall.autoRange ? waterfall.wfAutoMaxDb : waterfall.wfMaxDb}
+              onChange={(low, high) =>
+                setWaterfall((view) => (view.autoRange ? { ...view, wfAutoMinDb: low, wfAutoMaxDb: high } : { ...view, wfMinDb: low, wfMaxDb: high }))
+              }
+            />
+            <Field label="History (lines)">
+              <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="History" value={waterfall.history} onChange={(event) => setWaterfall((view) => ({ ...view, history: Math.min(2000, Math.max(60, Number(event.target.value) || 60)) }))} />
             </Field>
-            <Field label="Speed">
-              <select className={sel} aria-label="Speed" value={waterfall.speed} onChange={(event) => setWaterfall((view) => ({ ...view, speed: Number(event.target.value) }))}>
-                <option value="1">Normal</option>
-                <option value="2">Fast</option>
-                <option value="4">Fastest</option>
-              </select>
-            </Field>
-            <Field label="History (columns)">
-              <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="History" value={waterfall.history} onChange={(event) => setWaterfall((view) => ({ ...view, history: Math.max(60, Number(event.target.value) || 60) }))} />
-            </Field>
-            <Field label="Spectrum line" hint="The strip above the waterfall.">
+          </Group>
+          <Group title="Spectrum">
+            <Field label="Show spectrum" hint="The strip above the waterfall.">
               <input type="checkbox" aria-label="Show spectrum" checked={prefs.showSpectrum} onChange={(event) => setPref("showSpectrum", event.target.checked)} />
             </Field>
+            <DbRange
+              label="Spectrum scale"
+              auto={waterfall.autoRange}
+              low={waterfall.autoRange ? waterfall.specAutoMinDb : waterfall.specMinDb}
+              high={waterfall.autoRange ? waterfall.specAutoMaxDb : waterfall.specMaxDb}
+              onChange={(low, high) =>
+                setWaterfall((view) => (view.autoRange ? { ...view, specAutoMinDb: low, specAutoMaxDb: high } : { ...view, specMinDb: low, specMaxDb: high }))
+              }
+            />
+            <Field label="Fill under the trace">
+              <input type="checkbox" aria-label="Fill under the trace" checked={waterfall.specFill} onChange={(event) => setWaterfall((view) => ({ ...view, specFill: event.target.checked }))} />
+            </Field>
+            <Field label="Averaging" hint="Lines averaged into the trace. 1 is off.">
+              <div className="flex items-center gap-2">
+                <input type="range" min="1" max="20" step="1" aria-label="Averaging" value={waterfall.averaging} onChange={(event) => setWaterfall((view) => ({ ...view, averaging: Number(event.target.value) }))} />
+                <span className="w-6 font-mono text-xs">{waterfall.averaging}</span>
+              </div>
+            </Field>
+            <Field label="Peak hold" hint="A second trace that holds each peak and falls slowly.">
+              <div className="flex items-center gap-2">
+                <input type="checkbox" aria-label="Peak hold" checked={waterfall.peakHold} onChange={(event) => setWaterfall((view) => ({ ...view, peakHold: event.target.checked }))} />
+                <select className={sel} aria-label="Peak fall" value={waterfall.peakDecayDb} disabled={!waterfall.peakHold} onChange={(event) => setWaterfall((view) => ({ ...view, peakDecayDb: Number(event.target.value) }))}>
+                  {[2, 5, 10, 20, 40].map((rate) => (
+                    <option key={rate} value={rate}>
+                      falls {rate} dB/s
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </Field>
+          </Group>
+          <Group title="Display FFT">
+            <p className="text-xs text-muted">These change only the picture of live input, never what is decoded.</p>
+            <Field label="FFT size" hint={`A longer FFT draws narrower, sharper traces but blurs fast keying.${analysis ? ` Input: ${(analysis.sampleRate / 1000).toFixed(analysis.sampleRate % 1000 ? 1 : 0)} kHz.` : ""}`}>
+              <select className={sel} aria-label="FFT size" value={waterfall.fftSize} onChange={(event) => setWaterfall((view) => ({ ...view, fftSize: Number(event.target.value) }))}>
+                {FFT_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size === 0 ? "Automatic (about 4 Hz)" : `${size >= 1024 ? `${size / 1024}k` : size}${analysis?.sampleRate ? ` · ${binLabel(analysis.sampleRate, size)}` : ""}`}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Window" hint="How each FFT is tapered. Low-sidelobe windows keep loud signals from spilling over weak ones.">
+              <select className={sel} aria-label="FFT window" value={waterfall.fftWindow} onChange={(event) => setWaterfall((view) => ({ ...view, fftWindow: event.target.value as FftWindow }))}>
+                {FFT_WINDOWS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Speed" hint="Waterfall lines per second. Lower scrolls slower and keeps more time on screen.">
+              <div className="flex items-center gap-2">
+                <input type="range" min="2" max="60" step="1" aria-label="Lines per second" value={waterfall.rate} onChange={(event) => setWaterfall((view) => ({ ...view, rate: Number(event.target.value) }))} />
+                <span className="w-12 font-mono text-xs">{waterfall.rate}/s</span>
+              </div>
+            </Field>
+          </Group>
+          <Group title="Band plan">
             <Field label="Band plan" hint="Faint lines at band edges, the end of the CW segment, QRP and FT8 frequencies, and NCDXF beacons.">
               <input type="checkbox" aria-label="Show band plan" checked={prefs.bandPlan} onChange={(event) => setPref("bandPlan", event.target.checked)} />
             </Field>
@@ -3689,6 +3936,7 @@ export default function App() {
               <input type="checkbox" aria-label="US license edges" checked={prefs.usEdges} disabled={!prefs.bandPlan} onChange={(event) => setPref("usEdges", event.target.checked)} />
             </Field>
           </Group>
+          </>
         ) : null}
         {settingsTab === "contest" ? (
           <>
@@ -4035,6 +4283,8 @@ type LiveMessage = {
     columns?: { db: number[] }[]
     channels?: Analysis["channels"]
     spots?: Analysis["spots"]
+    dbMin?: number
+    dbMax?: number
   }
 }
 
@@ -4051,36 +4301,20 @@ function foldSpectrum(
   channels: Analysis["channels"],
   spots: Analysis["spots"],
   view: WaterfallView,
-  fresh: { current: number | "all" },
   replace: boolean,
   rfSign: number,
   followsRadio: boolean,
+  range?: [number, number],
 ): Analysis {
   // The radio moved. Slide the history so old traces stay under their stations
   // instead of showing every station twice.
   const moved =
     followsRadio && current && !replace && ring.bins === bins ? retuneShiftBins(current.dialKhz, dial, binHz, rfSign) : 0
-  if (moved !== 0) {
-    ring.shift(moved)
-    fresh.current = "all"
+  if (moved !== 0) ring.shift(moved)
+  if (!(view.paused && current && !replace)) {
+    absorbColumns(ring, bins, view.history, flat, 1, replace, range && range[1] > range[0] ? range : undefined)
   }
-  if (view.paused && current && !replace) {
-    if (moved !== 0) {
-      const columns = ring.snapshot()
-      return {
-        ...current,
-        channels,
-        spots,
-        dialKhz: dial,
-        spectrogram: { ...current.spectrogram, columns, columnCount: Math.floor(columns.length / Math.max(1, bins)) },
-      }
-    }
-    fresh.current = 0
-    return { ...current, channels, spots, dialKhz: dial }
-  }
-  const stored = absorbColumns(ring, bins, view.history, flat, Math.max(1, Math.round(view.speed)), replace)
-  fresh.current = replace || moved !== 0 ? "all" : stored
-  const columns = ring.snapshot()
+  // The painter reads the ring itself; nothing is copied per frame.
   return {
     sampleRate,
     dialKhz: dial,
@@ -4090,12 +4324,66 @@ function foldSpectrum(
       bins,
       binHz,
       freqMinHz,
-      columns,
-      columnCount: Math.floor(columns.length / Math.max(1, bins)),
+      columns: EMPTY_COLUMNS,
+      columnCount: ring.length,
+      ring,
     },
     channels,
     spots,
   }
+}
+
+const EMPTY_COLUMNS = new Uint8Array(0)
+
+/** Bin width of an FFT size at this rate, for the size picker. */
+function binLabel(sampleRate: number, size: number) {
+  const hz = sampleRate / size
+  const seconds = size / sampleRate
+  return `${hz < 1 ? hz.toFixed(2) : hz.toFixed(1)} Hz, ${seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`}`
+}
+
+/** Low and high dB of a scale, as two sliders. Relative to the noise when `auto`. */
+function DbRange({ label, auto, low, high, onChange }: { label: string; auto: boolean; low: number; high: number; onChange: (low: number, high: number) => void }) {
+  const [min, max] = auto ? [-30, 110] : [-180, 10]
+  const unit = auto ? "dB over noise" : "dBFS"
+  return (
+    <Field label={label} hint={`Bottom and top of the scale, ${unit}.`}>
+      <div className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-x-2 gap-y-1 text-xs">
+        <span className="text-muted">Bottom</span>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step="1"
+          aria-label={`${label} bottom`}
+          value={low}
+          onChange={(event) => {
+            const next = Number(event.target.value)
+            onChange(Math.min(next, high - 3), high)
+          }}
+        />
+        <span className="font-mono">{low > 0 && auto ? `+${low}` : low}</span>
+        <span className="text-muted">Top</span>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step="1"
+          aria-label={`${label} top`}
+          value={high}
+          onChange={(event) => {
+            const next = Number(event.target.value)
+            onChange(low, Math.max(next, low + 3))
+          }}
+        />
+        <span className="font-mono">{high > 0 && auto ? `+${high}` : high}</span>
+      </div>
+    </Field>
+  )
+}
+
+function displayOf(view: WaterfallView): LiveDisplay {
+  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate }
 }
 
 function downloadText(name: string, text: string, type: string) {

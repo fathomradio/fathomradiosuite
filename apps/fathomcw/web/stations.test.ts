@@ -105,3 +105,18 @@ test("fit is saved, the measured band is not", () => {
   assert.equal(readWaterfall(saved).fit, false)
   assert.equal(readWaterfall(null).fit, true)
 })
+
+test("fitting reads levels in dB, and a few loud stations do not narrow the view", () => {
+  const bins = 4096
+  const binHz = 5.86
+  const cols = 20
+  // Bytes at 0.5 dB: plain noise near byte 40 everywhere, plus a dozen loud carriers.
+  const columns = new Uint8Array(bins * cols).fill(40)
+  for (let t = 0; t < cols; t += 1) for (const b of [600, 610, 640, 700, 760, 800, 900, 950, 1100, 1300, 1500, 1700]) columns[t * bins + b] = 120
+  assert.equal(occupiedBand(columns, bins, cols, binHz, 0, [[-130, -2.5]]), null)
+  // A 2.7 kHz passband 25 dB above an empty card.
+  for (let t = 0; t < cols; t += 1)
+    for (let b = 0; b < bins; b += 1) columns[t * bins + b] = b * binHz > 300 && b * binHz < 3000 ? 90 : 40
+  const band = occupiedBand(columns, bins, cols, binHz, 0, [[-130, -2.5]])
+  assert.ok(band && band.lowHz <= 300 && band.highHz >= 3000 && band.highHz <= 3600)
+})
