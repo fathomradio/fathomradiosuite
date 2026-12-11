@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "./components/ui/button"
 import { apiToken } from "./tune"
 import { authHeaders, tauriInvoke, type RigSnapshot } from "./rig-client"
+import { ManagedRigctld, ModelPicker } from "./managed-rig"
+import { useRigModels } from "./use-rig-models"
 
 
 type Preset = {
@@ -108,10 +110,21 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const seeded = useRef(false)
+  const shell = tauriInvoke() !== null
+  const { models, source } = useRigModels()
 
   useEffect(() => {
     if (seeded.current || !current) return
     seeded.current = true
+    const invoke = tauriInvoke()
+    if (invoke && current.startsWith("rigctld:")) {
+      // The managed rigctld's own address opens its panel, not the plain rigctld one.
+      void (invoke("rigctld_status") as Promise<{ enabled: boolean; link: string }>)
+        .then((panel) => {
+          if (panel.enabled && panel.link === current) setKind("managed")
+        })
+        .catch(() => {})
+    }
     const seed = (nextKind: string) => {
       setKind(nextKind)
       setFields(fieldsFromExample(nextKind, current))
@@ -182,6 +195,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
           }}
         >
           <option value="none">None</option>
+          {shell ? <option value="managed">Any Hamlib radio (Fathom runs rigctld)</option> : null}
           {presets.map((preset) => (
             <option key={preset.example} value={inferKind(preset)}>
               {preset.name}
@@ -200,26 +214,23 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
         ) : null}
         {hamlib ? (
           <>
-            <label className="flex items-center gap-2 text-xs text-muted">
-              Model
-              <input
-                className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
-                value={fields.model}
-                onChange={(event) => setFields({ ...fields, model: event.target.value })}
+            {models.length ? (
+              <ModelPicker
+                models={models}
+                source={source}
+                value={Number(fields.model)}
+                onChange={(id) => setFields({ ...fields, model: String(id) })}
               />
-            </label>
-            <select
-              className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
-              value={["2036", "3073", "1"].includes(fields.model) ? fields.model : ""}
-              onChange={(event) => {
-                if (event.target.value) setFields({ ...fields, model: event.target.value })
-              }}
-            >
-              <option value="2036">2036 Flex 6xxx</option>
-              <option value="3073">3073 IC-7300</option>
-              <option value="1">1 dummy</option>
-              <option value="">Custom</option>
-            </select>
+            ) : (
+              <label className="flex items-center gap-2 text-xs text-muted">
+                Model
+                <input
+                  className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+                  value={fields.model}
+                  onChange={(event) => setFields({ ...fields, model: event.target.value })}
+                />
+              </label>
+            )}
             <select
               className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
               value={fields.transport}
@@ -231,6 +242,15 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
           </>
         ) : null}
       </div>
+      {kind === "managed" ? (
+        <ManagedRigctld
+          ports={ports}
+          onChanged={() => {
+            setNote("")
+            onChanged()
+          }}
+        />
+      ) : null}
       {showTcp ? (
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 text-xs text-muted">
@@ -285,7 +305,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
           </label>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={kind === "managed" ? "hidden" : "flex flex-wrap items-center gap-2"}>
         <label className="flex items-center gap-2 text-xs text-muted">
           API token
           <input

@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod contact_log;
+mod managed_rig;
 mod native_audio;
 mod spots;
 mod theme;
@@ -83,11 +84,11 @@ async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyR
 
 /// The sideband label "Auto" stands for with the radio in `mode`.
 fn auto_sideband(mode: Option<&str>) -> String {
-    match mode.and_then(Sideband::from_rig) {
-        Some(Sideband::CwR) => "cw-r",
-        Some(Sideband::Usb) => "usb",
-        Some(Sideband::Lsb) => "lsb",
-        _ => "cw",
+    match Sideband::auto_for_rig(mode) {
+        Sideband::Cw => "cw",
+        Sideband::CwR => "cw-r",
+        Sideband::Usb => "usb",
+        Sideband::Lsb => "lsb",
     }
     .to_string()
 }
@@ -140,6 +141,7 @@ async fn cat_test(cat: String) -> CatStatus {
         Ok(Ok((hz, mode))) => CatStatus {
             state: "connected".into(),
             frequency_hz: Some(hz),
+            mode_note: fathom_core::rig_mode_note(Some(&mode)),
             mode: Some(mode),
             band: Some(band_name(hz / 1000.0).into()),
             error: None,
@@ -154,8 +156,18 @@ async fn cat_test(cat: String) -> CatStatus {
 }
 
 #[tauri::command]
-async fn cat_apply(state: State<'_, ShellRadio>, cat: String) -> Result<CatStatus, String> {
+async fn cat_apply(
+    state: State<'_, ShellRadio>,
+    rig: State<'_, managed_rig::ManagedRig>,
+    cat: String,
+) -> Result<CatStatus, String> {
     let cat = cat.trim().to_string();
+    // Another radio, or none: a rigctld Fathom started is no longer needed.
+    let manager = rig.inner().clone();
+    let link = cat.clone();
+    tauri::async_runtime::spawn_blocking(move || manager.release_unless(&link))
+        .await
+        .map_err(|err| err.to_string())?;
     let saved = if cat.is_empty() {
         None
     } else {
@@ -191,6 +203,7 @@ fn status_from(snap: &fathom_rig::CatSnapshot, overridden: bool) -> CatStatus {
         link: snap.link.clone(),
         frequency_hz: snap.frequency_hz,
         mode: snap.mode.clone(),
+        mode_note: fathom_core::rig_mode_note(snap.mode.as_deref()),
         band,
         error: snap.error.clone(),
         overridden,
@@ -214,6 +227,8 @@ struct CatStatus {
     link: Option<String>,
     frequency_hz: Option<f64>,
     mode: Option<String>,
+    /// Set when the radio's mode has no sideband rule and spots assume USB.
+    mode_note: Option<String>,
     band: Option<String>,
     error: Option<String>,
     overridden: bool,
@@ -229,6 +244,7 @@ impl CatStatus {
             link: None,
             frequency_hz: None,
             mode: None,
+            mode_note: None,
             band: None,
             error: Some(reason.clone()),
             overridden: false,
@@ -386,6 +402,15 @@ fn cat_file() -> PathBuf {
     config_dir().join("cat.toml")
 }
 
+/// Point the CAT poller at `link` (saved as the radio), unless `FATHOM_CAT` overrides it.
+fn use_cat_link(watch: &CatWatch, link: Option<&str>) -> Result<(), String> {
+    write_cat_setting(&cat_file(), link)?;
+    let env = std::env::var("FATHOM_CAT").ok();
+    watch.set_link(choose_cat_link(env.as_deref(), link));
+    watch.reconnect();
+    Ok(())
+}
+
 fn band_name(khz: f64) -> &'static str {
     match khz {
         1_800.0..=2_000.0 => "160",
@@ -454,9 +479,12 @@ fn main() {
     );
     let watch = CatWatch::start(link);
     let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
-    tauri::Builder::default()
+    let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
+    managed.resume_saved();
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(ShellRadio { watch })
+        .manage(managed.clone())
         .manage(desk)
         .manage(contact_log::ContactLog::default())
         .manage(native_audio::NativeCapture::default())
@@ -493,10 +521,21 @@ fn main() {
             native_inputs,
             native_capture_start,
             native_capture_stop,
-            system_theme
+            system_theme,
+            managed_rig::rig_models,
+            managed_rig::rigctld_find,
+            managed_rig::rigctld_status,
+            managed_rig::rigctld_apply,
+            managed_rig::rigctld_stop
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Fathom");
+        .build(tauri::generate_context!())
+        .expect("error while building Fathom");
+    app.run(move |_, event| {
+        // A rigctld Fathom started goes when Fathom does; one it found running stays.
+        if let tauri::RunEvent::Exit = event {
+            managed.stop();
+        }
+    });
 }
 
 #[cfg(test)]
@@ -521,7 +560,9 @@ mod tests {
         assert_eq!(auto_sideband(Some("USB")), "usb");
         assert_eq!(auto_sideband(Some("PKTUSB")), "usb");
         assert_eq!(auto_sideband(Some("PKTLSB")), "lsb");
-        assert_eq!(auto_sideband(Some("FM")), "cw");
+        assert_eq!(auto_sideband(Some("FM")), "usb");
+        assert_eq!(auto_sideband(Some("RTTY")), "lsb");
+        assert_eq!(auto_sideband(Some("SOMETHING-NEW")), "usb");
         assert_eq!(auto_sideband(None), "cw");
         // A USB-D dial at 7025.4 kHz hears a 600 Hz tone from 7026.0 kHz, and
         // a click on that station puts the dial back there.

@@ -113,13 +113,14 @@ impl Sideband {
     }
 
     /// Mode text from Hamlib, rigctld, Kenwood `MD`, or flrig's `rig.get_mode`.
+    /// `None` for a mode Fathom has no rule for; see [`Self::auto_for_rig`].
     #[must_use]
     pub fn from_rig(mode: &str) -> Option<Self> {
         match mode.trim().to_ascii_uppercase().as_str() {
             "CW" | "CWU" | "CW-U" => Some(Self::Cw),
-            "CWR" | "CW-R" | "CWL" => Some(Self::CwR),
-            "USB" => Some(Self::Usb),
-            "LSB" => Some(Self::Lsb),
+            "CWR" | "CW-R" | "CWL" | "CW-L" => Some(Self::CwR),
+            "USB" | "ECSSUSB" | "ISBUSB" | "SAH" => Some(Self::Usb),
+            "LSB" | "ECSSLSB" | "ISBLSB" | "SAL" => Some(Self::Lsb),
             // Data modes are the same sideband with the data audio path:
             // Hamlib PKTUSB/PKTLSB (Icom USB-D/LSB-D), flrig and Kenwood
             // spell them several ways.
@@ -127,9 +128,42 @@ impl Sideband {
             | "DIGU" => Some(Self::Usb),
             "PKTLSB" | "PKT-LSB" | "LSB-D" | "LSBD" | "LSB-DATA" | "DATA-L" | "DATA-LSB"
             | "DIGL" => Some(Self::Lsb),
+            // Hamlib's RTTY is the normal shift, heard on the lower sideband;
+            // RTTYR (and PSKR on Kenwood) is the reversed, upper one.
+            "RTTY" | "FSK" | "PSKR" | "PSK-R" => Some(Self::Lsb),
+            "RTTYR" | "RTTY-R" | "RTTY_R" | "FSKR" | "FSK-R" | "PSK" => Some(Self::Usb),
+            // AM and FM put the dial on the carrier with audio on both sides.
+            // A carrier above the dial sounds as a tone that rises with RF,
+            // which is the USB rule.
+            "AM" | "AMN" | "AMS" | "SAM" | "DSB" | "PKTAM" | "FM" | "FMN" | "WFM" | "PKTFM"
+            | "PKTFMN" | "DSTAR" | "DD" => Some(Self::Usb),
             _ => None,
         }
     }
+
+    /// The sideband "Auto" uses with the radio in `mode`. No mode read yet
+    /// keeps CW. A mode with no rule is treated as USB; [`rig_mode_note`]
+    /// says so to the operator.
+    #[must_use]
+    pub fn auto_for_rig(mode: Option<&str>) -> Self {
+        match mode.map(str::trim).filter(|mode| !mode.is_empty()) {
+            None => Self::Cw,
+            Some(mode) => Self::from_rig(mode).unwrap_or(Self::Usb),
+        }
+    }
+}
+
+/// A line for the operator when the radio is in a mode Fathom has no rule
+/// for, so spots and click-to-tune are worked out as USB.
+#[must_use]
+pub fn rig_mode_note(mode: Option<&str>) -> Option<String> {
+    let mode = mode.map(str::trim).filter(|mode| !mode.is_empty())?;
+    if Sideband::from_rig(mode).is_some() {
+        return None;
+    }
+    Some(format!(
+        "Radio mode {mode} has no sideband rule in Fathom; spots treat it as USB."
+    ))
 }
 
 impl DialReference {
@@ -332,7 +366,11 @@ mod tests {
         assert_eq!(Sideband::from_rig("CWR"), Some(Sideband::CwR));
         assert_eq!(Sideband::from_rig("USB"), Some(Sideband::Usb));
         assert_eq!(Sideband::from_rig("LSB"), Some(Sideband::Lsb));
-        assert_eq!(Sideband::from_rig("FM"), None);
+        assert_eq!(Sideband::from_rig("FM"), Some(Sideband::Usb));
+        assert_eq!(Sideband::from_rig("AM"), Some(Sideband::Usb));
+        assert_eq!(Sideband::from_rig("RTTY"), Some(Sideband::Lsb));
+        assert_eq!(Sideband::from_rig("RTTYR"), Some(Sideband::Usb));
+        assert_eq!(Sideband::from_rig("SAL"), Some(Sideband::Lsb));
         // Icom USB-D/LSB-D through Hamlib, and other data-mode spellings.
         for usb in ["PKTUSB", "pktusb", "USB-D", "DATA-U", "DIGU"] {
             assert_eq!(Sideband::from_rig(usb), Some(Sideband::Usb), "{usb}");
@@ -340,6 +378,28 @@ mod tests {
         for lsb in ["PKTLSB", "LSB-D", "DATA-L", "DIGL"] {
             assert_eq!(Sideband::from_rig(lsb), Some(Sideband::Lsb), "{lsb}");
         }
-        assert_eq!(Sideband::from_rig("PKTFM"), None);
+        assert_eq!(Sideband::from_rig("PKTFM"), Some(Sideband::Usb));
+        assert_eq!(Sideband::from_rig("IQ"), None);
+    }
+
+    #[test]
+    fn unknown_modes_are_usb_with_a_note() {
+        assert_eq!(Sideband::auto_for_rig(None), Sideband::Cw);
+        assert_eq!(Sideband::auto_for_rig(Some("")), Sideband::Cw);
+        assert_eq!(Sideband::auto_for_rig(Some("CWR")), Sideband::CwR);
+        assert_eq!(Sideband::auto_for_rig(Some("IQ")), Sideband::Usb);
+        assert_eq!(Sideband::auto_for_rig(Some("UNKNOWN")), Sideband::Usb);
+        assert!(rig_mode_note(Some("IQ")).unwrap().contains("USB"));
+        assert_eq!(rig_mode_note(Some("PKTLSB")), None);
+        assert_eq!(rig_mode_note(Some("FM")), None);
+        assert_eq!(rig_mode_note(None), None);
+        // An unknown mode's spot uses the USB rule: dial + audio.
+        let tune = Tune::resolve(
+            600.0,
+            Sideband::auto_for_rig(Some("XYZ")),
+            DialChoice::Auto,
+            BandSource::Audio,
+        );
+        assert!((tune.rf_hz(14_000_000.0, 700.0) - 14_000_700.0).abs() < 1e-6);
     }
 }

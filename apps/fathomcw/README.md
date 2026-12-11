@@ -88,6 +88,12 @@ The desktop app is the web UI in a native window. The decoder still runs as WebA
 
 **Radio.** The **Radio** button picks a rig from the presets (rigctld, Kenwood over TCP or serial, Hamlib including Flex model 2036, flrig, or none), tests the link, and saves it to `~/.config/fathom/cat.toml`. `FATHOM_CAT` overrides the saved link. With no link, a click copies the frequency instead.
 
+**Any Hamlib radio, without running rigctld yourself.** Pick **Any Hamlib radio (Fathom runs rigctld)** in the Radio panel. The model list comes from the installed Hamlib (`rigctld -l`, or the library when no rigctld is found), so every radio that Hamlib version supports is there; search it by maker, model or number, and each model shows Hamlib's own rating (Stable, Beta, Alpha). Choose **Serial or USB** (a radio with a USB cable shows up as a serial port: `COM3`, `/dev/ttyUSB0`, `/dev/cu.usbserial…`) or **Network (LAN)** for a radio at `host:port`. Baud rate, data and stop bits, handshake, DTR and RTS, the Icom CI-V address, and free-form extra Hamlib settings (`name=value`, passed as `--set-conf`) are passed to rigctld as they are. **Start rigctld and connect** first checks the listen address (default `127.0.0.1:4532`): if a rigctld already answers there, Fathom uses it and starts nothing. Otherwise it starts rigctld, shows its state and last messages, restarts it with backoff if it stops, and says plainly when rigctld is not installed, the serial port is busy or in use by another program, or the radio is not responding. Fathom stops only a rigctld it started: on exit, on **Stop**, or when another radio (or none) is applied. It is off until you choose it, and the settings are saved in `~/.config/fathom/rigctld.json`. The page can start no other program: the shell only runs an executable named `rigctld`.
+
+Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian and Ubuntu, `hamlib` elsewhere; the `.deb` recommends it). On Windows, the installer ships the official Hamlib 4.7.2 `rigctld.exe` beside `Fathom.exe`, with Hamlib's license files and source pointer in `licenses/hamlib`. On macOS, install Hamlib (`brew install hamlib`). In every case the **rigctld program** field (or `FATHOM_RIGCTLD`) picks another copy.
+
+**Radio mode.** Spots and click-to-tune follow the radio's mode: CW and CWR use the carrier dial; USB, LSB and their data modes (PKTUSB, PKTLSB) the suppressed carrier; RTTY counts as LSB and RTTYR as USB; AM and FM as USB. A mode Fathom has no rule for is treated as USB, and the header and the Radio panel say so.
+
 **Audio input.** The desktop app reads the sound card itself instead of through the web page, so I/Q stays true stereo and the card runs at the rate you pick: WASAPI on Windows, Core Audio on macOS. On Linux it goes PipeWire first: when PipeWire runs, its sources are listed (every source the desktop routes, virtual cables and SDR program outputs included), and they also cover PulseAudio and JACK programs. Without PipeWire, a PulseAudio server's sources (monitors included) and a running JACK server's input are listed instead; Fathom's JACK input joins the system capture ports and can be patched to any other port. Each card is also listed directly through ALSA, marked "(direct)", for when no sound server runs. Every input says which of these it uses, and the system default follows the preferred server. The Rate menu lists only the rates the card or the system allows. On Windows that is the rate set in Sound settings for the device (its Properties, Advanced, Default Format); PipeWire offers the rates in its `default.clock.allowed-rates`, PulseAudio resamples to any rate, and JACK runs at the server's rate. If the system lists no inputs, the app falls back to the page's own input.
 
 **Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q. Listen is for receiver audio only.
@@ -152,6 +158,26 @@ A receiver is a CAT address plus an audio device. Fathom is not tied to any one 
 
 ```bash
 fathom serve --cat 'rigctld:127.0.0.1:4532' --audio --audio-device "USB Audio CODEC" --browser --web web/dist
+```
+
+**Managed rigctld.** `--start-rigctld` (or `start_rigctld = true`) starts and supervises a rigctld with the config file's `[rigctld]` table, and points CAT at it when `cat` is not set. `--rigctld-model`, `--rigctld-device`, `--rigctld-baud` and `--rigctld-path` override the table. If a rigctld already answers on the listen address, the listener uses it and starts nothing; one it started is stopped when the listener stops. `fathom rig-models icom` lists the installed Hamlib's models. `GET /api/health` includes the managed rigctld's state and last messages.
+
+```toml
+start_rigctld = true
+
+[rigctld]
+model = 3073              # fathom rig-models lists the numbers
+device = "/dev/ttyUSB0"   # or "COM3", or "192.168.1.20:50001" for a radio on the LAN
+baud = 115200             # 0 or absent: the model's default
+civaddr = "0x94"          # Icom only
+# data_bits = 8
+# stop_bits = 1
+# handshake = "None"      # None, XONXOFF, Hardware
+# dtr = "ON"
+# rts = "OFF"
+# extra = "post_write_delay=10"
+# listen = "127.0.0.1:4532"
+# path = "/usr/bin/rigctld"
 ```
 
 **Test connection** reads the frequency and mode. **Apply** switches CAT without a restart and writes `cat` in the config file. The dial box follows the VFO while CAT is connected, and the dial and mode are read about once a second. A click, a spot, `POST /api/rig/qsy`, and `SKIMMER/QSY` set the VFO with the configured pitch offset. While CAT is connected, the RIT box is a local offset and does not move the VFO.
@@ -286,7 +312,7 @@ The desktop shell links libhamlib.
 
 - **macOS:** `brew install hamlib pkg-config`.
 - **Linux:** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libclang-dev`.
-- **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder next to `Fathom.exe`.
+- **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder and `rigctld.exe` next to `Fathom.exe`, and Hamlib's license files into `licenses/hamlib`. `rigctld.exe` is GPL-2.0-or-later and runs as a separate program; a release that includes the installer must also carry the Hamlib 4.7.2 source archive (the Windows CI job uploads it as `hamlib-4.7.2-source`).
 
 Then install the Tauri CLI and build:
 

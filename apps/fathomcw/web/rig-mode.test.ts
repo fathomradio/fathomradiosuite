@@ -1,0 +1,26 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { autoTune, rigModeNote, sidebandFromRig } from "./src/rig-mode.ts"
+
+test("Hamlib mode names pick the sideband the listener and shell use", () => {
+  assert.equal(sidebandFromRig("CW"), "cw")
+  assert.equal(sidebandFromRig("cwr"), "cw-r")
+  assert.equal(sidebandFromRig("PKTUSB"), "usb")
+  assert.equal(sidebandFromRig("PKTLSB"), "lsb")
+  assert.equal(sidebandFromRig("RTTY"), "lsb")
+  assert.equal(sidebandFromRig("RTTYR"), "usb")
+  assert.equal(sidebandFromRig("FM"), "usb")
+  assert.equal(sidebandFromRig("AM"), "usb")
+  assert.equal(sidebandFromRig("IQ"), null)
+})
+
+test("Auto keeps CW until a mode is read and treats unknown modes as USB with a note", () => {
+  assert.deepEqual(autoTune(null), { sideband: "cw", dial: "carrier" })
+  assert.deepEqual(autoTune("CWR"), { sideband: "cw-r", dial: "carrier" })
+  assert.deepEqual(autoTune("PKTLSB"), { sideband: "lsb", dial: "suppressed" })
+  assert.deepEqual(autoTune("FM"), { sideband: "usb", dial: "suppressed" })
+  assert.deepEqual(autoTune("SOMETHING"), { sideband: "usb", dial: "suppressed" })
+  assert.match(rigModeNote("SOMETHING") ?? "", /treat it as USB/)
+  assert.equal(rigModeNote("CW"), null)
+  assert.equal(rigModeNote(""), null)
+})

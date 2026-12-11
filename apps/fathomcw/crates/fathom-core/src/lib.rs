@@ -50,7 +50,7 @@ pub use spot::{
     activity_tag, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix, parse_skimmer_spot, spotter_id, ParsedSpot,
     SkimQuality, Spot,
 };
-pub use tune::{round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
+pub use tune::{rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
 pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
 
 /// Audio frequency of a display-spectrogram bin center, in hertz.

@@ -6,6 +6,8 @@ export type RigSnapshot = {
   state: string
   frequencyHz?: number | null
   mode?: string | null
+  /** Set when the mode has no sideband rule and spots assume USB. */
+  modeNote?: string | null
   band?: string
   error?: string | null
   link?: string | null

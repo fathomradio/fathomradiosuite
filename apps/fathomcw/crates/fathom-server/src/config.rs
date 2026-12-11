@@ -78,6 +78,11 @@ pub struct FileConfig {
     #[serde(alias = "psk-reporter")]
     pub psk_reporter: Option<bool>,
     pub antenna: Option<String>,
+    /// Start and supervise a rigctld with the `[rigctld]` settings. Off unless set to true.
+    #[serde(alias = "start-rigctld")]
+    pub start_rigctld: Option<bool>,
+    /// Radio model, port and serial settings for the managed rigctld.
+    pub rigctld: Option<fathom_rig::RigctldConfig>,
 }
 
 /// Flags the operator actually passed. `None` means "use the file, or the default".
@@ -122,6 +127,11 @@ pub struct ServeOverrides {
     pub api_token: Option<String>,
     pub psk_reporter: Option<bool>,
     pub antenna: Option<String>,
+    pub start_rigctld: Option<bool>,
+    pub rigctld_model: Option<u32>,
+    pub rigctld_device: Option<String>,
+    pub rigctld_baud: Option<u32>,
+    pub rigctld_path: Option<String>,
 }
 
 /// The listener settings after the file and the CLI have been merged.
@@ -169,6 +179,8 @@ pub struct ServeSettings {
     /// Off by default: PSK Reporter is the operator's choice.
     pub psk_reporter: bool,
     pub antenna: String,
+    /// A rigctld to start and supervise. `None` unless the operator turned it on.
+    pub rigctld: Option<fathom_rig::RigctldConfig>,
 }
 
 impl ServeSettings {
@@ -216,6 +228,7 @@ impl ServeSettings {
             config_path: None,
             psk_reporter: false,
             antenna: String::new(),
+            rigctld: None,
         }
     }
 }
@@ -246,6 +259,12 @@ pub fn resolve(
     config_path: Option<PathBuf>,
 ) -> Result<ServeSettings, String> {
     let base = ServeSettings::defaults();
+    let rigctld = managed_rigctld(cli, file)?;
+    let cat = cli
+        .cat
+        .clone()
+        .or_else(|| nonempty(file.cat.clone()))
+        .or_else(|| rigctld.as_ref().map(fathom_rig::RigctldConfig::cat_link));
     Ok(ServeSettings {
         browser: cli.browser.or(file.browser).unwrap_or(base.browser),
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
@@ -265,7 +284,7 @@ pub fn resolve(
             .clone()
             .or_else(|| nonempty(file.call.clone()))
             .unwrap_or(base.call),
-        cat: cli.cat.clone().or_else(|| nonempty(file.cat.clone())),
+        cat,
         audio: cli.audio.or(file.audio).unwrap_or(base.audio),
         audio_device: cli
             .audio_device
@@ -364,7 +383,32 @@ pub fn resolve(
             .clone()
             .or_else(|| file.antenna.clone())
             .unwrap_or_default(),
+        rigctld,
     })
+}
+
+/// The `[rigctld]` table with any `--rigctld-*` flags on top, when
+/// `start_rigctld` / `--start-rigctld` is on.
+fn managed_rigctld(cli: &ServeOverrides, file: &FileConfig) -> Result<Option<fathom_rig::RigctldConfig>, String> {
+    if !cli.start_rigctld.or(file.start_rigctld).unwrap_or(false) {
+        return Ok(None);
+    }
+    let mut config = file.rigctld.clone().unwrap_or_default();
+    if let Some(model) = cli.rigctld_model {
+        config.model = model;
+    }
+    if let Some(device) = &cli.rigctld_device {
+        config.device.clone_from(device);
+    }
+    if let Some(baud) = cli.rigctld_baud {
+        config.baud = baud;
+    }
+    if let Some(path) = &cli.rigctld_path {
+        config.path.clone_from(path);
+    }
+    // Refuse bad settings at start-up rather than in a restart loop.
+    config.args().map_err(|err| format!("rigctld: {err}"))?;
+    Ok(Some(config))
 }
 
 fn pick_addr(
@@ -412,8 +456,17 @@ pub fn write_cat(path: &std::path::Path, cat: Option<&str>) -> Result<(), String
         None => "cat = \"\"".into(),
     };
     let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
-    if let Some(slot) = lines.iter_mut().find(|line| is_cat_assignment(line)) {
+    // Only top-level keys count: `cat` inside a table such as [rigctld] is another setting.
+    let first_table = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with('['))
+        .unwrap_or(lines.len());
+    if let Some(slot) = lines[..first_table].iter_mut().find(|line| is_cat_assignment(line)) {
         *slot = rendered;
+    } else if first_table < lines.len() {
+        // A new top-level key has to go before the first table.
+        lines.insert(first_table, String::new());
+        lines.insert(first_table, rendered);
     } else {
         if !lines.is_empty() && !lines.last().is_some_and(String::is_empty) {
             lines.push(String::new());
@@ -499,6 +552,69 @@ mod tests {
             ..ServeOverrides::default()
         };
         assert!(resolve(&flag_on, &none, None).unwrap().browser);
+    }
+
+    #[test]
+    fn managed_rigctld_is_off_unless_asked_and_feeds_the_cat_link() {
+        let file: FileConfig = toml::from_str(
+            r#"
+            [rigctld]
+            model = 3073
+            device = "/dev/ttyUSB0"
+            baud = 115200
+            civaddr = "0x94"
+            data-bits = 8
+            stop_bits = 1
+            handshake = "None"
+            extra = "auto_power_on=1"
+            listen = "127.0.0.1:4540"
+            "#,
+        )
+        .unwrap();
+        let off = resolve(&ServeOverrides::default(), &file, None).unwrap();
+        assert!(off.rigctld.is_none());
+        assert!(off.cat.is_none());
+
+        let flag = ServeOverrides { start_rigctld: Some(true), rigctld_baud: Some(19200), ..ServeOverrides::default() };
+        let on = resolve(&flag, &file, None).unwrap();
+        let rig = on.rigctld.unwrap();
+        assert_eq!(rig.model, 3073);
+        assert_eq!(rig.baud, 19200);
+        assert_eq!(rig.data_bits, Some(8));
+        assert_eq!(rig.civaddr, "0x94");
+        assert_eq!(on.cat.as_deref(), Some("rigctld:127.0.0.1:4540"));
+
+        // An explicit CAT link is kept.
+        let with_cat = ServeOverrides { cat: Some("rigctld:127.0.0.1:4540".into()), start_rigctld: Some(true), ..ServeOverrides::default() };
+        assert_eq!(resolve(&with_cat, &file, None).unwrap().cat.as_deref(), Some("rigctld:127.0.0.1:4540"));
+
+        // File switch, CLI model only.
+        let file: FileConfig = toml::from_str("start-rigctld = true").unwrap();
+        let cli = ServeOverrides { rigctld_model: Some(1), ..ServeOverrides::default() };
+        let dummy = resolve(&cli, &file, None).unwrap();
+        assert_eq!(dummy.rigctld.unwrap().model, 1);
+        assert_eq!(dummy.cat.as_deref(), Some("rigctld:127.0.0.1:4532"));
+
+        // Bad settings stop start-up with a reason.
+        let file: FileConfig = toml::from_str("start_rigctld = true\n[rigctld]\nmodel = 3073\ncivaddr = \"zz\"").unwrap();
+        let err = resolve(&ServeOverrides::default(), &file, None).unwrap_err();
+        assert!(err.contains("CI-V"), "{err}");
+    }
+
+    #[test]
+    fn saving_cat_keeps_it_out_of_the_rigctld_table() {
+        let dir = std::env::temp_dir().join(format!("fathom-cat-table-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fathom.toml");
+        fs::write(&path, "audio = true\nstart_rigctld = true\n\n[rigctld]\nmodel = 1\n").unwrap();
+        write_cat(&path, Some("rigctld:127.0.0.1:4532")).unwrap();
+        let file: FileConfig = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(file.cat.as_deref(), Some("rigctld:127.0.0.1:4532"));
+        assert_eq!(file.rigctld.unwrap().model, 1);
+        write_cat(&path, Some("flrig:127.0.0.1:12345")).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("cat = ").count(), 1, "{text}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

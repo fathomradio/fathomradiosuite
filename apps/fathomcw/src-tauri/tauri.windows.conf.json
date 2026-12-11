@@ -7,7 +7,12 @@
   },
   "bundle": {
     "resources": {
-      "../hamlib/hamlib-w64-4.7.2/bin/*.dll": ""
+      "../hamlib/hamlib-w64-4.7.2/bin/*.dll": "",
+      "../hamlib/hamlib-w64-4.7.2/bin/rigctld.exe": "rigctld.exe",
+      "../hamlib/hamlib-w64-4.7.2/COPYING.txt": "licenses/hamlib/COPYING.txt",
+      "../hamlib/hamlib-w64-4.7.2/COPYING.LIB.txt": "licenses/hamlib/COPYING.LIB.txt",
+      "../hamlib/hamlib-w64-4.7.2/LICENSE.txt": "licenses/hamlib/LICENSE.txt",
+      "../packaging/hamlib/SOURCE.txt": "licenses/hamlib/SOURCE.txt"
     }
   }
 }

@@ -25,3 +25,8 @@ commands.allow = [
 identifier = "allow-native-capture"
 description = "List sound cards and read one natively (WASAPI, Core Audio, or a Linux sound server or ALSA card), past the webview's own capture."
 commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop"]
+
+[[permission]]
+identifier = "allow-rigctld"
+description = "List Hamlib radio models and start, watch and stop a rigctld for the Radio panel. Only a program named rigctld can be started, never a shell or another program."
+commands.allow = ["rig_models", "rigctld_find", "rigctld_status", "rigctld_apply", "rigctld_stop"]

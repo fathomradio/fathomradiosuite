@@ -11,7 +11,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 fathom-core = { path = "../crates/fathom-core", features = ["serde"] }
-fathom-rig = { path = "../crates/fathom-rig" }
+fathom-rig = { path = "../crates/fathom-rig", features = ["serde"] }
 fathom-telnet = { path = "../crates/fathom-telnet" }
 fathom-pskreporter = { path = "../crates/fathom-pskreporter" }
 parking_lot = "0.12"

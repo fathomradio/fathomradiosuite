@@ -148,9 +148,9 @@ jobs:
           if (-not $seven) { throw "7-Zip is not installed; cannot inspect $($installer.FullName)" }
           $listing = (& $seven l $installer.FullName | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "7-Zip could not list $($installer.Name)" }
-          foreach ($dll in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll")) {
-            if ($listing -notlike "*$dll*") { throw "$dll is not inside $($installer.Name)" }
-            Write-Host "bundled $dll"
+          foreach ($file in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll", "rigctld.exe", "COPYING.txt", "COPYING.LIB.txt", "SOURCE.txt")) {
+            if ($listing -notlike "*$file*") { throw "$file is not inside $($installer.Name)" }
+            Write-Host "bundled $file"
           }
       - name: Upload Windows Hamlib runtime
         if: runner.os == 'Windows'
@@ -158,4 +158,17 @@ jobs:
         with:
           name: fathom-windows-hamlib-dlls
           path: hamlib/hamlib-w64-4.7.2/bin/*.dll
+          if-no-files-found: error
+      # The installer ships GPL rigctld.exe: its source goes out beside every
+      # installer. Attach this archive to any release that has the installer.
+      - name: Hamlib source for the bundled binaries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Invoke-WebRequest -Uri https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz -OutFile hamlib-4.7.2.tar.gz
+      - name: Upload Hamlib source
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamlib-4.7.2-source
+          path: hamlib-4.7.2.tar.gz
           if-no-files-found: error

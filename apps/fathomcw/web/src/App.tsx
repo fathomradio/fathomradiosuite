@@ -86,7 +86,7 @@ import {
 import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import { playedLength, RecordingPlayer } from "./player"
-import { autoTune } from "./rig-mode"
+import { autoTune, rigModeNote } from "./rig-mode"
 import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
@@ -3222,6 +3222,11 @@ export default function App() {
               setSettingsOpen(true)
             }}
           />
+          {catConnected && (rig?.modeNote ?? rigModeNote(rig?.mode)) ? (
+            <span className="text-[11px] text-amber" title={rig?.modeNote ?? rigModeNote(rig?.mode) ?? ""}>
+              {rig?.mode} as USB
+            </span>
+          ) : null}
           {dialDraft === null ? (
             <span
               className="flex h-8 min-w-32 items-center justify-end"
@@ -3802,6 +3807,9 @@ export default function App() {
                 ? `Connected: ${rigLabel(rig)} · ${(dialKhz).toFixed(3)} kHz ${rig?.mode ?? ""}`
                 : "With a radio connected the dial follows the VFO, clicks tune it, and band buttons change band."}
             </p>
+            {catConnected && (rig?.modeNote ?? rigModeNote(rig?.mode)) ? (
+              <p className="mb-3 text-xs text-amber" role="status">{rig?.modeNote ?? rigModeNote(rig?.mode)}</p>
+            ) : null}
             <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
             <Group title="Frequency">
               <p className="text-xs text-muted">

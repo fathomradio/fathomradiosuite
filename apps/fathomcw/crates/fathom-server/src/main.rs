@@ -211,6 +211,32 @@ enum Command {
         /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
         #[arg(long)]
         api_token: Option<String>,
+        /// Start and supervise a rigctld for the radio (settings from the
+        /// config file's [rigctld] table and the --rigctld-* flags). If a
+        /// rigctld already answers on its listen address, that one is used.
+        /// Off by default.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        start_rigctld: Option<bool>,
+        /// Hamlib model number for the managed rigctld (`fathom rig-models` lists them).
+        #[arg(long)]
+        rigctld_model: Option<u32>,
+        /// Serial port (/dev/ttyUSB0, COM3) or host:port of a network radio.
+        #[arg(long)]
+        rigctld_device: Option<String>,
+        /// Serial speed. Omit for the model's default.
+        #[arg(long)]
+        rigctld_baud: Option<u32>,
+        /// The rigctld program. Omit to look in PATH and the usual install folders.
+        #[arg(long)]
+        rigctld_path: Option<String>,
+    },
+    /// List the radio models the installed Hamlib supports.
+    RigModels {
+        /// Only rows whose maker or model contains this text.
+        search: Option<String>,
+        /// The rigctld program to ask. Omit to look for one, else use the linked library.
+        #[arg(long)]
+        rigctld_path: Option<String>,
     },
     /// Run the decoder scenarios and print the results table.
     Bench {
@@ -329,6 +355,8 @@ struct AppState {
     /// Bumped by `/api/rig/connect` so the poller stops waiting out the
     /// old link's backoff and tries the new one at once.
     cat_generation: AtomicU64,
+    /// The rigctld this listener started, if `--start-rigctld` is on.
+    rigctld: fathom_rig::RigctldManager,
 }
 
 #[derive(Clone)]
@@ -490,6 +518,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             api_token,
             psk_reporter,
             antenna,
+            start_rigctld,
+            rigctld_model,
+            rigctld_device,
+            rigctld_baud,
+            rigctld_path,
         } => {
             let (file, config_path) = config::load_config(config)?;
             let settings = config::resolve(
@@ -533,11 +566,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     api_token,
                     psk_reporter,
                     antenna,
+                    start_rigctld,
+                    rigctld_model,
+                    rigctld_device,
+                    rigctld_baud,
+                    rigctld_path,
                 },
                 &file,
                 config_path,
             )?;
             return serve(settings).await;
+        }
+        Command::RigModels { search, rigctld_path } => {
+            let (models, source) = fathom_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
+            let needle = search.unwrap_or_default().to_ascii_lowercase();
+            println!("# {} models from {source}", models.len());
+            for row in models.iter().filter(|row| {
+                needle.is_empty()
+                    || row.maker.to_ascii_lowercase().contains(&needle)
+                    || row.model.to_ascii_lowercase().contains(&needle)
+                    || row.id.to_string() == needle
+            }) {
+                println!("{:>6}  {:<24} {:<26} {}", row.id, row.maker, row.model, row.status);
+            }
         }
     }
     Ok(())
@@ -549,6 +600,15 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let (live_tx, _) = broadcast::channel::<String>(128);
     let spot_history = Arc::new(Mutex::new(SpotHistory::new()));
     let dial_khz = Arc::new(Mutex::new(args.dial_khz));
+    let rigctld = fathom_rig::RigctldManager::new();
+    if let Some(config) = args.rigctld.clone() {
+        let manager = rigctld.clone();
+        let status = tokio::task::spawn_blocking(move || manager.start(config, Duration::from_secs(10))).await?;
+        report_rigctld(&status);
+        if status.ours {
+            stop_rigctld_on_exit(rigctld.clone());
+        }
+    }
     let cat_link = match &args.cat {
         Some(text) => Some(RadioLink::parse(text)?),
         None => None,
@@ -699,6 +759,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         psk_grid: Mutex::new(args.grid.clone()),
         psk_antenna: Mutex::new(args.antenna.clone()),
         cat_generation: AtomicU64::new(0),
+        rigctld,
     });
     if args.psk_reporter {
         match state.psk.configure(true, &args.call, &args.grid, &args.antenna) {
@@ -1314,6 +1375,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
             "clients": state.telnet_clients.load(Ordering::Relaxed),
         },
         "lastSampleAgeMs": sample_age_ms(&state),
+        "rigctld": state.rigctld.status(),
         "pskReporter": state.psk.status(),
         "pskGrid": *state.psk_grid.lock(),
         "pskAntenna": *state.psk_antenna.lock(),
@@ -1328,6 +1390,7 @@ fn cat_value(cat: &CatSession, dial_khz: f64) -> Value {
         "detail": cat.detail,
         "frequencyHz": cat.frequency_hz,
         "mode": cat.mode,
+        "modeNote": fathom_core::rig_mode_note(cat.mode.as_deref()),
         "error": cat.error,
         "band": telnet::band_of(khz),
         "link": cat.link.as_ref().map(format_link),
@@ -1685,6 +1748,12 @@ async fn connect_rig(
         },
     )?;
     state.cat_generation.fetch_add(1, Ordering::Relaxed);
+    // CAT off, or pointed somewhere else: a rigctld this listener started is not needed.
+    let managed_link = state.rigctld.config().map(|config| config.cat_link());
+    if managed_link.is_some_and(|managed| managed != trimmed) {
+        let manager = state.rigctld.clone();
+        let _ = tokio::task::spawn_blocking(move || manager.stop()).await;
+    }
     {
         let mut cat = state.cat.lock();
         cat.link = link;
@@ -2118,6 +2187,48 @@ fn print_judged(spotter: &str, judged: &QualityUpdate) {
     }
 }
 
+fn report_rigctld(status: &fathom_rig::RigctldStatus) {
+    let listen = status.listen.as_deref().unwrap_or("");
+    match status.state.as_str() {
+        "external" => println!("rigctld already answers on {listen}; using it and starting nothing"),
+        "running" => println!(
+            "rigctld started on {listen} (pid {}, {})",
+            status.pid.unwrap_or(0),
+            status.version.as_deref().unwrap_or("Hamlib")
+        ),
+        other => println!("rigctld {other} on {listen}"),
+    }
+    if let Some(error) = &status.error {
+        eprintln!("rigctld: {error}");
+    }
+}
+
+/// A rigctld this listener started goes when the listener does.
+fn stop_rigctld_on_exit(manager: fathom_rig::RigctldManager) {
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut term = match signal(SignalKind::terminate()) {
+                Ok(term) => term,
+                Err(_) => {
+                    let _ = tokio::signal::ctrl_c().await;
+                    manager.stop();
+                    std::process::exit(0);
+                }
+            };
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+        let _ = tokio::task::spawn_blocking(move || manager.stop()).await;
+        std::process::exit(0);
+    });
+}
+
 fn tune_from_flags(
     pitch_hz: f64,
     sideband: &str,
@@ -2125,7 +2236,7 @@ fn tune_from_flags(
     mode: Option<&str>,
 ) -> Result<Tune, String> {
     let sideband = if sideband.trim().eq_ignore_ascii_case("auto") {
-        mode.and_then(Sideband::from_rig).unwrap_or(Sideband::Cw)
+        Sideband::auto_for_rig(mode)
     } else {
         Sideband::parse(sideband)?
     };
@@ -2609,6 +2720,7 @@ mod tests {
             psk_grid: Mutex::new(String::new()),
             psk_antenna: Mutex::new(String::new()),
             cat_generation: AtomicU64::new(0),
+            rigctld: fathom_rig::RigctldManager::new(),
         })
     }
 

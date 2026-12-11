@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 serialport = "4.7"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+serde = ["dep:serde"]
 
 [dev-dependencies]
 fathom-core = { path = "../fathom-core" }

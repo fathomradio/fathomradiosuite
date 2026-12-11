@@ -24,9 +24,30 @@ use std::time::Duration;
 
 mod flrig;
 mod hamlib_sys;
+pub mod rigctld;
 mod watch;
 
+pub use rigctld::{RigModel, RigctldConfig, RigctldManager, RigctldStatus};
 pub use watch::{CatSnapshot, CatWatch};
+
+/// The radio models the linked Hamlib library supports.
+#[must_use]
+pub fn hamlib_models() -> Vec<RigModel> {
+    hamlib_sys::library_models()
+}
+
+/// The radio list for the model picker, and where it came from: the
+/// rigctld program that would be started (so the list matches what it can
+/// run), or the linked library when no rigctld is found.
+#[must_use]
+pub fn radio_models(rigctld_path: &str) -> (Vec<RigModel>, String) {
+    if let Ok(program) = rigctld::find_rigctld(rigctld_path) {
+        if let Ok(models) = rigctld::list_models(&program) {
+            return (models, program.display().to_string());
+        }
+    }
+    (hamlib_models(), "Hamlib library".into())
+}
 
 /// A CAT endpoint that is not specific to one SDR application.
 #[derive(Clone, Debug, PartialEq, Eq)]

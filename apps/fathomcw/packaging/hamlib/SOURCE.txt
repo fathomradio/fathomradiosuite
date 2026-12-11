@@ -1,0 +1,29 @@
+Hamlib in the Fathom Windows installer
+======================================
+
+The Windows installer ships these files from the official Hamlib 4.7.2
+Windows build (hamlib-w64-4.7.2.zip), unmodified:
+
+  libhamlib-4.dll, libgcc_s_seh-1.dll, libwinpthread-1.dll, libusb-1.0.dll
+  rigctld.exe
+
+Licenses
+  - The Hamlib library (libhamlib-4.dll) is under the GNU Lesser General
+    Public License, version 2.1 or later: COPYING.LIB.txt.
+  - rigctld.exe is under the GNU General Public License, version 2 or later:
+    COPYING.txt.
+  - LICENSE.txt is Hamlib's own summary of both.
+
+Fathom (MIT) loads the library dynamically and runs rigctld.exe as a
+separate program; neither is changed or linked into Fathom's own code. You
+can replace both with another Hamlib build: put your own DLLs next to
+Fathom.exe, or set the rigctld program in Settings > Radio.
+
+Source code
+  The complete corresponding source for these files is Hamlib 4.7.2:
+    https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz
+    https://github.com/Hamlib/Hamlib/tree/4.7.2
+  Every Fathom release that includes the Windows installer also carries a
+  copy of that source archive among its release files.
+
+Hamlib project: https://hamlib.github.io/

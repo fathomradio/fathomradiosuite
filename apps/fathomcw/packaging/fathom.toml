@@ -24,6 +24,11 @@ audio = true
 # cat = "hamlib:3073@/dev/ttyUSB0,115200"
 # cat = "flrig:127.0.0.1:12345"
 
+# Let Fathom start and watch rigctld for any Hamlib radio (off by default).
+# With cat unset, CAT then points at it. `fathom rig-models` lists model numbers.
+# start_rigctld = true
+# [rigctld] must stay the last section in this file (TOML tables run to the next one).
+
 # Required before another machine can QSY or upload. Loopback clients are exempt.
 # api_token = "change-me"
 
@@ -45,3 +50,11 @@ audio = true
 # rtl_tcp = "127.0.0.1:1234"
 # center_hz = 14025000
 # rtl_rate = 240000
+
+# [rigctld]
+# model = 3073
+# device = "/dev/ttyUSB0"
+# baud = 115200
+# civaddr = "0x94"
+# extra = ""
+# listen = "127.0.0.1:4532"

@@ -2,7 +2,7 @@
 //! and is linked dynamically; Fathom itself stays MIT.
 
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int, c_long};
+use std::os::raw::{c_char, c_int, c_long, c_void};
 
 const RIG_VFO_A: u32 = 1;
 const RIG_MODE_CW: u64 = 2;
@@ -17,6 +17,9 @@ struct RigCaps {
     rig_model: u32,
     model_name: *const c_char,
     mfg_name: *const c_char,
+    version: *const c_char,
+    copyright: *const c_char,
+    status: c_int,
 }
 
 #[link(name = "hamlib")]
@@ -34,7 +37,43 @@ unsafe extern "C" {
     fn rig_token_lookup(rig: *mut OpaqueRig, name: *const c_char) -> c_long;
     fn rig_get_caps(model: u32) -> *const RigCaps;
     fn rig_strrmode(mode: u64) -> *const c_char;
+    fn rig_load_all_backends() -> c_int;
+    fn rig_list_foreach(
+        cfunc: extern "C" fn(*const RigCaps, *mut c_void) -> c_int,
+        data: *mut c_void,
+    ) -> c_int;
+    fn rig_strstatus(status: c_int) -> *const c_char;
     static hamlib_version2: *const c_char;
+}
+
+/// Every radio model the linked Hamlib library knows, for when no rigctld
+/// program is at hand to list them.
+pub fn library_models() -> Vec<crate::rigctld::RigModel> {
+    extern "C" fn collect(caps: *const RigCaps, data: *mut c_void) -> c_int {
+        if caps.is_null() || data.is_null() {
+            return 1;
+        }
+        let out = unsafe { &mut *data.cast::<Vec<crate::rigctld::RigModel>>() };
+        let caps = unsafe { &*caps };
+        out.push(crate::rigctld::RigModel {
+            id: caps.rig_model,
+            maker: cstr(caps.mfg_name),
+            model: cstr(caps.model_name),
+            version: cstr(caps.version),
+            status: cstr(unsafe { rig_strstatus(caps.status) }),
+        });
+        // Non-zero: keep going.
+        1
+    }
+    let mut out: Vec<crate::rigctld::RigModel> = Vec::new();
+    unsafe {
+        rig_set_debug(0);
+        rig_load_all_backends();
+        rig_list_foreach(collect, std::ptr::addr_of_mut!(out).cast::<c_void>());
+    }
+    out.sort_by_key(|row| row.id);
+    out.dedup_by_key(|row| row.id);
+    out
 }
 
 pub struct Rig {
