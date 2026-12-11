@@ -179,7 +179,9 @@ pub struct RigctldConfig {
     pub stop_bits: Option<u8>,
     /// `None`, `XONXOFF` or `Hardware`.
     pub handshake: String,
-    /// `ON`, `OFF`, or empty for unset.
+    /// `ON`, `OFF`, or `Unset` to leave the line as the port opens it. Empty
+    /// means `OFF` on a serial port: many CAT cables key the transmitter on
+    /// DTR or RTS, and an open port raises both.
     pub dtr: String,
     pub rts: String,
     /// Icom CI-V address, hex (`0x94`) or decimal (`-c`).
@@ -293,12 +295,11 @@ impl RigctldConfig {
             }
             for (name, value) in [("dtr_state", &self.dtr), ("rts_state", &self.rts)] {
                 let value = value.trim();
-                if value.is_empty() {
-                    continue;
-                }
                 let value = match value.to_ascii_uppercase().as_str() {
                     "ON" | "HIGH" | "1" => "ON",
-                    "OFF" | "LOW" | "0" => "OFF",
+                    // Unset leaves the line as the port opens it, which is
+                    // raised; a cable that keys PTT on it then transmits.
+                    "OFF" | "LOW" | "0" | "" => "OFF",
                     "UNSET" => "Unset",
                     other => return Err(format!("{name} '{other}' is not ON, OFF or Unset")),
                 };
@@ -1165,6 +1166,23 @@ mod tests {
             ]
         );
         assert_eq!(config.cat_link(), "rigctld:127.0.0.1:4532");
+    }
+
+    #[test]
+    fn serial_lines_default_to_off_so_a_cable_on_dtr_or_rts_does_not_key_up() {
+        let mut config = RigctldConfig {
+            model: 3088,
+            device: "/dev/ttyUSB0".into(),
+            ..RigctldConfig::default()
+        };
+        let pairs = config.conf_pairs().unwrap();
+        assert!(pairs.contains(&("dtr_state".into(), "OFF".into())));
+        assert!(pairs.contains(&("rts_state".into(), "OFF".into())));
+        config.dtr = "on".into();
+        config.rts = "Unset".into();
+        let pairs = config.conf_pairs().unwrap();
+        assert!(pairs.contains(&("dtr_state".into(), "ON".into())));
+        assert!(pairs.contains(&("rts_state".into(), "Unset".into())));
     }
 
     #[test]
