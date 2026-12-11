@@ -17,7 +17,7 @@ test("waterfall settings survive a reload and reject junk", () => {
   assert.equal(saved.palette, "heat")
   assert.equal(saved.paused, true)
   assert.equal(readWaterfall("{").palette, "ocean")
-  assert.equal(readWaterfall(JSON.stringify({ zoom: 99, floor: -3 })).zoom, 16)
+  assert.equal(readWaterfall(JSON.stringify({ zoom: 99, floor: -3 })).zoom, 64)
 })
 
 test("zoom centers the window and a click fraction stays inside it", () => {
@@ -223,4 +223,21 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
     pieces.filter((piece) => piece.unsure).map((piece) => piece.text),
     ["W9AXYE"],
   )
+})
+
+test("the wheel zooms around the pointer and pans a zoomed view", async () => {
+  const { zoomAt, panBy, visibleBins: vb } = await import("./src/waterfall-view.ts")
+  const view = { ...DEFAULT_WATERFALL, fit: false }
+  // 4000 Hz in 400 bins; zoom 2x with the pointer at a quarter.
+  const z = zoomAt(view, 0.25, 2, 0, 10, 400)
+  assert.equal(z.zoom, 2)
+  const next = { ...view, ...z }
+  const w = vb(0, 10, 400, next)
+  const width = (w.bin1 - w.bin0) * 10
+  // 1000 Hz was under the pointer and still is.
+  assert.ok(Math.abs(w.minHz + 0.25 * width - 1000) <= 10)
+  assert.deepEqual(zoomAt(next, 0.5, 0.25, 0, 10, 400), { zoom: 1, centerHz: null })
+  assert.equal(zoomAt(view, 0.5, 1000, 0, 10, 400).zoom, 64)
+  const panned = panBy(next, 0.1, 0, 10, 400)
+  assert.ok(panned.centerHz !== null && panned.centerHz > (z.centerHz ?? 0))
 })

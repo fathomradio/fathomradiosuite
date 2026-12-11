@@ -77,6 +77,8 @@ export const DEFAULT_WATERFALL: WaterfallView = {
   fit: true,
 }
 
+export const MAX_ZOOM = 64
+
 const WINDOWS = new Set<FftWindow>(["rectangular", "hann", "blackman", "nuttall"])
 
 function clamp(value: number, min: number, max: number, fallback: number) {
@@ -117,7 +119,7 @@ export function readWaterfall(raw: string | null): WaterfallView {
       fftSize: FFT_SIZES.includes(size) ? size : d.fftSize,
       fftWindow: WINDOWS.has(parsed.fftWindow as FftWindow) ? (parsed.fftWindow as FftWindow) : d.fftWindow,
       rate: Math.round(num("rate", 2, 60)),
-      zoom: num("zoom", 1, 16),
+      zoom: num("zoom", 1, MAX_ZOOM),
       paused: parsed.paused === true,
       history: Math.round(num("history", 60, 2000)),
       centerHz: typeof parsed.centerHz === "number" && Number.isFinite(parsed.centerHz) ? parsed.centerHz : null,
@@ -210,4 +212,26 @@ export function niceTicks(leftKhz: number, rightKhz: number, target = 7): { khz:
     ticks.push({ khz, fraction, label: khz.toFixed(decimals) })
   }
   return ticks
+}
+
+/**
+ * Zoom by `factor` keeping the frequency under the pointer (`fraction`
+ * across the view) where it is. Zoom 1 shows the whole window again.
+ */
+export function zoomAt(view: WaterfallView, fraction: number, factor: number, freqMinHz: number, binHz: number, bins: number): Pick<WaterfallView, "zoom" | "centerHz"> {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor))
+  if (zoom <= 1.0001) return { zoom: 1, centerHz: null }
+  const window = visibleBins(freqMinHz, binHz, bins, view)
+  const width = (window.bin1 - window.bin0) * binHz
+  const f = Math.min(1, Math.max(0, fraction))
+  const hz = window.minHz + f * width
+  const next = width * (view.zoom / zoom)
+  return { zoom, centerHz: hz - f * next + next / 2 }
+}
+
+/** Slide a zoomed view by `share` of its width (negative: lower). */
+export function panBy(view: WaterfallView, share: number, freqMinHz: number, binHz: number, bins: number): Pick<WaterfallView, "centerHz"> {
+  const window = visibleBins(freqMinHz, binHz, bins, view)
+  const width = (window.bin1 - window.bin0) * binHz
+  return { centerHz: window.minHz + width / 2 + share * width }
 }

@@ -11,3 +11,33 @@ export function parseDialKhz(text: string): number | null {
   const khz = value < 100 ? value * 1000 : value
   return Number(khz.toFixed(3))
 }
+
+/** Place values shown by the digit readout, from 10 MHz down to 1 Hz. */
+export const DIGIT_PLACES = [1e9, 1e8, 1e7, 1e6, 1e5, 1e4, 1e3, 100, 10, 1]
+
+/** Digits of a frequency in Hz, most significant first, with leading zeros dropped above MHz. */
+export function dialDigits(hz: number): { place: number; digit: number; lead: boolean }[] {
+  const value = Math.max(0, Math.round(hz))
+  const out: { place: number; digit: number; lead: boolean }[] = []
+  let seen = false
+  for (const place of DIGIT_PLACES) {
+    const digit = Math.floor(value / place) % 10
+    if (digit) seen = true
+    // Always show from the 1 MHz digit down.
+    const lead = !seen && place > 1e6
+    out.push({ place, digit, lead })
+  }
+  return out.filter((d) => !d.lead)
+}
+
+/** Step one digit up or down. Carries into the digits above, never below 0. */
+export function stepDigit(hz: number, place: number, direction: number) {
+  return Math.max(0, Math.round(hz) + place * Math.sign(direction))
+}
+
+/** Set one digit to `digit`, keeping the others. */
+export function setDigit(hz: number, place: number, digit: number) {
+  const value = Math.max(0, Math.round(hz))
+  const current = Math.floor(value / place) % 10
+  return value + (Math.max(0, Math.min(9, Math.round(digit))) - current) * place
+}

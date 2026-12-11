@@ -22,6 +22,10 @@ export type Prefs = {
   spotsWidth: PaneWidth
   showCopy: boolean
   showSpectrum: boolean
+  /** Height of the spectrum strip above the waterfall, in CSS px. */
+  spectrumPx: number
+  /** Most waterfall frames per second. 0 matches the display's own refresh rate. */
+  maxFps: number
   /** A single click on a trace, label or spot: tune the radio, or only follow it. Double-click always tunes. */
   click: ClickAction
   utcSeconds: boolean
@@ -55,6 +59,12 @@ export type Prefs = {
   contactLogAddress: string
 }
 
+/** Frame-rate caps offered. 0 matches the display; a cap above the display's rate acts the same. */
+export const FPS_CHOICES = [0, 360, 240, 165, 144, 120, 60, 30, 20, 15, 10, 5]
+
+/** Dragging the split above this hides the spectrum. */
+export const SPECTRUM_MIN_PX = 32
+
 export const DEFAULT_PREFS: Prefs = {
   /** Follow the desktop: Qt or GTK colours on Linux, light/dark everywhere. */
   theme: "system",
@@ -64,6 +74,8 @@ export const DEFAULT_PREFS: Prefs = {
   spotsWidth: "normal",
   showCopy: true,
   showSpectrum: true,
+  spectrumPx: 64,
+  maxFps: 0,
   click: "tune",
   utcSeconds: false,
   startMode: "last",
@@ -118,6 +130,8 @@ export function readPrefs(raw: string | null): Prefs {
     spotsWidth: pick(parsed.spotsWidth, ["narrow", "normal", "wide"] as const, d.spotsWidth),
     showCopy: bool(parsed.showCopy, d.showCopy),
     showSpectrum: bool(parsed.showSpectrum, d.showSpectrum),
+    spectrumPx: Math.round(num(parsed.spectrumPx, SPECTRUM_MIN_PX, 480, d.spectrumPx)),
+    maxFps: FPS_CHOICES.includes(Number(parsed.maxFps)) ? Number(parsed.maxFps) : d.maxFps,
     click: pick(parsed.click, ["tune", "follow"] as const, d.click),
     utcSeconds: bool(parsed.utcSeconds, d.utcSeconds),
     startMode: pick(parsed.startMode, ["last", "live", "offline"] as const, d.startMode),

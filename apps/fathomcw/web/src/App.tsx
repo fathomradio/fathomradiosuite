@@ -39,7 +39,7 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { FFT_SIZES, FFT_WINDOWS, WATERFALL_KEY, fractionInView, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type FftWindow, type WaterfallView } from "./waterfall-view"
+import { FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
@@ -54,12 +54,13 @@ import {
   type WavInfo,
 } from "./recorder"
 import { Drawer, Field, Group, inputClass } from "./components/Drawer"
+import { DigitDial } from "./components/DigitDial"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
 import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
-import { PREFS_KEY, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
+import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
 import {
@@ -322,6 +323,8 @@ export default function App() {
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
   const spectrumRef = useRef<HTMLCanvasElement>(null)
+  const waterfallBoxRef = useRef<HTMLDivElement>(null)
+  const splitDrag = useRef<{ y: number; height: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const masterRef = useRef<HTMLInputElement>(null)
   const requestRef = useRef(0)
@@ -677,6 +680,8 @@ export default function App() {
   /** The newest waterfall grid from the spectrum role. */
   const spectrumGrid = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
+  const maxFpsRef = useRef(prefs.maxFps)
+  maxFpsRef.current = prefs.maxFps
   useEffect(() => {
     const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference, followsRadio: catConnected } }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -717,16 +722,32 @@ export default function App() {
   const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey })
   paintState.current = { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey }
   const paintFrame = useRef(0)
+  const [paintTick, setPaintTick] = useState(0)
   useEffect(() => {
     return () => {
       if (paintFrame.current) window.cancelAnimationFrame(paintFrame.current)
       paintFrame.current = 0
+      if (paintTimer.current) window.clearTimeout(paintTimer.current)
+      paintTimer.current = 0
     }
   }, [])
+  const lastPaint = useRef(0)
+  const paintTimer = useRef(0)
+  const maxFps = prefs.maxFps
   useEffect(() => {
-    if (paintFrame.current) return
+    if (paintFrame.current || paintTimer.current) return
+    // A frame cap for long unattended runs: hold the next paint until its turn.
+    const wait = maxFps > 0 ? lastPaint.current + 1000 / maxFps - performance.now() : 0
+    if (wait > 4) {
+      paintTimer.current = window.setTimeout(() => {
+        paintTimer.current = 0
+        setPaintTick((tick) => tick + 1)
+      }, wait)
+      return
+    }
     paintFrame.current = window.requestAnimationFrame(() => {
       paintFrame.current = 0
+      lastPaint.current = performance.now()
       const canvas = waterfallRef.current
       const spectrum = spectrumRef.current
       const latest = paintState.current
@@ -738,7 +759,7 @@ export default function App() {
         paletteId: latest.paletteId,
       })
     })
-  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum])
+  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps])
 
   useEffect(() => {
     try {
@@ -914,7 +935,10 @@ export default function App() {
       worker.postMessage({ kind: "stop" } satisfies LiveIn)
       worker.terminate()
     }
-    if (liveFrame.current) window.cancelAnimationFrame(liveFrame.current)
+    if (liveFrame.current) {
+      window.cancelAnimationFrame(liveFrame.current)
+      window.clearTimeout(liveFrame.current)
+    }
     liveFrame.current = 0
     livePending.current = []
     spectrumGrid.current = null
@@ -1010,7 +1034,10 @@ export default function App() {
       if (msg.role === "spectrum") spectrumGrid.current = incoming
       livePending.current.push(incoming)
       if (liveFrame.current) return
-      liveFrame.current = window.requestAnimationFrame(() => {
+      // Under a frame cap the updates are gathered for the same interval.
+      const cap = maxFpsRef.current
+      const schedule = (run: () => void) => (cap > 0 ? window.setTimeout(run, 1000 / cap) : window.requestAnimationFrame(run))
+      liveFrame.current = schedule(() => {
         liveFrame.current = 0
         const queued = livePending.current
         livePending.current = []
@@ -1430,6 +1457,12 @@ export default function App() {
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis, spotTtlMin, cwFilterKey])
+  const shownSpanHz = (() => {
+    if (!analysis) return null
+    const spec = analysis.spectrogram
+    const window = visibleBins(spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    return (window.bin1 - window.bin0) * spec.binHz
+  })()
   const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, (hz) => rfHz(shownDial * 1000, hz, tune), shownView, 10) : []
   const marks: StationMark[] = (() => {
     try {
@@ -1548,24 +1581,44 @@ export default function App() {
     return offsetHzInView((clientX - rect.left) / (rect.width || 1), spec.freqMinHz, spec.binHz, spec.bins, shownView)
   }
   const wheelRef = useRef<(event: WheelEvent) => void>(() => {})
+  // The wheel over the passband sets its width. Anywhere else it zooms
+  // around the pointer; Shift+wheel (or a sideways scroll) pans.
   wheelRef.current = (event: WheelEvent) => {
     const canvas = waterfallRef.current
-    if (!passband || !canvas || event.deltaY === 0) return
+    const delta = event.deltaY || event.deltaX
+    if (!canvas || !analysis || delta === 0) return
     const rect = canvas.getBoundingClientRect()
     const x = (event.clientX - rect.left) / (rect.width || 1)
-    // A narrow filter is a sliver at low zoom, so the wheel works near it too.
-    const margin = Math.max(12 / (rect.width || 1), (passband.right - passband.left) / 4)
-    if (x < passband.left - margin || x > passband.right + margin) return
+    if (passband && !event.shiftKey) {
+      // A narrow filter is a sliver at low zoom, so the wheel works near it too.
+      const margin = Math.max(12 / (rect.width || 1), (passband.right - passband.left) / 4)
+      if (x >= passband.left - margin && x <= passband.right + margin) {
+        event.preventDefault()
+        setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.deltaY < 0 ? 1 : -1) }))
+        return
+      }
+    }
     event.preventDefault()
-    setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.deltaY < 0 ? 1 : -1) }))
+    const spec = analysis.spectrogram
+    if (event.shiftKey || (event.deltaX !== 0 && Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+      if (waterfall.zoom <= 1) return
+      setWaterfall((view) => ({ ...view, ...panBy({ ...view, band: shownView.band }, Math.sign(delta) * 0.1, spec.freqMinHz, spec.binHz, spec.bins) }))
+      return
+    }
+    // Trackpads send many small steps; a mouse notch is about 100.
+    const factor = Math.pow(1.25, Math.max(-3, Math.min(3, -event.deltaY / 100)))
+    setWaterfall((view) => ({ ...view, ...zoomAt({ ...view, band: shownView.band }, x, factor, spec.freqMinHz, spec.binHz, spec.bins) }))
   }
   useEffect(() => {
-    const canvas = waterfallRef.current
-    if (!canvas) return
+    const targets: HTMLElement[] = []
+    if (waterfallBoxRef.current) targets.push(waterfallBoxRef.current)
+    if (spectrumRef.current) targets.push(spectrumRef.current)
     const onWheel = (event: WheelEvent) => wheelRef.current(event)
-    canvas.addEventListener("wheel", onWheel, { passive: false })
-    return () => canvas.removeEventListener("wheel", onWheel)
-  }, [])
+    for (const el of targets) el.addEventListener("wheel", onWheel, { passive: false })
+    return () => {
+      for (const el of targets) el.removeEventListener("wheel", onWheel)
+    }
+  }, [prefs.showSpectrum])
 
   useEffect(() => {
     try {
@@ -1987,6 +2040,22 @@ export default function App() {
     setStatus(`Bookmarked ${label ? `${label} at ` : ""}${khz.toFixed(2)} kHz. Rename it in Settings → Bookmarks.`)
   }
 
+  /** The digit readout moved the dial: retune the radio there, or set the label. */
+  async function dialFromDigits(khz: number) {
+    if (!(khz > 0)) return
+    if (!catConnected && (!listener || mode === "offline")) {
+      setDialKhz(Number(khz.toFixed(3)))
+      return
+    }
+    try {
+      // Tune so the new dial lands where the old one was relative to the pitch.
+      const rf = rfHz(khz * 1000 + ritHz, iq ? 0 : pitchHz, tune)
+      setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }, dialMap))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not tune.")
+    }
+  }
+
   async function goBookmark(khz: number) {
     if (!catConnected && (!listener || mode === "offline")) {
       setDialKhz(khz)
@@ -2081,7 +2150,7 @@ export default function App() {
       if (mode === "offline" && player) togglePlay()
       else setWaterfall((view) => ({ ...view, paused: !view.paused }))
     } else if (key === "+" || key === "=") {
-      setWaterfall((view) => ({ ...view, zoom: Math.min(8, view.zoom * 2) }))
+      setWaterfall((view) => ({ ...view, zoom: Math.min(MAX_ZOOM, view.zoom * 2) }))
     } else if (key === "-" || key === "_") {
       setWaterfall((view) => ({ ...view, zoom: Math.max(1, view.zoom / 2), centerHz: view.zoom <= 2 ? null : view.centerHz }))
     } else if (key === "f" || key === "F") {
@@ -2271,14 +2340,51 @@ export default function App() {
       {prefs.showSpectrum ? (
         <canvas
           ref={spectrumRef}
-          className="h-16 w-full cursor-crosshair bg-abyss"
+          style={{ height: prefs.spectrumPx }}
+          className="w-full shrink-0 cursor-crosshair bg-abyss"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
           onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
           onContextMenu={menuFromWaterfall}
         />
       ) : null}
-      <div className="relative min-h-0 flex-1">
+      <div
+        className="group relative h-1.5 shrink-0 cursor-ns-resize border-y border-line bg-panel hover:bg-amber/30"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Spectrum and waterfall split"
+        aria-valuenow={prefs.showSpectrum ? prefs.spectrumPx : 0}
+        tabIndex={0}
+        title="Drag to resize the spectrum; drag it all the way up to hide it. Double-click shows or hides it."
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          splitDrag.current = { y: event.clientY, height: prefs.showSpectrum ? prefs.spectrumPx : 0 }
+        }}
+        onPointerMove={(event) => {
+          const drag = splitDrag.current
+          if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const height = drag.height + event.clientY - drag.y
+          setPrefs((old) =>
+            height < SPECTRUM_MIN_PX
+              ? old.showSpectrum ? { ...old, showSpectrum: false } : old
+              : { ...old, showSpectrum: true, spectrumPx: Math.round(Math.min(480, height)) },
+          )
+        }}
+        onPointerUp={() => {
+          splitDrag.current = null
+        }}
+        onDoubleClick={() => setPrefs((old) => ({ ...old, showSpectrum: !old.showSpectrum }))}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+          event.preventDefault()
+          const step = event.key === "ArrowDown" ? 16 : -16
+          setPrefs((old) => {
+            const height = (old.showSpectrum ? old.spectrumPx : 0) + step
+            return height < SPECTRUM_MIN_PX ? { ...old, showSpectrum: false } : { ...old, showSpectrum: true, spectrumPx: Math.min(480, height) }
+          })
+        }}
+      />
+      <div ref={waterfallBoxRef} className="relative min-h-0 flex-1">
         <canvas
           ref={waterfallRef}
           className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
@@ -3028,23 +3134,32 @@ export default function App() {
               setSettingsOpen(true)
             }}
           />
-          <input
-            className="h-8 w-32 bg-transparent text-right font-mono text-xl font-semibold text-ink outline-none read-only:cursor-default"
-            inputMode="decimal"
-            aria-label="Dial kHz"
-            readOnly={catConnected}
-            title={catConnected ? "The dial follows the radio" : "Dial frequency in kHz"}
-            value={catConnected ? dialKhz.toFixed(3) : (dialDraft ?? String(dialKhz))}
-            onChange={(event) => {
-              setDialDraft(event.target.value)
-              const khz = parseDialKhz(event.target.value)
-              if (khz !== null) setDialKhz(khz)
-            }}
-            onBlur={() => setDialDraft(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur()
-            }}
-          />
+          {dialDraft === null ? (
+            <span
+              className="flex h-8 min-w-32 items-center justify-end"
+              title="Turn the wheel over a digit, click its top or bottom half, or use the arrow keys, to tune by that digit. Double-click to type a frequency."
+            >
+              <DigitDial hz={dialKhz * 1000} onChange={(hz) => void dialFromDigits(hz / 1000)} onEdit={() => !catConnected && setDialDraft(String(dialKhz))} />
+            </span>
+          ) : (
+            <input
+              autoFocus
+              className="h-8 w-32 bg-transparent text-right font-mono text-xl font-semibold text-ink outline-none"
+              inputMode="decimal"
+              aria-label="Dial kHz"
+              title="Dial frequency in kHz"
+              value={dialDraft}
+              onChange={(event) => {
+                setDialDraft(event.target.value)
+                const khz = parseDialKhz(event.target.value)
+                if (khz !== null) setDialKhz(khz)
+              }}
+              onBlur={() => setDialDraft(null)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur()
+              }}
+            />
+          )}
           <span className="text-xs text-muted">kHz</span>
           <span className="font-mono text-xs text-muted">
             {catConnected ? rig?.mode : "no radio"}
@@ -3258,19 +3373,24 @@ export default function App() {
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
-          <label className="flex items-center gap-1.5">
-            Zoom
-            <select
-              className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+          <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans.">
+            Span
+            <input
+              type="range"
+              className="w-28"
+              min="0"
+              max={Math.log2(MAX_ZOOM)}
+              step="0.05"
               aria-label="Zoom"
-              value={waterfall.zoom}
-              onChange={(event) => setWaterfall((view) => ({ ...view, zoom: Number(event.target.value) }))}
-            >
-              <option value="1">1×</option>
-              <option value="2">2×</option>
-              <option value="4">4×</option>
-              <option value="8">8×</option>
-            </select>
+              value={Math.log2(waterfall.zoom)}
+              onChange={(event) => {
+                const zoom = Math.pow(2, Number(event.target.value))
+                setWaterfall((view) => ({ ...view, zoom: zoom < 1.03 ? 1 : zoom, centerHz: zoom < 1.03 ? null : view.centerHz }))
+              }}
+            />
+            <span className="w-16 font-mono text-ink" data-testid="span">
+              {shownSpanHz === null ? "" : shownSpanHz >= 1000 ? `${(shownSpanHz / 1000).toFixed(shownSpanHz >= 10000 ? 0 : 1)} kHz` : `${Math.round(shownSpanHz)} Hz`}
+            </span>
           </label>
           <label className="flex items-center gap-1.5" title="Show only the part of the spectrum your receiver's filter fills (F)">
             <input
@@ -3842,6 +3962,15 @@ export default function App() {
                 setWaterfall((view) => (view.autoRange ? { ...view, wfAutoMinDb: low, wfAutoMaxDb: high } : { ...view, wfMinDb: low, wfMaxDb: high }))
               }
             />
+            <Field label="Frame rate" hint="How often the waterfall and spectrum are redrawn. Match display uses the monitor's own refresh rate; a lower cap saves power on long unattended runs or a Pi. Scroll speed is the lines per second below.">
+              <select className={sel} aria-label="Frame rate" value={prefs.maxFps} onChange={(event) => setPref("maxFps", Number(event.target.value))}>
+                {FPS_CHOICES.map((fps) => (
+                  <option key={fps} value={fps}>
+                    {fps === 0 ? "Match display" : `${fps} fps`}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="History (lines)">
               <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="History" value={waterfall.history} onChange={(event) => setWaterfall((view) => ({ ...view, history: Math.min(2000, Math.max(60, Number(event.target.value) || 60)) }))} />
             </Field>
