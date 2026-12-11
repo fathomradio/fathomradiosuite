@@ -535,6 +535,22 @@ mod linux {
         let started = Instant::now();
         let mut last_audio: Option<Instant> = None;
         while !stop.load(Ordering::Relaxed) {
+            // A capture stream only starts on its first read, and an overrun
+            // recovery leaves it prepared again: start it, or the wait below
+            // never wakes and a working card looks like it stopped.
+            if pcm.state() == alsa::pcm::State::Prepared {
+                if let Err(err) = pcm.start() {
+                    if pcm.try_recover(err, true).is_err() {
+                        if !stop.load(Ordering::Relaxed) {
+                            let _ = status.send(NativeStatus::Fault {
+                                message: format!("{device} did not start: {err}"),
+                            });
+                        }
+                        break;
+                    }
+                    continue;
+                }
+            }
             // Wait with a timeout, so a card that goes quiet without an error
             // is noticed, and a stop is never stuck behind a read.
             match pcm.wait(Some(200)) {
