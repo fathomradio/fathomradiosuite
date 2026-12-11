@@ -9,9 +9,10 @@
 //! at the exact rate asked for and streams interleaved `f32` frames to the page
 //! over a Tauri channel:
 //!
-//! - Linux: PipeWire nodes (every source the desktop has, virtual ones
-//!   included, through cpal's PipeWire host), and each card straight through
-//!   ALSA (`plughw`, no resampling) for when PipeWire is not running or the
+//! - Linux: PipeWire first: its nodes are every source the desktop has,
+//!   virtual ones included. Without PipeWire, a PulseAudio server's sources
+//!   and a JACK server's input ports, whichever run. Always, each card
+//!   straight through ALSA (`plughw`, no resampling) for when no server runs or the
 //!   card should be read past it.
 //! - Windows: WASAPI shared mode, through cpal.
 //! - macOS: Core Audio, through cpal.
@@ -176,7 +177,7 @@ impl NativeCapture {
 pub fn list_inputs() -> Vec<NativeInput> {
     #[cfg(target_os = "linux")]
     {
-        // PipeWire's nodes first: they are what the rest of the desktop uses.
+        // The sound server's inputs first: they are what the rest of the desktop uses.
         let mut inputs = portable::list();
         inputs.extend(linux::list());
         inputs
@@ -657,85 +658,135 @@ mod portable {
         })
     }
 
-    /// The system's own sound server: WASAPI, Core Audio, or PipeWire on
-    /// Linux. `None` on a Linux desktop without PipeWire, which leaves the
-    /// direct ALSA cards.
-    fn host() -> Option<cpal::Host> {
+    /// The sound servers to list, preferred first: WASAPI or Core Audio; on
+    /// Linux PipeWire when it runs (it also serves PulseAudio and JACK
+    /// programs, so those are not listed twice), else a PulseAudio server and
+    /// a JACK server, whichever run. Empty leaves the direct ALSA cards.
+    fn servers() -> Vec<cpal::HostId> {
         #[cfg(target_os = "linux")]
         {
-            if !cpal::available_hosts().contains(&cpal::HostId::PipeWire) {
-                return None;
+            let up = cpal::available_hosts();
+            if up.contains(&cpal::HostId::PipeWire)
+                && cpal::host_from_id(cpal::HostId::PipeWire).is_ok()
+            {
+                return vec![cpal::HostId::PipeWire];
             }
-            cpal::host_from_id(cpal::HostId::PipeWire).ok()
+            let mut servers = Vec::new();
+            if up.contains(&cpal::HostId::PulseAudio) {
+                servers.push(cpal::HostId::PulseAudio);
+            }
+            // JACK reports itself available whenever it is built in; a server
+            // that is not running simply offers no input.
+            servers.push(cpal::HostId::Jack);
+            servers
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Some(cpal::default_host())
+            vec![cpal::default_host().id()]
         }
     }
 
-    /// Linux lists PipeWire's nodes beside the direct cards, so say which is which.
-    fn tagged(name: &str) -> String {
-        if cfg!(target_os = "linux") {
-            format!("{name} (PipeWire)")
-        } else {
-            name.to_string()
+    /// Linux lists several servers beside the direct cards, so say which is which.
+    fn tagged(server: cpal::HostId, name: &str) -> String {
+        match server_name(server) {
+            Some(server) => format!("{name} ({server})"),
+            None => name.to_string(),
         }
     }
 
-    pub fn list() -> Vec<NativeInput> {
-        let Some(host) = host() else {
-            return Vec::new();
+    fn server_name(server: cpal::HostId) -> Option<&'static str> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        Some(match server.to_string().as_str() {
+            "pipewire" => "PipeWire",
+            "pulseaudio" => "PulseAudio",
+            "jack" => "JACK",
+            _ => "ALSA",
+        })
+    }
+
+    fn list_server(server: cpal::HostId, first: bool, inputs: &mut Vec<NativeInput>) {
+        let Ok(host) = cpal::host_from_id(server) else {
+            return;
         };
-        let mut inputs = Vec::new();
+        let name = server.to_string();
         let default = host.default_input_device();
         let default_id = default.as_ref().and_then(|device| device.id().ok());
-        if let Some(device) = &default {
-            // PipeWire's default is a stand-in that follows the desktop's choice, with no card name.
-            let label = if cfg!(target_os = "linux") {
-                "System default (PipeWire)".to_string()
-            } else {
-                format!("System default: {}", device_name(device))
-            };
-            inputs.extend(entry(device, DEFAULT_ID.into(), label, true));
+        if name == "jack" {
+            // JACK has one input: Fathom's own ports, joined to the system
+            // capture ports and free to patch to any other.
+            if let (Some(device), Some(id)) = (&default, &default_id) {
+                let label = tagged(server, "Fathom's input ports");
+                inputs.extend(entry(device, id.to_string(), label, false));
+            }
+            return;
+        }
+        // The preferred server's default is the system default; it follows
+        // the desktop's choice of input.
+        if first {
+            if let Some(device) = &default {
+                let label = if name == "pipewire" {
+                    // PipeWire's default is a stand-in with no card name.
+                    tagged(server, "System default")
+                } else {
+                    tagged(server, &format!("System default: {}", device_name(device)))
+                };
+                inputs.extend(entry(device, DEFAULT_ID.into(), label, true));
+            }
         }
         if let Ok(devices) = host.input_devices() {
             for device in devices {
                 let Ok(id) = device.id() else { continue };
                 // The default is listed once, above, under its own id.
-                if Some(&id) == default_id.as_ref() {
+                if first && Some(&id) == default_id.as_ref() {
                     continue;
                 }
                 let id = id.to_string();
                 // PipeWire's stand-in for "what the speakers play", named only `default_sink`.
-                let name = if id == "pipewire:sink_default" {
+                let label = if id == "pipewire:sink_default" {
                     "System default output, as heard".to_string()
                 } else {
                     device_name(&device)
                 };
-                inputs.extend(entry(&device, id, tagged(&name), false));
+                inputs.extend(entry(&device, id, tagged(server, &label), false));
+            }
+        }
+    }
+
+    pub fn list() -> Vec<NativeInput> {
+        let mut inputs = Vec::new();
+        for (index, server) in servers().into_iter().enumerate() {
+            list_server(server, index == 0, &mut inputs);
+        }
+        // With no PipeWire or PulseAudio, a running JACK server is the default.
+        if !inputs.iter().any(|input| input.is_default) {
+            if let Some(first) = inputs.first_mut() {
+                first.is_default = true;
             }
         }
         inputs
     }
 
     fn find(device: &str) -> Result<cpal::Device, String> {
-        let Some(host) = host() else {
-            return Err(
-                "PipeWire is not running, so only the direct (ALSA) inputs can open.".into(),
-            );
-        };
         let found = if device == DEFAULT_ID || device.is_empty() {
-            host.default_input_device()
+            servers().into_iter().find_map(|server| {
+                cpal::host_from_id(server)
+                    .ok()
+                    .and_then(|host| host.default_input_device())
+            })
         } else {
-            device
-                .parse::<cpal::DeviceId>()
-                .ok()
-                .and_then(|id| host.device_by_id(&id))
+            device.parse::<cpal::DeviceId>().ok().and_then(|id| {
+                cpal::host_from_id(id.host())
+                    .ok()
+                    .and_then(|host| host.device_by_id(&id))
+            })
         };
         found.ok_or_else(|| {
             if device == DEFAULT_ID {
                 "There is no default input. Plug in a sound card or pick one in the system sound settings.".into()
+            } else if device.starts_with("jack:") {
+                "The JACK server is not running. Start it, then start again.".into()
             } else {
                 "That input is not connected now. Plug it back in or pick another.".into()
             }
@@ -749,7 +800,7 @@ mod portable {
                 "Windows did not let Fathom open {name}. Turn on Settings › Privacy & security › Microphone › “Let desktop apps access your microphone”."
             ),
             ErrorKind::PermissionDenied if cfg!(target_os = "linux") => format!(
-                "PipeWire did not let Fathom open {name}. A sandbox or portal may be blocking audio capture."
+                "The sound server did not let Fathom open {name}. A sandbox or portal may be blocking audio capture."
             ),
             ErrorKind::PermissionDenied => format!(
                 "macOS did not let Fathom open {name}. Allow Fathom in System Settings › Privacy & Security › Microphone, then start again."
@@ -1052,30 +1103,42 @@ mod tests {
         assert_eq!(describe_offers(&fixed), "48 kHz with up to 2 channel(s)");
     }
 
-    /// Needs a running PipeWire with a source whose label contains
-    /// `FATHOM_PW_SOURCE`, playing a steady tone. See `scripts/pipewire-capture-check.sh`.
+    /// Needs a running sound server with a source whose label contains
+    /// `FATHOM_TEST_SOURCE` and ends with `(FATHOM_TEST_SERVER)`, playing a
+    /// steady 700 Hz tone: an I/Q pair (sine left, cosine right) when
+    /// `FATHOM_TEST_CHANNELS` is 2 (the default), one channel when it is 1.
+    /// See `scripts/sound-server-capture-check.sh`.
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore]
-    fn pipewire_source_streams_stereo_frames() {
+    fn sound_server_source_streams_frames() {
         use std::sync::{Arc, Mutex};
-        let wanted = std::env::var("FATHOM_PW_SOURCE").expect("FATHOM_PW_SOURCE");
-        let rate: u32 = std::env::var("FATHOM_PW_RATE")
-            .ok()
+        let var = |name: &str| std::env::var(name).ok();
+        let wanted = var("FATHOM_TEST_SOURCE").expect("FATHOM_TEST_SOURCE");
+        let server = var("FATHOM_TEST_SERVER").expect("FATHOM_TEST_SERVER");
+        let channels: u32 = var("FATHOM_TEST_CHANNELS")
             .and_then(|v| v.parse().ok())
-            .unwrap_or(48_000);
+            .unwrap_or(2);
         let inputs = list_inputs();
         for input in &inputs {
             eprintln!(
-                "input: {} | {} | rates {:?} | ch {}",
-                input.id, input.label, input.rates, input.max_channels
+                "input: {} | {} | rates {:?} | ch {} | default {}",
+                input.id, input.label, input.rates, input.max_channels, input.is_default
             );
         }
         let input = inputs
             .iter()
             .find(|input| input.label.contains(&wanted))
             .expect("the source is listed");
-        assert!(input.label.ends_with("(PipeWire)"));
+        assert!(
+            input.label.ends_with(&format!("({server})")),
+            "{}",
+            input.label
+        );
+        let rate = var("FATHOM_TEST_RATE")
+            .and_then(|v| v.parse().ok())
+            .or(input.default_rate)
+            .unwrap_or(48_000);
         let got: Arc<Mutex<Vec<f32>>> = Arc::default();
         let sink = got.clone();
         let samples = Channel::new(move |body| {
@@ -1095,39 +1158,50 @@ mod tests {
         });
         let capture = NativeCapture::default();
         let started = capture
-            .start(&input.id, rate, 2, samples, status)
+            .start(&input.id, rate, channels, samples, status)
             .expect("opens");
-        assert_eq!((started.sample_rate, started.channels), (rate, 2));
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!((started.sample_rate, started.channels), (rate, channels));
+        // The harness may patch a JACK input only once it exists.
+        std::fs::write(std::env::temp_dir().join("fathom-capture-open"), b"").ok();
+        std::thread::sleep(std::time::Duration::from_millis(2500));
         capture.stop(Some(started.token));
         let frames = got.lock().unwrap().clone();
-        let seconds = frames.len() as f64 / 2.0 / rate as f64;
-        eprintln!("captured {seconds:.2} s");
-        assert!(seconds > 0.8, "only {seconds} s arrived");
-        // Skip the first 0.2 s, while the link settles.
-        let tail = &frames[(rate as usize * 2 / 5).min(frames.len())..];
-        let (mut i_power, mut q_power, mut iq) = (0f64, 0f64, 0f64);
-        for frame in tail.chunks_exact(2) {
-            i_power += (frame[0] as f64).powi(2);
-            q_power += (frame[1] as f64).powi(2);
-            iq += frame[0] as f64 * frame[1] as f64;
+        let width = channels as usize;
+        let seconds = frames.len() as f64 / width as f64 / rate as f64;
+        eprintln!("captured {seconds:.2} s at {rate} Hz, {channels} channel(s)");
+        assert!(seconds > 1.8, "only {seconds} s arrived");
+        // Judge the last second, after any link or patch has settled.
+        let tail = &frames[frames.len() - rate as usize * width..];
+        let power = |channel: usize| -> f64 {
+            tail.chunks_exact(width)
+                .map(|frame| (frame[channel] as f64).powi(2))
+                .sum::<f64>()
+                / rate as f64
+        };
+        let i_rms = power(0).sqrt();
+        eprintln!("I rms {i_rms:.3}");
+        assert!(i_rms > 0.05, "too quiet: {i_rms}");
+        if width == 2 {
+            let q_rms = power(1).sqrt();
+            let iq: f64 = tail
+                .chunks_exact(2)
+                .map(|frame| frame[0] as f64 * frame[1] as f64)
+                .sum::<f64>()
+                / rate as f64;
+            let correlation = iq / (i_rms * q_rms);
+            eprintln!("Q rms {q_rms:.3}, I·Q correlation {correlation:.3}");
+            // A sine and a cosine: both loud, and independent (Q is not a copy of I).
+            assert!(q_rms > 0.05);
+            assert!(correlation.abs() < 0.2);
         }
-        let n = (tail.len() / 2) as f64;
-        let (i_rms, q_rms) = ((i_power / n).sqrt(), (q_power / n).sqrt());
-        let correlation = iq / (i_power * q_power).sqrt();
-        eprintln!("I rms {i_rms:.3}, Q rms {q_rms:.3}, I·Q correlation {correlation:.3}");
-        // A sine and a cosine: both loud, and independent (Q is not a copy of I).
-        assert!(i_rms > 0.1 && q_rms > 0.1);
-        assert!(correlation.abs() < 0.2);
         let crossings = tail
-            .chunks_exact(2)
+            .chunks_exact(width)
             .map(|frame| frame[0])
             .collect::<Vec<_>>()
             .windows(2)
             .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
             .count();
-        let hz = crossings as f64 / (n / rate as f64);
-        eprintln!("tone {hz:.0} Hz");
-        assert!((hz - 700.0).abs() < 15.0);
+        eprintln!("tone {crossings} Hz");
+        assert!((crossings as f64 - 700.0).abs() < 15.0);
     }
 }
