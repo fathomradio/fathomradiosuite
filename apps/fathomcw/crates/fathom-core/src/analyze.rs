@@ -1,6 +1,6 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
-use crate::callsign::{base_call, extract_sending_calls, is_plausible_callsign};
+use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
 use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
@@ -700,12 +700,15 @@ const AGREE_BONUS: i32 = 40;
 /// call came from that one look alone while another look copied a different
 /// call. A call like that is a guess, so it is shown but not spotted.
 fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
+    // A one-by-one call (`K7X`) is what a fade leaves of the tail of a
+    // longer call, and the looks that lose the same letters agree on it.
+    // It earns no agreement.
     let calls: Vec<Vec<String>> = reads
         .iter()
         .map(|(_, d)| {
             extract_sending_calls(&d.text)
                 .into_iter()
-                .filter(|call| is_plausible_callsign(call))
+                .filter(|call| is_plausible_callsign(call) && !is_one_by_one(call))
                 .collect()
         })
         .collect();
@@ -907,7 +910,7 @@ fn call_is_sent(text: &str, call: &str) -> bool {
         .any(|pair| opener(pair[0]) && is_call(pair[1]))
         || tokens.windows(3).any(|three| {
             // The word between the opener and the call was broken: `CQ 6
-            // W1AW` (the gap inside DE lost), `CQ MT W1AW`, or the first of a
+            // W1AXXY` (the gap inside DE lost), `CQ MT W1AXXY`, or the first of a
             // doubled call with a misplaced gap (`TEST KOILR K8AXLR`).
             let middle = three[1].to_ascii_uppercase();
             let slip = middle.len() >= 4
@@ -919,11 +922,11 @@ fn call_is_sent(text: &str, call: &str) -> bool {
         || behind_a_faded_copy(&tokens, call)
 }
 
-/// `CQ DE WEELAW W1AW`: a fade broke the first copy of the call, the second
+/// `CQ DE WEELAW W1AXXY`: a fade broke the first copy of the call, the second
 /// came through. Between `DE` and the call there are one to four words
 /// that together key about as many elements as the call itself, which is
 /// what a broken copy of it looks like. A word of noise is far shorter or
-/// far longer. Also `CQ TEE W1AW W1AW`: after a CQ, a call sent twice in a
+/// far longer. Also `CQ TEE W1AXXY W1AXXY`: after a CQ, a call sent twice in a
 /// row is the station signing even when DE was lost.
 fn behind_a_faded_copy(tokens: &[&str], call: &str) -> bool {
     let is_call = |token: &str| base_call(token).eq_ignore_ascii_case(base_call(call));
@@ -949,7 +952,7 @@ fn behind_a_faded_copy(tokens: &[&str], call: &str) -> bool {
             if !tokens[de].eq_ignore_ascii_case("DE") {
                 continue;
             }
-            // `DE W1AW TU K8AXLR`: the word after DE is the sender, and the
+            // `DE W1AXXY TU K8AXLR`: the word after DE is the sender, and the
             // call after it someone else.
             if tokens[de + 1..at]
                 .iter()
@@ -1197,7 +1200,7 @@ fn accept_channel(
     })
 }
 
-/// A copy that spells one call three ways (`N6AXTV TEST CQ N6AXTU N6AXTK`) busted
+/// A copy that spells one call three ways (`N6AXXV TEST CQ N6AXXU N6AXXK`) busted
 /// at least two of them and cannot say which one stands, so it spots none of
 /// them. Two spellings once each are left to the copy ledger, which follows
 /// the station over several windows.
@@ -1207,7 +1210,7 @@ fn outvoted_in_copy(text: &str, call: &str) -> bool {
 }
 
 /// `word` is `call` a letter off, or holds it so, run in with other letters
-/// (`B?TDNTEKK9ZTE` for `KD9AZTE`): near the noise a look often loses the
+/// (`B?TDNTEKK9ZTE` for `KD9AXTE`): near the noise a look often loses the
 /// gap before a call.
 fn near_in_word(word: &str, call: &str) -> bool {
     if word.len() + 1 >= call.len() && crate::decode::levenshtein(word, call) <= 1 {
@@ -1228,7 +1231,7 @@ fn spelled_other_ways(text: &str, call: &str) -> usize {
         .split_whitespace()
         .filter(|word| {
             base_call(word) != base_call(call)
-                // `W8AAAK` is the call run into a K, not another spelling.
+                // `W8XAAK` is the call run into a K, not another spelling.
                 && !word.starts_with(call)
                 && !call.starts_with(*word)
                 && word.len().abs_diff(call.len()) <= 1
@@ -1244,7 +1247,7 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
     for ch in channels {
         for call in &ch.callsigns {
             // A bare call-shaped token is how noise becomes a spot (`E5I`,
-            // `TA5H`). The sender is the call after DE, CQ, or TEST.
+            // `TA5X`). The sender is the call after DE, CQ, or TEST.
             if !call_is_sent(&ch.text, call) || outvoted_in_copy(&ch.text, call) {
                 continue;
             }
@@ -1295,7 +1298,7 @@ mod tests {
             let mut stations = Vec::new();
             for (k, db) in [3.0f32, 8.0, 11.0, 13.0].into_iter().enumerate() {
                 let mut st = Station::new(
-                    "CQ CQ DE W1AW W1AW K",
+                    "CQ CQ DE W1AXXY W1AXXY K",
                     600.0 + 500.0 * k as f32,
                     22.0,
                     in_500(db),
@@ -1338,28 +1341,65 @@ mod tests {
     #[test]
     fn looks_that_agree_on_the_call_outvote_one_louder_bust() {
         let reads = vec![
-            (211, read("CQ DE W1AXSW K")),
-            (196, read("R DE W1AW K")),
-            (180, read("?Q DE W1AW K")),
-            (179, read("KQ DE W1AW")),
+            (211, read("CQ DE W1AXSY K")),
+            (196, read("R DE W1AXXY K")),
+            (180, read("?Q DE W1AXXY K")),
+            (179, read("KQ DE W1AXXY")),
         ];
         let (picked, disputed) = pick_read(reads);
-        assert_eq!(picked.text, "R DE W1AW K");
+        assert_eq!(picked.text, "R DE W1AXXY K");
         assert!(!disputed);
+    }
+
+    #[test]
+    fn a_one_by_one_call_from_faded_looks_earns_no_agreement() {
+        // Four looks lose the same letters in a trough and agree on `K7X`;
+        // the look that copied the whole call still wins.
+        let reads = vec![
+            (225, read("CQ DE NQTHX NK7X K")),
+            (185, read("CQ T EE NQE ESQ N K7X K")),
+            (185, read("CQ TEEE NQIESX N K7X K")),
+            (181, read("CQ NEE NQIHX N K7X K")),
+            (167, read("FQ E E NQE ESX N K7X K")),
+        ];
+        let (picked, _) = pick_read(reads);
+        assert_eq!(picked.text, "CQ DE NQTHX NK7X K");
+    }
+
+    #[test]
+    fn a_call_one_look_spells_three_times_is_backed() {
+        // Near the noise the other looks lose the call or read another;
+        // one look that spells it whole in three sendings, more than any
+        // other way, still stands.
+        let reads = vec![
+            (190, read("CQ DE 9A1X 9A1X K CQ CQ DE 9A1X K")),
+            (180, read("CQ DE 9A1T EE K")),
+            (60, read("TT EE")),
+        ];
+        let (picked, disputed) = pick_read(reads);
+        assert_eq!(picked.text, "CQ DE 9A1X 9A1X K CQ CQ DE 9A1X K");
+        assert!(!disputed);
+        // Spelled twice, and no other look near it, against a rival it
+        // stays a guess.
+        let reads = vec![
+            (190, read("CQ DE 9A1X 9A1X K")),
+            (180, read("CQ DE K1ABC EE K")),
+        ];
+        assert!(pick_read(reads).1);
     }
 
     #[test]
     fn a_call_from_one_look_against_another_is_disputed() {
         let reads = vec![
-            (194, read("CZ DE NZ7AXZI")),
-            (192, read("CGE DE NB7AXZI")),
+            (194, read("CZ DE NZ7X")),
+            (192, read("CGE DE NB7X")),
             (58, read("NTETE TIETEE")),
         ];
         let (picked, disputed) = pick_read(reads);
-        assert_eq!(picked.text, "CZ DE NZ7AXZI");
+        assert_eq!(picked.text, "CZ DE NZ7X");
         assert!(disputed);
         // A lone call with nothing against it stands.
-        let (_, disputed) = pick_read(vec![(194, read("CQ DE NQ7AXZI")), (58, read("EEE TT"))]);
+        let (_, disputed) = pick_read(vec![(194, read("CQ DE NQ7X")), (58, read("EEE TT"))]);
         assert!(!disputed);
     }
 
@@ -1397,7 +1437,7 @@ mod tests {
             ..AnalyzeOptions::default()
         };
         let noise = channel("?IE? E EE I EH E5I E SE E", "E5I");
-        let faded = channel("CGI BE NIIT4I TA5H", "TA5H");
+        let faded = channel("CGI BE NIIT4X TA5X", "TA5X");
         assert!(spots_from(&[noise, faded], &opts).is_empty());
     }
 
@@ -1407,9 +1447,9 @@ mod tests {
             time_utc: Some("1200".into()),
             ..AnalyzeOptions::default()
         };
-        let spots = spots_from(&[channel("CQ DE W1AW K", "W1AW")], &opts);
+        let spots = spots_from(&[channel("CQ DE W1AXXY K", "W1AXXY")], &opts);
         assert_eq!(spots.len(), 1);
-        assert_eq!(spots[0].callsign, "W1AW");
+        assert_eq!(spots[0].callsign, "W1AXXY");
     }
 
     #[test]
@@ -1421,9 +1461,9 @@ mod tests {
         let spots = spots_from(&[channel("CQ TEST K8AXLR K8AXLR", "K8AXLR")], &opts);
         assert_eq!(spots.len(), 1);
         assert_eq!(spots[0].callsign, "K8AXLR");
-        let cq = spots_from(&[channel("CQ W1AW", "W1AW")], &opts);
+        let cq = spots_from(&[channel("CQ W1AXXY", "W1AXXY")], &opts);
         assert_eq!(cq.len(), 1);
-        assert_eq!(cq[0].callsign, "W1AW");
+        assert_eq!(cq[0].callsign, "W1AXXY");
         let bare = spots_from(&[channel("K8AXLR K8AXLR", "K8AXLR")], &opts);
         assert!(bare.is_empty());
     }
@@ -1436,15 +1476,15 @@ mod tests {
             ..AnalyzeOptions::default()
         };
         for (text, call) in [
-            ("CQ 6 W1AW K", "W1AW"),
-            ("CQ MT W1AW OE", "W1AW"),
-            ("CQEC W1AW TT", "W1AW"),
-            ("TEST KOILR K8AXLR", "K8AXLR"),
+            ("CQ 6 W1AXXY K", "W1AXXY"),
+            ("CQ MT W1AXXY OE", "W1AXXY"),
+            ("CQEC W1AXXY TT", "W1AXXY"),
+            ("TEST KOIXLR K8AXLR", "K8AXLR"),
             ("TEST K8AXLT K8AXLR", "K8AXLR"),
-            ("CQ DE WEELAW W1AW", "W1AW"),
-            ("CQ DE L E T M W1AW", "W1AW"),
+            ("CQ DE WEELAW W1AXXY", "W1AXXY"),
+            ("CQ DE L E T M W1AXXY", "W1AXXY"),
             ("CQ DE KIATRET K8AXLR K", "K8AXLR"),
-            ("CQ TEE W1AW W1AW", "W1AW"),
+            ("CQ TEE W1AXXY W1AXXY", "W1AXXY"),
         ] {
             let spots = spots_from(&[channel(text, call)], &opts);
             assert_eq!(spots.len(), 1, "{text}");
@@ -1455,11 +1495,11 @@ mod tests {
         for (text, call) in [
             ("SI DSHEE B5EI IEII", "B5EI"),
             ("CQ TEST DSHEE B5EI", "B5EI"),
-            ("CQ NOISE W1AW", "W1AW"),
-            ("TU W1AW", "W1AW"),
+            ("CQ NOISE W1AXXY", "W1AXXY"),
+            ("TU W1AXXY", "W1AXXY"),
             ("T E DE I S5E II", "S5E"),
-            ("K8AXLR DE W1AW TU K8AXLR", "K8AXLR"),
-            ("DE EEE ISH 5NN TTT W1AW", "W1AW"),
+            ("K8AXLR DE W1AXXY TU K8AXLR", "K8AXLR"),
+            ("DE EEE ISH 5NN 5NN W1AXXY", "W1AXXY"),
         ] {
             assert!(
                 spots_from(&[channel(text, call)], &opts).is_empty(),
@@ -1483,7 +1523,7 @@ mod tests {
     #[test]
     fn a_loud_stations_splatter_copy_is_dropped() {
         let mut channels = vec![
-            heard(600.0, 21.0, "CQ DE W1AW W1AW K"),
+            heard(600.0, 21.0, "CQ DE W1AXXY W1AXXY K"),
             heard(800.0, 17.0, "CQ TEST DE K6AXSS K6AXSS CQ TEST DE K6AXSSK6AXSS"),
             heard(
                 995.0,
@@ -1547,7 +1587,7 @@ mod tests {
         // Same exchange, same instant, same speed, its own call: a station.
         let mut channels = vec![
             timed(700.0, 30.0, "5NN 05 5NN 05 DE K1ABC", 0.0, 0.2),
-            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE N2AQRP", 0.01, 0.2),
+            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE N2AXRP", 0.01, 0.2),
         ];
         drop_echoes(&mut channels);
         assert_eq!(channels.len(), 2);
@@ -1563,13 +1603,13 @@ mod tests {
     #[test]
     fn a_call_the_copy_also_spells_otherwise_is_held() {
         // Once each: left to the ledger.
-        assert!(!outvoted_in_copy("CQ N6AXTU N6AXTV", "N6AXTU"));
-        assert!(outvoted_in_copy("CQ N6AXTU N6AXTV N6AXTV", "N6AXTU"));
-        assert!(outvoted_in_copy("N6AXTV TEST CQ N6AXTU N6AXTK", "N6AXTK"));
-        assert!(outvoted_in_copy("N6AXTV TEST CQ N6AXTU N6AXTK", "N6AXTV"));
-        assert!(!outvoted_in_copy("CQ N6AXTU N6AXTV N6AXTV", "N6AXTV"));
+        assert!(!outvoted_in_copy("CQ N6AXXU N6AXXV", "N6AXXU"));
+        assert!(outvoted_in_copy("CQ N6AXXU N6AXXV N6AXXV", "N6AXXU"));
+        assert!(outvoted_in_copy("N6AXXV TEST CQ N6AXXU N6AXXK", "N6AXXK"));
+        assert!(outvoted_in_copy("N6AXXV TEST CQ N6AXXU N6AXXK", "N6AXXV"));
+        assert!(!outvoted_in_copy("CQ N6AXXU N6AXXV N6AXXV", "N6AXXV"));
         // A call run into a K is not another spelling, nor is a portable.
-        assert!(!outvoted_in_copy("CQ DE W8AXAA W8AAAK", "W8AXAA"));
-        assert!(!outvoted_in_copy("CQ W1AW W1AW/4", "W1AW"));
+        assert!(!outvoted_in_copy("CQ DE W8AXAA W8XAAK", "W8AXAA"));
+        assert!(!outvoted_in_copy("CQ W1AXXY W1AXXY/4", "W1AXXY"));
     }
 }

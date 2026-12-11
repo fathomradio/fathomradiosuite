@@ -14,8 +14,8 @@ test("grid squares are checked and tidied", () => {
 test("PSK Reporter needs a real call and a grid", () => {
   assert.match(pskBlocker("", "FN31") ?? "", /callsign/)
   assert.match(pskBlocker("N0CALL", "FN31") ?? "", /callsign/)
-  assert.match(pskBlocker("K1AXZT", "") ?? "", /grid/)
-  assert.equal(pskBlocker("k1zt", "fn20"), null)
+  assert.match(pskBlocker("K1AXXT", "") ?? "", /grid/)
+  assert.equal(pskBlocker("k1xt", "fn20"), null)
 })
 
 test("off is the default, also for junk", () => {
@@ -42,8 +42,8 @@ test("a backup never carries PSK Reporter", () => {
 
 test("status reads plainly", () => {
   assert.equal(describePsk(null), "Off. Nothing is sent.")
-  const on = { enabled: true, call: "K1AXZT", grid: "FN20", queued: 2, reportsSent: 0, datagramsSent: 0, lastSentUnix: null, error: null }
-  assert.match(describePsk(on), /K1AXZT in FN20 · 2 waiting/)
+  const on = { enabled: true, call: "K1AXXT", grid: "FN20", queued: 2, reportsSent: 0, datagramsSent: 0, lastSentUnix: null, error: null }
+  assert.match(describePsk(on), /K1AXXT in FN20 · 2 waiting/)
   assert.match(describePsk({ ...on, reportsSent: 5, lastSentUnix: 1000, queued: 0 }, 1000 + 180), /5 sent · last upload 3 min ago/)
   assert.match(describePsk({ ...on, error: "no route" }), /failed: no route/)
 })

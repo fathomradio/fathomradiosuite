@@ -454,7 +454,7 @@ fn arm_keepalive(stream: &TcpStream) -> io::Result<()> {
     sock.set_tcp_keepalive(&keepalive)
 }
 
-/// A callsign, optionally with a cluster SSID (`W1AW-1`). Loggers that
+/// A callsign, optionally with a cluster SSID (`W1AXXY-1`). Loggers that
 /// share one skimmer (a logger next to a spot aggregator, or two loggers on
 /// an SO2R station) log in with `-1`, `-2`, ... so each session is distinct.
 fn login_call_ok(call: &str) -> bool {
@@ -925,11 +925,11 @@ mod tests {
             "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL1AABC\" at 14012.9"
         );
         assert_eq!(
-            click_line_at("K1\"ZT", 7030.0, "0000"),
-            "To ALL de SKIMMER <0000Z> : Clicked on \"K1AXZT\" at 7030.0"
+            click_line_at("K1\"XT", 7030.0, "0000"),
+            "To ALL de SKIMMER <0000Z> : Clicked on \"K1AXXT\" at 7030.0"
         );
-        assert!(is_announcement(&click_line("K1AXZT", 7030.0)));
-        assert!(!ClientFilter::default().allows(&click_line("K1AXZT", 7030.0)));
+        assert!(is_announcement(&click_line("K1AXXT", 7030.0)));
+        assert!(!ClientFilter::default().allows(&click_line("K1AXXT", 7030.0)));
     }
 
     use super::*;
@@ -1025,7 +1025,7 @@ mod tests {
             let _ = session(socket, incoming.subscribe(), past, &who, None).await;
         });
         let (mut lines, mut write) = read_prompt_and_call(addr, "W8AXAA").await;
-        let line = spot("W1AW", "CQ CQ DE W1AW W1AW", SkimQuality::Valid);
+        let line = spot("W1AXXY", "CQ CQ DE W1AXXY W1AXXY", SkimQuality::Valid);
         history.lock().push(line.clone());
         tx.send(line.clone()).unwrap();
         let mut got = String::new();
@@ -1034,7 +1034,7 @@ mod tests {
         let parsed = parse_skimmer_spot(got).unwrap_or_else(|| panic!("{got}"));
         assert_eq!(parsed.spotter, "N0CALL-#");
         assert!((parsed.frequency_khz - 7000.4).abs() < 0.05);
-        assert_eq!(parsed.call, "W1AW");
+        assert_eq!(parsed.call, "W1AXXY");
         assert_eq!(parsed.snr_db, 24);
         assert_eq!(parsed.wpm, 18);
         assert_eq!(parsed.activity, "CQ");
@@ -1059,7 +1059,7 @@ mod tests {
         assert!(ack.contains("BUSTED"), "{ack}");
         let mut prompt = String::new();
         lines.read_line(&mut prompt).await.unwrap();
-        tx.send(spot("W1AW", "CQ DE W1AW", SkimQuality::Valid))
+        tx.send(spot("W1AXXY", "CQ DE W1AXXY", SkimQuality::Valid))
             .unwrap();
         let hidden = timeout(
             Duration::from_millis(150),
@@ -1070,7 +1070,7 @@ mod tests {
             hidden.is_err(),
             "a VALID spot must stay off a BUSTED filter"
         );
-        tx.send(spot("W1AXAX", "CQ DE W1AXAX", SkimQuality::Busted))
+        tx.send(spot("W1AXXZ", "CQ DE W1AXXZ", SkimQuality::Busted))
             .unwrap();
         let mut bust = String::new();
         lines.read_line(&mut bust).await.unwrap();
@@ -1119,10 +1119,10 @@ mod tests {
                 });
             }
         });
-        let (mut lines, mut write) = read_prompt_and_call(addr, "W1AW").await;
+        let (mut lines, mut write) = read_prompt_and_call(addr, "W1AXXY").await;
         for line in [
-            "SKIMMER/STATUS S52AB 14017.0 DUPE",
-            "skimmer/status vp8ldx/p 14025.0 newcty",
+            "SKIMMER/STATUS S52XB 14017.0 DUPE",
+            "skimmer/status vp8xdx/p 14025.0 newcty",
             "SKIMMER/STATUS K1ABC 7025.0 NOTCFM",
             "SKIMMER/STATUS K1ABC 7025.0 NONE",
         ] {
@@ -1139,7 +1139,7 @@ mod tests {
             .iter()
             .map(|mark| (mark.call.as_str(), mark.code.as_str()))
             .collect();
-        assert_eq!(codes, vec![("S52AB", "DUPE"), ("VP8ALDX", "NEWCTY")]);
+        assert_eq!(codes, vec![("S52XB", "DUPE"), ("VP8AXDX", "NEWCTY")]);
         assert!((marks[0].khz - 14017.0).abs() < 1e-9);
 
         write.write_all(b"SKIMMER/STOP\r\n").await.unwrap();
@@ -1155,11 +1155,11 @@ mod tests {
         assert!(held.is_err(), "no spots while stopped");
         write.write_all(b"SKIMMER/START\r\n").await.unwrap();
         lines.read_line(&mut String::new()).await.unwrap();
-        tx.send(spot("W1AW", "CQ DE W1AW", SkimQuality::Valid))
+        tx.send(spot("W1AXXY", "CQ DE W1AXXY", SkimQuality::Valid))
             .unwrap();
         let mut got = String::new();
         lines.read_line(&mut got).await.unwrap();
-        assert_eq!(parse_skimmer_spot(got.trim()).unwrap().call, "W1AW");
+        assert_eq!(parse_skimmer_spot(got.trim()).unwrap().call, "W1AXXY");
 
         write
             .write_all(b"SKIMMER/LO_FREQ 7020000\r\n")
@@ -1190,7 +1190,7 @@ mod tests {
                 });
             }
         });
-        let (mut a_lines, _a_write) = read_prompt_and_call(addr, "W1AW").await;
+        let (mut a_lines, _a_write) = read_prompt_and_call(addr, "W1AXXY").await;
         let (mut b_lines, _b_write) = read_prompt_and_call(addr, "N7AXZR").await;
         tx.send(spot("K8AXLR", "CQ DE K8AXLR K8AXLR", SkimQuality::Valid))
             .unwrap();
@@ -1316,7 +1316,7 @@ mod tests {
         filter.call_pattern = Some("W1*".into());
         filter.wpm_min = Some(15);
         filter.wpm_max = Some(25);
-        let line = spot("W1AW", "CQ DE W1AW", SkimQuality::Valid);
+        let line = spot("W1AXXY", "CQ DE W1AXXY", SkimQuality::Valid);
         assert!(filter.allows(&line), "{line}");
         filter.call_pattern = Some("K*".into());
         assert!(!filter.allows(&line));
@@ -1396,7 +1396,7 @@ mod tests {
         }
         assert_eq!(seen, 1, "the first spot came {seen} times");
         // A later, new spot still comes through live.
-        let _ = tx.send(spot("W1AW", "CQ DE W1AW W1AW", SkimQuality::Valid));
+        let _ = tx.send(spot("W1AXXY", "CQ DE W1AXXY W1AXXY", SkimQuality::Valid));
     }
 
     #[tokio::test]
@@ -1408,7 +1408,7 @@ mod tests {
         for n in 0..25 {
             history
                 .lock()
-                .push(spot("W1AW", &format!("CQ DE W1AW {n}"), SkimQuality::Valid));
+                .push(spot("W1AXXY", &format!("CQ DE W1AXXY {n}"), SkimQuality::Valid));
         }
         let past = Arc::clone(&history);
         let who = identity();
@@ -1484,20 +1484,20 @@ mod tests {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
         // What a TS-2000 with auto-info on produced: dial read as 3 Hz.
         for khz in [-0.2, 0.3, 0.7, 1.6, 2.1, 7.026e25, f64::NAN] {
-            assert!(!gate.admit(&heard("W1AW", khz, true), t0), "{khz}");
+            assert!(!gate.admit(&heard("W1AXXY", khz, true), t0), "{khz}");
         }
-        assert!(gate.admit(&heard("W1AW", 136.5, true), t0));
-        assert!(gate.admit(&heard("W1AW", 10_368_100.0, true), t0));
+        assert!(gate.admit(&heard("W1AXXY", 136.5, true), t0));
+        assert!(gate.admit(&heard("W1AXXY", 10_368_100.0, true), t0));
     }
 
     #[test]
     fn logins_with_a_cluster_ssid_are_accepted() {
         for call in [
-            "W1AW", "W1AW-1", "W1AW-2", "W1AW-15", "W4/W1AW", "W1AW/P", "W1AW/P-1",
+            "W1AXXY", "W1AXXY-1", "W1AXXY-2", "W1AXXY-15", "W4/W1AXXY", "W1AXXY/P", "W1AXXY/P-1",
         ] {
             assert!(login_call_ok(call), "{call}");
         }
-        for call in ["W1AW-", "W1AW-123", "W1AW-X", "-1", "HELLO"] {
+        for call in ["W1AXXY-", "W1AXXY-123", "W1AXXY-X", "-1", "HELLO"] {
             assert!(!login_call_ok(call), "{call}");
         }
     }

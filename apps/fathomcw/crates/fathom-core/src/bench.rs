@@ -9,6 +9,7 @@ use crate::analyze::{analyze_audio, AnalyzeOptions};
 use crate::callsign::extract_sending_calls;
 use crate::decode::{char_accuracy, levenshtein};
 use crate::generate::{add_qrn, key_click_images, render_audio, Fist, Station};
+use crate::quality::{ConfirmConfig, CopyLedger, MasterList};
 
 #[derive(Clone, Debug)]
 pub struct BenchRow {
@@ -19,10 +20,15 @@ pub struct BenchRow {
     pub cer: f32,
     /// Fraction of planted calls copied on the right frequency.
     pub call_rate: f32,
-    /// Spots that are not an exact planted call, over spots emitted.
+    /// Published spots that are not an exact planted call, over spots
+    /// published. A spot is published as it would be live: once the copy
+    /// ledger confirms it (two copies, or one for a call in the prior list).
     pub false_rate: f32,
-    /// Spots one character off a planted call, over spots emitted.
+    /// Published spots one character off a planted call, over spots published.
     pub busted_rate: f32,
+    /// Spots the decoder emitted that are not an exact planted call, over
+    /// spots emitted, before the confirmation rule.
+    pub raw_false_rate: f32,
     /// Mean seconds until the planted call is complete. None if nobody was copied.
     pub first_spot_sec: Option<f32>,
 }
@@ -67,7 +73,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "+18 dB, 22 WPM machine",
         rate,
         seconds,
-        &one("CQ DE W1AW K", "W1AW", 1200.0, 22.0, 18.0, rate),
+        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, 18.0, rate),
         &[],
         false,
     ));
@@ -76,7 +82,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "0 dB in 500 Hz",
         rate,
         seconds,
-        &one("CQ DE W1AW K", "W1AW", 1200.0, 22.0, 0.0, rate),
+        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, 0.0, rate),
         &[],
         false,
     ));
@@ -85,7 +91,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "-8 dB in 500 Hz",
         rate,
         seconds,
-        &one("CQ DE W1AW K", "W1AW", 1200.0, 22.0, -8.0, rate),
+        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -8.0, rate),
         &[],
         false,
     ));
@@ -94,7 +100,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         "-15 dB in 500 Hz",
         rate,
         seconds,
-        &one("CQ DE W1AW K", "W1AW", 1200.0, 22.0, -15.0, rate),
+        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -15.0, rate),
         &[],
         false,
     ));
@@ -128,18 +134,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         &[],
         false,
     ));
-    let mut faded = one("CQ DE NQ7AXZI K", "NQ7AXZI", 1300.0, 20.0, 8.0, rate);
-    faded[0].qsb_hz = 0.4;
-    faded[0].qsb_depth = 0.75;
-    rows.push(run(
-        "qsb",
-        "0.4 Hz fade, depth 0.75, +8 dB",
-        rate,
-        seconds,
-        &faded,
-        &[],
-        false,
-    ));
+    rows.push(qsb_row(rate, 14.0));
     rows.push(run(
         "qrn",
         "+10 dB plus 8 static crashes/s",
@@ -155,13 +150,13 @@ pub fn bench_rows() -> Vec<BenchRow> {
         rate,
         seconds,
         &[
-            machine(&fmt_cq("W1AW"), 1000.0, 24.0, snr_500(6.0, rate), 11),
+            machine(&fmt_cq("W1AXXY"), 1000.0, 24.0, snr_500(6.0, rate), 11),
             machine(&fmt_cq("K8AXLR"), 1070.0, 28.0, snr_500(6.0, rate), 12),
         ],
         &[],
         false,
     ));
-    let mut chirpy = one("CQ DE K1AXZT K", "K1AXZT", 1400.0, 26.0, 8.0, rate);
+    let mut chirpy = one("CQ DE K1AXXT K", "K1AXXT", 1400.0, 26.0, 8.0, rate);
     chirpy[0].chirp_hz = 45.0;
     chirpy[0].clicks = true;
     rows.push(run(
@@ -182,7 +177,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
         &[],
         false,
     ));
-    let weak = one("CQ DE W1AW K", "W1AW", 1200.0, 22.0, -6.0, rate);
+    let weak = one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -6.0, rate);
     rows.push(run(
         "weak-6",
         "-6 dB, no call list",
@@ -194,11 +189,11 @@ pub fn bench_rows() -> Vec<BenchRow> {
     ));
     rows.push(run(
         "weak-6-master",
-        "-6 dB, W1AW in the prior",
+        "-6 dB, W1AXXY in the prior",
         rate,
         seconds,
         &weak,
-        &["W1AW".into()],
+        &["W1AXXY".into()],
         false,
     ));
     rows.push(ghost_row());
@@ -217,16 +212,13 @@ fn ghost_row() -> BenchRow {
     };
     let analysis = analyze_audio(&audio, 8_000, &opts);
     let plant = Plant {
-        call: "W1AW".into(),
+        call: "W1AXXY".into(),
         text: images[0].text.clone(),
         freq_hz: 750.0,
     };
-    score(
-        "ghosts",
-        "one carrier plus nine key-click images",
-        &[plant],
-        &analysis,
-    )
+    let mut tally = Tally::default();
+    tally.add(&[plant], &analysis, &[]);
+    tally.row("ghosts", "one carrier plus nine key-click images")
 }
 
 fn one(text: &str, call: &str, freq: f32, wpm: f32, snr_db: f32, rate: u32) -> Vec<Station> {
@@ -240,9 +232,23 @@ fn fmt_cq(call: &str) -> String {
 
 fn pileup(rate: u32) -> Vec<Station> {
     let specs = [
-        ("W1AW", "CQ TEST DE W1AW", 600.0, 28.0, 10.0, Fist::Machine),
-        ("K8AXLR", "W1AW DE K8AXLR 599 5", 980.0, 32.0, 4.0, Fist::Paddle),
-        ("N7AXZR", "CQ TEST DE N7AXZR", 1400.0, 22.0, 0.0, Fist::Straight),
+        ("W1AXXY", "CQ TEST DE W1AXXY", 600.0, 28.0, 10.0, Fist::Machine),
+        (
+            "K8AXLR",
+            "W1AXXY DE K8AXLR 599 5",
+            980.0,
+            32.0,
+            4.0,
+            Fist::Paddle,
+        ),
+        (
+            "N7AXZR",
+            "CQ TEST DE N7AXZR",
+            1400.0,
+            22.0,
+            0.0,
+            Fist::Straight,
+        ),
         (
             "K6AXSS",
             "N7AXZR DE K6AXSS 599 10",
@@ -251,10 +257,10 @@ fn pileup(rate: u32) -> Vec<Station> {
             8.0,
             Fist::Machine,
         ),
-        ("NQ7AXZI", "CQ TEST DE NQ7AXZI", 2100.0, 18.0, -4.0, Fist::Paddle),
+        ("NQ7X", "CQ TEST DE NQ7X", 2100.0, 18.0, -4.0, Fist::Paddle),
         (
             "W8AXAA",
-            "NQ7AXZI DE W8AXAA 599 15",
+            "NQ7X DE W8AXAA 599 15",
             2500.0,
             30.0,
             6.0,
@@ -311,15 +317,129 @@ fn run(
         ..AnalyzeOptions::default()
     };
     let analysis = analyze_audio(&audio, rate, &opts);
-    score(name, detail, &plants(stations), &analysis)
+    let mut tally = Tally::default();
+    tally.add(&plants(stations), &analysis, prior);
+    tally.row(name, detail)
 }
 
-fn score(
-    name: &str,
-    detail: &str,
-    planted: &[Plant],
-    analysis: &crate::analyze::Analysis,
-) -> BenchRow {
+/// The fading scenario over four calls and four points in the fade cycle,
+/// so the score does not hang on where one call's letters fall in the fade.
+/// Each call is sent twice, as a station calling CQ does, and the clip is
+/// long enough for both.
+fn qsb_row(rate: u32, seconds: f32) -> BenchRow {
+    let mut tally = Tally::default();
+    for (k, call) in ["NQ7X", "K1ABC", "W9AXYZ", "KD9AXTE"].into_iter().enumerate() {
+        for quarter in 0..4 {
+            let text = format!("CQ DE {call} {call} K");
+            let mut station = machine(&text, 1300.0, 20.0, snr_500(8.0, rate), 3 + k as u64);
+            station.qsb_hz = 0.4;
+            station.qsb_depth = 0.75;
+            station.qsb_phase = quarter as f32 * std::f32::consts::FRAC_PI_2;
+            let stations = [station];
+            let audio = render_audio(&stations, rate, seconds, 0.02, 99 + quarter);
+            let opts = AnalyzeOptions {
+                time_utc: Some("1200".into()),
+                dial_khz: 7_000.0,
+                max_channels: 24,
+                ..AnalyzeOptions::default()
+            };
+            let analysis = analyze_audio(&audio, rate, &opts);
+            tally.add(&plants(&stations), &analysis, &[]);
+        }
+    }
+    tally.row(
+        "qsb",
+        "0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases",
+    )
+}
+
+/// Counts over one or more runs of a scenario.
+#[derive(Default)]
+struct Tally {
+    planted: usize,
+    cer_sum: f32,
+    copied: usize,
+    firsts: Vec<f32>,
+    published: usize,
+    false_n: usize,
+    busted_n: usize,
+    emitted: usize,
+    raw_false: usize,
+}
+
+impl Tally {
+    fn add(&mut self, planted: &[Plant], analysis: &crate::analyze::Analysis, prior: &[String]) {
+        let (cer_sum, copied, firsts) = copy_score(planted, analysis);
+        self.planted += planted.len();
+        self.cer_sum += cer_sum;
+        self.copied += copied;
+        self.firsts.extend(firsts);
+        self.emitted += analysis.spots.len();
+        self.raw_false += analysis
+            .spots
+            .iter()
+            .filter(|spot| !is_planted(planted, spot))
+            .count();
+        // What goes out live: only spots the copy ledger confirms.
+        let master = MasterList::parse(&prior.join("\n"));
+        let update = CopyLedger::default().observe(
+            &analysis.spots,
+            1_000_000,
+            &master,
+            &ConfirmConfig::default(),
+        );
+        for spot in update.spots.iter().filter(|spot| spot.confirmed) {
+            self.published += 1;
+            if is_planted(planted, spot) {
+                continue;
+            }
+            self.false_n += 1;
+            let bust = planted.iter().any(|plant| {
+                levenshtein(&plant.call, &spot.callsign) == 1
+                    && (plant.freq_hz - spot.frequency_hz).abs() < 80.0
+            });
+            if bust {
+                self.busted_n += 1;
+            }
+        }
+    }
+
+    fn row(self, name: &str, detail: &str) -> BenchRow {
+        let n = self.planted.max(1) as f32;
+        let rate = |count: usize, of: usize| {
+            if of == 0 {
+                0.0
+            } else {
+                count as f32 / of as f32
+            }
+        };
+        BenchRow {
+            scenario: name.into(),
+            detail: detail.into(),
+            stations: self.planted,
+            cer: self.cer_sum / n,
+            call_rate: self.copied as f32 / n,
+            false_rate: rate(self.false_n, self.published),
+            busted_rate: rate(self.busted_n, self.published),
+            raw_false_rate: rate(self.raw_false, self.emitted),
+            first_spot_sec: if self.firsts.is_empty() {
+                None
+            } else {
+                Some(self.firsts.iter().sum::<f32>() / self.firsts.len() as f32)
+            },
+        }
+    }
+}
+
+fn is_planted(planted: &[Plant], spot: &crate::spot::Spot) -> bool {
+    planted.iter().any(|plant| {
+        plant.call == spot.callsign && (plant.freq_hz - spot.frequency_hz).abs() < 80.0
+    })
+}
+
+/// CER summed over the planted stations, how many had their call copied,
+/// and when each call was first complete.
+fn copy_score(planted: &[Plant], analysis: &crate::analyze::Analysis) -> (f32, usize, Vec<f32>) {
     let mut cer_sum = 0.0f32;
     let mut copied = 0usize;
     let mut firsts = Vec::new();
@@ -347,48 +467,7 @@ fn score(
             }
         }
     }
-    let spots = analysis.spots.len();
-    let mut false_n = 0usize;
-    let mut busted_n = 0usize;
-    for spot in &analysis.spots {
-        let exact = planted.iter().any(|plant| {
-            plant.call == spot.callsign && (plant.freq_hz - spot.frequency_hz).abs() < 80.0
-        });
-        if exact {
-            continue;
-        }
-        false_n += 1;
-        let bust = planted.iter().any(|plant| {
-            levenshtein(&plant.call, &spot.callsign) == 1
-                && (plant.freq_hz - spot.frequency_hz).abs() < 80.0
-        });
-        if bust {
-            busted_n += 1;
-        }
-    }
-    let n = planted.len().max(1) as f32;
-    BenchRow {
-        scenario: name.into(),
-        detail: detail.into(),
-        stations: planted.len(),
-        cer: cer_sum / n,
-        call_rate: copied as f32 / n,
-        false_rate: if spots == 0 {
-            0.0
-        } else {
-            false_n as f32 / spots as f32
-        },
-        busted_rate: if spots == 0 {
-            0.0
-        } else {
-            busted_n as f32 / spots as f32
-        },
-        first_spot_sec: if firsts.is_empty() {
-            None
-        } else {
-            Some(firsts.iter().sum::<f32>() / firsts.len() as f32)
-        },
-    }
+    (cer_sum, copied, firsts)
 }
 
 fn first_copy(channel: &crate::analyze::ChannelResult, call: &str) -> Option<f32> {
@@ -409,7 +488,7 @@ fn first_copy(channel: &crate::analyze::ChannelResult, call: &str) -> Option<f32
 #[must_use]
 pub fn bench_table() -> String {
     let mut out = String::from(
-        "| Scenario | What it is | CER | Call copy | False spots | Busted spots | Time to first spot |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n",
+        "| Scenario | What it is | CER | Call copy | False spots | Busted spots | False before confirming | Time to first spot |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     for row in bench_rows() {
         let first = row
@@ -417,13 +496,14 @@ pub fn bench_table() -> String {
             .map(|sec| format!("{sec:.2} s"))
             .unwrap_or_else(|| "—".into());
         out.push_str(&format!(
-            "| {} | {} | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {first} |\n",
+            "| {} | {} | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {first} |\n",
             row.scenario,
             row.detail,
             row.cer * 100.0,
             row.call_rate * 100.0,
             row.false_rate * 100.0,
             row.busted_rate * 100.0,
+            row.raw_false_rate * 100.0,
             first = first,
         ));
     }
@@ -438,7 +518,7 @@ pub fn bench_cpu(sample_rate: u32, seconds: f32) -> CpuRow {
     let count = 16usize;
     for i in 0..count {
         let freq = 800.0 + (nyquist - 1600.0) * i as f32 / (count as f32 - 1.0);
-        let call = ["W1AW", "K8AXLR", "N7AXZR", "K6AXSS", "NQ7AXZI", "W8AXAA"][i % 6];
+        let call = ["W1AXXY", "K8AXLR", "N7AXZR", "K6AXSS", "NQ7X", "W8AXAA"][i % 6];
         stations.push(machine(
             &format!("CQ DE {call} {call} K"),
             freq,
@@ -495,7 +575,7 @@ mod tests {
         assert_eq!(analysis.channels.len(), 1, "{:?}", analysis.channels);
         assert!((analysis.channels[0].frequency_hz - 750.0).abs() < 20.0);
         assert_eq!(analysis.spots.len(), 1);
-        assert_eq!(analysis.spots[0].callsign, "W1AW");
+        assert_eq!(analysis.spots[0].callsign, "W1AXXY");
         let row = bench_rows()
             .into_iter()
             .find(|row| row.scenario == "ghosts")

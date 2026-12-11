@@ -1,6 +1,6 @@
 //! Score a decoded practice tape against its published text.
 //!
-//! W1AW answer files mix ordinary punctuation with a few control bytes that
+//! The practice answer files mix ordinary punctuation with a few control bytes that
 //! the keyer sends as prosigns. `=` and 0x89 are BT, `<` and 0x83 are AR.
 //! Morse has no case, so the comparison is uppercase.
 
@@ -19,7 +19,7 @@ pub struct PracticeCopy {
 /// Decode one real carrier and score it against `expected`.
 ///
 /// The carrier nearest 750 Hz wins when it has any text. That is the sidetone
-/// W1AW publishes for these files. Any other tone is a harmonic or a click.
+/// the practice files are published with. Any other tone is a harmonic or a click.
 #[must_use]
 pub fn score_practice(samples: &[f32], sample_rate: u32, expected: &str) -> PracticeCopy {
     let channel = decode_practice_channel(samples, sample_rate);
@@ -95,7 +95,7 @@ pub fn practice_word_accuracy(decoded: &str, expected: &str) -> f32 {
     (1.0 - dist as f32 / want.len() as f32).max(0.0)
 }
 
-/// Uppercase, map W1AW prosign bytes onto the characters the decoder emits.
+/// Uppercase, map the answer files' prosign bytes onto the characters the decoder emits.
 #[must_use]
 pub fn normalize_practice(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

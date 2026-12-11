@@ -35,6 +35,9 @@ pub struct Station {
     pub qsb_hz: f32,
     /// Depth 0..1. 0.7 dips the carrier to 30% amplitude.
     pub qsb_depth: f32,
+    /// Where in its cycle the fade starts, in radians. 0 starts at the
+    /// middle of the swing, heading up.
+    pub qsb_phase: f32,
     pub seed: u64,
     pub fist: Fist,
     /// Frequency change from the start of the buffer to the end, in hertz.
@@ -58,6 +61,7 @@ impl Station {
             jitter: 0.0,
             qsb_hz: 0.0,
             qsb_depth: 0.0,
+            qsb_phase: 0.0,
             seed: 1,
             fist: Fist::Machine,
             chirp_hz: 0.0,
@@ -293,8 +297,12 @@ fn keying_envelope(n: usize, sr: u32, station: &Station) -> Vec<f32> {
         let depth = station.qsb_depth.clamp(0.0, 0.95);
         for (i, sample) in env.iter_mut().enumerate() {
             let time = i as f32 / sr_f;
-            let fade =
-                1.0 - depth * 0.5 * (1.0 - (std::f32::consts::TAU * station.qsb_hz * time).sin());
+            let fade = 1.0
+                - depth
+                    * 0.5
+                    * (1.0
+                        - (std::f32::consts::TAU * station.qsb_hz * time + station.qsb_phase)
+                            .sin());
             *sample *= fade;
         }
     }
@@ -395,7 +403,7 @@ fn edge_gain(k: usize, len: usize, rise: usize) -> f32 {
 /// other stations: same text, same seed, lower level.
 #[must_use]
 pub fn key_click_images() -> Vec<Station> {
-    let text = "CQ DE W1AW W1AW K";
+    let text = "CQ DE W1AXXY W1AXXY K";
     let mut stations = Vec::new();
     for (df, snr) in [
         (0.0, 36.0),
@@ -479,7 +487,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "CQ CQ DE W1AW W1AW K",
+            "CQ CQ DE W1AXXY W1AXXY K",
             1340.0,
             22.0,
             18.0,
@@ -489,7 +497,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "K1AXZT DE NQ7AXZI 599 K",
+            "K1AXXT DE NQ7X 599 K",
             1780.0,
             27.0,
             14.0,
@@ -540,6 +548,7 @@ fn station(
         jitter: 0.0,
         qsb_hz,
         qsb_depth: if qsb_hz > 0.0 { 0.4 } else { 0.0 },
+        qsb_phase: 0.0,
         seed,
         fist,
         chirp_hz: 0.0,

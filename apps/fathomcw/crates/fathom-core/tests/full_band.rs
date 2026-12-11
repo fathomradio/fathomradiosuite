@@ -34,7 +34,7 @@ fn full_band_decodes_every_speed_and_fist() {
         };
         let wpm_error = (channel.wpm - station.wpm).abs() / station.wpm;
         let spotted = analysis.spots.iter().any(|spot| spot.callsign == station.callsign);
-        let lost_de = station.callsign == "NQ7AXZI" && !channel.text.split_whitespace().any(|word| word == "DE");
+        let lost_de = station.callsign == "NQ7X" && !channel.text.split_whitespace().any(|word| word == "DE");
         if freq_error >= 40.0 || accuracy < accuracy_floor || wpm_error >= wpm_fraction || !spotted || lost_de {
             failures.push(format!(
                 "{} {:?} freq {:.0} (want {:.0}) wpm {:.1} (want {:.0}) acc {accuracy:.2} spot {spotted}\n  got:  {}\n  want: {}",

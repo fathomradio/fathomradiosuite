@@ -261,7 +261,7 @@ fn a_weak_station_100_hz_from_a_loud_one_is_copied() {
     for seed in 0..4u64 {
         let side = if seed % 2 == 0 { 100.0 } else { -100.0 };
         let mut weak = Station::new(
-            "CQ JA1AZLO JA1AZLO TEST CQ JA1AZLO JA1AZLO TEST",
+            "CQ JA1AXLO JA1AXLO TEST CQ JA1AXLO JA1AXLO TEST",
             700.0 + side,
             20.0,
             in_500(12.0),
@@ -274,7 +274,7 @@ fn a_weak_station_100_hz_from_a_loud_one_is_copied() {
         let audio = render_audio(&[loud, weak], 8_000, 14.0, 0.02, 300 + seed);
         for spot in &analyze_audio(&audio, 8_000, &opts).spots {
             match spot.callsign.as_str() {
-                "JA1AZLO" => copied += 1,
+                "JA1AXLO" => copied += 1,
                 "K1ABC" => {}
                 other => wrong.push(format!("{other} at {:.0} Hz", spot.frequency_hz)),
             }
@@ -319,7 +319,7 @@ fn a_weak_station_between_two_loud_ones_is_copied() {
         high.hard = true;
         high.start_sec = 0.4;
         let mut weak = Station::new(
-            "CQ W0AAIH W0AAIH TEST CQ W0AAIH W0AAIH TEST",
+            "CQ W0AXIH W0AXIH TEST CQ W0AXIH W0AXIH TEST",
             800.0,
             20.0,
             in_500(8.0),
@@ -328,7 +328,7 @@ fn a_weak_station_between_two_loud_ones_is_copied() {
         weak.start_sec = 0.6;
         let audio = render_audio(&[low, high, weak], 8_000, 14.0, 0.02, 300 + seed);
         let analysis = analyze_audio(&audio, 8_000, &opts);
-        if analysis.spots.iter().any(|s| s.callsign == "W0AAIH") {
+        if analysis.spots.iter().any(|s| s.callsign == "W0AXIH") {
             copied += 1;
         }
         for ch in &analysis.channels {
@@ -391,9 +391,9 @@ fn stations_keyed_in_step_with_their_own_calls_are_kept() {
     };
     let calls = [
         ("K1ABC", 700.0, 35.0),
-        ("W4AKXY", 1_500.0, 26.0),
-        ("N2AQRP", 2_100.0, 24.0),
-        ("VE3AXEJ", 2_600.0, 17.0),
+        ("W4AXKY", 1_500.0, 26.0),
+        ("N2AXRP", 2_100.0, 24.0),
+        ("VE3AXXJ", 2_600.0, 17.0),
     ];
     for seed in 0..3u64 {
         let stations: Vec<Station> = calls
@@ -420,7 +420,7 @@ fn stations_keyed_in_step_with_their_own_calls_are_kept() {
             .collect();
         assert_eq!(
             spotted,
-            ["K1ABC", "N2AQRP", "VE3AXEJ", "W4AKXY"],
+            ["K1ABC", "N2AXRP", "VE3AXXJ", "W4AXKY"],
             "seed {seed}: {rows:?}"
         );
     }

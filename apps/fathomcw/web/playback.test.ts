@@ -41,7 +41,7 @@ test("chunk characters move to recording time and keep only their window", () =>
     { ch: "C", timeSec: 88 },
     { ch: "D", timeSec: 89 },
   ])
-  assert.equal(joinChars(trimChars(timed("  K1AXZT ", 0))), "K1AXZT")
+  assert.equal(joinChars(trimChars(timed("  K1AXXT ", 0))), "K1AXXT")
 })
 
 test("appending squeezes blanks and adds a missing space", () => {
@@ -61,14 +61,14 @@ test("stitched chunks keep timed copy aligned with the text", () => {
     chars: timed(text, start),
     callsigns: [],
   })
-  let merged = mergeChannels([], [channel("CQ CQ DE W8AXAA", 0), channel("TEST K1AXZT", 1, 1500)])
+  let merged = mergeChannels([], [channel("CQ CQ DE W8AXAA", 0), channel("TEST K1AXXT", 1, 1500)])
   merged = mergeChannels(merged, [channel("W8AXAA K", 88, 930)])
   assert.equal(merged.length, 2)
   assert.equal(merged[0].text, "CQ CQ DE W8AXAA W8AXAA K")
   assert.equal(joinChars(merged[0].chars!), merged[0].text)
-  assert.equal(merged[0].chars!.at(-1)!.timeSec, 88 + 5 * 0.5)
+  assert.equal(merged[0].chars!.at(-1)!.timeSec, 88 + 6 * 0.5)
   // A chunk without timing falls back to plain text.
   merged = mergeChannels(merged, [{ ...channel("TU", 0, 1490), chars: undefined }])
-  assert.equal(merged[1].text, "TEST K1AXZT TU")
+  assert.equal(merged[1].text, "TEST K1AXXT TU")
   assert.equal(merged[1].chars, undefined)
 })

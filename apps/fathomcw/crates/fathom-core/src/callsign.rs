@@ -4,8 +4,8 @@
 //! same transmission are usually the station being answered, so they are not
 //! spotted from that carrier.
 
-/// True for ordinary amateur calls: `W1AW`, `N0CALL`, `KH6AABC`, `5B4AXAG`, `9A1A`.
-/// A portable call (`W1AW/4`, `DL/W1AW`) counts by its home call.
+/// True for ordinary amateur calls: `W1AXXY`, `N0CALL`, `KH6AABC`, `5B4XG`, `9A1X`.
+/// A portable call (`W1AXXY/4`, `DL/W1AXXY`) counts by its home call.
 #[must_use]
 pub fn is_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
@@ -13,8 +13,8 @@ pub fn is_callsign(token: &str) -> bool {
     style_a(b) || style_b(b) || style_c(b)
 }
 
-/// The home call inside a portable call: `W1AW` from `W1AW/4`, `DL/W1AW`,
-/// or `W1AW/P`. A token with no `/` is returned as it is.
+/// The home call inside a portable call: `W1AXXY` from `W1AXXY/4`, `DL/W1AXXY`,
+/// or `W1AXXY/P`. A token with no `/` is returned as it is.
 #[must_use]
 pub fn base_call(call: &str) -> &str {
     let call = call.trim();
@@ -27,7 +27,7 @@ pub fn base_call(call: &str) -> &str {
         let b = up.as_bytes();
         style_a(b) || style_b(b) || style_c(b)
     };
-    // `KH6/W1AW`: both halves are call-shaped. The home call is the longer.
+    // `KH6/W1AXXY`: both halves are call-shaped. The home call is the longer.
     parts
         .iter()
         .copied()
@@ -36,9 +36,9 @@ pub fn base_call(call: &str) -> &str {
         .unwrap_or(parts[0])
 }
 
-/// The call as it is sent, portable designator kept: `W1AW/4`, `DL/W1AW`,
-/// `W1AW/P`, `W1AW/QRP`. A part after `/` that is no known designator (noise
-/// such as `W1AW/E`) is dropped, leaving the home call. `None` when there is
+/// The call as it is sent, portable designator kept: `W1AXXY/4`, `DL/W1AXXY`,
+/// `W1AXXY/P`, `W1AXXY/QRP`. A part after `/` that is no known designator (noise
+/// such as `W1AXXY/E`) is dropped, leaving the home call. `None` when there is
 /// no call at all.
 #[must_use]
 pub fn full_call(token: &str) -> Option<String> {
@@ -176,7 +176,7 @@ pub fn call_occurrences(text: &str, call: &str) -> u32 {
 }
 
 /// Calls the station is sending, in order of appearance, portable
-/// designators kept (`W1AW/4`).
+/// designators kept (`W1AXXY/4`).
 #[must_use]
 pub fn extract_sending_calls(text: &str) -> Vec<String> {
     let tokens = tokenize(text);
@@ -211,7 +211,7 @@ fn normalize_call(token: &str) -> Option<String> {
 }
 
 /// One entry per home call. A later copy that carries the designator
-/// (`W1AW/4` after `W1AW`) replaces the bare one.
+/// (`W1AXXY/4` after `W1AXXY`) replaces the bare one.
 fn push_unique(out: &mut Vec<String>, call: String) {
     let home = base_call(&call).to_string();
     if let Some(slot) = out.iter_mut().find(|c| base_call(c) == home) {
@@ -223,7 +223,7 @@ fn push_unique(out: &mut Vec<String>, call: String) {
     out.push(call);
 }
 
-/// The call `sender` is answering, from `K1AXZT DE NQ7AXZI`: the call just before
+/// The call `sender` is answering, from `K1AXXT DE NQ7X`: the call just before
 /// `DE` when the sender is the call after it. `None` for a CQ or a bare call.
 #[must_use]
 pub fn answering(text: &str, sender: &str) -> Option<String> {
@@ -264,7 +264,7 @@ fn style_a(b: &[u8]) -> bool {
 }
 
 fn style_c(b: &[u8]) -> bool {
-    // [A-Z][0-9][0-9][A-Z]{1,3}   e.g. S50A, T88AB, E77AA, V51AB, P29XY.
+    // [A-Z][0-9][0-9][A-Z]{1,3}   e.g. S50X, T88XB, E77XA, V51XB, P29XY.
     // Only where a letter-digit block is its own country (S5 Slovenia, T8
     // Palau); a `K12ABC` or `W10X` is noise, not a call.
     if !(4..=6).contains(&b.len()) {
@@ -278,7 +278,7 @@ fn style_c(b: &[u8]) -> bool {
 }
 
 fn style_b(b: &[u8]) -> bool {
-    // [0-9][A-Z][0-9][A-Z]{1,4}   e.g. 5B4AXAG, 9A1A
+    // [0-9][A-Z][0-9][A-Z]{1,4}   e.g. 5B4XG, 9A1X
     if !(4..=6).contains(&b.len()) {
         return false;
     }
@@ -288,6 +288,19 @@ fn style_b(b: &[u8]) -> bool {
         && b[3..].iter().all(|c| c.is_ascii_alphabetic())
 }
 
+/// A one-by-one call (`K1A`: one letter, one digit, one letter). Real ones
+/// are rare special-event calls, and a fade or a slip makes one out of the
+/// tail of almost any call (`NQ7X` heard as `NTE T7X`), so one needs a copy
+/// more than other calls before it is spotted.
+#[must_use]
+pub fn is_one_by_one(call: &str) -> bool {
+    let base = base_call(call).as_bytes();
+    base.len() == 3
+        && base[0].is_ascii_alphabetic()
+        && base[1].is_ascii_digit()
+        && base[2].is_ascii_alphabetic()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,17 +308,17 @@ mod tests {
     #[test]
     fn letter_digit_digit_calls_count() {
         for call in [
-            "S50A", "T88AB", "E77AA", "V51AB", "P29XY", "A61Q", "Z81X", "S01WS", "T77C/P",
+            "S50X", "T88XB", "E77XA", "V51XB", "P29XY", "A61X", "Z81X", "S01XS", "T77X/P",
         ] {
             assert!(is_plausible_callsign(call), "{call}");
         }
-        assert_eq!(full_call("S50A/P").as_deref(), Some("S50A/P"));
+        assert_eq!(full_call("S50X/P").as_deref(), Some("S50X/P"));
         assert_eq!(
-            extract_sending_calls("CQ TEST DE T88AB T88AB"),
-            vec!["T88AB".to_string()]
+            extract_sending_calls("CQ TEST DE T88XB T88XB"),
+            vec!["T88XB".to_string()]
         );
         // Not a country block on its own, or no country at all.
-        for noise in ["K12ABC", "W10X", "N55AA", "D12AB", "E90A", "Q22AB"] {
+        for noise in ["K12ABC", "W10X", "N55AA", "D12AB", "E90X", "Q22AB"] {
             assert!(!is_plausible_callsign(noise), "{noise}");
         }
     }
@@ -313,15 +326,15 @@ mod tests {
     #[test]
     fn unallocated_prefixes_are_not_plausible() {
         for bust in [
-            "D1ADC", "Q1ABC", "QA1B", "0A1B", "1B1AB", "E9XY", "H5AB", "V1ABC", "Z9AA", "O1AXAW",
+            "D1ADC", "Q1ABC", "QA1B", "0A1B", "1B1AB", "E9XY", "H5AB", "V1ABC", "Z9AA", "O1XY",
             "U5AB", "X4AA",
         ] {
             assert!(!is_plausible_callsign(bust), "{bust}");
         }
         for call in [
             "K1ABC", "DL1AABC", "D2AB", "E7AA", "H4XY", "J8AB", "P4AB", "S5AB", "T8AB", "V5AB",
-            "Z8AB", "1A0KM", "1S1A", "4U1A", "3D2AB", "9A1A", "S0AB", "W1AW/4", "DL/K1ABC",
-            "OH1AXAW", "UA9AABC", "XE1AB",
+            "Z8AB", "1A0XM", "1S1A", "4U1X", "3D2AB", "9A1X", "S0AB", "W1AXXY/4", "DL/K1ABC",
+            "OH1XY", "UA9AABC", "XE1AB",
         ] {
             assert!(is_plausible_callsign(call), "{call}");
         }
@@ -330,7 +343,7 @@ mod tests {
     #[test]
     fn accepts_common_calls() {
         for call in [
-            "W1AW", "K1AXZT", "N7AXZR", "NQ7AXZI", "K8AXLR", "N0CALL", "KH6AABC", "AA1AXZAXZA", "5B4AXAG", "9A1A",
+            "W1AXXY", "K1AXXT", "N7AXZR", "NQ7X", "K8AXLR", "N0CALL", "KH6AABC", "AA1X", "5B4XG", "9A1X",
         ] {
             assert!(is_callsign(call), "{call}");
         }
@@ -346,64 +359,64 @@ mod tests {
     #[test]
     fn sender_is_the_call_after_de() {
         assert_eq!(
-            extract_sending_calls("CQ CQ DE W1AW W1AW K"),
-            vec!["W1AW".to_string()]
+            extract_sending_calls("CQ CQ DE W1AXXY W1AXXY K"),
+            vec!["W1AXXY".to_string()]
         );
         assert_eq!(
-            extract_sending_calls("K1AXZT DE NQ7AXZI 599 14 K"),
-            vec!["NQ7AXZI".to_string()]
+            extract_sending_calls("K1AXXT DE NQ7X 599 14 K"),
+            vec!["NQ7X".to_string()]
         );
-        assert_eq!(extract_sending_calls("W1AW/P"), vec!["W1AW/P".to_string()]);
+        assert_eq!(extract_sending_calls("W1AXXY/P"), vec!["W1AXXY/P".to_string()]);
     }
 
     #[test]
     fn portable_designators_are_kept() {
         assert_eq!(
-            extract_sending_calls("CQ DE K1AXZT/4 K1AXZT/4 K"),
-            vec!["K1AXZT/4"]
+            extract_sending_calls("CQ DE K1AXXT/4 K1AXXT/4 K"),
+            vec!["K1AXXT/4"]
         );
-        assert_eq!(extract_sending_calls("CQ DE DL/W1AW K"), vec!["DL/W1AW"]);
-        assert_eq!(extract_sending_calls("CQ DE VE3/W1AW K"), vec!["VE3/W1AW"]);
-        assert_eq!(extract_sending_calls("DE W1AW/QRP K"), vec!["W1AW/QRP"]);
-        assert_eq!(extract_sending_calls("DE W1AW/MM"), vec!["W1AW/MM"]);
-        assert_eq!(extract_sending_calls("DE W1AW/KH6"), vec!["W1AW/KH6"]);
+        assert_eq!(extract_sending_calls("CQ DE DL/W1AXXY K"), vec!["DL/W1AXXY"]);
+        assert_eq!(extract_sending_calls("CQ DE VE3/W1AXXY K"), vec!["VE3/W1AXXY"]);
+        assert_eq!(extract_sending_calls("DE W1AXXY/QRP K"), vec!["W1AXXY/QRP"]);
+        assert_eq!(extract_sending_calls("DE W1AXXY/MM"), vec!["W1AXXY/MM"]);
+        assert_eq!(extract_sending_calls("DE W1AXXY/KH6"), vec!["W1AXXY/KH6"]);
         // Noise after the slash is not a designator.
-        assert_eq!(extract_sending_calls("DE W1AW/EEE K"), vec!["W1AW"]);
-        assert_eq!(extract_sending_calls("DE W1AW/E K"), vec!["W1AW"]);
+        assert_eq!(extract_sending_calls("DE W1AXXY/EEE K"), vec!["W1AXXY"]);
+        assert_eq!(extract_sending_calls("DE W1AXXY/E K"), vec!["W1AXXY"]);
         // The first copy was bare, the second carried the /4.
-        assert_eq!(extract_sending_calls("DE W1AW DE W1AW/4"), vec!["W1AW/4"]);
-        assert_eq!(base_call("DL/W1AW"), "W1AW");
-        assert_eq!(base_call("KH6/W1AW"), "W1AW");
-        assert_eq!(base_call("W1AW/4"), "W1AW");
-        assert!(is_plausible_callsign("DL/W1AW"));
-        assert_eq!(call_occurrences("CQ DE W1AW/4 W1AW", "W1AW/4"), 2);
+        assert_eq!(extract_sending_calls("DE W1AXXY DE W1AXXY/4"), vec!["W1AXXY/4"]);
+        assert_eq!(base_call("DL/W1AXXY"), "W1AXXY");
+        assert_eq!(base_call("KH6/W1AXXY"), "W1AXXY");
+        assert_eq!(base_call("W1AXXY/4"), "W1AXXY");
+        assert!(is_plausible_callsign("DL/W1AXXY"));
+        assert_eq!(call_occurrences("CQ DE W1AXXY/4 W1AXXY", "W1AXXY/4"), 2);
     }
 
     #[test]
     fn who_is_being_answered() {
         assert_eq!(
-            answering("K1AXZT DE NQ7AXZI 599 K", "NQ7AXZI").as_deref(),
-            Some("K1AXZT")
+            answering("K1AXXT DE NQ7X 599 K", "NQ7X").as_deref(),
+            Some("K1AXXT")
         );
         assert_eq!(
-            answering("K1AXZT/4 DE NQ7AXZI", "NQ7AXZI").as_deref(),
-            Some("K1AXZT/4")
+            answering("K1AXXT/4 DE NQ7X", "NQ7X").as_deref(),
+            Some("K1AXXT/4")
         );
-        assert_eq!(answering("CQ CQ DE NQ7AXZI K", "NQ7AXZI"), None);
-        assert_eq!(answering("NQ7AXZI DE K1AXZT", "NQ7AXZI"), None);
-        assert_eq!(answering("NQ7AXZI", "NQ7AXZI"), None);
+        assert_eq!(answering("CQ CQ DE NQ7X K", "NQ7X"), None);
+        assert_eq!(answering("NQ7X DE K1AXXT", "NQ7X"), None);
+        assert_eq!(answering("NQ7X", "NQ7X"), None);
     }
 
     #[test]
     fn garbage_that_looks_like_a_call_is_not_plausible() {
-        assert!(is_plausible_callsign("W1AW"));
+        assert!(is_plausible_callsign("W1AXXY"));
         assert!(is_plausible_callsign("N0CALL"));
-        assert!(is_plausible_callsign("5B4AXAG"));
+        assert!(is_plausible_callsign("5B4XG"));
         assert!(!is_plausible_callsign("E1EEEE"));
         assert!(!is_plausible_callsign("T1TTTT"));
         assert!(!is_plausible_callsign("A1AAAA"));
         assert!(!is_plausible_callsign("CQ"));
-        assert_eq!(call_occurrences("CQ DE W1AW W1AW K", "W1AW"), 2);
-        assert_eq!(call_occurrences("K1AXZT DE NQ7AXZI", "NQ7AXZI"), 1);
+        assert_eq!(call_occurrences("CQ DE W1AXXY W1AXXY K", "W1AXXY"), 2);
+        assert_eq!(call_occurrences("K1AXXT DE NQ7X", "NQ7X"), 1);
     }
 }

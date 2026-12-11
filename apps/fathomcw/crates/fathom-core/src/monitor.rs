@@ -504,7 +504,7 @@ impl Monitor {
         let mut fresh = Vec::new();
         for spot in analysis.spots {
             // The window ends mid-transmission. A call that is still the last word
-            // may be missing its tail (`DE K6S` while the second S is keyed), so
+            // may be missing its tail (`DE K6AXXS` while the second S is keyed), so
             // wait for the rescan that shows a word gap after it.
             if !call_is_finished(&spot.text, &spot.callsign) {
                 continue;
@@ -731,7 +731,7 @@ mod tests {
         };
         render_audio(
             &[
-                station("CQ CQ DE W1AW W1AW K CQ CQ DE W1AW W1AW K", 500.0, 22.0, 1),
+                station("CQ CQ DE W1AXXY W1AXXY K CQ CQ DE W1AXXY W1AXXY K", 500.0, 22.0, 1),
                 station("CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K", 800.0, 28.0, 2),
                 station("CQ CQ DE N7AXZR N7AXZR K CQ CQ DE N7AXZR N7AXZR K", 1100.0, 18.0, 3),
             ],
@@ -891,17 +891,17 @@ mod tests {
         let mut audio = first;
         audio.extend(second);
         let (channels, _) = feed(&mut m, &audio);
-        let w1aw = channels
+        let w1xy = channels
             .iter()
             .find(|ch| (ch.frequency_hz - 500.0).abs() < 30.0)
-            .expect("W1AW is still decoding");
-        // Each 12 s file sends W1AW twice. One 12 s rescan can only hold two,
+            .expect("W1AXXY is still decoding");
+        // Each 12 s file sends W1AXXY twice. One 12 s rescan can only hold two,
         // so four means the copy carried over from the first file.
-        let calls = w1aw.text.matches("W1AW").count();
+        let calls = w1xy.text.matches("W1AXXY").count();
         assert!(
             calls >= 4,
             "copy should hold both messages: {:?}",
-            w1aw.text
+            w1xy.text
         );
     }
 
@@ -911,7 +911,7 @@ mod tests {
     fn live_spots_wait_for_the_whole_call() {
         let mut m = monitor(7025.0);
         let (_, spots) = feed(&mut m, &band(0.0, 24.0));
-        let real = ["W1AW", "K8AXLR", "N7AXZR"];
+        let real = ["W1AXXY", "K8AXLR", "N7AXZR"];
         for spot in &spots {
             assert!(
                 real.contains(&spot.callsign.as_str()),
@@ -933,7 +933,7 @@ mod tests {
 
     #[test]
     fn a_call_needs_a_word_after_it() {
-        assert!(!call_is_finished("CQ DE K6S", "K6S"));
+        assert!(!call_is_finished("CQ DE K6AXXS", "K6AXXS"));
         assert!(call_is_finished("CQ DE K6AXSS K", "K6AXSS"));
         assert!(call_is_finished("DE K6AXSS/P K", "K6AXSS/P"));
         assert!(!call_is_finished("", "K6AXSS"));

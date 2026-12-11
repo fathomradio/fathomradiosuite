@@ -2612,16 +2612,16 @@ mod tests {
         })
     }
 
-    fn w1aw() -> Spot {
+    fn w1xy() -> Spot {
         Spot {
-            callsign: "W1AW".into(),
+            callsign: "W1AXXY".into(),
             frequency_khz: 7000.4,
             rf_hz: 7_000_400.0,
             frequency_hz: 400.0,
             wpm: 18.0,
             snr_db: 24.0,
             time_utc: "1730".into(),
-            text: "CQ DE W1AW W1AW".into(),
+            text: "CQ DE W1AXXY W1AXXY".into(),
             confirmed: false,
             copies: 0,
             copies_needed: 0,
@@ -2634,20 +2634,20 @@ mod tests {
     fn a_confirmed_upload_stays_off_the_cluster() {
         let state = test_state();
         let mut decoded = analyze_placeholder();
-        decoded.spots = vec![w1aw()];
+        decoded.spots = vec![w1xy()];
         let value = store_local(&state, decoded).unwrap();
         let spots = value["spots"].as_array().unwrap();
         assert!(spots
             .iter()
-            .any(|spot| spot["callsign"] == "W1AW" && spot["confirmed"] == true));
+            .any(|spot| spot["callsign"] == "W1AXXY" && spot["confirmed"] == true));
         assert!(state.spot_history.lock().is_empty());
         let _ = state.spots.subscribe();
-        send_cluster(&state, &[w1aw_confirmed()]);
+        send_cluster(&state, &[w1xy_confirmed()]);
         assert_eq!(state.spot_history.lock().len(), 1);
     }
 
-    fn w1aw_confirmed() -> Spot {
-        let mut spot = w1aw();
+    fn w1xy_confirmed() -> Spot {
+        let mut spot = w1xy();
         spot.confirmed = true;
         spot.copies = 2;
         spot.copies_needed = 2;
@@ -2808,11 +2808,11 @@ mod tests {
         let state = test_state();
         state
             .logger
-            .mark("S52AB", 14017.0, "DUPE", SystemTime::now());
+            .mark("S52XB", 14017.0, "DUPE", SystemTime::now());
         state.logger.set_stopped(true);
         let value = logger_json(&state.logger);
         assert_eq!(value["stopped"], true);
-        assert_eq!(value["marks"][0]["call"], "S52AB");
+        assert_eq!(value["marks"][0]["call"], "S52XB");
         assert_eq!(value["marks"][0]["code"], "DUPE");
     }
 
@@ -3030,9 +3030,9 @@ mod tests {
                     "frequencyHz": 700.0,
                     "wpm": 18.0,
                     "snrDb": 12.0,
-                    "text": "CQ DE W1AW",
+                    "text": "CQ DE W1AXXY",
                     "chars": [],
-                    "callsigns": ["W1AW"]
+                    "callsigns": ["W1AXXY"]
                 }],
                 "spots": [],
                 "bins": 3,
@@ -3049,7 +3049,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let text = frame.to_text().unwrap().to_string();
-        assert!(text.contains("CQ DE W1AW"), "{text}");
+        assert!(text.contains("CQ DE W1AXXY"), "{text}");
         assert!(text.contains("columns"), "{text}");
     }
 

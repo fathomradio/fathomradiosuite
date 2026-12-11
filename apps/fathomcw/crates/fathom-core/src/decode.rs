@@ -271,8 +271,8 @@ fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<
 
 /// A keyed level that swings this much across a copy is a fade. A steady
 /// carrier measures 1.1 to 1.3 even at 0 dB; the bench's 0.4 Hz, 0.75 deep
-/// fade measures about 1.8. A fade can bend a clean-looking copy (NQ7AXZI read
-/// as NZ7AXZI), so the rescues get a look.
+/// fade measures about 1.8. A fade can bend a clean-looking copy (NQ7X read
+/// as NZ7X), so the rescues get a look.
 const FADE_SWING: f32 = 1.5;
 
 /// A silence this many dits long inside a short copy is a fade, not a pause.
@@ -1403,10 +1403,10 @@ mod tests {
 
     #[test]
     fn perfect_square_envelope_roundtrips() {
-        // Build a square envelope for "CQ DE W1AW" at 20 WPM, 1000 Hz envelope rate.
+        // Build a square envelope for "CQ DE W1AXXY" at 20 WPM, 1000 Hz envelope rate.
         let rate = 1000.0f32;
         let unit = (1.2 / 20.0 * rate).round() as usize; // 60 samples
-        let morse = crate::morse::encode_morse("CQ DE W1AW");
+        let morse = crate::morse::encode_morse("CQ DE W1AXXY");
         let mut env = Vec::new();
         // Leading silence so the first element is not glued to t=0.
         env.extend(std::iter::repeat(0.0).take(unit * 4));
@@ -1427,7 +1427,7 @@ mod tests {
         }
         env.extend(std::iter::repeat(0.0).take(unit * 8));
         let decoded = decode_envelope_window(&env, rate, 1.2);
-        assert_eq!(decoded.text, "CQ DE W1AW", "wpm {}", decoded.wpm);
+        assert_eq!(decoded.text, "CQ DE W1AXXY", "wpm {}", decoded.wpm);
         assert!((decoded.wpm - 20.0).abs() < 2.0, "wpm {}", decoded.wpm);
     }
 
@@ -1592,11 +1592,11 @@ mod tests {
 
     #[test]
     fn segment_reader_copies_keying_buried_in_noise() {
-        // "CQ DE W1AW" at 22 WPM, one sample per 5 ms, noise at half the
+        // "CQ DE W1AXXY" at 22 WPM, one sample per 5 ms, noise at half the
         // keyed level per sample: the hard slicer breaks it up.
         let rate = 200.0f32;
         let dit = 11usize;
-        let morse = crate::morse::encode_morse("CQ DE W1AW");
+        let morse = crate::morse::encode_morse("CQ DE W1AXXY");
         let mut key = vec![false; dit * 10];
         for (wi, word) in morse.split(" / ").enumerate() {
             if wi > 0 {
@@ -1632,7 +1632,7 @@ mod tests {
             .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
             .collect();
         let (read, _) = segment_read(&env, rate, 1.2 / 22.0).unwrap();
-        assert!(read.text.contains("W1AW"), "{}", read.text);
+        assert!(read.text.contains("W1AXXY"), "{}", read.text);
     }
 
     #[test]

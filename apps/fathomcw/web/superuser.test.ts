@@ -5,14 +5,14 @@ import { BANDS, bandTarget, rememberBand } from "./src/bands.ts"
 import { DEFAULT_PREFS, exportSettings, readBackup, readPrefs, startingMode, writePrefs } from "./src/prefs.ts"
 
 test("watch list patterns", () => {
-  const rules = parseWatchList("VP8*, */MM  K1A?C\n# friends\nW1AW # club\nbad-entry jA*")
-  assert.deepEqual(rules.map((r) => r.text), ["VP8*", "*/MM", "K1A?C", "W1AW", "JA*"])
-  assert.ok(watched("vp8ldx", rules))
+  const rules = parseWatchList("VP8*, */MM  K1A?C\n# friends\nW1XY # club\nbad-entry jA*")
+  assert.deepEqual(rules.map((r) => r.text), ["VP8*", "*/MM", "K1A?C", "W1AXXY", "JA*"])
+  assert.ok(watched("vp8xdx", rules))
   assert.ok(watched("G4AABC/MM", rules))
   assert.ok(watched("K1ABC", rules))
   assert.ok(!watched("K1ABBC", rules))
   assert.ok(watched("JA1AXYZ", rules))
-  assert.ok(!watched("W1AAWX", rules), "no wildcard means the whole call")
+  assert.ok(!watched("W1AXYX", rules), "no wildcard means the whole call")
   assert.equal(watched("", rules), null)
   assert.deepEqual(parseWatchList(""), [])
 })
@@ -21,12 +21,12 @@ test("alerts fire once per call and frequency per ten minutes, confirmed only", 
   const rules = parseWatchList("VP8*")
   const memory = new Map<string, number>()
   const s = (callsign: string, frequencyKhz: number, confirmed = true) => ({ callsign, frequencyKhz, confirmed })
-  assert.equal(newAlerts([s("VP8ALDX", 7025.1, false)], rules, memory, 0).length, 0)
-  assert.equal(newAlerts([s("VP8ALDX", 7025.1), s("K1ABC", 7030)], rules, memory, 0).length, 1)
-  assert.equal(newAlerts([s("VP8ALDX", 7025.3)], rules, memory, 60_000).length, 0)
-  assert.equal(newAlerts([s("VP8ALDX", 14025)], rules, memory, 60_000).length, 1, "a new band alerts again")
-  assert.equal(newAlerts([s("VP8ALDX", 7025.1)], rules, memory, 11 * 60_000).length, 1)
-  assert.equal(newAlerts([s("VP8ALDX", 7025.1)], [], memory, 0).length, 0)
+  assert.equal(newAlerts([s("VP8AXDX", 7025.1, false)], rules, memory, 0).length, 0)
+  assert.equal(newAlerts([s("VP8AXDX", 7025.1), s("K1ABC", 7030)], rules, memory, 0).length, 1)
+  assert.equal(newAlerts([s("VP8AXDX", 7025.3)], rules, memory, 60_000).length, 0)
+  assert.equal(newAlerts([s("VP8AXDX", 14025)], rules, memory, 60_000).length, 1, "a new band alerts again")
+  assert.equal(newAlerts([s("VP8AXDX", 7025.1)], rules, memory, 11 * 60_000).length, 1)
+  assert.equal(newAlerts([s("VP8AXDX", 7025.1)], [], memory, 0).length, 0)
 })
 
 test("band buttons open on the CW end or where you left the band", () => {

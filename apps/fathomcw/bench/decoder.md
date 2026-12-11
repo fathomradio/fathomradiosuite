@@ -30,27 +30,27 @@ Decoded the way an upload is, in overlapping 90 second slices, the 5 WPM file is
 
 ## Synthetic scenarios
 
-One station per row unless stated. A spot needs the call after `DE`, `CQ`, or `TEST`. Busted spots are 0% in every row.
+One station per row unless stated. A spot needs the call after `DE`, `CQ`, or `TEST`. **False spots** and **Busted spots** count what would go out live: spots the copy ledger confirms (two copies of a call, or one of a call in the prior list; a one-by-one call such as `K1A` needs one more). **False before confirming** counts every spot the decoder emitted.
 
-| Scenario | Description | CER | Call copy | False spots | First spot |
-| --- | --- | ---: | ---: | ---: | ---: |
-| clean | +18 dB, 22 WPM machine | 0% | 100% | 0% | 5.78 s |
-| weak-0 | 0 dB | 0% | 100% | 0% | 5.83 s |
-| weak-6 | -6 dB, no call list | 56% | 100% | 0% | 5.75 s |
-| weak-6-master | -6 dB, call in the Master.scp prior | 56% | 100% | 0% | 5.75 s |
-| weak-8 | -8 dB | 100% | 0% | 0% | — |
-| weak-15 | -15 dB | 100% | 0% | 0% | — |
-| speed-10 | 10 WPM, +8 dB | 0% | 100% | 0% | 8.31 s |
-| speed-50 | 50 WPM, +8 dB | 0% | 100% | 0% | 2.44 s |
-| hand | straight key, 0.22 jitter, +8 dB | 0% | 100% | 0% | 8.34 s |
-| qsb | 0.4 Hz fade, depth 0.75, +8 dB | 67% | 0% | 100% | — |
-| qrn | +10 dB plus 8 static crashes/s | 0% | 100% | 0% | 6.60 s |
-| qrm-70 | two calls 70 Hz apart, +6 dB | 0% | 100% | 0% | 6.26 s |
-| chirp | 45 Hz drift and key clicks, +8 dB | 0% | 100% | 0% | 4.92 s |
-| pileup | six contest exchanges, -4 to +10 dB | 8% | 100% | 0% | 6.01 s |
-| ghosts | one carrier plus nine key-click images | 23% | 100% | 0% | 6.28 s |
+| Scenario | What it is | CER | Call copy | False spots | Busted spots | False before confirming | Time to first spot |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| clean | +18 dB, 22 WPM machine | 0% | 100% | 0% | 0% | 0% | 6.32 s |
+| weak-0 | 0 dB in 500 Hz | 0% | 100% | 0% | 0% | 0% | 6.32 s |
+| weak-8 | -8 dB in 500 Hz | 100% | 0% | 0% | 0% | 0% | — |
+| weak-15 | -15 dB in 500 Hz | 100% | 0% | 0% | 0% | 0% | — |
+| speed-10 | 10 WPM, +8 dB | 0% | 100% | 0% | 0% | 0% | 9.98 s |
+| speed-50 | 50 WPM, +8 dB | 0% | 100% | 0% | 0% | 0% | 2.78 s |
+| hand | straight key, 0.22 jitter, +8 dB | 10% | 100% | 0% | 0% | 0% | 9.42 s |
+| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 18% | 75% | 0% | 0% | 18% | 8.52 s |
+| qrn | +10 dB plus 8 static crashes/s | 0% | 100% | 0% | 0% | 0% | 7.53 s |
+| qrm-70 | two calls 70 Hz apart, +6 dB | 3% | 100% | 0% | 0% | 0% | 6.81 s |
+| chirp | 45 Hz drift and key clicks, +8 dB | 0% | 100% | 0% | 0% | 0% | 4.92 s |
+| pileup | six contest exchanges, -4 to +10 dB | 8% | 83% | 0% | 0% | 20% | 6.38 s |
+| weak-6 | -6 dB, no call list | 33% | 100% | 0% | 0% | 0% | 6.31 s |
+| weak-6-master | -6 dB, W1AXXY in the prior | 33% | 100% | 0% | 0% | 0% | 6.31 s |
+| ghosts | one carrier plus nine key-click images | 31% | 100% | 0% | 0% | 0% | 6.88 s |
 
-The **qsb** row is sensitive to which call is sent: the same fade copies some calls cleanly and busts others into a false spot. Fade handling is on the [roadmap](../docs/ROADMAP.md).
+The **qsb** row is four calls, each sent twice, at four points in the fade cycle (16 runs), so it does not hang on where one call's letters fall in the fade. The troughs sit near -4 dB in 500 Hz, where most of the remaining errors are elements broken by noise. A one-by-one call that a fade makes of a longer call's tail (`NQ7X` heard as `... K7X`) earns no agreement between looks and needs an extra copy before it is spotted.
 
 A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at about half the calls copied at -4 dB, a quarter at -6 dB, and almost none at -8 dB. The live spot ledger also needs two independent copies before a call is published.
 

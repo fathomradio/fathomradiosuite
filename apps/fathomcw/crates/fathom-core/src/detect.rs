@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn finds_two_tones() {
         let stations = vec![
-            Station::new("CQ CQ DE W1AW W1AW K", 700.0, 20.0, 20.0),
+            Station::new("CQ CQ DE W1AXXY W1AXXY K", 700.0, 20.0, 20.0),
             Station::new("CQ DX DE N7AXZR N7AXZR K", 1400.0, 18.0, 16.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 7);
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn two_fists_seventy_hertz_apart_both_stay() {
         let stations = vec![
-            Station::new("CQ TEST DE W1AW W1AW", 1000.0, 24.0, 18.0),
+            Station::new("CQ TEST DE W1AXXY W1AXXY", 1000.0, 24.0, 18.0),
             Station::new("CQ TEST DE K8AXLR K8AXLR", 1070.0, 28.0, 18.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 11);

@@ -115,7 +115,7 @@ const NCDXF_BEACONS: &[&str] = &[
 /// These are the tags loggers and aggregators read on the telnet comment.
 ///
 /// The same rules as the page's spot list (web/src/spots-view.ts): the last
-/// thing the station did wins. `CQ DX DE VP8ALDX` is a CQ. `K1AXZT DE NQ7AXZI`
+/// thing the station did wins. `CQ DX DE VP8AXDX` is a CQ. `K1AXXT DE NQ7X`
 /// after the CQ is an answer, tagged `DE`, the usual skimmer tag for a station
 /// sending its own call without running.
 #[must_use]
@@ -139,7 +139,7 @@ pub fn activity_tag(text: &str, call: &str) -> &'static str {
     let mut last_cq = None;
     let mut last_answer = None;
     for (n, token) in tokens.iter().enumerate() {
-        // A contest CQ is `TEST W1AW`. Reverse-beacon spots tag it CQ as well.
+        // A contest CQ is `TEST W1AXXY`. Reverse-beacon spots tag it CQ as well.
         if *token == "CQ" || *token == "TEST" {
             last_cq = Some(n);
         }
@@ -312,14 +312,14 @@ mod tests {
     #[test]
     fn cluster_line_parses() {
         let spot = Spot {
-            callsign: "W1AW".into(),
+            callsign: "W1AXXY".into(),
             frequency_khz: 7000.62,
             rf_hz: 7_000_620.0,
             frequency_hz: 620.0,
             wpm: 18.2,
             snr_db: 23.6,
             time_utc: "1730".into(),
-            text: "CQ CQ DE W1AW".into(),
+            text: "CQ CQ DE W1AXXY".into(),
             confirmed: true,
             copies: 2,
             copies_needed: 2,
@@ -330,12 +330,12 @@ mod tests {
         let (who, freq, call) = parse_cluster_spot(&line).expect(&line);
         assert_eq!(who, "N0CALL-#");
         assert!((freq - 7000.6).abs() < 0.05, "{line}");
-        assert_eq!(call, "W1AW");
+        assert_eq!(call, "W1AXXY");
         assert!(line.ends_with("1730Z"), "{line}");
         let parsed = parse_skimmer_spot(&line).expect(&line);
         assert_eq!(parsed.spotter, "N0CALL-#");
         assert!((parsed.frequency_khz - 7000.6).abs() < 0.05);
-        assert_eq!(parsed.call, "W1AW");
+        assert_eq!(parsed.call, "W1AXXY");
         assert_eq!(parsed.time_utc, "1730");
         assert_eq!(parsed.snr_db, 24);
         assert_eq!(parsed.wpm, 18);
@@ -343,27 +343,27 @@ mod tests {
         assert_eq!(parsed.quality, SkimQuality::Valid);
         assert_eq!(line.len(), 75, "{line}");
         assert_eq!(&line[16..24], "  7000.6");
-        assert_eq!(line[26..38].trim(), "W1AW");
+        assert_eq!(line[26..38].trim(), "W1AXXY");
     }
 
     #[test]
     fn tags_land_in_the_comment_columns() {
         let mut spot = sample();
-        spot.text = "DX DE W1AW".into();
+        spot.text = "DX DE W1AXXY".into();
         spot.quality = SkimQuality::Qsy;
         let dx = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(dx.activity, "DX");
-        assert_eq!(activity_tag("TEST K1AXZT/4", "K1AXZT/4"), "CQ");
-        assert_eq!(activity_tag("K1AXZT DE NQ7AXZI 5NN", "NQ7AXZI"), "DE");
-        assert_eq!(activity_tag("CQ DX DE VP8ALDX VP8ALDX K", "VP8ALDX"), "CQ");
-        assert_eq!(activity_tag("CQ CQ DE N7AXZR K1AXZT DE N7AXZR", "N7AXZR"), "DE");
-        assert_eq!(activity_tag("K1AXZT DE N7AXZR TU CQ N7AXZR", "N7AXZR"), "CQ");
-        assert_eq!(activity_tag("K1AXZT DE N7AXZR/4", "N7AXZR"), "DE");
+        assert_eq!(activity_tag("TEST K1AXXT/4", "K1AXXT/4"), "CQ");
+        assert_eq!(activity_tag("K1AXXT DE NQ7X 5NN", "NQ7X"), "DE");
+        assert_eq!(activity_tag("CQ DX DE VP8AXDX VP8AXDX K", "VP8AXDX"), "CQ");
+        assert_eq!(activity_tag("CQ CQ DE N7AXZR K1AXXT DE N7AXZR", "N7AXZR"), "DE");
+        assert_eq!(activity_tag("K1AXXT DE N7AXZR TU CQ N7AXZR", "N7AXZR"), "CQ");
+        assert_eq!(activity_tag("K1AXXT DE N7AXZR/4", "N7AXZR"), "DE");
         assert_eq!(activity_tag("N7AXZR N7AXZR", "N7AXZR"), "");
-        spot.text = "K1AXZT DE W1AW 5NN".into();
+        spot.text = "K1AXXT DE W1AXXY 5NN".into();
         let answer = parse_skimmer_spot(&format_cluster_spot("K8AXLR", &spot)).unwrap();
         assert_eq!(answer.activity, "DE");
-        spot.text = "DX DE W1AW".into();
+        spot.text = "DX DE W1AXXY".into();
         assert_eq!(dx.quality, SkimQuality::Qsy);
 
         spot.callsign = "4U1UN".into();
@@ -388,14 +388,14 @@ mod tests {
 
     fn sample() -> Spot {
         Spot {
-            callsign: "W1AW".into(),
+            callsign: "W1AXXY".into(),
             frequency_khz: 7000.62,
             rf_hz: 7_000_620.0,
             frequency_hz: 620.0,
             wpm: 18.2,
             snr_db: 23.6,
             time_utc: "1730".into(),
-            text: "CQ CQ DE W1AW".into(),
+            text: "CQ CQ DE W1AXXY".into(),
             confirmed: true,
             copies: 2,
             copies_needed: 2,
@@ -412,14 +412,14 @@ mod tests {
         let line = format_cluster_spot(
             "W9AXYZ",
             &Spot {
-                callsign: "W1AW".into(),
+                callsign: "W1AXXY".into(),
                 frequency_khz: 7000.62,
                 rf_hz: 7_000_620.0,
                 frequency_hz: 620.0,
                 wpm: 18.2,
                 snr_db: 23.6,
                 time_utc: "1730".into(),
-                text: "CQ CQ DE W1AW".into(),
+                text: "CQ CQ DE W1AXXY".into(),
                 confirmed: true,
                 copies: 2,
                 copies_needed: 2,
@@ -434,7 +434,7 @@ mod tests {
             Some(b"  7000.6".as_slice()),
             "{line}"
         );
-        assert_eq!(line.get(26..38).map(str::trim), Some("W1AW"), "{line}");
+        assert_eq!(line.get(26..38).map(str::trim), Some("W1AXXY"), "{line}");
         let comment = line.get(39..69).unwrap_or("");
         assert!(
             comment.contains("dB") && comment.contains("WPM"),

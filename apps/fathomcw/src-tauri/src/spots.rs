@@ -422,8 +422,8 @@ mod tests {
         write_settings(&file, &saved).unwrap();
         assert_eq!(read_settings(&file), saved);
         // An old file with only the call still reads.
-        std::fs::write(&file, "call = \"w1aw\"\n").unwrap();
-        assert_eq!(read_settings(&file).call, "W1AW");
+        std::fs::write(&file, "call = \"w1xy\"\n").unwrap();
+        assert_eq!(read_settings(&file).call, "W1AXXY");
         assert_eq!(read_settings(&file).address, None);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -498,7 +498,7 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
         let mut reader = BufReader::new(socket.try_clone().unwrap());
-        socket.write_all(b"W1AW\r\n").unwrap();
+        socket.write_all(b"W1AXXY\r\n").unwrap();
         let read_until = |reader: &mut BufReader<TcpStream>, needle: &str| -> String {
             let mut seen = String::new();
             loop {
@@ -546,13 +546,13 @@ mod tests {
             let mut reader = BufReader::new(socket.try_clone().unwrap());
             // The prompts end without a line break, so send the answers together.
             let answers = match password {
-                Some(password) => format!("W1AW\r\n{password}\r\n"),
-                None => "W1AW\r\n".to_string(),
+                Some(password) => format!("W1AXXY\r\n{password}\r\n"),
+                None => "W1AXXY\r\n".to_string(),
             };
             socket.write_all(answers.as_bytes()).unwrap();
             read_until(&mut reader, "Fathom >")
         };
-        assert!(login(57391, Some("letmein")).contains("W1AW de FATHOM"));
+        assert!(login(57391, Some("letmein")).contains("W1AXXY de FATHOM"));
 
         // Without it, the page moves the port and the old one closes.
         std::env::remove_var("FATHOM_TELNET");
@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(moved.status().address, DEFAULT_ADDR);
         moved.set_port("127.0.0.1:57393", None).unwrap();
         wait_open(&moved);
-        assert!(login(57393, None).contains("W1AW de FATHOM"));
+        assert!(login(57393, None).contains("W1AXXY de FATHOM"));
         assert_eq!(read_settings(&other).address.as_deref(), Some("127.0.0.1:57393"));
         assert!(moved.set_port("not an address", None).is_err());
         let _ = std::fs::remove_dir_all(dir);

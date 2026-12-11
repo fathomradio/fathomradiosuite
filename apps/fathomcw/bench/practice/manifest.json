@@ -1,5 +1,5 @@
 {
-  "source": "W1AW code practice published by the ARRL. Audio is downloaded into bench/cache and is not committed. Speeds of 15 WPM and below are Farnsworth at a 15 WPM character speed. 18 WPM and above are standard timing. The tone is 750 Hz.",
+  "source": "Code practice published by the ARRL. Audio is downloaded into bench/cache and is not committed. Speeds of 15 WPM and below are Farnsworth at a 15 WPM character speed. 18 WPM and above are standard timing. The tone is 750 Hz.",
   "files": [
     {"id": "2026-03-04-05", "speed_wpm": 5, "timing": "farnsworth", "audio": "260304_05WPM.mp3", "text": "260304_05.txt", "audio_url": "https://www.arrl.org/files/file/Morse/260304_05WPM.mp3", "text_url": "https://www.arrl.org/files/file/Morse/260304_05.txt", "audio_sha256": "2167fff29d628adb2a72eedcbe83f9577a7af3949d66d153d237e2a0e05ee63d", "text_sha256": "4ad97cfa70e404b40bdf8e190e1bce8ad362cf011030e974cddbefa6d428b813"},
     {"id": "2026-03-04-7.5", "speed_wpm": 7.5, "timing": "farnsworth", "audio": "260304_075WPM.mp3", "text": "260304_07_5.txt", "audio_url": "https://www.arrl.org/files/file/Morse/260304_075WPM.mp3", "text_url": "https://www.arrl.org/files/file/Morse/260304_07_5.txt", "audio_sha256": "0a8d42750062d86902129ee2268d353594eb71e4de6a0b922a48f72e9d47ea1d", "text_sha256": "cae20fc48a81882ed580fbd70f08f8133fc7171b2fe71debc881ea1e748c1d26"},

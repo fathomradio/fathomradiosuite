@@ -57,7 +57,7 @@ fn two_stations_sending_alike_are_kept_apart() {
     let rate = 8_000;
     let stations = [
         Station::new("CQ CQ DE W8AXAA W8AXAA K", 900.0, 22.0, 12.0),
-        Station::new("CQ CQ DE K1AXZT K1AXZT K", 1_050.0, 22.0, 12.0),
+        Station::new("CQ CQ DE K1AXXT K1AXXT K", 1_050.0, 22.0, 12.0),
     ];
     let audio = render_audio(&stations, rate, 12.0, 0.02, 4);
     let opts = AnalyzeOptions {
@@ -65,7 +65,7 @@ fn two_stations_sending_alike_are_kept_apart() {
         ..AnalyzeOptions::default()
     };
     let analysis = analyze_audio(&audio, rate, &opts);
-    for call in ["W8AXAA", "K1AXZT"] {
+    for call in ["W8AXAA", "K1AXXT"] {
         assert!(
             analysis.spots.iter().any(|s| s.callsign == call),
             "{call} missing: {:?}",

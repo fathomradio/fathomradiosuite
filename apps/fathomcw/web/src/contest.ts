@@ -19,7 +19,7 @@ export const DEFAULT_CONTEST: ContestPrefs = { mults: "none", dupes: "band" }
 export type SpotStatus = "dupe" | "mult" | "new" | "unconfirmed" | "unknown"
 
 export type ContestState = {
-  /** `CALL|band`, and `CALL|*` for any band. Home calls, so K1AXZT/4 dupes K1AXZT. */
+  /** `CALL|band`, and `CALL|*` for any band. Home calls, so K1AXXT/4 dupes K1AXXT. */
   worked: Set<string>
   /** Multiplier keys already in the log: `D:K|20`, `Z:5|20`, `P:K1`. */
   mults: Set<string>

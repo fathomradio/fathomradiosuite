@@ -587,9 +587,9 @@ mod tests {
         assert_eq!(station().grid, "FN31pr");
         assert!(Station::new("", "FN31", "", "x").is_err());
         assert!(Station::new("N0CALL", "FN31", "", "x").is_err());
-        assert!(Station::new("K1AXZT", "", "", "x").is_err());
-        assert!(Station::new("K1AXZT", "ZZ42", "", "x").is_err());
-        assert!(Station::new("K1AXZT", "FN4", "", "x").is_err());
+        assert!(Station::new("K1AXXT", "", "", "x").is_err());
+        assert!(Station::new("K1AXXT", "ZZ42", "", "x").is_err());
+        assert!(Station::new("K1AXXT", "FN4", "", "x").is_err());
         assert_eq!(normalize_grid("io91WM").as_deref(), Some("IO91wm"));
     }
 
@@ -619,8 +619,8 @@ mod tests {
     #[test]
     fn datagram_round_trips_and_is_padded() {
         let reports = vec![
-            report("K1AXZT", 14_025_300),
-            report("VP8AXLP/MM", 144_050_120),
+            report("K1AXXT", 14_025_300),
+            report("VP8XP/MM", 144_050_120),
             Report {
                 snr_db: -5,
                 ..report("W8AXAA", 7_011_000)
@@ -653,9 +653,9 @@ mod tests {
     fn batches_wait_five_minutes_and_skip_repeats() {
         let start = 1_765_000_000;
         let mut batcher = Batcher::new(start, 42);
-        assert!(batcher.offer(report("K1AXZT", 14_025_000), start));
+        assert!(batcher.offer(report("K1AXXT", 14_025_000), start));
         assert!(
-            !batcher.offer(report("K1AXZT", 14_026_000), start + 1),
+            !batcher.offer(report("K1AXXT", 14_026_000), start + 1),
             "already queued"
         );
         assert!(batcher.take(&station(), start + 5).is_none(), "not due yet");
@@ -672,15 +672,15 @@ mod tests {
             "five minutes between datagrams"
         );
         assert!(
-            !batcher.offer(report("K1AXZT", 14_025_000), t1 + 100),
+            !batcher.offer(report("K1AXXT", 14_025_000), t1 + 100),
             "five-minute rule"
         );
         assert!(
-            !batcher.offer(report("K1AXZT", 14_025_000), t1 + 1000),
+            !batcher.offer(report("K1AXXT", 14_025_000), t1 + 1000),
             "hourly rule on the same band"
         );
         assert!(
-            batcher.offer(report("K1AXZT", 7_025_000), t1 + 1000),
+            batcher.offer(report("K1AXXT", 7_025_000), t1 + 1000),
             "a new band is news"
         );
         let second = batcher.take(&station(), t1 + 1001).unwrap();
@@ -744,14 +744,14 @@ mod tests {
         let reporter =
             PskReporter::start_to("Fathom test", server.local_addr().unwrap().to_string());
         let spot = Spot {
-            callsign: "K1AXZT".into(),
+            callsign: "K1AXXT".into(),
             frequency_khz: 14025.0,
             rf_hz: 14_025_040.0,
             frequency_hz: 600.0,
             wpm: 22.0,
             snr_db: 18.4,
             time_utc: "1200".into(),
-            text: "CQ K1AXZT".into(),
+            text: "CQ K1AXXT".into(),
             confirmed: true,
             copies: 2,
             copies_needed: 2,
@@ -769,7 +769,7 @@ mod tests {
         let (n, _) = server.recv_from(&mut buf).expect("datagram");
         let reports = decode_reports(&buf[..n]);
         assert_eq!(reports.len(), 1);
-        assert_eq!(reports[0].call, "K1AXZT");
+        assert_eq!(reports[0].call, "K1AXXT");
         assert_eq!(reports[0].hz, 14_025_040);
         assert_eq!(reports[0].snr_db, 18);
         std::thread::sleep(Duration::from_millis(1200));

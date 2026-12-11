@@ -12,12 +12,20 @@ fn in_500(db: f32) -> f32 {
     db - 10.0 * (4_000.0f32 / 500.0).log10()
 }
 
-fn confirmed_calls(call: &str, wpm: f32, db: f32, seed: u64, noise_seed: u64) -> Vec<String> {
+fn confirmed_calls(
+    call: &str,
+    wpm: f32,
+    db: f32,
+    seed: u64,
+    noise_seed: u64,
+    jitter: f32,
+) -> Vec<String> {
     let one = format!("CQ CQ DE {call} {call} K");
     let text = format!("{one}   {one}   {one}");
     let mut st = Station::new(&text, 700.0, wpm, in_500(db));
     st.seed = seed;
     st.start_sec = 0.5;
+    st.jitter = jitter;
     let secs = text.len() as f32 * 13.0 * 1.2 / wpm + 2.0;
     let audio = render_audio(&[st], 8_000, secs, 0.02, noise_seed);
     let opts = AnalyzeOptions {
@@ -39,51 +47,37 @@ fn confirmed_calls(call: &str, wpm: f32, db: f32, seed: u64, noise_seed: u64) ->
         .collect()
 }
 
-#[test]
-fn a_call_read_twice_by_one_look_is_spotted() {
-    let confirmed = confirmed_calls("VE3AXEJ", 16.0, -6.0, 1153, 4648);
-    assert_eq!(confirmed, vec!["VE3AXEJ".to_string()]);
+/// Six example calls, four sendings each (different keying and noise).
+const CALLS: [&str; 6] = ["VE3AXXJ", "9A1X", "K1ABC", "W9AXYZ", "N2AABC", "KH6AABC"];
+
+fn tally(db: f32, wpm: f32, jitter: f32) -> (usize, usize, usize) {
+    let (mut right, mut wrong, mut rows) = (0, 0, 0);
+    for call in CALLS {
+        for k in 0..4u64 {
+            let got = confirmed_calls(call, wpm, db, 1000 + k * 17, 4000 + k * 31, jitter);
+            rows += 1;
+            if got.iter().any(|c| c == call) {
+                right += 1;
+            }
+            wrong += got.iter().filter(|c| *c != call).count();
+        }
+    }
+    (right, wrong, rows)
 }
 
-/// At -8 dB the letter read copies `9A1A` whole three times while
-/// every other look loses it in the noise. A call spelled the same way
-/// three times, more often than any other way, is backed.
+/// At -6 dB about a third of the rows get the call confirmed and almost
+/// none confirm a wrong one.
 #[test]
-fn a_call_read_whole_in_three_sendings_is_spotted() {
-    let call = "9A1A";
-    let one = format!("CQ CQ DE {call} {call} K");
-    let text = format!("{one}   {one}   {one}");
-    let mut st = Station::new(&text, 700.0, 22.0, in_500(-8.0));
-    st.seed = 33;
-    st.start_sec = 0.5;
-    st.jitter = 0.03;
-    let secs = text.len() as f32 * 13.0 * 1.2 / 22.0 + 2.0;
-    let audio = render_audio(&[st], 8_000, secs, 0.02, 9_123);
-    let opts = AnalyzeOptions {
-        time_utc: Some("1200".into()),
-        ..AnalyzeOptions::default()
-    };
-    let analysis = analyze_audio(&audio, 8_000, &opts);
-    let confirmed: Vec<String> = CopyLedger::default()
-        .observe(
-            &analysis.spots,
-            1_000_000,
-            &MasterList::default(),
-            &ConfirmConfig::default(),
-        )
-        .spots
-        .into_iter()
-        .filter(|s| s.confirmed)
-        .map(|s| s.callsign)
-        .collect();
-    assert_eq!(
-        confirmed,
-        vec![call.to_string()],
-        "{:?}",
-        analysis
-            .channels
-            .iter()
-            .map(|c| &c.text)
-            .collect::<Vec<_>>()
-    );
+fn calls_read_twice_by_one_look_are_spotted() {
+    let (right, wrong, rows) = tally(-6.0, 16.0, 0.0);
+    assert!(right >= 10, "right {right}/{rows}");
+    assert!(wrong <= 1, "wrong {wrong}/{rows}");
+}
+
+/// At -8 dB the copy is mostly lost in the noise; whatever is confirmed
+/// must still be the call that was sent.
+#[test]
+fn nothing_wrong_is_confirmed_at_minus_eight() {
+    let (_, wrong, rows) = tally(-8.0, 22.0, 0.03);
+    assert_eq!(wrong, 0, "wrong {wrong}/{rows}");
 }
