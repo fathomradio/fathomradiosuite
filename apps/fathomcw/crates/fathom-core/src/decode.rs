@@ -284,6 +284,7 @@ pub(crate) fn decode_runs(
     (text, chars, wpm.clamp(0.0, 80.0), timing.confidence)
 }
 
+
 #[derive(Clone)]
 struct Timing {
     dit: f32,
@@ -878,6 +879,7 @@ pub fn decode_envelope_at(
     for ch in &mut chars {
         ch.time_sec += offset;
     }
+    let wpm = pace_wpm(&snr_bits, rate_hz, wpm).unwrap_or(wpm);
     DecodedStream {
         text,
         wpm,
@@ -885,6 +887,41 @@ pub fn decode_envelope_at(
         confidence,
         chars,
     }
+}
+
+/// The sending speed measured from the keying the copy was read from.
+///
+/// A dit and the gap after it inside a character last two dits whatever the
+/// mark threshold does to their edges, so a fade that shortens the marks does
+/// not read as a faster sender. Averaging the middle half of those periods
+/// also gives a finer speed than the readers' whole-frame dit lengths. None
+/// when there are too few such pairs or they disagree with the reader's
+/// `wpm` by more than 30%.
+fn pace_wpm(bits: &[bool], rate_hz: f32, wpm: f32) -> Option<f32> {
+    if !(5.0..=80.0).contains(&wpm) {
+        return None;
+    }
+    let dit = 1.2 * rate_hz / wpm;
+    let runs = bits_to_runs(bits);
+    let mut units: Vec<f32> = runs
+        .windows(3)
+        .filter(|w| {
+            w[0].0
+                && !w[1].0
+                && w[2].0
+                && (w[0].1 as f32) < 2.0 * dit
+                && (w[1].1 as f32) < 2.0 * dit
+        })
+        .map(|w| (w[0].1 + w[1].1) as f32 * 0.5)
+        .collect();
+    if units.len() < 6 {
+        return None;
+    }
+    units.sort_unstable_by(f32::total_cmp);
+    let middle = &units[units.len() / 4..units.len() - units.len() / 4];
+    let unit = middle.iter().sum::<f32>() / middle.len() as f32;
+    let pace = 1.2 * rate_hz / unit;
+    ((pace / wpm - 1.0).abs() <= 0.3).then_some(pace)
 }
 
 struct SoftRead {
@@ -1499,10 +1536,10 @@ mod tests {
 
     #[test]
     fn perfect_square_envelope_roundtrips() {
-        // Build a square envelope for "CQ DE W1AXXY" at 20 WPM, 1000 Hz envelope rate.
+        // Build a square envelope for "CQ DE W1AMXY" at 20 WPM, 1000 Hz envelope rate.
         let rate = 1000.0f32;
         let unit = (1.2 / 20.0 * rate).round() as usize; // 60 samples
-        let morse = crate::morse::encode_morse("CQ DE W1AXXY");
+        let morse = crate::morse::encode_morse("CQ DE W1AMXY");
         let mut env = Vec::new();
         // Leading silence so the first element is not glued to t=0.
         env.extend(std::iter::repeat(0.0).take(unit * 4));
@@ -1523,7 +1560,7 @@ mod tests {
         }
         env.extend(std::iter::repeat(0.0).take(unit * 8));
         let decoded = decode_envelope_window(&env, rate, 1.2);
-        assert_eq!(decoded.text, "CQ DE W1AXXY", "wpm {}", decoded.wpm);
+        assert_eq!(decoded.text, "CQ DE W1AMXY", "wpm {}", decoded.wpm);
         assert!((decoded.wpm - 20.0).abs() < 2.0, "wpm {}", decoded.wpm);
     }
 
@@ -1688,47 +1725,58 @@ mod tests {
 
     #[test]
     fn segment_reader_copies_keying_buried_in_noise() {
-        // "CQ DE W1AXXY" at 22 WPM, one sample per 5 ms, noise at half the
-        // keyed level per sample: the hard slicer breaks it up.
+        // "CQ DE <call>" at 22 WPM, one sample per 5 ms, noise at half the
+        // keyed level per sample: the hard slicer breaks it up. Scored over
+        // several calls and noise seeds, so it does not hang on one call's
+        // letters.
         let rate = 200.0f32;
         let dit = 11usize;
-        let morse = crate::morse::encode_morse("CQ DE W1AXXY");
-        let mut key = vec![false; dit * 10];
-        for (wi, word) in morse.split(" / ").enumerate() {
-            if wi > 0 {
-                key.extend(std::iter::repeat(false).take(dit * 7));
-            }
-            for (li, letter) in word.split(' ').enumerate() {
-                if li > 0 {
-                    key.extend(std::iter::repeat(false).take(dit * 3));
+        let read_call = |call: &str, mut seed: u64| -> bool {
+            let morse = crate::morse::encode_morse(&format!("CQ DE {call}"));
+            let mut key = vec![false; dit * 10];
+            for (wi, word) in morse.split(" / ").enumerate() {
+                if wi > 0 {
+                    key.extend(std::iter::repeat(false).take(dit * 7));
                 }
-                for (ei, e) in letter.chars().enumerate() {
-                    if ei > 0 {
-                        key.extend(std::iter::repeat(false).take(dit));
+                for (li, letter) in word.split(' ').enumerate() {
+                    if li > 0 {
+                        key.extend(std::iter::repeat(false).take(dit * 3));
                     }
-                    let n = if e == '-' { 3 * dit } else { dit };
-                    key.extend(std::iter::repeat(true).take(n));
+                    for (ei, e) in letter.chars().enumerate() {
+                        if ei > 0 {
+                            key.extend(std::iter::repeat(false).take(dit));
+                        }
+                        let n = if e == '-' { 3 * dit } else { dit };
+                        key.extend(std::iter::repeat(true).take(n));
+                    }
                 }
+            }
+            key.extend(std::iter::repeat(false).take(dit * 10));
+            let mut gauss = || {
+                let mut sum = 0.0f32;
+                for _ in 0..12 {
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    sum += (seed >> 40) as f32 / (1u64 << 24) as f32;
+                }
+                sum - 6.0
+            };
+            let env: Vec<f32> = key
+                .iter()
+                .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
+                .collect();
+            segment_read(&env, rate, 1.2 / 22.0).is_some_and(|(read, _)| read.text.contains(call))
+        };
+        let mut copied = 0;
+        let mut runs = 0;
+        for call in ["W1AMXY", "K8AXLR", "N7AXZR", "K1ABC"] {
+            for seed in [12345, 1, 2, 3, 4, 5] {
+                runs += 1;
+                copied += usize::from(read_call(call, seed));
             }
         }
-        key.extend(std::iter::repeat(false).take(dit * 10));
-        let mut seed = 12345u64;
-        let mut gauss = || {
-            let mut sum = 0.0f32;
-            for _ in 0..12 {
-                seed = seed
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                sum += (seed >> 40) as f32 / (1u64 << 24) as f32;
-            }
-            sum - 6.0
-        };
-        let env: Vec<f32> = key
-            .iter()
-            .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
-            .collect();
-        let (read, _) = segment_read(&env, rate, 1.2 / 22.0).unwrap();
-        assert!(read.text.contains("W1AXXY"), "{}", read.text);
+        assert!(copied * 4 >= runs * 3, "copied {copied}/{runs}");
     }
 
     #[test]

@@ -513,6 +513,37 @@ mod linux {
         })
     }
 
+    /// An ALSA capture stream for the shared capture loop.
+    struct AlsaStream<'a> {
+        pcm: &'a PCM,
+        io: alsa::pcm::IO<'a, f32>,
+    }
+
+    impl crate::capture_loop::CaptureStream for AlsaStream<'_> {
+        type Error = alsa::Error;
+        fn state(&self) -> crate::capture_loop::StreamState {
+            use crate::capture_loop::StreamState;
+            match self.pcm.state() {
+                alsa::pcm::State::Prepared => StreamState::Prepared,
+                alsa::pcm::State::Running => StreamState::Running,
+                _ => StreamState::Other,
+            }
+        }
+        fn start(&mut self) -> Result<(), alsa::Error> {
+            self.pcm.start()
+        }
+        fn recover(&mut self, err: alsa::Error) -> Result<(), ()> {
+            self.pcm.try_recover(err, true).map_err(|_| ())
+        }
+        fn wait(&mut self, timeout: std::time::Duration) -> Result<bool, alsa::Error> {
+            let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+            self.pcm.wait(Some(ms))
+        }
+        fn read(&mut self, buf: &mut [f32]) -> Result<usize, alsa::Error> {
+            self.io.readi(buf)
+        }
+    }
+
     fn read_loop(
         pcm: PCM,
         device: &str,
@@ -532,81 +563,30 @@ mod linux {
             }
         };
         let mut buf = vec![0f32; period_frames(rate) * channels as usize];
-        let started = Instant::now();
-        let mut last_audio: Option<Instant> = None;
-        while !stop.load(Ordering::Relaxed) {
-            // A capture stream only starts on its first read, and an overrun
-            // recovery leaves it prepared again: start it, or the wait below
-            // never wakes and a working card looks like it stopped.
-            if pcm.state() == alsa::pcm::State::Prepared {
-                if let Err(err) = pcm.start() {
-                    if pcm.try_recover(err, true).is_err() {
-                        if !stop.load(Ordering::Relaxed) {
-                            let _ = status.send(NativeStatus::Fault {
-                                message: format!("{device} did not start: {err}"),
-                            });
-                        }
-                        break;
-                    }
-                    continue;
-                }
-            }
-            // Wait with a timeout, so a card that goes quiet without an error
-            // is noticed, and a stop is never stuck behind a read.
-            match pcm.wait(Some(200)) {
-                Ok(false) => {
-                    let quiet = last_audio.map_or(started.elapsed() > super::FIRST_AUDIO, |at| {
-                        at.elapsed() > super::STALL
-                    });
-                    if quiet {
-                        if !stop.load(Ordering::Relaxed) {
-                            let _ = status.send(NativeStatus::Fault {
-                                message: format!("{device} stopped sending audio."),
-                            });
-                        }
-                        break;
-                    }
-                    continue;
-                }
-                Ok(true) => {}
-                Err(err) => {
-                    if pcm.try_recover(err, true).is_err() {
-                        if !stop.load(Ordering::Relaxed) {
-                            let _ = status.send(NativeStatus::Fault {
-                                message: format!("{device} stopped: {err}"),
-                            });
-                        }
-                        break;
-                    }
-                    continue;
-                }
-            }
-            match io.readi(&mut buf) {
-                Ok(0) => continue,
-                Ok(frames) => {
-                    last_audio = Some(Instant::now());
-                    let used = frames * channels as usize;
-                    // The page is gone or the channel closed: nothing left to feed.
-                    if samples
-                        .send(InvokeResponseBody::Raw(to_le_bytes(&buf[..used])))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                Err(err) => {
-                    // An overrun is recoverable; an unplugged card is not.
-                    if pcm.try_recover(err, true).is_err() {
-                        if !stop.load(Ordering::Relaxed) {
-                            let _ = status.send(NativeStatus::Fault {
-                                message: format!("{device} stopped: {err}"),
-                            });
-                        }
-                        break;
-                    }
-                }
-            }
+        let mut stream = AlsaStream { pcm: &pcm, io };
+        let limits = crate::capture_loop::Limits {
+            first_audio: super::FIRST_AUDIO,
+            stall: super::STALL,
+            poll: std::time::Duration::from_millis(200),
+            retry: std::time::Duration::from_millis(100),
+        };
+        let fault = crate::capture_loop::run(
+            &mut stream,
+            device,
+            channels as usize,
+            &mut buf,
+            limits,
+            &|| stop.load(Ordering::Relaxed),
+            &mut |block| {
+                samples
+                    .send(InvokeResponseBody::Raw(to_le_bytes(block)))
+                    .is_ok()
+            },
+        );
+        if let Some(message) = fault {
+            let _ = status.send(NativeStatus::Fault { message });
         }
+        drop(stream);
         let _ = pcm.drop();
     }
 }

@@ -32,13 +32,13 @@ test("each trace is named by the call it sends, a confirmed spot winning", () =>
       channel(1, 600, "TU 5NN", []),
       channel(2, 900, "DE N7AXZR N7AXZR K", ["N7AXZR"]),
     ],
-    [spot("W1AXXY", 605, true), spot("N7AXZQ", 900, false)],
+    [spot("W1AMXY", 605, true), spot("N7AXZQ", 900, false)],
     rfOf,
   )
   assert.deepEqual(
     marks.map((m) => [m.id, m.call, m.confirmed, m.calling]),
     [
-      [1, "W1AXXY", true, false],
+      [1, "W1AMXY", true, false],
       [2, "N7AXZR", false, false],
       [3, "K8AXLR", false, true],
     ],
@@ -48,8 +48,8 @@ test("each trace is named by the call it sends, a confirmed spot winning", () =>
 
 test("a clipped call loses to the one heard more often", () => {
   const [mark] = stationMarks(
-    [channel(1, 2720, "CQ DE K6AXXS K6AXSS K", ["K6AXXS", "K6AXSS"])],
-    [spot("K6AXSS", 2720, false), spot("K6AXXS", 2722, false), spot("K6AXSS", 2719, false)],
+    [channel(1, 2720, "CQ DE K6AXS K6AXSS K", ["K6AXS", "K6AXSS"])],
+    [spot("K6AXSS", 2720, false), spot("K6AXS", 2722, false), spot("K6AXSS", 2719, false)],
     rfOf,
   )
   assert.equal(mark.call, "K6AXSS")

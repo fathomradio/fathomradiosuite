@@ -9,7 +9,9 @@ const USB = new Set([
   // Reversed RTTY and Kenwood PSK are on the upper sideband.
   "RTTYR", "RTTY-R", "RTTY_R", "FSKR", "FSK-R", "PSK",
   // AM and FM put the dial on the carrier: a carrier above it is a rising tone.
-  "AM", "AMN", "AMS", "SAM", "DSB", "PKTAM", "FM", "FMN", "WFM", "PKTFM", "PKTFMN", "DSTAR", "DD",
+  // Digital voice modes ride on FM.
+  "AM", "AMN", "AMS", "SAM", "DSB", "PKTAM", "FM", "FMN", "WFM", "PKTFM", "PKTFMN",
+  "DSTAR", "D-STAR", "DD", "C4FM", "P25", "DPMR", "NXDN-VN", "NXDN-N", "DCR",
 ])
 const LSB = new Set([
   "LSB", "ECSSLSB", "ISBLSB", "SAL",

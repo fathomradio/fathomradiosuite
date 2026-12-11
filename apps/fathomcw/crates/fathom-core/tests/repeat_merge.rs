@@ -39,12 +39,12 @@ fn confirmed_calls(call: &str, wpm: f32, db: f32, seed: u64, noise_seed: u64) ->
         .collect()
 }
 
-/// Both of these went out confirmed as busts (WB4AXXS, OH2AXXD) when the
+/// Both of these went out confirmed as busts (W4AXS, OH2AXXD) when the
 /// shared read was written into every sending.
 #[test]
 fn a_shared_read_is_not_confirmed_by_itself() {
     for (call, wpm, db, seed, noise_seed) in [
-        ("WB4AXSS", 22.0, -4.0, 1094, 4147),
+        ("W4AXSS", 22.0, -4.0, 1094, 4147),
         ("OH2AXXH", 24.0, -6.0, 1038, 6727),
     ] {
         let confirmed = confirmed_calls(call, wpm, db, seed, noise_seed);

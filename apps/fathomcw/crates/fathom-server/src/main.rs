@@ -119,7 +119,8 @@ enum Command {
         /// Default N0CALL.
         #[arg(long)]
         call: Option<String>,
-        /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port
+        /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port.
+        /// With --start-rigctld it defaults to that rigctld's address.
         #[arg(long)]
         cat: Option<String>,
         /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
@@ -220,10 +221,12 @@ enum Command {
         /// Hamlib model number for the managed rigctld (`fathom rig-models` lists them).
         #[arg(long)]
         rigctld_model: Option<u32>,
-        /// Serial port (/dev/ttyUSB0, COM3) or host:port of a network radio.
+        /// Radio port for the managed rigctld: a serial port (/dev/ttyUSB0,
+        /// COM3) or host:port of a radio on the network.
         #[arg(long)]
         rigctld_device: Option<String>,
-        /// Serial speed. Omit for the model's default.
+        /// Serial speed for the managed rigctld, in bits per second. Omit for
+        /// the model's default.
         #[arg(long)]
         rigctld_baud: Option<u32>,
         /// The rigctld program. Omit to look in PATH and the usual install folders.
@@ -357,6 +360,8 @@ struct AppState {
     cat_generation: AtomicU64,
     /// The rigctld this listener started, if `--start-rigctld` is on.
     rigctld: fathom_rig::RigctldManager,
+    /// Its settings, kept so that pointing CAT back at it starts it again.
+    rigctld_config: Option<fathom_rig::RigctldConfig>,
 }
 
 #[derive(Clone)]
@@ -579,14 +584,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::RigModels { search, rigctld_path } => {
             let (models, source) = fathom_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
-            let needle = search.unwrap_or_default().to_ascii_lowercase();
             println!("# {} models from {source}", models.len());
-            for row in models.iter().filter(|row| {
-                needle.is_empty()
-                    || row.maker.to_ascii_lowercase().contains(&needle)
-                    || row.model.to_ascii_lowercase().contains(&needle)
-                    || row.id.to_string() == needle
-            }) {
+            for row in fathom_rig::search_models(&models, search.as_deref().unwrap_or("")) {
                 println!("{:>6}  {:<24} {:<26} {}", row.id, row.maker, row.model, row.status);
             }
         }
@@ -602,12 +601,15 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let dial_khz = Arc::new(Mutex::new(args.dial_khz));
     let rigctld = fathom_rig::RigctldManager::new();
     if let Some(config) = args.rigctld.clone() {
+        // The stop handler goes in first, so a stop at any moment also stops
+        // rigctld. Ports open at once; rigctld settles in the background and
+        // /api/health reports it.
+        stop_rigctld_on_exit(rigctld.clone());
         let manager = rigctld.clone();
-        let status = tokio::task::spawn_blocking(move || manager.start(config, Duration::from_secs(10))).await?;
-        report_rigctld(&status);
-        if status.ours {
-            stop_rigctld_on_exit(rigctld.clone());
-        }
+        tokio::task::spawn_blocking(move || {
+            manager.start(config, Duration::ZERO);
+            report_rigctld(&manager.wait_settled(Duration::from_secs(30)));
+        });
     }
     let cat_link = match &args.cat {
         Some(text) => Some(RadioLink::parse(text)?),
@@ -760,6 +762,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         psk_antenna: Mutex::new(args.antenna.clone()),
         cat_generation: AtomicU64::new(0),
         rigctld,
+        rigctld_config: args.rigctld.clone(),
     });
     if args.psk_reporter {
         match state.psk.configure(true, &args.call, &args.grid, &args.antenna) {
@@ -1748,11 +1751,20 @@ async fn connect_rig(
         },
     )?;
     state.cat_generation.fetch_add(1, Ordering::Relaxed);
-    // CAT off, or pointed somewhere else: a rigctld this listener started is not needed.
-    let managed_link = state.rigctld.config().map(|config| config.cat_link());
-    if managed_link.is_some_and(|managed| managed != trimmed) {
+    // CAT off, or pointed somewhere else: a rigctld this listener started is
+    // not needed. Pointed back at it: start it again.
+    if let Some(config) = state.rigctld_config.clone() {
         let manager = state.rigctld.clone();
-        let _ = tokio::task::spawn_blocking(move || manager.stop()).await;
+        if config.cat_link() == trimmed {
+            if manager.config().is_none() {
+                let _ = tokio::task::spawn_blocking(move || {
+                    manager.start(config, Duration::from_secs(10))
+                })
+                .await;
+            }
+        } else if manager.config().is_some() {
+            let _ = tokio::task::spawn_blocking(move || manager.stop()).await;
+        }
     }
     {
         let mut cat = state.cat.lock();
@@ -2201,25 +2213,37 @@ fn report_rigctld(status: &fathom_rig::RigctldStatus) {
     if let Some(error) = &status.error {
         eprintln!("rigctld: {error}");
     }
+    if let Some(warning) = &status.warning {
+        eprintln!("rigctld: {warning}");
+    }
 }
 
-/// A rigctld this listener started goes when the listener does.
+/// A rigctld this listener started goes when the listener does. The signal
+/// handlers are registered before this returns, so a stop that arrives while
+/// rigctld is still starting is not missed.
 fn stop_rigctld_on_exit(manager: fathom_rig::RigctldManager) {
+    #[cfg(unix)]
+    let (mut term, mut int) = {
+        use tokio::signal::unix::{signal, SignalKind};
+        (
+            signal(SignalKind::terminate()).ok(),
+            signal(SignalKind::interrupt()).ok(),
+        )
+    };
     tokio::spawn(async move {
         #[cfg(unix)]
         {
-            use tokio::signal::unix::{signal, SignalKind};
-            let mut term = match signal(SignalKind::terminate()) {
-                Ok(term) => term,
-                Err(_) => {
-                    let _ = tokio::signal::ctrl_c().await;
-                    manager.stop();
-                    std::process::exit(0);
+            async fn recv(signal: &mut Option<tokio::signal::unix::Signal>) {
+                match signal {
+                    Some(signal) => {
+                        signal.recv().await;
+                    }
+                    None => std::future::pending::<()>().await,
                 }
-            };
+            }
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
+                () = recv(&mut term) => {}
+                () = recv(&mut int) => {}
             }
         }
         #[cfg(not(unix))]
@@ -2721,19 +2745,20 @@ mod tests {
             psk_antenna: Mutex::new(String::new()),
             cat_generation: AtomicU64::new(0),
             rigctld: fathom_rig::RigctldManager::new(),
+            rigctld_config: None,
         })
     }
 
-    fn w1xy() -> Spot {
+    fn w1amxy() -> Spot {
         Spot {
-            callsign: "W1AXXY".into(),
+            callsign: "W1AMXY".into(),
             frequency_khz: 7000.4,
             rf_hz: 7_000_400.0,
             frequency_hz: 400.0,
             wpm: 18.0,
             snr_db: 24.0,
             time_utc: "1730".into(),
-            text: "CQ DE W1AXXY W1AXXY".into(),
+            text: "CQ DE W1AMXY W1AMXY".into(),
             confirmed: false,
             copies: 0,
             copies_needed: 0,
@@ -2746,20 +2771,20 @@ mod tests {
     fn a_confirmed_upload_stays_off_the_cluster() {
         let state = test_state();
         let mut decoded = analyze_placeholder();
-        decoded.spots = vec![w1xy()];
+        decoded.spots = vec![w1amxy()];
         let value = store_local(&state, decoded).unwrap();
         let spots = value["spots"].as_array().unwrap();
         assert!(spots
             .iter()
-            .any(|spot| spot["callsign"] == "W1AXXY" && spot["confirmed"] == true));
+            .any(|spot| spot["callsign"] == "W1AMXY" && spot["confirmed"] == true));
         assert!(state.spot_history.lock().is_empty());
         let _ = state.spots.subscribe();
-        send_cluster(&state, &[w1xy_confirmed()]);
+        send_cluster(&state, &[w1amxy_confirmed()]);
         assert_eq!(state.spot_history.lock().len(), 1);
     }
 
-    fn w1xy_confirmed() -> Spot {
-        let mut spot = w1xy();
+    fn w1amxy_confirmed() -> Spot {
+        let mut spot = w1amxy();
         spot.confirmed = true;
         spot.copies = 2;
         spot.copies_needed = 2;
@@ -3142,9 +3167,9 @@ mod tests {
                     "frequencyHz": 700.0,
                     "wpm": 18.0,
                     "snrDb": 12.0,
-                    "text": "CQ DE W1AXXY",
+                    "text": "CQ DE W1AMXY",
                     "chars": [],
-                    "callsigns": ["W1AXXY"]
+                    "callsigns": ["W1AMXY"]
                 }],
                 "spots": [],
                 "bins": 3,
@@ -3161,7 +3186,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let text = frame.to_text().unwrap().to_string();
-        assert!(text.contains("CQ DE W1AXXY"), "{text}");
+        assert!(text.contains("CQ DE W1AMXY"), "{text}");
         assert!(text.contains("columns"), "{text}");
     }
 

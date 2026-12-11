@@ -177,6 +177,6 @@ mod tests {
 
     #[test]
     fn word_gap() {
-        assert_eq!(decode_morse(&encode_morse("CQ DE W1AXXY")), "CQ DE W1AXXY");
+        assert_eq!(decode_morse(&encode_morse("CQ DE W1AMXY")), "CQ DE W1AMXY");
     }
 }

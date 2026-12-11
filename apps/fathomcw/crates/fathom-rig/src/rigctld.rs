@@ -180,7 +180,7 @@ pub struct RigctldConfig {
     /// `None`, `XONXOFF` or `Hardware`.
     pub handshake: String,
     /// `ON`, `OFF`, or `Unset` to leave the line as the port opens it. Empty
-    /// means `OFF` on a serial port: many CAT cables key the transmitter on
+    /// means `OFF` on a named serial port: many CAT cables key the transmitter on
     /// DTR or RTS, and an open port raises both.
     pub dtr: String,
     pub rts: String,
@@ -189,8 +189,13 @@ pub struct RigctldConfig {
     /// Anything else, as `name=value` pairs separated by commas or new lines
     /// (each becomes `--set-conf=name=value`).
     pub extra: String,
-    /// Where rigctld listens, `host:port`.
+    /// Where rigctld listens, `host:port`. Only this computer (loopback)
+    /// unless `share_on_network` is on.
     pub listen: String,
+    /// Let rigctld listen on a network address. rigctld has no password, so
+    /// anyone who can reach that address can tune and key the radio.
+    #[cfg_attr(feature = "serde", serde(alias = "share-on-network"))]
+    pub share_on_network: bool,
     /// The rigctld program. Empty means look for it.
     pub path: String,
 }
@@ -209,6 +214,7 @@ impl Default for RigctldConfig {
             civaddr: String::new(),
             extra: String::new(),
             listen: DEFAULT_LISTEN.into(),
+            share_on_network: false,
             path: String::new(),
         }
     }
@@ -259,7 +265,22 @@ impl RigctldConfig {
         if host.is_empty() || port == 0 {
             return Err(format!("listen address '{listen}' must be host:port"));
         }
-        Ok((host.trim_matches(['[', ']']).to_string(), port))
+        let host = host.trim_matches(['[', ']']).to_string();
+        if !self.share_on_network && !is_loopback_host(&host) {
+            return Err(format!(
+                "rigctld would listen on {host}, where anyone on the network could tune and key the radio (rigctld has no password). Use 127.0.0.1, or turn on sharing the radio on the network."
+            ));
+        }
+        Ok((host, port))
+    }
+
+    /// A warning to show while rigctld listens beyond this computer.
+    #[must_use]
+    pub fn network_warning(&self) -> Option<String> {
+        let (host, port) = self.listen_addr().ok()?;
+        (!is_loopback_host(&host)).then(|| {
+            format!("The radio is shared on the network at {host}:{port} with no password: anyone who can reach it can tune and key the radio.")
+        })
     }
 
     /// The `--set-conf` pairs from the named fields and the extra options.
@@ -295,6 +316,11 @@ impl RigctldConfig {
             }
             for (name, value) in [("dtr_state", &self.dtr), ("rts_state", &self.rts)] {
                 let value = value.trim();
+                // With no port named there is no cable to key (the dummy and
+                // network models), and those models refuse the setting.
+                if value.is_empty() && self.device.trim().is_empty() {
+                    continue;
+                }
                 let value = match value.to_ascii_uppercase().as_str() {
                     "ON" | "HIGH" | "1" => "ON",
                     // Unset leaves the line as the port opens it, which is
@@ -359,11 +385,19 @@ impl RigctldConfig {
                 .join(",");
             args.push(format!("--set-conf={joined}"));
         }
-        // Warnings and errors only: enough to say why a port did not open,
-        // without a trace of every command.
+        // Errors only (warnings would be -vvv): enough to say why a port did
+        // not open, without a trace of every command.
         args.push("-vv".into());
         Ok(args)
     }
+}
+
+/// `localhost`, `127.x.x.x` or `::1`.
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// A CI-V address as rigctld takes it: `0x94`, `94h` (written `0x94`), or decimal `148`.
@@ -424,7 +458,8 @@ fn is_rigctld(path: &Path) -> bool {
 }
 
 /// Find rigctld: the operator's path, then `FATHOM_RIGCTLD`, then a copy
-/// shipped beside Fathom, then `PATH`, then the usual install folders.
+/// shipped beside Fathom, then `PATH`, then the usual install folders. A
+/// program is used only if it is named rigctld and says it is Hamlib's.
 pub fn find_rigctld(chosen: &str) -> Result<PathBuf, String> {
     let chosen = chosen.trim();
     if !chosen.is_empty() {
@@ -450,7 +485,7 @@ pub fn find_rigctld(chosen: &str) -> Result<PathBuf, String> {
     dirs.extend(install_dirs());
     dirs.into_iter()
         .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| candidate.is_file() && rigctld_version(candidate).is_ok())
         .ok_or_else(|| not_found_message().to_string())
 }
 
@@ -464,7 +499,15 @@ fn checked_program(path: &Path) -> Result<PathBuf, String> {
     if !path.is_file() {
         return Err(format!("rigctld not found at {}", path.display()));
     }
+    rigctld_version(path)?;
     Ok(path.to_path_buf())
+}
+
+/// Hamlib's rigctld prints `rigctld Hamlib 4.6.2 ...` (4.5 releases print
+/// `rigctl Hamlib ...`).
+fn is_hamlib_version_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("rigctld Hamlib ") || line.starts_with("rigctl Hamlib ")
 }
 
 fn not_found_message() -> &'static str {
@@ -528,7 +571,7 @@ fn command(program: &Path) -> Command {
     cmd
 }
 
-/// First line of `rigctld --version`.
+/// First line of `rigctld --version`. An error unless it is Hamlib's rigctld.
 pub fn rigctld_version(program: &Path) -> Result<String, String> {
     let out = command(program)
         .arg("--version")
@@ -537,11 +580,14 @@ pub fn rigctld_version(program: &Path) -> Result<String, String> {
         .output()
         .map_err(|err| format!("{}: {err}", program.display()))?;
     let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| "rigctld printed no version".into())
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty());
+    match first {
+        Some(line) if is_hamlib_version_line(line) => Ok(line.to_string()),
+        _ => Err(format!(
+            "{} is not Hamlib's rigctld (its --version does not say so); only rigctld can be started",
+            program.display()
+        )),
+    }
 }
 
 /// The installed Hamlib's radio list, from `rigctld -l`.
@@ -618,6 +664,22 @@ fn read_line(stream: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&got).trim().to_string())
 }
 
+/// A busy rigctld can drop a new connection at once: ask up to three times
+/// while the reply fails quickly. A radio that is slow to answer is asked
+/// only once.
+fn asked_again_if_dropped<T, E>(ask: impl Fn() -> Result<T, E>) -> Result<T, E> {
+    let mut tries = 0;
+    loop {
+        let began = Instant::now();
+        let reply = ask();
+        tries += 1;
+        if reply.is_ok() || tries == 3 || began.elapsed() > Duration::from_secs(1) {
+            return reply;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Ask a running rigctld for the frequency. Ok is the dial in Hz; an error is
 /// the radio not answering through it.
 pub fn ask_radio(host: &str, port: u16) -> Result<f64, String> {
@@ -631,6 +693,21 @@ pub fn ask_radio(host: &str, port: u16) -> Result<f64, String> {
     line.parse::<f64>().map_err(|_| line)
 }
 
+/// `phrase` in `text` as whole words: "io error" is not found in "radio
+/// error", nor "error 2" in "error 22".
+fn has_phrase(text: &str, phrase: &str) -> bool {
+    let is_word = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    text.match_indices(phrase).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + phrase.len()..].chars().next();
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })
+}
+
+fn has_any(text: &str, phrases: &[&str]) -> bool {
+    phrases.iter().any(|phrase| has_phrase(text, phrase))
+}
+
 /// Turn rigctld's own messages into the reason the operator needs.
 #[must_use]
 pub fn explain_failure(log: &[String], device: &str) -> Option<String> {
@@ -640,38 +717,48 @@ pub fn explain_failure(log: &[String], device: &str) -> Option<String> {
     } else {
         device.trim()
     };
-    if text.contains("address already in use")
-        || text.contains("only one usage of each socket address")
-    {
+    if has_any(
+        &text,
+        &[
+            "address already in use",
+            "only one usage of each socket address",
+        ],
+    ) {
         return Some("rigctld's listen port is already in use by another program. Pick another port, or close the program using it.".into());
     }
-    if text.contains("device or resource busy")
-        || text.contains("resource busy")
-        || text.contains("access is denied")
-        || text.contains("error 5")
-    {
+    if has_any(
+        &text,
+        &[
+            "device or resource busy",
+            "resource busy",
+            "access is denied",
+            "error 5",
+        ],
+    ) {
         return Some(format!("{device} is busy or in use by another program. Close the other program, or share the radio through one rigctld."));
     }
-    if text.contains("permission denied") {
+    if has_phrase(&text, "permission denied") {
         return Some(format!(
             "No permission to open {device}. On Linux, add your user to the dialout (or uucp) group and log in again."
         ));
     }
-    if (text.contains("unable to open") || text.contains("serial_open"))
-        && (text.contains("no such file")
-            || text.contains("cannot find")
-            || text.contains("error 2"))
+    if has_any(&text, &["unable to open", "serial_open"])
+        && has_any(&text, &["no such file", "cannot find", "error 2"])
     {
         return Some(format!(
             "{device} was not found. Check the cable and pick the port again."
         ));
     }
-    if text.contains("communication timed out")
-        || text.contains("timed out")
-        || text.contains("protocol error")
-        || text.contains("rig_open: error")
-        || text.contains("io error")
-    {
+    if has_any(
+        &text,
+        &[
+            "communication timed out",
+            "timed out",
+            "protocol error",
+            "rig_open: error",
+            "io error",
+        ],
+    ) {
         return Some(format!(
             "The radio is not responding on {device}. Check that it is on, the model, the baud rate and (Icom) the CI-V address."
         ));
@@ -698,6 +785,10 @@ pub struct RigctldStatus {
     pub log: Vec<String>,
     /// The radio answered through rigctld at the last check.
     pub radio_ok: bool,
+    /// Something the operator should know while it runs: the radio shared on
+    /// the network, another program on the same serial port, or a rigctld
+    /// that was already running for a different model.
+    pub warning: Option<String>,
 }
 
 struct Inner {
@@ -815,22 +906,51 @@ impl RigctldManager {
     /// Stop the rigctld this manager started. A rigctld someone else started
     /// is never touched.
     pub fn stop(&self) {
-        let child = {
+        let (child, port) = {
             let mut inner = self.lock();
             inner.generation += 1;
-            inner.config = None;
+            let port = inner
+                .config
+                .take()
+                .and_then(|config| config.listen_addr().ok())
+                .map(|(_, port)| port);
             inner.settled = true;
             inner.status = RigctldStatus {
                 state: "off".into(),
                 ..RigctldStatus::default()
             };
-            inner.child.take()
+            (inner.child.take(), port)
         };
         self.inner.1.notify_all();
         if let Some(mut child) = child {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(port) = port {
+                leftover::forget(port);
+            }
         }
+    }
+
+    /// Wait up to `wait` for the current start's first attempt to settle,
+    /// then return the status.
+    pub fn wait_settled(&self, wait: Duration) -> RigctldStatus {
+        let deadline = Instant::now() + wait;
+        let (lock, cvar) = &*self.inner;
+        let mut inner = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !inner.settled {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            inner = cvar
+                .wait_timeout(inner, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+        drop(inner);
+        self.status()
     }
 
     fn current(&self, generation: u64) -> bool {
@@ -881,14 +1001,46 @@ impl RigctldManager {
             Ok(args) => args,
             Err(err) => return self.fail(generation, err),
         };
+        // A rigctld Fathom started earlier and did not get to stop (the app
+        // or listener was killed): stop it, so these settings take effect.
+        if let Some(pid) = leftover::find(port) {
+            self.push_log(
+                generation,
+                format!("Stopping the rigctld Fathom left running earlier (pid {pid})."),
+            );
+            leftover::stop(pid);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while probe(&host, port) != Probe::Free && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        leftover::forget(port);
         match probe(&host, port) {
             Probe::Rigctld => {
                 // Someone else's rigctld (or another NET rigctl server): use it.
+                let answer = asked_again_if_dropped(|| ask_radio(&host, port));
+                let model = asked_again_if_dropped(|| ask_model(&host, port).ok_or(())).ok();
+                let warning = match model {
+                    Some(model) if model != config.model => Some(format!(
+                        "The rigctld already on {host}:{port} is set up for Hamlib model {model}, not {}. Fathom uses it as it is; stop it, or pick another listen port, to use these settings.",
+                        config.model
+                    )),
+                    _ => None,
+                };
                 return self.settle(generation, |status| {
                     status.state = "external".into();
                     status.ours = false;
-                    status.radio_ok = true;
-                    status.error = None;
+                    status.warning = warning;
+                    match answer {
+                        Ok(_) => {
+                            status.radio_ok = true;
+                            status.error = None;
+                        }
+                        Err(reply) => {
+                            status.radio_ok = false;
+                            status.error = Some(format!("The rigctld already on {host}:{port} answers, but its radio does not ({reply})."));
+                        }
+                    }
                 });
             }
             Probe::Other => {
@@ -904,6 +1056,10 @@ impl RigctldManager {
             Err(err) => return self.fail(generation, err),
         };
         let version = rigctld_version(&program).ok();
+        let warning = [config.network_warning(), device_in_use(&config.device)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         {
             let mut inner = self.lock();
             if inner.generation != generation {
@@ -911,13 +1067,15 @@ impl RigctldManager {
             }
             inner.status.program = Some(program.display().to_string());
             inner.status.version.clone_from(&version);
+            inner.status.warning = (!warning.is_empty()).then(|| warning.join(" "));
         }
-        let mut outage_start: Option<Instant> = None;
+        // Restarts in the current outage: 1, 2, 4 ... 30 s apart.
+        let mut quick_restarts: u32 = 0;
         loop {
             if !self.current(generation) {
                 return;
             }
-            let ran = self.run_once(generation, &program, &args, &host, port, &config.device);
+            let ran = self.run_once(generation, &program, &args, &host, port, &config);
             if !self.current(generation) {
                 return;
             }
@@ -925,12 +1083,12 @@ impl RigctldManager {
                 RunEnd::Fatal(err) => return self.fail(generation, err),
                 RunEnd::Exited { healthy_for } => {
                     if healthy_for >= Duration::from_secs(60) {
-                        outage_start = None;
+                        quick_restarts = 0;
                     }
                 }
             }
-            let start = *outage_start.get_or_insert_with(Instant::now);
-            let delay = crate::retry_delay(start.elapsed());
+            let delay = restart_delay(quick_restarts);
+            quick_restarts = quick_restarts.saturating_add(1);
             {
                 let mut inner = self.lock();
                 if inner.generation != generation {
@@ -958,14 +1116,16 @@ impl RigctldManager {
         args: &[String],
         host: &str,
         port: u16,
-        device: &str,
+        config: &RigctldConfig,
     ) -> RunEnd {
-        let child = command(program)
-            .args(args)
+        let device = config.device.as_str();
+        let mut cmd = command(program);
+        cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn();
+            .stderr(Stdio::piped());
+        leftover::end_with_parent(&mut cmd);
+        let child = cmd.spawn();
         let mut child = match child {
             Ok(child) => child,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -976,6 +1136,8 @@ impl RigctldManager {
             }
         };
         let pid = child.id();
+        leftover::tie_to_this_process(&child);
+        leftover::remember(port, pid, program);
         if let Some(stderr) = child.stderr.take() {
             let manager = self.clone();
             let _ = thread::Builder::new()
@@ -1032,6 +1194,13 @@ impl RigctldManager {
                     Duration::ZERO
                 };
                 if !listening && is_setup_error(&log) {
+                    leftover::forget(port);
+                    if is_unknown_model(&log.join("\n").to_ascii_lowercase()) {
+                        return RunEnd::Fatal(format!(
+                            "This Hamlib has no radio model {}. Pick the radio from the list.",
+                            config.model
+                        ));
+                    }
                     return RunEnd::Fatal(reason);
                 }
                 let mut inner = self.lock();
@@ -1111,19 +1280,351 @@ enum RunEnd {
 /// rigctld rejected its own command line: restarting the same way will not help.
 fn is_setup_error(log: &[String]) -> bool {
     let text = log.join("\n").to_ascii_lowercase();
-    text.contains("unknown model")
-        || text.contains("rig_init failed")
-        || text.contains("unrecognized option")
-        || text.contains("invalid option")
-        || text.contains("unknown option")
-        || text.contains("set_conf")
-        || text.contains("address already in use")
-        || text.contains("only one usage of each socket address")
+    is_unknown_model(&text)
+        || has_any(
+            &text,
+            &[
+                "rig_init failed",
+                "unrecognized option",
+                "invalid option",
+                "unknown option",
+                "set_conf",
+                "address already in use",
+                "only one usage of each socket address",
+            ],
+        )
+}
+
+/// "Unknown rig num 99999, or initialization error." (Hamlib 4.x), or
+/// "unknown model" (older releases).
+fn is_unknown_model(text: &str) -> bool {
+    has_any(text, &["unknown rig num", "unknown model"])
+}
+
+/// Seconds before restart number `n` (from 0) of one outage: 1, 2, 4 ... 30.
+fn restart_delay(n: u32) -> Duration {
+    Duration::from_secs((1_u64 << n.min(5)).min(30))
+}
+
+/// The Hamlib model a running rigctld was started for (its `dump_caps` reply).
+fn ask_model(host: &str, port: u16) -> Option<u32> {
+    let addr = resolve(host, port)?;
+    let mut stream = TcpStream::connect_timeout(&addr, crate::CONNECT_TIMEOUT).ok()?;
+    stream.set_read_timeout(Some(crate::IO_TIMEOUT)).ok();
+    stream.write_all(b"\\dump_caps\n").ok()?;
+    let line = read_line(&mut stream)?;
+    line.strip_prefix("Caps dump for model:")?.trim().parse().ok()
+}
+
+/// Another program that has `device` open (Linux, where serial ports are
+/// not locked: two programs polling one radio garble each other).
+fn device_in_use(device: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let device = device.trim();
+        if device.is_empty() || is_network_device(device) {
+            return None;
+        }
+        let target = std::fs::canonicalize(device).ok()?;
+        let me = std::process::id();
+        for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if pid == me {
+                continue;
+            }
+            let Ok(fds) = std::fs::read_dir(entry.path().join("fd")) else {
+                continue;
+            };
+            let open = fds
+                .flatten()
+                .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|link| link == target));
+            if open {
+                let name = std::fs::read_to_string(entry.path().join("comm"))
+                    .map(|text| text.trim().to_string())
+                    .unwrap_or_default();
+                return Some(format!(
+                    "{device} is also open in another program ({name}, pid {pid}). Two programs talking to one radio garble each other: close the other one, or share the radio through one rigctld."
+                ));
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = device;
+        None
+    }
 }
 
 fn probe_open(host: &str, port: u16) -> bool {
     resolve(host, port)
         .is_some_and(|addr| TcpStream::connect_timeout(&addr, crate::CONNECT_TIMEOUT).is_ok())
+}
+
+/// The rigctld Fathom started, noted on disk so that a later run can tell its
+/// own leftover (after a crash or kill) from someone else's rigctld, plus the
+/// OS ties that end the child with Fathom in the first place.
+mod leftover {
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command};
+
+    /// Per-user folder for the note (`FATHOM_STATE_DIR` overrides it).
+    fn dir() -> Option<PathBuf> {
+        if let Some(dir) = std::env::var_os("FATHOM_STATE_DIR") {
+            return Some(PathBuf::from(dir));
+        }
+        let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+        if cfg!(windows) {
+            return env("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Fathom"));
+        }
+        if cfg!(target_os = "macos") {
+            return env("HOME").map(|home| PathBuf::from(home).join("Library/Caches/Fathom"));
+        }
+        env("XDG_RUNTIME_DIR")
+            .map(|dir| PathBuf::from(dir).join("fathom"))
+            .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".local/state/fathom")))
+    }
+
+    fn file(port: u16) -> Option<PathBuf> {
+        dir().map(|dir| dir.join(format!("rigctld-{port}.pid")))
+    }
+
+    /// Note that rigctld `pid` (program `program`) serves `port` for this
+    /// Fathom process.
+    pub fn remember(port: u16, pid: u32, program: &Path) {
+        let Some(path) = file(port) else { return };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let owner = std::process::id();
+        let _ = std::fs::write(path, format!("{pid}\n{}\n{owner}\n", program.display()));
+    }
+
+    pub fn forget(port: u16) {
+        if let Some(path) = file(port) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// The pid of a rigctld that a Fathom process no longer running started
+    /// for `port`, if it still runs. One started by a Fathom that is still
+    /// running (this one, or the app beside a listener) belongs to it.
+    pub fn find(port: u16) -> Option<u32> {
+        let text = std::fs::read_to_string(file(port)?).ok()?;
+        let mut lines = text.lines();
+        let pid: u32 = lines.next()?.trim().parse().ok()?;
+        let owner: Option<u32> = lines.nth(1).and_then(|line| line.trim().parse().ok());
+        if owner.is_some_and(|owner| owner == std::process::id() || is_running(owner)) {
+            return None;
+        }
+        (pid != 0 && pid != std::process::id() && is_rigctld_for(pid, port)).then_some(pid)
+    }
+
+    #[cfg(unix)]
+    fn is_running(pid: u32) -> bool {
+        let Ok(pid) = i32::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only asks whether the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[cfg(windows)]
+    fn is_running(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        };
+        // SAFETY: plain Win32 calls on a handle this function owns and closes.
+        unsafe {
+            let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+            CloseHandle(handle);
+            running
+        }
+    }
+
+    /// Process `pid` is a rigctld listening on `port` (by its command line
+    /// where the OS shows it, else by its program name).
+    #[cfg(target_os = "linux")]
+    fn is_rigctld_for(pid: u32, port: u16) -> bool {
+        let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+            return false;
+        };
+        let args: Vec<String> = raw
+            .split(|byte| *byte == 0)
+            .map(|arg| String::from_utf8_lossy(arg).into_owned())
+            .collect();
+        matches_rigctld(&args, port)
+    }
+
+    #[cfg(all(unix, not(target_os = "linux")))]
+    fn is_rigctld_for(pid: u32, port: u16) -> bool {
+        let Ok(out) = Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
+            .output()
+        else {
+            return false;
+        };
+        let line = String::from_utf8_lossy(&out.stdout);
+        let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        matches_rigctld(&args, port)
+    }
+
+    #[cfg(windows)]
+    fn is_rigctld_for(pid: u32, _port: u16) -> bool {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: plain Win32 calls on a handle this function owns and closes.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut buf = [0_u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(handle);
+            ok && super::is_rigctld(Path::new(&String::from_utf16_lossy(&buf[..len as usize])))
+        }
+    }
+
+    #[cfg(unix)]
+    fn matches_rigctld(args: &[String], port: u16) -> bool {
+        let Some(program) = args.first() else {
+            return false;
+        };
+        let port = port.to_string();
+        super::is_rigctld(Path::new(program))
+            && args.windows(2).any(|pair| pair[0] == "-t" && pair[1] == port)
+    }
+
+    /// Stop a leftover rigctld of ours.
+    pub fn stop(pid: u32) {
+        #[cfg(unix)]
+        {
+            let Ok(pid) = i32::try_from(pid) else { return };
+            // SAFETY: kill(2) with a pid checked to be our own leftover rigctld.
+            unsafe {
+                libc::kill(pid, libc::SIGTERM);
+            }
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                // SAFETY: signal 0 only asks whether the process still exists.
+                if unsafe { libc::kill(pid, 0) } != 0 {
+                    return;
+                }
+            }
+            // SAFETY: as above.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::CloseHandle;
+            use windows_sys::Win32::System::Threading::{
+                OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+                PROCESS_TERMINATE,
+            };
+            // SAFETY: plain Win32 calls on a handle this block owns and closes.
+            unsafe {
+                let handle = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+                if handle.is_null() {
+                    return;
+                }
+                TerminateProcess(handle, 1);
+                WaitForSingleObject(handle, 3000);
+                CloseHandle(handle);
+            }
+        }
+    }
+
+    /// On Linux the child gets SIGTERM if the thread that started it (the
+    /// supervisor, which lives as long as the child) dies with Fathom.
+    pub fn end_with_parent(cmd: &mut Command) {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::process::CommandExt;
+            // SAFETY: prctl is async-signal-safe and touches only the child.
+            unsafe {
+                cmd.pre_exec(|| {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                    Ok(())
+                });
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = cmd;
+    }
+
+    /// On Windows the child joins a job that closes, killing it, when
+    /// Fathom's process ends for any reason.
+    pub fn tie_to_this_process(child: &Child) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use std::sync::OnceLock;
+            use windows_sys::Win32::System::JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+                SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            };
+            static JOB: OnceLock<usize> = OnceLock::new();
+            let job = *JOB.get_or_init(|| {
+                // SAFETY: creates a job object that stays open for the life of
+                // the process; the OS closes it (killing its members) at exit.
+                unsafe {
+                    let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                    if job.is_null() {
+                        return 0;
+                    }
+                    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    SetInformationJobObject(
+                        job,
+                        JobObjectExtendedLimitInformation,
+                        std::ptr::from_ref(&info).cast(),
+                        std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                    );
+                    job as usize
+                }
+            });
+            if job != 0 {
+                // SAFETY: both handles are valid for this call.
+                unsafe {
+                    AssignProcessToJobObject(job as _, child.as_raw_handle() as _);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = child;
+    }
+
+    #[cfg(all(test, unix))]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_a_rigctld_on_the_same_port_is_ours() {
+            let args = |text: &str| text.split(' ').map(str::to_string).collect::<Vec<_>>();
+            assert!(matches_rigctld(&args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4570 -vv"), 4570));
+            assert!(!matches_rigctld(&args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4571 -vv"), 4570));
+            assert!(!matches_rigctld(&args("/usr/bin/sleep -t 4570"), 4570));
+            assert!(!matches_rigctld(&[], 4570));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1183,6 +1684,11 @@ mod tests {
         let pairs = config.conf_pairs().unwrap();
         assert!(pairs.contains(&("dtr_state".into(), "ON".into())));
         assert!(pairs.contains(&("rts_state".into(), "Unset".into())));
+        let dummy = RigctldConfig {
+            model: 1,
+            ..RigctldConfig::default()
+        };
+        assert!(dummy.conf_pairs().unwrap().is_empty());
     }
 
     #[test]
@@ -1281,6 +1787,19 @@ mod tests {
         assert!(err.contains("only rigctld"), "{err}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_program_named_rigctld_must_be_hamlibs() {
+        // Another program renamed to rigctld is refused by its --version.
+        let dir = std::env::temp_dir().join(format!("fathom-not-rigctld-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("rigctld");
+        std::fs::copy("/bin/echo", &fake).unwrap();
+        let err = find_rigctld(&fake.display().to_string()).unwrap_err();
+        assert!(err.contains("not Hamlib's rigctld"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn failures_get_plain_reasons() {
         let busy =
@@ -1306,6 +1825,66 @@ mod tests {
             .unwrap()
             .contains("listen port"));
         assert_eq!(explain_failure(&["all fine".into()], "COM3"), None);
+        // Whole words and whole error numbers only.
+        assert_eq!(
+            explain_failure(&["radio error: frequency out of range".into()], "COM3"),
+            None
+        );
+        assert_eq!(
+            explain_failure(
+                &["serial_open: Unable to open COM3 - error 22".into()],
+                "COM3"
+            ),
+            None
+        );
+        assert_eq!(explain_failure(&["error 50".into()], "COM3"), None);
+        assert!(explain_failure(&["io error".into()], "COM3").is_some());
+    }
+
+    #[test]
+    fn unknown_models_are_setup_errors() {
+        let hamlib_4_6 = vec![
+            "Unknown rig num 99999, or initialization error.".to_string(),
+            "Please check with --list option.".to_string(),
+        ];
+        assert!(is_setup_error(&hamlib_4_6));
+        assert!(is_setup_error(&["rigctld: unknown model 99999".into()]));
+        assert!(!is_setup_error(&[
+            "rig_open: error = Communication timed out".into()
+        ]));
+    }
+
+    #[test]
+    fn restarts_back_off_from_the_first() {
+        let delays: Vec<u64> = (0..8).map(|n| restart_delay(n).as_secs()).collect();
+        assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30, 30]);
+    }
+
+    #[test]
+    fn rigctld_listens_on_this_computer_unless_shared() {
+        let config = |listen: &str, share: bool| RigctldConfig {
+            listen: listen.into(),
+            share_on_network: share,
+            ..RigctldConfig::default()
+        };
+        assert!(config("127.0.0.1:4532", false).listen_addr().is_ok());
+        assert!(config("localhost:4532", false).listen_addr().is_ok());
+        assert!(config("[::1]:4532", false).listen_addr().is_ok());
+        let open = config("0.0.0.0:4590", false).listen_addr().unwrap_err();
+        assert!(open.contains("anyone on the network"), "{open}");
+        assert!(config("192.168.1.5:4590", false).args().is_err());
+        let shared = config("0.0.0.0:4590", true);
+        assert!(shared.listen_addr().is_ok());
+        assert!(shared.network_warning().unwrap().contains("no password"));
+        assert_eq!(config("127.0.0.1:4532", false).network_warning(), None);
+    }
+
+    #[test]
+    fn only_hamlib_version_lines_count() {
+        assert!(is_hamlib_version_line("rigctld Hamlib 4.6.2 2025-01-01T00:00:00Z SHA=abc"));
+        assert!(is_hamlib_version_line("rigctl Hamlib 4.5.5 Apr 05 11:43:08Z 2023"));
+        assert!(!is_hamlib_version_line("sleep (GNU coreutils) 9.4"));
+        assert!(!is_hamlib_version_line("rigctld 1.0"));
     }
 
     #[test]

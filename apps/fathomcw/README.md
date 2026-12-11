@@ -47,7 +47,7 @@ Everything you set is kept between runs. **Settings** (or `S`) opens one drawer 
 
 - **Bands.** The band buttons go to the last frequency you used on that band, or its CW end the first time. With a radio connected they tune it; without one they set the dial label.
 - **Clicks.** A single click tunes by default. Set Spots & alerts › Single click to "Only follows the station" if you only want a double-click or `Enter` to move the radio.
-- **Watch list.** Calls or patterns (`W1AXXY`, `K8AXXL?`, `VP8*`, `#` for comments). A confirmed spot of a watched call is starred, beeps, raises a banner, and can raise a desktop notification. The same call on the same kHz stays quiet for 10 minutes.
+- **Watch list.** Calls or patterns (`W1AMXY`, `K8AXL?`, `VP8*`, `#` for comments). A confirmed spot of a watched call is starred, beeps, raises a banner, and can raise a desktop notification. The same call on the same kHz stays quiet for 10 minutes.
 - **Spot filters.** CQ only, minimum SNR, and a WPM range, on top of the band, call, and confirmed filters.
 - **Waterfall and spectrum.** The picture has its own FFT, apart from the decoder, so changing it never changes what is copied. Settings › Waterfall sets the FFT size (automatic gives about 4 Hz bins; longer FFTs draw narrower traces but blur fast keying), the window (Nuttall by default, which keeps a loud signal's skirts off its weak neighbours; Blackman, Hann and Rectangular too) and the lines per second. **Follow the noise** (on by default) keeps the band's noise near black as conditions change, and the waterfall and spectrum each have their own bottom and top level, in dB over the noise or, with it off, in dBFS. The spectrum can be filled, averaged over several lines, and given a peak-hold trace that falls at a rate you pick. Palettes are JSON lists of hex colours from weakest to strongest; Ocean, Vivid (high contrast), Heat, Gray and Night red are built in, and **Load…** adds your own, either a plain list such as `["#000000", "#0057ff", "#3dff9a", "#ffffff"]` or `{"name": "Mine", "colors": [...]}`. The frequency scale is labelled at round kHz and shades the CW segment of the band you are on. The tuned passband (the Listen filter, centred where a click-tuned station lands) is drawn on the waterfall: drag it to retune, drag an edge to set its width, or turn the wheel over it. Elsewhere on the waterfall or spectrum the mouse wheel zooms around the pointer, keeping the history, and Shift+wheel pans; **Span** in the toolbar does the same. Drag the bar between the spectrum and the waterfall to resize the spectrum, all the way up to hide it, or double-click it. **Frame rate** matches the display by default (up to 360 fps on a fast monitor); a low cap such as 10 fps saves power on long unattended runs or a Pi.
 - **Display noise reduction and peak SNR chart.** Settings › Waterfall › **Noise reduction** (Low, Medium, High; off by default) darkens and calms the noise on the live waterfall and spectrum so weak traces stand out. It changes only the picture: decoding and Listen hear the radio as it is. The noise is measured across the band in blocks of about 100 Hz, so a steady carrier is not mistaken for noise. **Peak SNR chart** shows the tuned passband's loudest bin over the noise around it, second by second, for the last five minutes. **Mark** drops A, B, … and the chart gives each stretch's average and peak, for comparing antennas, preamps or filters. It is measured before the noise reduction, so that setting does not change the numbers, and it reads per FFT bin, so a different FFT size shifts it. It works on live receiver audio, and on live I/Q around the station you follow (as wide as the Listen filter setting).
@@ -221,7 +221,7 @@ The API exists only with browser access on. Bind `127.0.0.1` and nothing off the
 Both the listener and the desktop app serve a local telnet spot port on 7300 in the standard `DX de` skimmer format. Port 7300 stays on your network: Fathom does not connect to any public spotting network or cluster, and it does not forward spots.
 
 ```
-DX de N0CALL-#:   7000.4  W1AXXY          24 dB  18 WPM CQ        VALID 1730Z
+DX de N0CALL-#:   7000.4  W1AMXY          24 dB  18 WPM CQ        VALID 1730Z
 ```
 
 Columns follow the fixed layout loggers expect: spotter from column 7 up to `:`, frequency in 17–24, call in 27–38, comment in 40–69, time in 71–74.
@@ -234,7 +234,7 @@ Fathom 0.1.0  spotter N0CALL-#
 Please enter your callsign:
 ```
 
-After the callsign the client gets `W1AXXY de FATHOM <date> <time>Z Fathom >`. Several clients can log in with SSIDs (`W1AXXY-1`, `W1AXXY-2`). A spot aggregator that sends `SKIMMER/SETT` gets `Callsign=`, `Grid=`, `QTH=`, `Soft=Fathom`, and the dial in reply.
+After the callsign the client gets `W1AMXY de FATHOM <date> <time>Z Fathom >`. Several clients can log in with SSIDs (`W1AMXY-1`, `W1AMXY-2`). A spot aggregator that sends `SKIMMER/SETT` gets `Callsign=`, `Grid=`, `QTH=`, `Soft=Fathom`, and the dial in reply.
 
 **Desktop app.** Set your call under Settings → Station → Logger feed; it is saved to `~/.config/fathom/spots.toml`. The status line there shows how many loggers are connected and how many spots went out. Each confirmed station is sent once every ten minutes, or again if it moves more than 1 kHz. To serve another computer on your network, set Port address to `0.0.0.0:7300` and set a password. `FATHOM_TELNET`, set before starting the app, fixes the address.
 
@@ -242,7 +242,7 @@ After the callsign the client gets `W1AXXY de FATHOM <date> <time>Z Fathom >`. S
 
 **Spot quality.** A call is published, and marked confirmed in the spot list, after enough independent copies land within ±0.2 kHz. The default is 2 copies inside 10 minutes (`--copies 2 --confirm-secs 600 --confirm-khz 0.2`). Repeating the call in one transmission counts; decoding the same audio again does not. Unconfirmed decodes stay in the list, dimmed, and are not sent to port 7300. The log keeps 30 minutes and at most 500 lines; a new login is sent the last 10, and `SH/DX` can ask for more.
 
-The comment carries SNR, WPM, an activity tag, and a quality tag. The activity tag is `CQ` for a station calling CQ or TEST, `DE` for a station answering someone (`K1AXXT DE N7AXZR`), `DX` when the copy has `DX` but no CQ, and `BEACON` or `NCDXF` for beacons. Whatever the station sent last wins. The quality tag is one of:
+The comment carries SNR, WPM, an activity tag, and a quality tag. The activity tag is `CQ` for a station calling CQ or TEST, `DE` for a station answering someone (`K1AMXT DE N7AXZR`), `DX` when the copy has `DX` but no CQ, and `BEACON` or `NCDXF` for beacons. Whatever the station sent last wins. The quality tag is one of:
 
 | Tag | When it is sent |
 | --- | --- |
@@ -261,7 +261,7 @@ The comment carries SNR, WPM, an activity tag, and a quality tag. The activity t
 | `SET/FILTER CQ` | Only spots tagged `CQ`. `SET/FILTER ALL` clears it |
 | `SKIMMER/SETT` | Callsign, grid, QTH, version, dial, and band |
 | `SKIMMER/QSY 14025.0` | Tunes the radio to that station through the app's CAT link |
-| `SKIMMER/STATUS W1AXXY 14017.0 DUPE` | Colours that call on that band in the waterfall and spot list: `DUPE` (grey, struck out), `NEWCTY` or `BNDCTY` (new country, red), `NOTCFM` (worked, not confirmed, blue); any other code clears it. A logger's colour takes precedence over Fathom's own contest marking |
+| `SKIMMER/STATUS W1AMXY 14017.0 DUPE` | Colours that call on that band in the waterfall and spot list: `DUPE` (grey, struck out), `NEWCTY` or `BNDCTY` (new country, red), `NOTCFM` (worked, not confirmed, blue); any other code clears it. A logger's colour takes precedence over Fathom's own contest marking |
 | `SKIMMER/STOP`, `SKIMMER/START` | Hold spots back from every client, then release them. Decoding keeps running |
 | `SKIMMER/AUDIOIF`, `SKIMMER/LO_FREQ` | Acknowledged and ignored |
 | `BYE` | Closes the session |
@@ -348,10 +348,10 @@ One of the core tests decodes a single 8 kHz recording with six stations on the 
 
 | Audio | Speed | Fist | Station |
 | --- | --- | --- | --- |
-| 430 Hz | 12 WPM | straight key | W8AXAA |
+| 430 Hz | 12 WPM | straight key | W8IXAA |
 | 880 Hz | 18 WPM | paddle | N7AXZR |
-| 1340 Hz | 22 WPM | machine | W1AXXY |
-| 1780 Hz | 27 WPM | paddle, slow fade | NQ7X |
+| 1340 Hz | 22 WPM | machine | W1AMXY |
+| 1780 Hz | 27 WPM | paddle, slow fade | N7AMQX |
 | 2240 Hz | 35 WPM | straight key | K8AXLR |
 | 2720 Hz | 48 WPM | machine | K6AXSS |
 

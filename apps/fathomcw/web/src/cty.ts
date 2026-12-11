@@ -96,7 +96,7 @@ export function parseCty(text: string): CtyDat {
 
 const IGNORED_SUFFIX = new Set(["P", "M", "QRP", "A", "B", "LH", "J"])
 
-/** The part of a call that decides its country: `DL` in DL/K1AXXT, `KH6` in K1AXXT/KH6. */
+/** The part of a call that decides its country: `DL` in DL/K1AMXT, `KH6` in K1AMXT/KH6. */
 export function countryPart(call: string): string | null {
   const upper = call.trim().toUpperCase()
   const parts = upper.split("/").filter(Boolean)
@@ -105,7 +105,7 @@ export function countryPart(call: string): string | null {
   const home = baseCall(upper)
   const others = parts.filter((part) => part !== home && !IGNORED_SUFFIX.has(part) && !/^\d$/.test(part))
   if (others.length) return others.sort((a, b) => a.length - b.length)[0]
-  // K1AXXT/4 or K1AXXT/P: still the home country.
+  // K1AMXT/4 or K1AMXT/P: still the home country.
   return home
 }
 
@@ -115,7 +115,7 @@ export function lookupEntity(cty: CtyDat, call: string): Entity | null {
   if (whole) return whole
   const part = countryPart(upper)
   if (part === null) return null
-  // K1AXXT/4 and K1AXXT/P keep the home call's exact entry; DL/K1AXXT does not.
+  // K1AMXT/4 and K1AMXT/P keep the home call's exact entry; DL/K1AMXT does not.
   const home = cty.calls.get(baseCall(upper))
   if (home && part === baseCall(upper)) return home
   for (let n = Math.min(part.length, cty.longest); n > 0; n -= 1) {
@@ -127,7 +127,7 @@ export function lookupEntity(cty: CtyDat, call: string): Entity | null {
 
 /**
  * The CQ WPX prefix: the letters and digits up to the last digit of the
- * prefix. K1AXXT → K1, KH6AABC → KH6, K1AXXT/4 → K4, DL/K1AXXT → DL0, 3DA0XYZ → 3DA0.
+ * prefix. K1AMXT → K1, KH6AABCD → KH6, K1AMXT/4 → K4, DL/K1AMXT → DL0, 3DA0XYZ → 3DA0.
  */
 export function wpxPrefix(call: string): string | null {
   const upper = call.trim().toUpperCase()

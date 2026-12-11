@@ -105,6 +105,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Invoke-WebRequest -Uri https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip -OutFile hamlib.zip
+          $want = (Select-String -Path packaging/hamlib/sources.sha256 -Pattern "hamlib-w64-4.7.2.zip").Line.Split(" ")[0]
+          $got = (Get-FileHash hamlib.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "hamlib-w64-4.7.2.zip SHA-256 $got does not match $want" }
           Expand-Archive hamlib.zip -DestinationPath hamlib
           $root = "hamlib/hamlib-w64-4.7.2"
           $def = Join-Path $root "lib/msvc/hamlib.def"
@@ -148,7 +151,7 @@ jobs:
           if (-not $seven) { throw "7-Zip is not installed; cannot inspect $($installer.FullName)" }
           $listing = (& $seven l $installer.FullName | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "7-Zip could not list $($installer.Name)" }
-          foreach ($file in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll", "rigctld.exe", "COPYING.txt", "COPYING.LIB.txt", "SOURCE.txt")) {
+          foreach ($file in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll", "rigctld.exe", "COPYING.txt", "COPYING.LIB.txt", "LICENSE.txt", "SOURCE.txt", "libusb-COPYING.txt", "gcc-COPYING3.txt", "gcc-COPYING.RUNTIME.txt", "winpthreads-COPYING.txt")) {
             if ($listing -notlike "*$file*") { throw "$file is not inside $($installer.Name)" }
             Write-Host "bundled $file"
           }
@@ -158,17 +161,4 @@ jobs:
         with:
           name: fathom-windows-hamlib-dlls
           path: hamlib/hamlib-w64-4.7.2/bin/*.dll
-          if-no-files-found: error
-      # The installer ships GPL rigctld.exe: its source goes out beside every
-      # installer. Attach this archive to any release that has the installer.
-      - name: Hamlib source for the bundled binaries
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Invoke-WebRequest -Uri https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz -OutFile hamlib-4.7.2.tar.gz
-      - name: Upload Hamlib source
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: hamlib-4.7.2-source
-          path: hamlib-4.7.2.tar.gz
           if-no-files-found: error

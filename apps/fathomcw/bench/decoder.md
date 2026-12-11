@@ -30,27 +30,27 @@ Decoded the way an upload is, in overlapping 90 second slices, the 5 WPM file is
 
 ## Synthetic scenarios
 
-One station per row unless stated. A spot needs the call after `DE`, `CQ`, or `TEST`. **False spots** and **Busted spots** count what would go out live: spots the copy ledger confirms (two copies of a call, or one of a call in the prior list; a one-by-one call such as `K1A` needs one more). **False before confirming** counts every spot the decoder emitted.
+One station per run unless stated. Each row is run once per call for four calls (`W1AMXY`, `K8AXLR`, `K1ABC`, `N7AMQX`; the pileup rotates six calls through its six slots) and reports the mean, so a score does not hang on how one call's letters sound. **CER range** is the best and worst single run. A spot needs the call after `DE`, `CQ`, or `TEST`. **False spots** and **Busted spots** count what would go out live: spots the copy ledger confirms (two copies of a call, or one of a call in the prior list; a one-by-one call such as `K1A` needs one more). **False before confirming** counts every spot the decoder emitted.
 
-| Scenario | What it is | CER | Call copy | False spots | Busted spots | False before confirming | Time to first spot |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| clean | +18 dB, 22 WPM machine | 0% | 100% | 0% | 0% | 0% | 6.32 s |
-| weak-0 | 0 dB in 500 Hz | 0% | 100% | 0% | 0% | 0% | 6.32 s |
-| weak-8 | -8 dB in 500 Hz | 100% | 0% | 0% | 0% | 0% | — |
-| weak-15 | -15 dB in 500 Hz | 100% | 0% | 0% | 0% | 0% | — |
-| speed-10 | 10 WPM, +8 dB | 0% | 100% | 0% | 0% | 0% | 9.98 s |
-| speed-50 | 50 WPM, +8 dB | 0% | 100% | 0% | 0% | 0% | 2.78 s |
-| hand | straight key, 0.22 jitter, +8 dB | 10% | 100% | 0% | 0% | 0% | 9.42 s |
-| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 18% | 75% | 0% | 0% | 18% | 8.52 s |
-| qrn | +10 dB plus 8 static crashes/s | 0% | 100% | 0% | 0% | 0% | 7.53 s |
-| qrm-70 | two calls 70 Hz apart, +6 dB | 3% | 100% | 0% | 0% | 0% | 6.81 s |
-| chirp | 45 Hz drift and key clicks, +8 dB | 0% | 100% | 0% | 0% | 0% | 4.92 s |
-| pileup | six contest exchanges, -4 to +10 dB | 8% | 83% | 0% | 0% | 20% | 6.38 s |
-| weak-6 | -6 dB, no call list | 33% | 100% | 0% | 0% | 0% | 6.31 s |
-| weak-6-master | -6 dB, W1AXXY in the prior | 33% | 100% | 0% | 0% | 0% | 6.31 s |
-| ghosts | one carrier plus nine key-click images | 31% | 100% | 0% | 0% | 0% | 6.88 s |
+| Scenario | What it is | CER | CER range | Call copy | False spots | Busted spots | False before confirming | Time to first spot |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| clean | +18 dB, 22 WPM machine | 0% | 0–0% | 100% | 0% | 0% | 0% | 6.92 s |
+| weak-0 | 0 dB in 500 Hz | 0% | 0–0% | 100% | 0% | 0% | 0% | 6.93 s |
+| weak-8 | -8 dB in 500 Hz | 100% | 100–100% | 0% | 0% | 0% | 0% | — |
+| weak-15 | -15 dB in 500 Hz | 100% | 100–100% | 0% | 0% | 0% | 0% | — |
+| speed-10 | 10 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.82 s |
+| speed-50 | 50 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 3.19 s |
+| hand | straight key, 0.22 jitter, +8 dB | 16% | 10–18% | 25% | 0% | 0% | 75% | 9.91 s |
+| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 26% | 0–71% | 56% | 0% | 0% | 50% | 9.62 s |
+| qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
+| qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
+| chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
+| pileup | six contest exchanges, -4 to +10 dB | 5% | 4–7% | 83% | 0% | 0% | 17% | 7.05 s |
+| weak-6 | -6 dB, no call list | 35% | 27–45% | 50% | 0% | 0% | 0% | 7.05 s |
+| weak-6-master | -6 dB, the call in the prior | 32% | 20–45% | 75% | 0% | 0% | 0% | 6.84 s |
+| ghosts | one carrier plus nine key-click images | 41% | 40–41% | 100% | 0% | 0% | 0% | 7.56 s |
 
-The **qsb** row is four calls, each sent twice, at four points in the fade cycle (16 runs), so it does not hang on where one call's letters fall in the fade. The troughs sit near -4 dB in 500 Hz, where most of the remaining errors are elements broken by noise. A one-by-one call that a fade makes of a longer call's tail (`NQ7X` heard as `... K7X`) earns no agreement between looks and needs an extra copy before it is spotted.
+The **qsb** row is four calls, each sent twice, at four points in the fade cycle (16 runs), so it does not hang on where one call's letters fall in the fade. The troughs sit near -4 dB in 500 Hz, where most of the remaining errors are elements broken by noise. A one-by-one call that a fade carves out of a longer call earns no agreement between looks and needs an extra copy before it is spotted.
 
 A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at about half the calls copied at -4 dB, a quarter at -6 dB, and almost none at -8 dB. The live spot ledger also needs two independent copies before a call is published.
 
@@ -66,7 +66,7 @@ A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at abo
 
 A loud, hard-keyed carrier spreads clicks across the passband and can hide or imitate weak stations near it.
 
-- **Key-click images.** A carrier tracker keeps the real tone and drops its click images. In the `ghosts` row (one carrier plus nine quieter images) the result is one channel, the call is copied, and there is no false spot. The text keeps some errors (about 23% CER) because the images remain in the audio.
+- **Key-click images.** A carrier tracker keeps the real tone and drops its click images. In the `ghosts` row (one carrier plus nine quieter images) the result is one channel, the call is copied, and there is no false spot. The text keeps some errors (about 40% CER) because the images remain in the audio.
 - **Weak stations beside a loud one.** In a test of a 30 to 50 dB station with weaker CQs 150 to 520 Hz away (24 runs, 45 weaker stations, 48 kHz), 32 of 45 neighbours are spotted with no wrong spots.
   - A clear carrier (four times the band's noise between the loud station's elements) is lifted to the loudest carrier's level before slicing. Noise is not lifted.
   - Beside a carrier 12 dB or more louder within 1.2 kHz, each look adds a second moving average half as long, holding the loud carrier near -50 dB instead of about -30 dB.

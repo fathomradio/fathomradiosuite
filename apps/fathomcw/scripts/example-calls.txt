@@ -1,39 +1,55 @@
 # The only call-shaped words allowed in code, tests and docs.
-# scripts/check-example-calls.sh (run in CI) fails on any other.
+# scripts/check-example-calls.py (run in CI) fails on any other, and checks
+# the rules below.
 #
 # These are fictional examples, not anyone's station. Use them for fixtures,
-# docs and UI hints. Need another? Add a made-up one here (an XYZ- or
-# ABC-style suffix), never a real call.
+# docs and UI hints. Need another? Add a made-up one here, never a real call.
+# A US-format example station (K, N, W or AA-AL prefix) gets a four-letter
+# suffix, which is never issued, so it cannot be anyone's call. Each section
+# starts with a "## name" line.
 
-# Example stations
-N0CALL K1ABC W9AXYZ W2AXYZ N2AABC W6AABC KH6AABC DL1AABC UA9AABC UA3AABC JA1AXYZ
-VE3AXYZ G4AABC EK1ABC XE1AB W1AXXY K1AXXT K8AXLR N7AXZR K6AXSS NQ7X W8AXAA KD9AXTE
-N6AXXV VE3AXXJ N2AXRP JA1AXLO W0AXIH VP8AXDX VE2AXXM GM3AXET DL1AXAM IS7AXXN OH2AXXH
-WB4AXSS W4AXKY S52XB TA1AXXY TA5X W9AXTE
+## Example stations
+N0CALL K1AMXT K1AMXR K1AMXD W1AMXY K8AXLR N7AXZR N7AMQX K6AXSS W8IXAA
+K9DXTE W9AXYZ W2AXYZ N2ABCD W6ABCD K6ABCD N6AMXV N2AXRP W0AXIH W4AXKY
+W4AXSS W9AXTE N3AQQQ N0ABND KH6AABCD DL1AABC UA9AABC UA3AABC JA1AXYZ VE3AXYZ G4AABC EK1ABC
+XE1AB VE3AXXJ JA1AXLO VP8AXDX VE2AXXM GM3AXET DL1AXAM IS7AXXN OH2AXXH S52XB TA1AXXY
+TA5X 3DA0XYZ
 
-# Call shapes the call checker must accept (letter-digit-digit, digit
-# prefixes, special prefixes)
+## Approved short examples
+K1ABC
+
+## Call shapes the call checker must accept
+# letter-digit-digit, digit prefixes, special prefixes, and the one- and
+# two-letter suffixes that shape tests need
 S50X T88XB E77XA V51XB P29XY A61X Z81X S01XS T77X 9A1X 5B4XG 1A0XM 1S1A
-4U1X 3D2AB S0AB AA1X Z8AB 3Y0X VP8XP
+4U1X 3D2AB S0AB AA1X Z8AB 3Y0X VP8XP NQ7X NZ7X NB7X NK7X K7X T7X N3Q 9A1T
 
-# Shapes it must refuse (unallocated or impossible prefixes, noise)
+## Shapes it must refuse
+# unallocated or impossible prefixes, noise
 D1ADC Q1ABC Q2ABC QA1B 0A1B 1B1AB E9XY H5AB V1ABC Z9AA O1XY OH1XY K12ABC
 W10X N55AA D12AB E90X Q22AB E1EEEE T1TTTT A1AAAA XX9ZZZ
 
-# Misreadings of the example stations that the tests feed the decoder
-W1AXXZ W1AXYX W1AXYT W1AXSY A1AXXY TA1AXYT K1AXXR K1AXXD K8XRER K8AXLT K8AXXL N7AXZX
-N7AXZH N7AXZQ T7AXZR N7AXXG K6AXXS NZ7X NB7X KD9AXXT KD9AXXD KM9AXXT KM9AXTE KD9AOTE
-W9AXXT EW9AXTE N6AXXU N6AXXK W8XAAK OH2AXXD WB4AXXS K1ABCE K1ABCK K1AABT K1ABBC
-K1AAHC K1ANE K1A K1AB EK1AABE W9AXYE W9XYME W9XNMZ W9AXZZ N0ABND 9A1T N3Q N3AQQQ
-T7X K7X NK7X
+## Misreadings
+# misreadings of the example stations that the tests feed the decoder; each
+# is at most two edits from one
+W1AMXZ W1AMSY A1AXXY TA1AXYT K8AXLT K8AXL N7AXZX N7AXZH N7AXZQ T7AXZR N7AXG
+K6AXS K9DXT K9DXD K9MXT K9MXTE K9DOTE W9AXT EW9AXTE OH2AXXD W4AXS K1ABCE
+K1ABCK K1AABT K1ABBC K1AAHC K1ANE K1A K1AB EK1AABE W9AXYE EK9DXTE N6AMXU
+N6AMXK
 
-# Noise and keying fragments that happen to look like calls
+## Noise fragments
+# keying fragments that happen to look like calls
 B5EI S5E EH5S E5I M4A SO2R E7AA U5AB S5AB J8AB P4AB X4AA V5AB D2AB T8AB
 H4XY A1A B2B C3C
 
-# NCDXF beacons, which Fathom recognises by call
+## NCDXF beacons
+# Fathom recognises these by call
 4U1UN VE8AT W6WX KH6RS JA2IGY RR9O VR2B 4S7B ZS6DN 5Z4B 4X6TU OH2B CS3B
 LU4AA OA4B YV5B ZL6B VK6RBP
 
-# Prefixes written like calls
+## Prefixes
 VP2E
+
+## Words that are not calls
+# grid squares, audio formats, tool and model names
+FN31PR FN31HN FN31HZ IO91WM F32LE S16LE QT5CT QT6CT S3CRET F6K C4FM

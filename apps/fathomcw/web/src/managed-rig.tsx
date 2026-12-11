@@ -19,6 +19,7 @@ export type RigctldConfig = {
   civaddr: string
   extra: string
   listen: string
+  share_on_network: boolean
   path: string
 }
 
@@ -33,6 +34,7 @@ export type RigctldStatus = {
   error?: string | null
   log: string[]
   radioOk: boolean
+  warning?: string | null
 }
 
 type Panel = { enabled: boolean; config: RigctldConfig; status: RigctldStatus; link: string }
@@ -49,6 +51,7 @@ const DEFAULT_CONFIG: RigctldConfig = {
   civaddr: "",
   extra: "",
   listen: "127.0.0.1:4532",
+  share_on_network: false,
   path: "",
 }
 
@@ -138,8 +141,8 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState("")
   const [found, setFound] = useState("")
-  const [pathForList, setPathForList] = useState("")
-  const { models, source } = useRigModels(pathForList)
+  const [modelsFrom, setModelsFrom] = useState("")
+  const { models, source } = useRigModels(modelsFrom)
   const current = models.find((row) => row.id === config.model)
 
   useEffect(() => {
@@ -150,7 +153,6 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
       if (body.config.model) {
         setConfig({ ...DEFAULT_CONFIG, ...body.config })
         setTransport(isNetworkDevice(body.config.device) ? "network" : "serial")
-        setPathForList(body.config.path)
       }
     })
   }, [])
@@ -169,13 +171,19 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
     setConfig((now) => ({ ...now, [key]: value }))
   }
 
-  async function findProgram() {
+  // The program is picked in the shell's own file dialog; the page never names a path.
+  async function program(command: "find" | "choose" | "auto") {
     const invoke = tauriInvoke()
     if (!invoke) return
     try {
-      const body = (await invoke("rigctld_find", { path: config.path })) as { path: string; version?: string }
+      const body = (
+        command === "find" ? await invoke("rigctld_find") : await invoke("rigctld_choose_program", { clear: command === "auto" })
+      ) as { path: string; version?: string }
       setFound(`${body.path}${body.version ? ` · ${body.version}` : ""}`)
-      setPathForList(config.path)
+      if (command !== "find") {
+        set("path", command === "auto" ? "" : body.path)
+        setModelsFrom(body.path)
+      }
     } catch (err) {
       setFound(String(err))
     }
@@ -349,18 +357,35 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
               <input className={`${inputClass} w-40`} aria-label="Listen address" value={config.listen} onChange={(event) => set("listen", event.target.value)} />
             </label>
             <label className={labelClass}>
-              rigctld program
               <input
-                className={`${inputClass} w-64`}
-                aria-label="rigctld program"
-                placeholder="find it automatically"
-                value={config.path}
-                onChange={(event) => set("path", event.target.value)}
+                type="checkbox"
+                aria-label="Share the radio on the network"
+                checked={config.share_on_network}
+                onChange={(event) => set("share_on_network", event.target.checked)}
               />
+              Share the radio on the network
             </label>
-            <Button variant="outline" onClick={() => void findProgram()}>
-              Find
+          </div>
+          {config.share_on_network ? (
+            <p className="text-[11px] text-amber">
+              rigctld has no password: anyone who can reach this computer on the listen address can tune and key the radio. Leave this off unless the network is yours.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">rigctld program</span>
+            <span className="font-mono text-xs text-ink">{config.path || "found automatically"}</span>
+            <Button variant="outline" onClick={() => void program("choose")}>
+              Choose…
             </Button>
+            {config.path ? (
+              <Button variant="outline" onClick={() => void program("auto")}>
+                Find automatically
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={() => void program("find")}>
+                Show which
+              </Button>
+            )}
           </div>
           {found ? <p className="font-mono text-[11px] text-muted">{found}</p> : null}
           <p className="text-[11px] text-muted">
@@ -407,6 +432,7 @@ export function RigctldStatusView({ status }: { status: RigctldStatus }) {
         {status.version ? <span className="text-muted"> · {status.version}</span> : null}
       </p>
       {status.error ? <p className="text-amber">{status.error}</p> : null}
+      {status.warning ? <p className="text-amber">{status.warning}</p> : null}
       {status.log.length ? (
         <details>
           <summary className="cursor-pointer text-muted">Last rigctld messages</summary>

@@ -1,9 +1,10 @@
 //! The Radio panel's managed rigctld: the model list, start, status and stop.
 //!
 //! The page can only ask for these commands. None of them runs a shell or an
-//! arbitrary program: the only executable ever started is one whose file name
-//! is `rigctld` (`rigctld.exe` on Windows), found by fathom-rig or given by the
-//! operator, with arguments built from validated settings.
+//! arbitrary program: the only executable ever started is Hamlib's rigctld
+//! (named `rigctld`, and its `--version` must say so), found by fathom-rig or
+//! picked by the operator in a native file dialog. The page cannot name a
+//! program path itself. Arguments are built from validated settings.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +13,8 @@ use std::time::Duration;
 use fathom_rig::rigctld::{find_rigctld, rigctld_version};
 use fathom_rig::{radio_models, RigModel, RigctldConfig, RigctldManager, RigctldStatus};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::ShellRadio;
 
@@ -71,6 +73,25 @@ impl ManagedRig {
             });
     }
 
+    /// Turn on start-at-launch once the current start settles as running or
+    /// external with these settings.
+    fn enable_when_started(&self, config: RigctldConfig) {
+        let rig = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("fathom-rigctld-settle".into())
+            .spawn(move || {
+                let status = rig.manager.wait_settled(Duration::from_secs(120));
+                let works = matches!(status.state.as_str(), "running" | "external");
+                if works && rig.manager.config().as_ref() == Some(&config) {
+                    let mut saved = rig.load();
+                    if saved.config == config {
+                        saved.enabled = true;
+                        let _ = rig.save(&saved);
+                    }
+                }
+            });
+    }
+
     /// Stop a rigctld Fathom started. Settings stay saved.
     pub fn stop(&self) {
         self.manager.stop();
@@ -101,9 +122,9 @@ pub struct ModelList {
 
 /// Every radio the installed Hamlib supports, read now.
 #[tauri::command]
-pub async fn rig_models(path: Option<String>) -> ModelList {
-    let path = path.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn rig_models(rig: State<'_, ManagedRig>) -> Result<ModelList, String> {
+    let path = rig.load().config.path;
+    Ok(tauri::async_runtime::spawn_blocking(move || {
         let (models, source) = radio_models(&path);
         ModelList { models, source }
     })
@@ -111,7 +132,7 @@ pub async fn rig_models(path: Option<String>) -> ModelList {
     .unwrap_or(ModelList {
         models: Vec::new(),
         source: String::new(),
-    })
+    }))
 }
 
 #[derive(Serialize)]
@@ -121,11 +142,47 @@ pub struct Found {
     version: Option<String>,
 }
 
-/// Where rigctld is (the operator's path, or the one Fathom would use).
+/// Where rigctld is (the program the operator picked, or the one Fathom would use).
 #[tauri::command]
-pub async fn rigctld_find(path: Option<String>) -> Result<Found, String> {
-    let path = path.unwrap_or_default();
+pub async fn rigctld_find(rig: State<'_, ManagedRig>) -> Result<Found, String> {
+    let path = rig.load().config.path;
     tauri::async_runtime::spawn_blocking(move || {
+        let program = find_rigctld(&path)?;
+        Ok(Found {
+            version: rigctld_version(&program).ok(),
+            path: program.display().to_string(),
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// Pick the rigctld program in a native file dialog (`clear` goes back to
+/// finding it automatically). Only a program that is Hamlib's rigctld is kept.
+#[tauri::command]
+pub async fn rigctld_choose_program(
+    app: AppHandle,
+    rig: State<'_, ManagedRig>,
+    clear: bool,
+) -> Result<Found, String> {
+    let rig = rig.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = if clear {
+            String::new()
+        } else {
+            let picked = app
+                .dialog()
+                .file()
+                .set_title("Choose the rigctld program")
+                .blocking_pick_file()
+                .ok_or("No program chosen")?;
+            let picked = picked.into_path().map_err(|err| err.to_string())?;
+            let program = find_rigctld(&picked.display().to_string())?;
+            program.display().to_string()
+        };
+        let mut saved = rig.load();
+        saved.config.path.clone_from(&path);
+        rig.save(&saved)?;
         let program = find_rigctld(&path)?;
         Ok(Found {
             version: rigctld_version(&program).ok(),
@@ -157,29 +214,46 @@ pub fn rigctld_status(rig: State<'_, ManagedRig>) -> Panel {
 }
 
 /// Save the settings, start rigctld (or use one already answering on its
-/// address), and point CAT at it.
+/// address), and point CAT at it. It starts again at the next launch only
+/// once a start has worked, so a setup that fails is not retried every launch.
 #[tauri::command]
 pub async fn rigctld_apply(
     rig: State<'_, ManagedRig>,
     radio: State<'_, ShellRadio>,
-    config: RigctldConfig,
+    mut config: RigctldConfig,
 ) -> Result<Panel, String> {
+    // The program comes from the file dialog, never from the page.
+    config.path = rig.load().config.path;
     // Bad settings are refused here, before anything is saved or started.
     config.args()?;
-    let saved = Saved {
-        enabled: true,
+    rig.save(&Saved {
+        enabled: false,
         config: config.clone(),
-    };
-    rig.save(&saved)?;
+    })?;
     let manager = rig.manager.clone();
     let start = config.clone();
     let status = tauri::async_runtime::spawn_blocking(move || manager.start(start, START_WAIT))
         .await
         .map_err(|err| err.to_string())?;
+    let enabled = match status.state.as_str() {
+        "running" | "external" => true,
+        // Still opening the radio: decide once it settles.
+        "starting" => {
+            rig.enable_when_started(config.clone());
+            false
+        }
+        _ => false,
+    };
+    if enabled {
+        rig.save(&Saved {
+            enabled,
+            config: config.clone(),
+        })?;
+    }
     let link = config.cat_link();
     crate::use_cat_link(&radio.watch, Some(&link))?;
     Ok(Panel {
-        enabled: true,
+        enabled,
         config,
         status,
         link,

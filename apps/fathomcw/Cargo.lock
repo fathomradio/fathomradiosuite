@@ -532,8 +532,10 @@ name = "fathom-rig"
 version = "0.1.0"
 dependencies = [
  "fathom-core",
+ "libc",
  "serde",
  "serialport",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

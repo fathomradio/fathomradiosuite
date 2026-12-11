@@ -11,6 +11,7 @@ test("Hamlib mode names pick the sideband the listener and shell use", () => {
   assert.equal(sidebandFromRig("RTTYR"), "usb")
   assert.equal(sidebandFromRig("FM"), "usb")
   assert.equal(sidebandFromRig("AM"), "usb")
+  for (const voice of ["D-STAR", "C4FM", "P25", "DPMR", "NXDN-VN", "NXDN-N", "DCR"]) assert.equal(sidebandFromRig(voice), "usb", voice)
   assert.equal(sidebandFromRig("IQ"), null)
 })
 

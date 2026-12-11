@@ -9,6 +9,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capture_loop;
 mod contact_log;
 mod managed_rig;
 mod native_audio;
@@ -483,6 +484,9 @@ fn main() {
     managed.resume_saved();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Used only from the shell (the rigctld program picker); the page has
+        // no dialog permission.
+        .plugin(tauri_plugin_dialog::init())
         .manage(ShellRadio { watch })
         .manage(managed.clone())
         .manage(desk)
@@ -524,6 +528,7 @@ fn main() {
             system_theme,
             managed_rig::rig_models,
             managed_rig::rigctld_find,
+            managed_rig::rigctld_choose_program,
             managed_rig::rigctld_status,
             managed_rig::rigctld_apply,
             managed_rig::rigctld_stop

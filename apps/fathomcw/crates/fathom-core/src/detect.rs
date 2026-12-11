@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn finds_two_tones() {
         let stations = vec![
-            Station::new("CQ CQ DE W1AXXY W1AXXY K", 700.0, 20.0, 20.0),
+            Station::new("CQ CQ DE W1AMXY W1AMXY K", 700.0, 20.0, 20.0),
             Station::new("CQ DX DE N7AXZR N7AXZR K", 1400.0, 18.0, 16.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 7);
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn two_fists_seventy_hertz_apart_both_stay() {
         let stations = vec![
-            Station::new("CQ TEST DE W1AXXY W1AXXY", 1000.0, 24.0, 18.0),
+            Station::new("CQ TEST DE W1AMXY W1AMXY", 1000.0, 24.0, 18.0),
             Station::new("CQ TEST DE K8AXLR K8AXLR", 1070.0, 28.0, 18.0),
         ];
         let audio = render_audio(&stations, 8_000, 8.0, 0.02, 11);
@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn a_weak_station_beside_a_loud_one_is_kept() {
         // Same distance as a sideband, but alone on that side: a real station.
-        let mut weak = Station::new("CQ DE W8AXAA W8AXAA K", 2930.0, 18.0, 4.0);
+        let mut weak = Station::new("CQ DE W8IXAA W8IXAA K", 2930.0, 18.0, 4.0);
         weak.seed = 26;
         let audio = strong_band(Some(weak), 48_000);
         let found = detect_signals(&stft_real(&audio, 48_000), 1.0);

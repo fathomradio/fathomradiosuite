@@ -403,7 +403,7 @@ fn edge_gain(k: usize, len: usize, rise: usize) -> f32 {
 /// other stations: same text, same seed, lower level.
 #[must_use]
 pub fn key_click_images() -> Vec<Station> {
-    let text = "CQ DE W1AXXY W1AXXY K";
+    let text = "CQ DE W1AMXY W1AMXY K";
     let mut stations = Vec::new();
     for (df, snr) in [
         (0.0, 36.0),
@@ -449,7 +449,7 @@ pub fn demo_recording_with_snr(snr_offset_db: f32) -> (Vec<f32>, u32, Vec<Expect
         .collect();
     // Long enough for a 12 WPM straight-key exchange to finish while the
     // faster stations are still in the same passband.
-    let audio = render_audio(&stations, 8_000, 18.0, 0.02, 0xC0FFEE);
+    let audio = render_audio(&stations, 8_000, 20.0, 0.02, 0xC0FFEE);
     (audio, 8_000, expected)
 }
 
@@ -467,7 +467,7 @@ fn extract_expected_call(text: &str) -> String {
 pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
     vec![
         station(
-            "CQ DE W8AXAA W8AXAA K",
+            "CQ DE W8IXAA W8IXAA K",
             430.0,
             12.0,
             16.0,
@@ -487,7 +487,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "CQ CQ DE W1AXXY W1AXXY K",
+            "CQ CQ DE W1AMXY W1AMXY K",
             1340.0,
             22.0,
             18.0,
@@ -497,7 +497,7 @@ pub fn demo_stations(snr_offset_db: f32) -> Vec<Station> {
             snr_offset_db,
         ),
         station(
-            "K1AXXT DE NQ7X 599 K",
+            "K1AMXT DE N7AMQX 599 K",
             1780.0,
             27.0,
             14.0,

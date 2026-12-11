@@ -56,8 +56,8 @@ export type CopyPiece = { text: string; unsure: boolean }
  * more run into it (`TESTK8AXLR`, `K1ABCK`), and a word a letter or two off it
  * (`KWMABC` for `K1ABC`). Sending either twice does not make it right.
  * A confirmed call with a slash only counts as that call when the slash part
- * is a real portable one (`W1AXXY/P`, `DL/W1AXXY`): `W1AXXY/S` or `W1AXXY/4K` is a
- * misread, and so is `W1AXXY/5` once `W1AXXY/4` is the confirmed station.
+ * is a real portable one (`W1AMXY/P`, `DL/W1AMXY`): `W1AMXY/S` or `W1AMXY/4K` is a
+ * misread, and so is `W1AMXY/5` once `W1AMXY/4` is the confirmed station.
  */
 export function unsureCalls(text: string, known: Iterable<string>): Set<string> {
   const trusted = new Set<string>()
@@ -88,15 +88,15 @@ const PORTABLE_SUFFIX = /^(?:[0-9]|P|M|MM|AM|QRP|A)$/
 /** What may come before it: a country prefix such as `DL`, `F`, `VP2E`. */
 const PORTABLE_PREFIX = /^(?=.*[A-Z])[A-Z0-9]{1,4}$/
 
-/** A confirmed call sent as a portable call (`W1AXXY/P`, `DL/W1AXXY`,
- * `VP2E/W1AXXY`). Not when a confirmed station already uses that call from
- * another call area: then `W1AXXY/5` beside a confirmed `W1AXXY/4` is its
- * misread, a dit apart. A portable sign (`W1AXXY/P` beside `W1AXXY/4`) keys
+/** A confirmed call sent as a portable call (`W1AMXY/P`, `DL/W1AMXY`,
+ * `VP2E/W1AMXY`). Not when a confirmed station already uses that call from
+ * another call area: then `W1AMXY/5` beside a confirmed `W1AMXY/4` is its
+ * misread, a dit apart. A portable sign (`W1AMXY/P` beside `W1AMXY/4`) keys
  * nothing like a digit, so it stays plain. */
 function portableOfTrusted(word: string, trusted: Set<string>): boolean {
   if (!word.includes("/")) return false
   const parts = word.split("/")
-  // The home call is the confirmed part: `VP2E/W1AXXY` has two call shapes.
+  // The home call is the confirmed part: `VP2E/W1AMXY` has two call shapes.
   const at = parts.findIndex((part) => trusted.has(part))
   if (at < 0) return false
   const base = parts[at]

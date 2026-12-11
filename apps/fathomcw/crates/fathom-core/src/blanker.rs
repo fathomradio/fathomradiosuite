@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn off_changes_nothing() {
         let mut audio = render_audio(
-            &[Station::new("CQ DE W1AXXY", 700.0, 22.0, 15.0)],
+            &[Station::new("CQ DE W1AMXY", 700.0, 22.0, 15.0)],
             8_000,
             3.0,
             0.02,
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn crashes_are_removed_and_the_signal_is_kept() {
         let rate = 8_000;
-        let station = [Station::new("CQ CQ DE W1AXXY W1AXXY K", 700.0, 22.0, 0.0)];
+        let station = [Station::new("CQ CQ DE W1AMXY W1AMXY K", 700.0, 22.0, 0.0)];
         // Static on a quiet band: the crashes go, the hiss stays.
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
         let mut uniform = move || {
@@ -341,7 +341,7 @@ mod experiment {
     #[ignore]
     fn blanker_sweep() {
         let rate = 8_000;
-        let text = "CQ CQ DE W8AXAA W8AXAA K";
+        let text = "CQ CQ DE W8IXAA W8IXAA K";
         for snr in [-8.0f32, -6.0, -3.0] {
             for crashes in [8.0f32, 25.0, 60.0] {
                 let mut line = format!("snr {snr:5} crashes {crashes:3}:");

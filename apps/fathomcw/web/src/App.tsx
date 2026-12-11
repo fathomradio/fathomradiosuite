@@ -3771,7 +3771,7 @@ export default function App() {
               <textarea
                 className="h-28 w-full rounded-md border border-line bg-panel p-2 font-mono text-sm text-ink"
                 aria-label="Watch list"
-                placeholder={"VP8*  3Y0X  */MM\nW1XY   # club station"}
+                placeholder={"VP8*  3Y0X  */MM\nW1AMXY   # club station"}
                 value={prefs.watchList}
                 onChange={(event) => setPref("watchList", event.target.value.toUpperCase())}
               />

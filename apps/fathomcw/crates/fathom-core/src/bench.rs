@@ -18,6 +18,9 @@ pub struct BenchRow {
     pub stations: usize,
     /// Mean character error rate. A missed station counts as 1.
     pub cer: f32,
+    /// Lowest and highest character error rate of the single runs the mean
+    /// is taken over (one run per call, or per call and fade phase).
+    pub cer_range: (f32, f32),
     /// Fraction of planted calls copied on the right frequency.
     pub call_rate: f32,
     /// Published spots that are not an exact planted call, over spots
@@ -62,167 +65,186 @@ fn machine(text: &str, freq: f32, wpm: f32, snr: f32, seed: u64) -> Station {
     station
 }
 
+/// The calls each scenario is run over. A row reports the mean over all of
+/// them, so a score does not hang on where one call's letters fall.
+const CALLS: [&str; 4] = ["W1AMXY", "K8AXLR", "K1ABC", "N7AMQX"];
+
 /// Every scenario the results table reports, in a fixed order.
 #[must_use]
 pub fn bench_rows() -> Vec<BenchRow> {
     let rate = 8_000;
     let seconds = 10.0;
-    let mut rows = Vec::new();
-    rows.push(run(
-        "clean",
-        "+18 dB, 22 WPM machine",
-        rate,
-        seconds,
-        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, 18.0, rate),
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "weak-0",
-        "0 dB in 500 Hz",
-        rate,
-        seconds,
-        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, 0.0, rate),
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "weak-8",
-        "-8 dB in 500 Hz",
-        rate,
-        seconds,
-        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -8.0, rate),
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "weak-15",
-        "-15 dB in 500 Hz",
-        rate,
-        seconds,
-        &one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -15.0, rate),
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "speed-10",
-        "10 WPM, +8 dB",
-        rate,
-        14.0,
-        &one("DE K8AXLR K", "K8AXLR", 900.0, 10.0, 8.0, rate),
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "speed-50",
-        "50 WPM, +8 dB",
-        rate,
-        8.0,
-        &one("CQ DE K6AXSS K", "K6AXSS", 1500.0, 50.0, 8.0, rate),
-        &[],
-        false,
-    ));
-    let mut hand = one("CQ DE N7AXZR K", "N7AXZR", 1100.0, 16.0, 8.0, rate);
-    hand[0].fist = Fist::Straight;
-    hand[0].jitter = 0.22;
-    rows.push(run(
-        "hand",
-        "straight key, 0.22 jitter, +8 dB",
-        rate,
-        seconds,
-        &hand,
-        &[],
-        false,
-    ));
-    rows.push(qsb_row(rate, 14.0));
-    rows.push(run(
-        "qrn",
-        "+10 dB plus 8 static crashes/s",
-        rate,
-        seconds,
-        &one("CQ DE W8AXAA K", "W8AXAA", 1000.0, 18.0, 10.0, rate),
-        &[],
-        true,
-    ));
-    rows.push(run(
-        "qrm-70",
-        "two calls 70 Hz apart, +6 dB",
-        rate,
-        seconds,
-        &[
-            machine(&fmt_cq("W1AXXY"), 1000.0, 24.0, snr_500(6.0, rate), 11),
-            machine(&fmt_cq("K8AXLR"), 1070.0, 28.0, snr_500(6.0, rate), 12),
-        ],
-        &[],
-        false,
-    ));
-    let mut chirpy = one("CQ DE K1AXXT K", "K1AXXT", 1400.0, 26.0, 8.0, rate);
-    chirpy[0].chirp_hz = 45.0;
-    chirpy[0].clicks = true;
-    rows.push(run(
-        "chirp",
-        "45 Hz drift and key clicks, +8 dB",
-        rate,
-        seconds,
-        &chirpy,
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "pileup",
-        "six contest exchanges, -4 to +10 dB",
-        rate,
-        12.0,
-        &pileup(rate),
-        &[],
-        false,
-    ));
-    let weak = one("CQ DE W1AXXY K", "W1AXXY", 1200.0, 22.0, -6.0, rate);
-    rows.push(run(
-        "weak-6",
-        "-6 dB, no call list",
-        rate,
-        seconds,
-        &weak,
-        &[],
-        false,
-    ));
-    rows.push(run(
-        "weak-6-master",
-        "-6 dB, W1AXXY in the prior",
-        rate,
-        seconds,
-        &weak,
-        &["W1AXXY".into()],
-        false,
-    ));
+    let cq = |freq: f32, wpm: f32, snr: f32| {
+        move |call: &str, _: usize| one(&format!("CQ DE {call} K"), freq, wpm, snr, rate)
+    };
+    let mut rows = vec![
+        run_calls(
+            "clean",
+            "+18 dB, 22 WPM machine",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, 18.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "weak-0",
+            "0 dB in 500 Hz",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, 0.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "weak-8",
+            "-8 dB in 500 Hz",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, -8.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "weak-15",
+            "-15 dB in 500 Hz",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, -15.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "speed-10",
+            "10 WPM, +8 dB",
+            rate,
+            14.0,
+            |call: &str, _: usize| one(&format!("DE {call} K"), 900.0, 10.0, 8.0, rate),
+            false,
+            false,
+        ),
+        run_calls(
+            "speed-50",
+            "50 WPM, +8 dB",
+            rate,
+            8.0,
+            cq(1500.0, 50.0, 8.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "hand",
+            "straight key, 0.22 jitter, +8 dB",
+            rate,
+            seconds,
+            |call: &str, _: usize| {
+                let mut hand = one(&format!("CQ DE {call} K"), 1100.0, 16.0, 8.0, rate);
+                hand[0].fist = Fist::Straight;
+                hand[0].jitter = 0.22;
+                hand
+            },
+            false,
+            false,
+        ),
+        qsb_row(rate, 14.0),
+        run_calls(
+            "qrn",
+            "+10 dB plus 8 static crashes/s",
+            rate,
+            seconds,
+            cq(1000.0, 18.0, 10.0),
+            false,
+            true,
+        ),
+        run_calls(
+            "qrm-70",
+            "two calls 70 Hz apart, +6 dB",
+            rate,
+            seconds,
+            |call: &str, k: usize| {
+                let other = CALLS[(k + 1) % CALLS.len()];
+                vec![
+                    machine(&fmt_cq(call), 1000.0, 24.0, snr_500(6.0, rate), 11),
+                    machine(&fmt_cq(other), 1070.0, 28.0, snr_500(6.0, rate), 12),
+                ]
+            },
+            false,
+            false,
+        ),
+        run_calls(
+            "chirp",
+            "45 Hz drift and key clicks, +8 dB",
+            rate,
+            seconds,
+            |call: &str, _: usize| {
+                let mut chirpy = one(&format!("CQ DE {call} K"), 1400.0, 26.0, 8.0, rate);
+                chirpy[0].chirp_hz = 45.0;
+                chirpy[0].clicks = true;
+                chirpy
+            },
+            false,
+            false,
+        ),
+        run_calls(
+            "pileup",
+            "six contest exchanges, -4 to +10 dB",
+            rate,
+            12.0,
+            |_: &str, k: usize| pileup(rate, k),
+            false,
+            false,
+        ),
+        run_calls(
+            "weak-6",
+            "-6 dB, no call list",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, -6.0),
+            false,
+            false,
+        ),
+        run_calls(
+            "weak-6-master",
+            "-6 dB, the call in the prior",
+            rate,
+            seconds,
+            cq(1200.0, 22.0, -6.0),
+            true,
+            false,
+        ),
+    ];
     rows.push(ghost_row());
     rows
 }
 
 /// Ten tones, one fist. Only the 750 Hz carrier is a station.
 fn ghost_row() -> BenchRow {
-    let images = key_click_images();
-    let audio = render_audio(&images, 8_000, 8.0, 0.02, 99);
-    let opts = AnalyzeOptions {
-        time_utc: Some("1200".into()),
-        dial_khz: 7_000.0,
-        max_channels: 24,
-        ..AnalyzeOptions::default()
-    };
-    let analysis = analyze_audio(&audio, 8_000, &opts);
-    let plant = Plant {
-        call: "W1AXXY".into(),
-        text: images[0].text.clone(),
-        freq_hz: 750.0,
-    };
     let mut tally = Tally::default();
-    tally.add(&[plant], &analysis, &[]);
+    for call in CALLS {
+        let mut images = key_click_images();
+        let text = format!("CQ DE {call} {call} K");
+        for image in &mut images {
+            image.text.clone_from(&text);
+        }
+        let audio = render_audio(&images, 8_000, 8.0, 0.02, 99);
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            dial_khz: 7_000.0,
+            max_channels: 24,
+            ..AnalyzeOptions::default()
+        };
+        let analysis = analyze_audio(&audio, 8_000, &opts);
+        let plant = Plant {
+            call: call.into(),
+            text,
+            freq_hz: 750.0,
+        };
+        tally.add(&[plant], &analysis, &[]);
+    }
     tally.row("ghosts", "one carrier plus nine key-click images")
 }
 
-fn one(text: &str, call: &str, freq: f32, wpm: f32, snr_db: f32, rate: u32) -> Vec<Station> {
-    let _ = call;
+fn one(text: &str, freq: f32, wpm: f32, snr_db: f32, rate: u32) -> Vec<Station> {
     vec![machine(text, freq, wpm, snr_500(snr_db, rate), 3)]
 }
 
@@ -230,37 +252,49 @@ fn fmt_cq(call: &str) -> String {
     format!("CQ TEST DE {call} {call}")
 }
 
-fn pileup(rate: u32) -> Vec<Station> {
+/// Six stations: three calling CQ, three answering. `turn` rotates which
+/// call sits in which slot, so each call gets each level and fist in turn.
+fn pileup(rate: u32, turn: usize) -> Vec<Station> {
+    let calls = ["W1AMXY", "K8AXLR", "N7AXZR", "K6AXSS", "N7AMQX", "W8IXAA"];
+    let call = |slot: usize| calls[(slot + turn) % calls.len()];
     let specs = [
-        ("W1AXXY", "CQ TEST DE W1AXXY", 600.0, 28.0, 10.0, Fist::Machine),
         (
-            "K8AXLR",
-            "W1AXXY DE K8AXLR 599 5",
+            format!("CQ TEST DE {}", call(0)),
+            600.0,
+            28.0,
+            10.0,
+            Fist::Machine,
+        ),
+        (
+            format!("{} DE {} 599 5", call(0), call(1)),
             980.0,
             32.0,
             4.0,
             Fist::Paddle,
         ),
         (
-            "N7AXZR",
-            "CQ TEST DE N7AXZR",
+            format!("CQ TEST DE {}", call(2)),
             1400.0,
             22.0,
             0.0,
             Fist::Straight,
         ),
         (
-            "K6AXSS",
-            "N7AXZR DE K6AXSS 599 10",
+            format!("{} DE {} 599 10", call(2), call(3)),
             1750.0,
             36.0,
             8.0,
             Fist::Machine,
         ),
-        ("NQ7X", "CQ TEST DE NQ7X", 2100.0, 18.0, -4.0, Fist::Paddle),
         (
-            "W8AXAA",
-            "NQ7X DE W8AXAA 599 15",
+            format!("CQ TEST DE {}", call(4)),
+            2100.0,
+            18.0,
+            -4.0,
+            Fist::Paddle,
+        ),
+        (
+            format!("{} DE {} 599 15", call(4), call(5)),
             2500.0,
             30.0,
             6.0,
@@ -270,9 +304,8 @@ fn pileup(rate: u32) -> Vec<Station> {
     specs
         .into_iter()
         .enumerate()
-        .map(|(i, (call, text, freq, wpm, snr, fist))| {
-            let _ = call;
-            let mut station = machine(text, freq, wpm, snr_500(snr, rate), 40 + i as u64);
+        .map(|(i, (text, freq, wpm, snr, fist))| {
+            let mut station = machine(&text, freq, wpm, snr_500(snr, rate), 40 + i as u64);
             station.fist = fist;
             if fist == Fist::Straight {
                 station.jitter = 0.16;
@@ -296,29 +329,35 @@ fn plants(stations: &[Station]) -> Vec<Plant> {
         .collect()
 }
 
-fn run(
+/// One scenario run once per call in [`CALLS`]; `build` makes the stations
+/// for a call and its turn. With `prior`, the call is in the prior list.
+fn run_calls(
     name: &str,
     detail: &str,
     rate: u32,
     seconds: f32,
-    stations: &[Station],
-    prior: &[String],
+    build: impl Fn(&str, usize) -> Vec<Station>,
+    prior: bool,
     qrn: bool,
 ) -> BenchRow {
-    let mut audio = render_audio(stations, rate, seconds, 0.02, 99);
-    if qrn {
-        add_qrn(&mut audio, rate, 8.0, 77);
-    }
-    let opts = AnalyzeOptions {
-        time_utc: Some("1200".into()),
-        dial_khz: 7_000.0,
-        max_channels: 24,
-        prior: prior.to_vec(),
-        ..AnalyzeOptions::default()
-    };
-    let analysis = analyze_audio(&audio, rate, &opts);
     let mut tally = Tally::default();
-    tally.add(&plants(stations), &analysis, prior);
+    for (k, call) in CALLS.into_iter().enumerate() {
+        let stations = build(call, k);
+        let prior: Vec<String> = if prior { vec![call.into()] } else { Vec::new() };
+        let mut audio = render_audio(&stations, rate, seconds, 0.02, 99);
+        if qrn {
+            add_qrn(&mut audio, rate, 8.0, 77);
+        }
+        let opts = AnalyzeOptions {
+            time_utc: Some("1200".into()),
+            dial_khz: 7_000.0,
+            max_channels: 24,
+            prior: prior.clone(),
+            ..AnalyzeOptions::default()
+        };
+        let analysis = analyze_audio(&audio, rate, &opts);
+        tally.add(&plants(&stations), &analysis, &prior);
+    }
     tally.row(name, detail)
 }
 
@@ -328,7 +367,10 @@ fn run(
 /// long enough for both.
 fn qsb_row(rate: u32, seconds: f32) -> BenchRow {
     let mut tally = Tally::default();
-    for (k, call) in ["NQ7X", "K1ABC", "W9AXYZ", "KD9AXTE"].into_iter().enumerate() {
+    for (k, call) in ["N7AMQX", "K1ABC", "W9AXYZ", "K9DXTE"]
+        .into_iter()
+        .enumerate()
+    {
         for quarter in 0..4 {
             let text = format!("CQ DE {call} {call} K");
             let mut station = machine(&text, 1300.0, 20.0, snr_500(8.0, rate), 3 + k as u64);
@@ -358,6 +400,7 @@ fn qsb_row(rate: u32, seconds: f32) -> BenchRow {
 struct Tally {
     planted: usize,
     cer_sum: f32,
+    run_cers: Vec<f32>,
     copied: usize,
     firsts: Vec<f32>,
     published: usize,
@@ -372,6 +415,7 @@ impl Tally {
         let (cer_sum, copied, firsts) = copy_score(planted, analysis);
         self.planted += planted.len();
         self.cer_sum += cer_sum;
+        self.run_cers.push(cer_sum / planted.len().max(1) as f32);
         self.copied += copied;
         self.firsts.extend(firsts);
         self.emitted += analysis.spots.len();
@@ -418,6 +462,12 @@ impl Tally {
             detail: detail.into(),
             stations: self.planted,
             cer: self.cer_sum / n,
+            cer_range: self
+                .run_cers
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &c| {
+                    (lo.min(c), hi.max(c))
+                }),
             call_rate: self.copied as f32 / n,
             false_rate: rate(self.false_n, self.published),
             busted_rate: rate(self.busted_n, self.published),
@@ -488,7 +538,7 @@ fn first_copy(channel: &crate::analyze::ChannelResult, call: &str) -> Option<f32
 #[must_use]
 pub fn bench_table() -> String {
     let mut out = String::from(
-        "| Scenario | What it is | CER | Call copy | False spots | Busted spots | False before confirming | Time to first spot |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| Scenario | What it is | CER | CER range | Call copy | False spots | Busted spots | False before confirming | Time to first spot |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     for row in bench_rows() {
         let first = row
@@ -496,10 +546,12 @@ pub fn bench_table() -> String {
             .map(|sec| format!("{sec:.2} s"))
             .unwrap_or_else(|| "—".into());
         out.push_str(&format!(
-            "| {} | {} | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {first} |\n",
+            "| {} | {} | {:.0}% | {:.0}–{:.0}% | {:.0}% | {:.0}% | {:.0}% | {:.0}% | {first} |\n",
             row.scenario,
             row.detail,
             row.cer * 100.0,
+            row.cer_range.0 * 100.0,
+            row.cer_range.1 * 100.0,
             row.call_rate * 100.0,
             row.false_rate * 100.0,
             row.busted_rate * 100.0,
@@ -518,7 +570,7 @@ pub fn bench_cpu(sample_rate: u32, seconds: f32) -> CpuRow {
     let count = 16usize;
     for i in 0..count {
         let freq = 800.0 + (nyquist - 1600.0) * i as f32 / (count as f32 - 1.0);
-        let call = ["W1AXXY", "K8AXLR", "N7AXZR", "K6AXSS", "NQ7X", "W8AXAA"][i % 6];
+        let call = ["W1AMXY", "K8AXLR", "N7AXZR", "K6AXSS", "N7AMQX", "W8IXAA"][i % 6];
         stations.push(machine(
             &format!("CQ DE {call} {call} K"),
             freq,
@@ -575,7 +627,7 @@ mod tests {
         assert_eq!(analysis.channels.len(), 1, "{:?}", analysis.channels);
         assert!((analysis.channels[0].frequency_hz - 750.0).abs() < 20.0);
         assert_eq!(analysis.spots.len(), 1);
-        assert_eq!(analysis.spots[0].callsign, "W1AXXY");
+        assert_eq!(analysis.spots[0].callsign, "W1AMXY");
         let row = bench_rows()
             .into_iter()
             .find(|row| row.scenario == "ghosts")

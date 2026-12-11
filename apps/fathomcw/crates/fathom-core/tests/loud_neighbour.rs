@@ -141,7 +141,7 @@ fn twin_stations_either_side_of_a_loud_one_are_both_spotted() {
         low.seed = seed + 50;
         low.start_sec = 0.6;
         let mut high = Station::new(
-            "CQ N2AABC N2AABC TEST CQ N2AABC N2AABC TEST",
+            "CQ N2ABCD N2ABCD TEST CQ N2ABCD N2ABCD TEST",
             950.0,
             23.0,
             in_500(8.0),
@@ -150,14 +150,14 @@ fn twin_stations_either_side_of_a_loud_one_are_both_spotted() {
         high.start_sec = 1.0;
         let audio = render_audio(&[loud(seed), low, high], 8_000, 14.0, 0.02, 400 + seed);
         let analysis = analyze_audio(&audio, 8_000, &opts);
-        for call in ["W9AXYZ", "N2AABC"] {
+        for call in ["W9AXYZ", "N2ABCD"] {
             if analysis.spots.iter().any(|s| s.callsign == call) {
                 spotted += 1;
             }
         }
         for spot in &analysis.spots {
             assert!(
-                matches!(spot.callsign.as_str(), "K1ABC" | "W9AXYZ" | "N2AABC"),
+                matches!(spot.callsign.as_str(), "K1ABC" | "W9AXYZ" | "N2ABCD"),
                 "{}",
                 spot.callsign
             );
@@ -217,7 +217,7 @@ fn weak_stations_beside_a_square_keyed_carrier_are_copied() {
                 .collect::<Vec<_>>()
         );
     }
-    // At 150 Hz the copy is still shaky (`CQ W9XYME W9XNMZ`), and a spot
+    // At 150 Hz the copy is still shaky (`CQ W9AXYME W9AXNMZ`), and a spot
     // here is only a candidate until the ledger hears it again.
     assert!(wrong.len() <= 1, "{wrong:?}");
     assert!(copied >= 3, "copied in {copied} of 4 runs");

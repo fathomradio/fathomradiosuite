@@ -41,12 +41,50 @@ pub fn hamlib_models() -> Vec<RigModel> {
 /// run), or the linked library when no rigctld is found.
 #[must_use]
 pub fn radio_models(rigctld_path: &str) -> (Vec<RigModel>, String) {
-    if let Ok(program) = rigctld::find_rigctld(rigctld_path) {
-        if let Ok(models) = rigctld::list_models(&program) {
-            return (models, program.display().to_string());
-        }
+    // Why a program the operator named was not used, so the fallback is not silent.
+    let skipped = match rigctld::find_rigctld(rigctld_path) {
+        Ok(program) => match rigctld::list_models(&program) {
+            Ok(models) => return (models, program.display().to_string()),
+            Err(err) => Some(err),
+        },
+        Err(err) if !rigctld_path.trim().is_empty() => Some(err),
+        Err(_) => None,
+    };
+    let source = match skipped {
+        Some(reason) => format!("Hamlib library ({reason})"),
+        None => "Hamlib library".into(),
+    };
+    (hamlib_models(), source)
+}
+
+/// Rows of `models` matching every word of `query` (maker, model or number),
+/// ignoring case and punctuation, so "ic7300" finds "IC-7300".
+#[must_use]
+pub fn search_models<'a>(models: &'a [RigModel], query: &str) -> Vec<&'a RigModel> {
+    fn flat(text: &str) -> String {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|ch| ch.to_ascii_lowercase())
+            .collect()
     }
-    (hamlib_models(), "Hamlib library".into())
+    let words: Vec<String> = query
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    models
+        .iter()
+        .filter(|row| {
+            let hay = format!("{} {} {}", row.maker, row.model, row.id).to_ascii_lowercase();
+            let bare = flat(&hay);
+            let id = row.id.to_string();
+            words.iter().all(|word| {
+                id == *word || hay.contains(word.as_str()) || {
+                    let word = flat(word);
+                    !word.is_empty() && bare.contains(&word)
+                }
+            })
+        })
+        .collect()
 }
 
 /// A CAT endpoint that is not specific to one SDR application.

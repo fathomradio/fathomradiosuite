@@ -28,5 +28,5 @@ commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop"
 
 [[permission]]
 identifier = "allow-rigctld"
-description = "List Hamlib radio models and start, watch and stop a rigctld for the Radio panel. Only a program named rigctld can be started, never a shell or another program."
-commands.allow = ["rig_models", "rigctld_find", "rigctld_status", "rigctld_apply", "rigctld_stop"]
+description = "List Hamlib radio models and start, watch and stop a rigctld for the Radio panel. Only Hamlib's rigctld can be started (picked in a native file dialog or found automatically), never a shell or another program."
+commands.allow = ["rig_models", "rigctld_find", "rigctld_choose_program", "rigctld_status", "rigctld_apply", "rigctld_stop"]

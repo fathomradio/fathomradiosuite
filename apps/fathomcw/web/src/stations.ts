@@ -38,7 +38,7 @@ export function stationMarks(
         )
         .sort((a, b) => Number(b.confirmed ?? false) - Number(a.confirmed ?? false) || b.snrDb - a.snrDb)
       const best = near[0]
-      // A fresh decode window can clip a call (K6AXXS for K6AXSS). Go with the call
+      // A fresh decode window can clip a call (K6AXS for K6AXSS). Go with the call
       // heard most often from this carrier, the longer one on a tie.
       const heard = new Map<string, number>()
       for (const call of [...channel.callsigns, ...near.map((s) => s.callsign)]) heard.set(call, (heard.get(call) ?? 0) + 1)
@@ -84,7 +84,7 @@ const CUES = new Set(["CQ", "DE", "TEST", "QRZ", "K", "KN", "SK", "TU", "BK", "<
 
 const CALL_SHAPE = /^(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,3})$/
 
-/** The home call inside a portable call: K1AXXT from K1AXXT/4, DL/K1AXXT, or K1AXXT/P. */
+/** The home call inside a portable call: K1AMXT from K1AMXT/4, DL/K1AMXT, or K1AMXT/P. */
 export function baseCall(call: string): string {
   const upper = call.trim().toUpperCase()
   if (!upper.includes("/")) return upper
@@ -93,7 +93,7 @@ export function baseCall(call: string): string {
   return parts.reduce((best, part) => (part.length > best.length ? part : best))
 }
 
-/** A callsign shape, portable calls included: K1AXXT, K1AXXT/4, DL/K1AXXT. */
+/** A callsign shape, portable calls included: K1AMXT, K1AMXT/4, DL/K1AMXT. */
 export function looksLikeCall(word: string): boolean {
   return CALL_SHAPE.test(baseCall(word))
 }

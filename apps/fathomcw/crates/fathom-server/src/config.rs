@@ -506,7 +506,7 @@ mod tests {
         let file: FileConfig = toml::from_str(
             r#"
             http = "0.0.0.0:8787"
-            call = "W1AXXY"
+            call = "W1AMXY"
             dial_khz = 14025.0
             audio = true
             api_token = "secret"
@@ -521,7 +521,7 @@ mod tests {
         };
         let settings = resolve(&cli, &file, Some(PathBuf::from("/etc/fathom.toml"))).unwrap();
         assert_eq!(settings.http, "0.0.0.0:8787".parse().unwrap());
-        assert_eq!(settings.call, "W1AXXY");
+        assert_eq!(settings.call, "W1AMXY");
         assert_eq!(settings.dial_khz, 7000.0);
         assert!(!settings.audio);
         assert_eq!(settings.api_token.as_deref(), Some("secret"));
@@ -638,12 +638,12 @@ mod tests {
         let path = std::env::temp_dir().join(format!("fathom-toml-{}.toml", std::process::id()));
         std::fs::write(
             &path,
-            "call = \"W1AXXY\"\n# cat stays commented\ncat = \"old\"\n",
+            "call = \"W1AMXY\"\n# cat stays commented\ncat = \"old\"\n",
         )
         .unwrap();
         write_cat(&path, Some("rigctld:127.0.0.1:4532")).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("call = \"W1AXXY\""), "{text}");
+        assert!(text.contains("call = \"W1AMXY\""), "{text}");
         assert!(text.contains("# cat stays commented"), "{text}");
         assert!(text.contains("cat = \"rigctld:127.0.0.1:4532\""), "{text}");
         assert!(!text.contains("old"), "{text}");

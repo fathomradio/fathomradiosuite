@@ -180,7 +180,7 @@ const CALLISH = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-
 /**
  * What the station is doing, from its copy. Matches the tags the telnet port
  * sends (CQ, DX, BEACON, NCDXF), plus QSO for an answer such as
- * "K1AXXT DE NQ7X": NQ7X is working K1AXXT. The newest exchange wins, so a
+ * "K1AMXT DE N7AMQX": N7AMQX is working K1AMXT. The newest exchange wins, so a
  * station that called CQ and is now answering shows QSO.
  */
 export function spotActivity(spot: { text: string; callsign: string }): SpotActivity {

@@ -537,7 +537,7 @@ impl Monitor {
         let mut fresh = Vec::new();
         for spot in analysis.spots {
             // The window ends mid-transmission. A call that is still the last word
-            // may be missing its tail (`DE K6AXXS` while the second S is keyed), so
+            // may be missing its tail (`DE K6AXS` while the second S is keyed), so
             // wait for the rescan that shows a word gap after it.
             if !call_is_finished(&spot.text, &spot.callsign) {
                 continue;
@@ -728,8 +728,12 @@ struct Track {
 
 impl Track {
     /// Whether rescan number `scan` reads this track near its held speed.
+    /// While free reads disagree with the hold, every rescan reads freely,
+    /// so a real change of speed is confirmed in seconds.
     fn held_in(&self, scan: u64) -> bool {
-        self.speed.held.is_some() && !(scan + u64::from(self.id)).is_multiple_of(FREE_EVERY)
+        self.speed.held.is_some()
+            && self.speed.pending.is_empty()
+            && !(scan + u64::from(self.id)).is_multiple_of(FREE_EVERY)
     }
 }
 
@@ -739,18 +743,23 @@ const FREE_EVERY: u64 = 5;
 const SPEED_HISTORY: usize = 9;
 /// Window speeds needed before a track's speed is held.
 const HOLD_AFTER: usize = 5;
-/// A free read this far from the held speed, twice running, is a new speed.
+/// A free read this far from the held speed disagrees with it.
 const RELEASE_SPREAD: f32 = 0.25;
+/// Disagreeing free reads in a row that release the hold...
+const RELEASE_READS: usize = 4;
+/// ...when they agree with each other this closely (a new sender, or the
+/// same one at a new speed), rather than scatter like a fade.
+const RELEASE_AGREE: f32 = 0.10;
 
 /// A track's sending speed, held across rescans. One window's fade can pull
-/// its own speed estimate a third off; the median of several windows stays
-/// put, and reading each window near it keeps the dit and dah calls steady.
+/// its own speed estimate off; the median of several windows stays put, and
+/// reading each window near it keeps the dit and dah calls steady.
 #[derive(Clone, Debug, Default)]
 struct SpeedHold {
     recent: VecDeque<f32>,
     held: Option<f32>,
     /// Free reads in a row that disagreed with the held speed.
-    off: u8,
+    pending: Vec<f32>,
 }
 
 impl SpeedHold {
@@ -761,17 +770,30 @@ impl SpeedHold {
         if let Some(held) = self.held {
             if free {
                 if (wpm / held - 1.0).abs() > RELEASE_SPREAD {
-                    self.off += 1;
-                    if self.off >= 2 {
-                        // The sender changed speed, or another took the frequency.
+                    self.pending.push(wpm);
+                    let tail = &self.pending[self.pending.len().saturating_sub(RELEASE_READS)..];
+                    let lo = tail.iter().copied().fold(f32::INFINITY, f32::min);
+                    let hi = tail.iter().copied().fold(0.0, f32::max);
+                    if tail.len() == RELEASE_READS && hi <= lo * (1.0 + RELEASE_AGREE) {
+                        // The sender changed speed, or another took the
+                        // frequency: hold the agreeing reads' median at once.
+                        let mut tail = tail.to_vec();
+                        tail.sort_by(f32::total_cmp);
                         *self = Self::default();
-                        self.recent.push_back(wpm);
+                        self.held = Some(tail[tail.len() / 2]);
+                        self.recent.extend(tail);
+                    } else if self.pending.len() > 2 * RELEASE_READS {
+                        self.pending.remove(0);
                     }
                     return;
                 }
-                self.off = 0;
+                self.pending.clear();
             }
         }
+        self.push(wpm);
+    }
+
+    fn push(&mut self, wpm: f32) {
         self.recent.push_back(wpm);
         while self.recent.len() > SPEED_HISTORY {
             self.recent.pop_front();
@@ -823,7 +845,7 @@ mod tests {
         };
         render_audio(
             &[
-                station("CQ CQ DE W1AXXY W1AXXY K CQ CQ DE W1AXXY W1AXXY K", 500.0, 22.0, 1),
+                station("CQ CQ DE W1AMXY W1AMXY K CQ CQ DE W1AMXY W1AMXY K", 500.0, 25.0, 1),
                 station("CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K", 800.0, 28.0, 2),
                 station("CQ CQ DE N7AXZR N7AXZR K CQ CQ DE N7AXZR N7AXZR K", 1100.0, 18.0, 3),
             ],
@@ -983,17 +1005,17 @@ mod tests {
         let mut audio = first;
         audio.extend(second);
         let (channels, _) = feed(&mut m, &audio);
-        let w1xy = channels
+        let w1amxy = channels
             .iter()
             .find(|ch| (ch.frequency_hz - 500.0).abs() < 30.0)
-            .expect("W1AXXY is still decoding");
-        // Each 12 s file sends W1AXXY twice. One 12 s rescan can only hold two,
+            .expect("W1AMXY is still decoding");
+        // Each 12 s file sends W1AMXY twice. One 12 s rescan can only hold two,
         // so four means the copy carried over from the first file.
-        let calls = w1xy.text.matches("W1AXXY").count();
+        let calls = w1amxy.text.matches("W1AMXY").count();
         assert!(
             calls >= 4,
             "copy should hold both messages: {:?}",
-            w1xy.text
+            w1amxy.text
         );
     }
 
@@ -1003,7 +1025,7 @@ mod tests {
     fn live_spots_wait_for_the_whole_call() {
         let mut m = monitor(7025.0);
         let (_, spots) = feed(&mut m, &band(0.0, 24.0));
-        let real = ["W1AXXY", "K8AXLR", "N7AXZR"];
+        let real = ["W1AMXY", "K8AXLR", "N7AXZR"];
         for spot in &spots {
             assert!(
                 real.contains(&spot.callsign.as_str()),
@@ -1025,7 +1047,7 @@ mod tests {
 
     #[test]
     fn a_call_needs_a_word_after_it() {
-        assert!(!call_is_finished("CQ DE K6AXXS", "K6AXXS"));
+        assert!(!call_is_finished("CQ DE K6AXS", "K6AXS"));
         assert!(call_is_finished("CQ DE K6AXSS K", "K6AXSS"));
         assert!(call_is_finished("DE K6AXSS/P K", "K6AXSS/P"));
         assert!(!call_is_finished("", "K6AXSS"));
@@ -1051,15 +1073,32 @@ mod tests {
         for _ in 0..6 {
             hold.observe(20.0, false);
         }
-        // Held reads stay in range; free reads at 30 twice in a row release it.
-        hold.observe(30.0, true);
-        assert_eq!(hold.held, Some(20.0));
-        hold.observe(30.0, true);
-        assert_eq!(hold.held, None);
-        for _ in 0..4 {
+        // Free reads at 30 that agree with each other release it on the
+        // fourth, and the new hold starts there at once.
+        for _ in 0..3 {
             hold.observe(30.0, true);
+            assert_eq!(hold.held, Some(20.0));
         }
+        hold.observe(29.0, true);
         assert_eq!(hold.held, Some(30.0));
+        assert!(hold.pending.is_empty());
+    }
+
+    #[test]
+    fn scattered_fade_reads_do_not_release_a_hold() {
+        let mut hold = SpeedHold::default();
+        for _ in 0..6 {
+            hold.observe(20.0, false);
+        }
+        // Far off, but not agreeing with each other: a fade, not a new speed.
+        for wpm in [27.0, 15.0, 26.0, 33.0, 14.5, 27.5, 30.0, 15.5] {
+            hold.observe(wpm, true);
+            assert_eq!(hold.held, Some(20.0));
+        }
+        // One agreeing read ends the disagreement.
+        hold.observe(20.5, true);
+        assert!(hold.pending.is_empty());
+        assert_eq!(hold.held, Some(20.0));
     }
 
     #[test]

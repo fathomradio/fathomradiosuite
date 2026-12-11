@@ -12,7 +12,11 @@
       "../hamlib/hamlib-w64-4.7.2/COPYING.txt": "licenses/hamlib/COPYING.txt",
       "../hamlib/hamlib-w64-4.7.2/COPYING.LIB.txt": "licenses/hamlib/COPYING.LIB.txt",
       "../hamlib/hamlib-w64-4.7.2/LICENSE.txt": "licenses/hamlib/LICENSE.txt",
-      "../packaging/hamlib/SOURCE.txt": "licenses/hamlib/SOURCE.txt"
+      "../packaging/hamlib/SOURCE.txt": "licenses/hamlib/SOURCE.txt",
+      "../packaging/hamlib/runtime/libusb-COPYING.txt": "licenses/hamlib/runtime/libusb-COPYING.txt",
+      "../packaging/hamlib/runtime/gcc-COPYING3.txt": "licenses/hamlib/runtime/gcc-COPYING3.txt",
+      "../packaging/hamlib/runtime/gcc-COPYING.RUNTIME.txt": "licenses/hamlib/runtime/gcc-COPYING.RUNTIME.txt",
+      "../packaging/hamlib/runtime/winpthreads-COPYING.txt": "licenses/hamlib/runtime/winpthreads-COPYING.txt"
     }
   }
 }

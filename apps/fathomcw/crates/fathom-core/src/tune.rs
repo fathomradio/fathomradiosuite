@@ -135,8 +135,10 @@ impl Sideband {
             // AM and FM put the dial on the carrier with audio on both sides.
             // A carrier above the dial sounds as a tone that rises with RF,
             // which is the USB rule.
+            // Digital voice modes ride on FM.
             "AM" | "AMN" | "AMS" | "SAM" | "DSB" | "PKTAM" | "FM" | "FMN" | "WFM" | "PKTFM"
-            | "PKTFMN" | "DSTAR" | "DD" => Some(Self::Usb),
+            | "PKTFMN" | "DSTAR" | "D-STAR" | "DD" | "C4FM" | "P25" | "DPMR" | "NXDN-VN"
+            | "NXDN-N" | "DCR" => Some(Self::Usb),
             _ => None,
         }
     }
@@ -379,6 +381,10 @@ mod tests {
             assert_eq!(Sideband::from_rig(lsb), Some(Sideband::Lsb), "{lsb}");
         }
         assert_eq!(Sideband::from_rig("PKTFM"), Some(Sideband::Usb));
+        for voice in ["D-STAR", "C4FM", "P25", "DPMR", "NXDN-VN", "NXDN-N", "DCR"] {
+            assert_eq!(Sideband::from_rig(voice), Some(Sideband::Usb), "{voice}");
+            assert_eq!(rig_mode_note(Some(voice)), None, "{voice}");
+        }
         assert_eq!(Sideband::from_rig("IQ"), None);
     }
 

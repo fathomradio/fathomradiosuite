@@ -5,14 +5,14 @@ import { BANDS, bandTarget, rememberBand } from "./src/bands.ts"
 import { DEFAULT_PREFS, exportSettings, readBackup, readPrefs, startingMode, writePrefs } from "./src/prefs.ts"
 
 test("watch list patterns", () => {
-  const rules = parseWatchList("VP8*, */MM  K1A?C\n# friends\nW1XY # club\nbad-entry jA*")
-  assert.deepEqual(rules.map((r) => r.text), ["VP8*", "*/MM", "K1A?C", "W1AXXY", "JA*"])
+  const rules = parseWatchList("VP8*, */MM  K1A?C\n# friends\nW1AMXY # club\nbad-entry jA*")
+  assert.deepEqual(rules.map((r) => r.text), ["VP8*", "*/MM", "K1A?C", "W1AMXY", "JA*"])
   assert.ok(watched("vp8xdx", rules))
   assert.ok(watched("G4AABC/MM", rules))
   assert.ok(watched("K1ABC", rules))
   assert.ok(!watched("K1ABBC", rules))
   assert.ok(watched("JA1AXYZ", rules))
-  assert.ok(!watched("W1AXYX", rules), "no wildcard means the whole call")
+  assert.ok(!watched("W1AMXYX", rules), "no wildcard means the whole call")
   assert.equal(watched("", rules), null)
   assert.deepEqual(parseWatchList(""), [])
 })

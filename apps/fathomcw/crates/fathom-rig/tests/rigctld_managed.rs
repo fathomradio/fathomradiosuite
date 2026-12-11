@@ -100,12 +100,24 @@ fn linked_library_lists_the_dummy_rig() {
     assert!(!dummy.status.is_empty());
 }
 
+/// A free port no other test in this run has been given: tests run in
+/// parallel, and two of them on one port would see each other's rigctld.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut given = GIVEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !given.contains(&port) {
+            given.push(port);
+            return port;
+        }
+    }
 }
 
 fn installed_rigctld() -> Option<String> {
@@ -362,4 +374,126 @@ fn kill(pid: u32) {
         .args(["/F", "/PID", &pid.to_string()])
         .status()
         .unwrap();
+}
+
+/// Notes about started rigctlds go to a folder of this test run.
+fn private_state_dir() {
+    static DIR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("fathom-rig-state-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Set once, before any test thread reads it.
+        unsafe { std::env::set_var("FATHOM_STATE_DIR", &dir) };
+    });
+}
+
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rigctld_left_behind_by_fathom_is_replaced() {
+    let Some(path) = installed_rigctld() else {
+        return;
+    };
+    private_state_dir();
+    let port = free_port();
+    // As if an earlier run was killed: its rigctld (dummy) still runs, and
+    // the note it wrote is still there.
+    let mut old = std::process::Command::new(&path)
+        .args(["-m", "1", "-T", "127.0.0.1", "-t", &port.to_string()])
+        .spawn()
+        .unwrap();
+    wait_for("the old rigctld", || {
+        rigctld::probe("127.0.0.1", port) == Probe::Rigctld
+    });
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    let dir = std::env::var("FATHOM_STATE_DIR").unwrap();
+    std::fs::write(
+        format!("{dir}/rigctld-{port}.pid"),
+        format!("{}\n{path}\n{}\n", old.id(), gone.id()),
+    )
+    .unwrap();
+
+    let manager = RigctldManager::new();
+    let status = manager.start(
+        RigctldConfig {
+            model: 6,
+            listen: format!("127.0.0.1:{port}"),
+            ..RigctldConfig::default()
+        },
+        Duration::from_secs(10),
+    );
+    assert_eq!(status.state, "running", "{status:?}");
+    assert!(status.ours);
+    assert_ne!(status.pid, Some(old.id()));
+    // The old one was stopped, and the new one runs the new model.
+    let _ = old.wait();
+    assert!(!alive(old.id()));
+    manager.stop();
+    assert!(!std::path::Path::new(&format!("{dir}/rigctld-{port}.pid")).exists());
+}
+
+#[test]
+fn an_existing_rigctld_for_another_model_is_used_with_a_warning() {
+    if installed_rigctld().is_none() {
+        return;
+    }
+    private_state_dir();
+    let port = free_port();
+    let first = RigctldManager::new();
+    let status = first.start(
+        RigctldConfig {
+            model: 1,
+            listen: format!("127.0.0.1:{port}"),
+            ..RigctldConfig::default()
+        },
+        Duration::from_secs(10),
+    );
+    assert_eq!(status.state, "running", "{status:?}");
+    // A second manager (another app) asks for model 6 on the same address.
+    let second = RigctldManager::new();
+    let status = second.start(
+        RigctldConfig {
+            model: 6,
+            listen: format!("127.0.0.1:{port}"),
+            ..RigctldConfig::default()
+        },
+        Duration::from_secs(10),
+    );
+    assert_eq!(status.state, "external", "{status:?}");
+    assert!(status.radio_ok, "{status:?}");
+    let warning = status.warning.unwrap_or_default();
+    assert!(warning.contains("model 1, not 6"), "{warning}");
+    second.stop();
+    first.stop();
+}
+
+#[test]
+fn an_unknown_model_fails_once_with_a_reason() {
+    if installed_rigctld().is_none() {
+        return;
+    }
+    private_state_dir();
+    let manager = RigctldManager::new();
+    let status = manager.start(
+        RigctldConfig {
+            model: 99_999,
+            listen: format!("127.0.0.1:{}", free_port()),
+            ..RigctldConfig::default()
+        },
+        Duration::from_secs(10),
+    );
+    assert_eq!(status.state, "failed", "{status:?}");
+    assert_eq!(status.restarts, 0);
+    assert!(status
+        .error
+        .unwrap_or_default()
+        .contains("no radio model 99999"),);
 }

@@ -226,11 +226,11 @@ mod tests {
   <app>Logger</app>
   <contestname>CQWWCW</contestname>
   <timestamp>2026-11-28 16:43:38</timestamp>
-  <mycall>NQ7X</mycall>
+  <mycall>N7AMQX</mycall>
   <band>14</band>
   <rxfreq>1402519</rxfreq>
   <txfreq>1402519</txfreq>
-  <call>k1xt</call>
+  <call>k1amxt</call>
   <mode>CW</mode>
 </contactinfo>"#;
 
@@ -238,33 +238,33 @@ mod tests {
     fn a_logged_contact_is_added() {
         assert_eq!(
             parse_packet(INFO),
-            vec![("add", "K1AXXT".to_string(), "20".to_string())]
+            vec![("add", "K1AMXT".to_string(), "20".to_string())]
         );
     }
 
     #[test]
     fn edits_and_deletes() {
         let replace = INFO.replace("contactinfo>", "contactreplace>").replace(
-            "<call>k1xt</call>",
-            "<call>K1AXXR</call><oldcall>K1AXXT</oldcall>",
+            "<call>k1amxt</call>",
+            "<call>K1AMXR</call><oldcall>K1AMXT</oldcall>",
         );
         assert_eq!(
             parse_packet(&replace),
             vec![
-                ("delete", "K1AXXT".to_string(), "20".to_string()),
-                ("add", "K1AXXR".to_string(), "20".to_string())
+                ("delete", "K1AMXT".to_string(), "20".to_string()),
+                ("add", "K1AMXR".to_string(), "20".to_string())
             ]
         );
-        let delete = "<contactdelete><call>K1AXXR</call><band>3,5</band></contactdelete>";
+        let delete = "<contactdelete><call>K1AMXR</call><band>3,5</band></contactdelete>";
         assert_eq!(
             parse_packet(delete),
-            vec![("delete", "K1AXXR".to_string(), "80".to_string())]
+            vec![("delete", "K1AMXR".to_string(), "80".to_string())]
         );
         let by_freq =
-            "<contactinfo><call>W1AXXY</call><band></band><rxfreq>702512</rxfreq></contactinfo>";
+            "<contactinfo><call>W1AMXY</call><band></band><rxfreq>702512</rxfreq></contactinfo>";
         assert_eq!(
             parse_packet(by_freq),
-            vec![("add", "W1AXXY".to_string(), "40".to_string())]
+            vec![("add", "W1AMXY".to_string(), "40".to_string())]
         );
         assert!(parse_packet("<RadioInfo><Freq>1402500</Freq></RadioInfo>").is_empty());
         assert!(parse_packet("garbage").is_empty());
@@ -289,7 +289,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].call, "K1AXXT");
+        assert_eq!(got[0].call, "K1AMXT");
         assert!(log.poll(got[0].seq).events.is_empty());
         let off = log.listen(None);
         assert!(!off.listening);
