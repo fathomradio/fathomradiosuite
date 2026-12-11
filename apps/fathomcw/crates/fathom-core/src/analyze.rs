@@ -2,7 +2,7 @@
 
 use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
-use crate::decode::{decode_envelope_window, DecodedStream, TimedChar};
+use crate::decode::{decode_envelope_at, DecodedStream, SpeedRange, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
 use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
@@ -35,7 +35,27 @@ pub struct AnalyzeOptions {
     /// Only decode carriers at or below this frequency. 0 means no upper limit.
     #[cfg_attr(feature = "serde", serde(default))]
     pub band_high_hz: f32,
+    /// Speeds already measured for carriers heard before. A carrier near one
+    /// of these is read near that speed rather than from scratch.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub held_speeds: Vec<HeldSpeed>,
 }
+
+/// A carrier's speed carried over from earlier windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct HeldSpeed {
+    /// Detector frequency (audio Hz, or I/Q offset).
+    pub freq_hz: f32,
+    pub wpm: f32,
+}
+
+/// How far a held speed lets a read stray either way. A fade stretches or
+/// shrinks single elements, not the whole fist, so the fit stays close.
+pub const HOLD_SPREAD: f32 = 0.15;
+/// A held speed belongs to a carrier this close.
+const HOLD_MATCH_HZ: f32 = 20.0;
 
 impl AnalyzeOptions {
     /// Whether a detected carrier falls inside the user's decode band. For I/Q
@@ -45,6 +65,16 @@ impl AnalyzeOptions {
     pub fn in_band(&self, freq_hz: f32) -> bool {
         let distance = freq_hz.abs();
         distance >= self.band_low_hz && (self.band_high_hz <= 0.0 || distance <= self.band_high_hz)
+    }
+
+    /// Speeds a read at `freq_hz` may use: near a held speed, else any.
+    #[must_use]
+    pub fn speed_at(&self, freq_hz: f32) -> SpeedRange {
+        self.held_speeds
+            .iter()
+            .filter(|held| (held.freq_hz - freq_hz).abs() <= HOLD_MATCH_HZ)
+            .min_by(|a, b| (a.freq_hz - freq_hz).abs().total_cmp(&(b.freq_hz - freq_hz).abs()))
+            .map_or(SpeedRange::ANY, |held| SpeedRange::around(held.wpm, HOLD_SPREAD))
     }
 }
 
@@ -60,6 +90,7 @@ impl Default for AnalyzeOptions {
             prior: Vec::new(),
             band_low_hz: 0.0,
             band_high_hz: 0.0,
+            held_speeds: Vec::new(),
         }
     }
 }
@@ -104,8 +135,9 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
         let beside_loud = cleaned.as_ref().filter(|c| c.covers(det.frequency_hz));
         let look = carriers.look(idx);
         let audio = beside_loud.map_or(samples, |c| &c.audio[..]);
+        let speed = opts.speed_at(det.frequency_hz);
         let (decoded, disputed) =
-            best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior);
+            best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior, speed);
         if (look.sharp || beside_loud.is_some()) && click_train(&decoded.text) {
             continue;
         }
@@ -147,7 +179,9 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     let mut levels = Vec::new();
     for (idx, det) in dets.into_iter().enumerate() {
         let look = carriers.look(idx);
-        let (decoded, disputed) = best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior);
+        let speed = opts.speed_at(det.frequency_hz);
+        let (decoded, disputed) =
+            best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior, speed);
         if look.sharp && click_train(&decoded.text) {
             continue;
         }
@@ -179,6 +213,7 @@ fn best_real(
     freq_hz: f32,
     look: Look,
     prior: &[String],
+    speed: SpeedRange,
 ) -> (DecodedStream, bool) {
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     if (150.0..=sample_rate as f32 * 0.48).contains(&freq_hz) {
@@ -187,7 +222,7 @@ fn best_real(
         for bw in [32.0f32, 45.0, 70.0, 120.0, 200.0] {
             let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, bw);
             let env = look.lifted(env);
-            let mut decoded = decode_envelope_window(&env, rate, 1.25);
+            let mut decoded = decode_envelope_at(&env, rate, 1.25, speed);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
             reads.push((score, decoded));
@@ -202,7 +237,7 @@ fn best_real(
             let matched = (found.wpm * 3.1).clamp(28.0, 200.0);
             let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, matched);
             let env = look.lifted(env);
-            let mut decoded = decode_envelope_window(&env, rate, 1.25);
+            let mut decoded = decode_envelope_at(&env, rate, 1.25, speed);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
             reads.push((score, decoded));
@@ -212,7 +247,7 @@ fn best_real(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        if let Some(read) = letter_read_real(samples, sample_rate, freq_hz) {
+        if let Some(read) = letter_read_real(samples, sample_rate, freq_hz, speed) {
             let mut decoded = read.decoded;
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
@@ -764,12 +799,13 @@ fn best_iq(
     freq_hz: f32,
     look: Look,
     prior: &[String],
+    speed: SpeedRange,
 ) -> (DecodedStream, bool) {
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     for bw in [40.0f32, 80.0, 150.0] {
         let (env, rate) = look.envelope_iq(i, q, sample_rate, freq_hz, bw);
         let env = look.lifted(env);
-        let decoded = decode_envelope_window(&env, rate, 1.25);
+        let decoded = decode_envelope_at(&env, rate, 1.25, speed);
         let score = text_score(&decoded, prior);
         reads.push((score, decoded));
     }
@@ -777,7 +813,7 @@ fn best_iq(
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);
         }
-        if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz) {
+        if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz, speed) {
             let decoded = read.decoded;
             let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
             reads.push((score, decoded));

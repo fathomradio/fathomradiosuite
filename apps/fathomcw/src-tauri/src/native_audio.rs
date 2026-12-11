@@ -672,6 +672,9 @@ mod portable {
             .collect()
     }
 
+    /// JACK's one input: Fathom's own ports.
+    const JACK_PORTS: &str = "Fathom's input ports";
+
     fn device_name(device: &cpal::Device) -> String {
         device
             .description()
@@ -752,6 +755,15 @@ mod portable {
         }
     }
 
+    /// The name an input is listed under, so faults use the same words.
+    fn shown_name(server: cpal::HostId, device: &cpal::Device) -> String {
+        if server.to_string() == "jack" {
+            tagged(server, JACK_PORTS)
+        } else {
+            tagged(server, &device_name(device))
+        }
+    }
+
     /// Linux lists several servers beside the direct cards, so say which is which.
     fn tagged(server: cpal::HostId, name: &str) -> String {
         match server_name(server) {
@@ -783,7 +795,7 @@ mod portable {
             // JACK has one input: Fathom's own ports, joined to the system
             // capture ports and free to patch to any other.
             if let (Some(device), Some(id)) = (&default, &default_id) {
-                let label = tagged(server, "Fathom's input ports");
+                let label = tagged(server, JACK_PORTS);
                 inputs.extend(entry(server, device, id.to_string(), label, false));
             }
             return;
@@ -876,20 +888,40 @@ mod portable {
             ErrorKind::DeviceBusy => format!(
                 "{name} is busy. Another program has it open in exclusive mode; close it there and start again."
             ),
-            ErrorKind::DeviceNotAvailable => format!("{name} is not connected now."),
+            _ if unplugged(err) => format!("{name} is not connected now."),
             _ => format!("{name} did not open: {err}"),
+        }
+    }
+
+    /// The input went away. A PulseAudio server reports a source that is gone
+    /// as "No such entity" rather than as a missing device.
+    fn unplugged(err: &cpal::Error) -> bool {
+        matches!(err.kind(), ErrorKind::DeviceNotAvailable)
+            || err
+                .to_string()
+                .to_ascii_lowercase()
+                .contains("no such entity")
+    }
+
+    /// Words for a fault while running.
+    fn stopped(name: &str, err: &cpal::Error) -> String {
+        if unplugged(err) {
+            format!("{name} is not connected now.")
+        } else {
+            format!("{name} stopped: {err}")
         }
     }
 
     /// Faults worth stopping for. A default input that moves to a new card keeps running.
     fn fatal(err: &cpal::Error) -> bool {
-        matches!(
-            err.kind(),
-            ErrorKind::DeviceNotAvailable
-                | ErrorKind::StreamInvalidated
-                | ErrorKind::PermissionDenied
-                | ErrorKind::DeviceBusy
-        )
+        unplugged(err)
+            || matches!(
+                err.kind(),
+                ErrorKind::DeviceNotAvailable
+                    | ErrorKind::StreamInvalidated
+                    | ErrorKind::PermissionDenied
+                    | ErrorKind::DeviceBusy
+            )
     }
 
     enum Event {
@@ -926,7 +958,7 @@ mod portable {
             },
             move |err| {
                 if fatal(&err) {
-                    let _ = faults.try_send(Event::Fault(format!("{name} stopped: {err}")));
+                    let _ = faults.try_send(Event::Fault(stopped(&name, &err)));
                 }
             },
             None,
@@ -942,7 +974,7 @@ mod portable {
         status: Channel<NativeStatus>,
     ) -> Result<Running, String> {
         let (server, device) = find(device_id)?;
-        let name = device_name(&device);
+        let name = shown_name(server, &device);
         if let Some(native) = server_resamples(server, &device) {
             if native != rate {
                 return Err(format!(
@@ -1316,7 +1348,8 @@ mod tests {
             let got = faults.lock().unwrap().clone();
             eprintln!("after unplug: {got:?}");
             assert!(
-                got.iter().any(|event| event.contains("stopped")),
+                got.iter()
+                    .any(|event| event.contains("stopped") || event.contains("not connected")),
                 "no fault: {got:?}"
             );
             capture.stop(Some(started.token));

@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 
-use crate::analyze::{analyze_audio, analyze_iq, AnalyzeOptions, ChannelResult};
+use crate::analyze::{analyze_audio, analyze_iq, AnalyzeOptions, ChannelResult, HeldSpeed};
 use crate::callsign::call_occurrences;
 use crate::detect::{
     aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
@@ -97,6 +97,9 @@ pub struct Monitor {
     next_track_id: u32,
     re: Vec<f32>,
     im: Vec<f32>,
+    /// Rescans so far. Each held track reads one window in [`FREE_EVERY`] at
+    /// any speed, so a sender who changes speed is noticed.
+    scans: u64,
     /// Periodic full rescans (callsign decoding). Off for a spectrum-only monitor.
     rescan_enabled: bool,
     /// Decode band in detector Hz. (0, 0) means the whole passband.
@@ -134,6 +137,7 @@ impl Monitor {
             seen: Vec::new(),
             tracks: Vec::new(),
             next_track_id: 1,
+            scans: 0,
             re: vec![0.0; fft_size],
             im: vec![0.0; fft_size],
             rescan_enabled: true,
@@ -428,6 +432,7 @@ impl Monitor {
                     committed_until: f64::NEG_INFINITY,
                     last_seen: self.total,
                     word_break: false,
+                    speed: SpeedHold::default(),
                 });
                 self.next_track_id = self.next_track_id.wrapping_add(1).max(1);
                 used.push(false);
@@ -441,6 +446,11 @@ impl Monitor {
             }
             track.rf_hz = rf;
             track.last_seen = self.total;
+            let free = !track.held_in(self.scans.saturating_sub(1));
+            track.speed.observe(ch.wpm, free);
+            if let Some(held) = track.speed.held {
+                ch.wpm = held;
+            }
             let mut live = String::new();
             // A word space carries the time of the character after it, so two
             // characters in one pass can share a time. Only compare against
@@ -481,6 +491,24 @@ impl Monitor {
         out
     }
 
+    /// Speeds this rescan reads near, by detector frequency.
+    fn held_speeds(&self) -> Vec<HeldSpeed> {
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let tune = self.cfg.tune;
+        let zero = tune.rf_hz(dial_hz, 0.0);
+        let slope = tune.rf_hz(dial_hz, 1.0) - zero;
+        self.tracks
+            .iter()
+            .filter(|track| track.held_in(self.scans))
+            .filter_map(|track| {
+                Some(HeldSpeed {
+                    freq_hz: ((track.rf_hz - zero) / slope) as f32,
+                    wpm: track.speed.held?,
+                })
+            })
+            .collect()
+    }
+
     fn rescan(&mut self) -> Vec<Spot> {
         let opts = AnalyzeOptions {
             dial_khz: self.cfg.dial_khz,
@@ -491,6 +519,7 @@ impl Monitor {
             tune: self.cfg.tune,
             band_low_hz: self.band.0,
             band_high_hz: self.band.1,
+            held_speeds: self.held_speeds(),
             ..AnalyzeOptions::default()
         };
         let i: Vec<f32> = self.preroll_i.iter().copied().collect();
@@ -500,6 +529,7 @@ impl Monitor {
         } else {
             analyze_audio(&i, self.cfg.sample_rate, &opts)
         };
+        self.scans += 1;
         self.channels = self.follow(analysis.channels);
         let mut fresh = Vec::new();
         for spot in analysis.spots {
@@ -682,6 +712,7 @@ const BREAK_AFTER_SEC: f64 = 3.0;
 const COPY_CAP: usize = 4000;
 
 struct Track {
+    speed: SpeedHold,
     id: u32,
     rf_hz: f64,
     committed: String,
@@ -690,6 +721,64 @@ struct Track {
     last_seen: u64,
     /// The next committed character starts a new word.
     word_break: bool,
+}
+
+impl Track {
+    /// Whether rescan number `scan` reads this track near its held speed.
+    fn held_in(&self, scan: u64) -> bool {
+        self.speed.held.is_some() && !(scan + u64::from(self.id)).is_multiple_of(FREE_EVERY)
+    }
+}
+
+/// One rescan in this many reads a held track at any speed.
+const FREE_EVERY: u64 = 5;
+/// Window speeds kept per track.
+const SPEED_HISTORY: usize = 9;
+/// Window speeds needed before a track's speed is held.
+const HOLD_AFTER: usize = 5;
+/// A free read this far from the held speed, twice running, is a new speed.
+const RELEASE_SPREAD: f32 = 0.25;
+
+/// A track's sending speed, held across rescans. One window's fade can pull
+/// its own speed estimate a third off; the median of several windows stays
+/// put, and reading each window near it keeps the dit and dah calls steady.
+#[derive(Clone, Debug, Default)]
+struct SpeedHold {
+    recent: VecDeque<f32>,
+    held: Option<f32>,
+    /// Free reads in a row that disagreed with the held speed.
+    off: u8,
+}
+
+impl SpeedHold {
+    fn observe(&mut self, wpm: f32, free: bool) {
+        if !(5.0..=60.0).contains(&wpm) {
+            return;
+        }
+        if let Some(held) = self.held {
+            if free {
+                if (wpm / held - 1.0).abs() > RELEASE_SPREAD {
+                    self.off += 1;
+                    if self.off >= 2 {
+                        // The sender changed speed, or another took the frequency.
+                        *self = Self::default();
+                        self.recent.push_back(wpm);
+                    }
+                    return;
+                }
+                self.off = 0;
+            }
+        }
+        self.recent.push_back(wpm);
+        while self.recent.len() > SPEED_HISTORY {
+            self.recent.pop_front();
+        }
+        if self.recent.len() >= HOLD_AFTER {
+            let mut sorted: Vec<f32> = self.recent.iter().copied().collect();
+            sorted.sort_by(f32::total_cmp);
+            self.held = Some(sorted[sorted.len() / 2]);
+        }
+    }
 }
 
 /// True when `call` appears in `text` with another word after it.
@@ -937,5 +1026,61 @@ mod tests {
         assert!(call_is_finished("CQ DE K6AXSS K", "K6AXSS"));
         assert!(call_is_finished("DE K6AXSS/P K", "K6AXSS/P"));
         assert!(!call_is_finished("", "K6AXSS"));
+    }
+
+    #[test]
+    fn a_held_speed_ignores_one_window_swings() {
+        let mut hold = SpeedHold::default();
+        for wpm in [19.0, 27.0, 16.0, 20.0, 21.0] {
+            hold.observe(wpm, true);
+        }
+        assert_eq!(hold.held, Some(20.0));
+        // A fade pulls one free read far off; the hold stays.
+        hold.observe(33.0, true);
+        hold.observe(20.0, true);
+        hold.observe(9.0, true);
+        assert_eq!(hold.held, Some(20.0));
+    }
+
+    #[test]
+    fn a_held_speed_follows_a_new_sender() {
+        let mut hold = SpeedHold::default();
+        for _ in 0..6 {
+            hold.observe(20.0, false);
+        }
+        // Held reads stay in range; free reads at 30 twice in a row release it.
+        hold.observe(30.0, true);
+        assert_eq!(hold.held, Some(20.0));
+        hold.observe(30.0, true);
+        assert_eq!(hold.held, None);
+        for _ in 0..4 {
+            hold.observe(30.0, true);
+        }
+        assert_eq!(hold.held, Some(30.0));
+    }
+
+    #[test]
+    fn a_fading_station_keeps_its_speed_between_windows() {
+        let text = "CQ CQ DE K1ABC K1ABC K ".repeat(4);
+        let mut s = Station::new(text.trim(), 700.0, 20.0, -2.0);
+        s.qsb_hz = 0.5;
+        s.qsb_depth = 0.9;
+        s.seed = 3;
+        let audio = render_audio(&[s], RATE, 40.0, 0.05, 11);
+        let mut m = monitor(7_000.0);
+        m.set_columns(false);
+        let mut shown = Vec::new();
+        for block in audio.chunks(RATE as usize / 10) {
+            let update = m.push_real(block);
+            if let Some(ch) = update.channels.iter().find(|c| (c.frequency_hz - 700.0).abs() < 30.0) {
+                shown.push(ch.wpm);
+            }
+        }
+        // Once held (after the first few windows), the shown speed stays near 20.
+        let late = &shown[shown.len() / 2..];
+        assert!(!late.is_empty());
+        for wpm in late {
+            assert!((17.0..=23.0).contains(wpm), "shown speeds {shown:?}");
+        }
     }
 }

@@ -22,7 +22,7 @@
 //! all its sendings summed (see [`combine_repeats`]).
 
 use crate::callsign::is_plausible_callsign;
-use crate::decode::{levenshtein, DecodedStream, TimedChar};
+use crate::decode::{levenshtein, DecodedStream, SpeedRange, TimedChar};
 use crate::morse::encode_morse;
 
 /// Quarter-dit bins: fine enough for a paddle's uneven gaps.
@@ -967,8 +967,9 @@ pub(crate) fn letter_read_real(
     samples: &[f32],
     sample_rate: u32,
     freq_hz: f32,
+    speed: SpeedRange,
 ) -> Option<LetterRead> {
-    letter_read(&Baseband::real(samples, sample_rate, freq_hz))
+    letter_read(&Baseband::real(samples, sample_rate, freq_hz), speed)
 }
 
 pub(crate) fn letter_read_iq(
@@ -976,8 +977,9 @@ pub(crate) fn letter_read_iq(
     q: &[f32],
     sample_rate: u32,
     freq_hz: f32,
+    speed: SpeedRange,
 ) -> Option<LetterRead> {
-    letter_read(&Baseband::iq(i, q, sample_rate, freq_hz))
+    letter_read(&Baseband::iq(i, q, sample_rate, freq_hz), speed)
 }
 
 /// A letter read, and whether repeated sendings of a call were read as one.
@@ -988,7 +990,7 @@ pub(crate) struct LetterRead {
     pub combined: bool,
 }
 
-fn letter_read(bb: &Baseband) -> Option<LetterRead> {
+fn letter_read(bb: &Baseband, speed: SpeedRange) -> Option<LetterRead> {
     let lv = levels(bb)?;
     let tree = Tree::new();
     let pass = |wpm: f32, offset: f32| {
@@ -1003,13 +1005,22 @@ fn letter_read(bb: &Baseband) -> Option<LetterRead> {
     let mut tone = 0.0f32;
     // Speed first at the detector's tone, then the tone near that speed.
     let mut best: Option<(Read, f64, f32)> = None;
+    let mut speeds = Vec::new();
     let mut wpm = SLOWEST_WPM;
     while wpm < FASTEST_WPM {
+        if speed.contains(wpm) {
+            speeds.push(wpm);
+        }
+        wpm *= WPM_STEP;
+    }
+    if let Some(center) = speed.center() {
+        speeds.push(center);
+    }
+    for wpm in speeds {
         let (read, bin_ms) = pass(wpm, 0.0);
         if best.as_ref().is_none_or(|b| read.score > b.0.score) {
             best = Some((read, bin_ms, wpm));
         }
-        wpm *= WPM_STEP;
     }
     let speed = best.as_ref()?.2;
     for step in -TONE_STEPS..=TONE_STEPS {
@@ -1076,7 +1087,9 @@ mod tests {
             st.seed = seed + 1;
             st.start_sec = 0.25;
             let audio = render_audio(&[st], 8_000, 12.0, 0.02, 40 + 2 * seed);
-            let read = letter_read_real(&audio, 8_000, 1_200.0).unwrap().decoded;
+            let read = letter_read_real(&audio, 8_000, 1_200.0, SpeedRange::ANY)
+                .unwrap()
+                .decoded;
             if read.text.contains("W1AXXY") {
                 copied += 1;
             }
@@ -1091,10 +1104,14 @@ mod tests {
         st.seed = 7;
         st.start_sec = 0.4;
         let audio = render_audio(std::slice::from_ref(&st), 8_000, 12.0, 0.02, 91);
-        let read = letter_read_real(&audio, 8_000, 300.0).unwrap().decoded;
+        let read = letter_read_real(&audio, 8_000, 300.0, SpeedRange::ANY)
+            .unwrap()
+            .decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
         let (i, q) = crate::generate::render_iq(&[st], 8_000, 12.0, 0.02, 93);
-        let read = letter_read_iq(&i, &q, 8_000, 300.0).unwrap().decoded;
+        let read = letter_read_iq(&i, &q, 8_000, 300.0, SpeedRange::ANY)
+            .unwrap()
+            .decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
     }
 
@@ -1108,7 +1125,9 @@ mod tests {
             st.qsb_hz = 0.4;
             st.qsb_depth = 0.75;
             let audio = render_audio(&[st], 8_000, 12.0, 0.02, 60 + 2 * seed);
-            let read = letter_read_real(&audio, 8_000, 900.0).unwrap().decoded;
+            let read = letter_read_real(&audio, 8_000, 900.0, SpeedRange::ANY)
+                .unwrap()
+                .decoded;
             // One level for the whole copy reads none of these.
             if read.text.contains("W1AXXY") {
                 copied += 1;
@@ -1140,7 +1159,9 @@ mod tests {
                 st.seed = seed;
                 st.start_sec = 0.5;
                 let audio = render_audio(&[st], 8_000, 900.0 / wpm + 2.0, 0.02, 99 + seed);
-                let read = letter_read_real(&audio, 8_000, 700.0).unwrap().decoded;
+                let read = letter_read_real(&audio, 8_000, 700.0, SpeedRange::ANY)
+                    .unwrap()
+                    .decoded;
                 let words: Vec<&str> = read.text.split(' ').collect();
                 rows += 1;
                 if words.contains(&call) {
@@ -1166,7 +1187,7 @@ mod tests {
     fn pure_noise_reads_as_little_or_nothing() {
         for seed in 0..4u64 {
             let audio = render_audio(&[], 8_000, 10.0, 0.02, 300 + 2 * seed);
-            let text = letter_read_real(&audio, 8_000, 1_000.0)
+            let text = letter_read_real(&audio, 8_000, 1_000.0, SpeedRange::ANY)
                 .map(|d| d.decoded.text)
                 .unwrap_or_default();
             let calls: Vec<String> = crate::callsign::extract_sending_calls(&text)

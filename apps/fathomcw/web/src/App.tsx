@@ -39,7 +39,7 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
+import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
@@ -4112,7 +4112,7 @@ export default function App() {
               <select className={sel} aria-label="FFT size" value={waterfall.fftSize} onChange={(event) => setWaterfall((view) => ({ ...view, fftSize: Number(event.target.value) }))}>
                 {FFT_SIZES.map((size) => (
                   <option key={size} value={size}>
-                    {size === 0 ? "Automatic (about 4 Hz)" : `${size >= 1024 ? `${size / 1024}k` : size}${analysis?.sampleRate ? ` · ${binLabel(analysis.sampleRate, size)}` : ""}`}
+                    {size === 0 ? "Automatic (2 to 4 Hz)" : `${size >= 1024 ? `${size / 1024}k` : size}${analysis?.sampleRate ? ` · ${binLabel(analysis.sampleRate, size)}` : ""}`}
                   </option>
                 ))}
               </select>
@@ -4128,7 +4128,7 @@ export default function App() {
             </Field>
             <Field label="Speed" hint="Waterfall lines per second. Lower scrolls slower and keeps more time on screen.">
               <div className="flex items-center gap-2">
-                <input type="range" min="2" max="60" step="1" aria-label="Lines per second" value={waterfall.rate} onChange={(event) => setWaterfall((view) => ({ ...view, rate: Number(event.target.value) }))} />
+                <input type="range" min={MIN_LINE_RATE} max={MAX_LINE_RATE} step="1" aria-label="Lines per second" value={waterfall.rate} onChange={(event) => setWaterfall((view) => ({ ...view, rate: Number(event.target.value) }))} />
                 <span className="w-12 font-mono text-xs">{waterfall.rate}/s</span>
               </div>
             </Field>

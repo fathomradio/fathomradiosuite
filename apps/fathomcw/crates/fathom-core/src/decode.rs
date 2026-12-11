@@ -21,6 +21,66 @@ pub struct DecodedStream {
     pub chars: Vec<TimedChar>,
 }
 
+/// Sending speeds a read may use. A live channel that has been heard for a
+/// while holds its speed, so one window's fade cannot pull the dit length
+/// (and with it every dit/dah call) far from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpeedRange {
+    pub lo_wpm: f32,
+    pub hi_wpm: f32,
+}
+
+impl SpeedRange {
+    /// Any speed.
+    pub const ANY: Self = Self {
+        lo_wpm: 0.0,
+        hi_wpm: f32::INFINITY,
+    };
+
+    /// Within `spread` (0.15 is 15%) of `wpm` either way.
+    #[must_use]
+    pub fn around(wpm: f32, spread: f32) -> Self {
+        if !(wpm.is_finite() && wpm > 0.0) {
+            return Self::ANY;
+        }
+        Self {
+            lo_wpm: wpm / (1.0 + spread),
+            hi_wpm: wpm * (1.0 + spread),
+        }
+    }
+
+    #[must_use]
+    pub fn is_any(&self) -> bool {
+        self.lo_wpm <= 0.0 && self.hi_wpm.is_infinite()
+    }
+
+    #[must_use]
+    pub fn contains(&self, wpm: f32) -> bool {
+        (self.lo_wpm..=self.hi_wpm).contains(&wpm)
+    }
+
+    /// The middle speed, for searches that start from a hint.
+    #[must_use]
+    pub fn center(&self) -> Option<f32> {
+        (!self.is_any()).then(|| (self.lo_wpm * self.hi_wpm).sqrt())
+    }
+
+    /// Dit length in samples at `rate_hz`, clamped into the range.
+    fn clamp_dit(&self, lo: f32, hi: f32, rate_hz: f32) -> (f32, f32) {
+        if self.is_any() {
+            return (lo, hi);
+        }
+        let short = 1.2 * rate_hz / self.hi_wpm;
+        let long = 1.2 * rate_hz / self.lo_wpm.max(1.0);
+        let (a, b) = (lo.max(short), hi.min(long));
+        if a <= b {
+            (a, b)
+        } else {
+            (lo, hi)
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
@@ -185,10 +245,11 @@ fn bits_to_runs(bits: &[bool]) -> Vec<(bool, usize)> {
 pub(crate) fn decode_runs(
     runs: &[(bool, usize)],
     rate_hz: f32,
+    speed: SpeedRange,
 ) -> (String, Vec<TimedChar>, f32, f32) {
     let floats: Vec<(bool, f32)> = runs.iter().map(|(m, n)| (*m, *n as f32)).collect();
     let cleaned = cleanup_runs(&floats, rate_hz);
-    let Some(timing) = fit_timing(&cleaned, rate_hz) else {
+    let Some(timing) = fit_timing(&cleaned, rate_hz, speed) else {
         return (String::new(), Vec::new(), 0.0, 0.0);
     };
     // A fist can land between two dit hypotheses. Try the neighbors and keep
@@ -198,6 +259,9 @@ pub(crate) fn decode_runs(
     let mut best = (text, chars, timing.clone());
     for &scale in &[0.90f32, 1.10] {
         let alt = timing.scaled(scale);
+        if !speed.contains(1.2 * rate_hz / alt.dit.max(0.5)) {
+            continue;
+        }
         let (text, chars) = classify(&cleaned, &alt, rate_hz);
         let score = copy_score(&text, alt.confidence);
         // A longer dit that splits one element into two raises the letter
@@ -247,15 +311,20 @@ impl Timing {
 /// The hard slice again, with elements that a fade or the noise broke into
 /// pieces mended once the dit is known. Only tried when the plain reading is
 /// shaky, so a clean copy is never second-guessed.
-fn mended_rescue(runs: &[(bool, usize)], bits: &[bool], rate_hz: f32) -> Option<SoftRead> {
+fn mended_rescue(
+    runs: &[(bool, usize)],
+    bits: &[bool],
+    rate_hz: f32,
+    speed: SpeedRange,
+) -> Option<SoftRead> {
     let floats: Vec<(bool, f32)> = runs.iter().map(|(m, n)| (*m, *n as f32)).collect();
     let cleaned = cleanup_runs(&floats, rate_hz);
-    let timing = fit_timing(&cleaned, rate_hz)?;
+    let timing = fit_timing(&cleaned, rate_hz, speed)?;
     let mended = mend_runs(&cleaned, timing.dit * MEND_DITS, timing.dit * 3.8);
     if mended.len() >= cleaned.len() {
         return None;
     }
-    let timing = fit_timing(&mended, rate_hz)?;
+    let timing = fit_timing(&mended, rate_hz, speed)?;
     let (text, chars) = classify(&mended, &timing, rate_hz);
     let score = copy_score(&text, timing.confidence);
     let wpm = (1.2 * rate_hz / timing.dit.max(0.5)).clamp(0.0, 80.0);
@@ -350,14 +419,13 @@ fn cleanup_runs(runs: &[(bool, f32)], rate_hz: f32) -> Vec<(bool, f32)> {
 /// straight key moves both. The search scores every mark against a dit or a
 /// dah and asks the short gaps to agree with the dit, so a heavy fist does
 /// not get its dits called dahs.
-fn fit_timing(runs: &[(bool, f32)], rate_hz: f32) -> Option<Timing> {
+fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<Timing> {
     let marks: Vec<f32> = runs.iter().filter(|(m, _)| *m).map(|(_, d)| *d).collect();
     let spaces: Vec<f32> = runs.iter().filter(|(m, _)| !*m).map(|(_, d)| *d).collect();
     if marks.len() < 2 {
         return None;
     }
-    let dit_min = (0.010 * rate_hz).max(2.0);
-    let dit_max = 0.16 * rate_hz;
+    let (dit_min, dit_max) = speed.clamp_dit((0.010 * rate_hz).max(2.0), 0.16 * rate_hz, rate_hz);
     let mut best_dit = dit_min;
     let mut best_ratio = 3.0f32;
     let mut best_cost = f32::MAX;
@@ -650,7 +718,23 @@ fn alnum(s: &str) -> String {
 
 /// Entry used by the analyzer. `window_seconds` is the centered threshold window.
 #[must_use]
-pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) -> DecodedStream {
+#[cfg(test)]
+pub(crate) fn decode_envelope_window(
+    env: &[f32],
+    rate_hz: f32,
+    window_seconds: f32,
+) -> DecodedStream {
+    decode_envelope_at(env, rate_hz, window_seconds, SpeedRange::ANY)
+}
+
+/// [`decode_envelope_window`] with every timing search kept inside `speed`.
+#[must_use]
+pub fn decode_envelope_at(
+    env: &[f32],
+    rate_hz: f32,
+    window_seconds: f32,
+    speed: SpeedRange,
+) -> DecodedStream {
     if env.len() < 8 || rate_hz < 1.0 {
         return empty();
     }
@@ -667,7 +751,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     let flat = flatten_qsb(&blanked, rate_hz);
     let bits = binarize_window(&flat, window);
     let runs = bits_to_runs(&bits);
-    let (mut text, mut chars, mut wpm, mut confidence) = decode_runs(&runs, rate_hz);
+    let (mut text, mut chars, mut wpm, mut confidence) = decode_runs(&runs, rate_hz, speed);
     let bits_for_mend = bits.clone();
     let mut snr_bits = bits;
     // Sample-by-sample slicing falls apart near the noise floor. Integrate
@@ -703,7 +787,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
         let level = level_by_local_peak(&blanked, rate_hz);
         let level_bits = binarize_window(&level, window);
         let level_runs = bits_to_runs(&level_bits);
-        let (t2, c2, w2, conf2) = decode_runs(&level_runs, rate_hz);
+        let (t2, c2, w2, conf2) = decode_runs(&level_runs, rate_hz, speed);
         let s2 = copy_score(&t2, conf2);
         if s2 > hard_score {
             hard_score = s2;
@@ -719,7 +803,7 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
     // reader fits its own levels, so only it and the mender are tried.
     let fade_only = faded && !shaky;
     if shaky || faded {
-        if let Some(soft) = mended_rescue(&runs, &bits_for_mend, rate_hz) {
+        if let Some(soft) = mended_rescue(&runs, &bits_for_mend, rate_hz, speed) {
             // Mending is a guess; it may only win with a call in hand.
             if soft.score > hard_score && has_call(&soft.text) {
                 hard_score = soft.score;
@@ -730,7 +814,9 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
                 snr_bits = soft.bits;
             }
         }
-        if let Some(soft) = soft_rescue(&flat, rate_hz, wpm).filter(|_| !fade_only) {
+        if let Some(soft) =
+            soft_rescue(&flat, rate_hz, speed.center().unwrap_or(wpm), speed).filter(|_| !fade_only)
+        {
             if soft.score > hard_score {
                 hard_score = soft.score;
                 text = soft.text;
@@ -745,7 +831,15 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
         {
             // The speed whose element lengths fit the keying best, not the
             // one that happens to spell the most letters.
-            let mut fitted: Vec<(SoftRead, f32)> = SEGMENT_WPM
+            let mut speeds: Vec<f32> = SEGMENT_WPM
+                .iter()
+                .copied()
+                .filter(|w| speed.contains(*w))
+                .collect();
+            if let Some(center) = speed.center() {
+                speeds.push(center);
+            }
+            let mut fitted: Vec<(SoftRead, f32)> = speeds
                 .iter()
                 .filter_map(|w| segment_read(&blanked, rate_hz, 1.2 / w))
                 .collect();
@@ -764,7 +858,9 @@ pub fn decode_envelope_window(env: &[f32], rate_hz: f32, window_seconds: f32) ->
                 }
             }
         }
-        if let Some(soft) = viterbi_rescue(&flat, rate_hz, wpm).filter(|_| !fade_only) {
+        if let Some(soft) =
+            viterbi_rescue(&flat, rate_hz, speed.center().unwrap_or(wpm)).filter(|_| !fade_only)
+        {
             if soft.score > hard_score {
                 text = soft.text;
                 chars = soft.chars;
@@ -802,7 +898,7 @@ struct SoftRead {
 
 /// Integrate the envelope over a dit, then slice. Four clock phases cover a
 /// fist that is not aligned to the first sample.
-fn soft_rescue(env: &[f32], rate_hz: f32, hint_wpm: f32) -> Option<SoftRead> {
+fn soft_rescue(env: &[f32], rate_hz: f32, hint_wpm: f32, speed: SpeedRange) -> Option<SoftRead> {
     let mut hints = Vec::new();
     if (8.0..62.0).contains(&hint_wpm) {
         hints.push(hint_wpm);
@@ -822,7 +918,7 @@ fn soft_rescue(env: &[f32], rate_hz: f32, hint_wpm: f32) -> Option<SoftRead> {
                 }
                 let bits = integrate_bits(env, start, dit_n);
                 let runs = bits_to_runs(&bits);
-                let (text, chars, wpm, confidence) = decode_runs(&runs, rate_hz);
+                let (text, chars, wpm, confidence) = decode_runs(&runs, rate_hz, speed);
                 let score = copy_score(&text, confidence);
                 let take = best.as_ref().map(|b| score > b.score).unwrap_or(false);
                 if best.is_none() || take {

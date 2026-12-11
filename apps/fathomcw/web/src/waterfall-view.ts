@@ -12,7 +12,7 @@ export const FFT_WINDOWS: { id: FftWindow; label: string }[] = [
   { id: "rectangular", label: "Rectangular (sharpest, most leakage)" },
 ]
 
-/** 0 is automatic: about 4 Hz bins at the input's rate. */
+/** 0 is automatic: 2 to 4 Hz bins at the input's rate. */
 export const FFT_SIZES = [0, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288]
 
 export type WaterfallView = {
@@ -84,6 +84,9 @@ export const DEFAULT_WATERFALL: WaterfallView = {
 }
 
 export const MAX_ZOOM = 64
+/** Waterfall lines per second; the display engine clamps to the same range. */
+export const MIN_LINE_RATE = 2
+export const MAX_LINE_RATE = 60
 /** Zoom stops once this many FFT bins fill the view; past that it only magnifies blocks. */
 export const MIN_VISIBLE_BINS = 64
 
@@ -131,7 +134,7 @@ export function readWaterfall(raw: string | null): WaterfallView {
       fftWindow: WINDOWS.has(parsed.fftWindow as FftWindow) ? (parsed.fftWindow as FftWindow) : d.fftWindow,
       displayNr: DISPLAY_NR_LEVELS.includes(parsed.displayNr as DisplayNr) ? (parsed.displayNr as DisplayNr) : d.displayNr,
       snrChart: parsed.snrChart === true,
-      rate: Math.round(num("rate", 2, 60)),
+      rate: Math.round(num("rate", MIN_LINE_RATE, MAX_LINE_RATE)),
       zoom: num("zoom", 1, MAX_ZOOM),
       paused: parsed.paused === true,
       history: Math.round(num("history", 60, 2000)),

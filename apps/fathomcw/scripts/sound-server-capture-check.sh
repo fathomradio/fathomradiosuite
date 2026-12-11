@@ -14,7 +14,8 @@
 #   must report that it stopped. FATHOM_TEST_UNPLUG=freeze stalls the cable
 #   instead, so no error comes from the server and the watchdog must notice.
 # - pulseaudio: a PulseAudio server with a null sink, the same I/Q tone,
-#   captured from the sink's monitor source.
+#   captured from the sink's monitor source. With FATHOM_TEST_UNPLUG=1 the
+#   sink is removed a second after the capture opens.
 # - jack: a JACK server on its dummy driver, a 700 Hz metronome tone patched
 #   to Fathom's input port once it opens; checks one channel.
 #
@@ -82,6 +83,14 @@ case "$server" in
     sleep 2
     paplay --device=fathom_test "$work/tone.wav" >"$work/play.log" 2>&1 & pids+=($!)
     export FATHOM_TEST_SOURCE="Monitor of FathomTest" FATHOM_TEST_SERVER=PulseAudio FATHOM_TEST_CHANNELS=2
+    if [ -n "${FATHOM_TEST_UNPLUG:-}" ]; then
+      # Remove the sink (and its monitor) a second after the capture opens.
+      (
+        while [ ! -e /tmp/fathom-capture-open ]; do sleep 0.1; done
+        sleep 1
+        pactl unload-module module-null-sink
+      ) & pids+=($!)
+    fi
     ;;
   jack)
     jackd --no-realtime -d dummy -r 48000 -p 1024 >"$work/jack.log" 2>&1 & pids+=($!)

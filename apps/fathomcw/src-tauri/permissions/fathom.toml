@@ -23,5 +23,5 @@ commands.allow = [
 
 [[permission]]
 identifier = "allow-native-capture"
-description = "List sound cards and read one directly (Linux), past WebKitGTK's mono capture."
+description = "List sound cards and read one natively (WASAPI, Core Audio, or a Linux sound server or ALSA card), past the webview's own capture."
 commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop"]

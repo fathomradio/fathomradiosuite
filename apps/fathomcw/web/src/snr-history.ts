@@ -15,6 +15,8 @@ export class SnrHistory {
   readonly seconds: number
   points: SnrPoint[] = []
   marks: SnrMark[] = []
+  /** Marks dropped since the last clear, so labels never repeat. */
+  private dropped = 0
   /** Bumped on every change, so a view knows when to redraw. */
   version = 0
 
@@ -37,9 +39,10 @@ export class SnrHistory {
     this.version += 1
   }
 
-  /** Drop a mark at `nowMs`, labelled A, B, C, … in turn. */
+  /** Drop a mark at `nowMs`, labelled A, B, … Z, then AA, AB, … in turn. */
   mark(nowMs: number): SnrMark {
-    const label = String.fromCharCode(65 + (this.marks.length % 26))
+    const label = markLabel(this.dropped)
+    this.dropped += 1
     const mark = { sec: Math.floor(nowMs / 1000), label }
     this.marks.push(mark)
     this.version += 1
@@ -49,6 +52,7 @@ export class SnrHistory {
   clear() {
     this.points = []
     this.marks = []
+    this.dropped = 0
     this.version += 1
   }
 
@@ -84,4 +88,16 @@ export class SnrHistory {
     while (keep + 1 < this.marks.length && this.marks[keep + 1].sec <= oldest) keep += 1
     if (keep) this.marks.splice(0, keep)
   }
+}
+
+/** Label of the mark at `index` (from 0): A … Z, AA … AZ, BA, … */
+export function markLabel(index: number): string {
+  let n = Math.max(0, Math.floor(index)) + 1
+  let label = ""
+  while (n > 0) {
+    n -= 1
+    label = String.fromCharCode(65 + (n % 26)) + label
+    n = Math.floor(n / 26)
+  }
+  return label
 }

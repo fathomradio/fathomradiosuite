@@ -5,8 +5,9 @@
 // to I (every station mirrored about the dial) and a 96 or 192 kHz card is cut
 // to 48 kHz; WebView2 (Windows) and WKWebView (macOS) resample to the page's
 // rate and may fold stereo to mono. The shell reads the card natively instead
-// (WASAPI on Windows, Core Audio on macOS, PipeWire or ALSA on Linux) at the
-// exact rate and streams interleaved f32 frames here. The browser input is
+// (WASAPI on Windows, Core Audio on macOS, and on Linux PipeWire, PulseAudio,
+// JACK or an ALSA card directly) at the exact rate and streams interleaved f32
+// frames here. The browser input is
 // only a fallback, for a plain browser or when the shell lists nothing.
 import { tauriInvoke } from "./rig-client"
 import { NATIVE_PREFIX, asFloat32, type NativeInput } from "./native-inputs.ts"

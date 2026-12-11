@@ -12,7 +12,7 @@ export function parseDialKhz(text: string): number | null {
   return Number(khz.toFixed(3))
 }
 
-/** Place values shown by the digit readout, from 10 MHz down to 1 Hz. */
+/** Place values of the digit readout, from 1 GHz down to 1 Hz. Digits above 1 MHz show only once one is non-zero. */
 export const DIGIT_PLACES = [1e9, 1e8, 1e7, 1e6, 1e5, 1e4, 1e3, 100, 10, 1]
 
 /** Digits of a frequency in Hz, most significant first, with leading zeros dropped above MHz. */

@@ -19,6 +19,9 @@ pub const MIN_FFT: usize = 512;
 pub const MAX_FFT: usize = 1 << 19;
 /// Most bins sent per row. Longer FFTs keep the loudest bin of each group.
 pub const MAX_BINS: usize = 16_384;
+/// Waterfall lines per second, lowest and highest. The settings slider uses the same range.
+pub const MIN_ROWS_PER_SEC: f32 = 2.0;
+pub const MAX_ROWS_PER_SEC: f32 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayWindow {
@@ -60,7 +63,8 @@ impl DisplayWindow {
     }
 }
 
-/// FFT size that gives bins of about 4 Hz at this rate.
+/// FFT size for this rate: a quarter of the rate, rounded up to a power of
+/// two, so bins are 2 to 4 Hz wide (2.9 Hz at 48 or 96 kHz, 3.9 Hz at 8 kHz).
 #[must_use]
 pub fn auto_fft_size(sample_rate: u32) -> usize {
     clamp_fft_size((sample_rate as usize / 4).max(1).next_power_of_two())
@@ -82,7 +86,7 @@ pub struct DisplayConfig {
     /// 0 picks [`auto_fft_size`].
     pub fft_size: usize,
     pub window: DisplayWindow,
-    /// Waterfall lines per second.
+    /// Waterfall lines per second, from [`MIN_ROWS_PER_SEC`] to [`MAX_ROWS_PER_SEC`].
     pub rows_per_sec: f32,
 }
 
@@ -380,7 +384,7 @@ impl DisplayFft {
         let group = fft_bins.div_ceil(MAX_BINS).max(1);
         let out_bins = fft_bins.div_ceil(group);
         let rows_per_sec = if cfg.rows_per_sec.is_finite() {
-            cfg.rows_per_sec.clamp(1.0, 100.0)
+            cfg.rows_per_sec.clamp(MIN_ROWS_PER_SEC, MAX_ROWS_PER_SEC)
         } else {
             25.0
         };

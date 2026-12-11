@@ -27,7 +27,7 @@ mod spot;
 mod tune;
 mod wav;
 
-pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult};
+pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult, HeldSpeed};
 pub use bench::{bench_cpu, bench_table, BenchRow};
 pub use blanker::{BlankerLevel, NoiseBlanker};
 pub use callsign::{
