@@ -91,13 +91,17 @@ enum Command {
         #[arg(long)]
         master_scp: Option<PathBuf>,
     },
-    /// Serve the web UI, a telnet spot port, and an optional live source.
+    /// Serve a telnet spot port, an optional live source, and (with `--browser`) the web UI.
     ///
     /// Omitted flags come from `--config` or `/etc/fathom.toml`, then from the built-in defaults.
     Serve {
         /// TOML file. When omitted, `/etc/fathom.toml` is used if it exists.
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Open the HTTP port: the web page, `/ws`, and the API. Off by default.
+        /// `--browser false` turns off a config-file `browser = true`.
+        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+        browser: Option<bool>,
         /// Default 127.0.0.1:8787.
         #[arg(long)]
         http: Option<SocketAddr>,
@@ -447,6 +451,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Serve {
             config,
+            browser,
             http,
             telnet,
             web,
@@ -489,6 +494,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (file, config_path) = config::load_config(config)?;
             let settings = config::resolve(
                 &ServeOverrides {
+                    browser,
                     http,
                     telnet,
                     web,
@@ -784,6 +790,13 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = state.config_path.lock().as_ref() {
         println!("config  {}", path.display());
     }
+    println!("telnet  {}", args.telnet);
+    println!("source  {source}");
+    if !args.browser {
+        println!("browser access off (add --browser or `browser = true` to serve the web UI)");
+        std::future::pending::<()>().await;
+        return Ok(());
+    }
     if state.auth_required {
         if state.api_token.is_some() {
             println!("network clients must send the API token to change the radio or upload audio");
@@ -796,8 +809,6 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
 
     let app = router(state.clone(), args.web.clone());
     println!("web UI  http://{}", args.http);
-    println!("telnet  {}", args.telnet);
-    println!("source  {source}");
     let listener = tokio::net::TcpListener::bind(args.http).await?;
     axum::serve(
         listener,

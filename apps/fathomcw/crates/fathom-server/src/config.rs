@@ -9,6 +9,8 @@ use serde::Deserialize;
 /// One file, usually `/etc/fathom.toml`. Every field is optional.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct FileConfig {
+    /// Serve the web page, `/ws` and the HTTP API. Off unless set to true.
+    pub browser: Option<bool>,
     pub http: Option<String>,
     pub telnet: Option<String>,
     pub web: Option<String>,
@@ -81,6 +83,7 @@ pub struct FileConfig {
 /// Flags the operator actually passed. `None` means "use the file, or the default".
 #[derive(Clone, Debug, Default)]
 pub struct ServeOverrides {
+    pub browser: Option<bool>,
     pub http: Option<SocketAddr>,
     pub telnet: Option<SocketAddr>,
     pub web: Option<PathBuf>,
@@ -124,6 +127,8 @@ pub struct ServeOverrides {
 /// The listener settings after the file and the CLI have been merged.
 #[derive(Clone, Debug)]
 pub struct ServeSettings {
+    /// Off by default: the HTTP port (page, `/ws`, API) opens only when the operator asks.
+    pub browser: bool,
     pub http: SocketAddr,
     pub telnet: SocketAddr,
     pub web: PathBuf,
@@ -171,6 +176,7 @@ impl ServeSettings {
     #[must_use]
     pub fn defaults() -> Self {
         Self {
+            browser: false,
             http: "127.0.0.1:8787".parse().unwrap(),
             telnet: "127.0.0.1:7300".parse().unwrap(),
             web: PathBuf::from("web/dist"),
@@ -241,6 +247,7 @@ pub fn resolve(
 ) -> Result<ServeSettings, String> {
     let base = ServeSettings::defaults();
     Ok(ServeSettings {
+        browser: cli.browser.or(file.browser).unwrap_or(base.browser),
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
         telnet: pick_addr(cli.telnet, file.telnet.as_deref(), base.telnet)?,
         web: cli
@@ -469,6 +476,29 @@ mod tests {
         assert_eq!(settings.pitch_hz, 600.0);
         assert!(bind_requires_token(settings.http));
         assert!(!bind_requires_token(ServeSettings::defaults().http));
+    }
+
+    #[test]
+    fn browser_access_is_off_until_the_file_or_a_flag_turns_it_on() {
+        let none = FileConfig::default();
+        let off = resolve(&ServeOverrides::default(), &none, None).unwrap();
+        assert!(!off.browser);
+
+        let file: FileConfig = toml::from_str("browser = true").unwrap();
+        let on = resolve(&ServeOverrides::default(), &file, None).unwrap();
+        assert!(on.browser);
+
+        let flag_off = ServeOverrides {
+            browser: Some(false),
+            ..ServeOverrides::default()
+        };
+        assert!(!resolve(&flag_off, &file, None).unwrap().browser);
+
+        let flag_on = ServeOverrides {
+            browser: Some(true),
+            ..ServeOverrides::default()
+        };
+        assert!(resolve(&flag_on, &none, None).unwrap().browser);
     }
 
     #[test]

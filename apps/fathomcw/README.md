@@ -2,12 +2,12 @@
 
 Fathom is a multi-channel CW (Morse) decoder and skimmer. It copies every Morse signal in a receiver passband at the same time, and each carrier keeps its own speed, whether it is sent by machine, paddle, or straight key, from about 12 to 48 WPM.
 
-The decoder is a single Rust crate. The browser runs it as WebAssembly, and the macOS and Windows apps are a native window around that same page. A Raspberry Pi or any other Linux machine can run the headless listener, which serves the page and a telnet spot port.
+The decoder is a single Rust crate. The browser runs it as WebAssembly, and the macOS, Windows and Linux apps are a native window around that same page. A Raspberry Pi or any other Linux machine without a screen can run the headless listener, which serves a telnet spot port and, when you turn on browser access, the page.
 
 - [Features](#features)
 - [Operating](#operating)
 - [Offline files](#offline-files)
-- [Desktop app](#desktop-app-macos-and-windows)
+- [Desktop app](#desktop-app-macos-windows-and-linux)
 - [Linux and Raspberry Pi listener](#linux-and-raspberry-pi-listener)
 - [Telnet spot port](#telnet-spot-port)
 - [Building from source](#building-from-source)
@@ -71,7 +71,7 @@ Offline mode does not need a radio. Open a recording and Fathom copies it in the
 
 A dial in the file name (`7025.000kHz`, `7025kHz`, or `7025000Hz`) sets the dial when no radio is connected. Long files are decoded in overlapping 90 second slices so the page stays responsive.
 
-The headless listener accepts the same upload:
+With browser access on (`--browser`), the headless listener accepts the same upload:
 
 ```bash
 curl -s -X POST --data-binary @recording.wav \
@@ -80,9 +80,9 @@ curl -s -X POST --data-binary @recording.wav \
 
 An upload is decoded for the caller only. It is not a cluster spot and it is not written to the telnet log.
 
-## Desktop app (macOS and Windows)
+## Desktop app (macOS, Windows and Linux)
 
-The desktop app is the web UI in a native window. The decoder still runs as WebAssembly, so the macOS and Windows builds run the same page. The window size and position are restored on the next launch.
+The desktop app is the web UI in a native window. The decoder still runs as WebAssembly, so the macOS, Windows and Linux builds run the same page. On Linux the window uses WebKitGTK and installs from a `.deb` or an AppImage. The desktop app opens no web port; nothing on the network can load the page. The window size and position are restored on the next launch.
 
 **Radio.** The **Radio** button picks a rig from the presets (rigctld, Kenwood over TCP or serial, Hamlib including Flex model 2036, flrig, or none), tests the link, and saves it to `~/.config/fathom/cat.toml`. `FATHOM_CAT` overrides the saved link. With no link, a click copies the frequency instead.
 
@@ -110,16 +110,20 @@ sudo cp packaging/fathom.toml /etc/fathom.toml
 fathom serve --config /etc/fathom.toml
 ```
 
+On a Linux machine with a screen, use the [desktop app](#desktop-app-macos-windows-and-linux) instead. The listener is for a Pi or a shack computer with no monitor.
+
 `fathom serve` with no flags also reads `/etc/fathom.toml` when that file exists. Every command-line flag overrides the same key in the file. The keys match the flags (`dial_khz`, `audio`, `cat`, `api_token`, and kebab-case aliases such as `dial-khz`).
 
-Open `http://<host>:8787`. The page follows `/ws`, so `--audio` and `--rtl-tcp` paint a live waterfall, the carriers, and the spots. Spots are also served on telnet port 7300.
+**Browser access is off by default.** The listener then opens only the telnet spot port (7300) and no HTTP port. To use the page from a web browser, turn it on with `--browser` or `browser = true` in the config file (`--browser false` overrides the file). Fathom then serves the page, `/ws` and the HTTP API on `http` (default `127.0.0.1:8787`).
+
+With browser access on, open `http://<host>:8787`. The page follows `/ws`, so `--audio` and `--rtl-tcp` paint a live waterfall, the carriers, and the spots. Spots are also served on telnet port 7300.
 
 ### Sound card
 
 ```bash
-fathom serve --audio --web web/dist --dial-khz 7000
+fathom serve --audio --browser --web web/dist --dial-khz 7000
 # or a named device (a substring is enough):
-fathom serve --audio --audio-device "USB Audio CODEC" --web web/dist
+fathom serve --audio --audio-device "USB Audio CODEC" --browser --web web/dist
 ```
 
 The Live page has an Input menu. In a browser or the desktop window it lists the sound cards and turns off echo cancellation, noise suppression, and auto gain so they do not distort CW. The choice is remembered, and if the input disappears the page reopens it when it returns.
@@ -129,7 +133,7 @@ When the page is served by `fathom serve`, that menu lists `GET /api/devices` in
 Any other program can pipe signed 16-bit mono PCM:
 
 ```bash
-arecord -q -f S16_LE -c 1 -r 8000 | fathom serve --raw-s16 --sample-rate 8000 --web web/dist
+arecord -q -f S16_LE -c 1 -r 8000 | fathom serve --raw-s16 --sample-rate 8000 --browser --web web/dist
 ```
 
 ### CAT
@@ -145,7 +149,7 @@ A receiver is a CAT address plus an audio device. Fathom is not tied to any one 
 | `flrig:127.0.0.1:12345` | flrig's XML-RPC server (12345 is its default port) |
 
 ```bash
-fathom serve --cat 'rigctld:127.0.0.1:4532' --audio --audio-device "USB Audio CODEC" --web web/dist
+fathom serve --cat 'rigctld:127.0.0.1:4532' --audio --audio-device "USB Audio CODEC" --browser --web web/dist
 ```
 
 **Test connection** reads the frequency and mode. **Apply** switches CAT without a restart and writes `cat` in the config file. The dial box follows the VFO while CAT is connected, and the dial and mode are read about once a second. A click, a spot, `POST /api/rig/qsy`, and `SKIMMER/QSY` set the VFO with the configured pitch offset. While CAT is connected, the RIT box is a local offset and does not move the VFO.
@@ -160,7 +164,7 @@ If the rig is off at startup, or the connection drops, Fathom keeps running and 
 
 ```bash
 rtl_tcp -a 127.0.0.1 -p 1234
-fathom serve --rtl-tcp 127.0.0.1:1234 --center-hz 14025000 --rtl-rate 240000 --web web/dist
+fathom serve --rtl-tcp 127.0.0.1:1234 --center-hz 14025000 --rtl-rate 240000 --browser --web web/dist
 ```
 
 The default centre is 14.025 MHz, in the 20 m CW segment. `--rtl-gain`, `--rtl-agc`, `--rtl-direct` (0 off, 1 I, 2 Q), and `--rtl-ppm` set the tuner; direct sampling defaults to the Q branch. The same controls are on the Live bar and in the config file. The 240 kHz stream is low-pass filtered and decimated to the centre 24 kHz, so tune the signals you want near the centre. If the connection drops, Fathom reconnects with the same backoff as CAT.
@@ -176,13 +180,13 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now fathom
 ```
 
-Edit `/etc/fathom.toml` for the callsign, the audio device, and the CAT link. `systemctl status fathom` shows the journal; CAT reports `reconnecting` until the rig answers.
+Edit `/etc/fathom.toml` for the callsign, `browser = true` if you want the page, the audio device, and the CAT link. `systemctl status fathom` shows the journal; CAT reports `reconnecting` until the rig answers.
 
 ### API access
 
 The HTTP API does not send `Access-Control-Allow-Origin`, so a page on another site cannot call it. The browser UI is served by Fathom itself and is same-origin.
 
-Bind `127.0.0.1` and nothing off the machine can connect. Bind `0.0.0.0` (as the sample config does) and a mutating request from another host must send the token from `api_token` or `--api-token`, in the `x-api-token` header or as `Authorization: Bearer`. Clients on the same machine do not need the token. In a browser on another machine, set `localStorage.fathom.apiToken` to that value before using click-to-tune. `GET` routes, including `/api/health` and `/ws`, stay open so the waterfall still loads.
+The API exists only with browser access on. Bind `127.0.0.1` and nothing off the machine can connect. Bind `0.0.0.0` (as the sample config does) and a mutating request from another host must send the token from `api_token` or `--api-token`, in the `x-api-token` header or as `Authorization: Bearer`. Clients on the same machine do not need the token. In a browser on another machine, set `localStorage.fathom.apiToken` to that value before using click-to-tune. `GET` routes, including `/api/health` and `/ws`, stay open so the waterfall still loads.
 
 ## Telnet spot port
 
@@ -247,7 +251,7 @@ A Super Check Partial `MASTER.SCP` file is optional, and Fathom never downloads 
 Put the file at `data/MASTER.SCP` to have the listener pick it up on startup, or pass the path:
 
 ```bash
-fathom serve --master-scp data/MASTER.SCP --web web/dist
+fathom serve --master-scp data/MASTER.SCP --browser --web web/dist
 ```
 
 `data/MASTER.SCP.example` shows the format. In the browser, use the Master.scp button and choose the file; it is kept in the browser's storage.
@@ -279,6 +283,7 @@ The dev server is at [http://127.0.0.1:43117](http://127.0.0.1:43117). Choose **
 The desktop shell links libhamlib.
 
 - **macOS:** `brew install hamlib pkg-config`.
+- **Linux:** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libclang-dev`.
 - **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder next to `Fathom.exe`.
 
 Then install the Tauri CLI and build:
@@ -291,7 +296,7 @@ cd ../src-tauri
 cargo tauri build
 ```
 
-`cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows). Installers must be built on the matching OS. Release builds are not yet code-signed or notarized.
+`cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not yet code-signed or notarized.
 
 ### Command line
 

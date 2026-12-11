@@ -2,6 +2,9 @@
 # Every field is optional. A CLI flag overrides the same setting here.
 # `fathom serve` reads this file when it exists, or pass `--config`.
 
+# Browser access: serve the web page, /ws and the HTTP API on `http` below.
+# Off unless set to true; with it off only the telnet spot port is opened.
+browser = false
 http = "0.0.0.0:8787"
 telnet = "0.0.0.0:7300"
 web = "/usr/share/fathom/web"
