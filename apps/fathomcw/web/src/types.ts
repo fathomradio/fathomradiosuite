@@ -43,6 +43,12 @@ export type Spectrogram = {
   dbMax?: number
   /** Live history. When set, the painter reads rows here and `columns` is empty. */
   ring?: ColumnRing
+  /**
+   * dB the rows' noise reads above the FFT's own bins, where long FFTs keep
+   * the loudest bin of each group. Taken off the painter's noise estimate,
+   * so the noise reference does not move with the FFT size.
+   */
+  noiseBiasDb?: number
 }
 
 export type Analysis = {

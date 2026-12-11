@@ -84,6 +84,8 @@ export const DEFAULT_WATERFALL: WaterfallView = {
 }
 
 export const MAX_ZOOM = 64
+/** Zoom stops once this many FFT bins fill the view; past that it only magnifies blocks. */
+export const MIN_VISIBLE_BINS = 64
 
 export type DisplayNr = "off" | "low" | "medium" | "high"
 export const DISPLAY_NR_LEVELS: DisplayNr[] = ["off", "low", "medium", "high"]
@@ -169,7 +171,7 @@ export function visibleBins(freqMinHz: number, binHz: number, bins: number, view
     base1 = Math.max(base0 + 1, Math.min(bins, Math.ceil((view.band.highHz - freqMinHz) / binHz)))
   }
   const baseSpan = base1 - base0
-  const spanBins = Math.max(1, Math.round(baseSpan / Math.max(1, view.zoom)))
+  const spanBins = Math.max(Math.min(baseSpan, MIN_VISIBLE_BINS), Math.round(baseSpan / Math.max(1, view.zoom)))
   const baseStartHz = freqMinHz + base0 * binHz
   const baseEndHz = freqMinHz + base1 * binHz
   const midHz = view.centerHz ?? (baseStartHz + baseEndHz) / 2
@@ -229,8 +231,17 @@ export function niceTicks(leftKhz: number, rightKhz: number, target = 7): { khz:
  * Zoom by `factor` keeping the frequency under the pointer (`fraction`
  * across the view) where it is. Zoom 1 shows the whole window again.
  */
+/**
+ * The deepest zoom that still shows MIN_VISIBLE_BINS bins: MAX_ZOOM with a
+ * fine FFT, less with a coarse one (a small FFT at a low sample rate).
+ */
+export function zoomLimit(freqMinHz: number, binHz: number, bins: number, view: WaterfallView) {
+  const whole = visibleBins(freqMinHz, binHz, bins, { ...view, zoom: 1, centerHz: null })
+  return Math.max(1, Math.min(MAX_ZOOM, (whole.bin1 - whole.bin0) / MIN_VISIBLE_BINS))
+}
+
 export function zoomAt(view: WaterfallView, fraction: number, factor: number, freqMinHz: number, binHz: number, bins: number): Pick<WaterfallView, "zoom" | "centerHz"> {
-  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor))
+  const zoom = Math.min(zoomLimit(freqMinHz, binHz, bins, view), Math.max(1, view.zoom * factor))
   if (zoom <= 1.0001) return { zoom: 1, centerHz: null }
   const window = visibleBins(freqMinHz, binHz, bins, view)
   const width = (window.bin1 - window.bin0) * binHz

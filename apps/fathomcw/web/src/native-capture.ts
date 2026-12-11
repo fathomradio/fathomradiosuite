@@ -59,7 +59,8 @@ export interface NativeCapture {
 
 /**
  * Open `id` at `rate` with `channels` (2 for I/Q). `onSamples` gets interleaved
- * frames; `onFault` fires once if the card goes away.
+ * frames; `onFault` fires once if the card goes away; `onDropped` gets the
+ * frames lost so far whenever the page fell behind and audio was thrown away.
  */
 export async function startNativeCapture(
   id: string,
@@ -67,6 +68,7 @@ export async function startNativeCapture(
   channels: number,
   onSamples: (frames: Float32Array) => void,
   onFault: (message: string) => void,
+  onDropped?: (frames: number) => void,
 ): Promise<NativeCapture> {
   const invoke = tauriInvoke()
   const Channel = channelCtor()
@@ -81,8 +83,9 @@ export async function startNativeCapture(
   const status = new Channel()
   status.onmessage = (message) => {
     if (stopped) return
-    const event = message as { kind?: string; message?: string }
+    const event = message as { kind?: string; message?: string; frames?: number }
     if (event?.kind === "fault") onFault(event.message ?? "The input stopped.")
+    else if (event?.kind === "dropped" && typeof event.frames === "number") onDropped?.(event.frames)
   }
   const started = (await invoke("native_capture_start", {
     device: id.slice(NATIVE_PREFIX.length),

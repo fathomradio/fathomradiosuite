@@ -8,7 +8,7 @@ import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, noiseLevel, paintPassband } from "./waterfall"
-import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
+import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import {
   NATIVE_RATE_KEY,
@@ -39,7 +39,7 @@ import {
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
+import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_ZOOM, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
@@ -291,6 +291,8 @@ export default function App() {
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
   const [listening, setListening] = useState(false)
+  /** Why Listen cannot play the running input, when it cannot. */
+  const [listenBlocked, setListenBlocked] = useState("")
   // Playback of the recording copied offline.
   const [player, setPlayer] = useState<RecordingPlayer | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -686,8 +688,14 @@ export default function App() {
   /** The newest waterfall grid from the spectrum role. */
   const spectrumGrid = useRef<LiveUpdate | null>(null)
   const liveFrame = useRef(0)
+  /** When queued live updates were last applied, for the frame cap. */
+  const liveApplied = useRef(0)
   const maxFpsRef = useRef(prefs.maxFps)
   maxFpsRef.current = prefs.maxFps
+  useEffect(() => {
+    const msg: LiveIn = { kind: "pace", maxFps: prefs.maxFps }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [prefs.maxFps])
   useEffect(() => {
     const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference, followsRadio: catConnected } }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -767,7 +775,11 @@ export default function App() {
     })
   }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps])
 
+  // Saved only once the user loads or removes one, so a stored list this
+  // version cannot read in full is never overwritten just by opening the app.
+  const palettesEdited = useRef(false)
   useEffect(() => {
+    if (!palettesEdited.current) return
     try {
       localStorage.setItem(PALETTES_KEY, writeUserPalettes(userPalettes))
     } catch {
@@ -777,16 +789,19 @@ export default function App() {
 
   function addPalettes(text: string, name: string) {
     const { palettes, error } = parsePalettes(text, name || "My palette")
-    if (error || !palettes.length) {
+    if (!palettes.length) {
       setPaletteError(error ?? "No palette found in that file.")
       return
     }
-    setPaletteError("")
-    setUserPalettes((current) => [...current.filter((old) => !palettes.some((added) => added.id === old.id)), ...palettes])
-    setWaterfall((view) => ({ ...view, palette: palettes[0].id }))
+    setPaletteError(error ?? "")
+    const merged = mergePalettes(userPalettes, palettes)
+    palettesEdited.current = true
+    setUserPalettes(merged.palettes)
+    setWaterfall((view) => ({ ...view, palette: merged.ids[0] }))
   }
 
   function removePalette(id: string) {
+    palettesEdited.current = true
     setUserPalettes((current) => current.filter((old) => old.id !== id))
     setWaterfall((view) => (view.palette === id ? { ...view, palette: BUILT_IN_PALETTES[0].id } : view))
   }
@@ -936,6 +951,7 @@ export default function App() {
   function releaseCapture() {
     const current = captureRef.current
     captureRef.current = null
+    setListenBlocked("")
     if (!current) return
     for (const worker of current.workers) {
       worker.postMessage({ kind: "stop" } satisfies LiveIn)
@@ -1012,6 +1028,7 @@ export default function App() {
           swapIq: swap,
           display: displayOf(viewRef.current),
           snrBand: snrBandRef.current,
+          maxFps: maxFpsRef.current,
         } satisfies LiveIn,
         [pipe.port2],
       )
@@ -1042,11 +1059,13 @@ export default function App() {
       if (msg.role === "spectrum") spectrumGrid.current = incoming
       livePending.current.push(incoming)
       if (liveFrame.current) return
-      // Under a frame cap the updates are gathered for the same interval.
+      // Under a frame cap the updates are gathered until the next frame is due.
       const cap = maxFpsRef.current
-      const schedule = (run: () => void) => (cap > 0 ? window.setTimeout(run, 1000 / cap) : window.requestAnimationFrame(run))
+      const due = Math.max(0, liveApplied.current + 1000 / cap - performance.now())
+      const schedule = (run: () => void) => (cap > 0 ? window.setTimeout(run, due) : window.requestAnimationFrame(run))
       liveFrame.current = schedule(() => {
         liveFrame.current = 0
+        liveApplied.current = performance.now()
         const queued = livePending.current
         livePending.current = []
         const grid = spectrumGrid.current ?? queued[queued.length - 1]
@@ -1074,6 +1093,7 @@ export default function App() {
               rfSignRef.current,
               followsRadioRef.current,
               [update.dbMin, update.dbMax],
+              update.role === "spectrum" ? update.noiseBiasDb ?? 0 : spectrumGrid.current?.noiseBiasDb ?? 0,
             )
           }
           return next ? { ...next, spots } : next
@@ -1113,14 +1133,20 @@ export default function App() {
     }
     const card = nativeInputsRef.current?.find((input) => input.deviceId === deviceId)
     const rate = nativeRateFor(card, nativeRateRef.current)
-    native = await startNativeCapture(deviceId, rate, iq ? 2 : 1, onSamples, onFault)
+    const onDropped = (frames: number) => {
+      if (generation !== captureGen.current || !native || captureRef.current?.native !== native) return
+      const seconds = frames / native.sampleRate
+      setStatus(`Audio lost: ${seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`} since Start, because this computer fell behind. Copy may have gaps; a lower sample rate or frame rate helps.`)
+    }
+    native = await startNativeCapture(deviceId, rate, iq ? 2 : 1, onSamples, onFault, onDropped)
     if (generation !== captureGen.current || !wantLiveRef.current) {
       native.stop()
       return
     }
     const sampleRate = native.sampleRate
     const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port))
-    const listen = iq ? null : await nativeMonitor(sampleRate)
+    const monitorOrError = iq ? null : await nativeMonitor(sampleRate)
+    const listen = monitorOrError?.ok ? monitorOrError : null
     if (generation !== captureGen.current || !wantLiveRef.current) {
       native.stop()
       for (const worker of workers) worker.terminate()
@@ -1146,14 +1172,17 @@ export default function App() {
     setLive(true)
     setMode("live")
     setError("")
-    setStatus(`Live · ${inputName(deviceId)} at ${sampleRate} Hz${iq ? " · I/Q" : ""}`)
+    const blocked = monitorOrError && !monitorOrError.ok ? monitorOrError.error : ""
+    setListenBlocked(blocked)
+    if (blocked) setListening(false)
+    setStatus(`Live · ${inputName(deviceId)} at ${sampleRate} Hz${iq ? " · I/Q" : ""}${blocked ? ` · ${blocked}` : ""}`)
     await refreshBrowserInputs()
   }
 
   /**
    * Listen for a card the shell reads: its audio played into an AudioContext
-   * that the band-pass monitor filters. Null when the webview cannot play it;
-   * the input still decodes without Listen.
+   * that the band-pass monitor filters. When the webview cannot play it, the
+   * reason instead: the input still decodes, and Listen is not offered.
    */
   async function nativeMonitor(sampleRate: number) {
     let context: AudioContext | null = null
@@ -1166,11 +1195,11 @@ export default function App() {
         processorOptions: { inputRate: sampleRate },
       })
       const monitor = new AudioMonitor(context, node)
-      return { context, node, monitor, port: node.port }
+      return { ok: true as const, context, node, monitor, port: node.port }
     } catch (err) {
-      console.warn("Listen is not available for this input", err)
       if (context) void context.close()
-      return null
+      const why = err instanceof Error && err.message ? ` (${err.message})` : ""
+      return { ok: false as const, error: `Listen is not available for this input${why}; decoding goes on.` }
     }
   }
 
@@ -1471,6 +1500,7 @@ export default function App() {
     const window = visibleBins(spec.freqMinHz, spec.binHz, spec.bins, shownView)
     return (window.bin1 - window.bin0) * spec.binHz
   })()
+  const maxZoom = analysis ? zoomLimit(analysis.spectrogram.freqMinHz, analysis.spectrogram.binHz, analysis.spectrogram.bins, shownView) : MAX_ZOOM
   const ticks = analysis ? frequencyTicks({ ...analysis, dialKhz: shownDial }, (hz) => rfHz(shownDial * 1000, hz, tune), shownView, 10) : []
   const marks: StationMark[] = (() => {
     try {
@@ -2171,7 +2201,8 @@ export default function App() {
     } else if (key === "l" || key === "L") {
       if (listener && !(mode === "offline" && player)) {
         setStatus("Listen plays audio captured on this computer. The listener only sends the waterfall and spots, so there is nothing to play here.")
-      } else setListening((on) => !on)
+      } else if (listenBlocked && !(mode === "offline" && player)) setStatus(listenBlocked)
+      else setListening((on) => !on)
     } else if (key === "c" || key === "C") {
       void copyFocusCall()
     } else if (key === "r" || key === "R") {
@@ -2183,7 +2214,7 @@ export default function App() {
       if (mode === "offline" && player) togglePlay()
       else setWaterfall((view) => ({ ...view, paused: !view.paused }))
     } else if (key === "+" || key === "=") {
-      setWaterfall((view) => ({ ...view, zoom: Math.min(MAX_ZOOM, view.zoom * 2) }))
+      setWaterfall((view) => ({ ...view, zoom: Math.min(maxZoom, view.zoom * 2) }))
     } else if (key === "-" || key === "_") {
       setWaterfall((view) => ({ ...view, zoom: Math.max(1, view.zoom / 2), centerHz: view.zoom <= 2 ? null : view.centerHz }))
     } else if (key === "f" || key === "F") {
@@ -2234,7 +2265,7 @@ export default function App() {
   /** Right-click on a station or spot: tune, listen, copy, bookmark. */
   function openMenu(x: number, y: number, rf: number, call: string, tuneIt: () => void) {
     const khz = rf / 1000
-    const canListen = Boolean((live && !inputFormat.iq) || (player && mode === "offline"))
+    const canListen = Boolean((live && !inputFormat.iq && !listenBlocked) || (player && mode === "offline"))
     const items: MenuItem[] = [{ label: "Tune the radio here", hint: "Enter", onSelect: tuneIt }]
     if (canListen) {
       items.push({
@@ -2614,7 +2645,7 @@ export default function App() {
           <SnrChart
             history={snrHistory}
             version={snrVersion}
-            idle={!live ? "Measures live input only." : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Tune a station (or click the waterfall) to measure its passband.") : undefined}
+            idle={!live ? (listener && mode === "live" ? "Measures this computer's own input. A listener sends its waterfall without the audio, so there is nothing to measure here." : "Start live input to measure.") : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Tune a station (or click the waterfall) to measure its passband.") : undefined}
             onMark={() => {
               snrHistory.mark(Date.now())
               setSnrVersion(snrHistory.version)
@@ -2795,7 +2826,7 @@ export default function App() {
               Tune
             </Button>
           ) : null}
-          {(live && !inputFormat.iq) || (player && mode === "offline") ? (
+          {(live && !inputFormat.iq && !listenBlocked) || (player && mode === "offline") ? (
             <div className="flex items-center gap-2" role="group" aria-label="Listen">
               <Button
                 size="sm"
@@ -3196,7 +3227,12 @@ export default function App() {
               className="flex h-8 min-w-32 items-center justify-end"
               title="Turn the wheel over a digit, click its top or bottom half, or use the arrow keys, to tune by that digit. Double-click to type a frequency."
             >
-              <DigitDial hz={dialKhz * 1000} onChange={(hz) => void dialFromDigits(hz / 1000)} onEdit={() => !catConnected && setDialDraft(String(dialKhz))} />
+              <DigitDial
+                hz={dialKhz * 1000}
+                onChange={(hz) => void dialFromDigits(hz / 1000)}
+                onEdit={(hz) => !catConnected && setDialDraft(String(Number((hz / 1000).toFixed(3))))}
+                onUnchanged={(hz) => setStatus(`The dial stays at ${dialKhz.toFixed(3)} kHz: nothing tuned to ${(hz / 1000).toFixed(3)} kHz. Connect a radio in Settings → Radio to tune from here.`)}
+              />
             </span>
           ) : (
             <input
@@ -3430,16 +3466,16 @@ export default function App() {
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
-          <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans.">
+          <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans. Zoom stops at 64 FFT bins across; a larger FFT size (Settings → Display FFT) zooms deeper.">
             Span
             <input
               type="range"
               className="w-28"
               min="0"
-              max={Math.log2(MAX_ZOOM)}
+              max={Math.log2(maxZoom)}
               step="0.05"
               aria-label="Zoom"
-              value={Math.log2(waterfall.zoom)}
+              value={Math.log2(Math.min(waterfall.zoom, maxZoom))}
               onChange={(event) => {
                 const zoom = Math.pow(2, Number(event.target.value))
                 setWaterfall((view) => ({ ...view, zoom: zoom < 1.03 ? 1 : zoom, centerHz: zoom < 1.03 ? null : view.centerHz }))
@@ -4503,6 +4539,7 @@ function foldSpectrum(
   rfSign: number,
   followsRadio: boolean,
   range?: [number, number],
+  noiseBiasDb = 0,
 ): Analysis {
   // The radio moved. Slide the history so old traces stay under their stations
   // instead of showing every station twice.
@@ -4525,6 +4562,7 @@ function foldSpectrum(
       columns: EMPTY_COLUMNS,
       columnCount: ring.length,
       ring,
+      noiseBiasDb,
     },
     channels,
     spots,

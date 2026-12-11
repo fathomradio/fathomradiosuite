@@ -9,7 +9,10 @@
 #
 # - pipewire: PipeWire + WirePlumber, a virtual cable (a sink that comes back
 #   out as a source), an I/Q tone (sine left, cosine right); checks both
-#   channels are loud, independent, and at 700 Hz.
+#   channels are loud, independent, and at 700 Hz. With FATHOM_TEST_UNPLUG=1
+#   the cable is removed a second after the capture opens, and the capture
+#   must report that it stopped. FATHOM_TEST_UNPLUG=freeze stalls the cable
+#   instead, so no error comes from the server and the watchdog must notice.
 # - pulseaudio: a PulseAudio server with a null sink, the same I/Q tone,
 #   captured from the sink's monitor source.
 # - jack: a JACK server on its dummy driver, a 700 Hz metronome tone patched
@@ -26,7 +29,7 @@ work=$(mktemp -d)
 export XDG_RUNTIME_DIR="$work/run"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 pids=()
-cleanup() { kill "${pids[@]}" 2>/dev/null || true; rm -rf "$work" /tmp/fathom-capture-open; }
+cleanup() { kill "${pids[@]}" 2>/dev/null || true; kill -CONT "${pids[@]}" 2>/dev/null || true; rm -rf "$work" /tmp/fathom-capture-open; }
 trap cleanup EXIT
 rm -f /tmp/fathom-capture-open
 
@@ -58,7 +61,17 @@ case "$server" in
       >"$work/loopback.log" 2>&1 & pids+=($!)
     sleep 1
     pw-play --target fathom_test_in "$work/tone.wav" >"$work/play.log" 2>&1 & pids+=($!)
+    loopback=${pids[2]}
     export FATHOM_TEST_SOURCE=FathomTestCable FATHOM_TEST_SERVER=PipeWire FATHOM_TEST_CHANNELS=2
+    if [ -n "${FATHOM_TEST_UNPLUG:-}" ]; then
+      # Pull the cable out a second after the capture opens: PipeWire says
+      # nothing, so the capture's own watchdog has to notice.
+      (
+        while [ ! -e /tmp/fathom-capture-open ]; do sleep 0.1; done
+        sleep 1
+        if [ "$FATHOM_TEST_UNPLUG" = freeze ]; then kill -STOP "$loopback"; else kill "$loopback"; fi
+      ) & pids+=($!)
+    fi
     ;;
   pulseaudio)
     tone "$work/tone.wav"

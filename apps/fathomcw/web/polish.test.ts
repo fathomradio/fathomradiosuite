@@ -159,6 +159,8 @@ test("spots age out, sort, and export to CSV and ADIF", () => {
   assert.ok(adif.includes("<MODE:2>CW"))
   assert.ok(adif.includes("<QSO_DATE:8>20261122"))
   assert.ok(adif.includes("<EOR>"))
+  // Heard, not worked: marked SWL, and reading it back as a log adds no contact.
+  assert.ok(adif.includes("<SWL:1>Y"))
 })
 
 test("a retune slides the waterfall history instead of doubling traces", async () => {
@@ -237,7 +239,11 @@ test("the wheel zooms around the pointer and pans a zoomed view", async () => {
   // 1000 Hz was under the pointer and still is.
   assert.ok(Math.abs(w.minHz + 0.25 * width - 1000) <= 10)
   assert.deepEqual(zoomAt(next, 0.5, 0.25, 0, 10, 400), { zoom: 1, centerHz: null })
-  assert.equal(zoomAt(view, 0.5, 1000, 0, 10, 400).zoom, 64)
+  // 400 bins stop at 400 / 64 = 6.25x, so the view never shows fewer than 64 bins.
+  assert.equal(zoomAt(view, 0.5, 1000, 0, 10, 400).zoom, 6.25)
+  assert.equal(zoomAt(view, 0.5, 1000, 0, 1, 8192).zoom, 64)
+  const deep = vb(0, 10, 400, { ...view, zoom: 64 })
+  assert.equal(deep.bin1 - deep.bin0, 64)
   const panned = panBy(next, 0.1, 0, 10, 400)
   assert.ok(panned.centerHz !== null && panned.centerHz > (z.centerHz ?? 0))
 })

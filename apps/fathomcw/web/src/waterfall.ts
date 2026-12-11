@@ -228,7 +228,7 @@ export function paintPassband(
     const seed = fresh || state.noiseDb === null
     const from = seed ? Math.max(start, source.count - 12) : start
     for (let t = from; t < source.count; t += 1) {
-      const level = rowNoise(source.row(t), band.bin0, band.bin1, source.range(t), counts)
+      const level = rowNoise(source.row(t), band.bin0, band.bin1, source.range(t), counts) - (spec.noiseBiasDb ?? 0)
       // Slow, so the picture does not pump; a big change (a new band, a
       // different input) is taken at once.
       const jump = state.noiseDb === null || (seed && t === from) || Math.abs(level - state.noiseDb) > 10

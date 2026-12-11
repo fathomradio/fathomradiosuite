@@ -4,7 +4,8 @@
 // thread never touches samples. Everything that is queued when we wake up is
 // handed to the decoder as ONE batch, so a slow rescan makes us skip ahead
 // instead of building an ever-growing backlog. Results go back to the UI at
-// most every POST_MS, with all spectrum columns produced since the last post.
+// most every POST_MS (longer under the page's frame cap), with all spectrum
+// columns produced since the last post.
 import init, { LiveDecoder, SpectrumEngine, SpotQuality } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis } from "./types"
@@ -49,6 +50,8 @@ export type LiveStart = {
   display?: LiveDisplay
   /** Passband whose peak SNR is measured; the spectrum role only. */
   snrBand?: { low: number; high: number } | null
+  /** The page's frame cap in frames per second; 0 is none. */
+  maxFps?: number
 }
 /** The waterfall's own FFT. It changes only the picture, never the decode. */
 /** `nr` is display noise reduction: off, low, medium or high. */
@@ -60,8 +63,10 @@ export type LiveBand = { kind: "band"; low: number; high: number }
 export type LiveBlanker = { kind: "blanker"; level: string }
 /** Measure peak SNR between these audio Hz on every waterfall line; high <= low stops. */
 export type LiveSnrBand = { kind: "snrBand"; low: number; high: number }
+/** The page's frame cap changed: post no more often than it paints. */
+export type LivePace = { kind: "pace"; maxFps: number }
 export type LiveStop = { kind: "stop" }
-export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveSnrBand | LiveStop
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveSnrBand | LivePace | LiveStop
 
 export type LiveUpdate = {
   kind: "update"
@@ -79,6 +84,8 @@ export type LiveUpdate = {
   dbMax: number
   /** The waterfall FFT length in use (spectrum role). */
   fftSize: number
+  /** dB the grouping of FFT bins lifts the noise's median; the painter takes it off its noise estimate. */
+  noiseBiasDb?: number
   /** Peak SNR in dB of each line in `columns`, when a band is set. */
   snr?: number[]
 }
@@ -118,6 +125,12 @@ let ready: Promise<void> | undefined
 let session: Session | null = null
 /** The newest SNR band asked for. Kept outside the session, so one sent while the decoder is still loading is not lost. */
 let snrBand: Session["snrBand"] = null
+/** Least time between posts. A frame cap below the post rate stretches it, so a capped page also gets fewer messages to handle. */
+let postMs = POST_MS
+
+function paceFor(maxFps: number | undefined) {
+  return maxFps && maxFps > 0 ? Math.max(POST_MS, 1000 / maxFps) : POST_MS
+}
 
 function boot() {
   ready ??= init(wasmUrl).then(() => undefined)
@@ -142,6 +155,8 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     flushRows(session)
     session.engine?.free()
     session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker, session.snrBand)
+  } else if (msg.kind === "pace") {
+    postMs = paceFor(msg.maxFps)
   } else if (msg.kind === "snrBand") {
     snrBand = msg.high > msg.low ? { low: msg.low, high: msg.high } : null
     if (session?.role === "spectrum") {
@@ -181,6 +196,7 @@ function setBlanker(decoder: { set_noise_blanker(level: string): void }, level: 
 async function start(msg: LiveStart) {
   stop()
   snrBand = msg.snrBand ?? null
+  postMs = paceFor(msg.maxFps)
   try {
     await boot()
   } catch (err) {
@@ -349,6 +365,7 @@ function spectrumDrain(s: Session, batch: Float32Array) {
     dbMin,
     dbMax,
     fftSize: engine.fft_size(),
+    noiseBiasDb: engine.noise_bias_db(),
   }
   schedulePost(s)
 }
@@ -367,7 +384,7 @@ function sameChannels(a: Analysis["channels"], b: Analysis["channels"] | undefin
 
 function schedulePost(s: Session) {
   if (s.postTimer) return
-  const wait = Math.max(0, POST_MS - (performance.now() - s.lastPost))
+  const wait = Math.max(0, postMs - (performance.now() - s.lastPost))
   s.postTimer = setTimeout(() => {
     s.postTimer = 0
     if (session !== s || !s.latest) return

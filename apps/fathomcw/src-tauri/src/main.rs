@@ -406,7 +406,8 @@ fn band_name(khz: f64) -> &'static str {
 
 /// WebKitGTK ships with getUserMedia off and denies every permission request the
 /// app does not answer. Turn media streams on and grant microphone access so the
-/// audio input list and capture work in the Linux window.
+/// audio input list and capture work in the Linux window, but only to the app's
+/// own page: anything else the window may show is refused.
 #[cfg(target_os = "linux")]
 fn allow_linux_microphone(webview: &webkit2gtk::WebView) {
     use webkit2gtk::glib::prelude::*;
@@ -414,14 +415,35 @@ fn allow_linux_microphone(webview: &webkit2gtk::WebView) {
     if let Some(settings) = WebViewExt::settings(webview) {
         settings.set_enable_media_stream(true);
     }
-    webview.connect_permission_request(|_, request| {
-        if request.is::<UserMediaPermissionRequest>() {
-            request.allow();
-            true
-        } else {
-            false
+    webview.connect_permission_request(|view, request| {
+        if !request.is::<UserMediaPermissionRequest>() {
+            return false;
         }
+        let uri = view.uri().map(|uri| uri.to_string()).unwrap_or_default();
+        if is_app_origin(&uri) {
+            request.allow();
+        } else {
+            request.deny();
+        }
+        true
     });
+}
+
+/// The app's own page: the bundled files, or the dev server in a debug build.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_app_origin(uri: &str) -> bool {
+    let origin = match uri.find("://") {
+        Some(at) => {
+            let rest = &uri[at + 3..];
+            let end = rest.find('/').unwrap_or(rest.len());
+            &uri[..at + 3 + end]
+        }
+        None => return false,
+    };
+    if origin == "tauri://localhost" || origin == "http://tauri.localhost" {
+        return true;
+    }
+    cfg!(debug_assertions) && origin == "http://127.0.0.1:43117"
 }
 
 fn main() {
@@ -480,6 +502,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_app_page_gets_the_microphone() {
+        assert!(is_app_origin("tauri://localhost/index.html"));
+        assert!(is_app_origin("http://tauri.localhost/"));
+        assert!(!is_app_origin("https://example.com/"));
+        assert!(!is_app_origin("tauri://localhost.example.com/"));
+        assert!(!is_app_origin("http://tauri.localhost.example.com/"));
+        assert!(!is_app_origin("http://127.0.0.1:7300/"));
+        assert!(!is_app_origin(""));
+    }
 
     #[test]
     fn auto_follows_the_radio_mode_including_data_modes() {

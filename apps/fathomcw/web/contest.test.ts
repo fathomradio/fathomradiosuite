@@ -105,7 +105,8 @@ test("logs read from ADIF and Cabrillo", () => {
 <ADIF_VER:5>3.1.4 <EOH>
 <CALL:4>K1AXZT <BAND:3>20m <MODE:2>CW <EOR>
 <call:6>dl1abc <freq:7>7.02512 <mode:2>CW <eor>
-<CALL:5>N0ABND <MODE:2>CW <EOR>`
+<CALL:5>N0ABND <MODE:2>CW <EOR>
+<CALL:5>K1ABC <BAND:3>40m <MODE:2>CW <SWL:1>Y <EOR>`
   assert.deepEqual(readAdif(adif), [
     { call: "K1AXZT", band: "20" },
     { call: "DL1AABC", band: "40" },

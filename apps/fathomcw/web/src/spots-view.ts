@@ -137,7 +137,10 @@ function adif(name: string, value: string) {
   return `<${name}:${value.length}>${value}`
 }
 
-/** Basic ADIF 3. One record per spot. Frequency is megahertz. */
+/**
+ * Basic ADIF 3. One record per spot, marked SWL: the station was heard, not
+ * worked, so a logger keeps it apart from contacts. Frequency is megahertz.
+ */
 export function spotsToAdif(rows: TrackedSpot[], yyyymmdd: string) {
   const header = "Fathom ADIF export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:6>Fathom\n<EOH>\n"
   const body = rows
@@ -150,6 +153,8 @@ export function spotsToAdif(rows: TrackedSpot[], yyyymmdd: string) {
         adif("MODE", "CW"),
         adif("QSO_DATE", yyyymmdd),
         adif("TIME_ON", time),
+        adif("SWL", "Y"),
+        adif("COMMENT", `Heard ${spot.snrDb.toFixed(0)} dB ${spot.wpm.toFixed(0)} WPM`),
         "<EOR>",
       ].join("\n")
     })

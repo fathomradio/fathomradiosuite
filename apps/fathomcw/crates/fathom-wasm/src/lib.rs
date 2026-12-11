@@ -336,6 +336,11 @@ impl SpectrumEngine {
         self.inner.bins()
     }
 
+    /// dB that grouping FFT bins lifts the noise's median; 0 without grouping.
+    pub fn noise_bias_db(&self) -> f32 {
+        self.inner.noise_bias_db()
+    }
+
     pub fn bin_hz(&self) -> f32 {
         self.inner.bin_hz()
     }

@@ -6,31 +6,58 @@ import { dialDigits, setDigit, stepDigit } from "../dial-input"
  * wheel over it, the top or bottom half of it (a tap on a touch screen), or
  * the keyboard (Up/Down step it, Left/Right move between digits, a number key
  * sets it). Rapid steps are gathered and sent once the turning stops.
+ * A double-click opens typing and never steps a digit: the second click is
+ * ignored and the first click's step is taken back.
  */
 export function DigitDial({
   hz,
   onChange,
   onEdit,
+  onUnchanged,
   disabled = false,
 }: {
   hz: number
   /** The new frequency, after the turning settles. */
   onChange: (hz: number) => void
-  /** Double-click: type a frequency instead. */
-  onEdit?: () => void
+  /** Double-click: type a frequency instead, starting from `hz` (the dial before the click). */
+  onEdit?: (hz: number) => void
+  /** The dial did not follow a step (no radio answered), so it is back where it was. */
+  onUnchanged?: (asked: number) => void
   disabled?: boolean
 }) {
   const [pending, setPending] = useState<number | null>(null)
   const timer = useRef(0)
   const latest = useRef(onChange)
+  const unchanged = useRef(onUnchanged)
   useEffect(() => {
     latest.current = onChange
+    unchanged.current = onUnchanged
   })
+  const revertTimer = useRef(0)
+  /** The value before a click's step, so a double-click can take it back. */
+  const clickFrom = useRef<{ hz: number; sent: boolean } | null>(null)
+  const [notice, setNotice] = useState(false)
   const refs = useRef<(HTMLSpanElement | null)[]>([])
+  const pendingRef = useRef<number | null>(null)
+  useEffect(() => {
+    pendingRef.current = pending
+  }, [pending])
   const shown = pending ?? hz
+  // The "not tuned" note goes after a few seconds.
+  useEffect(() => {
+    if (!notice) return
+    const id = window.setTimeout(() => setNotice(false), 4000)
+    return () => window.clearTimeout(id)
+  }, [notice, hz])
   const digits = dialDigits(shown)
 
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+      window.clearTimeout(revertTimer.current)
+    },
+    [],
+  )
 
   // Once the dial reports the value we asked for (or anything else), show it.
   useEffect(() => {
@@ -40,13 +67,40 @@ export function DigitDial({
   function propose(next: number) {
     if (disabled) return
     setPending(next)
+    setNotice(false)
     window.clearTimeout(timer.current)
+    window.clearTimeout(revertTimer.current)
     timer.current = window.setTimeout(() => {
       timer.current = 0
+      if (clickFrom.current) clickFrom.current.sent = true
       latest.current(next)
-      // If the dial does not follow (no radio), stop showing the pending value soon.
-      window.setTimeout(() => setPending((value) => (value === next ? null : value)), 1500)
+      // If the dial does not follow (no radio), show the dial again and say so.
+      revertTimer.current = window.setTimeout(() => {
+        revertTimer.current = 0
+        if (pendingRef.current !== next) return
+        setPending(null)
+        setNotice(true)
+        unchanged.current?.(next)
+      }, 1500)
     }, 180)
+  }
+
+  /** A double-click: drop the first click's step, or send the dial back if it already went. */
+  function undoClickStep(): number | null {
+    const from = clickFrom.current
+    clickFrom.current = null
+    if (!from) return null
+    window.clearTimeout(revertTimer.current)
+    revertTimer.current = 0
+    if (timer.current) {
+      window.clearTimeout(timer.current)
+      timer.current = 0
+      setPending(null)
+    } else if (from.sent) {
+      setPending(null)
+      latest.current(from.hz)
+    }
+    return from.hz
   }
 
   // The wheel steps the digit under the pointer. A native listener, so the
@@ -58,6 +112,7 @@ export function DigitDial({
       const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-place]")
       if (disabled || !target || event.deltaY === 0) return
       event.preventDefault()
+      clickFrom.current = null
       propose(stepDigit(shown, Number(target.dataset.place), event.deltaY < 0 ? 1 : -1))
     }
   })
@@ -79,7 +134,10 @@ export function DigitDial({
       role="group"
       aria-label="Dial digits"
       data-testid="digit-dial"
-      onDoubleClick={() => onEdit?.()}
+      onDoubleClick={() => {
+        const from = undoClickStep()
+        onEdit?.(from ?? hz)
+      }}
     >
       {digits.map((d, index) => {
         // Group separators after the MHz and kHz digits.
@@ -100,11 +158,16 @@ export function DigitDial({
               data-place={d.place}
               className={`relative cursor-ns-resize rounded-sm px-[1px] leading-7 outline-none hover:bg-amber/20 focus:bg-amber/30 ${small ? "text-base text-ink/75" : ""}`}
               onClick={(event) => {
+                // The second click of a double-click opens typing; it is not a step.
+                if (event.detail > 1) return
                 const rect = event.currentTarget.getBoundingClientRect()
                 const up = event.clientY < rect.top + rect.height / 2
+                // A tap (detail 0 from the keyboard or 1 from a mouse) is a step.
+                clickFrom.current = { hz: shown, sent: false }
                 propose(stepDigit(shown, d.place, up ? 1 : -1))
               }}
               onKeyDown={(event) => {
+                clickFrom.current = null
                 if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                   event.preventDefault()
                   event.stopPropagation()
@@ -129,6 +192,11 @@ export function DigitDial({
           </span>
         )
       })}
+      {notice ? (
+        <span role="status" className="ml-2 self-center text-xs font-normal text-amber" data-testid="dial-unchanged">
+          not tuned
+        </span>
+      ) : null}
     </span>
   )
 }

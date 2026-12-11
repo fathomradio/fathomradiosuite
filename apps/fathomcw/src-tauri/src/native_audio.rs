@@ -113,7 +113,16 @@ pub struct NativeStarted {
 pub enum NativeStatus {
     /// The card stopped delivering (unplugged, or taken by another program).
     Fault { message: String },
+    /// Audio was thrown away because the page fell behind. `frames` counts
+    /// every frame lost since the capture began; sent at most once a second.
+    Dropped { frames: u64 },
 }
+
+/// No audio for this long once it has flowed means the card has gone, even
+/// when the sound server says nothing (a hot-unplugged PipeWire node).
+const STALL: std::time::Duration = std::time::Duration::from_millis(1500);
+/// The first audio may take longer: a server can hold a card a few seconds before it starts.
+const FIRST_AUDIO: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The one capture the window may have open.
 #[derive(Default)]
@@ -140,6 +149,9 @@ impl NativeCapture {
         let _ = token;
     }
 
+    /// Start a capture in place of any running one. The lock is held from the
+    /// stop to the store, so two starts never both open a card, and a stop
+    /// that comes while a start is opening waits for it and then ends it.
     pub fn start(
         &self,
         device: &str,
@@ -150,7 +162,10 @@ impl NativeCapture {
     ) -> Result<NativeStarted, String> {
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         {
-            self.stop(None);
+            let mut running = self.running.lock();
+            if let Some(run) = running.take() {
+                run.halt();
+            }
             let token = self
                 .next_token
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -162,7 +177,7 @@ impl NativeCapture {
                 sample_rate,
                 channels,
             };
-            *self.running.lock() = Some(run);
+            *running = Some(run);
             Ok(started)
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
@@ -415,7 +430,7 @@ mod linux {
                 }
                 Err(err) if err.errno() == EBUSY => {
                     return Err(format!(
-                        "{device} is busy. Another program (PipeWire, SDR++, a browser tab) has it open; close it there and start again."
+                        "{device} is busy. Another program (a sound server, an SDR program or a browser tab) has it open; close it there and start again."
                     ));
                 }
                 Err(err) => return Err(format!("{device} did not open: {err}")),
@@ -517,10 +532,43 @@ mod linux {
             }
         };
         let mut buf = vec![0f32; period_frames(rate) * channels as usize];
+        let started = Instant::now();
+        let mut last_audio: Option<Instant> = None;
         while !stop.load(Ordering::Relaxed) {
+            // Wait with a timeout, so a card that goes quiet without an error
+            // is noticed, and a stop is never stuck behind a read.
+            match pcm.wait(Some(200)) {
+                Ok(false) => {
+                    let quiet = last_audio.map_or(started.elapsed() > super::FIRST_AUDIO, |at| {
+                        at.elapsed() > super::STALL
+                    });
+                    if quiet {
+                        if !stop.load(Ordering::Relaxed) {
+                            let _ = status.send(NativeStatus::Fault {
+                                message: format!("{device} stopped sending audio."),
+                            });
+                        }
+                        break;
+                    }
+                    continue;
+                }
+                Ok(true) => {}
+                Err(err) => {
+                    if pcm.try_recover(err, true).is_err() {
+                        if !stop.load(Ordering::Relaxed) {
+                            let _ = status.send(NativeStatus::Fault {
+                                message: format!("{device} stopped: {err}"),
+                            });
+                        }
+                        break;
+                    }
+                    continue;
+                }
+            }
             match io.readi(&mut buf) {
                 Ok(0) => continue,
                 Ok(frames) => {
+                    last_audio = Some(Instant::now());
                     let used = frames * channels as usize;
                     // The page is gone or the channel closed: nothing left to feed.
                     if samples
@@ -555,10 +603,10 @@ mod portable {
     };
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{mpsc, Arc};
     use std::thread::JoinHandle;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     /// The id of the system's default input. It follows the operating system's
@@ -633,7 +681,21 @@ mod portable {
             .unwrap_or_else(|| device.to_string())
     }
 
+    /// A PulseAudio server opens a source at any rate asked for and resamples
+    /// to it. For I/Q that fakes a wider band than the card has, so a source is
+    /// offered at its own rate only. `Some(rate)` for such a source.
+    fn server_resamples(server: cpal::HostId, device: &cpal::Device) -> Option<u32> {
+        if server.to_string() != "pulseaudio" {
+            return None;
+        }
+        device
+            .default_input_config()
+            .ok()
+            .map(|config| config.sample_rate())
+    }
+
     fn entry(
+        server: cpal::HostId,
         device: &cpal::Device,
         id: String,
         label: String,
@@ -648,10 +710,14 @@ mod portable {
             .default_input_config()
             .ok()
             .map(|config| config.sample_rate());
+        let rates = match server_resamples(server, device) {
+            Some(native) => vec![native],
+            None => offered_rates(&offers, default_rate),
+        };
         Some(NativeInput {
             id,
             label,
-            rates: offered_rates(&offers, default_rate),
+            rates,
             default_rate,
             max_channels: offers.iter().map(|offer| offer.channels).max().unwrap_or(0),
             is_default,
@@ -718,7 +784,7 @@ mod portable {
             // capture ports and free to patch to any other.
             if let (Some(device), Some(id)) = (&default, &default_id) {
                 let label = tagged(server, "Fathom's input ports");
-                inputs.extend(entry(device, id.to_string(), label, false));
+                inputs.extend(entry(server, device, id.to_string(), label, false));
             }
             return;
         }
@@ -732,7 +798,7 @@ mod portable {
                 } else {
                     tagged(server, &format!("System default: {}", device_name(device)))
                 };
-                inputs.extend(entry(device, DEFAULT_ID.into(), label, true));
+                inputs.extend(entry(server, device, DEFAULT_ID.into(), label, true));
             }
         }
         if let Ok(devices) = host.input_devices() {
@@ -749,7 +815,7 @@ mod portable {
                 } else {
                     device_name(&device)
                 };
-                inputs.extend(entry(&device, id, tagged(server, &label), false));
+                inputs.extend(entry(server, &device, id, tagged(server, &label), false));
             }
         }
     }
@@ -768,18 +834,20 @@ mod portable {
         inputs
     }
 
-    fn find(device: &str) -> Result<cpal::Device, String> {
+    fn find(device: &str) -> Result<(cpal::HostId, cpal::Device), String> {
         let found = if device == DEFAULT_ID || device.is_empty() {
             servers().into_iter().find_map(|server| {
                 cpal::host_from_id(server)
                     .ok()
                     .and_then(|host| host.default_input_device())
+                    .map(|found| (server, found))
             })
         } else {
             device.parse::<cpal::DeviceId>().ok().and_then(|id| {
                 cpal::host_from_id(id.host())
                     .ok()
                     .and_then(|host| host.device_by_id(&id))
+                    .map(|found| (id.host(), found))
             })
         };
         found.ok_or_else(|| {
@@ -834,6 +902,7 @@ mod portable {
         config: cpal::StreamConfig,
         wanted: usize,
         events: mpsc::SyncSender<Event>,
+        dropped: Arc<AtomicU64>,
         name: String,
     ) -> Result<cpal::Stream, cpal::Error>
     where
@@ -849,7 +918,11 @@ mod portable {
                 fold_channels(data, card_channels, wanted, f32::from_sample_, &mut frames);
                 // Never block the audio thread. A full queue means the page has
                 // stalled; dropping a block is better than a glitch for everyone.
-                let _ = events.try_send(Event::Samples(frames));
+                // The loss is counted, and the forwarding thread reports it.
+                let count = (frames.len() / wanted.max(1)) as u64;
+                if events.try_send(Event::Samples(frames)).is_err() {
+                    dropped.fetch_add(count, Ordering::Relaxed);
+                }
             },
             move |err| {
                 if fatal(&err) {
@@ -868,8 +941,18 @@ mod portable {
         samples: Channel<InvokeResponseBody>,
         status: Channel<NativeStatus>,
     ) -> Result<Running, String> {
-        let device = find(device_id)?;
+        let (server, device) = find(device_id)?;
         let name = device_name(&device);
+        if let Some(native) = server_resamples(server, &device) {
+            if native != rate {
+                return Err(format!(
+                    "{name} runs at {} kHz. The sound server would resample it to {} kHz, which shows a band the card never heard; pick {} kHz, or the card's direct input.",
+                    native as f64 / 1000.0,
+                    rate as f64 / 1000.0,
+                    native as f64 / 1000.0
+                ));
+            }
+        }
         let shapes = shapes(&device);
         let offers: Vec<Offer> = shapes.iter().map(|shape| shape.offer).collect();
         let Some(offer) = pick_offer(&offers, rate, channels) else {
@@ -884,10 +967,18 @@ mod portable {
             .find(|shape| shape.offer == offer)
             .map(|shape| shape.format)
             .unwrap_or(SampleFormat::F32);
+        // A PulseAudio server's default record buffer hands audio over in
+        // two-second lumps: the waterfall would jump, and the stall watchdog
+        // would trip. Ask it for two periods (about 40 ms) at a time instead.
+        let buffer_size = if server.to_string() == "pulseaudio" {
+            cpal::BufferSize::Fixed((period_frames(rate) * 2) as cpal::FrameCount)
+        } else {
+            cpal::BufferSize::Default
+        };
         let config = cpal::StreamConfig {
             channels: offer.channels as cpal::ChannelCount,
             sample_rate: rate,
-            buffer_size: cpal::BufferSize::Default,
+            buffer_size,
         };
         let wanted = channels.max(1) as usize;
         let stop = Arc::new(AtomicBool::new(false));
@@ -899,26 +990,28 @@ mod portable {
             .name("fathom-capture".into())
             .spawn(move || {
                 let (events_tx, events) = mpsc::sync_channel::<Event>(512);
+                let dropped = Arc::new(AtomicU64::new(0));
+                let lost = dropped.clone();
                 let built = match format {
                     SampleFormat::I32 => {
-                        build::<i32>(&device, config, wanted, events_tx, name.clone())
+                        build::<i32>(&device, config, wanted, events_tx, lost, name.clone())
                     }
                     SampleFormat::I24 => {
-                        build::<cpal::I24>(&device, config, wanted, events_tx, name.clone())
+                        build::<cpal::I24>(&device, config, wanted, events_tx, lost, name.clone())
                     }
                     SampleFormat::F64 => {
-                        build::<f64>(&device, config, wanted, events_tx, name.clone())
+                        build::<f64>(&device, config, wanted, events_tx, lost, name.clone())
                     }
                     SampleFormat::I16 => {
-                        build::<i16>(&device, config, wanted, events_tx, name.clone())
+                        build::<i16>(&device, config, wanted, events_tx, lost, name.clone())
                     }
                     SampleFormat::U16 => {
-                        build::<u16>(&device, config, wanted, events_tx, name.clone())
+                        build::<u16>(&device, config, wanted, events_tx, lost, name.clone())
                     }
                     SampleFormat::U8 => {
-                        build::<u8>(&device, config, wanted, events_tx, name.clone())
+                        build::<u8>(&device, config, wanted, events_tx, lost, name.clone())
                     }
-                    _ => build::<f32>(&device, config, wanted, events_tx, name.clone()),
+                    _ => build::<f32>(&device, config, wanted, events_tx, lost, name.clone()),
                 };
                 let stream = match built.and_then(|stream| stream.play().map(|()| stream)) {
                     Ok(stream) => stream,
@@ -928,7 +1021,14 @@ mod portable {
                     }
                 };
                 let _ = ready_tx.send(Ok(()));
-                forward(&events, wanted, rate, &thread_stop, &samples, &status);
+                let feed = Feed {
+                    events: &events,
+                    dropped: &dropped,
+                    name: &name,
+                    wanted,
+                    rate,
+                };
+                forward(&feed, &thread_stop, &samples, &status);
                 drop(stream);
             })
             .map_err(|err| err.to_string())?;
@@ -951,20 +1051,40 @@ mod portable {
         }
     }
 
-    /// Gather the callback's blocks into about 20 ms and send them to the page.
-    fn forward(
-        events: &mpsc::Receiver<Event>,
+    /// What the forwarding thread reads from the callback.
+    struct Feed<'a> {
+        events: &'a mpsc::Receiver<Event>,
+        dropped: &'a AtomicU64,
+        name: &'a str,
         wanted: usize,
         rate: u32,
+    }
+
+    /// Gather the callback's blocks into about 20 ms and send them to the page.
+    /// Also the watchdog: a server that stops the stream without a word (a
+    /// PipeWire node pulled out) leaves the queue empty, and that is a fault.
+    fn forward(
+        feed: &Feed,
         stop: &AtomicBool,
         samples: &Channel<InvokeResponseBody>,
         status: &Channel<NativeStatus>,
     ) {
-        let block = period_frames(rate) * wanted;
+        let block = period_frames(feed.rate) * feed.wanted;
         let mut pending: Vec<f32> = Vec::with_capacity(block * 2);
+        let started = Instant::now();
+        let mut last_audio: Option<Instant> = None;
+        let mut reported = 0u64;
+        let mut last_report = Instant::now();
         while !stop.load(Ordering::Relaxed) {
-            match events.recv_timeout(Duration::from_millis(100)) {
+            let lost = feed.dropped.load(Ordering::Relaxed);
+            if lost > reported && last_report.elapsed() >= Duration::from_secs(1) {
+                reported = lost;
+                last_report = Instant::now();
+                let _ = status.send(NativeStatus::Dropped { frames: lost });
+            }
+            match feed.events.recv_timeout(Duration::from_millis(100)) {
                 Ok(Event::Samples(frames)) => {
+                    last_audio = Some(Instant::now());
                     pending.extend_from_slice(&frames);
                     if pending.len() < block {
                         continue;
@@ -984,9 +1104,25 @@ mod portable {
                     }
                     break;
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if stalled(started, last_audio) {
+                        if !stop.load(Ordering::Relaxed) {
+                            let _ = status.send(NativeStatus::Fault {
+                                message: format!("{} stopped sending audio.", feed.name),
+                            });
+                        }
+                        break;
+                    }
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
+        }
+    }
+
+    fn stalled(started: Instant, last_audio: Option<Instant>) -> bool {
+        match last_audio {
+            Some(at) => at.elapsed() > super::STALL,
+            None => started.elapsed() > super::FIRST_AUDIO,
         }
     }
 }
@@ -1107,6 +1243,8 @@ mod tests {
     /// `FATHOM_TEST_SOURCE` and ends with `(FATHOM_TEST_SERVER)`, playing a
     /// steady 700 Hz tone: an I/Q pair (sine left, cosine right) when
     /// `FATHOM_TEST_CHANNELS` is 2 (the default), one channel when it is 1.
+    /// With `FATHOM_TEST_UNPLUG` set, the harness removes the source soon after
+    /// the capture opens, and the capture must report a fault.
     /// See `scripts/sound-server-capture-check.sh`.
     #[cfg(target_os = "linux")]
     #[test]
@@ -1152,10 +1290,17 @@ mod tests {
             }
             Ok(())
         });
-        let status = Channel::new(|body| {
+        let faults: Arc<Mutex<Vec<String>>> = Arc::default();
+        let fault_sink = faults.clone();
+        let status = Channel::new(move |body| {
             eprintln!("status: {body:?}");
+            fault_sink.lock().unwrap().push(format!("{body:?}"));
             Ok(())
         });
+        if server == "PulseAudio" {
+            // The server would resample any other rate, so only the source's own is offered.
+            assert_eq!(input.rates.len(), 1, "{:?}", input.rates);
+        }
         let capture = NativeCapture::default();
         let started = capture
             .start(&input.id, rate, channels, samples, status)
@@ -1163,6 +1308,20 @@ mod tests {
         assert_eq!((started.sample_rate, started.channels), (rate, channels));
         // The harness may patch a JACK input only once it exists.
         std::fs::write(std::env::temp_dir().join("fathom-capture-open"), b"").ok();
+        if var("FATHOM_TEST_UNPLUG").is_some() {
+            let waited = std::time::Instant::now();
+            while faults.lock().unwrap().is_empty() && waited.elapsed().as_secs() < 8 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let got = faults.lock().unwrap().clone();
+            eprintln!("after unplug: {got:?}");
+            assert!(
+                got.iter().any(|event| event.contains("stopped")),
+                "no fault: {got:?}"
+            );
+            capture.stop(Some(started.token));
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(2500));
         capture.stop(Some(started.token));
         let frames = got.lock().unwrap().clone();

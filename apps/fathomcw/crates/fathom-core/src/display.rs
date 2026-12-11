@@ -333,6 +333,13 @@ pub struct DisplayFft {
     im: Vec<f32>,
     /// Power of each output bin for the row being built.
     power: Vec<f32>,
+    /// Power of every FFT bin of that row, before grouping. Kept only when
+    /// bins are grouped, so noise and SNR are measured on the FFT's own bins
+    /// and do not move with the FFT size.
+    raw: Vec<f32>,
+    /// How far grouping (the loudest bin of each group) lifts the noise's
+    /// median, in dB. The painter takes it off its noise estimate.
+    group_bias_db: Option<f32>,
     out_bins: usize,
     group: usize,
     noise_db: Option<f32>,
@@ -396,6 +403,8 @@ impl DisplayFft {
             im: vec![0.0; plan.n],
             plan,
             power: vec![0.0; out_bins],
+            raw: if group > 1 { vec![0.0; fft_bins] } else { Vec::new() },
+            group_bias_db: None,
             out_bins,
             group,
             noise_db: None,
@@ -587,6 +596,9 @@ impl DisplayFft {
             for b in 0..n {
                 let k = (b + half) % n;
                 let p = self.re[k] * self.re[k] + self.im[k] * self.im[k];
+                if let Some(raw) = self.raw.get_mut(b) {
+                    *raw = p;
+                }
                 let slot = &mut self.power[b / self.group];
                 if p > *slot {
                     *slot = p;
@@ -616,6 +628,9 @@ impl DisplayFft {
                 let xr = er + c * or - s * oi;
                 let xi = ei + c * oi + s * or;
                 let p = xr * xr + xi * xi;
+                if let Some(raw) = self.raw.get_mut(k) {
+                    *raw = p;
+                }
                 let slot = &mut self.power[k / self.group];
                 if p > *slot {
                     *slot = p;
@@ -626,27 +641,65 @@ impl DisplayFft {
             let snr = self.band_snr(band);
             self.snr.push(snr);
         }
+        if self.group > 1 && self.rows % 4 == 0 {
+            self.measure_group_bias();
+        }
         self.nr.run(&mut self.power);
         self.rows += 1;
     }
 
-    /// Peak SNR in `band` for the row in `self.power`. The noise is the
-    /// median of the bins within 1.5 kHz either side (or the band's own
-    /// width, if wider), scaled to a mean.
+    /// Median of `values`, using `scratch` for the selection.
+    fn median(scratch: &mut Vec<f32>, values: &[f32]) -> f32 {
+        scratch.clear();
+        scratch.extend_from_slice(values);
+        if scratch.is_empty() {
+            return 0.0;
+        }
+        let mid = scratch.len() / 2;
+        *scratch.select_nth_unstable_by(mid, f32::total_cmp).1
+    }
+
+    /// Compare the median of the grouped row with that of the FFT's own bins.
+    fn measure_group_bias(&mut self) {
+        let raw = Self::median(&mut self.scratch, &self.raw);
+        let grouped = Self::median(&mut self.scratch, &self.power);
+        if !(raw > 0.0 && grouped > 0.0) {
+            return;
+        }
+        let sample = 10.0 * (grouped / raw).log10();
+        self.group_bias_db = Some(match self.group_bias_db {
+            Some(prev) => prev * 0.9 + sample * 0.1,
+            None => sample,
+        });
+    }
+
+    /// How many dB the grouping lifts the noise's median; 0 with no grouping.
+    #[must_use]
+    pub fn noise_bias_db(&self) -> f32 {
+        self.group_bias_db.unwrap_or(0.0)
+    }
+
+    /// Peak SNR in `band` for the row being built, on the FFT's own bins
+    /// (before any grouping), so it reads the same at every FFT size. The
+    /// noise is the median of the bins within 1.5 kHz either side (or the
+    /// band's own width, if wider), scaled to a mean.
     fn band_snr(&mut self, (lo, hi): (f32, f32)) -> f32 {
-        let bins = self.out_bins;
-        let bin_hz = self.bin_hz();
+        let (power, bins, bin_hz) = if self.raw.is_empty() {
+            (&self.power, self.out_bins, self.bin_hz())
+        } else {
+            (&self.raw, self.raw.len(), self.bin_hz() / self.group as f32)
+        };
         let base = self.freq_min_hz();
         let at = |hz: f32| (((hz - base) / bin_hz).floor().max(0.0) as usize).min(bins);
         let (b0, b1) = (at(lo), at(hi).max(at(lo) + 1).min(bins));
         if b0 >= bins {
             return f32::NAN;
         }
-        let peak = self.power[b0..b1].iter().copied().fold(0.0f32, f32::max);
+        let peak = power[b0..b1].iter().copied().fold(0.0f32, f32::max);
         let reach = (hi - lo).max(1500.0);
         let (n0, n1) = (at(lo - reach), at(hi + reach).max(at(lo - reach) + 1).min(bins));
         self.scratch.clear();
-        self.scratch.extend_from_slice(&self.power[n0..n1]);
+        self.scratch.extend_from_slice(&power[n0..n1]);
         let mid = self.scratch.len() / 2;
         let (_, median, _) = self.scratch.select_nth_unstable_by(mid, f32::total_cmp);
         let noise = (*median / std::f32::consts::LN_2).max(1e-30);
@@ -960,5 +1013,39 @@ mod tests {
         assert_eq!(DisplayNr::parse("Med"), Some(DisplayNr::Medium));
         assert_eq!(DisplayNr::parse("3"), Some(DisplayNr::High));
         assert_eq!(DisplayNr::parse("loud"), None);
+    }
+
+    #[test]
+    fn grouped_bins_measure_snr_and_noise_on_the_fft_bins() {
+        let rate = 8000;
+        let secs = 12.0;
+        let mut audio = tone(rate, 700.3, 0.01, secs);
+        for (a, n) in audio.iter_mut().zip(noise((rate as f32 * secs) as usize, 0.02)) {
+            *a += n;
+        }
+        let run = |fft_size| {
+            let mut d = DisplayFft::new(DisplayConfig {
+                fft_size,
+                ..DisplayConfig::audio(rate)
+            });
+            d.set_snr_band(Some((600.0, 800.0)));
+            d.push_real(&audio);
+            let snr = d.snr_rows().iter().copied().filter(|v| v.is_finite()).collect::<Vec<_>>();
+            let mean = snr.iter().sum::<f32>() / snr.len() as f32;
+            (d.bins(), mean, d.noise_bias_db())
+        };
+        let (bins_one, snr_one, bias_one) = run(32_768);
+        let (bins_two, snr_two, bias_two) = run(65_536);
+        // 32768 real bins fit; 65536 are grouped in twos.
+        assert_eq!(bins_one, 16_384);
+        assert_eq!(bins_two, 16_384);
+        assert_eq!(bias_one, 0.0);
+        // Twice the FFT length halves the noise per bin: about 3 dB more SNR
+        // for a steady tone. Measured on the grouped bins' median, the noise
+        // would rise with the grouping and eat most of that.
+        let gain = snr_two - snr_one;
+        assert!((2.6..4.5).contains(&gain), "{snr_one} -> {snr_two}");
+        // The loudest of two noise bins sits above the median of one.
+        assert!(bias_two > 0.5 && bias_two < 4.0, "bias {bias_two}");
     }
 }

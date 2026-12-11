@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { BUILT_IN_PALETTES, findPalette, paletteRamp, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes } from "./src/palettes.ts"
+import { BUILT_IN_PALETTES, findPalette, mergePalettes, paletteRamp, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes } from "./src/palettes.ts"
 
 test("built-in palettes are plain hex lists, dark to bright", () => {
   for (const palette of BUILT_IN_PALETTES) {
@@ -46,4 +46,46 @@ test("packed palette words are RGBA in memory order", () => {
   const words = paletteWords(["#102030", "#405060"])
   const bytes = new Uint8Array(words.buffer)
   assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x10, 0x20, 0x30, 255])
+})
+
+test("one bad saved palette leaves the others alone", () => {
+  const saved = JSON.stringify([
+    { name: "Good", colors: ["#000000", "#ffffff"] },
+    { name: "Broken", colors: ["#000000"] },
+    { name: "Also good", colors: ["#101010", "#f0f0f0"] },
+  ])
+  const read = parsePalettes(saved)
+  assert.deepEqual(read.palettes.map((palette) => palette.name), ["Good", "Also good"])
+  assert.equal(read.skipped, 1)
+  assert.match(read.error ?? "", /Palette 2 left out/)
+  assert.deepEqual(readUserPalettes(saved).map((palette) => palette.name), ["Good", "Also good"])
+})
+
+test("names that spell the same get ids of their own", () => {
+  const { palettes } = parsePalettes(JSON.stringify([
+    { name: "My Pal", colors: ["#000000", "#ffffff"] },
+    { name: "my-pal", colors: ["#000000", "#ff0000"] },
+    { name: "Ночь", colors: ["#000000", "#00ff00"] },
+    { name: "День", colors: ["#000000", "#0000ff"] },
+  ]))
+  const ids = palettes.map((palette) => palette.id)
+  assert.equal(new Set(ids).size, 4)
+  assert.deepEqual(ids, ["user-my-pal", "user-my-pal-2", "user-palette", "user-palette-2"])
+  // Saved ids survive a round trip, so the chosen palette stays chosen.
+  const again = readUserPalettes(writeUserPalettes(palettes))
+  assert.deepEqual(again.map((palette) => palette.id), ids)
+})
+
+test("loading a palette again replaces it; a new name never takes another's id", () => {
+  const first = parsePalettes('{"name": "Embers", "colors": ["#000000", "#ff0000"]}').palettes
+  const { palettes: one } = mergePalettes([], first)
+  const edited = parsePalettes('{"name": "Embers", "colors": ["#000000", "#ffff00"]}').palettes
+  const replaced = mergePalettes(one, edited)
+  assert.equal(replaced.palettes.length, 1)
+  assert.deepEqual(replaced.palettes[0].colors, ["#000000", "#ffff00"])
+  assert.equal(replaced.ids[0], one[0].id)
+  const lookalike = parsePalettes('{"name": "embers!", "colors": ["#000000", "#00ffff"]}').palettes
+  const both = mergePalettes(replaced.palettes, lookalike)
+  assert.equal(both.palettes.length, 2)
+  assert.notEqual(both.ids[0], one[0].id)
 })

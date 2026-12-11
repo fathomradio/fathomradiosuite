@@ -123,7 +123,7 @@ function adifBand(band: string | undefined, freqMhz: string | undefined): string
   return Number.isFinite(mhz) && mhz > 0 ? bandOfKhz(mhz * 1000) : ""
 }
 
-/** Contacts in an ADIF file. Records without a call or a known band are skipped. */
+/** Contacts in an ADIF file. Records without a call or a known band are skipped, and so are heard-only (SWL) records. */
 export function readAdif(text: string): Contact[] {
   const body = text.includes("<EOH>") || text.includes("<eoh>") ? text.split(/<eoh>/i).slice(1).join("") : text
   const out: Contact[] = []
@@ -135,6 +135,7 @@ export function readAdif(text: string): Contact[] {
       const length = Number(match[2])
       fields[match[1].toLowerCase()] = record.slice(match.index + match[0].length, match.index + match[0].length + length)
     }
+    if ((fields.swl ?? "").trim().toUpperCase() === "Y") continue
     const call = (fields.call ?? "").trim().toUpperCase()
     const band = adifBand(fields.band, fields.freq)
     if (call && band) out.push({ call, band })
