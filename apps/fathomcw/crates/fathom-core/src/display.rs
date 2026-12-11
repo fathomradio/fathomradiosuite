@@ -10,6 +10,7 @@
 //! bytes cover from 20 dB below the noise to 107 dB above it.
 
 use crate::blanker::{BlankerLevel, NoiseBlanker};
+use crate::dc::DcBlocker;
 
 /// dB per byte step in a display row.
 pub const DB_STEP: f32 = 0.5;
@@ -354,6 +355,8 @@ pub struct DisplayFft {
     /// e^(-i*pi*k/m) for splitting the packed real transform.
     split: Vec<(f32, f32)>,
     blanker: NoiseBlanker,
+    /// Centre-line removal for I/Q input.
+    dc: DcBlocker,
     nr: NoiseReducer,
     /// Band, in row Hz, whose peak SNR is measured on each row.
     snr_band: Option<(f32, f32)>,
@@ -427,6 +430,7 @@ impl DisplayFft {
                     .collect()
             },
             blanker: NoiseBlanker::new(rate, BlankerLevel::Off),
+            dc: DcBlocker::new(rate),
             nr: NoiseReducer::new(
                 out_bins,
                 rate as f32 * group as f32 / fft_size as f32,
@@ -544,11 +548,10 @@ impl DisplayFft {
 
     pub fn push_iq(&mut self, i: &[f32], q: &[f32]) -> Vec<u8> {
         let n = i.len().min(q.len());
-        if self.blanker.level() == BlankerLevel::Off {
-            return self.push(&i[..n], Some(&q[..n]));
-        }
         let mut i = i[..n].to_vec();
         let mut q = q[..n].to_vec();
+        // Before the blanker, so the centre line does not lift its average.
+        self.dc.process(&mut i, &mut q);
         self.blanker.process_iq(&mut i, &mut q);
         self.push(&i, Some(&q))
     }

@@ -11,6 +11,7 @@ mod bench;
 mod blanker;
 mod callsign;
 mod cancel;
+mod dc;
 mod decode;
 mod detect;
 pub mod display;
@@ -30,6 +31,7 @@ mod wav;
 pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult, HeldSpeed};
 pub use bench::{bench_cpu, bench_table, BenchRow};
 pub use blanker::{BlankerLevel, NoiseBlanker};
+pub use dc::DcBlocker;
 pub use callsign::{
     answering, base_call, call_occurrences, extract_sending_calls, full_call, is_callsign,
     is_plausible_callsign,

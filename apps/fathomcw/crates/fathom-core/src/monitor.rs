@@ -13,6 +13,7 @@ use crate::detect::{
 };
 use crate::fft::{fft, hann};
 use crate::blanker::{BlankerLevel, NoiseBlanker};
+use crate::dc::DcBlocker;
 use crate::spot::Spot;
 use crate::tune::Tune;
 
@@ -105,6 +106,8 @@ pub struct Monitor {
     /// Decode band in detector Hz. (0, 0) means the whole passband.
     band: (f32, f32),
     blanker: NoiseBlanker,
+    /// Centre-line removal for I/Q input.
+    dc: DcBlocker,
     /// Spectrum columns on. A decoder whose waterfall comes from elsewhere
     /// turns them off and skips an FFT per hop.
     columns_enabled: bool,
@@ -143,6 +146,7 @@ impl Monitor {
             rescan_enabled: true,
             band: (0.0, 0.0),
             blanker: NoiseBlanker::new(cfg.sample_rate, cfg.noise_blanker),
+            dc: DcBlocker::new(cfg.sample_rate),
             columns_enabled: true,
             col_db: (-150.0, -104.0),
             cfg,
@@ -181,11 +185,10 @@ impl Monitor {
     #[must_use]
     pub fn push_iq(&mut self, i: &[f32], q: &[f32]) -> MonitorUpdate {
         let n = i.len().min(q.len());
-        if self.blanker.level() == BlankerLevel::Off {
-            return self.push(&i[..n], Some(&q[..n]));
-        }
         let mut i = i[..n].to_vec();
         let mut q = q[..n].to_vec();
+        // Before the blanker, so the centre line does not lift its average.
+        self.dc.process(&mut i, &mut q);
         self.blanker.process_iq(&mut i, &mut q);
         self.push(&i, Some(&q))
     }
