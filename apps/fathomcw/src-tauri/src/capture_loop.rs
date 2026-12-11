@@ -64,7 +64,13 @@ pub fn run<S: CaptureStream>(
             at.elapsed() > limits.stall
         })
     };
-    let fault = |message: String| (!stop()).then_some(message);
+    let fault = |message: String| {
+        if stop() {
+            return None;
+        }
+        log::warn!("{message}");
+        Some(message)
+    };
     while !stop() {
         if stream.state() == StreamState::Prepared {
             if let Err(err) = stream.start() {
@@ -109,6 +115,7 @@ pub fn run<S: CaptureStream>(
             Err(err) => {
                 // An overrun is recoverable; an unplugged card is not.
                 let text = err.to_string();
+                log::warn!("{device}: {text}; recovering");
                 if stream.recover(err).is_err() {
                     return fault(format!("{device} stopped: {text}"));
                 }

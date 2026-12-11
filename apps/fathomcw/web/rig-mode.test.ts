@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { autoTune, rigModeNote, sidebandFromRig } from "./src/rig-mode.ts"
+import { autoTune, effectiveTune, rigModeNote, sidebandFromRig } from "./src/rig-mode.ts"
 
 test("Hamlib mode names pick the sideband the listener and shell use", () => {
   assert.equal(sidebandFromRig("CW"), "cw")
@@ -24,4 +24,15 @@ test("Auto keeps CW until a mode is read and treats unknown modes as USB with a 
   assert.match(rigModeNote("SOMETHING") ?? "", /treat it as USB/)
   assert.equal(rigModeNote("CW"), null)
   assert.equal(rigModeNote(""), null)
+})
+
+test("Auto dial reference follows the sideband in use, not the radio's mode", () => {
+  const lsb = { sideband: "lsb", dial: "suppressed" }
+  // Sideband fixed to CW with the radio in LSB: a carrier dial.
+  assert.deepEqual(effectiveTune("cw", "auto", lsb), { sideband: "cw", dialReference: "carrier" })
+  assert.deepEqual(effectiveTune("usb", "auto", { sideband: "cw", dial: "carrier" }), { sideband: "usb", dialReference: "suppressed" })
+  // Both on auto follow the radio.
+  assert.deepEqual(effectiveTune("auto", "auto", lsb), { sideband: "lsb", dialReference: "suppressed" })
+  // A fixed dial reference is kept.
+  assert.deepEqual(effectiveTune("cw", "suppressed", lsb), { sideband: "cw", dialReference: "suppressed" })
 })

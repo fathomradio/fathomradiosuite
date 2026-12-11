@@ -88,6 +88,8 @@ export type LiveUpdate = {
   noiseBiasDb?: number
   /** Peak SNR in dB of each line in `columns`, when a band is set. */
   snr?: number[]
+  /** RMS input level of the audio since the last post, dBFS (decode role). */
+  levelDbfs?: number
 }
 export type LiveError = { kind: "error"; message: string }
 
@@ -118,6 +120,8 @@ type Session = {
   rows: Uint8Array[]
   latest: Omit<LiveUpdate, "kind" | "role" | "columns" | "spots"> | null
   lastPost: number
+  /** RMS dBFS of the last batch (decode role). */
+  level: number
   postTimer: ReturnType<typeof setTimeout> | 0
 }
 
@@ -237,6 +241,7 @@ async function start(msg: LiveStart) {
     spots: [],
     latest: null,
     lastPost: 0,
+    level: -120,
     postTimer: 0,
   }
   session = s
@@ -289,6 +294,7 @@ function drain(s: Session) {
     spectrumDrain(s, batch)
     return
   }
+  s.level = rmsDbfs(batch)
 
   if (s.tuneDirty) {
     s.tuneDirty = false
@@ -327,9 +333,19 @@ function drain(s: Session) {
       dbMin: 0,
       dbMax: 0,
       fftSize: 0,
+      levelDbfs: s.level,
     }
     schedulePost(s)
   }
+}
+
+/** RMS level in dB below full scale. Silence reads -120. */
+function rmsDbfs(batch: Float32Array): number {
+  if (!batch.length) return -120
+  let sum = 0
+  for (let i = 0; i < batch.length; i += 1) sum += batch[i] * batch[i]
+  const rms = Math.sqrt(sum / batch.length)
+  return rms > 1e-6 ? 20 * Math.log10(rms) : -120
 }
 
 function spectrumDrain(s: Session, batch: Float32Array) {

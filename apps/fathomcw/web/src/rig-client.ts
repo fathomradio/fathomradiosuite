@@ -6,6 +6,8 @@ export type RigSnapshot = {
   state: string
   frequencyHz?: number | null
   mode?: string | null
+  /** The radio's CW pitch in hertz, when CAT can read it (desktop app). */
+  cwPitchHz?: number | null
   /** Set when the mode has no sideband rule and spots assume USB. */
   modeNote?: string | null
   band?: string

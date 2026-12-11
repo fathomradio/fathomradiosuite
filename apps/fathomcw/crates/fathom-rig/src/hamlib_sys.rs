@@ -6,6 +6,8 @@ use std::os::raw::{c_char, c_int, c_long, c_void};
 
 const RIG_VFO_A: u32 = 1;
 const RIG_MODE_CW: u64 = 2;
+/// `RIG_LEVEL_CWPITCH`, an int in hertz.
+const RIG_LEVEL_CWPITCH: u64 = 1 << 11;
 
 #[repr(C)]
 struct OpaqueRig {
@@ -33,6 +35,8 @@ unsafe extern "C" {
     fn rig_get_freq(rig: *mut OpaqueRig, vfo: u32, freq: *mut f64) -> c_int;
     fn rig_set_mode(rig: *mut OpaqueRig, vfo: u32, mode: u64, width: i64) -> c_int;
     fn rig_get_mode(rig: *mut OpaqueRig, vfo: u32, mode: *mut u64, width: *mut i64) -> c_int;
+    /// `value` is Hamlib's `value_t` union; 32 bytes covers every member.
+    fn rig_get_level(rig: *mut OpaqueRig, vfo: u32, level: u64, value: *mut [u64; 4]) -> c_int;
     fn rig_set_conf(rig: *mut OpaqueRig, token: c_long, val: *const c_char) -> c_int;
     fn rig_token_lookup(rig: *mut OpaqueRig, name: *const c_char) -> c_long;
     fn rig_get_caps(model: u32) -> *const RigCaps;
@@ -159,6 +163,18 @@ impl Rig {
             } else {
                 CStr::from_ptr(name).to_string_lossy().into_owned()
             })
+        }
+    }
+
+    /// The radio's CW pitch in hertz, when its backend reads one.
+    pub fn cw_pitch_hz(&mut self) -> Result<f64, String> {
+        unsafe {
+            let mut value = [0_u64; 4];
+            let rc = rig_get_level(self.raw, RIG_VFO_A, RIG_LEVEL_CWPITCH, &mut value);
+            check(rc, "get CW pitch")?;
+            // `value_t.i` is the union's first member, at offset 0.
+            let pitch = std::ptr::read(value.as_ptr().cast::<c_int>());
+            Ok(f64::from(pitch))
         }
     }
 

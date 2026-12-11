@@ -786,6 +786,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         qth: args.qth.clone(),
         dial_khz: Arc::clone(&dial_khz),
         logger: Arc::clone(&state.logger),
+        stats: Arc::new(parking_lot::Mutex::new(Vec::new())),
     };
     let telnet_ready_task = Arc::clone(&telnet_ready);
     let telnet_clients_task = Arc::clone(&telnet_clients);
@@ -793,7 +794,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let qsy_state = Arc::clone(&state);
     std::thread::spawn(move || {
         while let Ok((hz, reply)) = qsy_rx.recv() {
-            let _ = reply.send(apply_skimmer_qsy(&qsy_state, hz));
+            let _ = reply.send(apply_skimmer_qsy(&qsy_state, hz).map(|()| None));
         }
     });
     tokio::spawn(async move {

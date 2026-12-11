@@ -40,6 +40,7 @@ test("dial, pitch, sideband, dial reference, and copies survive a reload", () =>
     noiseBlanker: "low",
     transverterKhz: 116000,
     ppm: -1.5,
+    pitchFromRadio: false,
   })
   assert.deepEqual(readSettings(saved), {
     dialKhz: 14025,
@@ -50,8 +51,10 @@ test("dial, pitch, sideband, dial reference, and copies survive a reload", () =>
     noiseBlanker: "low",
     transverterKhz: 116000,
     ppm: -1.5,
+    pitchFromRadio: false,
   })
   assert.equal(readSettings(null).dialKhz, 7000)
+  assert.equal(readSettings(null).pitchFromRadio, true)
   assert.equal(readSettings("{").sideband, "cw")
   assert.equal(readSettings(JSON.stringify({ sideband: "am", copies: 0, dialKhz: 10100 })).sideband, "cw")
   assert.equal(readSettings(JSON.stringify({ sideband: "am", copies: 0, dialKhz: 10100 })).copies, 2)

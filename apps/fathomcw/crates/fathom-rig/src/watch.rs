@@ -18,6 +18,8 @@ pub struct CatSnapshot {
     pub link: Option<String>,
     pub frequency_hz: Option<f64>,
     pub mode: Option<String>,
+    /// The radio's CW pitch in hertz, for links that can read it.
+    pub cw_pitch_hz: Option<f64>,
     pub error: Option<String>,
     pub detail: Option<String>,
 }
@@ -29,6 +31,7 @@ impl CatSnapshot {
             link: None,
             frequency_hz: None,
             mode: None,
+            cw_pitch_hz: None,
             error: None,
             detail: None,
         }
@@ -67,6 +70,7 @@ impl CatWatch {
                 link: Some(link.clone()),
                 frequency_hz: None,
                 mode: None,
+                cw_pitch_hz: None,
                 error: None,
                 detail: None,
             },
@@ -97,6 +101,7 @@ impl CatWatch {
             snap.link = link.clone();
             snap.frequency_hz = None;
             snap.mode = None;
+            snap.cw_pitch_hz = None;
             snap.detail = None;
             if link.is_none() {
                 snap.state = "off".into();
@@ -168,6 +173,8 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
     let mut radio: Option<Radio> = None;
     let mut outage = crate::Outage::default();
     let mut next_try = Instant::now();
+    // Polls until the CW pitch is read again. It changes rarely.
+    let mut pitch_in = 0_u32;
     loop {
         let wait = next_try.saturating_duration_since(Instant::now());
         // Wake often enough that shutdown is not stuck behind a long backoff.
@@ -191,6 +198,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                         .and_then(|text| RadioLink::parse(text).ok());
                     radio = None;
                     outage.clear();
+                    pitch_in = 0;
                     next_try = Instant::now();
                 }
                 Job::Mode { reply } => {
@@ -237,6 +245,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
         if radio.is_none() {
             match Radio::open(link) {
                 Ok(opened) => {
+                    pitch_in = 0;
                     let detail = opened.info().detail.clone();
                     radio = Some(opened);
                     let mut snap = snap.lock().expect("cat snapshot");
@@ -249,6 +258,7 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                     snap.error = Some(err);
                     snap.frequency_hz = None;
                     snap.mode = None;
+                    snap.cw_pitch_hz = None;
                     next_try = Instant::now() + outage.fail();
                     continue;
                 }
@@ -260,7 +270,17 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
         match opened.frequency_hz() {
             Ok(hz) => match opened.mode() {
                 Ok(mode) => {
+                    let pitch = if pitch_in == 0 {
+                        pitch_in = PITCH_EVERY;
+                        Some(opened.cw_pitch_hz().ok().flatten())
+                    } else {
+                        pitch_in -= 1;
+                        None
+                    };
                     let mut snap = snap.lock().expect("cat snapshot");
+                    if let Some(pitch) = pitch {
+                        snap.cw_pitch_hz = pitch;
+                    }
                     snap.state = "connected".into();
                     snap.frequency_hz = Some(hz);
                     snap.mode = Some(mode);
@@ -283,6 +303,9 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
     }
 }
 
+/// The CW pitch is read on connect and then every this many polls (about 10 s).
+const PITCH_EVERY: u32 = 10;
+
 fn note_retry(snap: &Mutex<CatSnapshot>, err: String) {
     let mut snap = snap.lock().expect("cat snapshot");
     if snap.state == "off" {
@@ -292,6 +315,7 @@ fn note_retry(snap: &Mutex<CatSnapshot>, err: String) {
     snap.error = Some(err);
     snap.frequency_hz = None;
     snap.mode = None;
+    snap.cw_pitch_hz = None;
 }
 
 #[cfg(test)]

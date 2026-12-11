@@ -669,6 +669,23 @@ impl Radio {
         }
     }
 
+    /// The radio's CW pitch (sidetone) in hertz. `Ok(None)` when the link
+    /// has no way to ask: Kenwood sentences and flrig differ per radio.
+    /// A reading outside 200 to 1200 Hz is treated as no answer.
+    pub fn cw_pitch_hz(&mut self) -> Result<Option<f64>, String> {
+        let pitch = match &mut self.kind {
+            Kind::Hamlib(rig) => rig.cw_pitch_hz().ok(),
+            Kind::Stream { link, port, .. } => match link {
+                StreamLink::Rigctld => {
+                    let line = rigctld(port, "l CWPITCH\n", 1)?.remove(0);
+                    parse_cw_pitch(&line)
+                }
+                StreamLink::Kenwood | StreamLink::Flrig => None,
+            },
+        };
+        Ok(pitch.filter(|hz| (200.0..=1200.0).contains(hz)))
+    }
+
     pub fn set_cw(&mut self, passband_hz: i32) -> Result<(), String> {
         self.retry_dead(move |radio| radio.set_cw_once(passband_hz))
     }
@@ -700,6 +717,16 @@ impl Radio {
             },
         }
     }
+}
+
+/// rigctld's answer to `l CWPITCH`: a number, or `RPRT -n` when the
+/// radio's backend has no such level.
+fn parse_cw_pitch(line: &str) -> Option<f64> {
+    let line = line.trim();
+    if line.starts_with("RPRT") {
+        return None;
+    }
+    line.parse::<f64>().ok().filter(|hz| hz.is_finite())
 }
 
 /// A peer that hung up, or a socket that will not take another sentence.
@@ -1072,6 +1099,34 @@ mod tests {
             radio.info().detail.to_lowercase().contains("dummy")
                 || radio.info().backend == "hamlib"
         );
+    }
+
+    #[test]
+    fn rigctld_cw_pitch_is_read_and_a_refusal_is_none() {
+        assert_eq!(parse_cw_pitch("700"), Some(700.0));
+        assert_eq!(parse_cw_pitch("RPRT -11"), None);
+        assert_eq!(parse_cw_pitch("junk"), None);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 64];
+            for answer in [&b"700\n"[..], b"5000\n", b"RPRT -11\n"] {
+                let n = sock.read(&mut buf).unwrap();
+                let got = String::from_utf8_lossy(&buf[..n]);
+                assert_eq!(got, "l CWPITCH\n");
+                sock.write_all(answer).unwrap();
+            }
+        });
+        let mut radio = Radio::open(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
+        assert_eq!(radio.cw_pitch_hz().unwrap(), Some(700.0));
+        // Out of range is no answer.
+        assert_eq!(radio.cw_pitch_hz().unwrap(), None);
+        assert_eq!(radio.cw_pitch_hz().unwrap(), None);
     }
 
     #[test]

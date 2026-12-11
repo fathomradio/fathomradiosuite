@@ -248,6 +248,31 @@ impl Tune {
         ))
     }
 
+    /// The tune a CAT radio in `mode` stands for, from the page's labels.
+    ///
+    /// "Auto" sideband follows the radio's mode. "Auto" dial reference
+    /// follows the sideband in use, so a sideband fixed to CW keeps a carrier
+    /// dial even while the radio sits in LSB. Always receiver audio: a CAT
+    /// radio is a dial.
+    pub fn for_radio(
+        pitch_hz: f64,
+        sideband: &str,
+        dial_reference: &str,
+        mode: Option<&str>,
+    ) -> Result<Self, String> {
+        let sideband = if sideband.trim().eq_ignore_ascii_case("auto") {
+            Sideband::auto_for_rig(mode)
+        } else {
+            Sideband::parse(sideband)?
+        };
+        Ok(Self::resolve(
+            pitch_hz,
+            sideband,
+            DialChoice::parse(dial_reference)?,
+            BandSource::Audio,
+        ))
+    }
+
     /// Exact RF of a carrier, in hertz.
     #[must_use]
     pub fn rf_hz(self, dial_hz: f64, offset_hz: f64) -> f64 {
@@ -407,5 +432,23 @@ mod tests {
             BandSource::Audio,
         );
         assert!((tune.rf_hz(14_000_000.0, 700.0) - 14_000_700.0).abs() < 1e-6);
+    }
+    #[test]
+    fn a_radio_tune_resolves_auto_from_the_sideband_in_use() {
+        // Sideband fixed to CW, dial on auto, radio in LSB: still a carrier dial.
+        let fixed = Tune::for_radio(600.0, "cw", "auto", Some("LSB")).unwrap();
+        assert_eq!(fixed.sideband, Sideband::Cw);
+        assert_eq!(fixed.dial, DialReference::Carrier);
+        assert_eq!(fixed.qsy_hz(7_020_000.0), 7_020_000.0);
+        // Both on auto follow the radio: LSB puts the carrier above the dial.
+        let auto = Tune::for_radio(600.0, "auto", "auto", Some("LSB")).unwrap();
+        assert_eq!(auto.sideband, Sideband::Lsb);
+        assert_eq!(auto.dial, DialReference::SuppressedCarrier);
+        assert_eq!(auto.qsy_hz(7_020_000.0), 7_020_600.0);
+        // No mode read yet is CW.
+        let unread = Tune::for_radio(700.0, "auto", "auto", None).unwrap();
+        assert_eq!(unread.qsy_hz(14_050_000.0), 14_050_000.0);
+        assert_eq!(unread.source, BandSource::Audio);
+        assert!(Tune::for_radio(600.0, "am", "auto", None).is_err());
     }
 }

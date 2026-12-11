@@ -5,7 +5,7 @@ commands.allow = ["tune_qsy", "cat_presets", "cat_ports", "cat_status", "cat_tes
 
 [[permission]]
 identifier = "allow-spots"
-description = "The telnet spot port, PSK Reporter, logger contacts and the desktop theme."
+description = "The telnet spot port, PSK Reporter, logger contacts, the desktop theme, and the diagnostics view (log lines, counters)."
 commands.allow = [
   "spot_status",
   "spot_logger",
@@ -14,11 +14,13 @@ commands.allow = [
   "spot_set_tune",
   "publish_spots",
   "spot_click",
+  "report_decode_stats",
   "psk_configure",
   "psk_status",
   "log_listen",
   "log_poll",
   "system_theme",
+  "diagnostics",
 ]
 
 [[permission]]

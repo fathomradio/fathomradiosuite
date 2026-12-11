@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use fathom_core::{format_cluster_spot_now, is_plausible_callsign, BandSource, Spot, Tune};
+use fathom_core::{format_cluster_spot_now, is_plausible_callsign, Spot, Tune};
 use fathom_rig::CatWatch;
 use fathom_telnet::{SpotGate, SpotHistory, TelnetIdentity};
 use parking_lot::Mutex;
@@ -41,9 +41,14 @@ pub struct SpotDesk {
     clients: Arc<AtomicUsize>,
     error: Arc<Mutex<Option<String>>>,
     sent: AtomicU64,
+    /// Confirmed spots not sent again: the station went out in the last ten minutes.
+    repeats: AtomicU64,
+    /// The page's live decode counters, for `SKIMMER/SETT` and diagnostics.
+    decode: Mutex<Option<DecodeStats>>,
+    stats: Arc<Mutex<Vec<(String, String)>>>,
     file: PathBuf,
     /// Pitch, sideband and dial reference from the page, for `SKIMMER/QSY`.
-    tune: Arc<Mutex<Tune>>,
+    tune: Arc<Mutex<TuneChoice>>,
     /// Transverter offset and calibration from the page.
     map: Arc<Mutex<DialMap>>,
     /// PSK Reporter uploads. Off until the operator turns them on.
@@ -120,6 +125,7 @@ impl SpotDesk {
         let spotter = Arc::new(Mutex::new(saved.call.clone()));
         let logger = Arc::new(fathom_telnet::LoggerDesk::new());
         let dial_khz = Arc::new(Mutex::new(0.0));
+        let stats = Arc::new(Mutex::new(Vec::new()));
         let (qsy_tx, qsy_rx) = std::sync::mpsc::channel::<fathom_telnet::QsyRequest>();
         let identity = TelnetIdentity {
             spotter: Arc::clone(&spotter),
@@ -129,6 +135,7 @@ impl SpotDesk {
             qth: String::new(),
             dial_khz: Arc::clone(&dial_khz),
             logger: Arc::clone(&logger),
+            stats: Arc::clone(&stats),
         };
         let desk = Self {
             addr: Mutex::new(addr),
@@ -145,8 +152,11 @@ impl SpotDesk {
             clients: Arc::new(AtomicUsize::new(0)),
             error: Arc::new(Mutex::new(None)),
             sent: AtomicU64::new(0),
+            repeats: AtomicU64::new(0),
+            decode: Mutex::new(None),
+            stats,
             file,
-            tune: Arc::new(Mutex::new(Tune::cw_audio())),
+            tune: Arc::new(Mutex::new(TuneChoice::default())),
             map: Arc::new(Mutex::new(DialMap::default())),
             psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
             logger,
@@ -274,11 +284,13 @@ impl SpotDesk {
         Ok(self.status())
     }
 
-    /// The page's pitch, sideband and dial reference. A CAT radio is a dial.
-    pub fn set_tune(&self, mut tune: Tune, map: DialMap) {
-        tune.source = BandSource::Audio;
+    /// The page's pitch, sideband and dial reference, "auto" kept as is so a
+    /// QSY resolves it from the radio's mode at that moment.
+    pub fn set_tune(&self, tune: TuneChoice, map: DialMap) -> Result<(), String> {
+        tune.resolve(None)?;
         *self.tune.lock() = tune;
         *self.map.lock() = map;
+        Ok(())
     }
 
     /// Tell every logger the operator clicked `call` at `khz`, the way CW
@@ -298,6 +310,9 @@ impl SpotDesk {
         let mut fresh = Vec::new();
         for spot in spots {
             if !gate.admit(spot, now) {
+                if spot.confirmed {
+                    self.repeats.fetch_add(1, Ordering::Relaxed);
+                }
                 continue;
             }
             fresh.push(spot.clone());
@@ -308,10 +323,174 @@ impl SpotDesk {
             count += 1;
         }
         self.sent.fetch_add(count as u64, Ordering::Relaxed);
+        if count > 0 {
+            log::info!("sent {count} spot(s) to the spot port");
+        }
         // Does nothing unless PSK Reporter is turned on.
         self.psk.offer(&fresh);
+        self.refresh_stats();
         count
     }
+
+    /// The page's decode counters, a few times a minute.
+    pub fn set_decode_stats(&self, stats: DecodeStats) {
+        *self.decode.lock() = Some(stats);
+        self.refresh_stats();
+    }
+
+    pub fn counters(&self) -> SpotCounters {
+        SpotCounters {
+            sent: self.sent.load(Ordering::Relaxed),
+            repeats: self.repeats.load(Ordering::Relaxed),
+            decode: self.decode.lock().clone(),
+        }
+    }
+
+    fn refresh_stats(&self) {
+        *self.stats.lock() = self.counters().sett_lines();
+    }
+}
+
+/// What the page's live decoder is doing, sent by the page.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecodeStats {
+    /// Channels the decoder follows, open or not.
+    pub heard: u32,
+    /// Channels above the live squelch, shown in the copy pane.
+    pub shown: u32,
+    /// Characters printed in the copy pane since the input started.
+    pub chars: u64,
+    /// Spots decoded that are still waiting for enough copies to be sent.
+    pub unconfirmed: u64,
+    /// Input level, dB below full scale (RMS).
+    pub level_dbfs: Option<f64>,
+    pub squelch_db: f64,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotCounters {
+    pub sent: u64,
+    pub repeats: u64,
+    pub decode: Option<DecodeStats>,
+}
+
+impl SpotCounters {
+    /// `Key=Value` pairs added to `SKIMMER/SETT`.
+    pub fn sett_lines(&self) -> Vec<(String, String)> {
+        let mut out = vec![
+            ("SpotsSent".to_string(), self.sent.to_string()),
+            ("SpotsRepeated".to_string(), self.repeats.to_string()),
+        ];
+        if let Some(decode) = &self.decode {
+            out.push(("SpotsUnconfirmed".into(), decode.unconfirmed.to_string()));
+            out.push(("Channels".into(), decode.heard.to_string()));
+            out.push(("ChannelsShown".into(), decode.shown.to_string()));
+            out.push(("Characters".into(), decode.chars.to_string()));
+            out.push(("SquelchDb".into(), format!("{:.0}", decode.squelch_db)));
+            if let Some(level) = decode.level_dbfs {
+                out.push(("AudioDbfs".into(), format!("{level:.1}")));
+            }
+        }
+        out
+    }
+}
+
+/// The page's tune settings as labels. "auto" sideband follows the radio's
+/// mode; "auto" dial reference follows the sideband in use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TuneChoice {
+    pub pitch_hz: f64,
+    pub sideband: String,
+    pub dial_reference: String,
+}
+
+impl Default for TuneChoice {
+    fn default() -> Self {
+        Self {
+            pitch_hz: 600.0,
+            sideband: "auto".into(),
+            dial_reference: "auto".into(),
+        }
+    }
+}
+
+impl TuneChoice {
+    /// The tune for a radio in `mode`.
+    pub fn resolve(&self, mode: Option<&str>) -> Result<Tune, String> {
+        Tune::for_radio(self.pitch_hz, &self.sideband, &self.dial_reference, mode)
+    }
+}
+
+/// What a CAT radio can do for a QSY. [`CatWatch`] in the app; a fake in tests.
+pub trait QsyRadio {
+    /// The mode read now, not at the last poll.
+    fn mode_now(&self) -> Option<String>;
+    fn set_dial(&self, hz: f64) -> Result<(), String>;
+}
+
+impl QsyRadio for CatWatch {
+    fn mode_now(&self) -> Option<String> {
+        CatWatch::mode_now(self).or_else(|| self.snapshot().mode)
+    }
+
+    fn set_dial(&self, hz: f64) -> Result<(), String> {
+        self.qsy(hz)
+    }
+}
+
+/// What a QSY did: the dial set and the radio's mode after it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QsyDone {
+    pub dial_hz: f64,
+    pub mode: Option<String>,
+}
+
+impl QsyDone {
+    /// The note for the logger's reply, e.g. "radio in LSB".
+    pub fn note(&self) -> Option<String> {
+        self.mode.as_ref().map(|mode| format!("radio in {mode}"))
+    }
+}
+
+/// How long a radio gets to load its band memory after a band change
+/// before its mode is read again.
+pub const BAND_MEMORY_SETTLE: Duration = Duration::from_millis(150);
+
+/// Puts a station at `station_hz` (radio frequency) on the sidetone.
+///
+/// The mode is read fresh before the move. A band change can load the
+/// radio's band memory (40 m in LSB, say), so the mode is read again after
+/// it; when that changes the dial rule, the dial is set again for the new mode.
+pub fn qsy_radio(
+    radio: &impl QsyRadio,
+    choice: &TuneChoice,
+    station_hz: f64,
+    settle: Duration,
+) -> Result<QsyDone, String> {
+    let before = radio.mode_now();
+    let tune = choice.resolve(before.as_deref())?;
+    let dial = tune.qsy_hz(station_hz);
+    radio.set_dial(dial)?;
+    if !settle.is_zero() {
+        std::thread::sleep(settle);
+    }
+    let after = radio.mode_now();
+    if after.is_none() || after == before {
+        return Ok(QsyDone { dial_hz: dial, mode: after.or(before) });
+    }
+    let moved = choice.resolve(after.as_deref())?;
+    let again = moved.qsy_hz(station_hz);
+    if (again - dial).abs() >= 0.5 {
+        radio.set_dial(again)?;
+        log::info!(
+            "QSY: radio changed to {} on the new band; dial set again to {again:.0} Hz",
+            after.as_deref().unwrap_or("?")
+        );
+        return Ok(QsyDone { dial_hz: again, mode: after });
+    }
+    Ok(QsyDone { dial_hz: dial, mode: after })
 }
 
 /// Keeps `SKIMMER/SETT` on the radio's dial and turns the radio for `SKIMMER/QSY`.
@@ -319,7 +498,7 @@ fn cat_bridge(
     watch: CatWatch,
     qsy: std::sync::mpsc::Receiver<fathom_telnet::QsyRequest>,
     dial_khz: Arc<Mutex<f64>>,
-    tune: Arc<Mutex<Tune>>,
+    tune: Arc<Mutex<TuneChoice>>,
     map: Arc<Mutex<DialMap>>,
 ) {
     loop {
@@ -327,8 +506,19 @@ fn cat_bridge(
             // The logger sends the station's frequency. The radio gets the dial
             // that puts it on the sidetone, the same as a click on the waterfall.
             Ok((hz, reply)) => {
-                let dial = qsy_dial(&tune.lock(), map.lock().radio_hz(hz));
-                let _ = reply.send(watch.qsy(dial));
+                let choice = tune.lock().clone();
+                let station = map.lock().radio_hz(hz);
+                let result = qsy_radio(&watch, &choice, station, BAND_MEMORY_SETTLE);
+                match &result {
+                    Ok(done) => log::info!(
+                        "SKIMMER/QSY {:.1} kHz: dial {:.0} Hz, mode {}",
+                        hz / 1000.0,
+                        done.dial_hz,
+                        done.mode.as_deref().unwrap_or("unknown")
+                    ),
+                    Err(err) => log::warn!("SKIMMER/QSY {:.1} kHz failed: {err}", hz / 1000.0),
+                }
+                let _ = reply.send(result.map(|done| done.note()));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -337,14 +527,6 @@ fn cat_bridge(
             *dial_khz.lock() = map.lock().air_hz(hz) / 1000.0;
         }
     }
-}
-
-/// Dial for a station at `station_hz`. A carrier-dial radio gets the station
-/// itself; USB or LSB dials are moved off by the pitch.
-fn qsy_dial(tune: &Tune, station_hz: f64) -> f64 {
-    let mut tune = *tune;
-    tune.source = BandSource::Audio;
-    tune.qsy_hz(station_hz)
 }
 
 /// `spots.toml`: the spotter call, and the port's address and password.
@@ -438,22 +620,98 @@ mod tests {
         let air = map.air_hz(28_050_000.0);
         assert!((air - 144_049_783.9).abs() < 1.0, "{air}");
         assert!((map.radio_hz(air) - 28_050_000.0).abs() < 1e-3);
-        let qsy = qsy_dial(&Tune::cw_audio(), map.radio_hz(144_050_000.0));
+        let qsy = Tune::cw_audio().qsy_hz(map.radio_hz(144_050_000.0));
         assert!((qsy - 28_050_216.1).abs() < 1.0, "{qsy}");
         assert_eq!(DialMap::default().air_hz(14_025_000.0), 14_025_000.0);
     }
 
+    fn choice(pitch_hz: f64, sideband: &str, dial: &str) -> TuneChoice {
+        TuneChoice {
+            pitch_hz,
+            sideband: sideband.into(),
+            dial_reference: dial.into(),
+        }
+    }
+
+    /// A radio that answers modes from a script and records each dial set.
+    struct FakeRadio {
+        modes: std::cell::RefCell<Vec<Option<&'static str>>>,
+        dials: std::cell::RefCell<Vec<f64>>,
+    }
+
+    impl FakeRadio {
+        fn new(modes: &[Option<&'static str>]) -> Self {
+            Self {
+                modes: std::cell::RefCell::new(modes.iter().rev().copied().collect()),
+                dials: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl QsyRadio for FakeRadio {
+        fn mode_now(&self) -> Option<String> {
+            self.modes.borrow_mut().pop().flatten().map(str::to_string)
+        }
+        fn set_dial(&self, hz: f64) -> Result<(), String> {
+            self.dials.borrow_mut().push(hz);
+            Ok(())
+        }
+    }
+
     #[test]
     fn logger_qsy_uses_the_pitch_and_sideband() {
-        let cw = Tune::from_labels(600.0, "CW", "carrier", false).unwrap();
-        assert_eq!(qsy_dial(&cw, 14_025_000.0), 14_025_000.0);
-        let usb = Tune::from_labels(600.0, "USB", "suppressed", false).unwrap();
-        assert_eq!(qsy_dial(&usb, 14_025_000.0), 14_024_400.0);
-        let lsb = Tune::from_labels(700.0, "LSB", "suppressed", false).unwrap();
-        assert_eq!(qsy_dial(&lsb, 7_025_000.0), 7_025_700.0);
-        // An IQ setting from the page still means a CAT dial here.
-        let iq = Tune::from_labels(600.0, "USB", "suppressed", true).unwrap();
-        assert_eq!(qsy_dial(&iq, 14_025_000.0), 14_024_400.0);
+        let qsy = |c: &TuneChoice, mode: &'static str, hz: f64| {
+            let radio = FakeRadio::new(&[Some(mode), Some(mode)]);
+            qsy_radio(&radio, c, hz, Duration::ZERO).unwrap().dial_hz
+        };
+        assert_eq!(qsy(&choice(600.0, "cw", "carrier"), "CW", 14_025_000.0), 14_025_000.0);
+        assert_eq!(qsy(&choice(600.0, "usb", "suppressed"), "USB", 14_025_000.0), 14_024_400.0);
+        assert_eq!(qsy(&choice(700.0, "lsb", "suppressed"), "LSB", 7_025_000.0), 7_025_700.0);
+        // Sideband fixed to CW with the dial on auto is a carrier dial, even
+        // with the radio in LSB.
+        assert_eq!(qsy(&choice(600.0, "cw", "auto"), "LSB", 7_020_000.0), 7_020_000.0);
+        // Both on auto follow the radio's mode.
+        assert_eq!(qsy(&choice(600.0, "auto", "auto"), "LSB", 7_020_000.0), 7_020_600.0);
+        assert_eq!(qsy(&choice(600.0, "auto", "auto"), "CW", 7_020_000.0), 7_020_000.0);
+    }
+
+    #[test]
+    fn sett_lists_the_spot_and_decode_counters() {
+        let mut counters = SpotCounters { sent: 0, repeats: 1, decode: None };
+        assert_eq!(counters.sett_lines().len(), 2);
+        counters.decode = Some(DecodeStats {
+            heard: 18,
+            shown: 0,
+            chars: 0,
+            unconfirmed: 12,
+            level_dbfs: Some(-31.24),
+            squelch_db: 3.0,
+        });
+        let lines = counters.sett_lines();
+        assert!(lines.contains(&("Channels".into(), "18".into())));
+        assert!(lines.contains(&("ChannelsShown".into(), "0".into())));
+        assert!(lines.contains(&("AudioDbfs".into(), "-31.2".into())));
+        assert!(lines.contains(&("SpotsUnconfirmed".into(), "12".into())));
+    }
+
+    #[test]
+    fn a_band_memory_mode_change_resets_the_dial_and_is_reported() {
+        // CW on 20 m; the radio's 40 m memory is LSB.
+        let radio = FakeRadio::new(&[Some("CW"), Some("LSB")]);
+        let done = qsy_radio(&radio, &choice(600.0, "auto", "auto"), 7_030_000.0, Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), vec![7_030_000.0, 7_030_600.0]);
+        assert_eq!(done.dial_hz, 7_030_600.0);
+        assert_eq!(done.note().as_deref(), Some("radio in LSB"));
+        // With the sideband fixed to CW the dial rule is the same: one set only.
+        let radio = FakeRadio::new(&[Some("CW"), Some("LSB")]);
+        let done = qsy_radio(&radio, &choice(600.0, "cw", "auto"), 7_030_000.0, Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), vec![7_030_000.0]);
+        assert_eq!(done.note().as_deref(), Some("radio in LSB"));
+        // No mode at all: one set and no note.
+        let radio = FakeRadio::new(&[None, None]);
+        let done = qsy_radio(&radio, &TuneChoice::default(), 7_030_000.0, Duration::ZERO).unwrap();
+        assert_eq!(done.note(), None);
+        assert_eq!(*radio.dials.borrow(), vec![7_030_000.0]);
     }
 
     fn heard(call: &str, khz: f64) -> Spot {

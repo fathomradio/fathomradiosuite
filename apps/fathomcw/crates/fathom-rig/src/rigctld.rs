@@ -919,6 +919,9 @@ impl RigctldManager {
             };
             (inner.child.take(), port)
         };
+        if child.is_some() {
+            log::info!("stopping the managed rigctld");
+        }
         self.inner.1.notify_all();
         if let Some(mut child) = child {
             let _ = child.kill();
@@ -968,6 +971,7 @@ impl RigctldManager {
     }
 
     fn fail(&self, generation: u64, error: String) {
+        log::warn!("managed rigctld failed: {error}");
         self.settle(generation, |status| {
             status.state = "failed".into();
             status.error = Some(error);
@@ -1087,6 +1091,7 @@ impl RigctldManager {
             }
             let delay = restart_delay(quick_restarts);
             quick_restarts = quick_restarts.saturating_add(1);
+            log::info!("restarting rigctld in {} s", delay.as_secs_f32());
             {
                 let mut inner = self.lock();
                 if inner.generation != generation {
@@ -1134,6 +1139,11 @@ impl RigctldManager {
             }
         };
         let pid = child.id();
+        log::info!(
+            "started {} {} (pid {pid})",
+            program.display(),
+            args.join(" ")
+        );
         leftover::tie_to_this_process(&child);
         leftover::remember(port, pid, program);
         if let Some(stderr) = child.stderr.take() {
@@ -1145,6 +1155,7 @@ impl RigctldManager {
                         let Ok(line) = line else { break };
                         let line = line.trim_end().to_string();
                         if !line.is_empty() {
+                            log::info!(target: "rigctld", "{line}");
                             manager.push_log(generation, line);
                         }
                     }
@@ -1186,6 +1197,7 @@ impl RigctldManager {
                     .trim()
                     .to_string()
                 });
+                log::warn!("rigctld (pid {pid}) exited: {reason}");
                 let healthy_for = if listening {
                     started.elapsed()
                 } else {
@@ -1213,10 +1225,18 @@ impl RigctldManager {
             }
             if !listening && probe_open(host, port) {
                 listening = true;
+                log::info!(
+                    "rigctld listening on {host}:{port} after {} ms",
+                    started.elapsed().as_millis()
+                );
             }
             if listening && !checked_radio {
                 checked_radio = true;
                 let answer = ask_radio(host, port);
+                match &answer {
+                    Ok(hz) => log::info!("radio answers through rigctld: {hz:.0} Hz"),
+                    Err(reply) => log::warn!("radio does not answer through rigctld: {reply}"),
+                }
                 let log = self.log_snapshot();
                 self.settle(generation, |status| {
                     status.state = "running".into();

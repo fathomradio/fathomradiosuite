@@ -3,6 +3,7 @@
 
 import { DEFAULT_REGION, readBookmarks, type Bookmark, type PlanRegion } from "./bandplan.ts"
 import type { DupeRule, MultRule } from "./contest.ts"
+import { DEFAULT_SQUELCH_DB } from "./squelch.ts"
 
 export const PREFS_KEY = "fathom.prefs"
 
@@ -26,6 +27,10 @@ export type Prefs = {
   spectrumPx: number
   /** Most waterfall frames per second. 0 matches the display's own refresh rate. */
   maxFps: number
+  /** The operator picked the frame rate. Until then the desktop app caps it at DESKTOP_FPS. */
+  maxFpsSet: boolean
+  /** Live copy and labels show a channel only at or above this SNR, in dB. 0 shows every channel. */
+  liveSquelchDb: number
   /** A single click on a trace, label or spot: tune the radio, or only follow it. Double-click always tunes. */
   click: ClickAction
   utcSeconds: boolean
@@ -62,6 +67,9 @@ export type Prefs = {
 /** Frame-rate caps offered. 0 matches the display; a cap above the display's rate acts the same. */
 export const FPS_CHOICES = [0, 360, 240, 165, 144, 120, 60, 30, 20, 15, 10, 5]
 
+/** The desktop app's frame cap until the operator picks one: the web view's drawing costs a core on older GPUs. */
+export const DESKTOP_FPS = 30
+
 /** Dragging the split above this hides the spectrum. */
 export const SPECTRUM_MIN_PX = 32
 
@@ -76,6 +84,8 @@ export const DEFAULT_PREFS: Prefs = {
   showSpectrum: true,
   spectrumPx: 64,
   maxFps: 0,
+  maxFpsSet: false,
+  liveSquelchDb: DEFAULT_SQUELCH_DB,
   click: "tune",
   utcSeconds: false,
   startMode: "last",
@@ -107,7 +117,7 @@ const num = (value: unknown, low: number, high: number, fallback: number) =>
 const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback)
 
 /** Anything unreadable or out of range falls back to the default for that one field. */
-export function readPrefs(raw: string | null): Prefs {
+export function readPrefs(raw: string | null, desktop = false): Prefs {
   let parsed: Record<string, unknown> = {}
   try {
     const value = raw ? (JSON.parse(raw) as unknown) : {}
@@ -116,6 +126,9 @@ export function readPrefs(raw: string | null): Prefs {
     parsed = {}
   }
   const d = DEFAULT_PREFS
+  const savedFps = FPS_CHOICES.includes(Number(parsed.maxFps)) ? Number(parsed.maxFps) : d.maxFps
+  // A rate saved before the operator could be asked counts only if it is not the old default.
+  const maxFpsSet = bool(parsed.maxFpsSet, parsed.maxFps !== undefined && savedFps !== 0)
   const memory: Record<string, number> = {}
   if (parsed.bandMemory && typeof parsed.bandMemory === "object") {
     for (const [band, khz] of Object.entries(parsed.bandMemory as Record<string, unknown>)) {
@@ -131,7 +144,9 @@ export function readPrefs(raw: string | null): Prefs {
     showCopy: bool(parsed.showCopy, d.showCopy),
     showSpectrum: bool(parsed.showSpectrum, d.showSpectrum),
     spectrumPx: Math.round(num(parsed.spectrumPx, SPECTRUM_MIN_PX, 480, d.spectrumPx)),
-    maxFps: FPS_CHOICES.includes(Number(parsed.maxFps)) ? Number(parsed.maxFps) : d.maxFps,
+    maxFps: maxFpsSet ? savedFps : desktop ? DESKTOP_FPS : d.maxFps,
+    maxFpsSet,
+    liveSquelchDb: num(parsed.liveSquelchDb, 0, 30, d.liveSquelchDb),
     click: pick(parsed.click, ["tune", "follow"] as const, d.click),
     utcSeconds: bool(parsed.utcSeconds, d.utcSeconds),
     startMode: pick(parsed.startMode, ["last", "live", "offline"] as const, d.startMode),

@@ -32,6 +32,8 @@ pub struct TelnetIdentity {
     pub dial_khz: Arc<Mutex<f64>>,
     /// What loggers told this port: `SKIMMER/STATUS` colors and `SKIMMER/STOP`.
     pub logger: Arc<LoggerDesk>,
+    /// Extra `Key=Value` lines for `SKIMMER/SETT`: decode and spot counters.
+    pub stats: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 /// A logger's color for a call, from `SKIMMER/STATUS <call> <kHz> <code>`.
@@ -211,7 +213,8 @@ impl Default for ClientFilter {
 /// A logger's `SKIMMER/QSY`: the station's frequency in hertz, and where the
 /// tuner sends back whether the radio moved. The logger is answered only
 /// once it has, so it is never told "QSY" for a radio that is not there.
-pub type QsyRequest = (f64, std::sync::mpsc::Sender<Result<(), String>>);
+/// `Ok(Some(note))` adds a note to the reply, such as the radio's mode.
+pub type QsyRequest = (f64, std::sync::mpsc::Sender<Result<Option<String>, String>>);
 
 /// How long a QSY may take before the logger is told it is still pending.
 const QSY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -226,7 +229,8 @@ async fn qsy_outcome(qsy: Option<&std::sync::mpsc::Sender<QsyRequest>>, khz: f64
     }
     let outcome = tokio::task::spawn_blocking(move || reply_rx.recv_timeout(QSY_WAIT)).await;
     match outcome {
-        Ok(Ok(Ok(()))) => format!("QSY {khz:.1}"),
+        Ok(Ok(Ok(None))) => format!("QSY {khz:.1}"),
+        Ok(Ok(Ok(Some(note)))) => format!("QSY {khz:.1} ({note})"),
         Ok(Ok(Err(err))) => format!("QSY ignored: {err}"),
         _ => format!("QSY {khz:.1} pending: the radio has not answered yet"),
     }
@@ -486,14 +490,21 @@ fn sett_reply(identity: &TelnetIdentity) -> String {
     let spotter = identity.spotter.lock().clone();
     let call = spotter.split('-').next().unwrap_or(spotter.as_str()).trim();
     let dial = *identity.dial_khz.lock();
-    format!(
+    let mut reply = format!(
         "Callsign={call}\r\nGrid={grid}\r\nQTH={qth}\r\nSoft=Fathom\r\nVersion={version}\r\nSpotter={spotter}\r\nDial={dial:.1}\r\nBand={band}\r\nCQOnly=0\r\n",
         grid = identity.grid,
         qth = identity.qth,
         version = identity.version,
         spotter = fathom_core::spotter_id(&spotter),
         band = band_of(dial),
-    )
+    );
+    for (key, value) in identity.stats.lock().iter() {
+        let clean = |text: &str| -> String {
+            text.chars().filter(|ch| !ch.is_control() && *ch != '=').collect()
+        };
+        reply.push_str(&format!("{}={}\r\n", clean(key), clean(value)));
+    }
+    reply
 }
 
 #[must_use]
@@ -946,6 +957,7 @@ mod tests {
             qth: "local".into(),
             dial_khz: Arc::new(Mutex::new(7000.0)),
             logger: Arc::new(LoggerDesk::new()),
+            stats: Arc::new(Mutex::new(vec![("SpotsSent".into(), "3".into())])),
         }
     }
 
@@ -1092,6 +1104,7 @@ mod tests {
         assert!(body.contains("Callsign=N0CALL"), "{body}");
         assert!(body.contains("Grid=FN31"), "{body}");
         assert!(body.contains("Band=40"), "{body}");
+        assert!(body.contains("SpotsSent=3\r\n"), "{body}");
         assert!(!body.to_ascii_lowercase().contains("reversebeacon.net"));
 
         write.write_all(b"BYE\r\n").await.unwrap();
@@ -1244,11 +1257,17 @@ mod tests {
         let tuner = std::thread::spawn(move || {
             let (hz, reply) = rx.recv().unwrap();
             assert_eq!(hz, 7_025_000.0);
-            reply.send(Ok(())).unwrap();
+            reply.send(Ok(None)).unwrap();
+            let (_, reply) = rx.recv().unwrap();
+            reply.send(Ok(Some("radio in LSB".into()))).unwrap();
             let (_, reply) = rx.recv().unwrap();
             reply.send(Err("no radio connected".into())).unwrap();
         });
         assert_eq!(qsy_outcome(Some(&tx), 7025.0).await, "QSY 7025.0");
+        assert_eq!(
+            qsy_outcome(Some(&tx), 7030.0).await,
+            "QSY 7030.0 (radio in LSB)"
+        );
         assert_eq!(
             qsy_outcome(Some(&tx), 7026.0).await,
             "QSY ignored: no radio connected"

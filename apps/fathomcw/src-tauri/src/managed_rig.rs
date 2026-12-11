@@ -43,6 +43,11 @@ impl ManagedRig {
         }
     }
 
+    /// The managed rigctld's state, for diagnostics.
+    pub fn status(&self) -> RigctldStatus {
+        self.manager.status()
+    }
+
     fn load(&self) -> Saved {
         std::fs::read_to_string(&*self.file)
             .ok()

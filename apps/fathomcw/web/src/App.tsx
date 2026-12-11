@@ -74,7 +74,9 @@ import {
   isOpenAddress,
   readListenerTelnet,
   readLogger,
+  readDiagnostics,
   readSpotFeed,
+  reportDecodeStats,
   saveSpotCall,
   saveSpotPort,
   setSpotTune,
@@ -86,7 +88,9 @@ import {
 import { parseCty } from "./cty"
 import { airHz, isIdentity, ppmFrom, type DialMap } from "./dial-map"
 import { playedLength, RecordingPlayer } from "./player"
-import { autoTune, rigModeNote } from "./rig-mode"
+import { autoTune, effectiveTune, rigModeNote } from "./rig-mode"
+import { countDecode, squelchChannels, type LiveCounters, type SquelchState } from "./squelch"
+import { diagnosticsText } from "./diagnostics"
 import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
@@ -144,9 +148,9 @@ function savedInputFormat(): { iq: boolean; swap: boolean } {
 
 function savedPrefs(): Prefs {
   try {
-    return readPrefs(localStorage.getItem(PREFS_KEY))
+    return readPrefs(localStorage.getItem(PREFS_KEY), hasTauri())
   } catch {
-    return readPrefs(null)
+    return readPrefs(null, hasTauri())
   }
 }
 
@@ -223,6 +227,7 @@ export default function App() {
   const [systemTheme, setSystemTheme] = useState<SystemTheme | null>(null)
   const [dialKhz, setDialKhz] = useState(initialSettings.dialKhz)
   const [pitchHz, setPitchHz] = useState(initialSettings.pitchHz)
+  const [pitchFromRadio, setPitchFromRadio] = useState(initialSettings.pitchFromRadio)
   const [sideband, setSideband] = useState(initialSettings.sideband)
   const [dialReference, setDialReference] = useState(initialSettings.dialReference)
   const [listener, setListener] = useState(false)
@@ -333,7 +338,6 @@ export default function App() {
   const masterRef = useRef<HTMLInputElement>(null)
   const requestRef = useRef(0)
   const tuneRef = useRef({ pitchHz, sideband, dialReference, dialKhz })
-  tuneRef.current = { pitchHz, sideband, dialReference, dialKhz }
   const captureRef = useRef<LiveCapture | null>(null)
   const listenerRef = useRef(false)
   listenerRef.current = listener
@@ -371,13 +375,12 @@ export default function App() {
   /** The noise level the auto range follows, shown in Settings. */
   const [noiseShown, setNoiseShown] = useState<number | null>(null)
 
+  // The sideband and dial reference in use, "auto" worked out.
+  const inUse = effectiveTune(sideband, dialReference, resolved)
+  // Live workers start with the tune in use.
+  tuneRef.current = { pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, dialKhz }
   function tuneFor(iq: boolean): TuneSettings {
-    return {
-      pitchHz,
-      sideband: sideband === "auto" ? resolved.sideband : sideband,
-      dialReference: dialReference === "auto" ? resolved.dial : dialReference,
-      iq,
-    }
+    return { pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, iq }
   }
 
   // Which way RF moves as the audio offset rises. The waterfall needs it to
@@ -535,16 +538,11 @@ export default function App() {
   }, [listener, pitchHz, sideband, dialReference])
 
   // The desktop app's spot port tunes the radio for SKIMMER/QSY from a logger.
+  // "Auto" goes as is: the shell reads the radio's mode at the moment of the QSY.
   useEffect(() => {
     if (listener) return
-    void setSpotTune({
-      pitchHz,
-      sideband: sideband === "auto" ? resolved.sideband : sideband,
-      dialReference: dialReference === "auto" ? resolved.dial : dialReference,
-      transverterKhz,
-      ppm,
-    })
-  }, [listener, pitchHz, sideband, dialReference, resolved.sideband, resolved.dial, transverterKhz, ppm])
+    void setSpotTune({ pitchHz, sideband, dialReference, transverterKhz, ppm })
+  }, [listener, pitchHz, sideband, dialReference, transverterKhz, ppm])
 
   useEffect(() => {
     try {
@@ -553,12 +551,64 @@ export default function App() {
       const savedDial = catConnected ? previous.dialKhz : dialKhz
       localStorage.setItem(
         SETTINGS_KEY,
-        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm }),
+        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, pitchFromRadio }),
       )
     } catch {
       // Private mode can reject storage. The page still works for this visit.
     }
-  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, catConnected])
+  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, catConnected, pitchFromRadio])
+
+  // Live decode counters: to the shell for SKIMMER/SETT, and to Diagnostics.
+  const [diagText, setDiagText] = useState("")
+  const [diagCopied, setDiagCopied] = useState(false)
+  const diagnosticsOpen = settingsOpen && settingsTab === "diagnostics"
+  useEffect(() => {
+    if (!live && !diagnosticsOpen) return
+    const tick = async () => {
+      const counters = decodeStats.current
+      if (shell && live) {
+        void reportDecodeStats({
+          heard: counters.heard,
+          shown: counters.shown,
+          chars: counters.chars,
+          unconfirmed: counters.unconfirmed,
+          levelDbfs: counters.levelDbfs,
+          squelchDb: liveSquelchRef.current,
+        })
+      }
+      if (!diagnosticsOpen) return
+      const shellPart = shell ? await readDiagnostics() : null
+      setDiagText(
+        diagnosticsText(
+          {
+            live,
+            input: browserInputs.find((input) => input.id === browserDevice)?.label ?? "",
+            sampleRate: analysis?.sampleRate || null,
+            squelchDb: liveSquelchRef.current,
+            sensitivity,
+            pitchHz,
+            sideband: inUse.sideband,
+            dialReference: inUse.dialReference,
+            dialKhz,
+            maxFps: prefs.maxFps,
+            counters: live ? counters : null,
+          },
+          shellPart,
+        ),
+      )
+    }
+    void tick()
+    const id = window.setInterval(() => void tick(), diagnosticsOpen ? 2000 : 5000)
+    return () => window.clearInterval(id)
+    // The text is rebuilt on each tick; these pick when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, diagnosticsOpen, shell, browserDevice, sensitivity, pitchHz, inUse.sideband, inUse.dialReference, dialKhz, prefs.maxFps])
+
+  // The radio's own CW pitch, read over CAT, is the pitch unless the operator typed one.
+  const radioPitchHz = !listener && rig?.state === "connected" && typeof rig.cwPitchHz === "number" ? rig.cwPitchHz : null
+  useEffect(() => {
+    if (pitchFromRadio && radioPitchHz !== null) setPitchHz(radioPitchHz)
+  }, [pitchFromRadio, radioPitchHz])
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
@@ -697,9 +747,12 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [prefs.maxFps])
   useEffect(() => {
-    const msg: LiveIn = { kind: "tune", tune: { dialKhz, pitchHz, sideband, dialReference, followsRadio: catConnected } }
+    const msg: LiveIn = {
+      kind: "tune",
+      tune: { dialKhz, pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, followsRadio: catConnected },
+    }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
-  }, [dialKhz, pitchHz, sideband, dialReference, catConnected])
+  }, [dialKhz, pitchHz, inUse.sideband, inUse.dialReference, catConnected])
   // Only a real radio move slides the waterfall. A typed dial correction
   // relabels the scale and leaves the traces where they are.
   const followsRadioRef = useRef(false)
@@ -719,6 +772,14 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [noiseBlanker])
   const liveChannels = useRef<Analysis["channels"]>([])
+  const squelchState = useRef<SquelchState>(new Map())
+  const liveSquelchRef = useRef(prefs.liveSquelchDb)
+  liveSquelchRef.current = prefs.liveSquelchDb
+  /** What the live decoder did since the input started, for Diagnostics and SKIMMER/SETT. */
+  const decodeStats = useRef<LiveCounters>({ heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() })
+  function noteDecode(heard: number, shown: Analysis["channels"], levelDbfs: number | undefined) {
+    countDecode(decodeStats.current, heard, shown, levelDbfs)
+  }
   const [bandLowHz, setBandLowHz] = useState(() => readBand().low)
   const [bandHighHz, setBandHighHz] = useState(() => readBand().high)
   const bandRef = useRef({ low: bandLowHz, high: bandHighHz })
@@ -1008,6 +1069,8 @@ export default function App() {
     //  - "decode" runs the slow callsign rescans (channels + spots).
     const { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr } = tuneRef.current
     liveChannels.current = []
+    squelchState.current.clear()
+    decodeStats.current = { heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() }
     const workers = (["spectrum", "decode"] as const).map((role) => {
       const worker = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" })
       const pipe = new MessageChannel()
@@ -1044,8 +1107,11 @@ export default function App() {
       }
       if (msg.role === "spectrum" && msg.snr) snrHistory.push(msg.snr, Date.now())
       if (msg.role === "decode") {
-        liveChannels.current = msg.channels
+        const { shown, heard } = squelchChannels(msg.channels, liveSquelchRef.current, squelchState.current)
+        liveChannels.current = shown
+        noteDecode(heard, shown, msg.levelDbfs)
         // The desktop app's telnet port. Repeats are dropped in the shell.
+        decodeStats.current.unconfirmed += msg.spots.filter((spot) => !spot.confirmed).length
         if (shell) void publishSpots(keepSpotsRef.current(msg.spots))
       }
       const incoming: LiveUpdate = {
@@ -3192,6 +3258,7 @@ export default function App() {
     { id: "bookmarks", label: "Bookmarks" },
     { id: "display", label: "Display" },
     { id: "backup", label: "Backup" },
+    { id: "diagnostics", label: "Diagnostics" },
   ]
 
   return (
@@ -3876,8 +3943,28 @@ export default function App() {
         {settingsTab === "decoder" ? (
           <>
             <Group title="Receiver">
-              <Field label="Pitch (sidetone) Hz" hint="Where your radio puts a zero-beat CW signal. Click-to-tune lands stations here.">
-                <input className={`${inputClass} w-24 font-mono`} inputMode="numeric" aria-label="Pitch" value={pitchHz} onChange={(event) => setPitchHz(Number(event.target.value) || 0)} />
+              <Field
+                label="Pitch (sidetone) Hz"
+                hint={`Where your radio puts a zero-beat CW signal. Click-to-tune lands stations here.${
+                  shell ? " With the radio's pitch ticked, Fathom uses the pitch the radio reports over CAT (Hamlib radios that report it); typing a pitch unticks it." : ""
+                }`}
+              >
+                <input
+                  className={`${inputClass} w-24 font-mono`}
+                  inputMode="numeric"
+                  aria-label="Pitch"
+                  value={pitchHz}
+                  onChange={(event) => {
+                    setPitchFromRadio(false)
+                    setPitchHz(Number(event.target.value) || 0)
+                  }}
+                />
+                {shell ? (
+                  <label className="flex items-center gap-1 text-xs text-muted">
+                    <input type="checkbox" aria-label="Use the radio's pitch" checked={pitchFromRadio} onChange={(event) => setPitchFromRadio(event.target.checked)} />
+                    Use the radio's pitch{radioPitchHz !== null ? ` (${radioPitchHz} Hz)` : catConnected ? " (not reported)" : ""}
+                  </label>
+                ) : null}
               </Field>
               <Field label="Sideband" hint="Auto follows the radio's mode over CAT (USB-D and LSB-D count as USB and LSB). With no radio it is CW.">
                 <select className={sel} aria-label="Sideband" value={sideband} onChange={(event) => setSideband(event.target.value)}>
@@ -3913,6 +4000,20 @@ export default function App() {
                 />
                 <span className="font-mono text-xs">{sensitivity.toFixed(1)}</span>
               </Field>
+              {listener ? null : (
+                <Field
+                  label="Live squelch dB"
+                  hint="Live copy and waterfall labels show a station only once its SNR reaches this, so an empty band prints nothing. Noise reads 0 to 2 dB; readable CW reads 4 dB and up. 0 shows everything the decoder follows."
+                >
+                  <input
+                    className={`${inputClass} w-16 font-mono`}
+                    inputMode="numeric"
+                    aria-label="Live squelch"
+                    value={prefs.liveSquelchDb}
+                    onChange={(event) => setPref("liveSquelchDb", Math.max(0, Math.min(30, Number(event.target.value) || 0)))}
+                  />
+                </Field>
+              )}
               <Field label="Noise blanker" hint="Silences static crashes and pops before decoding. Leave it off on a quiet band; try Low or Medium in summer QRN. High can nick the start of very loud, hard-keyed signals.">
                 <select
                   className={sel}
@@ -4063,8 +4164,8 @@ export default function App() {
                 setWaterfall((view) => (view.autoRange ? { ...view, wfAutoMinDb: low, wfAutoMaxDb: high } : { ...view, wfMinDb: low, wfMaxDb: high }))
               }
             />
-            <Field label="Frame rate" hint="How often the waterfall and spectrum are redrawn. Match display uses the monitor's own refresh rate; a lower cap saves power on long unattended runs or a Pi. Scroll speed is the lines per second below.">
-              <select className={sel} aria-label="Frame rate" value={prefs.maxFps} onChange={(event) => setPref("maxFps", Number(event.target.value))}>
+            <Field label="Frame rate" hint="How often the waterfall and spectrum are redrawn. Match display uses the monitor's own refresh rate. The desktop app starts at 30 fps, because redrawing can take a whole core on older graphics; a lower cap saves power on long unattended runs or a Pi. Scroll speed is the lines per second below.">
+              <select className={sel} aria-label="Frame rate" value={prefs.maxFps} onChange={(event) => setPrefs((old) => ({ ...old, maxFps: Number(event.target.value), maxFpsSet: true }))}>
                 {FPS_CHOICES.map((fps) => (
                   <option key={fps} value={fps}>
                     {fps === 0 ? "Match display" : `${fps} fps`}
@@ -4441,6 +4542,33 @@ export default function App() {
               />
             </div>
             {backupNote ? <p className="mt-3 text-xs text-ink">{backupNote}</p> : null}
+          </Group>
+        ) : null}
+        {settingsTab === "diagnostics" ? (
+          <Group title="Diagnostics">
+            <p className="mb-3 text-xs text-muted">
+              What the live decoder, the radio link and the spot port are doing, with the newest log lines. Copy it into a report. It refreshes every two seconds while this tab is open.
+            </p>
+            <div className="mb-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(diagText)
+                    .then(() => setDiagCopied(true))
+                    .catch(() => setDiagCopied(false))
+                }}
+              >
+                {diagCopied ? "Copied" : "Copy"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => downloadText(`fathom-diagnostics-${utcDate()}.txt`, diagText, "text/plain")}>
+                Save as file
+              </Button>
+            </div>
+            <pre aria-label="Diagnostics" className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded border border-white/10 bg-black/20 p-2 font-mono text-[11px] text-ink">
+              {diagText || "Collecting…"}
+            </pre>
           </Group>
         ) : null}
       </Drawer>

@@ -88,3 +88,15 @@ test("standing spot filters", async () => {
   assert.deepEqual(limitSpots(rows, { ...all, minSnrDb: 10 }).map((r) => r.callsign), ["A1A", "B2B"])
   assert.deepEqual(limitSpots(rows, { ...all, wpmMin: 26, wpmMax: 35 }).map((r) => r.callsign), ["B2B"])
 })
+
+test("the desktop app caps the frame rate at 30 until the operator picks one", () => {
+  // A saved 0 from before there was a choice is the old default.
+  assert.equal(readPrefs(JSON.stringify({ maxFps: 0 }), true).maxFps, 30)
+  assert.equal(readPrefs(null, true).maxFps, 30)
+  assert.equal(readPrefs(null, false).maxFps, 0)
+  // Any rate the operator chose is kept, Match display included.
+  assert.equal(readPrefs(JSON.stringify({ maxFps: 0, maxFpsSet: true }), true).maxFps, 0)
+  assert.equal(readPrefs(JSON.stringify({ maxFps: 60 }), true).maxFps, 60)
+  assert.equal(readPrefs(null).liveSquelchDb, 3)
+  assert.equal(readPrefs(JSON.stringify({ liveSquelchDb: 0 })).liveSquelchDb, 0)
+})

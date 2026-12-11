@@ -938,6 +938,7 @@ dependencies = [
  "fathom-pskreporter",
  "fathom-rig",
  "fathom-telnet",
+ "log",
  "parking_lot",
  "serde",
  "serde_json",
@@ -964,6 +965,7 @@ name = "fathom-rig"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "log",
  "serde",
  "serialport",
  "windows-sys 0.61.2",

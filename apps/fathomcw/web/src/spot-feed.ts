@@ -181,3 +181,45 @@ export async function pollContactLog(since: number): Promise<LogStatus | null> {
     return null
   }
 }
+
+/** The page's live decode counters, for SKIMMER/SETT. Kept by the desktop shell. */
+export type DecodeStats = {
+  heard: number
+  shown: number
+  chars: number
+  unconfirmed: number
+  levelDbfs: number | null
+  squelchDb: number
+}
+
+export async function reportDecodeStats(stats: DecodeStats): Promise<void> {
+  const invoke = invoker()
+  if (!invoke) return
+  try {
+    await invoke("report_decode_stats", { stats })
+  } catch {
+    // An older shell has no counters.
+  }
+}
+
+/** What Settings → Diagnostics shows: the shell's log and counters. */
+export type ShellDiagnostics = {
+  version: string
+  os: string
+  logFile: string | null
+  log: string[]
+  cat: { state: string; mode?: string | null; frequencyHz?: number | null; cwPitchHz?: number | null; error?: string | null; link?: string | null }
+  rigctld: { state: string; pid?: number | null; restarts: number; error?: string | null; log: string[]; program?: string | null; version?: string | null }
+  spots: { sent: number; repeats: number }
+  clients: number
+}
+
+export async function readDiagnostics(): Promise<ShellDiagnostics | null> {
+  const invoke = invoker()
+  if (!invoke) return null
+  try {
+    return (await invoke("diagnostics")) as ShellDiagnostics
+  } catch {
+    return null
+  }
+}

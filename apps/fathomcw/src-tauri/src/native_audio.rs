@@ -142,6 +142,7 @@ impl NativeCapture {
             if token.is_none() || running.as_ref().map(Running::token) == token {
                 if let Some(run) = running.take() {
                     run.halt();
+                    log::info!("audio input stopped");
                 }
             }
         }
@@ -170,8 +171,15 @@ impl NativeCapture {
                 .next_token
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                 + 1;
-            let run = open_backend(device, rate, channels, token, samples, status)?;
+            let run = match open_backend(device, rate, channels, token, samples, status) {
+                Ok(run) => run,
+                Err(err) => {
+                    log::warn!("audio input {device} did not open: {err}");
+                    return Err(err);
+                }
+            };
             let (sample_rate, channels) = run.rate_and_channels();
+            log::info!("audio input {device} started: {sample_rate} Hz, {channels} channel(s)");
             let started = NativeStarted {
                 token,
                 sample_rate,
@@ -1108,6 +1116,7 @@ mod portable {
             if lost > reported && last_report.elapsed() >= Duration::from_secs(1) {
                 reported = lost;
                 last_report = Instant::now();
+                log::warn!("audio input dropped {lost} frames so far: the page fell behind");
                 let _ = status.send(NativeStatus::Dropped { frames: lost });
             }
             match feed.events.recv_timeout(Duration::from_millis(100)) {

@@ -12,6 +12,8 @@ export interface UiSettings {
   transverterKhz: number
   /** Reference calibration, parts per million. */
   ppm: number
+  /** Use the CW pitch the radio reports over CAT, when it reports one. */
+  pitchFromRadio: boolean
 }
 
 /** Impulse blanker on the incoming audio. Off unless the operator turns it on. */
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   noiseBlanker: "off",
   transverterKhz: 0,
   ppm: 0,
+  pitchFromRadio: true,
 }
 
 const SIDEBANDS = new Set(["auto", "cw", "cw-r", "usb", "lsb"])
@@ -53,6 +56,7 @@ export function readSettings(raw: string | null): UiSettings {
         : DEFAULT_SETTINGS.noiseBlanker,
       transverterKhz: finiteNumber(parsed.transverterKhz, 0),
       ppm: Math.max(-200, Math.min(200, finiteNumber(parsed.ppm, 0))),
+      pitchFromRadio: typeof parsed.pitchFromRadio === "boolean" ? parsed.pitchFromRadio : DEFAULT_SETTINGS.pitchFromRadio,
     }
   } catch {
     return { ...DEFAULT_SETTINGS }
@@ -69,5 +73,6 @@ export function writeSettings(settings: UiSettings): string {
     noiseBlanker: settings.noiseBlanker,
     transverterKhz: settings.transverterKhz,
     ppm: settings.ppm,
+    pitchFromRadio: settings.pitchFromRadio,
   })
 }

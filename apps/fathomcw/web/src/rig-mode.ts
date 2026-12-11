@@ -49,3 +49,20 @@ export function rigModeNote(mode: string | null | undefined): string | null {
   if (!name || sidebandFromRig(name)) return null
   return `Radio mode ${name} has no sideband rule in Fathom; spots treat it as USB.`
 }
+
+/**
+ * The sideband and dial reference in use. "Auto" sideband follows the radio
+ * (`resolved`). "Auto" dial reference follows the sideband in use: a carrier
+ * dial for CW and CW-R, a suppressed-carrier dial for USB and LSB. So a
+ * sideband fixed to CW keeps a carrier dial while the radio sits in LSB.
+ */
+export function effectiveTune(
+  sideband: string,
+  dialReference: string,
+  resolved: { sideband: string; dial: string },
+): { sideband: string; dialReference: string } {
+  const side = sideband === "auto" ? resolved.sideband : sideband
+  if (dialReference !== "auto") return { sideband: side, dialReference }
+  if (sideband === "auto") return { sideband: side, dialReference: resolved.dial }
+  return { sideband: side, dialReference: side === "cw" || side === "cw-r" ? "carrier" : "suppressed" }
+}

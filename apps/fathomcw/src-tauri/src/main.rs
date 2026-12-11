@@ -9,6 +9,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod applog;
 mod capture_loop;
 mod contact_log;
 mod managed_rig;
@@ -18,7 +19,7 @@ mod theme;
 
 use std::path::PathBuf;
 
-use fathom_core::{round_spot_khz, BandSource, Sideband, Tune};
+use fathom_core::round_spot_khz;
 use fathom_rig::{
     cat_presets as preset_list, choose_cat_link, read_cat_setting, serial_ports, write_cat_setting,
     CatWatch, Radio, RadioLink,
@@ -48,50 +49,45 @@ struct QsyResponse {
     frequency_hz: f64,
     rf_hz: f64,
     spot_khz: f64,
+    /// The radio's mode after the move.
+    mode: Option<String>,
 }
 
 #[tauri::command]
 async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyResponse, String> {
-    // "Auto" follows the radio's mode, so USB, LSB and their data modes get
-    // the pitch offset a CW dial does not.
-    let sideband = if body.sideband.trim().eq_ignore_ascii_case("auto") {
-        // Read the mode now: the poll can be a second old, and a click right
-        // after PKTLSB -> CW used the LSB offset.
-        let watch = state.watch.clone();
-        let fresh = tauri::async_runtime::spawn_blocking(move || watch.mode_now())
-            .await
-            .ok()
-            .flatten();
-        auto_sideband(fresh.or_else(|| state.watch.snapshot().mode).as_deref())
-    } else {
-        body.sideband.clone()
+    let choice = spots::TuneChoice {
+        pitch_hz: body.pitch_hz,
+        sideband: body.sideband.clone(),
+        dial_reference: body.dial_reference.clone(),
     };
-    let mut tune = Tune::from_labels(body.pitch_hz, &sideband, &body.dial_reference, false)?;
-    // A CAT radio is a dial, even when the spot was measured on an IQ file.
-    tune.source = BandSource::Audio;
-    let dial = tune.qsy_hz(body.rf_hz);
+    choice.resolve(None)?;
     let watch = state.watch.clone();
-    // The window thread must not wait on a SYN retry. The CAT thread does.
-    tauri::async_runtime::spawn_blocking(move || watch.qsy(dial))
-        .await
-        .map_err(|err| err.to_string())??;
+    // The mode is read fresh before the move (a click right after PKTLSB ->
+    // CW used the LSB offset) and again after it, for a radio whose band
+    // memory changes the mode. The window thread must not wait on CAT.
+    let rf_hz = body.rf_hz;
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        spots::qsy_radio(&watch, &choice, rf_hz, spots::BAND_MEMORY_SETTLE)
+    })
+    .await
+    .map_err(|err| err.to_string())?;
+    match &done {
+        Ok(done) => log::info!(
+            "QSY to {:.1} kHz: dial {:.0} Hz, mode {}",
+            rf_hz / 1000.0,
+            done.dial_hz,
+            done.mode.as_deref().unwrap_or("unknown")
+        ),
+        Err(err) => log::warn!("QSY to {:.1} kHz failed: {err}", rf_hz / 1000.0),
+    }
+    let done = done?;
     Ok(QsyResponse {
         ok: true,
-        frequency_hz: dial,
+        frequency_hz: done.dial_hz,
         rf_hz: body.rf_hz,
         spot_khz: round_spot_khz(body.rf_hz),
+        mode: done.mode,
     })
-}
-
-/// The sideband label "Auto" stands for with the radio in `mode`.
-fn auto_sideband(mode: Option<&str>) -> String {
-    match Sideband::auto_for_rig(mode) {
-        Sideband::Cw => "cw",
-        Sideband::CwR => "cw-r",
-        Sideband::Usb => "usb",
-        Sideband::Lsb => "lsb",
-    }
-    .to_string()
 }
 
 #[tauri::command]
@@ -144,6 +140,7 @@ async fn cat_test(cat: String) -> CatStatus {
             frequency_hz: Some(hz),
             mode_note: fathom_core::rig_mode_note(Some(&mode)),
             mode: Some(mode),
+            cw_pitch_hz: None,
             band: Some(band_name(hz / 1000.0).into()),
             error: None,
             link: Some(cat),
@@ -204,6 +201,7 @@ fn status_from(snap: &fathom_rig::CatSnapshot, overridden: bool) -> CatStatus {
         link: snap.link.clone(),
         frequency_hz: snap.frequency_hz,
         mode: snap.mode.clone(),
+        cw_pitch_hz: snap.cw_pitch_hz,
         mode_note: fathom_core::rig_mode_note(snap.mode.as_deref()),
         band,
         error: snap.error.clone(),
@@ -228,6 +226,8 @@ struct CatStatus {
     link: Option<String>,
     frequency_hz: Option<f64>,
     mode: Option<String>,
+    /// The radio's CW pitch in hertz, when the link can read it.
+    cw_pitch_hz: Option<f64>,
     /// Set when the radio's mode has no sideband rule and spots assume USB.
     mode_note: Option<String>,
     band: Option<String>,
@@ -245,6 +245,7 @@ impl CatStatus {
             link: None,
             frequency_hz: None,
             mode: None,
+            cw_pitch_hz: None,
             mode_note: None,
             band: None,
             error: Some(reason.clone()),
@@ -292,9 +293,14 @@ struct TuneRequest {
 #[tauri::command]
 fn spot_set_tune(desk: State<'_, SpotDesk>, tune: TuneRequest) -> Result<(), String> {
     let map = spots::DialMap { transverter_khz: tune.transverter_khz, ppm: tune.ppm };
-    let tune = Tune::from_labels(tune.pitch_hz, &tune.sideband, &tune.dial_reference, false)?;
-    desk.set_tune(tune, map);
-    Ok(())
+    desk.set_tune(
+        spots::TuneChoice {
+            pitch_hz: tune.pitch_hz,
+            sideband: tune.sideband,
+            dial_reference: tune.dial_reference,
+        },
+        map,
+    )
 }
 
 #[derive(Deserialize)]
@@ -323,6 +329,79 @@ fn psk_status(desk: State<'_, SpotDesk>) -> fathom_pskreporter::PskStatus {
 #[tauri::command]
 fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> usize {
     desk.publish(&spots)
+}
+
+/// The page's live decode counters, for `SKIMMER/SETT` and diagnostics.
+#[tauri::command]
+fn report_decode_stats(desk: State<'_, SpotDesk>, stats: spots::DecodeStats) {
+    desk.set_decode_stats(stats);
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Diagnostics {
+    version: &'static str,
+    os: &'static str,
+    log_file: Option<String>,
+    log: Vec<String>,
+    cat: CatStatus,
+    rigctld: fathom_rig::RigctldStatus,
+    spots: spots::SpotCounters,
+    clients: usize,
+}
+
+/// Everything Settings → Diagnostics shows and copies.
+#[tauri::command]
+fn diagnostics(
+    state: State<'_, ShellRadio>,
+    desk: State<'_, SpotDesk>,
+    rig: State<'_, managed_rig::ManagedRig>,
+) -> Diagnostics {
+    let overridden = std::env::var("FATHOM_CAT").is_ok_and(|text| !text.trim().is_empty());
+    Diagnostics {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        log_file: applog::file_path().map(|path| path.display().to_string()),
+        log: applog::recent(),
+        cat: status_from(&state.watch.snapshot(), overridden),
+        rigctld: rig.status(),
+        spots: desk.counters(),
+        clients: desk.status().clients,
+    }
+}
+
+/// The parts of a CAT snapshot whose change is worth a log line.
+type CatLogKey = (String, Option<String>, Option<String>, Option<f64>);
+
+/// Writes CAT connects, drops and mode changes to the log.
+fn log_cat_changes(watch: CatWatch) {
+    let _ = std::thread::Builder::new()
+        .name("fathom-cat-log".into())
+        .spawn(move || {
+            let mut last: Option<CatLogKey> = None;
+            loop {
+                let snap = watch.snapshot();
+                let now = (snap.state.clone(), snap.mode.clone(), snap.error.clone(), snap.cw_pitch_hz);
+                if last.as_ref() != Some(&now) {
+                    match snap.state.as_str() {
+                        "connected" => log::info!(
+                            "CAT connected ({}): {} Hz, mode {}, CW pitch {}",
+                            snap.detail.as_deref().unwrap_or("radio"),
+                            snap.frequency_hz.map_or("?".into(), |hz| format!("{hz:.0}")),
+                            snap.mode.as_deref().unwrap_or("?"),
+                            snap.cw_pitch_hz.map_or("not read".into(), |hz| format!("{hz:.0} Hz"))
+                        ),
+                        "off" => log::info!("CAT off"),
+                        other => log::warn!(
+                            "CAT {other}: {}",
+                            snap.error.as_deref().unwrap_or("no answer yet")
+                        ),
+                    }
+                    last = Some(now);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        });
 }
 
 /// The operator clicked a call: loggers on the spot port get the skimmer
@@ -473,12 +552,20 @@ fn is_app_origin(uri: &str) -> bool {
 }
 
 fn main() {
+    applog::init(applog::log_dir());
+    log::info!(
+        "Fathom {} starting on {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let saved = read_cat_setting(&cat_file());
     let link = choose_cat_link(
         std::env::var("FATHOM_CAT").ok().as_deref(),
         saved.as_deref(),
     );
     let watch = CatWatch::start(link);
+    log_cat_changes(watch.clone());
     let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
@@ -520,6 +607,8 @@ fn main() {
             spot_set_tune,
             publish_spots,
             spot_click,
+            report_decode_stats,
+            diagnostics,
             log_listen,
             log_poll,
             native_inputs,
@@ -538,6 +627,7 @@ fn main() {
     app.run(move |_, event| {
         // A rigctld Fathom started goes when Fathom does; one it found running stays.
         if let tauri::RunEvent::Exit = event {
+            log::info!("Fathom closing");
             managed.stop();
         }
     });
@@ -560,20 +650,22 @@ mod tests {
 
     #[test]
     fn auto_follows_the_radio_mode_including_data_modes() {
-        assert_eq!(auto_sideband(Some("CW")), "cw");
-        assert_eq!(auto_sideband(Some("CWR")), "cw-r");
-        assert_eq!(auto_sideband(Some("USB")), "usb");
-        assert_eq!(auto_sideband(Some("PKTUSB")), "usb");
-        assert_eq!(auto_sideband(Some("PKTLSB")), "lsb");
-        assert_eq!(auto_sideband(Some("FM")), "usb");
-        assert_eq!(auto_sideband(Some("RTTY")), "lsb");
-        assert_eq!(auto_sideband(Some("SOMETHING-NEW")), "usb");
-        assert_eq!(auto_sideband(None), "cw");
+        use fathom_core::{Sideband, Tune};
+        let side = |mode: Option<&str>| Tune::for_radio(600.0, "auto", "auto", mode).unwrap().sideband;
+        assert_eq!(side(Some("CW")), Sideband::Cw);
+        assert_eq!(side(Some("CWR")), Sideband::CwR);
+        assert_eq!(side(Some("USB")), Sideband::Usb);
+        assert_eq!(side(Some("PKTUSB")), Sideband::Usb);
+        assert_eq!(side(Some("PKTLSB")), Sideband::Lsb);
+        assert_eq!(side(Some("FM")), Sideband::Usb);
+        assert_eq!(side(Some("RTTY")), Sideband::Lsb);
+        assert_eq!(side(Some("SOMETHING-NEW")), Sideband::Usb);
+        assert_eq!(side(None), Sideband::Cw);
         // A USB-D dial at 7025.4 kHz hears a 600 Hz tone from 7026.0 kHz, and
         // a click on that station puts the dial back there.
-        let tune = Tune::from_labels(600.0, &auto_sideband(Some("PKTUSB")), "auto", false).unwrap();
+        let tune = Tune::for_radio(600.0, "auto", "auto", Some("PKTUSB")).unwrap();
         assert!((tune.qsy_hz(7_026_000.0) - 7_025_400.0).abs() < 1e-6);
-        let tune = Tune::from_labels(600.0, &auto_sideband(Some("PKTLSB")), "auto", false).unwrap();
+        let tune = Tune::for_radio(600.0, "auto", "auto", Some("PKTLSB")).unwrap();
         assert!((tune.qsy_hz(7_026_000.0) - 7_026_600.0).abs() < 1e-6);
     }
 }
