@@ -326,6 +326,8 @@ cd ../src-tauri
 cargo tauri build
 ```
 
+On macOS and Linux, `./scripts/build-desktop.sh` runs everything after the `cargo install` line, in order. Run it after every pull: `cargo tauri build` rebuilds the web UI but not the WASM decoder, so skipping `build-wasm.sh` ships the old decoder without an error. Arguments go to `cargo tauri build`, for example `./scripts/build-desktop.sh --bundles deb` or `--no-bundle` for the binary alone.
+
 `cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not yet code-signed or notarized.
 
 ### Command line

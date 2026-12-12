@@ -56,6 +56,8 @@ cargo install tauri-cli --version "^2"
 cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 ```
 
+`scripts/build-desktop.sh` runs those three steps. Use it after every pull, because `cargo tauri build` does not rebuild the WASM package and would ship the old decoder.
+
 ## Testing
 
 CI is not running right now, so run these locally and paste the results in the pull request:
