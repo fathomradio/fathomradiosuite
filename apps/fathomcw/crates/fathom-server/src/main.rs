@@ -359,6 +359,10 @@ struct AppState {
     telnet_ready: Arc<AtomicBool>,
     telnet_clients: Arc<AtomicUsize>,
     last_sample_ms: AtomicU64,
+    /// When the input last went to "running", in Unix ms.
+    running_since_ms: AtomicU64,
+    /// The stall watchdog has reported the current stall.
+    stall_reported: AtomicBool,
     /// Audio waiting for the live decoder, while one is running.
     live_queue: Mutex<Option<Arc<LiveQueue>>>,
     /// PSK Reporter uploads; off unless turned on.
@@ -771,6 +775,8 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         telnet_ready: Arc::clone(&telnet_ready),
         telnet_clients: Arc::clone(&telnet_clients),
         last_sample_ms: AtomicU64::new(0),
+        running_since_ms: AtomicU64::new(0),
+        stall_reported: AtomicBool::new(false),
         live_queue: Mutex::new(None),
         psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
         psk_grid: Mutex::new(args.grid.clone()),
@@ -829,6 +835,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     });
 
     spawn_cat_poll(state.clone());
+    spawn_stall_watch(state.clone());
 
     if args.audio || args.audio_device.is_some() {
         if let Err(err) = switch_audio(&state, args.audio_device.clone()).await {
@@ -1382,6 +1389,9 @@ fn next_delay(current: Duration) -> Duration {
 
 fn set_input(state: &AppState, kind: &str, status: &str, error: Option<String>) {
     let mut input = state.input.lock();
+    if status == "running" && input.state != "running" {
+        state.running_since_ms.store(unix_now_ms(), Ordering::Relaxed);
+    }
     input.kind = kind.into();
     input.state = status.into();
     input.error = error;
@@ -1389,6 +1399,82 @@ fn set_input(state: &AppState, kind: &str, status: &str, error: Option<String>) 
 
 fn note_sample(state: &AppState) {
     state.last_sample_ms.store(unix_now_ms(), Ordering::Relaxed);
+}
+
+/// A running source that has delivered no audio for this long is stalled.
+/// Decoding runs in batches up to two seconds behind, so a busy band can
+/// leave a few seconds between updates on its own.
+const STALL_MS: u64 = 5_000;
+
+/// The input's state for health and the page: "stalled" when it says it is
+/// running but no audio has been decoded for [`STALL_MS`].
+fn source_state(state: &AppState) -> String {
+    let input = state.input.lock().state.clone();
+    stalled_label(&input, state)
+}
+
+fn stalled_label(input_state: &str, state: &AppState) -> String {
+    if input_state == "running" && stalled_for_ms(state).is_some() {
+        "stalled".into()
+    } else {
+        input_state.to_string()
+    }
+}
+
+/// How long a running source has gone without audio, once that is past
+/// [`STALL_MS`]. Counted from the last sample, or from when the source
+/// started if none has arrived since.
+fn stalled_for_ms(state: &AppState) -> Option<u64> {
+    let since = state
+        .last_sample_ms
+        .load(Ordering::Relaxed)
+        .max(state.running_since_ms.load(Ordering::Relaxed));
+    if since == 0 {
+        return None;
+    }
+    let age = unix_now_ms().saturating_sub(since);
+    (age > STALL_MS).then_some(age)
+}
+
+/// Once a second: log a stall once when it starts and once when audio comes
+/// back, and tell the page so it can show a banner.
+fn spawn_stall_watch(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            check_stall(&state);
+        }
+    });
+}
+
+/// Reports a change between stalled and not stalled. Returns the message
+/// sent to the page, if any.
+fn check_stall(state: &AppState) -> Option<Value> {
+    let running = state.input.lock().state == "running";
+    let stalled = if running { stalled_for_ms(state) } else { None };
+    let was = state.stall_reported.load(Ordering::Relaxed);
+    if stalled.is_some() == was {
+        return None;
+    }
+    state.stall_reported.store(stalled.is_some(), Ordering::Relaxed);
+    let kind = state.input.lock().kind.clone();
+    match stalled {
+        Some(age) => tracing::warn!(
+            source = %kind,
+            last_sample_age_ms = age,
+            "no audio from the source; it is stalled"
+        ),
+        None => tracing::info!(source = %kind, "audio is arriving again"),
+    }
+    let message = json!({
+        "type": "source",
+        "source": kind,
+        "sourceState": source_state(state),
+        "lastSampleAgeMs": sample_age_ms(state),
+    });
+    let _ = state.live.send(message.to_string());
+    Some(message)
 }
 
 fn sample_age_ms(state: &AppState) -> Option<u64> {
@@ -1493,11 +1579,12 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
     } else {
         "starting"
     };
+    let source_state = stalled_label(&input.state, &state);
     Json(json!({
-        "ok": true,
+        "ok": source_state != "stalled",
         "name": "fathom",
         "source": input.kind,
-        "sourceState": input.state,
+        "sourceState": source_state,
         "sourceError": input.error,
         "audioDevice": audio.device,
         "audio": {
@@ -2229,9 +2316,9 @@ async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> im
         use axum::extract::ws::Message;
         let mut live = state.live.subscribe();
         let (source_kind, source_state, audio_device) = {
-            let input = state.input.lock();
+            let kind = state.input.lock().kind.clone();
             let device = state.audio.lock().device.clone();
-            (input.kind.clone(), input.state.clone(), device)
+            (kind, source_state(&state), device)
         };
         let hello = json!({
             "type": "hello",
@@ -3023,6 +3110,8 @@ mod tests {
             telnet_ready: Arc::new(AtomicBool::new(true)),
             telnet_clients: Arc::new(AtomicUsize::new(0)),
             last_sample_ms: AtomicU64::new(0),
+            running_since_ms: AtomicU64::new(0),
+            stall_reported: AtomicBool::new(false),
         live_queue: Mutex::new(None),
             psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
             psk_grid: Mutex::new(String::new()),
@@ -3305,6 +3394,41 @@ mod tests {
         assert_eq!(value["marks"][0]["code"], "DUPE");
     }
 
+    #[test]
+    fn a_running_source_with_no_audio_is_reported_stalled_once() {
+        let state = test_state();
+        set_input(&state, "audio input", "running", None);
+        note_sample(&state);
+        assert_eq!(source_state(&state), "running");
+        assert!(check_stall(&state).is_none());
+        // Six seconds with nothing.
+        let old = unix_now_ms() - 6_000;
+        state.last_sample_ms.store(old, Ordering::Relaxed);
+        state.running_since_ms.store(old, Ordering::Relaxed);
+        assert_eq!(source_state(&state), "stalled");
+        let sent = check_stall(&state).expect("stall reported");
+        assert_eq!(sent["type"], "source");
+        assert_eq!(sent["sourceState"], "stalled");
+        assert!(sent["lastSampleAgeMs"].as_u64().unwrap() >= 6_000);
+        assert!(check_stall(&state).is_none(), "reported once");
+        // Audio again.
+        note_sample(&state);
+        assert_eq!(source_state(&state), "running");
+        let back = check_stall(&state).expect("recovery reported");
+        assert_eq!(back["sourceState"], "running");
+        assert!(check_stall(&state).is_none());
+        // A source that never delivered anything stalls too.
+        let state = test_state();
+        set_input(&state, "stdin pcm", "running", None);
+        state
+            .running_since_ms
+            .store(unix_now_ms() - 10_000, Ordering::Relaxed);
+        assert_eq!(source_state(&state), "stalled");
+        // An idle source is not stalled.
+        set_input(&state, "stdin pcm", "idle", Some("stdin closed".into()));
+        assert_eq!(source_state(&state), "idle");
+    }
+
     #[tokio::test]
     async fn health_reports_source_audio_cat_and_telnet() {
         let state = test_state();
@@ -3333,6 +3457,8 @@ mod tests {
         let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
         let value: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["source"], "audio input");
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["sourceState"], "running");
         assert_eq!(value["audio"]["state"], "running");
         assert_eq!(value["audio"]["device"], "test");
         assert_eq!(value["cat"]["state"], "off");

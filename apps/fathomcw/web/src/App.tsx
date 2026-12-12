@@ -234,6 +234,8 @@ export default function App() {
   const [listener, setListener] = useState(false)
   // What the listener captures from ("rtl_tcp", "stdin pcm", "audio input") and the call it spots as.
   const [serverSource, setServerSource] = useState("")
+  // The listener's source says it is running but no audio has arrived.
+  const [serverStalled, setServerStalled] = useState(false)
   const [serverCall, setServerCall] = useState("")
   // The dial box while it is being typed in, so "7030." keeps its point.
   const [dialDraft, setDialDraft] = useState<string | null>(null)
@@ -460,7 +462,12 @@ export default function App() {
               dial: message.tune?.dial === "carrier" || message.tune?.dial === "suppressed" ? message.tune.dial : current.dial,
             }))
           }
+          if (message.type === "source") {
+            setServerStalled(message.sourceState === "stalled")
+            return
+          }
           if (message.type === "hello") {
+            setServerStalled(message.sourceState === "stalled")
             if (typeof message.dialKhz === "number") setDialKhz(message.dialKhz)
             const source = message.source ?? body.source ?? "server"
             setServerSource(source)
@@ -3647,6 +3654,12 @@ export default function App() {
           </label>
         </section>
       ) : null}
+      {listener && serverStalled && !live ? (
+        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert">
+          No audio is arriving from the receiver{serverSource ? ` (${serverSource})` : ""}. Check the sound card, cable or radio.
+          Fathom carries on as soon as audio comes back.
+        </div>
+      ) : null}
       {inputLost ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber">
           Input lost ({inputLost}). Fathom will listen again when that device comes back.
@@ -4670,6 +4683,7 @@ interface LiveCapture {
 type LiveMessage = {
   type?: string
   source?: string
+  sourceState?: string
   dialKhz?: number
   tune?: { sideband?: string; dial?: string }
   analysis?: Analysis
