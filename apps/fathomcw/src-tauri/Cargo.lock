@@ -958,6 +958,7 @@ dependencies = [
  "fathom-pskreporter",
  "fathom-rig",
  "fathom-telnet",
+ "glib",
  "log",
  "parking_lot",
  "serde",

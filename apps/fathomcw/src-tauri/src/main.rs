@@ -565,7 +565,17 @@ fn is_app_origin(uri: &str) -> bool {
     cfg!(debug_assertions) && origin == "http://127.0.0.1:43117"
 }
 
+/// The window's application name on Linux. Wayland desktops look up the
+/// installed `Fathom.desktop` (and its icon) by this name, and X11 desktops
+/// match it against `StartupWMClass` in that file.
+#[cfg(target_os = "linux")]
+const LINUX_APP_NAME: &str = "Fathom";
+
 fn main() {
+    // Before GTK starts, which would otherwise name the window after the
+    // executable (fathom-desktop) and leave it without an icon on Wayland.
+    #[cfg(target_os = "linux")]
+    glib::set_prgname(Some(LINUX_APP_NAME));
     applog::init(applog::log_dir());
     log::info!(
         "Fathom {} starting on {} ({})",
