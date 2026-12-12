@@ -27,8 +27,8 @@ pub use channel::{Channel, ChannelConfig};
 pub use complex::Complex;
 pub use error::SimError;
 pub use harness::{
-    measure, prepare, score, Burst, FskReceiver, Measurement, Modem, ReferenceFsk, StreamReceiver,
-    StreamingModem, Trial,
+    measure, prepare, score, Burst, FskReceiver, FskSoftReceiver, Measurement, Modem, ReferenceFsk,
+    StreamReceiver, StreamingModem, Trial,
 };
 pub use hilbert::AnalyticSignal;
 pub use qrm::{Interferer, Keying, Qrm};

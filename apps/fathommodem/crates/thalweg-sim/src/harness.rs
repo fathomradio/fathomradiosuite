@@ -315,6 +315,70 @@ impl StreamingModem for ReferenceFsk {
     }
 }
 
+/// Soft-decision stream receiver for [`ReferenceFsk`], for measuring
+/// codes with the harness.
+///
+/// For each symbol it gives a log-likelihood ratio, positive for a 0
+/// bit: the difference of the two tone energies over the noise energy
+/// in one tone. The noise energy is a running average of the weaker
+/// tone's energy over about 32 symbols, so the values shrink during a
+/// fade. Like [`FskReceiver`], it assumes symbol timing.
+#[derive(Clone, Debug)]
+pub struct FskSoftReceiver {
+    modem: ReferenceFsk,
+    pending: Vec<f64>,
+    next_start: usize,
+    noise: Option<f64>,
+}
+
+impl FskSoftReceiver {
+    /// Weight of each new symbol in the noise average.
+    const NOISE_WEIGHT: f64 = 1.0 / 32.0;
+    /// Largest LLR magnitude returned.
+    const LIMIT: f64 = 64.0;
+
+    /// Take the next block of samples and append one LLR per completed
+    /// symbol to `llrs`. Blocks continue where the previous one ended.
+    pub fn push(&mut self, samples: &[f64], llrs: &mut Vec<f32>) {
+        let sps = self.modem.samples_per_symbol;
+        self.pending.extend_from_slice(samples);
+        let whole = self.pending.len() / sps * sps;
+        for symbol in self.pending[..whole].chunks_exact(sps) {
+            let zero = self
+                .modem
+                .tone_energy(symbol, self.next_start, ReferenceFsk::ZERO_HZ);
+            let one = self
+                .modem
+                .tone_energy(symbol, self.next_start, ReferenceFsk::ONE_HZ);
+            self.next_start += sps;
+            let weaker = zero.min(one);
+            let noise = match self.noise {
+                Some(noise) => noise + Self::NOISE_WEIGHT * (weaker - noise),
+                None => weaker,
+            };
+            self.noise = Some(noise);
+            // Keep a floor so a noiseless channel gives large, finite values.
+            let floor = 1e-9 * (zero + one) + f64::MIN_POSITIVE;
+            let llr = (zero - one) / noise.max(floor);
+            llrs.push(llr.clamp(-Self::LIMIT, Self::LIMIT) as f32);
+        }
+        self.pending.drain(..whole);
+    }
+}
+
+impl ReferenceFsk {
+    /// A soft-decision receiver at the start of a stream.
+    #[must_use]
+    pub fn soft_receiver(&self) -> FskSoftReceiver {
+        FskSoftReceiver {
+            modem: self.clone(),
+            pending: Vec::with_capacity(self.samples_per_symbol),
+            next_start: 0,
+            noise: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{measure, prepare, Modem, ReferenceFsk, StreamReceiver, StreamingModem, Trial};
@@ -380,6 +444,41 @@ mod tests {
         }
         assert_eq!(streamed, batch);
         assert!(batch.iter().zip(&burst.bits).any(|(a, b)| a != b));
+    }
+
+    #[test]
+    fn soft_decisions_agree_with_hard_ones() {
+        let mut modem = ReferenceFsk::new(8000).expect("modem");
+        let mut config = ChannelConfig::clean(8000);
+        config.snr_db = Some(-8.0);
+        let trial = Trial {
+            bit_count: 400,
+            frame_bits: 50,
+            seed: 11,
+        };
+        let (burst, mut channel) = prepare(&mut modem, &config, trial).expect("prepare");
+        let rx = channel.run(&burst.tx);
+        let hard = modem.demodulate(&rx, burst.bits.len());
+        let mut soft = Vec::new();
+        let mut receiver = modem.soft_receiver();
+        for block in rx.chunks(53) {
+            receiver.push(block, &mut soft);
+        }
+        assert_eq!(soft.len(), hard.len());
+        for (llr, bit) in soft.iter().zip(&hard) {
+            assert_eq!(*llr < 0.0, *bit);
+        }
+        // Wrong decisions are less confident than right ones on average.
+        let mean = |right: bool| {
+            let picked: Vec<f32> = soft
+                .iter()
+                .zip(hard.iter().zip(&burst.bits))
+                .filter(|(_, (h, b))| (h == b) == right)
+                .map(|(l, _)| l.abs())
+                .collect();
+            picked.iter().sum::<f32>() / picked.len().max(1) as f32
+        };
+        assert!(mean(false) < 0.5 * mean(true));
     }
 
     #[test]

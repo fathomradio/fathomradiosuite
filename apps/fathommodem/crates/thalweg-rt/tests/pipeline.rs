@@ -271,3 +271,82 @@ fn the_pipeline_measures_the_same_as_the_batch_harness() {
         }
     }
 }
+
+#[test]
+fn coded_trials_match_threaded_single_and_batch() {
+    use thalweg_fec::{BlockSize, LdpcCode, Rate};
+    use thalweg_rt::sim::{measure_coded_pipelined, CodedFsk};
+
+    let fsk = ReferenceFsk::new(8000).expect("modem");
+    let code = LdpcCode::new(Rate::R1_2, BlockSize::Short);
+    let mut modem = CodedFsk::new(fsk, code, 2, 20).expect("coded modem");
+    let mut config = ChannelConfig::clean(8000);
+    config.fading = Some(Profile::Moderate.params());
+    config.snr_db = Some(-4.0);
+    // Not a whole number of frames, so the last one is padded.
+    let trial = Trial {
+        bit_count: 2000,
+        frame_bits: 384,
+        seed: 21,
+    };
+    let batch = measure(&mut modem, &config, trial).expect("batch");
+    let quiet = |_: OverrunEvent| {};
+    let single = RuntimeConfig {
+        threading: Threading::Single,
+        ..RuntimeConfig::default()
+    };
+    let (m1, s1, r1) =
+        measure_coded_pipelined(&mut modem, &config, trial, &single, 0, None, &quiet)
+            .expect("single");
+    let (m2, s2, r2) = measure_coded_pipelined(
+        &mut modem,
+        &config,
+        trial,
+        &RuntimeConfig::default(),
+        3,
+        None,
+        &quiet,
+    )
+    .expect("threaded");
+    assert_eq!(m1, batch);
+    assert_eq!(m2, batch);
+    assert_eq!(s1, s2);
+    // 2000 bits in frames of two 384-bit codewords: three frames.
+    assert_eq!(s1.codewords, 6);
+    assert!(batch.bit_errors < batch.bits / 2);
+    assert_eq!(r1.threads.len(), 1);
+    // Source, three stages, three decoder workers.
+    assert_eq!(r2.threads.len(), 7);
+    let decoded: u64 = r2.threads[4..].iter().map(|t| t.stages[0].items_out).sum();
+    assert_eq!(decoded, 6);
+}
+
+#[test]
+fn coding_beats_the_uncoded_modem_on_a_fading_channel() {
+    use thalweg_fec::{BlockSize, LdpcCode, Rate};
+    use thalweg_rt::sim::CodedFsk;
+
+    let mut config = ChannelConfig::clean(8000);
+    config.fading = Some(Profile::Good.params());
+    // The same Eb/N0 per information bit for both: 12 dB.
+    let trial = Trial {
+        bit_count: 4608,
+        frame_bits: 768,
+        seed: 5,
+    };
+    let mut plain = ReferenceFsk::new(8000).expect("modem");
+    config.snr_db = Some(12.0 - 10.0 * 30.0_f64.log10());
+    let uncoded = measure(&mut plain, &config, trial).expect("uncoded");
+    let code = LdpcCode::new(Rate::R1_2, BlockSize::Short);
+    let mut coded =
+        CodedFsk::new(ReferenceFsk::new(8000).expect("modem"), code, 4, 20).expect("coded modem");
+    config.snr_db = Some(12.0 - 10.0 * 60.0_f64.log10());
+    let with_code = measure(&mut coded, &config, trial).expect("coded");
+    assert!((with_code.eb_n0_db().expect("snr") - 12.0).abs() < 1e-9);
+    assert!(
+        with_code.bit_errors * 4 < uncoded.bit_errors,
+        "coded {} uncoded {}",
+        with_code.bit_errors,
+        uncoded.bit_errors
+    );
+}

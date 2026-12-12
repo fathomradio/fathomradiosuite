@@ -3,7 +3,7 @@
 //! Command-line entry point for the modem, the simulator, and the host interface.
 //!
 //! `sim` runs the channel simulator and the measurement harness through
-//! the threaded receive pipeline. `tx-file`, `rx`, and `serve` are
+//! the threaded receive pipeline, with or without the LDPC code. `tx-file`, `rx`, and `serve` are
 //! accepted and do not run the modem yet.
 
 #![forbid(unsafe_code)]
@@ -12,7 +12,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use thalweg_rt::{sim::measure_pipelined, OverrunEvent, PipelineReport, RuntimeConfig, Threading};
+use thalweg_fec::{BlockSize, LdpcCode, Rate};
+use thalweg_rt::sim::{measure_coded_pipelined, measure_pipelined, CodedFsk, DecodeStats};
+use thalweg_rt::{OverrunEvent, PipelineReport, RuntimeConfig, Threading};
 use thalweg_sim::{
     channel::DEFAULT_NOISE_BANDWIDTH_HZ, Channel, ChannelConfig, FadingParams, Interferer, Keying,
     Measurement, Profile, ReferenceFsk, SimError, Trial,
@@ -37,7 +39,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the channel simulator and report bit-error rate and throughput.
-    Sim(SimArgs),
+    Sim(Box<SimArgs>),
     /// Send a file as a broadcast.
     TxFile,
     /// Receive.
@@ -56,6 +58,42 @@ enum ChannelKind {
     Moderate,
     /// Two-path fading, 2 ms delay, 1 Hz spread.
     Poor,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CodeSize {
+    /// 768-bit codewords.
+    Short,
+    /// 1536-bit codewords.
+    Medium,
+    /// 2304-bit codewords.
+    Long,
+}
+
+impl CodeSize {
+    fn block_size(self) -> BlockSize {
+        match self {
+            Self::Short => BlockSize::Short,
+            Self::Medium => BlockSize::Medium,
+            Self::Long => BlockSize::Long,
+        }
+    }
+}
+
+/// The code the simulator uses, if any.
+#[derive(Clone, Copy)]
+struct Coding(Option<Rate>);
+
+fn parse_rate(text: &str) -> Result<Coding, String> {
+    let rate = match text.trim() {
+        "none" => None,
+        "1/2" => Some(Rate::R1_2),
+        "2/3" => Some(Rate::R2_3),
+        "3/4" => Some(Rate::R3_4),
+        "5/6" => Some(Rate::R5_6),
+        _ => return Err("expected none, 1/2, 2/3, 3/4 or 5/6".to_string()),
+    };
+    Ok(Coding(rate))
 }
 
 #[derive(Args)]
@@ -111,9 +149,27 @@ struct SimArgs {
     /// Bits sent at each SNR point.
     #[arg(long, default_value_t = 20_000)]
     bits: usize,
-    /// Bits per frame for the frame-error rate and throughput.
-    #[arg(long, default_value_t = 256)]
-    frame_bits: usize,
+    /// Bits per frame for the frame-error rate and throughput. Defaults
+    /// to 256, or with --fec to the information bits of one codeword.
+    #[arg(long)]
+    frame_bits: Option<usize>,
+    /// LDPC code rate: none, 1/2, 2/3, 3/4 or 5/6. With a code, the bits
+    /// are information bits and Eb/N0 is per information bit.
+    #[arg(long, value_name = "RATE", default_value = "none", value_parser = parse_rate)]
+    fec: Coding,
+    /// LDPC codeword length.
+    #[arg(long, value_enum, default_value = "long")]
+    fec_size: CodeSize,
+    /// Codewords interleaved together.
+    #[arg(long, value_name = "CODEWORDS", default_value_t = 1)]
+    interleave: usize,
+    /// Most LDPC decoder iterations per codeword.
+    #[arg(long, default_value_t = 20)]
+    ldpc_iterations: u32,
+    /// LDPC decoder threads. Defaults to the available cores, at most 4;
+    /// --single-thread decodes on the pipeline's thread.
+    #[arg(long, value_name = "N")]
+    decode_threads: Option<usize>,
     /// Audio sample rate, in hertz.
     #[arg(long, default_value_t = 8000)]
     sample_rate: u32,
@@ -227,29 +283,60 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             return Err("--pace must be a positive number".into());
         }
     }
-    let mut modem = ReferenceFsk::new(args.sample_rate).map_err(|e| e.to_string())?;
+    if args.interleave == 0 {
+        return Err("--interleave must be at least 1".into());
+    }
+    let fsk = ReferenceFsk::new(args.sample_rate).map_err(|e| e.to_string())?;
+    let mut coded = match args.fec.0 {
+        Some(rate) => Some(
+            CodedFsk::new(
+                fsk.clone(),
+                LdpcCode::new(rate, args.fec_size.block_size()),
+                args.interleave,
+                args.ldpc_iterations,
+            )
+            .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
+    let mut plain = fsk;
     let mut config = ChannelConfig::clean(args.sample_rate);
     config.fading = fading;
     config.offset_hz = args.offset_hz;
     config.drift_hz_per_s = args.drift_hz_per_s;
     config.interferers = args.interferers();
     config.noise_bandwidth_hz = args.noise_bandwidth_hz;
+    let frame_bits = args
+        .frame_bits
+        .unwrap_or_else(|| coded.as_ref().map_or(256, |modem| modem.code().info_bits()));
     let trial = Trial {
         bit_count: args.bits,
-        frame_bits: args.frame_bits,
+        frame_bits,
         seed: args.seed,
     };
     // Check the settings before printing anything.
-    if args.bits == 0 || args.frame_bits == 0 {
+    if args.bits == 0 || frame_bits == 0 {
         return Err(SimError::BadTrial.to_string());
     }
     for &snr_db in &args.snr_db {
         config.snr_db = Some(snr_db);
         Channel::new(&config, 1.0, args.seed).map_err(|e| e.to_string())?;
     }
+    let workers = match threading {
+        Threading::Single => 0,
+        Threading::Threaded => args
+            .decode_threads
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4))),
+    };
 
     if args.csv {
-        println!("snr_db,eb_n0_db,bits,bit_errors,ber,frames,frame_errors,fer,throughput_bps");
+        let mut header = String::from(
+            "snr_db,eb_n0_db,bits,bit_errors,ber,frames,frame_errors,fer,throughput_bps",
+        );
+        if coded.is_some() {
+            header.push_str(",codewords,codeword_failures,mean_iterations");
+        }
+        println!("{header}");
     } else {
         println!("channel: {}", args.describe_channel(fading));
         println!(
@@ -257,15 +344,29 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             ReferenceFsk::BAUD,
             args.sample_rate
         );
+        if let Some(modem) = &coded {
+            let (num, den) = modem.code().rate().fraction();
+            println!(
+                "code: LDPC rate {num}/{den}, {} bits per codeword, interleaved {} deep, at most {} iterations, {} decoder thread(s)",
+                modem.code().codeword_bits(),
+                modem.interleaver().depth(),
+                modem.max_iterations(),
+                workers.max(1)
+            );
+        }
         println!(
             "SNR in {} Hz; {} bits per point, {}-bit frames, seed {}",
-            args.noise_bandwidth_hz, args.bits, args.frame_bits, args.seed
+            args.noise_bandwidth_hz, args.bits, frame_bits, args.seed
         );
         println!();
-        println!(
+        let mut header = format!(
             "{:>7} {:>8} {:>9} {:>10} {:>7} {:>8} {:>10}",
             "SNR dB", "Eb/N0 dB", "bits", "errors", "BER", "FER", "bit/s"
         );
+        if coded.is_some() {
+            header.push_str(&format!(" {:>9} {:>6}", "cw fail", "iter"));
+        }
+        println!("{header}");
     }
     let runtime = RuntimeConfig {
         threading,
@@ -275,16 +376,34 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     let mut audio_s = 0.0;
     for &snr_db in &args.snr_db {
         config.snr_db = Some(snr_db);
-        let (m, report) = measure_pipelined(
-            &mut modem,
-            &config,
-            trial,
-            &runtime,
-            args.pace,
-            &log_overrun,
-        )
-        .map_err(|e| e.to_string())?;
-        print_row(&m, args.csv);
+        let (m, stats, report) = match coded.as_mut() {
+            Some(modem) => {
+                let (m, stats, report) = measure_coded_pipelined(
+                    modem,
+                    &config,
+                    trial,
+                    &runtime,
+                    workers,
+                    args.pace,
+                    &log_overrun,
+                )
+                .map_err(|e| e.to_string())?;
+                (m, Some(stats), report)
+            }
+            None => {
+                let (m, report) = measure_pipelined(
+                    &mut plain,
+                    &config,
+                    trial,
+                    &runtime,
+                    args.pace,
+                    &log_overrun,
+                )
+                .map_err(|e| e.to_string())?;
+                (m, None, report)
+            }
+        };
+        print_row(&m, stats.as_ref(), args.csv);
         audio_s += m.airtime_s;
         match total.as_mut() {
             Some(total) => total.merge(&report),
@@ -380,12 +499,13 @@ fn cpu_report(report: &PipelineReport, audio_s: f64) -> String {
     text
 }
 
-fn print_row(m: &Measurement, csv: bool) {
+fn print_row(m: &Measurement, stats: Option<&DecodeStats>, csv: bool) {
     let snr = m.snr_db.unwrap_or(f64::INFINITY);
     let eb_n0 = m.eb_n0_db().unwrap_or(f64::INFINITY);
     let fer = m.fer().map_or(String::from("-"), |fer| format!("{fer:.4}"));
+    let mean_iterations = |s: &DecodeStats| s.iterations as f64 / s.codewords.max(1) as f64;
     if csv {
-        println!(
+        let mut row = format!(
             "{snr},{eb_n0:.2},{},{},{:.6e},{},{},{fer},{:.2}",
             m.bits,
             m.bit_errors,
@@ -394,14 +514,31 @@ fn print_row(m: &Measurement, csv: bool) {
             m.frame_errors,
             m.throughput_bps()
         );
+        if let Some(s) = stats {
+            row.push_str(&format!(
+                ",{},{},{:.2}",
+                s.codewords,
+                s.failed,
+                mean_iterations(s)
+            ));
+        }
+        println!("{row}");
     } else {
-        println!(
+        let mut row = format!(
             "{snr:>7.1} {eb_n0:>8.1} {:>9} {:>10} {:>7.1e} {fer:>8} {:>10.1}",
             m.bits,
             m.bit_errors,
             m.ber(),
             m.throughput_bps()
         );
+        if let Some(s) = stats {
+            row.push_str(&format!(
+                " {:>9} {:>6.1}",
+                format!("{}/{}", s.failed, s.codewords),
+                mean_iterations(s)
+            ));
+        }
+        println!("{row}");
     }
 }
 

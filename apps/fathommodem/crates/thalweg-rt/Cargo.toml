@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Threaded receive and transmit runtime for Thalweg."
 
 [dependencies]
+thalweg-fec = { path = "../thalweg-fec" }
 thalweg-sim = { path = "../thalweg-sim" }
 
 [lints]

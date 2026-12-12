@@ -151,7 +151,8 @@ impl ThreadReport {
 pub struct PipelineReport {
     /// How the run used threads.
     pub threading: Threading,
-    /// One entry per thread.
+    /// One entry per thread: the source and the stages in pipeline
+    /// order, then any worker threads the stages ran themselves.
     pub threads: Vec<ThreadReport>,
     /// Capture overruns.
     pub overruns: OverrunStats,
@@ -303,6 +304,9 @@ where
     }
     c.finish(&mut output);
     reports[3].items_out = output.len() as u64;
+    let mut workers = a.worker_reports();
+    workers.extend(b.worker_reports());
+    workers.extend(c.worker_reports());
 
     let cpu = match (cpu_start, thread_cpu_time()) {
         (Some(before), Some(after)) => Some(after.saturating_sub(before)),
@@ -313,7 +317,9 @@ where
         stages: reports.to_vec(),
         cpu,
     };
-    (output, vec![thread], OverrunStats::default())
+    let mut threads = vec![thread];
+    threads.append(&mut workers);
+    (output, threads, OverrunStats::default())
 }
 
 fn run_threaded<S, A, B, C>(
@@ -342,10 +348,10 @@ where
                 .spawn_scoped(scope, move || source_thread(source, &to_a, on_overrun))
                 .expect("spawn source thread"),
             spawn(names[1])
-                .spawn_scoped(scope, move || stage_thread(a, &a_in, Some(&to_b)).1)
+                .spawn_scoped(scope, move || stage_thread(a, &a_in, Some(&to_b)))
                 .expect("spawn stage thread"),
             spawn(names[2])
-                .spawn_scoped(scope, move || stage_thread(b, &b_in, Some(&to_c)).1)
+                .spawn_scoped(scope, move || stage_thread(b, &b_in, Some(&to_c)))
                 .expect("spawn stage thread"),
             spawn(names[3])
                 .spawn_scoped(scope, move || stage_thread(c, &c_in, None))
@@ -359,10 +365,14 @@ where
         );
         // Pass on the first panic, in pipeline order.
         let (source_report, overruns) = joined.0.unwrap_or_else(|e| panic::resume_unwind(e));
-        let a_report = joined.1.unwrap_or_else(|e| panic::resume_unwind(e));
-        let b_report = joined.2.unwrap_or_else(|e| panic::resume_unwind(e));
-        let (output, c_report) = joined.3.unwrap_or_else(|e| panic::resume_unwind(e));
-        let threads = vec![source_report, a_report, b_report, c_report];
+        let (_, a_report, mut a_workers) = joined.1.unwrap_or_else(|e| panic::resume_unwind(e));
+        let (_, b_report, mut b_workers) = joined.2.unwrap_or_else(|e| panic::resume_unwind(e));
+        let (output, c_report, mut c_workers) =
+            joined.3.unwrap_or_else(|e| panic::resume_unwind(e));
+        let mut threads = vec![source_report, a_report, b_report, c_report];
+        threads.append(&mut a_workers);
+        threads.append(&mut b_workers);
+        threads.append(&mut c_workers);
         (output, threads, overruns)
     })
 }
@@ -501,12 +511,13 @@ fn source_thread<S: Source>(
 }
 
 /// Run one stage until its input ends. With no `sender`, the outputs
-/// are collected and returned.
+/// are collected and returned. The last item holds the reports of any
+/// threads the stage ran itself.
 fn stage_thread<T: Stage>(
     mut stage: T,
     receiver: &Receiver<T::In>,
     sender: Option<&SyncSender<T::Out>>,
-) -> (Vec<T::Out>, ThreadReport) {
+) -> (Vec<T::Out>, ThreadReport, Vec<ThreadReport>) {
     let cpu_start = thread_cpu_time();
     let mut report = StageReport::new(stage.name());
     let mut out = Vec::new();
@@ -544,10 +555,11 @@ fn stage_thread<T: Stage>(
         pass_on(&mut out, &mut report);
     }
 
+    let workers = stage.worker_reports();
     let thread = ThreadReport {
         name: report.name,
         stages: vec![report],
         cpu: cpu_since(cpu_start),
     };
-    (collected, thread)
+    (collected, thread, workers)
 }

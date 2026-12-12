@@ -19,11 +19,16 @@
 //! hands them on in order once there is room. Each such overrun is
 //! counted, timed, and reported through a callback so it can be logged.
 //!
+//! LDPC decoding spreads across cores through [`fec::DecodePool`], which
+//! a decode stage owns; its worker threads show up in the run's report
+//! next to the pipeline's own.
+//!
 //! Every run returns per-thread CPU time (where the OS reports it) and
 //! per-stage busy time, so benchmarks show how the load spreads across
 //! cores.
 
 pub mod cpu;
+pub mod fec;
 mod pipeline;
 pub mod sim;
 mod stage;
