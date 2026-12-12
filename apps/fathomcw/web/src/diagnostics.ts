@@ -3,6 +3,7 @@
 
 import type { LiveCounters } from "./squelch.ts"
 import type { ShellDiagnostics } from "./spot-feed.ts"
+import { rendererLine, type RendererStatus } from "./waterfall-gl.ts"
 
 export type PageDiagnostics = {
   live: boolean
@@ -15,6 +16,7 @@ export type PageDiagnostics = {
   dialReference: string
   dialKhz: number
   maxFps: number
+  renderer?: RendererStatus | null
   counters: LiveCounters | null
 }
 
@@ -35,6 +37,7 @@ export function diagnosticsText(page: PageDiagnostics, shell: ShellDiagnostics |
   lines.push(`  squelch: ${page.squelchDb > 0 ? `${page.squelchDb} dB` : "off"}, sensitivity ${fixed(page.sensitivity, 1)}`)
   lines.push(`  tune: dial ${fixed(page.dialKhz, 3)} kHz, pitch ${page.pitchHz} Hz, ${page.sideband}, dial reads ${page.dialReference}`)
   lines.push(`  frame cap: ${page.maxFps > 0 ? `${page.maxFps} fps` : "match display"}`)
+  if (page.renderer !== undefined) lines.push(`  waterfall drawing: set to ${page.renderer?.setting ?? "?"}. ${rendererLine(page.renderer ?? null)}`)
   if (shell) {
     lines.push("")
     lines.push("Radio")

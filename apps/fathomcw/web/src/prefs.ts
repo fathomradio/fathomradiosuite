@@ -12,6 +12,8 @@ export type SpotsSide = "right" | "left"
 export type PaneWidth = "narrow" | "normal" | "wide"
 export type ClickAction = "tune" | "follow"
 export type StartMode = "last" | "live" | "offline"
+/** What draws the waterfall body: the GPU when it is fast enough (auto), always the GPU, or always the CPU. */
+export type WaterfallRenderer = "auto" | "gpu" | "cpu"
 
 export type Prefs = {
   theme: Theme
@@ -29,6 +31,7 @@ export type Prefs = {
   maxFps: number
   /** The operator picked the frame rate. Until then the desktop app caps it at DESKTOP_FPS. */
   maxFpsSet: boolean
+  waterfallRenderer: WaterfallRenderer
   /** Live copy and labels show a channel only at or above this SNR, in dB. 0 shows every channel. */
   liveSquelchDb: number
   /** A single click on a trace, label or spot: tune the radio, or only follow it. Double-click always tunes. */
@@ -85,6 +88,7 @@ export const DEFAULT_PREFS: Prefs = {
   spectrumPx: 64,
   maxFps: 0,
   maxFpsSet: false,
+  waterfallRenderer: "auto",
   liveSquelchDb: DEFAULT_SQUELCH_DB,
   click: "tune",
   utcSeconds: false,
@@ -146,6 +150,7 @@ export function readPrefs(raw: string | null, desktop = false): Prefs {
     spectrumPx: Math.round(num(parsed.spectrumPx, SPECTRUM_MIN_PX, 480, d.spectrumPx)),
     maxFps: maxFpsSet ? savedFps : desktop ? DESKTOP_FPS : d.maxFps,
     maxFpsSet,
+    waterfallRenderer: pick(parsed.waterfallRenderer, ["auto", "gpu", "cpu"] as const, d.waterfallRenderer),
     liveSquelchDb: num(parsed.liveSquelchDb, 0, 30, d.liveSquelchDb),
     click: pick(parsed.click, ["tune", "follow"] as const, d.click),
     utcSeconds: bool(parsed.utcSeconds, d.utcSeconds),

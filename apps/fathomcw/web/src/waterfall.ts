@@ -1,14 +1,23 @@
 // Waterfall and spectrum painter.
 //
 // The waterfall keeps its own image, one line per spectrum row, as wide as
-// the canvas is in device pixels. Each frame only the new rows are colored
-// and uploaded; the rest of the image is reused and drawn in two pieces, so
-// the cost of a frame does not grow with the history or the screen size.
-// Everything is repainted only when the view, the palette or the history
-// itself changes (a zoom, a retune, a new recording).
+// the canvas is in device pixels. Each frame only the new rows are added; the
+// rest of the image is reused, so the cost of a frame does not grow with the
+// history or the screen size.
+//
+// The body is drawn by the GPU (WebGL2, see waterfall-gl.ts) or the CPU. The
+// GPU keeps the rows as bytes and colors them as it draws, so a palette or
+// level change costs nothing. The CPU colors each new row through a lookup
+// table into an off-screen canvas and draws that in two pieces. Auto uses the
+// GPU unless there is no WebGL2, the renderer is software, or its first frames
+// are slower than the CPU's; a lost GPU context hands over to the CPU, which
+// repaints from the stored rows. The spectrum and the station markers are
+// always drawn with the 2D canvas, on top.
 
 import type { Analysis, Channel, Spectrogram } from "./types"
 import { LEGACY_RANGE, type ColumnRing } from "./column-ring"
+import type { WaterfallRenderer } from "./prefs"
+import { GlBody, isSoftwareRenderer, probeGpu, type RendererStatus } from "./waterfall-gl"
 import { dbWindow, niceTicks, visibleBins, type WaterfallView, DEFAULT_WATERFALL } from "./waterfall-view"
 
 const MAX_PAINT_COLUMNS = 1200
@@ -85,17 +94,24 @@ function sourceOf(spec: Spectrogram): Source | null {
   return source
 }
 
+type CpuBody = {
+  off: HTMLCanvasElement
+  octx: CanvasRenderingContext2D
+  line: ImageData
+  words: Uint32Array
+}
+
 type Painter = {
   key: string
   epoch: string
   painted: number
   width: number
   rows: number
-  off: HTMLCanvasElement
-  octx: CanvasRenderingContext2D
-  line: ImageData
-  words: Uint32Array
-  /** Newest line's row in `off` (live). */
+  /** The off-screen image the CPU draws into; none while the GPU draws. */
+  cpu: CpuBody | null
+  /** One line of bytes, one per screen column, for the GPU. */
+  cols: Uint8Array
+  /** Newest line's row in the image or the GPU ring (live). */
   head: number
   map0: Int32Array
   map1: Int32Array
@@ -112,6 +128,180 @@ const painters = new WeakMap<HTMLCanvasElement, Painter>()
 /** The noise level the auto range follows, in dBFS, once something is painted. */
 export function noiseLevel(canvas: HTMLCanvasElement | null): number | null {
   return (canvas && painters.get(canvas)?.noiseDb) ?? null
+}
+
+// --- Which renderer draws the body ------------------------------------------
+
+/** Frames timed on each renderer before auto picks one. */
+const PROBE_FRAMES = 12
+/** A probe phase that cannot collect its frames in this long ends anyway. */
+const PROBE_MS = 3000
+
+type Render = {
+  choice: WaterfallRenderer
+  glCanvas: HTMLCanvasElement | null
+  body: GlBody | null
+  active: "gpu" | "cpu"
+  /** The GPU's name, or why the CPU draws. */
+  detail: string
+  phase: "cpu-probe" | "gpu-probe" | "settled"
+  phaseStart: number
+  cpuTimes: number[]
+  gpuTimes: number[]
+  /** The window does not fit in one GPU texture, so the CPU draws for now. */
+  tooLarge: boolean
+  /** Changes whenever what rendererStatus reports may have changed. */
+  stamp: number
+  onChange?: () => void
+}
+
+let stamps = 0
+
+const renders = new WeakMap<HTMLCanvasElement, Render>()
+const glBodies = new WeakMap<HTMLCanvasElement, GlBody>()
+const glOwners = new WeakMap<HTMLCanvasElement, Render>()
+const glWatched = new WeakSet<HTMLCanvasElement>()
+
+export type { RendererStatus }
+
+/** A number that changes whenever rendererStatus(canvas) may give a different answer. */
+export function rendererStamp(canvas: HTMLCanvasElement | null): number {
+  return (canvas && renders.get(canvas)?.stamp) ?? 0
+}
+
+/** What draws the waterfall on `canvas` now, for Settings and Diagnostics. */
+export function rendererStatus(canvas: HTMLCanvasElement | null): RendererStatus | null {
+  const r = canvas ? renders.get(canvas) : undefined
+  if (!r) return null
+  if (r.tooLarge && r.active === "gpu") return { setting: r.choice, active: "cpu", detail: "the window is larger than the GPU's biggest texture", measuring: false }
+  return { setting: r.choice, active: r.active, detail: r.detail, measuring: r.phase !== "settled" }
+}
+
+function median(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0
+}
+
+function watchContext(glCanvas: HTMLCanvasElement) {
+  if (glWatched.has(glCanvas)) return
+  glWatched.add(glCanvas)
+  glCanvas.addEventListener("webglcontextlost", (event) => {
+    // Without this the browser never gives the context back.
+    event.preventDefault()
+    const body = glBodies.get(glCanvas)
+    if (body) body.lost = true
+    const r = glOwners.get(glCanvas)
+    if (!r || r.choice === "cpu") return
+    r.body = null
+    r.active = "cpu"
+    r.phase = "settled"
+    r.detail = "the GPU context was lost"
+    r.stamp = ++stamps
+    glCanvas.style.visibility = "hidden"
+    r.onChange?.()
+  })
+  glCanvas.addEventListener("webglcontextrestored", () => {
+    // The restored context has none of the old textures; a new body is built
+    // the next time the setting asks for the GPU.
+    glBodies.delete(glCanvas)
+  })
+}
+
+/** Give back the GPU memory of a canvas the CPU is drawing for. */
+function releaseGl(glCanvas: HTMLCanvasElement | null) {
+  if (!glCanvas) return
+  const body = glBodies.get(glCanvas)
+  if (body && !body.lost && body.rows > 1) body.resize(1, 1)
+  glCanvas.width = 1
+  glCanvas.height = 1
+  glCanvas.style.visibility = "hidden"
+}
+
+function openBody(glCanvas: HTMLCanvasElement, strict: boolean): GlBody | string {
+  const cached = glBodies.get(glCanvas)
+  if (cached) return cached.lost || cached.gl.isContextLost() ? "the GPU context was lost" : cached
+  const opened = GlBody.open(glCanvas, strict)
+  if ("error" in opened) return opened.error
+  glBodies.set(glCanvas, opened.body)
+  return opened.body
+}
+
+function renderFor(canvas: HTMLCanvasElement, options: PaintOptions): Render {
+  const choice = options.renderer ?? "cpu"
+  const glCanvas = options.glCanvas ?? null
+  const old = renders.get(canvas)
+  if (old && old.choice === choice && old.glCanvas === glCanvas) {
+    old.onChange = options.onRendererChange
+    return old
+  }
+  const r: Render = {
+    choice,
+    glCanvas,
+    body: null,
+    active: "cpu",
+    detail: "",
+    phase: "settled",
+    phaseStart: performance.now(),
+    cpuTimes: [],
+    gpuTimes: [],
+    tooLarge: false,
+    stamp: ++stamps,
+    onChange: options.onRendererChange,
+  }
+  if (choice === "cpu") {
+    r.detail = "set to CPU"
+    releaseGl(glCanvas)
+  }
+  else if (!glCanvas) r.detail = "no GPU surface"
+  else {
+    watchContext(glCanvas)
+    glOwners.set(glCanvas, r)
+    const gpu = choice === "auto" ? probeGpu() : null
+    const opened =
+      gpu && "error" in gpu ? gpu.error : gpu && isSoftwareRenderer(gpu.renderer) ? `software renderer (${gpu.renderer})` : openBody(glCanvas, choice === "auto")
+    if (typeof opened === "string") {
+      r.detail = opened
+      releaseGl(glCanvas)
+    } else if (choice === "auto" && isSoftwareRenderer(opened.renderer)) {
+      r.detail = `software renderer (${opened.renderer})`
+      releaseGl(glCanvas)
+    } else {
+      r.body = opened
+      r.detail = opened.renderer
+      if (choice === "gpu") r.active = "gpu"
+      else r.phase = "cpu-probe"
+    }
+  }
+  renders.set(canvas, r)
+  return r
+}
+
+/** Count a frame's body time toward auto's choice, and switch when the probe is done. */
+function probe(r: Render, ms: number, timed: boolean) {
+  if (r.phase === "settled") return
+  const now = performance.now()
+  if (timed) (r.phase === "cpu-probe" ? r.cpuTimes : r.gpuTimes).push(ms)
+  const times = r.phase === "cpu-probe" ? r.cpuTimes : r.gpuTimes
+  if (times.length < PROBE_FRAMES && now - r.phaseStart < PROBE_MS) return
+  r.stamp = ++stamps
+  if (r.phase === "cpu-probe") {
+    r.phase = "gpu-probe"
+    r.active = "gpu"
+    r.phaseStart = now
+    return
+  }
+  r.phase = "settled"
+  const cpu = median(r.cpuTimes)
+  const gpu = median(r.gpuTimes)
+  // The GPU frames include a wait for the GPU to finish, which the CPU frames
+  // never pay, so the GPU has to be clearly slower to lose.
+  if (r.cpuTimes.length >= PROBE_FRAMES / 2 && r.gpuTimes.length >= PROBE_FRAMES / 2 && gpu > cpu * 1.5 + 1) {
+    r.active = "cpu"
+    r.detail = `${r.body?.renderer ?? "the GPU"} was slower than the CPU (${gpu.toFixed(1)} ms against ${cpu.toFixed(1)} ms a frame)`
+    r.body = null
+    releaseGl(r.glCanvas)
+  }
+  r.onChange?.()
 }
 
 /** Median of a row's visible bins, as dBFS: the noise, on a band that is mostly empty. */
@@ -144,6 +334,25 @@ export type PaintOptions = {
   /** Packed palette colors, weakest first (see paletteWords). */
   palette: Uint32Array
   paletteId: string
+  /** What draws the body. Without a GPU canvas the CPU always does. */
+  renderer?: WaterfallRenderer
+  /** A canvas under `canvas`, the same size, for WebGL2. `canvas` keeps the markers on top. */
+  glCanvas?: HTMLCanvasElement | null
+  /** Called when the renderer changes on its own (auto's choice, a lost GPU context). */
+  onRendererChange?: () => void
+}
+
+function cpuBody(state: Painter, width: number, rows: number): CpuBody | null {
+  const have = state.cpu
+  if (have && have.off.width === width && have.off.height === rows) return have
+  const off = have?.off ?? document.createElement("canvas")
+  off.width = width
+  off.height = rows
+  const octx = off.getContext("2d")
+  if (!octx) return null
+  const line = octx.createImageData(width, 1)
+  state.cpu = { off, octx, line, words: new Uint32Array(line.data.buffer) }
+  return state.cpu
 }
 
 export function paintPassband(
@@ -169,26 +378,34 @@ export function paintPassband(
   if (!ctx) return
 
   const rows = source.live ? Math.max(1, spec.ring?.capacity ?? source.count) : source.count
+  const render = renderFor(canvas, options)
+  const tooLarge = !!render.body && !render.body.fits(width, rows)
+  if (tooLarge !== render.tooLarge) {
+    render.tooLarge = tooLarge
+    render.stamp = ++stamps
+  }
+  const gl = render.active === "gpu" && render.body && !render.tooLarge ? render.body : null
+  const glCanvas = render.glCanvas
+  if (glCanvas) {
+    const shown = gl ? "visible" : "hidden"
+    if (glCanvas.style.visibility !== shown) glCanvas.style.visibility = shown
+  }
+  // The GPU applies the palette and the levels as it draws, so only the CPU
+  // has to color the history again when they change.
   const manual = view.autoRange ? `auto|${view.wfAutoMinDb}|${view.wfAutoMaxDb}` : `fixed|${view.wfMinDb}|${view.wfMaxDb}`
-  const key = `${width}|${rows}|${bins}|${band.bin0}|${span}|${options.paletteId}|${manual}|${source.live}`
+  const looks = gl ? "gpu" : `cpu|${options.paletteId}|${manual}`
+  const key = `${width}|${rows}|${bins}|${band.bin0}|${span}|${source.live}|${looks}`
   let p = painters.get(canvas)
-  const fresh = !p || p.key !== key || p.epoch !== source.epoch || source.written < p.painted
+  const fresh = !p || p.key !== key || p.epoch !== source.epoch || source.written < p.painted || (!!gl && (gl.width !== width || gl.rows !== rows))
   if (!p || p.width !== width || p.rows !== rows) {
-    const off = p?.off ?? document.createElement("canvas")
-    off.width = width
-    off.height = rows
-    const octx = off.getContext("2d")
-    if (!octx) return
     p = {
       key: "",
       epoch: "",
       painted: 0,
       width,
       rows,
-      off,
-      octx,
-      line: octx.createImageData(width, 1),
-      words: new Uint32Array(0),
+      cpu: p?.cpu ?? null,
+      cols: new Uint8Array(width),
       head: 0,
       map0: new Int32Array(width),
       map1: new Int32Array(width),
@@ -199,10 +416,13 @@ export function paintPassband(
       lutKey: "",
       lut: new Uint32Array(256),
     }
-    p.words = new Uint32Array(p.line.data.buffer)
     painters.set(canvas, p)
   }
   const state = p
+  const cpu = gl ? null : cpuBody(state, width, rows)
+  // Only one image is kept: the GPU's ring or the CPU's canvas.
+  if (gl) state.cpu = null
+  else if (!cpu) return
   if (fresh) {
     // Which bins land on each pixel: the loudest of several when zoomed out,
     // the nearest when zoomed in.
@@ -212,8 +432,10 @@ export function paintPassband(
       state.map0[x] = Math.min(band.bin1 - 1, a)
       state.map1[x] = Math.max(state.map0[x] + 1, Math.min(band.bin1, b))
     }
-    state.octx.fillStyle = "#000"
-    state.octx.fillRect(0, 0, width, rows)
+    if (cpu) {
+      cpu.octx.fillStyle = "#000"
+      cpu.octx.fillRect(0, 0, width, rows)
+    }
     state.avg = null
     state.peak = null
     state.lutKey = ""
@@ -236,30 +458,65 @@ export function paintPassband(
     }
   }
   const { lo, hi } = dbWindow(view, "waterfall", state.noiseDb)
+  const began = performance.now()
   if (fresh) state.head = source.live ? rows : 0
-  for (let t = start; t < source.count; t += 1) {
-    const row = source.row(t)
-    const range = source.range(t)
-    const lutKey = `${range[0]}|${range[1]}|${lo.toFixed(2)}|${hi.toFixed(2)}`
-    if (lutKey !== state.lutKey) {
-      buildLut(state.lut, options.palette, range, lo, hi)
-      state.lutKey = lutKey
+  const map0 = state.map0
+  const map1 = state.map1
+  if (gl) {
+    if (glCanvas && (glCanvas.width !== width || glCanvas.height !== height)) {
+      glCanvas.width = width
+      glCanvas.height = height
     }
-    const lut = state.lut
-    const out = state.words
-    const map0 = state.map0
-    const map1 = state.map1
-    for (let x = 0; x < width; x += 1) {
-      let v = row[map0[x]]
-      for (let b = map0[x] + 1; b < map1[x]; b += 1) if (row[b] > v) v = row[b]
-      out[x] = lut[v]
+    gl.setPalette(options.paletteId, options.palette)
+    // A repaint uploads the whole ring at once; after that, one row per line.
+    const whole = fresh ? new Uint8Array(width * rows) : null
+    const ranges = fresh ? new Float32Array(rows * 2) : null
+    if (fresh) gl.resize(width, rows)
+    for (let t = start; t < source.count; t += 1) {
+      const row = source.row(t)
+      let y: number
+      if (source.live) {
+        state.head = (state.head - 1 + rows) % rows
+        y = state.head
+      } else y = t
+      const line = whole ? whole.subarray(y * width, (y + 1) * width) : state.cols
+      for (let x = 0; x < width; x += 1) {
+        let v = row[map0[x]]
+        for (let b = map0[x] + 1; b < map1[x]; b += 1) if (row[b] > v) v = row[b]
+        line[x] = v
+      }
+      const range = source.range(t)
+      if (ranges) {
+        ranges[y * 2] = range[0]
+        ranges[y * 2 + 1] = range[1]
+      } else gl.putRow(y, line, range)
     }
-    let y: number
-    if (source.live) {
-      state.head = (state.head - 1 + rows) % rows
-      y = state.head
-    } else y = t
-    state.octx.putImageData(state.line, 0, y)
+    if (whole && ranges) gl.putAll(whole, ranges)
+    gl.draw(state.head % rows, lo, hi)
+    if (render.phase === "gpu-probe") gl.finish()
+  } else if (cpu) {
+    for (let t = start; t < source.count; t += 1) {
+      const row = source.row(t)
+      const range = source.range(t)
+      const lutKey = `${range[0]}|${range[1]}|${lo.toFixed(2)}|${hi.toFixed(2)}`
+      if (lutKey !== state.lutKey) {
+        buildLut(state.lut, options.palette, range, lo, hi)
+        state.lutKey = lutKey
+      }
+      const lut = state.lut
+      const out = cpu.words
+      for (let x = 0; x < width; x += 1) {
+        let v = row[map0[x]]
+        for (let b = map0[x] + 1; b < map1[x]; b += 1) if (row[b] > v) v = row[b]
+        out[x] = lut[v]
+      }
+      let y: number
+      if (source.live) {
+        state.head = (state.head - 1 + rows) % rows
+        y = state.head
+      } else y = t
+      cpu.octx.putImageData(cpu.line, 0, y)
+    }
   }
   state.key = key
   state.epoch = source.epoch
@@ -267,13 +524,16 @@ export function paintPassband(
 
   ctx.imageSmoothingEnabled = false
   ctx.clearRect(0, 0, width, height)
-  if (source.live) {
-    // Newest line at the top: from the head down, then the wrapped part.
-    const top = rows - state.head
-    const scale = height / rows
-    if (top > 0) ctx.drawImage(state.off, 0, state.head, width, top, 0, 0, width, top * scale)
-    if (state.head > 0) ctx.drawImage(state.off, 0, 0, width, state.head, 0, top * scale, width, state.head * scale)
-  } else ctx.drawImage(state.off, 0, 0, width, rows, 0, 0, width, height)
+  if (cpu) {
+    if (source.live) {
+      // Newest line at the top: from the head down, then the wrapped part.
+      const top = rows - state.head
+      const scale = height / rows
+      if (top > 0) ctx.drawImage(cpu.off, 0, state.head, width, top, 0, 0, width, top * scale)
+      if (state.head > 0) ctx.drawImage(cpu.off, 0, 0, width, state.head, 0, top * scale, width, state.head * scale)
+    } else ctx.drawImage(cpu.off, 0, 0, width, rows, 0, 0, width, height)
+  }
+  probe(render, performance.now() - began, !fresh)
 
   // A short marker at the newest edge for each station. A full-height line
   // would cover the trace it points at.

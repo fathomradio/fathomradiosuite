@@ -7,7 +7,8 @@ import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
-import { frequencyTicks, noiseLevel, paintPassband } from "./waterfall"
+import { frequencyTicks, noiseLevel, paintPassband, rendererStamp, rendererStatus, type RendererStatus } from "./waterfall"
+import { rendererLine } from "./waterfall-gl"
 import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import {
@@ -62,7 +63,7 @@ import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
 import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
-import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs } from "./prefs"
+import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
 import {
@@ -331,6 +332,7 @@ export default function App() {
   const shell = hasTauri()
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
+  const waterfallGlRef = useRef<HTMLCanvasElement>(null)
   const spectrumRef = useRef<HTMLCanvasElement>(null)
   const waterfallBoxRef = useRef<HTMLDivElement>(null)
   const splitDrag = useRef<{ y: number; height: number } | null>(null)
@@ -591,6 +593,7 @@ export default function App() {
             dialReference: inUse.dialReference,
             dialKhz,
             maxFps: prefs.maxFps,
+            renderer: rendererStatus(waterfallRef.current),
             counters: live ? counters : null,
           },
           shellPart,
@@ -794,10 +797,17 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [bandLowHz, bandHighHz])
 
-  const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey })
-  paintState.current = { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey }
+  const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
+  paintState.current = { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer }
   const paintFrame = useRef(0)
   const [paintTick, setPaintTick] = useState(0)
+  // What draws the waterfall now, for Settings and Diagnostics.
+  const [renderer, setRenderer] = useState<RendererStatus | null>(null)
+  const rendererShown = useRef(0)
+  const rendererChanged = useRef(() => {
+    setRenderer(rendererStatus(waterfallRef.current))
+    setPaintTick((tick) => tick + 1)
+  })
   useEffect(() => {
     return () => {
       if (paintFrame.current) window.cancelAnimationFrame(paintFrame.current)
@@ -832,9 +842,17 @@ export default function App() {
         newestOnTop: latest.newestOnTop,
         palette: latest.paletteLut,
         paletteId: latest.paletteId,
+        renderer: latest.renderer,
+        glCanvas: waterfallGlRef.current,
+        onRendererChange: rendererChanged.current,
       })
+      const stamp = rendererStamp(canvas)
+      if (stamp !== rendererShown.current) {
+        rendererShown.current = stamp
+        setRenderer(rendererStatus(canvas))
+      }
     })
-  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps])
+  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps, prefs.waterfallRenderer])
 
   // Saved only once the user loads or removes one, so a stored list this
   // version cannot read in full is never overwritten just by opening the app.
@@ -2514,10 +2532,11 @@ export default function App() {
           })
         }}
       />
-      <div ref={waterfallBoxRef} className="relative min-h-0 flex-1">
+      <div ref={waterfallBoxRef} className="relative min-h-0 flex-1 bg-black">
+        <canvas ref={waterfallGlRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ visibility: "hidden" }} />
         <canvas
           ref={waterfallRef}
-          className="absolute inset-0 h-full w-full cursor-crosshair bg-black"
+          className="absolute inset-0 h-full w-full cursor-crosshair"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
           onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
           onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
@@ -4171,6 +4190,16 @@ export default function App() {
                     {fps === 0 ? "Match display" : `${fps} fps`}
                   </option>
                 ))}
+              </select>
+            </Field>
+            <Field
+              label="Drawing"
+              hint={`What draws the waterfall. Auto uses the GPU unless it is a software renderer or slower than the CPU; a lost GPU context switches to the CPU without losing the picture. ${rendererLine(renderer)}`}
+            >
+              <select className={sel} aria-label="Waterfall drawing" value={prefs.waterfallRenderer} onChange={(event) => setPref("waterfallRenderer", event.target.value as WaterfallRenderer)}>
+                <option value="auto">Auto</option>
+                <option value="gpu">GPU (WebGL2)</option>
+                <option value="cpu">CPU</option>
               </select>
             </Field>
             <Field label="History (lines)">
