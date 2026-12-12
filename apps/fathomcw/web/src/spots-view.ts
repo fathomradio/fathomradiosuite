@@ -19,7 +19,8 @@ export const DEFAULT_SPOT_QUERY: SpotQuery = {
   call: "",
   validity: "all",
   sort: "utc",
-  descending: false,
+  // Newest first: a new spot lands at the top of the list.
+  descending: true,
 }
 
 export function bandOfKhz(khz: number) {

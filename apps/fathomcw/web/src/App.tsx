@@ -92,8 +92,10 @@ import { playedLength, RecordingPlayer } from "./player"
 import { autoTune, effectiveTune, rigModeNote } from "./rig-mode"
 import { countDecode, squelchChannels, type LiveCounters, type SquelchState } from "./squelch"
 import { diagnosticsText } from "./diagnostics"
+import { clampRit } from "./field-limits"
+import { inputProblem, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
-import { LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, statusLine } from "./status-line"
+import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
@@ -286,6 +288,10 @@ export default function App() {
   }, [statusNote])
   /** A listener served this page and has stopped answering. */
   const [listenerOffline, setListenerOffline] = useState(false)
+  /** The listener's /api/health, polled while a listener serves this page. */
+  const [listenerHealth, setListenerHealth] = useState<ListenerHealth | null>(null)
+  const listenerHealthRef = useRef<ListenerHealth | null>(null)
+  listenerHealthRef.current = listenerHealth
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [fileName, setFileName] = useState("")
@@ -311,11 +317,17 @@ export default function App() {
   const [serverInputs, setServerInputs] = useState<string[]>([])
   const [rig, setRig] = useState<RigSnapshot | null>(null)
   const [ritHz, setRitHz] = useState(0)
+  const [ritDraft, setRitDraft] = useState<string | null>(null)
+  const nudgeRef = useRef<{ khz: number; at: number } | null>(null)
   const [waterfall, setWaterfall] = useState(savedWaterfall)
   const [copyRows, setCopyRows] = useState<CopyEntry[]>([])
   const [copyPaused, setCopyPaused] = useState(false)
   const [spotRows, setSpotRows] = useState<TrackedSpot[]>([])
   const [spotQuery, setSpotQuery] = useState<SpotQuery>(DEFAULT_SPOT_QUERY)
+  /** The spot row that Tab lands on (roving tabindex). */
+  const [spotRowFocus, setSpotRowFocus] = useState(0)
+  /** On narrow screens the copy cards fold away so the spot list has room. */
+  const [copyNarrowOpen, setCopyNarrowOpen] = useState(false)
   const [spotTtlMin, setSpotTtlMin] = useState(30)
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** The station being followed, by RF so it survives a retune. */
@@ -669,6 +681,8 @@ export default function App() {
             counters: live ? counters : null,
           },
           shellPart,
+          new Date(),
+          listenerRef.current && !live ? listenerHealthRef.current : undefined,
         ),
       )
     }
@@ -791,6 +805,24 @@ export default function App() {
       window.clearInterval(id)
     }
   }, [listener, shell])
+
+  // A listener reports its input and decoder at /api/health: poll it for the
+  // stopped-input banner and Settings → Diagnostics.
+  useEffect(() => {
+    if (!listener || listenerOffline) return
+    let stop = false
+    const tick = async () => {
+      const health = await readListenerHealth(apiToken())
+      if (!stop) setListenerHealth(health)
+    }
+    void tick()
+    const id = window.setInterval(() => void tick(), HEALTH_POLL_MS)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [listener, listenerOffline])
+  const listenerInputProblem = listener && !listenerOffline ? inputProblem(listenerHealth) : null
 
   useEffect(() => {
     try {
@@ -2268,6 +2300,12 @@ export default function App() {
     return left === null ? [] : [{ bookmark, left }]
   })
 
+  // A recording open in Offline: clicks follow stations in the file and never
+  // move the live radio. Only an explicit "Tune the radio" does.
+  const recordingOpen = mode === "offline" && analysis !== null
+  // Nothing to move (or a recording is open): band buttons and bookmarks set the dial label.
+  const noRadioToMove = (!catConnected && (!listener || mode === "offline")) || recordingOpen
+
   /** Bookmark the followed station, else where the radio listens, else the dial. */
   function bookmarkHere() {
     const khz = focus ? focus.rfHz / 1000 : tunedRf !== null ? tunedRf / 1000 : shownDial
@@ -2279,13 +2317,13 @@ export default function App() {
   /** The digit readout moved the dial: retune the radio there, or set the label. */
   async function dialFromDigits(khz: number) {
     if (!(khz > 0)) return
-    if (!catConnected && (!listener || mode === "offline")) {
+    if (noRadioToMove) {
       setDialKhz(Number(khz.toFixed(3)))
       return
     }
     try {
       // Tune so the new dial lands where the old one was relative to the pitch.
-      const rf = rfHz(khz * 1000 + ritHz, iq ? 0 : pitchHz, tune)
+      const rf = rfHz(khz * 1000, iq ? 0 : pitchHz, tune)
       setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
@@ -2293,7 +2331,7 @@ export default function App() {
   }
 
   async function goBookmark(khz: number) {
-    if (!catConnected && (!listener || mode === "offline")) {
+    if (noRadioToMove) {
       setDialKhz(khz)
       setStatus(`${DIAL_SET}${khz.toFixed(2)} kHz. Tune your radio there too.`)
       return
@@ -2322,7 +2360,7 @@ export default function App() {
     const khz = bandTarget(name, prefs.bandMemory)
     if (khz === null) return
     // No radio to move (or a recording open in Offline): the buttons set the dial label.
-    if (!catConnected && (!listener || mode === "offline")) {
+    if (noRadioToMove) {
       setDialKhz(khz)
       setStatus(`${DIAL_SET}${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
       return
@@ -2367,10 +2405,16 @@ export default function App() {
     } else if (key === "ArrowLeft" || key === "ArrowRight") {
       event.preventDefault()
       const step = nudgeHz(event.shiftKey) * (key === "ArrowLeft" ? -1 : 1)
-      if (catConnected) setRitHz((hz) => hz + step)
-      else setDialKhz((khz) => Number((khz + step / 1000).toFixed(3)))
+      // Moves the radio's dial when there is one, else the dial label. Quick
+      // presses add up before the radio's new dial has been read back.
+      const now = performance.now()
+      const last = nudgeRef.current
+      const base = last && now - last.at < 1500 ? last.khz : dialKhz
+      const next = Number((base + step / 1000).toFixed(3))
+      nudgeRef.current = { khz: next, at: now }
+      void dialFromDigits(next)
     } else if (key === "Enter") {
-      if (focus) void pickStation(focus, true)
+      if (focus) void pickStation(focus, true, true)
     } else if (key === "l" || key === "L") {
       if (listener && !(mode === "offline" && player)) {
         setStatus("Listen plays audio captured on this computer. The listener only sends the waterfall and spots, so there is nothing to play here.")
@@ -2408,11 +2452,12 @@ export default function App() {
   }
 
   /** Follow a station, and tune the radio to it unless the operator set clicks to only follow. */
-  async function pickStation(mark: StationMark, force = false) {
+  async function pickStation(mark: StationMark, force = false, explicit = false) {
     setSelectedRf(mark.rfHz)
     tellLogger(mark.call, mark.rfHz / 1000)
     // Without a radio there is nothing to move: following it here is enough.
     if (!catConnected && !listener) return
+    if (recordingOpen && !explicit) return
     if (prefs.click === "follow" && !force) return
     try {
       const rf = mark.rfHz
@@ -2432,7 +2477,7 @@ export default function App() {
   }
 
   function spotRowKhz(spot: Spot) {
-    if (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)) return ((spot.rfHz + ritHz) / 1000).toFixed(1)
+    if (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz)) return (spot.rfHz / 1000).toFixed(1)
     return spot.frequencyKhz.toFixed(1)
   }
   /** Right-click on a station or spot: tune, listen, copy, bookmark. */
@@ -2486,15 +2531,15 @@ export default function App() {
     }
     const hit = stationAt(marks, rf, 40)
     setSelectedRf(hit ? hit.rfHz : rf)
-    const tuneIt = () => void (hit ? pickStation(hit, true) : clickOffset(hz))
+    const tuneIt = () => void (hit ? pickStation(hit, true, true) : clickOffset(hz, true))
     openMenu(event.clientX, event.clientY, hit ? hit.rfHz : rf, hit?.call ?? "", tuneIt)
   }
 
   function menuFromSpot(event: ReactMouseEvent, spot: Spot) {
     event.preventDefault()
-    const rf = typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz + ritHz : spot.frequencyKhz * 1000
+    const rf = typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000
     if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
-    openMenu(event.clientX, event.clientY, rf, spot.callsign, () => void clickSpot(spot))
+    openMenu(event.clientX, event.clientY, rf, spot.callsign, () => void clickSpot(spot, true))
   }
 
   function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean, force = false) {
@@ -2529,8 +2574,9 @@ export default function App() {
     void clickOffset(hz)
   }
 
-  async function clickOffset(offsetHz: number) {
+  async function clickOffset(offsetHz: number, explicit = false) {
     if (!analysis) return
+    if (recordingOpen && !explicit) return
     try {
       const rf = rfHz(shownDial * 1000, offsetHz, tune)
       const khz = spotKhz(shownDial * 1000, offsetHz, tune)
@@ -2542,16 +2588,20 @@ export default function App() {
     }
   }
 
-  async function clickSpot(spot: Spot) {
+  async function clickSpot(spot: Spot, explicit = false) {
+    if (recordingOpen && !explicit) {
+      if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+      return
+    }
     tellLogger(spot.callsign, (typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000) / 1000)
     // A spot keeps the RF it was heard on. Its audio offset only meant that
     // frequency under the dial it was copied on, which may have moved since.
     if (typeof spot.rfHz !== "number" || !Number.isFinite(spot.rfHz)) {
-      await clickOffset(spot.frequencyHz)
+      await clickOffset(spot.frequencyHz, explicit)
       return
     }
     try {
-      const rf = spot.rfHz + ritHz
+      const rf = spot.rfHz
       setStatus(await tuneRadio(rf, rf / 1000, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
@@ -2562,7 +2612,8 @@ export default function App() {
     setSpotQuery((query) => ({
       ...query,
       sort,
-      descending: query.sort === sort ? !query.descending : false,
+      // Time starts newest first; the other columns start low to high.
+      descending: query.sort === sort ? !query.descending : sort === "utc",
     }))
   }
 
@@ -2629,7 +2680,7 @@ export default function App() {
           })
         }}
       />
-      <div ref={waterfallBoxRef} className="relative min-h-0 flex-1 bg-black">
+      <div ref={waterfallBoxRef} className="relative min-h-[200px] flex-1 bg-black lg:min-h-0">
         <canvas ref={waterfallGlRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ visibility: "hidden" }} />
         <canvas
           ref={waterfallRef}
@@ -3031,7 +3082,7 @@ export default function App() {
             </Button>
           ) : null}
           {focus && (catConnected || listener) ? (
-            <Button variant="outline" size="sm" title="Tune the radio to this station (Enter)" onClick={() => void pickStation(focus, true)}>
+            <Button variant="outline" size="sm" title="Tune the radio to this station (Enter)" onClick={() => void pickStation(focus, true, true)}>
               Tune
             </Button>
           ) : null}
@@ -3214,7 +3265,7 @@ export default function App() {
           <option value="confirmed">Confirmed</option>
           <option value="unconfirmed">Unconfirmed</option>
         </select>
-        <label className="flex items-center gap-1" title="Only stations calling CQ or TEST">
+        <label className="flex min-h-8 items-center gap-1" title="Only stations calling CQ or TEST">
           <input type="checkbox" checked={prefs.cqOnly} onChange={(event) => setPref("cqOnly", event.target.checked)} />
           CQ only
         </label>
@@ -3241,7 +3292,7 @@ export default function App() {
           </Button>
         </div>
       </div>
-      <div className="max-h-64 overflow-auto lg:max-h-none lg:flex-1">
+      <div className="min-h-48 max-h-[45vh] overflow-auto lg:max-h-none lg:min-h-0 lg:flex-1">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-abyss text-[10px] tracking-wide text-muted">
             <tr>
@@ -3259,7 +3310,37 @@ export default function App() {
               return (
                 <tr
                   key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
-                  className={`cursor-pointer border-t border-line/70 hover:bg-panel ${spot.confirmed ? "" : "opacity-60"} ${star ? "bg-pink-500/10" : ""}`}
+                  data-spot-row={index}
+                  tabIndex={index === Math.min(spotRowFocus, listedSpots.length - 1) ? 0 : -1}
+                  aria-label={`${spot.callsign} ${spotRowKhz(spot)} kHz, ${spot.wpm.toFixed(0)} WPM, ${spot.snrDb.toFixed(0)} dB SNR, ${spot.timeUtc} UTC${spot.confirmed ? "" : ", unconfirmed"}`}
+                  onFocus={() => setSpotRowFocus(index)}
+                  onKeyDown={(event) => {
+                    // Up/Down move between rows, Home/End jump; Enter tunes, Space follows.
+                    const rows = listedSpots.length
+                    let next = -1
+                    if (event.key === "ArrowDown") next = Math.min(rows - 1, index + 1)
+                    else if (event.key === "ArrowUp") next = Math.max(0, index - 1)
+                    else if (event.key === "Home") next = 0
+                    else if (event.key === "End") next = rows - 1
+                    if (next >= 0) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const body = event.currentTarget.parentElement
+                      body?.querySelector<HTMLElement>(`[data-spot-row="${next}"]`)?.focus()
+                      return
+                    }
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      void clickSpot(spot, true)
+                    } else if (event.key === " ") {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                      tellLogger(spot.callsign, spot.frequencyKhz)
+                    }
+                  }}
+                  className={`cursor-pointer border-t border-line/70 hover:bg-panel focus:outline-none focus-visible:bg-panel focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber ${spot.confirmed ? "" : "opacity-60"} ${star ? "bg-pink-500/10" : ""}`}
                   title={
                     spot.confirmed
                       ? prefs.click === "follow"
@@ -3315,6 +3396,15 @@ export default function App() {
         <>
           <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
             <span className="tracking-[0.16em]">COPY</span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="lg:hidden"
+              aria-expanded={copyNarrowOpen}
+              onClick={() => setCopyNarrowOpen((open) => !open)}
+            >
+              {copyNarrowOpen ? "Hide" : "Show"}
+            </Button>
             <Button size="sm" variant={copyPaused ? "default" : "outline"} onClick={() => setCopyPaused((paused) => !paused)}>
               {copyPaused ? "Copy paused" : "Pause copy"}
             </Button>
@@ -3322,7 +3412,7 @@ export default function App() {
               Clear copy
             </Button>
           </div>
-          <div className="max-h-80 space-y-3 overflow-auto px-4 py-3 lg:max-h-72">
+          <div className={`max-h-80 space-y-3 overflow-auto px-4 py-3 lg:block lg:max-h-72 ${copyNarrowOpen ? "" : "hidden"}`} data-testid="copy-cards">
             {copyRows.map((channel) => {
               const call = marks.find((mark) => mark.id === channel.id)?.call
               return (
@@ -3428,13 +3518,19 @@ export default function App() {
         >
           <button
             type="button"
-            className={`h-2.5 w-2.5 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`}
+            className={`inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded px-1.5 font-mono text-[11px] hover:bg-white/5 ${
+              rig?.state === "connected" ? "text-foam" : rig?.state === "reconnecting" ? "text-amber" : "text-muted"
+            }`}
             aria-label={`Radio: ${rigLabel(rig)}. Open radio settings`}
+            title={`${rigLabel(rig)}. Open radio settings`}
             onClick={() => {
               setSettingsTab("radio")
               setSettingsOpen(true)
             }}
-          />
+          >
+            <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`} />
+            CAT {rig?.state === "connected" ? "✓" : rig?.state === "unknown" ? "?" : "✗"}
+          </button>
           {catConnected && (rig?.modeNote ?? rigModeNote(rig?.mode)) ? (
             <span className="text-[11px] text-amber" title={rig?.modeNote ?? rigModeNote(rig?.mode) ?? ""}>
               {rig?.mode} as USB
@@ -3476,18 +3572,32 @@ export default function App() {
             {catConnected ? rig?.mode : "no radio"}
             {currentBand ? ` · ${currentBand} m` : ""}
           </span>
-          <label className="ml-1 flex items-center gap-1 text-[11px] text-muted" title="Arrow keys nudge 10 Hz, Shift 50 Hz. With a radio this is RIT and does not move the VFO.">
+          <label
+            className="ml-1 flex items-center gap-1 text-[11px] text-muted"
+            title="Type your radio's RIT (clarifier) offset when it is on, so the waterfall scale matches what you hear. Fathom does not set RIT on the radio, and spot frequencies and clicks always use the station's own frequency. -9999 to 9999 Hz."
+          >
             RIT
             <input
               className="h-7 w-14 rounded border border-line bg-abyss px-1 text-right font-mono text-xs text-ink"
               inputMode="numeric"
               aria-label="RIT Hz"
-              value={ritHz}
-              onChange={(event) => setRitHz(Number(event.target.value) || 0)}
+              value={ritDraft ?? String(ritHz)}
+              onChange={(event) => setRitDraft(event.target.value)}
+              onBlur={() => {
+                if (ritDraft !== null) setRitHz(clampRit(ritDraft, ritHz))
+                setRitDraft(null)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur()
+                if (event.key === "Escape") {
+                  setRitDraft(null)
+                  event.currentTarget.blur()
+                }
+              }}
             />
           </label>
         </div>
-        <nav className="flex flex-wrap gap-0.5" aria-label="Bands">
+        <nav className="flex max-w-full flex-nowrap gap-0.5 overflow-x-auto sm:flex-wrap" aria-label="Bands">
           {bandButtons.map((band) => (
             <button
               key={band.name}
@@ -3580,6 +3690,15 @@ export default function App() {
                 {live || inputLost ? "Stop" : "Start"}
               </Button>
             )}
+            {listener && serverSource !== "audio input" ? (
+              // Only a sound-card listener can switch inputs from here.
+              <span className="flex items-center gap-2 text-xs text-muted" data-testid="listener-source">
+                {inputLabel}
+                <span className="font-mono text-ink" title="Set where the listener runs, with its command-line options.">
+                  {serverSource ? describeSource(serverSource) : "unknown"}
+                </span>
+              </span>
+            ) : (
             <label className="flex items-center gap-2 text-xs text-muted">
               {inputLabel}
               <select
@@ -3611,6 +3730,7 @@ export default function App() {
                     ))}
               </select>
             </label>
+            )}
             {listener ? null : (
               <>
                 <label
@@ -3703,7 +3823,7 @@ export default function App() {
               {shownSpanHz === null ? "" : shownSpanHz >= 1000 ? `${(shownSpanHz / 1000).toFixed(shownSpanHz >= 10000 ? 0 : 1)} kHz` : `${Math.round(shownSpanHz)} Hz`}
             </span>
           </label>
-          <label className="flex items-center gap-1.5" title="Show only the part of the spectrum your receiver's filter fills (F)">
+          <label className="flex min-h-8 items-center gap-1.5" title="Show only the part of the spectrum your receiver's filter fills (F)">
             <input
               type="checkbox"
               checked={waterfall.fit}
@@ -3779,8 +3899,9 @@ export default function App() {
           Listener offline, retrying. The waterfall and spots are frozen and the radio state is unknown until it answers again.
         </div>
       ) : null}
-      {listener && serverStalled && !live && !listenerOffline ? (
-        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert">
+      {listener && (serverStalled || listenerInputProblem) && !live && !listenerOffline ? (
+        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="input-stopped">
+          {listenerInputProblem ? `${listenerInputProblem}. ` : ""}
           No audio is arriving from the receiver{serverSource ? ` (${serverSource})` : ""}. Check the sound card, cable or radio.
           Fathom carries on as soon as audio comes back.
         </div>
@@ -4189,16 +4310,31 @@ export default function App() {
                   ))}
                 </select>
               </Field>
-              <Field label="Decode audio Hz" hint="Only decode carriers in this range (distance from centre for I/Q). 0 – 0 decodes everything.">
-                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band lower limit (Hz)" value={bandLowHz} onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))} />
+              <Field
+                label="Decode audio Hz"
+                hint={
+                  listener
+                    ? "The listener decodes its whole input. This range applies to audio decoded on this computer."
+                    : "Only decode carriers in this range (distance from centre for I/Q). 0 – 0 decodes everything."
+                }
+              >
+                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band lower limit (Hz)" disabled={listener} value={bandLowHz} onChange={(event) => setBandLowHz(Math.max(0, Number(event.target.value) || 0))} />
                 –
-                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band upper limit (Hz)" value={bandHighHz} onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))} />
+                <input className={`${inputClass} w-20 font-mono`} inputMode="numeric" aria-label="Decode band upper limit (Hz)" disabled={listener} value={bandHighHz} onChange={(event) => setBandHighHz(Math.max(0, Number(event.target.value) || 0))} />
               </Field>
-              <Field label="Copies to confirm" hint="Independent copies before a call is confirmed and sent to your logger. Calls in Master.scp need one.">
-                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Copies" value={copies} onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))} />
+              <Field
+                label="Copies to confirm"
+                hint={
+                  listener
+                    ? "Set on the listener with --copies (shown here as it reports it)."
+                    : "Independent copies before a call is confirmed and sent to your logger. Calls in Master.scp need one."
+                }
+              >
+                <input className={`${inputClass} w-16 font-mono`} inputMode="numeric" aria-label="Copies" disabled={listener} value={copies} onChange={(event) => setCopies(Math.max(1, Number(event.target.value) || 1))} />
               </Field>
               <Field label="Master.scp" hint="The list of active contest calls (MASTER.SCP from supercheckpartial.com). It makes busted calls much rarer. Load it from disk once and it is kept; Fathom never downloads it.">
-                <Button size="sm" variant="outline" onClick={() => masterRef.current?.click()}>
+                {listener ? <span className="text-xs text-muted">Set on the listener with --master-scp.</span> : null}
+                <Button size="sm" variant="outline" disabled={listener} onClick={() => masterRef.current?.click()}>
                   {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Load Master.scp"}
                 </Button>
                 {masterText ? (
@@ -4965,10 +5101,17 @@ function SpotHead({
   query: SpotQuery
   onSort: (sort: SpotSort) => void
 }) {
-  const mark = query.sort === sort ? (query.descending ? " ↓" : " ↑") : ""
+  const active = query.sort === sort
+  const mark = active ? (query.descending ? " ↓" : " ↑") : ""
+  const order = sort === "utc" ? (query.descending ? "newest first" : "oldest first") : sort === "call" ? (query.descending ? "Z to A" : "A to Z") : query.descending ? "high to low" : "low to high"
   return (
-    <th className="px-3 py-2 font-medium">
-      <button className="tracking-wide" type="button" onClick={() => onSort(sort)}>
+    <th className="px-3 py-2 font-medium" aria-sort={active ? (query.descending ? "descending" : "ascending") : "none"}>
+      <button
+        className="-mx-1 min-h-8 px-1 tracking-wide"
+        type="button"
+        title={active ? `Sorted ${order}. Click to reverse.` : `Sort by ${label}`}
+        onClick={() => onSort(sort)}
+      >
         {label}
         {mark}
       </button>

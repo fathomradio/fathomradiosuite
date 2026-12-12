@@ -48,3 +48,33 @@ test("the status line keeps messages over the receiver summary", () => {
   assert.equal(describeSource("audio input", 44100), "audio from the sound card, 44.1 kHz")
   assert.equal(describeSource("rtl_tcp"), "RTL-SDR over rtl_tcp")
 })
+
+test("a stopped listener input is reported, a healthy one is not", async () => {
+  const { inputProblem, listenerDiagnostics } = await import("./src/listener-health.ts")
+  assert.equal(inputProblem({ source: "stdin pcm", sourceState: "running", lastSampleAgeMs: 400 }), null)
+  assert.equal(inputProblem({ source: "stdin pcm", sourceState: "running", lastSampleAgeMs: 4200 }), null, "normal gaps between sample stamps")
+  assert.equal(inputProblem({ source: "stdin pcm", sourceState: "idle", sourceError: "stdin closed", lastSampleAgeMs: 10018 }), "Input stopped: stdin closed")
+  assert.equal(inputProblem({ source: "audio input", sourceState: "stalled", lastSampleAgeMs: 7000 }), "Input stopped: stalled")
+  assert.equal(inputProblem({ source: "idle", sourceState: "idle" }), null, "a listener with no source has nothing to stop")
+  assert.equal(inputProblem(null), null)
+  const text = listenerDiagnostics({ source: "stdin pcm", sourceState: "running", lastSampleAgeMs: 900, decoder: { channels: 6, workers: 3, load: 0.28 }, memory: { rssMb: 24.5, peakRssMb: 39 } }).join("\n")
+  assert.match(text, /input: stdin pcm, running/)
+  assert.match(text, /decoder: 6 channels, 3 workers/)
+  assert.match(text, /memory: 24.5 MB, peak 39.0 MB/)
+  assert.deepEqual(listenerDiagnostics(null), ["Listener", "  not answering"])
+})
+
+test("RIT is clamped to ±9999 Hz and junk keeps the old value", async () => {
+  const { clampRit } = await import("./src/field-limits.ts")
+  assert.equal(clampRit("500", 0), 500)
+  assert.equal(clampRit("999999", 0), 9999)
+  assert.equal(clampRit("-20000", 0), -9999)
+  assert.equal(clampRit("abc", 120), 120)
+  assert.equal(clampRit(" -35 ", 0), -35)
+})
+
+test("the spot list starts newest first", async () => {
+  const { DEFAULT_SPOT_QUERY } = await import("./src/spots-view.ts")
+  assert.equal(DEFAULT_SPOT_QUERY.sort, "utc")
+  assert.equal(DEFAULT_SPOT_QUERY.descending, true)
+})

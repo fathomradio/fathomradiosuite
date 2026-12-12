@@ -4,6 +4,9 @@
 /** How long a message stays over the receiver summary. */
 export const STATUS_HOLD_MS = 5000
 
+/** How often a listener page reads /api/health. */
+export const HEALTH_POLL_MS = 3000
+
 /** Longest wait between tries to reach a listener that went away. */
 export const LISTENER_RETRY_MAX_MS = 15_000
 

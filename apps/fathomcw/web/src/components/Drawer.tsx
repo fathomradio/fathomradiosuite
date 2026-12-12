@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
 
 export type DrawerTab = { id: string; label: string }
@@ -21,6 +22,8 @@ export function Drawer({
   onClose: () => void
   children: ReactNode
 }) {
+  const dialogRef = useRef<HTMLElement>(null)
+  useDialogFocus(open, dialogRef)
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
@@ -33,11 +36,28 @@ export function Drawer({
     return () => window.removeEventListener("keydown", onKey, true)
   }, [open, onClose])
   if (!open) return null
+  // Arrow keys, Home and End move between tabs, as in any tablist.
+  const onTabKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const index = tabs.findIndex((item) => item.id === tab)
+    let next = -1
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === "Home") next = 0
+    else if (event.key === "End") next = tabs.length - 1
+    if (next < 0) return
+    event.preventDefault()
+    onTab(tabs[next].id)
+    const buttons = event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')
+    buttons[next]?.focus()
+  }
   return (
-    <div className="fixed inset-0 z-40 flex justify-end" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="absolute inset-0 bg-black/40" aria-hidden="true" />
+    <div className="fixed inset-0 z-40 flex justify-end">
+      <div className="absolute inset-0 bg-black/40" aria-hidden="true" data-testid="drawer-backdrop" onClick={onClose} />
       <section
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-label={title}
         className="relative flex h-full w-full max-w-[560px] flex-col border-l border-line bg-abyss shadow-2xl"
       >
@@ -53,13 +73,14 @@ export function Drawer({
             <X size={18} />
           </button>
         </header>
-        <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist">
+        <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist" aria-label={`${title} sections`} onKeyDown={onTabKey}>
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
               role="tab"
               aria-selected={tab === item.id}
+              tabIndex={tab === item.id ? 0 : -1}
               className={`rounded-md px-3 py-1.5 text-xs font-medium ${
                 tab === item.id ? "bg-amber text-abyss" : "text-muted hover:bg-white/5 hover:text-ink"
               }`}
@@ -102,4 +123,4 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   )
 }
 
-export const inputClass = "h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink"
+export const inputClass = "h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink disabled:opacity-50"

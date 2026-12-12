@@ -4,6 +4,7 @@
 import type { LiveCounters } from "./squelch.ts"
 import type { ShellDiagnostics } from "./spot-feed.ts"
 import { rendererLine, type RendererStatus } from "./waterfall-gl.ts"
+import { listenerDiagnostics, type ListenerHealth } from "./listener-health.ts"
 
 export type PageDiagnostics = {
   live: boolean
@@ -23,11 +24,26 @@ export type PageDiagnostics = {
 const fixed = (value: number | null | undefined, digits: number) =>
   typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "?"
 
-export function diagnosticsText(page: PageDiagnostics, shell: ShellDiagnostics | null, now = new Date()): string {
+/**
+ * `listener` is set on a page served by a listener: the listener decodes, so
+ * its health replaces the idle browser decoder's counters.
+ */
+export function diagnosticsText(
+  page: PageDiagnostics,
+  shell: ShellDiagnostics | null,
+  now = new Date(),
+  listener?: ListenerHealth | null,
+): string {
   const lines: string[] = []
   lines.push(`Fathom diagnostics, ${now.toISOString().replace(/\.\d+Z$/, "Z")}`)
   if (shell) lines.push(`Desktop ${shell.version} on ${shell.os}`)
   lines.push("")
+  if (listener !== undefined) {
+    lines.push(...listenerDiagnostics(listener))
+    lines.push(`  page: dial ${fixed(page.dialKhz, 3)} kHz, pitch ${page.pitchHz} Hz, ${page.sideband}, dial reads ${page.dialReference}`)
+    if (page.renderer !== undefined) lines.push(`  waterfall drawing: set to ${page.renderer?.setting ?? "?"}. ${rendererLine(page.renderer ?? null)}`)
+    return lines.join("\n")
+  }
   lines.push("Live decode")
   lines.push(`  running: ${page.live ? "yes" : "no"}${page.input ? `, input ${page.input}` : ""}${page.sampleRate ? ` at ${page.sampleRate} Hz` : ""}`)
   const c = page.counters

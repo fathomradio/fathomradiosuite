@@ -1,0 +1,85 @@
+// What a listener reports at /api/health: its input, decoder and memory.
+// A page served by a listener polls it to show a stopped input and to fill
+// Settings → Diagnostics.
+
+export type ListenerHealth = {
+  source?: string
+  sourceState?: string
+  sourceError?: string | null
+  lastSampleAgeMs?: number | null
+  audio?: { state?: string; device?: string | null; sampleRate?: number | null; error?: string | null }
+  cat?: { state?: string; link?: string | null; frequencyHz?: number | null; mode?: string | null; error?: string | null }
+  decoder?: {
+    behindSec?: number
+    droppedSec?: number
+    load?: number
+    workers?: number
+    channels?: number
+    blockMsAvg?: number
+    blockMsPeak?: number
+  } | null
+  memory?: { rssMb?: number; peakRssMb?: number } | null
+  telnet?: { address?: string; clients?: number; stopped?: boolean }
+}
+
+/** Samples older than this mean the input has stopped. A healthy listener can go about 4 s between sample stamps. */
+export const INPUT_STALE_MS = 6000
+
+export async function readListenerHealth(token = ""): Promise<ListenerHealth | null> {
+  try {
+    const headers: Record<string, string> = {}
+    if (token) headers["x-api-token"] = token
+    const response = await fetch("/api/health", { headers, signal: AbortSignal.timeout(2500) })
+    if (!response.ok) return null
+    const type = response.headers.get("content-type") ?? ""
+    if (!type.includes("json")) return null
+    return (await response.json()) as ListenerHealth
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Why the listener's input is not delivering audio, or null when it is.
+ * A listener started with no source ("idle" with no error) has nothing to stop.
+ */
+export function inputProblem(health: ListenerHealth | null): string | null {
+  if (!health) return null
+  const state = health.sourceState ?? ""
+  if (state === "idle" && !health.sourceError && (health.source === "idle" || !health.source)) return null
+  const age = health.lastSampleAgeMs
+  const stale = typeof age === "number" && age > INPUT_STALE_MS
+  if (state === "running" && !stale) return null
+  const why = health.sourceError || (state && state !== "running" ? state : stale ? `no audio for ${Math.round((age ?? 0) / 1000)} s` : "")
+  return why ? `Input stopped: ${why}` : "Input stopped"
+}
+
+const fixed = (value: number | null | undefined, digits: number) =>
+  typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "?"
+
+/** The Diagnostics lines for a listener page, in place of the browser decoder's. */
+export function listenerDiagnostics(health: ListenerHealth | null): string[] {
+  if (!health) return ["Listener", "  not answering"]
+  const lines = ["Listener"]
+  const age = health.lastSampleAgeMs
+  lines.push(`  input: ${health.source ?? "?"}, ${health.sourceState ?? "?"}${health.sourceError ? ` (${health.sourceError})` : ""}`)
+  lines.push(`  last sample: ${typeof age === "number" ? `${fixed(age / 1000, 1)} s ago` : "?"}`)
+  if (health.audio?.state && health.audio.state !== "off") {
+    lines.push(`  sound card: ${health.audio.device ?? "default"}, ${health.audio.state}${health.audio.sampleRate ? ` at ${health.audio.sampleRate} Hz` : ""}${health.audio.error ? ` (${health.audio.error})` : ""}`)
+  }
+  const d = health.decoder
+  if (d) {
+    lines.push(`  decoder: ${d.channels ?? "?"} channels, ${d.workers ?? "?"} workers, load ${fixed(d.load, 2)}`)
+    lines.push(`  behind ${fixed(d.behindSec, 2)} s, dropped ${fixed(d.droppedSec, 1)} s, block ${fixed(d.blockMsAvg, 1)} ms avg / ${fixed(d.blockMsPeak, 1)} ms peak`)
+  } else {
+    lines.push("  decoder: not running")
+  }
+  if (health.memory) lines.push(`  memory: ${fixed(health.memory.rssMb, 1)} MB, peak ${fixed(health.memory.peakRssMb, 1)} MB`)
+  const cat = health.cat
+  if (cat) {
+    lines.push(`  CAT: ${cat.state ?? "?"}${cat.link ? ` (${cat.link})` : ""}${cat.frequencyHz ? `, ${fixed(cat.frequencyHz / 1000, 3)} kHz ${cat.mode ?? ""}` : ""}`.trimEnd())
+    if (cat.error) lines.push(`  CAT error: ${cat.error}`)
+  }
+  if (health.telnet) lines.push(`  spot port: ${health.telnet.address ?? "?"}, ${health.telnet.clients ?? 0} loggers${health.telnet.stopped ? ", held (SKIMMER/STOP)" : ""}`)
+  return lines
+}

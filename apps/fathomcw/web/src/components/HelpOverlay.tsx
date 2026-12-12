@@ -1,11 +1,12 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
 
 const SHORTCUTS: [string, string][] = [
   ["↑ / ↓", "Next station up or down the band"],
   ["Enter", "Tune the radio to the followed station"],
   ["Esc", "Stop following; close a panel"],
-  ["← / →", "Nudge RIT (or the dial without a radio) 10 Hz; Shift for 50 Hz"],
+  ["← / →", "Nudge the radio's dial (or the dial label without a radio) 10 Hz; Shift for 50 Hz"],
   ["L", "Listen to the followed station (live, or while a recording plays)"],
   ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen filter (20 to 700 Hz)"],
   ["C", "Copy the followed call, to paste into your logger"],
@@ -41,6 +42,9 @@ export function HelpOverlay({
   listener?: boolean
   desktop?: boolean
 }) {
+  const dialogRef = useRef<HTMLElement>(null)
+  const pressedBackdrop = useRef(false)
+  useDialogFocus(open, dialogRef)
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
@@ -55,8 +59,17 @@ export function HelpOverlay({
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section role="dialog" aria-label="Help" className="max-h-full w-full max-w-2xl overflow-auto rounded-lg border border-line bg-abyss p-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onMouseDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget
+      }}
+      onClick={(event) => {
+        // Close on a full click on the backdrop, not a drag that ends there.
+        if (pressedBackdrop.current && event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Help" className="max-h-full w-full max-w-2xl overflow-auto rounded-lg border border-line bg-abyss p-5 shadow-2xl">
         <div className="mb-3 flex items-center">
           <h2 className="text-sm font-semibold tracking-[0.16em]">QUICK START</h2>
           <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close help" onClick={onClose}>
