@@ -156,6 +156,7 @@ name = "thalweg"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "thalweg-rt",
  "thalweg-sim",
 ]
 
@@ -182,6 +183,13 @@ version = "0.1.0"
 [[package]]
 name = "thalweg-phy"
 version = "0.1.0"
+
+[[package]]
+name = "thalweg-rt"
+version = "0.1.0"
+dependencies = [
+ "thalweg-sim",
+]
 
 [[package]]
 name = "thalweg-sim"

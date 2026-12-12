@@ -2,17 +2,20 @@
 
 //! Command-line entry point for the modem, the simulator, and the host interface.
 //!
-//! `sim` runs the channel simulator and the measurement harness. `tx-file`,
-//! `rx`, and `serve` are accepted and do not run the modem yet.
+//! `sim` runs the channel simulator and the measurement harness through
+//! the threaded receive pipeline. `tx-file`, `rx`, and `serve` are
+//! accepted and do not run the modem yet.
 
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use thalweg_rt::{sim::measure_pipelined, OverrunEvent, PipelineReport, RuntimeConfig, Threading};
 use thalweg_sim::{
-    channel::DEFAULT_NOISE_BANDWIDTH_HZ, measure, Channel, ChannelConfig, FadingParams, Interferer,
-    Keying, Measurement, Profile, ReferenceFsk, SimError, Trial,
+    channel::DEFAULT_NOISE_BANDWIDTH_HZ, Channel, ChannelConfig, FadingParams, Interferer, Keying,
+    Measurement, Profile, ReferenceFsk, SimError, Trial,
 };
 
 #[derive(Parser)]
@@ -23,6 +26,10 @@ use thalweg_sim::{
     subcommand_required = true
 )]
 struct Cli {
+    /// Run the receive and transmit pipelines on one thread, for small
+    /// boards. Results are the same as with threads.
+    #[arg(long, global = true)]
+    single_thread: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -116,6 +123,15 @@ struct SimArgs {
     /// Print comma-separated values instead of a table.
     #[arg(long)]
     csv: bool,
+    /// Print CPU time per pipeline thread after the results. With --csv
+    /// the report goes to standard error.
+    #[arg(long)]
+    cpu: bool,
+    /// Deliver audio to the receiver at this multiple of real time, as a
+    /// sound card would, and report capture overruns. Without it the
+    /// simulator runs as fast as the receiver takes audio.
+    #[arg(long, value_name = "SPEED")]
+    pace: Option<f64>,
 }
 
 fn parse_interferer(text: &str) -> Result<(f64, f64), String> {
@@ -204,8 +220,13 @@ impl SimArgs {
     }
 }
 
-fn run_sim(args: &SimArgs) -> Result<(), String> {
+fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     let fading = args.fading()?;
+    if let Some(pace) = args.pace {
+        if !(pace.is_finite() && pace > 0.0) {
+            return Err("--pace must be a positive number".into());
+        }
+    }
     let mut modem = ReferenceFsk::new(args.sample_rate).map_err(|e| e.to_string())?;
     let mut config = ChannelConfig::clean(args.sample_rate);
     config.fading = fading;
@@ -246,12 +267,117 @@ fn run_sim(args: &SimArgs) -> Result<(), String> {
             "SNR dB", "Eb/N0 dB", "bits", "errors", "BER", "FER", "bit/s"
         );
     }
+    let runtime = RuntimeConfig {
+        threading,
+        ..RuntimeConfig::default()
+    };
+    let mut total: Option<PipelineReport> = None;
+    let mut audio_s = 0.0;
     for &snr_db in &args.snr_db {
         config.snr_db = Some(snr_db);
-        let m = measure(&mut modem, &config, trial).map_err(|e| e.to_string())?;
+        let (m, report) = measure_pipelined(
+            &mut modem,
+            &config,
+            trial,
+            &runtime,
+            args.pace,
+            &log_overrun,
+        )
+        .map_err(|e| e.to_string())?;
         print_row(&m, args.csv);
+        audio_s += m.airtime_s;
+        match total.as_mut() {
+            Some(total) => total.merge(&report),
+            None => total = Some(report),
+        }
+    }
+    if let Some(report) = total.filter(|_| args.cpu) {
+        let text = cpu_report(&report, audio_s);
+        if args.csv {
+            eprint!("{text}");
+        } else {
+            println!();
+            print!("{text}");
+        }
     }
     Ok(())
+}
+
+fn log_overrun(event: OverrunEvent) {
+    match event {
+        OverrunEvent::Started { item } => {
+            eprintln!("thalweg: capture overrun at block {item}; holding audio");
+        }
+        OverrunEvent::Ended {
+            held,
+            peak,
+            duration,
+        } => eprintln!(
+            "thalweg: capture overrun cleared: {held} blocks held, at most {peak} at once, for {:.0} ms",
+            duration.as_secs_f64() * 1000.0
+        ),
+    }
+}
+
+fn millis(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+/// Per-thread CPU table. Load is CPU time over audio time, as a
+/// percentage of one core: what the thread needs to keep up in real time.
+fn cpu_report(report: &PipelineReport, audio_s: f64) -> String {
+    let mode = match report.threading {
+        Threading::Threaded => "threaded",
+        Threading::Single => "single thread",
+    };
+    let wall_s = report.wall.as_secs_f64();
+    let mut text = format!(
+        "pipeline: {mode}, {} thread(s); {audio_s:.1} s of audio in {wall_s:.3} s ({:.0}x real time)\n",
+        report.threads.len(),
+        audio_s / wall_s.max(1e-9),
+    );
+    text.push_str(&format!(
+        "{:<10} {:<28} {:>9} {:>9} {:>11} {:>7}\n",
+        "thread", "stages", "cpu ms", "busy ms", "blocked ms", "load %"
+    ));
+    let mut total_cpu = Duration::ZERO;
+    let mut have_cpu = true;
+    for thread in &report.threads {
+        let stages: Vec<&str> = thread.stages.iter().map(|s| s.name).collect();
+        let blocked: Duration = thread.stages.iter().map(|s| s.blocked).sum();
+        let cpu = thread
+            .cpu
+            .map_or_else(|| "-".to_string(), |cpu| format!("{:.1}", millis(cpu)));
+        have_cpu &= thread.cpu.is_some();
+        total_cpu += thread.cpu_or_busy();
+        text.push_str(&format!(
+            "{:<10} {:<28} {cpu:>9} {:>9.1} {:>11.1} {:>7.2}\n",
+            thread.name,
+            stages.join(","),
+            millis(thread.busy()),
+            millis(blocked),
+            100.0 * thread.cpu_or_busy().as_secs_f64() / audio_s.max(1e-9),
+        ));
+    }
+    text.push_str(&format!(
+        "total {} {:.1} ms, {:.2}% of one core at real time\n",
+        if have_cpu { "cpu" } else { "busy" },
+        millis(total_cpu),
+        100.0 * total_cpu.as_secs_f64() / audio_s.max(1e-9),
+    ));
+    let o = report.overruns;
+    if o.episodes == 0 {
+        text.push_str("capture overruns: none\n");
+    } else {
+        text.push_str(&format!(
+            "capture overruns: {} ({} blocks held, at most {} at once, longest {:.0} ms); no audio dropped\n",
+            o.episodes,
+            o.held,
+            o.peak,
+            millis(o.max_delay)
+        ));
+    }
+    text
 }
 
 fn print_row(m: &Measurement, csv: bool) {
@@ -281,8 +407,13 @@ fn print_row(m: &Measurement, csv: bool) {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let threading = if cli.single_thread {
+        Threading::Single
+    } else {
+        Threading::Threaded
+    };
     match cli.command {
-        Command::Sim(args) => match run_sim(&args) {
+        Command::Sim(args) => match run_sim(&args, threading) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
                 eprintln!("thalweg sim: {message}");

@@ -81,3 +81,47 @@ fn sim_rejects_bad_settings() {
         assert!(output.stdout.is_empty(), "{args:?}");
     }
 }
+
+#[test]
+fn single_thread_results_match_threaded_results() {
+    let args = [
+        "sim",
+        "--channel",
+        "moderate",
+        "--snr-db",
+        "0,8",
+        "--bits",
+        "2000",
+        "--csv",
+    ];
+    let threaded = run(&args);
+    let mut single_args = vec!["--single-thread"];
+    single_args.extend(args);
+    let single = run(&single_args);
+    assert!(threaded.status.success() && single.status.success());
+    assert_eq!(threaded.stdout, single.stdout);
+}
+
+#[test]
+fn sim_reports_cpu_per_thread() {
+    let output = run(&["sim", "--snr-db", "5", "--bits", "500", "--cpu", "--csv"]);
+    assert!(output.status.success(), "exit {}", output.status);
+    let report = String::from_utf8(output.stderr).expect("utf-8");
+    for name in [
+        "capture",
+        "demod",
+        "decode",
+        "link",
+        "capture overruns: none",
+    ] {
+        assert!(report.contains(name), "{report}");
+    }
+    let csv = String::from_utf8(output.stdout).expect("utf-8");
+    assert_eq!(csv.lines().count(), 2, "{csv}");
+}
+
+#[test]
+fn sim_rejects_a_bad_pace() {
+    let output = run(&["sim", "--pace", "0", "--bits", "100"]);
+    assert_eq!(output.status.code(), Some(2));
+}
