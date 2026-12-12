@@ -63,9 +63,8 @@ select {
   outline-offset: 1px;
 }
 
-/* System: follow the desktop. The OS light/dark setting picks the base, and
-   the desktop app overrides these with the Qt or GTK palette when it can read
-   one (see system-theme.ts). */
+/* System: follow the OS light/dark setting. The desktop app overrides these
+   with the desktop theme's palette when it can read one (see system-theme.ts). */
 :root[data-theme="system"] {
   color-scheme: light dark;
   --color-abyss: Canvas;
@@ -82,5 +81,21 @@ select {
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
     --color-foam: #005f4e;
+    --color-muted: color-mix(in srgb, CanvasText 64%, Canvas);
+  }
+}
+/* The OS accent is often a mid blue that fails 4.5:1 both as a button
+   behind white text and as text on a dark page. Shade it toward the page's
+   opposite so it passes either way. */
+@supports (color: AccentColor) {
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="system"] {
+      --color-amber: color-mix(in srgb, AccentColor 80%, black);
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="system"] {
+      --color-amber: color-mix(in srgb, AccentColor 70%, white);
+    }
   }
 }

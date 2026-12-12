@@ -192,7 +192,7 @@ pub struct CatPreset {
 pub fn cat_presets() -> &'static [CatPreset] {
     &[
         CatPreset {
-            name: "Hamlib NET rigctl",
+            name: "rigctld (Hamlib network)",
             detail: "rigctld, and any other NET rigctl port",
             example: "rigctld:127.0.0.1:4532",
             kind: "rigctld",
@@ -418,11 +418,22 @@ impl Outage {
     }
 }
 
+/// A TCP port from text: 1 to 65535. A number out of range says so rather
+/// than "not a number".
+pub fn parse_port(text: &str) -> Result<u16, String> {
+    let text = text.trim();
+    if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
+        return match text.parse::<u32>() {
+            Ok(port @ 1..=65535) => Ok(port as u16),
+            _ => Err(format!("Port must be 1-65535, not {text}")),
+        };
+    }
+    Err(format!("port '{text}' is not a number"))
+}
+
 fn split_host_port(text: &str) -> Result<(String, u16), String> {
     let (host, port) = text.rsplit_once(':').ok_or("expected host:port")?;
-    let port: u16 = port
-        .parse()
-        .map_err(|_| format!("port '{port}' is not a number"))?;
+    let port = parse_port(port)?;
     if host.is_empty() {
         return Err("missing host".into());
     }
@@ -461,9 +472,13 @@ impl Radio {
                     link,
                 })
             }
-            RadioLink::Rigctld { host, port } => {
-                Self::open_stream(link, StreamLink::Rigctld, host, port, "Hamlib NET rigctl")
-            }
+            RadioLink::Rigctld { host, port } => Self::open_stream(
+                link,
+                StreamLink::Rigctld,
+                host,
+                port,
+                "rigctld (Hamlib network)",
+            ),
             RadioLink::Kenwood { host, port } => {
                 let mut radio =
                     Self::open_stream(link, StreamLink::Kenwood, host, port, "Kenwood TS-2000")?;
@@ -1017,6 +1032,17 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn port_out_of_range_says_the_range() {
+        assert_eq!(parse_port("4532"), Ok(4532));
+        assert_eq!(
+            RadioLink::parse("rigctld:127.0.0.1:99999").unwrap_err(),
+            "Port must be 1-65535, not 99999"
+        );
+        assert_eq!(parse_port("0").unwrap_err(), "Port must be 1-65535, not 0");
+        assert_eq!(parse_port("abc").unwrap_err(), "port 'abc' is not a number");
+    }
 
     #[test]
     fn parses_the_three_dialects() {

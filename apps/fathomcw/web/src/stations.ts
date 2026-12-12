@@ -38,8 +38,9 @@ export function stationMarks(
         )
         .sort((a, b) => Number(b.confirmed ?? false) - Number(a.confirmed ?? false) || b.snrDb - a.snrDb)
       const best = near[0]
-      // A fresh decode window can clip a call (K6AXS for K6AXSS). Go with the call
-      // heard most often from this carrier, the longer one on a tie.
+      // A fresh decode window can clip the end of a call (K6AXSS losing its last
+      // letter). Go with the call heard most often from this carrier, the longer
+      // one on a tie.
       const heard = new Map<string, number>()
       for (const call of [...channel.callsigns, ...near.map((s) => s.callsign)]) heard.set(call, (heard.get(call) ?? 0) + 1)
       const usual = [...heard.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] ?? ""

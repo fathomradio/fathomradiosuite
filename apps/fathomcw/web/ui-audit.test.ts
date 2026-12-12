@@ -78,3 +78,24 @@ test("the spot list starts newest first", async () => {
   assert.equal(DEFAULT_SPOT_QUERY.sort, "utc")
   assert.equal(DEFAULT_SPOT_QUERY.descending, true)
 })
+
+test("typed numbers are checked on blur: junk keeps the old value, out of range clamps", async () => {
+  const { checkNumber, rangeNote } = await import("./src/field-limits.ts")
+  assert.deepEqual(checkNumber("600", 700, 100, 3000), { value: 600, note: "" })
+  assert.equal(checkNumber("5", 700, 100, 3000).value, 100)
+  assert.match(checkNumber("5", 700, 100, 3000).note, /lowest/)
+  assert.equal(checkNumber("abc", 116000, -1e7, 1e7, false).value, 116000)
+  assert.match(checkNumber("abc", 0, 1, 1440).note, /Enter a number/)
+  assert.equal(checkNumber("-5", 10, 1, 1440).value, 1)
+  assert.equal(checkNumber("12.5", 0, -1e7, 1e7, false).value, 12.5)
+  assert.equal(checkNumber("12abc", 3, 1, 10).value, 3, "trailing junk is not a number")
+  assert.match(rangeNote(40, 10, "WPM"), /above the upper/)
+  assert.equal(rangeNote(40, 0, "WPM"), "", "0 means no limit")
+  assert.equal(rangeNote(300, 900, "Hz"), "")
+})
+
+test("watch list notes keep their case", async () => {
+  const { parseWatchList, watched } = await import("./src/watchlist.ts")
+  const rules = parseWatchList("w1amxy # Club station")
+  assert.ok(watched("W1AMXY", rules))
+})

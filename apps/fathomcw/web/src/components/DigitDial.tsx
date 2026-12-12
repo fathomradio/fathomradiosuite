@@ -43,7 +43,7 @@ export function DigitDial({
     pendingRef.current = pending
   }, [pending])
   const shown = pending ?? hz
-  // The "not tuned" note goes after a few seconds.
+  // The "radio did not move" note goes after a few seconds.
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(false), 4000)
@@ -156,7 +156,8 @@ export function DigitDial({
               aria-valuemin={0}
               aria-valuemax={9}
               data-place={d.place}
-              className={`relative cursor-ns-resize rounded-sm px-[1px] leading-7 outline-none hover:bg-amber/20 focus:bg-amber/30 ${small ? "text-base text-ink/75" : ""}`}
+              title="Click the upper half to step up, the lower half to step down. Wheel or ↑/↓ also step; double-click to type."
+              className={`group relative cursor-ns-resize rounded-sm px-[1px] leading-7 outline-none focus:bg-amber/30 ${small ? "text-base text-ink/75" : ""}`}
               onClick={(event) => {
                 // The second click of a double-click opens typing; it is not a step.
                 if (event.detail > 1) return
@@ -186,6 +187,13 @@ export function DigitDial({
                 }
               }}
             >
+              {/* The two halves light up under the pointer: the upper steps up, the lower steps down. */}
+              <span aria-hidden="true" className="pointer-events-auto absolute inset-x-0 top-0 h-1/2 rounded-t-sm hover:bg-amber/25">
+                <span className="absolute -top-2 left-1/2 hidden -translate-x-1/2 text-[8px] leading-none text-amber group-hover:block">▲</span>
+              </span>
+              <span aria-hidden="true" className="pointer-events-auto absolute inset-x-0 bottom-0 h-1/2 rounded-b-sm hover:bg-amber/25">
+                <span className="absolute -bottom-2 left-1/2 hidden -translate-x-1/2 text-[8px] leading-none text-amber group-hover:block">▼</span>
+              </span>
               {d.digit}
             </span>
             {dotAfter ? <span className="px-[1px] text-ink/50">.</span> : null}
@@ -194,7 +202,7 @@ export function DigitDial({
       })}
       {notice ? (
         <span role="status" className="ml-2 self-center text-xs font-normal text-amber" data-testid="dial-unchanged">
-          not tuned
+          radio did not move
         </span>
       ) : null}
     </span>

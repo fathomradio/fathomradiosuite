@@ -3,7 +3,7 @@ import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
 
 const SHORTCUTS: [string, string][] = [
-  ["↑ / ↓", "Next station up or down the band"],
+  ["↑ / ↓", "Next station up or down the band. Tunes the radio too when single clicks tune (Settings → Spots)"],
   ["Enter", "Tune the radio to the followed station"],
   ["Esc", "Stop following; close a panel"],
   ["← / →", "Nudge the radio's dial (or the dial label without a radio) 10 Hz; Shift for 50 Hz"],
@@ -11,9 +11,9 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen filter (20 to 700 Hz)"],
   ["C", "Copy the followed call, to paste into your logger"],
   ["R", "Start or stop recording"],
-  ["Space", "Play or pause a recording (Offline); pause or run the waterfall (Live)"],
+  ["Space", "Play or pause a recording (Recording mode); pause or run the waterfall (Live)"],
   ["+ / −", "Zoom the waterfall in or out"],
-  ["F", "Fit the waterfall to the receiver passband"],
+  ["F", "Fit to filter on/off: show only the part of the band your receiver's filter passes"],
   ["[ / ]", "Previous or next band (with a radio)"],
   ["B", "Bookmark the followed station (or the tuned frequency)"],
   ["W", "Mark the followed call worked (contest dupes)"],
@@ -80,7 +80,7 @@ export function HelpOverlay({
           <li>Settings → Radio: pick your radio so the dial follows it and clicks can tune it.</li>
           <li>
             {listener
-              ? "Live: the listener is already capturing. Offline opens a recording in this tab instead."
+              ? "Live: the listener is already capturing. Recording opens a recording file in this tab instead."
               : "Live: choose the radio's audio (or I/Q) input and press Start."}
           </li>
           <li>Calls appear on the waterfall and in Spots. Click one, or use ↑ / ↓, to follow it.</li>

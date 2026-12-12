@@ -61,7 +61,7 @@ export function Drawer({
         aria-label={title}
         className="relative flex h-full w-full max-w-[560px] flex-col border-l border-line bg-abyss shadow-2xl"
       >
-        <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold tracking-[0.16em]">{title.toUpperCase()}</h2>
           <button
             type="button"
@@ -72,7 +72,7 @@ export function Drawer({
           >
             <X size={18} />
           </button>
-        </header>
+        </div>
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist" aria-label={`${title} sections`} onKeyDown={onTabKey}>
           {tabs.map((item) => (
             <button

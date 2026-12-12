@@ -258,9 +258,7 @@ impl RigctldConfig {
         let (host, port) = listen
             .rsplit_once(':')
             .ok_or_else(|| format!("listen address '{listen}' must be host:port"))?;
-        let port: u16 = port
-            .parse()
-            .map_err(|_| format!("listen port '{port}' is not a number"))?;
+        let port = crate::parse_port(port)?;
         if host.is_empty() || port == 0 {
             return Err(format!("listen address '{listen}' must be host:port"));
         }

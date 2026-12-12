@@ -187,6 +187,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
         <span className="text-xs tracking-[0.16em] text-muted">RADIO</span>
         <select
           className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
+          aria-label="Radio link"
           value={kind}
           onChange={(event) => {
             const next = event.target.value
