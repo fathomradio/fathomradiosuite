@@ -42,7 +42,7 @@ import {
   type TrackedSpot,
 } from "./spots-view"
 import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
-import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks, type StationMark } from "./stations"
+import { looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import {
   Recorder,
@@ -63,7 +63,7 @@ import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMen
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
-import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
+import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
 import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -95,9 +95,10 @@ import { countDecode, squelchChannels, type LiveCounters, type SquelchState } fr
 import { diagnosticsText } from "./diagnostics"
 import { COPIES_MAX, DECODE_BAND_MAX_HZ, PITCH_MAX_HZ, PITCH_MIN_HZ, SNR_MAX_DB, SPOT_TTL_MAX_MIN, TRANSVERTER_MAX_KHZ, WPM_MAX, clampRit, rangeNote } from "./field-limits"
 import { NumberInput } from "./components/NumberInput"
-import { inputProblem, readListenerHealth, type ListenerHealth } from "./listener-health"
+import { withFileTimes } from "./recording-time"
+import { inputProblem, inputStoppedBanner, noAudioSummary, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
-import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, statusLine } from "./status-line"
+import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
@@ -168,6 +169,7 @@ const UNSURE_TITLE = "Not confirmed: heard once and not spotted, so it may be a 
 const MASTER_KEY = "fathom.master"
 const MASTER_NAME_KEY = "fathom.masterName"
 const DIAL_SET = "Dial set to "
+const RECORDING_DIAL = "Recording: band buttons only set the dial label; the radio was not moved."
 
 /** Callsign lines in a MASTER.SCP file (comments start with `#` or `!`). */
 function masterCallCount(text: string) {
@@ -282,6 +284,8 @@ export default function App() {
   const [error, setError] = useState("")
   /** The listener's running summary. Messages in `status` show over it for a few seconds. */
   const [summary, setSummary] = useState("")
+  /** The open recording's summary, shown in Recording mode in place of the listener's. */
+  const [recordingSummary, setRecordingSummary] = useState("")
   const [statusFresh, setStatusFresh] = useState(true)
   useEffect(() => {
     setStatusFresh(true)
@@ -384,6 +388,22 @@ export default function App() {
   const tuneRef = useRef({ pitchHz, sideband, dialReference, dialKhz })
   const captureRef = useRef<LiveCapture | null>(null)
   const listenerRef = useRef(false)
+  // A recording open in Recording mode keeps its own dial label.
+  const recordingOpenRef = useRef(false)
+  // The station-label strip's width, px, so labels that would overlap are stacked or left out.
+  const [labelsWidth, setLabelsWidth] = useState(800)
+  const labelsObserver = useRef<ResizeObserver | null>(null)
+  const labelsRef = useCallback((element: HTMLDivElement | null) => {
+    labelsObserver.current?.disconnect()
+    labelsObserver.current = null
+    if (!element || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry?.contentRect.width ?? 0)
+      if (width > 0) setLabelsWidth(width)
+    })
+    observer.observe(element)
+    labelsObserver.current = observer
+  }, [])
   listenerRef.current = listener
   const wantLiveRef = useRef(false)
   const lostDeviceRef = useRef<string | null>(null)
@@ -799,7 +819,7 @@ export default function App() {
         if (next.state === "connected" && typeof next.frequencyHz === "number") {
           // A listener applies its own corrections; the desktop app's CAT dial gets ours.
           const air = listenerRef.current ? next.frequencyHz : airHz(next.frequencyHz, dialMapRef.current)
-          setDialKhz(Number((air / 1000).toFixed(3)))
+          if (!recordingOpenRef.current) setDialKhz(Number((air / 1000).toFixed(3)))
           // The desktop app's "Auto" follows the radio's mode, as the listener's does.
           if (!listenerRef.current) {
             const auto = autoTune(next.mode)
@@ -837,6 +857,8 @@ export default function App() {
     }
   }, [listener, listenerOffline])
   const listenerInputProblem = listener && !listenerOffline ? inputProblem(listenerHealth) : null
+  // While the listener's input is stalled the live summary says so, not the last signal count.
+  const liveNoAudio = listener && !listenerOffline && (serverStalled || listenerInputProblem) ? noAudioSummary(listenerHealth, serverSource) : ""
 
   useEffect(() => {
     try {
@@ -1122,7 +1144,9 @@ export default function App() {
       if (token !== requestRef.current) return
       const kind = isIqWavName(file.name) || isIqTagged(info) ? "I/Q WAV" : isRawName(file.name) ? "raw / IQ" : "audio"
       setProgress(1)
-      show(next, `Recording · ${file.name} · ${kind} · ${next.channels.length} signal${next.channels.length === 1 ? "" : "s"}`)
+      const line = `Recording · ${file.name} · ${kind} · ${next.channels.length} signal${next.channels.length === 1 ? "" : "s"}`
+      setRecordingSummary(line)
+      show(next, line)
     } catch (err) {
       if (token !== requestRef.current || err instanceof DecodeCancelled) return
       setError(err instanceof Error ? err.message : "Could not decode that file.")
@@ -1705,12 +1729,14 @@ export default function App() {
   }, [mode])
 
   useEffect(() => {
-    const incoming = keepSpots(analysis?.spots ?? [])
+    // A recording's rows show where in the file the call was copied, not when it was decoded.
+    const spots = mode === "offline" ? withFileTimes(analysis?.spots ?? [], analysis?.channels ?? []) : (analysis?.spots ?? [])
+    const incoming = keepSpots(spots)
     setSpotRows((previous) =>
       applySpotFeed(previous.filter((spot) => keepRfHz(spotRfHz(spot))), incoming, Date.now(), spotTtlMin * 60_000, hiddenSpots.current),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [analysis, spotTtlMin, cwFilterKey])
+  }, [analysis, spotTtlMin, cwFilterKey, mode])
   const shownSpanHz = (() => {
     if (!analysis) return null
     const spec = analysis.spectrogram
@@ -2252,18 +2278,14 @@ export default function App() {
   const labels = (() => {
     if (!analysis) return []
     const spec = analysis.spectrogram
-    const rows: number[] = []
-    const out: { mark: StationMark; left: number; row: number }[] = []
+    const items: { mark: StationMark; left: number; star: boolean }[] = []
     for (const mark of marks) {
       const left = fractionInView(mark.offsetHz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
       if (left === null) continue
-      // Stack labels that would overlap into up to three rows.
-      let row = rows.findIndex((last) => left - last > 0.07)
-      if (row < 0) row = Math.min(rows.length, 2)
-      rows[row] = left
-      out.push({ mark, left, row })
+      items.push({ mark, left, star: Boolean(mark.call && watched(mark.call, watchRules)) })
     }
-    return out
+    // Labels that would overlap stack into rows; past those, the weaker station's label is left out.
+    return placeStationLabels(items, labelsWidth, focus?.id ?? null)
   })()
   // Band-plan lines and bookmarks, placed by RF so they stay put while the
   // waterfall zooms or the radio moves.
@@ -2327,6 +2349,7 @@ export default function App() {
   // A recording open in Offline: clicks follow stations in the file and never
   // move the live radio. Only an explicit "Tune the radio" does.
   const recordingOpen = mode === "offline" && analysis !== null
+  recordingOpenRef.current = recordingOpen
   // Nothing to move (or a recording is open): band buttons and bookmarks set the dial label.
   const noRadioToMove = (!catConnected && (!listener || mode === "offline")) || recordingOpen
 
@@ -2357,7 +2380,7 @@ export default function App() {
   async function goBookmark(khz: number) {
     if (noRadioToMove) {
       setDialKhz(khz)
-      setStatus(`${DIAL_SET}${khz.toFixed(1)} kHz. Tune your radio there too.`)
+      setStatus(recordingOpen ? RECORDING_DIAL : `${DIAL_SET}${khz.toFixed(1)} kHz. Tune your radio there too.`)
       return
     }
     try {
@@ -2390,7 +2413,7 @@ export default function App() {
     // No radio to move (or a recording open in Offline): the buttons set the dial label.
     if (noRadioToMove) {
       setDialKhz(khz)
-      setStatus(`${DIAL_SET}${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
+      setStatus(recordingOpen ? RECORDING_DIAL : `${DIAL_SET}${khz.toFixed(1)} kHz (${name} m). Tune your radio there too.`)
       return
     }
     try {
@@ -2906,10 +2929,10 @@ export default function App() {
               data-bookmark={bookmark.khz.toFixed(2)}
               className="pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border border-emerald-400/80 bg-emerald-500/25 px-1.5 py-px font-mono text-[10px] leading-4 text-emerald-100 shadow"
               style={{ left: `${left * 100}%` }}
-              title={`Bookmark ${bookmark.label} · ${bookmark.khz.toFixed(1)} kHz. Click to tune.`}
+              title={`Bookmark ${bookmarkName(bookmark)} · ${bookmark.khz.toFixed(1)} kHz. Click to tune.`}
               onClick={() => void goBookmark(bookmark.khz)}
             >
-              ⚑ {bookmark.label}
+              ⚑ {bookmarkName(bookmark)}
             </button>
           ))}
         </div>
@@ -2937,7 +2960,7 @@ export default function App() {
             onClose={() => setWaterfall((view) => ({ ...view, snrChart: false }))}
           />
         ) : null}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-16" role="group" aria-label="Stations on the band">
+        <div ref={labelsRef} className="pointer-events-none absolute inset-x-0 top-0 h-16" role="group" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
             const status = label.mark.call ? statusOf(label.mark.call, label.mark.rfHz / 1000) : "unknown"
@@ -3260,7 +3283,7 @@ export default function App() {
   )
 
   const spotsPane = (
-    <aside className={`flex min-h-0 min-w-0 flex-col ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
+    <aside className={`order-first flex min-w-0 flex-col border-b lg:order-none lg:min-h-0 lg:border-b-0 ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
         <span className="tracking-[0.16em]">SPOTS</span>
         <span className="font-mono text-[11px]" data-testid="spot-count">
@@ -3290,10 +3313,11 @@ export default function App() {
         <select
           className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
           aria-label="Confirmed filter"
+          title={`Confirmed = copied ${copies} time${copies === 1 ? "" : "s"}`}
           value={spotQuery.validity}
           onChange={(event) => setSpotQuery((query) => ({ ...query, validity: event.target.value as SpotQuery["validity"] }))}
         >
-          <option value="all">All</option>
+          <option value="all">All spots</option>
           <option value="confirmed">Confirmed</option>
           <option value="unconfirmed">Unconfirmed</option>
         </select>
@@ -3349,7 +3373,13 @@ export default function App() {
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-abyss text-[10px] tracking-wide text-muted">
             <tr>
-              <SpotHead label="UTC" hint="Time last heard, UTC" sort="utc" query={spotQuery} onSort={pickSort} />
+              <SpotHead
+                label={mode === "offline" ? "Time" : "UTC"}
+                hint={mode === "offline" ? "Where in the recording the call was last copied (minutes:seconds)" : "Time last heard, UTC"}
+                sort="utc"
+                query={spotQuery}
+                onSort={pickSort}
+              />
               <SpotHead label="Call" sort="call" query={spotQuery} onSort={pickSort} />
               <SpotHead label="kHz" hint="The station's frequency" sort="khz" query={spotQuery} onSort={pickSort} />
               <SpotHead label="WPM" hint="Sending speed, words per minute" sort="wpm" query={spotQuery} onSort={pickSort} />
@@ -3365,7 +3395,7 @@ export default function App() {
                   key={`${spot.timeUtc}-${spot.callsign}-${spot.frequencyHz}-${index}`}
                   data-spot-row={index}
                   tabIndex={index === Math.min(spotRowFocus, listedSpots.length - 1) ? 0 : -1}
-                  aria-label={`${spot.callsign} ${spotRowKhz(spot)} kHz, ${spot.wpm.toFixed(0)} WPM, ${spot.snrDb.toFixed(0)} dB SNR, ${spot.timeUtc} UTC${spot.confirmed ? "" : ", unconfirmed"}`}
+                  aria-label={`${spot.callsign} ${spotRowKhz(spot)} kHz, ${spot.wpm.toFixed(0)} WPM, ${spot.snrDb.toFixed(0)} dB SNR, ${mode === "offline" ? `at ${spot.timeUtc} in the recording` : `${spot.timeUtc} UTC`}${spot.confirmed ? "" : ", unconfirmed"}`}
                   onFocus={() => setSpotRowFocus(index)}
                   onKeyDown={(event) => {
                     // Up/Down move between rows, Home/End jump; Enter tunes, Space follows.
@@ -3552,7 +3582,7 @@ export default function App() {
 
   return (
     <div
-      className="flex h-full min-h-screen flex-col bg-abyss text-ink"
+      className="flex min-h-screen flex-col bg-abyss text-ink lg:h-full"
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault()
@@ -3565,7 +3595,7 @@ export default function App() {
           FATHOM
         </h1>
         <div
-          className="flex items-center gap-2 rounded-md border border-line bg-panel px-2 py-1"
+          className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-panel px-2 py-1"
           aria-label="Frequency"
           title={rig?.error || rig?.link || "No radio. Type the dial, or set up a radio in Settings → Radio."}
         >
@@ -3621,7 +3651,7 @@ export default function App() {
             />
           )}
           <span className="text-xs text-muted" title="The dial reads MHz . kHz . Hz">MHz</span>
-          <span className="font-mono text-xs text-muted">
+          <span className="whitespace-nowrap font-mono text-xs text-muted">
             {catConnected ? rig?.mode : "no radio"}
             {currentBand ? ` · ${currentBand} m` : ""}
           </span>
@@ -3665,7 +3695,7 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex rounded-md border border-line p-0.5">
             <ModeButton
               active={mode === "offline"}
@@ -3695,15 +3725,16 @@ export default function App() {
           <button
             type="button"
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
+            aria-label="Help"
             title="Quick start and keys (?)"
             onClick={() => setHelpOpen(true)}
           >
             <CircleHelp size={16} aria-hidden="true" />
-            Help
+            <span className="hidden sm:inline">Help</span>
           </button>
           <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
             <SettingsIcon size={15} />
-            Settings
+            <span className="hidden sm:inline">Settings</span>
           </Button>
         </div>
         {busy ? (
@@ -3903,7 +3934,7 @@ export default function App() {
           </Button>
         </div>
         <div className="basis-full truncate text-xs text-muted" role="status" aria-live="polite" data-testid="status">
-          {statusLine(status, statusFresh, summary)}
+          {statusLine(status, statusFresh, receiverSummary(mode === "offline", recordingSummary, summary, liveNoAudio))}
         </div>
       </section>
 
@@ -3963,9 +3994,7 @@ export default function App() {
       ) : null}
       {listener && (serverStalled || listenerInputProblem) && !live && !listenerOffline ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="input-stopped">
-          {listenerInputProblem ? `${listenerInputProblem}. ` : ""}
-          No audio is arriving from the receiver{serverSource ? ` (${serverSource})` : ""}. Check the sound card, cable or radio.
-          Fathom carries on as soon as audio comes back.
+          {inputStoppedBanner(listenerHealth, serverSource)}
         </div>
       ) : null}
       {inputLost ? (
@@ -4004,7 +4033,7 @@ export default function App() {
         </div>
       ) : null}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: gridColumns }}>
+      <main className="grid flex-1 grid-cols-1 lg:min-h-0 lg:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: gridColumns }}>
         {prefs.spotsSide === "left" ? (
           <>
             {spotsPane}
@@ -4397,7 +4426,7 @@ export default function App() {
                 ) : null}
               </Field>
               <Field
-                label="Copies to confirm"
+                label="Copies needed to confirm a call"
                 hint={
                   listener
                     ? "Set on the listener with --copies (shown here as it reports it)."

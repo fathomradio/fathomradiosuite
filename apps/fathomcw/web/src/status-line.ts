@@ -30,3 +30,13 @@ export function statusLine(message: string, fresh: boolean, summary: string): st
   if (fresh && message) return message
   return summary || message
 }
+
+/**
+ * The receiver summary for the mode in use. Recording mode shows the open
+ * recording's line, never the listener's. Live shows `noAudio` while the
+ * listener's input is stalled, in place of its last signal count.
+ */
+export function receiverSummary(recordingMode: boolean, recording: string, live: string, noAudio = ""): string {
+  if (recordingMode) return recording
+  return noAudio || live
+}

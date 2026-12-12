@@ -117,9 +117,14 @@ const SAME_BOOKMARK_KHZ = 0.05
 export function addBookmark(list: Bookmark[], khz: number, label: string): Bookmark[] {
   if (!Number.isFinite(khz) || khz <= 0) return list
   const rounded = Math.round(khz * 100) / 100
-  const name = label.trim().slice(0, 40) || `${rounded.toFixed(2)} kHz`
+  const name = label.trim().slice(0, 40) || `${rounded.toFixed(1)} kHz`
   const rest = list.filter((mark) => Math.abs(mark.khz - rounded) >= SAME_BOOKMARK_KHZ)
   return [...rest, { khz: rounded, label: name }].sort((a, b) => a.khz - b.khz)
+}
+
+/** A bookmark's name as shown. A label that is only a frequency shows to 0.1 kHz, as the bookmark list does. */
+export function bookmarkName(mark: Bookmark): string {
+  return /^\d+(\.\d+)? kHz$/.test(mark.label) ? `${mark.khz.toFixed(1)} kHz` : mark.label
 }
 
 export function removeBookmark(list: Bookmark[], khz: number): Bookmark[] {

@@ -2,6 +2,8 @@
 // A page served by a listener polls it to show a stopped input and to fill
 // Settings → Diagnostics.
 
+import { describeSource } from "./status-line.ts"
+
 export type ListenerHealth = {
   source?: string
   sourceState?: string
@@ -52,6 +54,34 @@ export function inputProblem(health: ListenerHealth | null): string | null {
   if (state === "running" && !stale) return null
   const why = health.sourceError || (state && state !== "running" ? state : stale ? `no audio for ${Math.round((age ?? 0) / 1000)} s` : "")
   return why ? `Input stopped: ${why}` : "Input stopped"
+}
+
+/** Whole seconds since the last sample, or null when the listener did not say. */
+function silentSeconds(health: ListenerHealth | null): number | null {
+  const age = health?.lastSampleAgeMs
+  return typeof age === "number" && Number.isFinite(age) && age >= 0 ? Math.round(age / 1000) : null
+}
+
+/** The live summary while the input is stalled: "Live · no audio for 7 s". */
+export function noAudioSummary(health: ListenerHealth | null, source = ""): string {
+  const seconds = silentSeconds(health)
+  const name = health?.source || source
+  const from = name && name !== "idle" ? ` (${describeSource(name)})` : ""
+  return seconds ? `Live · no audio for ${seconds} s${from}` : `Live · no audio${from}`
+}
+
+/**
+ * The banner for a stopped input, e.g. "No audio for 7 s (audio from stdin).
+ * Check the sound card, cable or radio." An input error is named in place of
+ * the time.
+ */
+export function inputStoppedBanner(health: ListenerHealth | null, source = ""): string {
+  const seconds = silentSeconds(health)
+  const name = health?.source || source
+  const from = name && name !== "idle" ? ` (${describeSource(name)})` : ""
+  const error = health?.sourceError?.trim()
+  const reason = error ? `No audio: ${error.replace(/\.$/, "")}` : seconds ? `No audio for ${seconds} s` : "No audio"
+  return `${reason}${from}. Check the sound card, cable or radio.`
 }
 
 const fixed = (value: number | null | undefined, digits: number) =>

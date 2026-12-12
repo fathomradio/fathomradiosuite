@@ -197,3 +197,43 @@ export function occupiedBand(
     highHz: Math.min(freqMinHz + fullHz, Math.ceil(highHz / step) * step + step),
   }
 }
+
+/** Label rows above the waterfall. */
+export const LABEL_ROWS = 3
+
+/** About how wide a station label is, px: 11 px monospace text plus padding and border. */
+export function labelWidthPx(mark: Pick<StationMark, "call" | "calling">, star = false): number {
+  const chars = (mark.call || "?").length + (mark.calling ? 3 : 0) + (star ? 2 : 0)
+  return chars * 6.7 + 16
+}
+
+/**
+ * Place station labels in up to `rows` rows so none overlap. The followed
+ * station is placed first, then the others from the strongest down; a label
+ * with no room in any row is left out.
+ */
+export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "calling" | "snrDb">>(
+  items: { mark: M; left: number; star?: boolean }[],
+  widthPx: number,
+  focusId: number | null = null,
+  rows = LABEL_ROWS,
+): { mark: M; left: number; row: number }[] {
+  const gap = 4
+  const taken: [number, number][][] = Array.from({ length: rows }, () => [])
+  const order = [...items].sort((a, b) => {
+    if (a.mark.id === focusId) return -1
+    if (b.mark.id === focusId) return 1
+    return b.mark.snrDb - a.mark.snrDb
+  })
+  const out: { mark: M; left: number; row: number }[] = []
+  for (const item of order) {
+    const center = item.left * widthPx
+    const half = labelWidthPx(item.mark, item.star) / 2
+    const span: [number, number] = [center - half - gap / 2, center + half + gap / 2]
+    const row = taken.findIndex((used) => used.every(([a, b]) => span[1] <= a || span[0] >= b))
+    if (row < 0) continue
+    taken[row].push(span)
+    out.push({ mark: item.mark, left: item.left, row })
+  }
+  return out.sort((a, b) => a.left - b.left)
+}

@@ -56,7 +56,7 @@ test("bookmarks add, rename, dedupe, delete, and survive junk", () => {
   assert.deepEqual(list.map((b) => b.khz), [7003.5, 7030.12])
   list = addBookmark(list, 7030.14, "")
   assert.equal(list.length, 2, "the same spot is renamed, not added twice")
-  assert.equal(list[1].label, "7030.14 kHz")
+  assert.equal(list[1].label, "7030.1 kHz")
   list = renameBookmark(list, 7003.5, "Sked with K1AMXT")
   assert.equal(list[0].label, "Sked with K1AMXT")
   list = removeBookmark(list, 7003.5)
