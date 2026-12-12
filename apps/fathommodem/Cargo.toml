@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/thalweg-dsp",
+    "crates/thalweg-fec",
+    "crates/thalweg-phy",
+    "crates/thalweg-link",
+    "crates/thalweg-broadcast",
+    "crates/thalweg-hostif",
+    "crates/thalweg-sim",
+    "crates/thalweg",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/fathomradio/Thalweg"
+
+# Each package repeats license = "GPL-2.0-or-later" in its own manifest.
+[workspace.lints.cargo]
+unused_workspace_package_fields = "allow"

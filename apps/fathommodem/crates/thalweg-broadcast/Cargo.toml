@@ -1,0 +1,10 @@
+[package]
+name = "thalweg-broadcast"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+repository.workspace = true
+description = "Fountain-code broadcast file transfer for Thalweg."
+
+[lints]
+workspace = true

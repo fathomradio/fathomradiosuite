@@ -1,0 +1,19 @@
+# Fictional callsigns allowed in source, docs, and tests.
+#
+# K1ABC is the only short call. Every other example call has a
+# four-letter suffix, whatever the prefix (K1AMXT, DL1AMXT).
+# The example grid square is FN31.
+#
+# These are not real stations. Add a made-up call here before using
+# it. Never add a real call, a name, or a location.
+
+## Example stations
+N0CALL
+K1AMXT
+DL1AMXT
+
+## Approved short call
+K1ABC
+
+## Example grid
+FN31

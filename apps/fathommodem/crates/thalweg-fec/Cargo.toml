@@ -1,0 +1,10 @@
+[package]
+name = "thalweg-fec"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+repository.workspace = true
+description = "Forward error correction and interleaving for the Thalweg modem."
+
+[lints]
+workspace = true

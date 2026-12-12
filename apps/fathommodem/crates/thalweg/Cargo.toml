@@ -1,0 +1,13 @@
+[package]
+name = "thalweg"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+repository.workspace = true
+description = "Command-line tool for the Thalweg HF modem."
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+
+[lints]
+workspace = true

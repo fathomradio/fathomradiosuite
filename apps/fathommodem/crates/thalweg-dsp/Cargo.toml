@@ -1,0 +1,10 @@
+[package]
+name = "thalweg-dsp"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+repository.workspace = true
+description = "Baseband numeric helpers for the Thalweg modem."
+
+[lints]
+workspace = true

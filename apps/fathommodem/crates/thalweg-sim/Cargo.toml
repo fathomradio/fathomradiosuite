@@ -1,0 +1,10 @@
+[package]
+name = "thalweg-sim"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+repository.workspace = true
+description = "HF channel simulator and measurement harness for Thalweg."
+
+[lints]
+workspace = true
