@@ -15,7 +15,7 @@ It sends keyboard and message traffic on HF. A two-port TCP command and data int
 
 ## Status
 
-Early development. The workspace, license checks, and crate boundaries are in place. Modem DSP, FEC, the fountain code, and the host interface are not implemented yet. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. The broadcast crate has a packet header and a serialization round trip.
+Early development. The workspace, license checks, and crate boundaries are in place. The modem's OFDM physical layer, the fountain code, and the host interface are not implemented yet. `thalweg-dsp` has filtering, resampling, and FFT helpers. `thalweg-fec` has LDPC codes at rates 1/2, 2/3, 3/4, and 5/6 in 768-, 1536-, and 2304-bit codewords, and an interleaver across codewords; the decode stage in `thalweg-rt` spreads codewords over a pool of decoder threads. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`; `--fec` adds the LDPC code and `--interleave` the interleaver to the reference modem. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. The broadcast crate has a packet header and a serialization round trip.
 
 ## Crate layout
 

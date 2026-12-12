@@ -162,6 +162,7 @@ name = "thalweg"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "thalweg-fec",
  "thalweg-rt",
  "thalweg-sim",
 ]
@@ -197,6 +198,7 @@ version = "0.1.0"
 name = "thalweg-rt"
 version = "0.1.0"
 dependencies = [
+ "thalweg-fec",
  "thalweg-sim",
 ]
 

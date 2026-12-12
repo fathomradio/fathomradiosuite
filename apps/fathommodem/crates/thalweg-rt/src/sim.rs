@@ -7,14 +7,20 @@
 //! framer in the place of the FEC decoder, and a pass-through in the
 //! place of the link layer. The decided bits, and so the measurement,
 //! are the same as [`thalweg_sim::measure`] gives, threaded or not.
+//!
+//! [`CodedFsk`] adds the LDPC code and the interleaver to the reference
+//! modem, and [`measure_coded_pipelined`] runs it with a soft-decision
+//! receiver and the decoder pool in place of the framer.
 
 use std::time::Duration;
 
+use thalweg_fec::{DecodeResult, FecError, Interleaver, LdpcCode};
 use thalweg_sim::{
-    prepare, score, Channel, ChannelConfig, Measurement, SimError, StreamReceiver, StreamingModem,
-    Trial,
+    prepare, score, Channel, ChannelConfig, FskSoftReceiver, Measurement, Modem, ReferenceFsk,
+    SimError, StreamReceiver, StreamingModem, Trial,
 };
 
+use crate::fec::{DecodePool, DecodedFrame, FecDecodeStage};
 use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig};
 use crate::stage::{Paced, Source, Stage};
 
@@ -184,22 +190,280 @@ pub fn measure_pipelined<M: StreamingModem>(
     let source = ChannelSource::new(burst.tx.clone(), channel, config.sample_rate);
     let demod = DemodStage::new(modem.receiver());
     let framer = FrameStage::new(trial.frame_bits);
-    let (frames, report) = match pace {
-        Some(speed) if speed.is_finite() && speed > 0.0 => {
-            let interval = Duration::from_secs_f64(f64::from(BLOCK_MS) / 1000.0 / speed);
-            run(
-                Paced::new(source, interval),
-                demod,
-                framer,
-                LinkStage,
-                runtime,
-                on_overrun,
-            )
-        }
-        _ => run(source, demod, framer, LinkStage, runtime, on_overrun),
-    };
+    let (frames, report) = run_paced(source, demod, framer, LinkStage, runtime, pace, on_overrun);
     let mut decided: Vec<bool> = frames.into_iter().flatten().collect();
     decided.truncate(burst.bits.len());
     let measurement = score(&burst, &decided, config, trial, modem.bit_rate());
     Ok((measurement, report))
+}
+
+/// Run a pipeline from `source`, paced at `pace` times real time when
+/// given.
+fn run_paced<A, B, C>(
+    source: ChannelSource,
+    a: A,
+    b: B,
+    c: C,
+    runtime: &RuntimeConfig,
+    pace: Option<f64>,
+    on_overrun: &(dyn Fn(OverrunEvent) + Sync),
+) -> (Vec<C::Out>, PipelineReport)
+where
+    A: Stage<In = Vec<f64>>,
+    B: Stage<In = A::Out>,
+    C: Stage<In = B::Out>,
+{
+    match pace {
+        Some(speed) if speed.is_finite() && speed > 0.0 => {
+            let interval = Duration::from_secs_f64(f64::from(BLOCK_MS) / 1000.0 / speed);
+            run(Paced::new(source, interval), a, b, c, runtime, on_overrun)
+        }
+        _ => run(source, a, b, c, runtime, on_overrun),
+    }
+}
+
+/// The reference FSK modem with an LDPC code and an interleaver.
+///
+/// The transmitter fills out the last interleaver frame with zero bits,
+/// encodes each codeword, interleaves each frame, and sends the coded
+/// bits with [`ReferenceFsk`]. The receiver makes soft decisions,
+/// deinterleaves, and decodes. The bit rate it reports is the
+/// information rate, so Eb/N0 is per information bit.
+#[derive(Clone, Debug)]
+pub struct CodedFsk {
+    fsk: ReferenceFsk,
+    code: LdpcCode,
+    interleaver: Interleaver,
+    max_iterations: u32,
+}
+
+impl CodedFsk {
+    /// `fsk` carrying `code`, interleaved `depth` codewords deep, decoded
+    /// with at most `max_iterations`.
+    pub fn new(
+        fsk: ReferenceFsk,
+        code: LdpcCode,
+        depth: usize,
+        max_iterations: u32,
+    ) -> Result<Self, FecError> {
+        let interleaver = Interleaver::new(code.codeword_bits(), depth)?;
+        Ok(Self {
+            fsk,
+            code,
+            interleaver,
+            max_iterations,
+        })
+    }
+
+    /// The code.
+    #[must_use]
+    pub fn code(&self) -> &LdpcCode {
+        &self.code
+    }
+
+    /// The interleaver.
+    #[must_use]
+    pub fn interleaver(&self) -> &Interleaver {
+        &self.interleaver
+    }
+
+    /// Iteration limit of the decoder.
+    #[must_use]
+    pub fn max_iterations(&self) -> u32 {
+        self.max_iterations
+    }
+
+    /// Information bits in one interleaver frame.
+    #[must_use]
+    pub fn frame_info_bits(&self) -> usize {
+        self.interleaver.depth() * self.code.info_bits()
+    }
+
+    /// Coded bits on the air for `bit_count` information bits.
+    #[must_use]
+    pub fn air_bits(&self, bit_count: usize) -> usize {
+        bit_count.div_ceil(self.frame_info_bits()) * self.interleaver.frame_len()
+    }
+
+    /// The decode stage for this modem, with `workers` decoder threads.
+    #[must_use]
+    pub fn decode_stage(&self, workers: usize) -> FecDecodeStage {
+        let pool = DecodePool::new(&self.code, workers, self.max_iterations);
+        FecDecodeStage::new(pool, self.interleaver.clone())
+    }
+}
+
+impl Modem for CodedFsk {
+    fn sample_rate(&self) -> u32 {
+        self.fsk.sample_rate()
+    }
+
+    fn bit_rate(&self) -> f64 {
+        self.fsk.bit_rate() * self.code.rate().value()
+    }
+
+    fn modulate(&mut self, bits: &[bool]) -> Vec<f64> {
+        let k = self.code.info_bits();
+        let mut info = bits.to_vec();
+        info.resize(
+            self.air_bits(bits.len()) / self.code.codeword_bits() * k,
+            false,
+        );
+        let mut packed = vec![0u8; self.code.info_bytes()];
+        let mut word = vec![0u8; self.code.codeword_bytes()];
+        let mut coded = Vec::with_capacity(self.air_bits(bits.len()));
+        for chunk in info.chunks_exact(k) {
+            pack_bits(chunk, &mut packed);
+            self.code.encode(&packed, &mut word).expect("lengths");
+            unpack_bits(&word, &mut coded);
+        }
+        let mut air = vec![false; coded.len()];
+        for (frame, out) in coded
+            .chunks_exact(self.interleaver.frame_len())
+            .zip(air.chunks_exact_mut(self.interleaver.frame_len()))
+        {
+            self.interleaver.interleave(frame, out).expect("lengths");
+        }
+        self.fsk.modulate(&air)
+    }
+
+    fn demodulate(&mut self, samples: &[f64], bit_count: usize) -> Vec<bool> {
+        let mut receiver = self.fsk.soft_receiver();
+        let mut llrs = Vec::new();
+        receiver.push(samples, &mut llrs);
+        llrs.truncate(self.air_bits(bit_count));
+        let mut stage = self.decode_stage(0);
+        let mut frames = Vec::new();
+        stage.process(llrs, &mut frames);
+        stage.finish(&mut frames);
+        let mut bits = Vec::new();
+        for frame in &frames {
+            unpack_bits(&frame.info, &mut bits);
+        }
+        bits.truncate(bit_count);
+        bits
+    }
+}
+
+fn pack_bits(bits: &[bool], bytes: &mut [u8]) {
+    for (byte, chunk) in bytes.iter_mut().zip(bits.chunks(8)) {
+        *byte = chunk
+            .iter()
+            .enumerate()
+            .fold(0, |acc, (i, &b)| acc | (u8::from(b) << (7 - i)));
+    }
+}
+
+fn unpack_bits(bytes: &[u8], bits: &mut Vec<bool>) {
+    for byte in bytes {
+        bits.extend((0..8).map(|i| (byte >> (7 - i)) & 1 == 1));
+    }
+}
+
+/// Runs the soft-decision FSK receiver on audio blocks.
+pub struct SoftDemodStage {
+    receiver: FskSoftReceiver,
+    /// LLRs still to pass on; the rest of the stream is padding.
+    remaining: usize,
+}
+
+impl Stage for SoftDemodStage {
+    type In = Vec<f64>;
+    type Out = Vec<f32>;
+
+    fn name(&self) -> &'static str {
+        "demod"
+    }
+
+    fn process(&mut self, input: Vec<f64>, out: &mut Vec<Vec<f32>>) {
+        let mut llrs = Vec::new();
+        self.receiver.push(&input, &mut llrs);
+        llrs.truncate(self.remaining);
+        self.remaining -= llrs.len();
+        if !llrs.is_empty() {
+            out.push(llrs);
+        }
+    }
+}
+
+/// Turns decoded frames into bits. It stands where the link layer goes.
+pub struct UnpackStage;
+
+impl Stage for UnpackStage {
+    type In = DecodedFrame;
+    type Out = (Vec<bool>, Vec<DecodeResult>);
+
+    fn name(&self) -> &'static str {
+        "link"
+    }
+
+    fn process(&mut self, input: DecodedFrame, out: &mut Vec<Self::Out>) {
+        let mut bits = Vec::new();
+        unpack_bits(&input.info, &mut bits);
+        out.push((bits, input.results));
+    }
+}
+
+/// Decoder statistics from one coded trial.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecodeStats {
+    /// Codewords decoded.
+    pub codewords: u64,
+    /// Codewords whose decisions did not satisfy every check.
+    pub failed: u64,
+    /// Iterations over all codewords.
+    pub iterations: u64,
+}
+
+impl DecodeStats {
+    /// Add the counts from another trial.
+    pub fn merge(&mut self, other: &Self) {
+        self.codewords += other.codewords;
+        self.failed += other.failed;
+        self.iterations += other.iterations;
+    }
+}
+
+/// Run one coded trial through the pipeline, with `workers` decoder
+/// threads (zero decodes on the decode stage's own thread). Pacing is
+/// as for [`measure_pipelined`]. The measurement is the same as
+/// [`thalweg_sim::measure`] gives for `modem`, whatever the threading.
+pub fn measure_coded_pipelined(
+    modem: &mut CodedFsk,
+    config: &ChannelConfig,
+    trial: Trial,
+    runtime: &RuntimeConfig,
+    workers: usize,
+    pace: Option<f64>,
+    on_overrun: &(dyn Fn(OverrunEvent) + Sync),
+) -> Result<(Measurement, DecodeStats, PipelineReport), SimError> {
+    let (burst, channel) = prepare(modem, config, trial)?;
+    let source = ChannelSource::new(burst.tx.clone(), channel, config.sample_rate);
+    let demod = SoftDemodStage {
+        receiver: modem.fsk.soft_receiver(),
+        remaining: modem.air_bits(trial.bit_count),
+    };
+    let decode = modem.decode_stage(workers);
+    let (frames, report) = run_paced(
+        source,
+        demod,
+        decode,
+        UnpackStage,
+        runtime,
+        pace,
+        on_overrun,
+    );
+    let mut stats = DecodeStats::default();
+    let mut decided = Vec::new();
+    for (bits, results) in frames {
+        decided.extend(bits);
+        for result in results {
+            stats.codewords += 1;
+            stats.failed += u64::from(!result.converged);
+            stats.iterations += u64::from(result.iterations);
+        }
+    }
+    decided.truncate(burst.bits.len());
+    let measurement = score(&burst, &decided, config, trial, modem.bit_rate());
+    Ok((measurement, stats, report))
 }

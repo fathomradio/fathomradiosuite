@@ -125,3 +125,53 @@ fn sim_rejects_a_bad_pace() {
     let output = run(&["sim", "--pace", "0", "--bits", "100"]);
     assert_eq!(output.status.code(), Some(2));
 }
+
+#[test]
+fn sim_runs_the_ldpc_code() {
+    let args = [
+        "sim",
+        "--fec",
+        "3/4",
+        "--fec-size",
+        "short",
+        "--interleave",
+        "2",
+        "--snr-db",
+        "-2",
+        "--bits",
+        "1152",
+        "--csv",
+    ];
+    let output = run(&args);
+    assert!(output.status.success(), "exit {}", output.status);
+    let text = String::from_utf8(output.stdout).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].ends_with(",codewords,codeword_failures,mean_iterations"));
+    let fields: Vec<&str> = lines[1].split(',').collect();
+    assert_eq!(fields.len(), 12, "{}", lines[1]);
+    // 1152 bits are two codewords of 576, one interleaver frame; at this
+    // SNR both decode.
+    assert_eq!(fields[3], "0", "{}", lines[1]);
+    assert_eq!(fields[9], "2");
+    assert_eq!(fields[10], "0");
+
+    let mut single = vec!["--single-thread"];
+    single.extend_from_slice(&args);
+    let output = run(&single);
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), text);
+}
+
+#[test]
+fn sim_rejects_bad_fec_settings() {
+    for args in [
+        &["sim", "--fec", "7/8"][..],
+        &["sim", "--fec", "1/2", "--interleave", "0"][..],
+        &["sim", "--fec-size", "huge"][..],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(!output.stderr.is_empty());
+    }
+}

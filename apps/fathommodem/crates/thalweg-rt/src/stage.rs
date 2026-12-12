@@ -5,6 +5,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::pipeline::ThreadReport;
+
 /// The start of a pipeline, such as an audio capture device or a file.
 pub trait Source: Send {
     /// What the source produces, such as a block of samples.
@@ -50,6 +52,13 @@ pub trait Stage: Send {
 
     /// The input has ended. Append anything still held to `out`.
     fn finish(&mut self, _out: &mut Vec<Self::Out>) {}
+
+    /// Reports for threads the stage runs itself, such as a pool of
+    /// decoders. Called once, after [`Stage::finish`]; the reports are
+    /// added to the pipeline's own.
+    fn worker_reports(&mut self) -> Vec<ThreadReport> {
+        Vec::new()
+    }
 }
 
 /// A live source that releases the items of another source at a fixed
