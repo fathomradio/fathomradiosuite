@@ -2,6 +2,7 @@ import { tune_rf_hz, tune_spot_khz } from "./pkg/fathom_wasm.js"
 import type { Analysis } from "./types"
 import { apiToken } from "./api-token.ts"
 import { airHz, NO_MAP, radioHz, type DialMap } from "./dial-map.ts"
+import { Coalescer } from "./click-guard.ts"
 
 export type TuneSettings = {
   pitchHz: number
@@ -24,12 +25,32 @@ export function recordingIsIq(analysis: Analysis | null) {
 
 type QsyReply = { ok?: boolean; reason?: string; frequencyHz?: number }
 
+/** Whether this page was served by a listener, and whether it answers now. */
+export type ListenerLink = "none" | "online" | "offline"
+let listenerLink: ListenerLink = "none"
+
+export function setListenerLink(link: ListenerLink) {
+  listenerLink = link
+}
+
+export const LISTENER_OFFLINE = "The listener is offline, so the radio did not move. Fathom is reconnecting."
+const LISTENER_UNREACHABLE = "Could not reach the listener, so the radio did not move."
+
+const qsys = new Coalescer<string>()
+
 /**
  * Tune the radio so `rfHzValue` (on the air) sits at the pitch. `map` is the
  * desktop app's transverter offset and calibration: the listener reads its
  * radio's dial as is, so only the desktop path goes through it.
  */
-export async function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettings, map: DialMap = NO_MAP): Promise<string> {
+export function tuneRadio(rfHzValue: number, khz: number, tune: TuneSettings, map: DialMap = NO_MAP): Promise<string> {
+  // A double-click, or the same band button pressed twice, asks for one QSY.
+  const key = [Math.round(rfHzValue), tune.pitchHz, tune.sideband, tune.dialReference, map.transverterKhz, map.ppm].join("|")
+  return qsys.run(key, () => sendQsy(rfHzValue, khz, tune, map))
+}
+
+async function sendQsy(rfHzValue: number, khz: number, tune: TuneSettings, map: DialMap): Promise<string> {
+  if (listenerLink === "offline") return LISTENER_OFFLINE
   const payload = {
     rfHz: rfHzValue,
     pitchHz: tune.pitchHz,
@@ -71,7 +92,8 @@ async function askListener(payload: object): Promise<string | "no-radio"> {
     if (body.reason && body.reason !== "No radio connected") return body.reason
     return "no-radio"
   } catch {
-    return "no-radio"
+    // A page from a listener that stopped answering is not "no radio".
+    return listenerLink === "online" ? LISTENER_UNREACHABLE : "no-radio"
   }
 }
 

@@ -6,7 +6,7 @@ import type { LiveDisplay, LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
-import { apiToken, publishTune, recordingIsIq, rfHz, spotKhz, tuneRadio, type TuneSettings } from "./tune"
+import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, noiseLevel, paintPassband, rendererStamp, rendererStatus, type RendererStatus } from "./waterfall"
 import { rendererLine } from "./waterfall-gl"
 import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
@@ -92,6 +92,8 @@ import { playedLength, RecordingPlayer } from "./player"
 import { autoTune, effectiveTune, rigModeNote } from "./rig-mode"
 import { countDecode, squelchChannels, type LiveCounters, type SquelchState } from "./squelch"
 import { diagnosticsText } from "./diagnostics"
+import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
+import { LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
 import {
   configurePsk,
@@ -261,8 +263,29 @@ export default function App() {
   const [masterError, setMasterError] = useState("")
   const [rawRate, setRawRate] = useState(48000)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const [status, setStatus] = useState("Drop a recording to copy it offline.")
+  const [statusNote, setStatusNote] = useState({ text: "Drop a recording to copy it offline.", at: 0 })
+  const status = statusNote.text
+  /** Show a message on the status line. A repeat of the same message shows it again. */
+  const setStatus = useCallback((next: string | ((old: string) => string)) => {
+    setStatusNote((old) => {
+      if (typeof next === "function") {
+        const text = next(old.text)
+        return text === old.text ? old : { text, at: Date.now() }
+      }
+      return { text: next, at: Date.now() }
+    })
+  }, [])
   const [error, setError] = useState("")
+  /** The listener's running summary. Messages in `status` show over it for a few seconds. */
+  const [summary, setSummary] = useState("")
+  const [statusFresh, setStatusFresh] = useState(true)
+  useEffect(() => {
+    setStatusFresh(true)
+    const id = window.setTimeout(() => setStatusFresh(false), STATUS_HOLD_MS)
+    return () => window.clearTimeout(id)
+  }, [statusNote])
+  /** A listener served this page and has stopped answering. */
+  const [listenerOffline, setListenerOffline] = useState(false)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [fileName, setFileName] = useState("")
@@ -338,6 +361,9 @@ export default function App() {
   const spectrumRef = useRef<HTMLCanvasElement>(null)
   const waterfallBoxRef = useRef<HTMLDivElement>(null)
   const splitDrag = useRef<{ y: number; height: number } | null>(null)
+  /** Where the last press on the waterfall or spectrum started, to tell a drag from a click. */
+  const pointerDownAt = useRef<{ x: number; y: number } | null>(null)
+  const passbandUpAt = useRef(-Infinity)
   const fileRef = useRef<HTMLInputElement>(null)
   const masterRef = useRef<HTMLInputElement>(null)
   const requestRef = useRef(0)
@@ -402,7 +428,7 @@ export default function App() {
     setDialKhz(next.dialKhz || dialKhz)
     setStatus(note)
     setError("")
-  }, [dialKhz])
+  }, [dialKhz, setStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -410,10 +436,32 @@ export default function App() {
     void startDecoder().catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "The decoder failed to load.")
     })
-    void (async () => {
+    // A page served by a listener keeps its WebSocket open, and reconnects
+    // with backoff when the listener stops or restarts.
+    let everConnected = false
+    let attempt = 0
+    let retry: number | undefined
+    const reconnect = () => {
+      if (cancelled || retry !== undefined) return
+      setListenerOffline(true)
+      setListenerLink("offline")
+      // The radio's state is unknown until the listener answers again.
+      setRig((current) => (current ? { ...current, state: "unknown" } : current))
+      const delay = Math.min(LISTENER_RETRY_MAX_MS, 1000 * 2 ** Math.min(attempt, 4))
+      attempt += 1
+      retry = window.setTimeout(() => {
+        retry = undefined
+        void connect()
+      }, delay)
+    }
+    const connect = async () => {
       try {
         const session = await fetch("/api/session")
-        if (!session.ok || cancelled) return
+        if (cancelled) return
+        if (!session.ok) {
+          if (everConnected) reconnect()
+          return
+        }
         const type = session.headers.get("content-type") ?? ""
         if (!type.includes("json")) return
         const body = (await session.json()) as {
@@ -447,8 +495,20 @@ export default function App() {
         void loadServerInputs()
         if (cancelled) return
         const proto = location.protocol === "https:" ? "wss:" : "ws:"
-        socket = new WebSocket(`${proto}//${location.host}/ws`)
-        socket.onmessage = (event) => {
+        const opened = new WebSocket(`${proto}//${location.host}/ws`)
+        socket = opened
+        everConnected = true
+        opened.onopen = () => {
+          attempt = 0
+          setListenerOffline(false)
+          setListenerLink("online")
+        }
+        // A failed socket fires error then close; close alone covers both.
+        opened.onclose = () => {
+          if (socket === opened) socket = null
+          reconnect()
+        }
+        opened.onmessage = (event) => {
           if (micLive.current || !followServer.current) return
           let message: LiveMessage
           try {
@@ -473,9 +533,7 @@ export default function App() {
             setServerSource(source)
             if (source && source !== "idle") {
               setMode("live")
-              setStatus(source === "audio input" || source === "rtl_tcp" || source === "stdin pcm"
-                ? `Live receiver · ${source}`
-                : `Receiver · ${source}`)
+              setSummary(`Live · ${describeSource(source)}`)
             }
             return
           }
@@ -483,8 +541,7 @@ export default function App() {
             setAnalysis(message.analysis)
             setDialKhz(message.analysis.dialKhz || body.dialKhz || 0)
             setMode("live")
-            setStatus(`Receiver · ${message.source ?? body.source ?? "server"}`)
-            setError("")
+            setSummary(`Live · ${describeSource(message.source ?? body.source ?? "server")}`)
             return
           }
           const update = message.type === "update" ? message.update : undefined
@@ -514,19 +571,27 @@ export default function App() {
             )
           })
           if (typeof update.dialKhz === "number") setDialKhz(update.dialKhz)
-          const carriers = update.channels?.length ?? 0
-          const spots = update.spots?.length ?? 0
+          const signals = update.channels?.length ?? 0
           setMode("live")
-          setStatus(`Live · ${source} · ${carriers} carrier${carriers === 1 ? "" : "s"} · ${spots} spot${spots === 1 ? "" : "s"}`)
-          setError("")
+          // The receiver line has its own slot, so it never hides a message or an error.
+          setSummary(`Live · ${describeSource(source, update.sampleRate)} · ${signals} signal${signals === 1 ? "" : "s"}`)
         }
       } catch {
-        // Opened from the dev server, with no listener behind it.
+        // Opened from the dev server, with no listener behind it; or the
+        // listener went away between tries.
+        if (everConnected) reconnect()
       }
-    })()
+    }
+    void connect()
     return () => {
       cancelled = true
-      socket?.close()
+      window.clearTimeout(retry)
+      const open = socket
+      socket = null
+      if (open) {
+        open.onclose = null
+        open.close()
+      }
     }
   }, [])
 
@@ -539,7 +604,7 @@ export default function App() {
       if (Math.abs(named - dialKhz) < 0.05) return old
       return catConnected ? `The radio is on ${dialKhz.toFixed(3)} kHz.` : `${DIAL_SET}${dialKhz.toFixed(2)} kHz. Tune your radio there too.`
     })
-  }, [dialKhz, catConnected])
+  }, [dialKhz, catConnected, setStatus])
 
   useEffect(() => {
     if (!listener) return
@@ -678,7 +743,7 @@ export default function App() {
     media.addEventListener("devicechange", refresh)
     void refreshBrowserInputs()
     return () => media.removeEventListener("devicechange", refresh)
-  }, [listener, refreshBrowserInputs])
+  }, [listener, refreshBrowserInputs, setStatus])
 
   useEffect(() => {
     if (mode === "live" && !listener) return
@@ -696,7 +761,12 @@ export default function App() {
       busy = true
       try {
         const next = await readRig()
-        if (stop || !next) return
+        if (stop) return
+        if (!next) {
+          // A listener that stops answering says nothing about the radio.
+          if (listenerRef.current) setRig((current) => (current && current.state !== "unknown" ? { ...current, state: "unknown" } : current))
+          return
+        }
         setRig(next)
         if (next.state === "connected" && typeof next.frequencyHz === "number") {
           // A listener applies its own corrections; the desktop app's CAT dial gets ours.
@@ -2141,6 +2211,18 @@ export default function App() {
   })()
   // Band-plan lines and bookmarks, placed by RF so they stay put while the
   // waterfall zooms or the radio moves.
+  /** Center the zoomed waterfall on an RF frequency (Shift-click on a station). */
+  const centerOnRf = (rf: number) => {
+    let offset: number | null = null
+    try {
+      offset = offsetForRf(rf, (hz) => rfHz(shownDial * 1000, hz, tune))
+    } catch {
+      return
+    }
+    if (offset === null) return
+    const hz = offset
+    setWaterfall((view) => ({ ...view, centerHz: hz, zoom: Math.max(view.zoom, 2) }))
+  }
   const placeRf = (khz: number): number | null => {
     if (!analysis) return null
     const spec = analysis.spectrogram
@@ -2498,8 +2580,16 @@ export default function App() {
           style={{ height: prefs.spectrumPx }}
           className="w-full shrink-0 cursor-crosshair bg-abyss"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
-          onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
-          onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+          onPointerDown={(event) => {
+            pointerDownAt.current = { x: event.clientX, y: event.clientY }
+          }}
+          onClick={(event) => {
+            if (event.detail > 1 || movedTooFar(pointerDownAt.current, event.clientX, event.clientY)) return
+            tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)
+          }}
+          onDoubleClick={(event) => {
+            if (clickAction(prefs.click, 2, true) === "tune") tuneFromClick(event.currentTarget, event.clientX, false, true)
+          }}
           onContextMenu={menuFromWaterfall}
         />
       ) : null}
@@ -2545,8 +2635,16 @@ export default function App() {
           ref={waterfallRef}
           className="absolute inset-0 h-full w-full cursor-crosshair"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
-          onClick={(event) => tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)}
-          onDoubleClick={(event) => tuneFromClick(event.currentTarget, event.clientX, false, true)}
+          onPointerDown={(event) => {
+            pointerDownAt.current = { x: event.clientX, y: event.clientY }
+          }}
+          onClick={(event) => {
+            if (event.detail > 1 || movedTooFar(pointerDownAt.current, event.clientX, event.clientY)) return
+            tuneFromClick(event.currentTarget, event.clientX, event.shiftKey)
+          }}
+          onDoubleClick={(event) => {
+            if (clickAction(prefs.click, 2, true) === "tune") tuneFromClick(event.currentTarget, event.clientX, false, true)
+          }}
           onContextMenu={menuFromWaterfall}
         />
         {player && analysis ? (
@@ -2664,11 +2762,20 @@ export default function App() {
               const drag = boxDrag
               setBoxDrag(null)
               if (!drag) return
-              if (drag.moved) void tuneAtHz(drag.centerHz, true)
-              else if (waterfallRef.current) tuneFromClick(waterfallRef.current, event.clientX, event.shiftKey)
+              if (drag.moved) {
+                void tuneAtHz(drag.centerHz, true)
+                return
+              }
+              // Pointer events carry no click count: the second press of a double-click is ignored here.
+              const now = event.timeStamp
+              const repeat = now - passbandUpAt.current < DOUBLE_CLICK_MS
+              passbandUpAt.current = now
+              if (!repeat && waterfallRef.current) tuneFromClick(waterfallRef.current, event.clientX, event.shiftKey)
             }}
             onPointerCancel={() => setBoxDrag(null)}
-            onDoubleClick={(event) => waterfallRef.current && tuneFromClick(waterfallRef.current, event.clientX, false, true)}
+            onDoubleClick={(event) => {
+              if (clickAction(prefs.click, 2, true) === "tune" && waterfallRef.current) tuneFromClick(waterfallRef.current, event.clientX, false, true)
+            }}
             onContextMenu={(event) => {
               const canvas = waterfallRef.current
               if (canvas)
@@ -2777,8 +2884,18 @@ export default function App() {
                 }`}
                 style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
                 title={`${label.mark.call || "Unknown call"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}`}
-                onClick={() => void pickStation(label.mark)}
-                onDoubleClick={() => void pickStation(label.mark, true)}
+                onClick={(event) => {
+                  if (event.detail > 1) return
+                  // Shift-click centers the zoom on the station, as it does on the waterfall.
+                  if (event.shiftKey) {
+                    centerOnRf(label.mark.rfHz)
+                    return
+                  }
+                  void pickStation(label.mark)
+                }}
+                onDoubleClick={() => {
+                  if (clickAction(prefs.click, 2, true) === "tune") void pickStation(label.mark, true)
+                }}
               >
                 {star ? "★ " : ""}
                 {label.mark.call || "?"}
@@ -3150,14 +3267,17 @@ export default function App() {
                         : "Tune the radio to this spot"
                       : `Unconfirmed, ${spot.copies ?? 0} of ${spot.copiesNeeded ?? copies} copies`
                   }
-                  onClick={() => {
-                    if (prefs.click === "tune") void clickSpot(spot)
-                    else {
+                  onClick={(event) => {
+                    const action = clickAction(prefs.click, event.detail, false)
+                    if (action === "tune") void clickSpot(spot)
+                    else if (action === "follow") {
                       if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
                       tellLogger(spot.callsign, spot.frequencyKhz)
                     }
                   }}
-                  onDoubleClick={() => void clickSpot(spot)}
+                  onDoubleClick={() => {
+                    if (clickAction(prefs.click, 2, true) === "tune") void clickSpot(spot)
+                  }}
                   onContextMenu={(event) => menuFromSpot(event, spot)}
                 >
                   <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
@@ -3600,8 +3720,8 @@ export default function App() {
             {waterfall.paused ? "Paused" : "Pause"}
           </Button>
         </div>
-        <div className="basis-full truncate text-xs text-muted" aria-live="polite" data-testid="status">
-          {status}
+        <div className="basis-full truncate text-xs text-muted" role="status" aria-live="polite" data-testid="status">
+          {statusLine(status, statusFresh, summary)}
         </div>
       </section>
 
@@ -3654,7 +3774,12 @@ export default function App() {
           </label>
         </section>
       ) : null}
-      {listener && serverStalled && !live ? (
+      {listener && listenerOffline ? (
+        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="listener-offline">
+          Listener offline, retrying. The waterfall and spots are frozen and the radio state is unknown until it answers again.
+        </div>
+      ) : null}
+      {listener && serverStalled && !live && !listenerOffline ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert">
           No audio is arriving from the receiver{serverSource ? ` (${serverSource})` : ""}. Check the sound card, cable or radio.
           Fathom carries on as soon as audio comes back.

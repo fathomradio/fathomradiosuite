@@ -1,6 +1,7 @@
 // The desktop app's telnet spot port. The page decodes; the shell owns the port
 // and only sends each confirmed station once every ten minutes.
 import type { Spot } from "./types"
+import { Coalescer } from "./click-guard.ts"
 
 export type SpotFeedStatus = {
   listening: boolean
@@ -122,7 +123,14 @@ export function describeFeed(status: SpotFeedStatus): string {
  * The desktop app sends it from its own port; a page served by the listener
  * asks the listener. Returns false when neither is there.
  */
-export async function announceClick(call: string, khz: number, viaListener: boolean, token = ""): Promise<boolean> {
+export function announceClick(call: string, khz: number, viaListener: boolean, token = ""): Promise<boolean> {
+  // One line per click, even when a double-click reports three.
+  return clicks.run(`${call}|${khz.toFixed(2)}`, () => sendClick(call, khz, viaListener, token))
+}
+
+const clicks = new Coalescer<boolean>()
+
+async function sendClick(call: string, khz: number, viaListener: boolean, token: string): Promise<boolean> {
   const invoke = invoker()
   if (invoke) {
     try {
