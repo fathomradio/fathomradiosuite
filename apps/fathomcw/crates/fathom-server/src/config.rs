@@ -48,6 +48,9 @@ pub struct FileConfig {
     pub noise_blanker: Option<String>,
     #[serde(alias = "squelch-db")]
     pub squelch_db: Option<f32>,
+    /// Decoder threads. 0 or absent: one per core less one.
+    #[serde(alias = "decode-workers")]
+    pub decode_workers: Option<usize>,
     #[serde(alias = "audio-rate")]
     pub audio_rate: Option<u32>,
     #[serde(alias = "log-level")]
@@ -110,6 +113,7 @@ pub struct ServeOverrides {
     pub sensitivity: Option<f32>,
     pub noise_blanker: Option<String>,
     pub squelch_db: Option<f32>,
+    pub decode_workers: Option<usize>,
     pub audio_rate: Option<u32>,
     pub log_level: Option<String>,
     pub log_file: Option<PathBuf>,
@@ -165,6 +169,8 @@ pub struct ServeSettings {
     pub sensitivity: f32,
     pub noise_blanker: fathom_core::BlankerLevel,
     pub squelch_db: Option<f32>,
+    /// Decoder threads; 0 picks one per core less one.
+    pub decode_workers: usize,
     pub audio_rate: Option<u32>,
     pub log_level: String,
     pub log_file: Option<PathBuf>,
@@ -215,6 +221,7 @@ impl ServeSettings {
             sensitivity: 1.0,
             noise_blanker: fathom_core::BlankerLevel::Off,
             squelch_db: Some(DEFAULT_SQUELCH_DB),
+            decode_workers: 0,
             audio_rate: None,
             log_level: "info".into(),
             log_file: None,
@@ -324,6 +331,10 @@ pub fn resolve(
             })?,
         },
         squelch_db: cli.squelch_db.or(file.squelch_db).or(base.squelch_db),
+        decode_workers: cli
+            .decode_workers
+            .or(file.decode_workers)
+            .unwrap_or(base.decode_workers),
         audio_rate: cli.audio_rate.or(file.audio_rate),
         log_level: cli
             .log_level
@@ -549,6 +560,20 @@ mod tests {
             ..ServeOverrides::default()
         };
         assert_eq!(resolve(&cli, &file, None).unwrap().squelch_db, Some(6.0));
+    }
+
+    #[test]
+    fn decoder_threads_default_to_auto_and_follow_the_file_and_flag() {
+        let cli = ServeOverrides::default();
+        let settings = resolve(&cli, &FileConfig::default(), None).unwrap();
+        assert_eq!(settings.decode_workers, 0);
+        let file: FileConfig = toml::from_str("decode-workers = 2").unwrap();
+        assert_eq!(resolve(&cli, &file, None).unwrap().decode_workers, 2);
+        let cli = ServeOverrides {
+            decode_workers: Some(1),
+            ..ServeOverrides::default()
+        };
+        assert_eq!(resolve(&cli, &file, None).unwrap().decode_workers, 1);
     }
 
     #[test]

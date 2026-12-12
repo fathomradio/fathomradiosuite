@@ -166,6 +166,9 @@ enum Command {
         /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
         #[arg(long)]
         squelch_db: Option<f32>,
+        /// Decoder threads. Default 0: one per core less one.
+        #[arg(long)]
+        decode_workers: Option<usize>,
         /// Sound-card sample rate. Omit for the device default.
         #[arg(long)]
         audio_rate: Option<u32>,
@@ -340,6 +343,10 @@ struct AppState {
     sensitivity: Mutex<f32>,
     noise_blanker: Mutex<BlankerLevel>,
     squelch_db: Mutex<Option<f32>>,
+    /// Decoder threads asked for; 0 picks the default.
+    decode_workers: usize,
+    /// Threads the running decoder uses.
+    decoder_threads: AtomicUsize,
     rtl_hf: Mutex<fathom_server::rtl::RtlHf>,
     rtl_hf_tx: Mutex<Option<std::sync::mpsc::Sender<fathom_server::rtl::RtlHf>>>,
     /// Why a live device change is refused. Empty when a sound card is allowed.
@@ -509,6 +516,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             sensitivity,
             noise_blanker,
             squelch_db,
+            decode_workers,
             audio_rate,
             log_level,
             log_file,
@@ -557,6 +565,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     sensitivity,
                     noise_blanker,
                     squelch_db,
+                    decode_workers,
                     audio_rate,
                     log_level,
                     log_file,
@@ -744,6 +753,8 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         sensitivity: Mutex::new(args.sensitivity),
         noise_blanker: Mutex::new(args.noise_blanker),
         squelch_db: Mutex::new(args.squelch_db),
+        decode_workers: args.decode_workers,
+        decoder_threads: AtomicUsize::new(0),
         rtl_hf: Mutex::new(fathom_server::rtl::RtlHf {
             gain_db: args.rtl_gain,
             agc: args.rtl_agc,
@@ -950,6 +961,7 @@ fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConf
         time_utc: None,
         tune: current_tune(state, complex),
         noise_blanker: *state.noise_blanker.lock(),
+        workers: state.decode_workers,
     }
 }
 
@@ -980,6 +992,7 @@ fn decode_live(
     monitor.set_noise_blanker(*state.noise_blanker.lock());
     let started = std::time::Instant::now();
     let samples = taken.samples();
+    let mut channels = monitor.channels().len();
     for segment in taken.segments {
         if segment.retuned {
             monitor.forget_recent(queue.settle_sec());
@@ -991,9 +1004,11 @@ fn decode_live(
         } else {
             monitor.push_real(&segment.i)
         };
+        channels = update.channels.len();
         publish_live(state, update);
     }
-    queue.note_decode(samples, started.elapsed());
+    queue.note_decode(samples, started.elapsed(), channels);
+    state.decoder_threads.store(monitor.workers(), Ordering::Relaxed);
 }
 
 /// The dial and tune audio arriving now is heard on.
@@ -1017,6 +1032,12 @@ fn decoder_value(state: &AppState) -> Value {
         "maxBehindSec": round(queue.max_behind_sec(), 10.0),
         "settleSec": round(queue.settle_sec(), 10.0),
         "retunes": lag.retunes,
+        "workers": state.decoder_threads.load(Ordering::Relaxed),
+        "channels": lag.channels,
+        "blockMs": round(lag.block_ms, 10.0),
+        "blockMsAvg": round(lag.block_ms_avg, 10.0),
+        "blockMsPeak": round(lag.block_ms_peak, 10.0),
+        "blockSec": round(lag.block_sec, 100.0),
     })
 }
 
@@ -2962,6 +2983,8 @@ mod tests {
             sensitivity: Mutex::new(1.0),
             noise_blanker: Mutex::new(BlankerLevel::Off),
             squelch_db: Mutex::new(None),
+            decode_workers: 1,
+            decoder_threads: AtomicUsize::new(0),
             rtl_hf: Mutex::new(fathom_server::rtl::RtlHf::default()),
             rtl_hf_tx: Mutex::new(None),
             capture_blocked: "",
@@ -3265,7 +3288,9 @@ mod tests {
         note_sample(&state);
         let queue = Arc::new(LiveQueue::new(48_000, live::MAX_BEHIND_SEC));
         queue.push_real(heard_now(&state, false), &vec![0.0; 24_000]);
+        queue.note_decode(48_000, Duration::from_millis(250), 4);
         *state.live_queue.lock() = Some(queue);
+        state.decoder_threads.store(3, Ordering::Relaxed);
         let app = router(state, PathBuf::from("web/dist"));
         let response = app
             .oneshot(
@@ -3288,6 +3313,12 @@ mod tests {
         assert_eq!(value["decoder"]["behindSec"], 0.5);
         assert_eq!(value["decoder"]["droppedSec"], 0.0);
         assert_eq!(value["decoder"]["maxBehindSec"], 2.0);
+        assert_eq!(value["decoder"]["workers"], 3);
+        assert_eq!(value["decoder"]["channels"], 4);
+        assert_eq!(value["decoder"]["blockMs"], 250.0);
+        assert_eq!(value["decoder"]["blockMsPeak"], 250.0);
+        assert_eq!(value["decoder"]["blockSec"], 1.0);
+        assert_eq!(value["decoder"]["load"], 0.25);
     }
 
     #[tokio::test]

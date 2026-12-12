@@ -16,6 +16,7 @@ use crate::blanker::{BlankerLevel, NoiseBlanker};
 use crate::dc::DcBlocker;
 use crate::spot::Spot;
 use crate::tune::Tune;
+use crate::workers::Workers;
 
 #[derive(Clone, Debug)]
 pub struct MonitorConfig {
@@ -30,6 +31,9 @@ pub struct MonitorConfig {
     pub tune: Tune,
     /// Impulse blanker on the incoming audio. Off unless the operator turns it on.
     pub noise_blanker: BlankerLevel,
+    /// Decoder threads. 0 picks one per core less one. The result is the
+    /// same for any number; only the time it takes changes.
+    pub workers: usize,
 }
 
 impl MonitorConfig {
@@ -44,6 +48,7 @@ impl MonitorConfig {
             time_utc: None,
             tune: Tune::cw_audio(),
             noise_blanker: BlankerLevel::Off,
+            workers: 0,
         }
     }
 }
@@ -113,6 +118,8 @@ pub struct Monitor {
     columns_enabled: bool,
     /// dBFS of the last column's byte range.
     col_db: (f32, f32),
+    /// Threads a rescan's carriers are decoded on.
+    workers: Workers,
 }
 
 impl Monitor {
@@ -149,6 +156,7 @@ impl Monitor {
             dc: DcBlocker::new(cfg.sample_rate),
             columns_enabled: true,
             col_db: (-150.0, -104.0),
+            workers: Workers::new(cfg.workers),
             cfg,
         }
     }
@@ -300,6 +308,20 @@ impl Monitor {
 
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.cfg.sensitivity = sensitivity.clamp(0.4, 3.0);
+    }
+
+    /// Decode on `count` threads from the next rescan on (0 picks the default).
+    pub fn set_workers(&mut self, count: usize) {
+        if count != self.cfg.workers {
+            self.cfg.workers = count;
+            self.workers = Workers::new(count);
+        }
+    }
+
+    /// Threads the decoder runs on.
+    #[must_use]
+    pub fn workers(&self) -> usize {
+        self.workers.count()
     }
 
     #[must_use]
@@ -559,11 +581,12 @@ impl Monitor {
             ..AnalyzeOptions::default()
         };
         let i: Vec<f32> = self.preroll_i.iter().copied().collect();
+        let rate = self.cfg.sample_rate;
         let analysis = if self.cfg.complex {
             let q: Vec<f32> = self.preroll_q.iter().copied().collect();
-            analyze_iq(&i, &q, self.cfg.sample_rate, &opts)
+            self.workers.run(|| analyze_iq(&i, &q, rate, &opts))
         } else {
-            analyze_audio(&i, self.cfg.sample_rate, &opts)
+            self.workers.run(|| analyze_audio(&i, rate, &opts))
         };
         self.scans += 1;
         self.channels = self.follow(analysis.channels);

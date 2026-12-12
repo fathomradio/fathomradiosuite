@@ -27,6 +27,7 @@ mod quality;
 mod spot;
 mod tune;
 mod wav;
+mod workers;
 
 pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult, HeldSpeed};
 pub use bench::{bench_cpu, bench_table, BenchRow};
@@ -53,6 +54,7 @@ pub use spot::{
     SkimQuality, Spot,
 };
 pub use tune::{rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
+pub use workers::Workers;
 pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
 
 /// Audio frequency of a display-spectrogram bin center, in hertz.

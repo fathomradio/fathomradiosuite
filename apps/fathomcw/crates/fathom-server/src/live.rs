@@ -92,6 +92,29 @@ pub struct LagStats {
     pub load: f32,
     /// Retunes seen in the audio stream.
     pub retunes: u64,
+    /// Time the last block of queued audio took to decode, in milliseconds.
+    pub block_ms: f32,
+    /// The same, averaged over recent blocks.
+    pub block_ms_avg: f32,
+    /// Audio in the last block, in seconds.
+    pub block_sec: f32,
+    /// The slowest block over about the last ten seconds of audio, in
+    /// milliseconds: the blocks that end in a rescan.
+    pub block_ms_peak: f32,
+    /// Channels the decoder followed after the last block.
+    pub channels: usize,
+}
+
+/// Decode figures for recent blocks.
+#[derive(Clone, Debug, Default)]
+struct Decoded {
+    /// (audio seconds, milliseconds) of recent blocks.
+    recent: VecDeque<(f32, f32)>,
+    load: f32,
+    block_ms: f32,
+    block_ms_avg: f32,
+    block_sec: f32,
+    channels: usize,
 }
 
 pub struct LiveQueue {
@@ -100,7 +123,7 @@ pub struct LiveQueue {
     settle: usize,
     inner: Mutex<Inner>,
     ready: Condvar,
-    load: Mutex<f32>,
+    decoded: Mutex<Decoded>,
 }
 
 impl LiveQueue {
@@ -114,7 +137,7 @@ impl LiveQueue {
             settle: (f64::from(rate) * f64::from(SETTLE_SEC)) as usize,
             inner: Mutex::new(Inner::default()),
             ready: Condvar::new(),
-            load: Mutex::new(0.0),
+            decoded: Mutex::new(Decoded::default()),
         }
     }
 
@@ -237,31 +260,54 @@ impl LiveQueue {
         self.inner.lock().closed
     }
 
-    /// Record how long decoding `samples` took.
-    pub fn note_decode(&self, samples: usize, took: Duration) {
+    /// Record how long decoding a block of `samples` took, and how many
+    /// channels the decoder followed after it.
+    pub fn note_decode(&self, samples: usize, took: Duration, channels: usize) {
         if samples == 0 {
             return;
         }
         let audio = samples as f32 / self.rate as f32;
         let ratio = took.as_secs_f32() / audio;
-        let mut load = self.load.lock();
+        let ms = took.as_secs_f32() * 1000.0;
+        let mut decoded = self.decoded.lock();
         // About the last ten seconds of audio.
         let weight = (audio / 10.0).min(1.0);
-        *load = if *load == 0.0 {
-            ratio
-        } else {
-            *load * (1.0 - weight) + ratio * weight
+        let blend = |old: f32, new: f32| {
+            if old == 0.0 {
+                new
+            } else {
+                old * (1.0 - weight) + new * weight
+            }
         };
+        decoded.load = blend(decoded.load, ratio);
+        decoded.block_ms_avg = blend(decoded.block_ms_avg, ms);
+        decoded.block_ms = ms;
+        decoded.block_sec = audio;
+        decoded.channels = channels;
+        decoded.recent.push_back((audio, ms));
+        let mut kept: f32 = decoded.recent.iter().map(|(sec, _)| sec).sum();
+        while kept - decoded.recent.front().map_or(0.0, |(sec, _)| *sec) >= 10.0 {
+            if let Some((sec, _)) = decoded.recent.pop_front() {
+                kept -= sec;
+            }
+        }
     }
 
     #[must_use]
     pub fn stats(&self) -> LagStats {
         let inner = self.inner.lock();
+        let decoded = self.decoded.lock();
+        let peak = decoded.recent.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
         LagStats {
             behind_sec: inner.queued as f32 / self.rate as f32,
             dropped_sec: inner.dropped_total as f32 / self.rate as f32,
-            load: *self.load.lock(),
+            load: decoded.load,
             retunes: inner.retunes,
+            block_ms: decoded.block_ms,
+            block_ms_avg: decoded.block_ms_avg,
+            block_sec: decoded.block_sec,
+            block_ms_peak: peak,
+            channels: decoded.channels,
         }
     }
 }
@@ -386,11 +432,26 @@ mod tests {
     #[test]
     fn load_follows_recent_decode_times() {
         let queue = LiveQueue::new(1000, 2.0);
-        queue.note_decode(1000, Duration::from_millis(500));
-        assert!((queue.stats().load - 0.5).abs() < 1e-3);
+        queue.note_decode(1000, Duration::from_millis(500), 3);
+        let stats = queue.stats();
+        assert!((stats.load - 0.5).abs() < 1e-3);
+        assert!((stats.block_ms - 500.0).abs() < 1e-3);
+        assert!((stats.block_sec - 1.0).abs() < 1e-6);
+        assert_eq!(stats.channels, 3);
         for _ in 0..50 {
-            queue.note_decode(1000, Duration::from_millis(1500));
+            queue.note_decode(1000, Duration::from_millis(1500), 5);
         }
-        assert!(queue.stats().load > 1.4);
+        let stats = queue.stats();
+        assert!(stats.load > 1.4);
+        assert!(stats.block_ms_avg > 1400.0);
+        assert_eq!(stats.channels, 5);
+        assert!((stats.block_ms_peak - 1500.0).abs() < 1e-3);
+        // A slow block leaves the peak once ten seconds of audio follow it.
+        queue.note_decode(1000, Duration::from_millis(3000), 5);
+        assert!((queue.stats().block_ms_peak - 3000.0).abs() < 1e-3);
+        for _ in 0..10 {
+            queue.note_decode(1000, Duration::from_millis(100), 5);
+        }
+        assert!((queue.stats().block_ms_peak - 100.0).abs() < 1e-3);
     }
 }

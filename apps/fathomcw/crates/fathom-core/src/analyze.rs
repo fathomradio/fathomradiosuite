@@ -214,45 +214,13 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
 }
 
 /// `read(0..count)`, in order. Each carrier's read is independent of the
-/// others, so on a native build they run on all cores. WebAssembly runs
-/// them one after another.
+/// others, so they run on the decoder's worker threads.
 fn each_carrier<T, F>(count: usize, read: F) -> Vec<T>
 where
     T: Send,
-    F: Fn(usize) -> T + Sync,
+    F: Fn(usize) -> T + Sync + Send,
 {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let workers = std::thread::available_parallelism()
-            .map_or(1, std::num::NonZeroUsize::get)
-            .min(count);
-        if workers > 1 {
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..workers)
-                    .map(|_| {
-                        scope.spawn(|| {
-                            let mut mine = Vec::new();
-                            loop {
-                                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                if k >= count {
-                                    break mine;
-                                }
-                                mine.push((k, read(k)));
-                            }
-                        })
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                    .collect()
-            });
-            done.sort_by_key(|(k, _)| *k);
-            return done.into_iter().map(|(_, t)| t).collect();
-        }
-    }
-    (0..count).map(read).collect()
+    crate::workers::each(count, read)
 }
 
 fn best_real(
@@ -267,14 +235,15 @@ fn best_real(
     if (150.0..=sample_rate as f32 * 0.48).contains(&freq_hz) {
         // Narrow when the carrier is near the noise, wider when the dit is short.
         // A second pass at the bandwidth the speed implies is the matched filter.
-        for bw in [32.0f32, 45.0, 70.0, 120.0, 200.0] {
-            let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, bw);
+        const WIDTHS: [f32; 5] = [32.0, 45.0, 70.0, 120.0, 200.0];
+        reads = crate::workers::each(WIDTHS.len(), |k| {
+            let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, WIDTHS[k]);
             let env = look.lifted(env);
             let mut decoded = decode_envelope_at(&env, rate, 1.25, speed);
             apply_prior(&mut decoded, prior);
             let score = text_score(&decoded, prior);
-            reads.push((score, decoded));
-        }
+            (score, decoded)
+        });
     }
     let best = reads.iter().max_by_key(|(score, _)| *score);
     if let Some((_, found)) = best {
@@ -390,29 +359,60 @@ fn without_splatter(
         .copied()
         .filter(|&(_, l)| carriers.noise > 0.0 && l > over * carriers.noise)
         .collect();
+    // Each loud carrier is tried plain, then with its loud rivals nulled,
+    // and each try that works changes the audio the next carrier is taken
+    // from. The tries are pure functions of that audio, so the next few are
+    // run at once on the worker threads, and their results are taken in the
+    // same order a single thread would try them. Tries after the first one
+    // that works are dropped: they read the audio from before it.
+    let tries: Vec<(usize, Vec<f32>)> = loud
+        .iter()
+        .enumerate()
+        .flat_map(|(k, &(f, level))| {
+            // Only a neighbour about as loud spoils this one's take-out: one
+            // 10 dB down comes through the look 25 dB under it, and every
+            // null costs a pass over the whole phasor. Nulls are tried only
+            // when the plain take-out fails.
+            let rivals: Vec<f32> = loud
+                .iter()
+                .filter(|&&(g, l)| g != f && l >= LOUD_RIVAL * level)
+                .map(|&(g, _)| g)
+                .collect();
+            let plain = std::iter::once((k, Vec::new()));
+            let nulled = (!rivals.is_empty()).then_some((k, rivals));
+            plain.chain(nulled)
+        })
+        .collect();
     let mut audio: Option<Vec<f32>> = None;
     let mut gone = Vec::new();
-    for &(f, level) in &loud {
-        // Only a neighbour about as loud spoils this one's take-out: one
-        // 10 dB down comes through the look 25 dB under it, and every null
-        // costs a pass over the whole phasor.
-        let rivals: Vec<f32> = loud
-            .iter()
-            .filter(|&&(g, l)| g != f && l >= LOUD_RIVAL * level)
-            .map(|&(g, _)| g)
-            .collect();
+    let batch = crate::workers::threads().max(1);
+    let mut next = 0;
+    while next < tries.len() {
         let from = audio.as_deref().unwrap_or(samples);
-        // Nulls cost a pass over the phasor each, so try without them first.
-        let cleaned = cancel_carrier(from, sample_rate, f, &[]).or_else(|| {
-            if rivals.is_empty() {
-                None
-            } else {
-                cancel_carrier(from, sample_rate, f, &rivals)
-            }
+        let ahead = &tries[next..(next + batch).min(tries.len())];
+        let results = crate::workers::each(ahead.len(), |j| {
+            let (k, rivals) = &ahead[j];
+            cancel_carrier(from, sample_rate, loud[*k].0, rivals)
         });
-        if let Some(c) = cleaned {
-            audio = Some(c);
-            gone.push(f);
+        let mut taken = None;
+        for (j, result) in results.into_iter().enumerate() {
+            if let Some(cleaned) = result {
+                taken = Some((j, cleaned));
+                break;
+            }
+        }
+        match taken {
+            Some((j, cleaned)) => {
+                let k = ahead[j].0;
+                audio = Some(cleaned);
+                gone.push(loud[k].0);
+                // The carrier's other try, if any, is skipped too.
+                next += j + 1;
+                while next < tries.len() && tries[next].0 == k {
+                    next += 1;
+                }
+            }
+            None => next += ahead.len(),
         }
     }
     let audio = audio?;
@@ -849,14 +849,14 @@ fn best_iq(
     prior: &[String],
     speed: SpeedRange,
 ) -> (DecodedStream, bool) {
-    let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
-    for bw in [40.0f32, 80.0, 150.0] {
-        let (env, rate) = look.envelope_iq(i, q, sample_rate, freq_hz, bw);
+    const WIDTHS: [f32; 3] = [40.0, 80.0, 150.0];
+    let mut reads: Vec<(i32, DecodedStream)> = crate::workers::each(WIDTHS.len(), |k| {
+        let (env, rate) = look.envelope_iq(i, q, sample_rate, freq_hz, WIDTHS[k]);
         let env = look.lifted(env);
         let decoded = decode_envelope_at(&env, rate, 1.25, speed);
         let score = text_score(&decoded, prior);
-        reads.push((score, decoded));
-    }
+        (score, decoded)
+    });
     if !has_agreed_call(&reads) {
         for (score, d) in &mut reads {
             *score += repeat_bonus(&d.text);

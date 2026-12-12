@@ -53,25 +53,28 @@ pub fn choose_fft_size(sample_rate: u32) -> usize {
 pub fn stft_real(samples: &[f32], sample_rate: u32) -> Stft {
     let fft_size = choose_fft_size(sample_rate);
     let hop = (fft_size / 4).max(64);
-    let mut frames = Vec::new();
-    if samples.len() >= fft_size {
-        let mut re = vec![0.0; fft_size];
-        let mut im = vec![0.0; fft_size];
-        let mut start = 0usize;
-        while start + fft_size <= samples.len() {
+    let count = if samples.len() >= fft_size {
+        (samples.len() - fft_size) / hop + 1
+    } else {
+        0
+    };
+    let window: Vec<f32> = (0..fft_size).map(|i| hann(fft_size, i)).collect();
+    // Frames are independent, so they are worked out on the decoder threads.
+    let frames = crate::workers::each_with(
+        count,
+        || (vec![0.0f32; fft_size], vec![0.0f32; fft_size]),
+        |(re, im), f| {
+            let start = f * hop;
             for i in 0..fft_size {
-                re[i] = samples[start + i] * hann(fft_size, i);
+                re[i] = samples[start + i] * window[i];
                 im[i] = 0.0;
             }
-            fft(&mut re, &mut im);
-            let mut mag = vec![0.0; fft_size / 2 + 1];
-            for (k, m) in mag.iter_mut().enumerate() {
-                *m = (re[k] * re[k] + im[k] * im[k]).sqrt();
-            }
-            frames.push(mag);
-            start += hop;
-        }
-    }
+            fft(re, im);
+            (0..=fft_size / 2)
+                .map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt())
+                .collect::<Vec<f32>>()
+        },
+    );
     Stft {
         sample_rate,
         fft_size,
@@ -87,27 +90,28 @@ pub fn stft_iq(i: &[f32], q: &[f32], sample_rate: u32) -> Stft {
     let fft_size = choose_fft_size(sample_rate);
     let hop = (fft_size / 4).max(64);
     let n = i.len().min(q.len());
-    let mut frames = Vec::new();
-    if n >= fft_size {
-        let mut re = vec![0.0; fft_size];
-        let mut im = vec![0.0; fft_size];
-        let mut start = 0usize;
-        while start + fft_size <= n {
+    let count = if n >= fft_size {
+        (n - fft_size) / hop + 1
+    } else {
+        0
+    };
+    let window: Vec<f32> = (0..fft_size).map(|k| hann(fft_size, k)).collect();
+    let frames = crate::workers::each_with(
+        count,
+        || (vec![0.0f32; fft_size], vec![0.0f32; fft_size]),
+        |(re, im), f| {
+            let start = f * hop;
             for k in 0..fft_size {
-                let w = hann(fft_size, k);
-                re[k] = i[start + k] * w;
-                im[k] = q[start + k] * w;
+                re[k] = i[start + k] * window[k];
+                im[k] = q[start + k] * window[k];
             }
-            fft(&mut re, &mut im);
-            let mag: Vec<f32> = re
-                .iter()
-                .zip(&im)
+            fft(re, im);
+            re.iter()
+                .zip(im.iter())
                 .map(|(a, b)| (a * a + b * b).sqrt())
-                .collect();
-            frames.push(mag);
-            start += hop;
-        }
-    }
+                .collect::<Vec<f32>>()
+        },
+    );
     Stft {
         sample_rate,
         fft_size,
@@ -130,33 +134,37 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
     let contrast_need = 3.1 / sensitivity;
     let noise_need = 2.2 / sensitivity.sqrt();
 
-    let mut p50 = vec![0.0f32; bins];
-    let mut p90 = vec![0.0f32; bins];
-    let mut duty = vec![0.0f32; bins];
-    let mut trans = vec![0u32; bins];
-
-    for k in 0..bins {
-        let mut col: Vec<f32> = frames.iter().map(|f| f[k]).collect();
-        col.sort_unstable_by(f32::total_cmp);
-        p50[k] = col[col.len() / 2];
-        p90[k] = col[(col.len() * 9) / 10];
-        let mid = p50[k] + 0.45 * (p90[k] - p50[k]);
-        let mut on = 0usize;
-        let mut prev = frames[0][k] > mid;
-        let mut flips = 0u32;
-        for frame in frames {
-            let a = frame[k] > mid;
-            if a {
-                on += 1;
+    // Each bin is measured on its own, so bins are spread over the decoder threads.
+    let per_bin = crate::workers::each_with(
+        bins,
+        || Vec::with_capacity(frames.len()),
+        |col: &mut Vec<f32>, k| {
+            col.clear();
+            col.extend(frames.iter().map(|f| f[k]));
+            col.sort_unstable_by(f32::total_cmp);
+            let p50 = col[col.len() / 2];
+            let p90 = col[(col.len() * 9) / 10];
+            let mid = p50 + 0.45 * (p90 - p50);
+            let mut on = 0usize;
+            let mut prev = frames[0][k] > mid;
+            let mut flips = 0u32;
+            for frame in frames {
+                let a = frame[k] > mid;
+                if a {
+                    on += 1;
+                }
+                if a != prev {
+                    flips += 1;
+                    prev = a;
+                }
             }
-            if a != prev {
-                flips += 1;
-                prev = a;
-            }
-        }
-        duty[k] = on as f32 / frames.len() as f32;
-        trans[k] = flips;
-    }
+            (p50, p90, on as f32 / frames.len() as f32, flips)
+        },
+    );
+    let p50: Vec<f32> = per_bin.iter().map(|b| b.0).collect();
+    let p90: Vec<f32> = per_bin.iter().map(|b| b.1).collect();
+    let duty: Vec<f32> = per_bin.iter().map(|b| b.2).collect();
+    let trans: Vec<u32> = per_bin.iter().map(|b| b.3).collect();
 
     let floor_vals: Vec<f32> = p50
         .iter()

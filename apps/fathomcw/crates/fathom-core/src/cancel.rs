@@ -106,6 +106,8 @@ pub(crate) fn cancel_carrier(
             .collect()
     };
     let mut phasor = smooth(&blocks);
+    // The mix at the last fitted frequency, kept for the check at the end.
+    let mut mixed = Vec::new();
     for _ in 0..2 {
         let level = quantile(&phasor, LEVEL_QUANTILE)?;
         let lag = look * 2;
@@ -121,7 +123,8 @@ pub(crate) fn cancel_carrier(
             return None;
         }
         omega += im.atan2(re) / (lag * step) as f64;
-        phasor = smooth(&retuned(omega));
+        mixed = retuned(omega);
+        phasor = smooth(&mixed);
     }
     let level = quantile(&phasor, LEVEL_QUANTILE)?;
     let in_blocks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize / step);
@@ -259,7 +262,7 @@ pub(crate) fn cancel_carrier(
         }
     }
     // Did it come out? What is left at the carrier, against what was there.
-    let left_over: Vec<(f64, f64)> = retuned(omega)
+    let left_over: Vec<(f64, f64)> = mixed
         .iter()
         .zip(&taken)
         .map(|(a, t)| (a.0 - t.0, a.1 - t.1))
