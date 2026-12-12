@@ -24,9 +24,11 @@ use std::time::Duration;
 
 mod flrig;
 mod hamlib_sys;
+pub mod qsy;
 pub mod rigctld;
 mod watch;
 
+pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 pub use rigctld::{RigModel, RigctldConfig, RigctldManager, RigctldStatus};
 pub use watch::{CatSnapshot, CatWatch};
 

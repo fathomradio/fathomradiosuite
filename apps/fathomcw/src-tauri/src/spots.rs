@@ -423,74 +423,21 @@ impl TuneChoice {
     }
 }
 
-/// What a CAT radio can do for a QSY. [`CatWatch`] in the app; a fake in tests.
-pub trait QsyRadio {
-    /// The mode read now, not at the last poll.
-    fn mode_now(&self) -> Option<String>;
-    fn set_dial(&self, hz: f64) -> Result<(), String>;
-}
+pub use fathom_rig::{QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 
-impl QsyRadio for CatWatch {
-    fn mode_now(&self) -> Option<String> {
-        CatWatch::mode_now(self).or_else(|| self.snapshot().mode)
-    }
-
-    fn set_dial(&self, hz: f64) -> Result<(), String> {
-        self.qsy(hz)
-    }
-}
-
-/// What a QSY did: the dial set and the radio's mode after it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct QsyDone {
-    pub dial_hz: f64,
-    pub mode: Option<String>,
-}
-
-impl QsyDone {
-    /// The note for the logger's reply, e.g. "radio in LSB".
-    pub fn note(&self) -> Option<String> {
-        self.mode.as_ref().map(|mode| format!("radio in {mode}"))
-    }
-}
-
-/// How long a radio gets to load its band memory after a band change
-/// before its mode is read again.
-pub const BAND_MEMORY_SETTLE: Duration = Duration::from_millis(150);
-
-/// Puts a station at `station_hz` (radio frequency) on the sidetone.
-///
-/// The mode is read fresh before the move. A band change can load the
-/// radio's band memory (40 m in LSB, say), so the mode is read again after
-/// it; when that changes the dial rule, the dial is set again for the new mode.
+/// Puts a station at `station_hz` (radio frequency) on the sidetone, with
+/// the dial rule for the radio's mode read before and after the move.
 pub fn qsy_radio(
     radio: &impl QsyRadio,
     choice: &TuneChoice,
     station_hz: f64,
     settle: Duration,
 ) -> Result<QsyDone, String> {
-    let before = radio.mode_now();
-    let tune = choice.resolve(before.as_deref())?;
-    let dial = tune.qsy_hz(station_hz);
-    radio.set_dial(dial)?;
-    if !settle.is_zero() {
-        std::thread::sleep(settle);
-    }
-    let after = radio.mode_now();
-    if after.is_none() || after == before {
-        return Ok(QsyDone { dial_hz: dial, mode: after.or(before) });
-    }
-    let moved = choice.resolve(after.as_deref())?;
-    let again = moved.qsy_hz(station_hz);
-    if (again - dial).abs() >= 0.5 {
-        radio.set_dial(again)?;
-        log::info!(
-            "QSY: radio changed to {} on the new band; dial set again to {again:.0} Hz",
-            after.as_deref().unwrap_or("?")
-        );
-        return Ok(QsyDone { dial_hz: again, mode: after });
-    }
-    Ok(QsyDone { dial_hz: dial, mode: after })
+    fathom_rig::qsy_radio(
+        radio,
+        |mode| Ok(choice.resolve(mode)?.qsy_hz(station_hz)),
+        settle,
+    )
 }
 
 /// Keeps `SKIMMER/SETT` on the radio's dial and turns the radio for `SKIMMER/QSY`.

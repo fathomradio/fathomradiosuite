@@ -798,7 +798,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let qsy_state = Arc::clone(&state);
     std::thread::spawn(move || {
         while let Ok((hz, reply)) = qsy_rx.recv() {
-            let _ = reply.send(apply_skimmer_qsy(&qsy_state, hz).map(|()| None));
+            let _ = reply.send(apply_skimmer_qsy(&qsy_state, hz));
         }
     });
     tokio::spawn(async move {
@@ -2428,14 +2428,22 @@ fn pref_value(state: &AppState) -> Value {
 /// `SKIMMER/QSY` from a logger. The logger sends the station's frequency; the
 /// radio or rtl_tcp center gets the dial that puts it on the sidetone, the
 /// same as click-to-tune in the page.
-fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<(), String> {
+/// Moves the radio (or the rtl_tcp center) so the station at `station_hz`
+/// is on the sidetone. On a radio the mode is read before and after the
+/// move: a band change can load the band's own mode, and the dial is set
+/// again for it. The note names the radio's mode for the logger's reply.
+fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<Option<String>, String> {
     let has_cat = state.cat.lock().link.is_some();
-    let hz = skimmer_qsy_dial(state, station_hz, has_cat);
     if has_cat {
-        return match tune_radio_hz(state, hz) {
-            Ok(()) => {
-                tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rig");
-                Ok(())
+        return match qsy_cat_radio(state, station_hz) {
+            Ok(done) => {
+                tracing::info!(
+                    hz = done.dial_hz,
+                    station_hz,
+                    mode = done.mode.as_deref().unwrap_or("unknown"),
+                    "SKIMMER/QSY moved the rig"
+                );
+                Ok(done.note())
             }
             Err(err) => {
                 tracing::warn!(%err, "SKIMMER/QSY did not tune");
@@ -2443,6 +2451,7 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<(), String> {
             }
         };
     }
+    let hz = skimmer_qsy_dial(state, station_hz, false);
     let Some(tx) = state.rtl_tune.lock().clone() else {
         return Err("no radio connected".into());
     };
@@ -2451,7 +2460,58 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<(), String> {
         return Err("no rtl_tcp stream".into());
     }
     tracing::info!(hz, station_hz, "SKIMMER/QSY moved the rtl center");
-    Ok(())
+    Ok(None)
+}
+
+/// The listener's CAT radio, read and moved directly for a QSY.
+struct CatRadio(Arc<parking_lot::Mutex<Radio>>);
+
+impl fathom_rig::QsyRadio for CatRadio {
+    fn mode_now(&self) -> Option<String> {
+        self.0.lock().mode().ok()
+    }
+
+    fn dial_now(&self) -> Option<f64> {
+        self.0.lock().frequency_hz().ok()
+    }
+
+    fn set_dial(&self, hz: f64) -> Result<(), String> {
+        self.0.lock().set_frequency_hz(hz)
+    }
+}
+
+fn qsy_cat_radio(state: &AppState, station_hz: f64) -> Result<fathom_rig::QsyDone, String> {
+    let radio = {
+        let cat = state.cat.lock();
+        match cat.radio.clone() {
+            Some(radio) => radio,
+            None => return Err(cat.error.clone().unwrap_or_else(|| "No radio connected".into())),
+        }
+    };
+    let prefs = state.tune_prefs.lock().clone();
+    let pitch = state.tune.lock().pitch_hz;
+    let dial_for = |mode: Option<&str>| -> Result<f64, String> {
+        let tune = tune_from_flags(pitch, &prefs.sideband, &prefs.dial_reference, mode)?;
+        Ok(tune.qsy_hz(station_hz))
+    };
+    let done = fathom_rig::qsy_radio(
+        &CatRadio(Arc::clone(&radio)),
+        dial_for,
+        fathom_rig::BAND_MEMORY_SETTLE,
+    )?;
+    {
+        let mut cat = state.cat.lock();
+        if cat.radio.as_ref().is_some_and(|current| Arc::ptr_eq(current, &radio)) {
+            cat.frequency_hz = Some(done.dial_hz);
+            if done.mode.is_some() {
+                cat.mode.clone_from(&done.mode);
+            }
+            cat.state = "connected".into();
+        }
+    }
+    *state.dial_khz.lock() = done.dial_hz / 1000.0;
+    refresh_tune_from_mode(state, done.mode.as_deref());
+    Ok(done)
 }
 
 /// Sets the radio's dial. A poll in progress finishes first; only a radio
@@ -3080,6 +3140,73 @@ mod tests {
         assert_eq!(state.tune.lock().sideband, Sideband::Usb);
         assert_eq!(state.tune.lock().dial, DialReference::SuppressedCarrier);
         assert_eq!(state.tune_prefs.lock().sideband, "auto");
+    }
+
+    /// A radio that loads the band's stored mode (LSB) when the dial moves
+    /// to another band, as the FT DX10 does.
+    fn band_memory_rigctld() -> (u16, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sets = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&sets);
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            let (mut hz, mut mode) = (28_090_000_u64, "CW");
+            loop {
+                let mut line = Vec::new();
+                let mut byte = [0_u8; 1];
+                loop {
+                    if sock.read(&mut byte).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                    line.push(byte[0]);
+                }
+                let line = String::from_utf8_lossy(&line).trim().to_string();
+                if line == "f" {
+                    sock.write_all(format!("{hz}\n").as_bytes()).unwrap();
+                } else if line == "m" {
+                    sock.write_all(format!("{mode}\n500\n").as_bytes()).unwrap();
+                } else if let Some(arg) = line.strip_prefix("F ") {
+                    let to = arg.trim().parse::<f64>().unwrap().round() as u64;
+                    if to / 1_000_000 != hz / 1_000_000 {
+                        mode = "LSB";
+                    }
+                    hz = to;
+                    seen.lock().push(line.clone());
+                    sock.write_all(b"RPRT 0\n").unwrap();
+                } else {
+                    sock.write_all(b"RPRT 0\n").unwrap();
+                }
+            }
+        });
+        (port, sets)
+    }
+
+    #[test]
+    fn a_logger_qsy_to_another_band_follows_the_bands_stored_mode() {
+        let state = test_state();
+        let (port, sets) = band_memory_rigctld();
+        state.cat.lock().link = Some(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        });
+        assert!(matches!(service_cat(&state), CatTick::Connected));
+        assert_eq!(state.cat.lock().mode.as_deref(), Some("CW"));
+        let note = apply_skimmer_qsy(&state, 14_053_615.0).unwrap();
+        assert_eq!(note.as_deref(), Some("radio in LSB"));
+        // CW puts the station on the dial; in LSB the dial goes the pitch above.
+        let pitch = state.tune.lock().pitch_hz;
+        let want = 14_053_615.0 + pitch;
+        assert_eq!(
+            *sets.lock(),
+            ["F 14053615".to_string(), format!("F {want:.0}")]
+        );
+        assert!((*state.dial_khz.lock() - want / 1000.0).abs() < 1e-6);
+        assert_eq!(state.tune.lock().sideband, Sideband::Lsb);
     }
 
     #[test]

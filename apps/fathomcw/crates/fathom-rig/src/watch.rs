@@ -47,6 +47,9 @@ enum Job {
     Mode {
         reply: Sender<Option<String>>,
     },
+    Frequency {
+        reply: Sender<Option<f64>>,
+    },
     Stop,
 }
 
@@ -137,6 +140,16 @@ impl CatWatch {
         reply_rx.recv_timeout(crate::IO_TIMEOUT * 2).ok().flatten()
     }
 
+    /// The dial read from the radio now, not at the last poll.
+    pub fn dial_now(&self) -> Option<f64> {
+        if self.snapshot().state != "connected" {
+            return None;
+        }
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.inner.jobs.send(Job::Frequency { reply: reply_tx }).ok()?;
+        reply_rx.recv_timeout(crate::IO_TIMEOUT * 2).ok().flatten()
+    }
+
     /// Move the VFO if a radio is already open. A down radio returns immediately.
     pub fn qsy(&self, hz: f64) -> Result<(), String> {
         let state = self.snapshot();
@@ -207,6 +220,14 @@ fn run(rx: Receiver<Job>, snap: Arc<Mutex<CatSnapshot>>, mut link_text: Option<S
                         snap.lock().expect("cat snapshot").mode = Some(mode.clone());
                     }
                     let _ = reply.send(mode);
+                    continue;
+                }
+                Job::Frequency { reply } => {
+                    let hz = radio.as_mut().and_then(|radio| radio.frequency_hz().ok());
+                    if let Some(hz) = hz {
+                        snap.lock().expect("cat snapshot").frequency_hz = Some(hz);
+                    }
+                    let _ = reply.send(hz);
                     continue;
                 }
                 Job::Qsy { hz, reply } => {
@@ -316,6 +337,20 @@ fn note_retry(snap: &Mutex<CatSnapshot>, err: String) {
     snap.frequency_hz = None;
     snap.mode = None;
     snap.cw_pitch_hz = None;
+}
+
+impl crate::qsy::QsyRadio for CatWatch {
+    fn mode_now(&self) -> Option<String> {
+        CatWatch::mode_now(self).or_else(|| self.snapshot().mode)
+    }
+
+    fn dial_now(&self) -> Option<f64> {
+        CatWatch::dial_now(self)
+    }
+
+    fn set_dial(&self, hz: f64) -> Result<(), String> {
+        self.qsy(hz)
+    }
 }
 
 #[cfg(test)]

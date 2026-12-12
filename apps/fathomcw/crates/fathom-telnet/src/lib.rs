@@ -228,11 +228,13 @@ async fn qsy_outcome(qsy: Option<&std::sync::mpsc::Sender<QsyRequest>>, khz: f64
         return "QSY ignored: no radio connected".to_string();
     }
     let outcome = tokio::task::spawn_blocking(move || reply_rx.recv_timeout(QSY_WAIT)).await;
+    // The frequency asked for, to the hertz, so the logger can see it was
+    // taken as sent.
     match outcome {
-        Ok(Ok(Ok(None))) => format!("QSY {khz:.1}"),
-        Ok(Ok(Ok(Some(note)))) => format!("QSY {khz:.1} ({note})"),
+        Ok(Ok(Ok(None))) => format!("QSY {khz:.3}"),
+        Ok(Ok(Ok(Some(note)))) => format!("QSY {khz:.3} ({note})"),
         Ok(Ok(Err(err))) => format!("QSY ignored: {err}"),
-        _ => format!("QSY {khz:.1} pending: the radio has not answered yet"),
+        _ => format!("QSY {khz:.3} pending: the radio has not answered yet"),
     }
 }
 
@@ -1241,17 +1243,17 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel::<QsyRequest>();
         let tuner = std::thread::spawn(move || {
             let (hz, reply) = rx.recv().unwrap();
-            assert_eq!(hz, 7_025_000.0);
+            assert!((hz - 28_019_682.0).abs() < 1e-3);
             reply.send(Ok(None)).unwrap();
             let (_, reply) = rx.recv().unwrap();
             reply.send(Ok(Some("radio in LSB".into()))).unwrap();
             let (_, reply) = rx.recv().unwrap();
             reply.send(Err("no radio connected".into())).unwrap();
         });
-        assert_eq!(qsy_outcome(Some(&tx), 7025.0).await, "QSY 7025.0");
+        assert_eq!(qsy_outcome(Some(&tx), 28_019.682).await, "QSY 28019.682");
         assert_eq!(
             qsy_outcome(Some(&tx), 7030.0).await,
-            "QSY 7030.0 (radio in LSB)"
+            "QSY 7030.000 (radio in LSB)"
         );
         assert_eq!(
             qsy_outcome(Some(&tx), 7026.0).await,
