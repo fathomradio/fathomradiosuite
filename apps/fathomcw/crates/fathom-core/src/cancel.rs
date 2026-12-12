@@ -38,6 +38,11 @@ const NULL_TO_HZ: f32 = 1_500.0;
 /// 180, and every pass over it twelve times shorter.
 const PHASOR_RATE: u32 = 16_000;
 
+/// Samples per phasor block at `sample_rate`.
+pub(crate) fn phasor_step(sample_rate: u32) -> usize {
+    (sample_rate / PHASOR_RATE).max(1) as usize
+}
+
 /// `samples` with the keyed carrier at `freq_hz` subtracted, or `None` when
 /// it does not key cleanly enough to take out.
 ///
@@ -55,7 +60,7 @@ pub(crate) fn cancel_carrier(
     let sr = sample_rate as f32;
     // The phasor is kept in blocks of `step` samples; positions in it are
     // block indices, and a block's centre is `step * k + centre` samples.
-    let step = (sample_rate / PHASOR_RATE).max(1) as usize;
+    let step = phasor_step(sample_rate);
     let centre = (step as f64 - 1.0) / 2.0;
     let to_samples = |at: f64| at * step as f64 + centre;
     let look = ((LOOK_SEC * sr / step as f32).round() as usize).max(3) | 1;
@@ -123,9 +128,15 @@ pub(crate) fn cancel_carrier(
             return None;
         }
         omega += im.atan2(re) / (lag * step) as f64;
+        // Each of these is as long as the audio; the old one is let go
+        // before its replacement is made.
+        drop(std::mem::take(&mut mixed));
         mixed = retuned(omega);
+        drop(std::mem::take(&mut phasor));
         phasor = smooth(&mixed);
     }
+    let block_count = blocks.len();
+    drop(blocks);
     let level = quantile(&phasor, LEVEL_QUANTILE)?;
     let in_blocks = find_marks(&phasor, level, (SHORTEST_SEC * sr) as usize / step);
     if in_blocks.len() < FEWEST_EDGES {
@@ -234,7 +245,7 @@ pub(crate) fn cancel_carrier(
     let mut cleaned = samples.to_vec();
     // What was taken out, mixed down as the audio was, so what is left at
     // the carrier needs no second pass over the whole recording.
-    let mut taken = vec![(0.0f64, 0.0f64); blocks.len()];
+    let mut taken = vec![(0.0f64, 0.0f64); block_count];
     for (k, &(start, end)) in marks.iter().enumerate() {
         let m = phasors[k];
         let lo = (start - reach as f64).max(0.0) as usize;
@@ -262,12 +273,14 @@ pub(crate) fn cancel_carrier(
         }
     }
     // Did it come out? What is left at the carrier, against what was there.
-    let left_over: Vec<(f64, f64)> = mixed
-        .iter()
-        .zip(&taken)
-        .map(|(a, t)| (a.0 - t.0, a.1 - t.1))
-        .collect();
+    // `taken` becomes what is left over, in place.
+    for (t, a) in taken.iter_mut().zip(&mixed) {
+        *t = (a.0 - t.0, a.1 - t.1);
+    }
+    drop(mixed);
+    let left_over = taken;
     let after = smooth(&left_over);
+    drop(left_over);
     let (mut was, mut left) = (0.0f64, 0.0f64);
     for &(start, end) in &in_blocks {
         let (a, b) = (start as usize + look, (end as usize).saturating_sub(look));

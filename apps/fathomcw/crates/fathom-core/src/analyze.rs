@@ -361,6 +361,22 @@ const SPLATTER_SELF_HZ: f32 = 30.0;
 /// while that one is taken out.
 const LOUD_RIVAL: f32 = 0.316;
 
+/// Scratch memory the speculative take-outs may hold at once. Each try
+/// keeps a few phasors as long as the audio, so trying one per worker on a
+/// busy band doubled the listener's resident memory during a rescan.
+const TAKEOUT_SCRATCH_BYTES: usize = 20 << 20;
+
+/// How many take-outs to try at once: one per worker, as far as
+/// [`TAKEOUT_SCRATCH_BYTES`] allows, and at least one. Two for 12 s of
+/// 8 kHz audio, one at 48 kHz. Which tries run together does not change the
+/// result, only how much is worked out ahead.
+fn takeout_batch(samples: usize, sample_rate: u32) -> usize {
+    let blocks = samples / crate::cancel::phasor_step(sample_rate);
+    // Five phasors of two f64 each at the peak, and the cleaned copy.
+    let per_try = blocks * 16 * 5 + samples * 4;
+    (TAKEOUT_SCRATCH_BYTES / per_try.max(1)).clamp(1, crate::workers::threads().max(1))
+}
+
 /// Take the loudest keyed carriers out of the audio and look again for
 /// carriers beside them: their splatter hid weak stations from the
 /// detector as well as from the decoder, and showed up as carriers of its
@@ -406,7 +422,7 @@ fn without_splatter(
         .collect();
     let mut audio: Option<Vec<f32>> = None;
     let mut gone = Vec::new();
-    let batch = crate::workers::threads().max(1);
+    let batch = takeout_batch(samples.len(), sample_rate);
     let mut next = 0;
     while next < tries.len() {
         let from = audio.as_deref().unwrap_or(samples);
