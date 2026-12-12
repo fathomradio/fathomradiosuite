@@ -667,9 +667,11 @@ impl Monitor {
             let key_f = (spot.rf_hz / 50.0).round() as i64;
             // Report a call again only when this window holds more copies of it
             // than any earlier report, so "DE K6AXSS K6AXSS" counts twice without the
-            // same transmission being credited once per rescan.
+            // same transmission being credited once per rescan. Once the rescan
+            // window has moved wholly past the last report, a new report is a new
+            // transmission, and the copy ledger counts it as another copy.
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
-            let window = self.cfg.sample_rate as u64 * 120;
+            let window = (f64::from(self.cfg.sample_rate) * REPORT_AGAIN_SEC) as u64;
             let total = self.total;
             self.seen
                 .retain(|(_, _, at, _)| total.saturating_sub(*at) < window);
@@ -839,6 +841,11 @@ struct Quiet {
     retest_scan: u64,
 }
 
+/// A call reported is reported again from this long after, in seconds: past
+/// the 12 s rescan window, so the same transmission is not reported twice.
+/// A station calling CQ for minutes keeps adding copies to the ledger, and
+/// a busted reading of it cannot outvote it.
+const REPORT_AGAIN_SEC: f64 = 20.0;
 /// A station not heard for this long is forgotten.
 const TRACK_TTL_SEC: f64 = 120.0;
 /// A station silent for this long starts a new word when it comes back.
