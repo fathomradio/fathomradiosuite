@@ -425,6 +425,32 @@ impl TuneChoice {
 
 pub use fathom_rig::{QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 
+/// Where a QSY puts the radio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum QsyTarget {
+    /// A station's frequency on the air, put on the sidetone.
+    Station(f64),
+    /// A dial as is, in any mode (a band button's band memory).
+    Dial(f64),
+}
+
+impl QsyTarget {
+    #[must_use]
+    pub fn hz(self) -> f64 {
+        match self {
+            Self::Station(hz) | Self::Dial(hz) => hz,
+        }
+    }
+
+    #[must_use]
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Station(_) => "station",
+            Self::Dial(_) => "dial",
+        }
+    }
+}
+
 /// Puts a station at `station_hz` (radio frequency) on the sidetone, with
 /// the dial rule for the radio's mode read before and after the move.
 pub fn qsy_radio(
@@ -433,9 +459,23 @@ pub fn qsy_radio(
     station_hz: f64,
     settle: Duration,
 ) -> Result<QsyDone, String> {
+    qsy_to(radio, choice, QsyTarget::Station(station_hz), settle)
+}
+
+/// Moves the radio to `target`. A dial is set as is; a station gets the
+/// dial rule for the radio's mode, read before and after the move.
+pub fn qsy_to(
+    radio: &impl QsyRadio,
+    choice: &TuneChoice,
+    target: QsyTarget,
+    settle: Duration,
+) -> Result<QsyDone, String> {
     fathom_rig::qsy_radio(
         radio,
-        |mode| Ok(choice.resolve(mode)?.qsy_hz(station_hz)),
+        |mode| match target {
+            QsyTarget::Dial(hz) => Ok(hz),
+            QsyTarget::Station(hz) => Ok(choice.resolve(mode)?.qsy_hz(hz)),
+        },
         settle,
     )
 }
@@ -639,6 +679,17 @@ mod tests {
         assert!(lines.contains(&("ChannelsShown".into(), "0".into())));
         assert!(lines.contains(&("AudioDbfs".into(), "-31.2".into())));
         assert!(lines.contains(&("SpotsUnconfirmed".into(), "12".into())));
+    }
+
+    #[test]
+    fn a_band_button_dial_is_set_as_is_whatever_the_mode() {
+        // On 40 m in USB; the 20 m band memory is the CW dial 14053.615.
+        let radio = FakeRadio::new(&[Some("USB"), Some("CW")]);
+        let target = QsyTarget::Dial(14_053_615.0);
+        let done = qsy_to(&radio, &choice(700.0, "auto", "auto"), target, Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), vec![14_053_615.0]);
+        assert_eq!(done.dial_hz, 14_053_615.0);
+        assert_eq!(done.note().as_deref(), Some("radio in CW"));
     }
 
     #[test]

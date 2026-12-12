@@ -4,13 +4,22 @@
 //! some radios move the dial they report when the mode changes (by the CW
 //! pitch between SSB and CW). So the mode is read before the move and again
 //! after it, and when it changed the dial is checked and set again for the
-//! new mode.
+//! new mode. Over a network CAT link the new band's mode can take longer
+//! than one settle to show, so a move to another band keeps reading the
+//! mode for up to about a second.
 
 use std::time::Duration;
 
 /// How long a radio gets to load its band memory after a band change
 /// before its mode is read again.
 pub const BAND_MEMORY_SETTLE: Duration = Duration::from_millis(150);
+
+/// A move at least this far, in hertz, can change band and load the band's
+/// own mode.
+const FAR_MOVE_HZ: f64 = 50_000.0;
+
+/// Mode reads after a far move: one per settle, so about a second in all.
+const FAR_MOVE_READS: usize = 6;
 
 /// A dial this close to the one wanted is on it, in hertz.
 const ON_DIAL_HZ: f64 = 0.5;
@@ -21,6 +30,11 @@ pub trait QsyRadio {
     fn mode_now(&self) -> Option<String>;
     /// The dial read now. `None` when it cannot be read.
     fn dial_now(&self) -> Option<f64> {
+        None
+    }
+    /// The dial from the last poll, without asking the radio. `None` when
+    /// unknown, and the move is then taken as a short one.
+    fn last_dial(&self) -> Option<f64> {
         None
     }
     fn set_dial(&self, hz: f64) -> Result<(), String>;
@@ -43,21 +57,22 @@ impl QsyDone {
 
 /// Set the dial `dial_for(mode)` returns for the radio's mode.
 ///
-/// After the move the mode is read again. If it changed, the dial for the
-/// new mode is set when it differs from the first one, or when the radio
-/// reports a dial other than the one wanted.
+/// After the move the mode is read again. A move to another band reads it
+/// once per `settle` until it changes and the next read agrees, for up to
+/// about a second. If it changed, the dial for the new mode is set when it
+/// differs from the first one, or when the radio reports a dial other than
+/// the one wanted.
 pub fn qsy_radio(
     radio: &impl QsyRadio,
     dial_for: impl Fn(Option<&str>) -> Result<f64, String>,
     settle: Duration,
 ) -> Result<QsyDone, String> {
+    let from = radio.last_dial();
     let before = radio.mode_now();
     let dial = dial_for(before.as_deref())?;
     radio.set_dial(dial)?;
-    if !settle.is_zero() {
-        std::thread::sleep(settle);
-    }
-    let after = radio.mode_now();
+    let far = from.is_some_and(|from| (dial - from).abs() >= FAR_MOVE_HZ);
+    let after = settled_mode(radio, before.as_deref(), far, settle);
     if after.is_none() || after == before {
         return Ok(QsyDone {
             dial_hz: dial,
@@ -82,6 +97,39 @@ pub fn qsy_radio(
     })
 }
 
+/// The radio's mode once it has settled after a move. A short move reads it
+/// once. A far one reads until the mode differs from `before` and two reads
+/// in a row agree, or the reads run out.
+fn settled_mode(
+    radio: &impl QsyRadio,
+    before: Option<&str>,
+    far: bool,
+    settle: Duration,
+) -> Option<String> {
+    let pause = || {
+        if !settle.is_zero() {
+            std::thread::sleep(settle);
+        }
+    };
+    pause();
+    let mut mode = radio.mode_now();
+    if !far {
+        return mode;
+    }
+    for _ in 1..FAR_MOVE_READS {
+        pause();
+        let next = radio.mode_now();
+        let changed = mode.is_some() && mode.as_deref() != before;
+        if changed && next == mode {
+            break;
+        }
+        if next.is_some() {
+            mode = next;
+        }
+    }
+    mode
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +140,7 @@ mod tests {
         modes: RefCell<Vec<Option<&'static str>>>,
         reads: RefCell<Vec<Option<f64>>>,
         dials: RefCell<Vec<f64>>,
+        polled: Option<f64>,
     }
 
     impl FakeRadio {
@@ -100,7 +149,18 @@ mod tests {
                 modes: RefCell::new(modes.iter().rev().copied().collect()),
                 reads: RefCell::new(reads.iter().rev().copied().collect()),
                 dials: RefCell::new(Vec::new()),
+                polled: None,
             }
+        }
+
+        /// The dial the last poll saw before the move.
+        fn polled_at(mut self, hz: f64) -> Self {
+            self.polled = Some(hz);
+            self
+        }
+
+        fn modes_left(&self) -> usize {
+            self.modes.borrow().len()
         }
     }
 
@@ -110,6 +170,9 @@ mod tests {
         }
         fn dial_now(&self) -> Option<f64> {
             self.reads.borrow_mut().pop().flatten()
+        }
+        fn last_dial(&self) -> Option<f64> {
+            self.polled
         }
         fn set_dial(&self, hz: f64) -> Result<(), String> {
             self.dials.borrow_mut().push(hz);
@@ -170,5 +233,69 @@ mod tests {
         let done = qsy_radio(&radio, dial_for(7_030_000.0), Duration::ZERO).unwrap();
         assert_eq!(*radio.dials.borrow(), [7_030_000.0]);
         assert_eq!(done.note(), None);
+    }
+
+    #[test]
+    fn a_band_change_keeps_reading_until_a_late_mode_change_shows() {
+        // On 40 m in USB; the 20 m band memory is CW, but over a network
+        // link the radio still reports USB at the first read after the move.
+        let radio = FakeRadio::new(
+            &[Some("USB"), Some("USB"), Some("CW"), Some("CW")],
+            &[Some(14_052_915.0)],
+        )
+        .polled_at(7_025_000.0);
+        let done = qsy_radio(&radio, dial_for(14_053_615.0), Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), [14_052_915.0, 14_053_615.0]);
+        assert_eq!(done.dial_hz, 14_053_615.0);
+        assert_eq!(done.mode.as_deref(), Some("CW"));
+    }
+
+    #[test]
+    fn a_band_change_with_no_mode_change_reads_for_about_a_second() {
+        let modes = [Some("CW"); 1 + FAR_MOVE_READS + 2];
+        let radio = FakeRadio::new(&modes, &[]).polled_at(7_025_000.0);
+        let done = qsy_radio(&radio, dial_for(14_053_615.0), Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), [14_053_615.0]);
+        assert_eq!(done.mode.as_deref(), Some("CW"));
+        assert_eq!(
+            radio.modes_left(),
+            2,
+            "one read before and {FAR_MOVE_READS} after"
+        );
+    }
+
+    #[test]
+    fn a_band_change_stops_reading_once_the_new_mode_repeats() {
+        let radio = FakeRadio::new(
+            &[Some("USB"), Some("CW"), Some("CW"), Some("CW"), Some("CW")],
+            &[Some(14_052_915.0)],
+        )
+        .polled_at(7_025_000.0);
+        qsy_radio(&radio, dial_for(14_053_615.0), Duration::ZERO).unwrap();
+        assert_eq!(radio.modes_left(), 2);
+    }
+
+    #[test]
+    fn a_move_inside_the_band_reads_the_mode_once() {
+        let radio =
+            FakeRadio::new(&[Some("CW"), Some("CW"), Some("LSB")], &[]).polled_at(14_030_000.0);
+        let done = qsy_radio(&radio, dial_for(14_053_615.0), Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), [14_053_615.0]);
+        assert_eq!(radio.modes_left(), 1);
+        assert_eq!(done.mode.as_deref(), Some("CW"));
+    }
+
+    #[test]
+    fn a_fixed_dial_is_set_as_is_in_any_mode() {
+        // A band button sends the dial from the band memory: no mode rule.
+        let radio = FakeRadio::new(
+            &[Some("USB"), Some("USB"), Some("CW"), Some("CW")],
+            &[Some(14_053_615.0)],
+        )
+        .polled_at(7_025_000.0);
+        let done = qsy_radio(&radio, |_| Ok(14_053_615.0), Duration::ZERO).unwrap();
+        assert_eq!(*radio.dials.borrow(), [14_053_615.0]);
+        assert_eq!(done.dial_hz, 14_053_615.0);
+        assert_eq!(done.note().as_deref(), Some("radio in CW"));
     }
 }

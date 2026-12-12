@@ -36,7 +36,12 @@ struct ShellRadio {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct QsyRequest {
-    rf_hz: f64,
+    /// A station on the air, put on the sidetone.
+    #[serde(default)]
+    rf_hz: Option<f64>,
+    /// A dial to set as is (a band button). Wins over `rf_hz`.
+    #[serde(default)]
+    dial_hz: Option<f64>,
     pitch_hz: f64,
     sideband: String,
     dial_reference: String,
@@ -47,8 +52,8 @@ struct QsyRequest {
 struct QsyResponse {
     ok: bool,
     frequency_hz: f64,
-    rf_hz: f64,
-    spot_khz: f64,
+    rf_hz: Option<f64>,
+    spot_khz: Option<f64>,
     /// The radio's mode after the move.
     mode: Option<String>,
 }
@@ -65,27 +70,36 @@ async fn tune_qsy(state: State<'_, ShellRadio>, body: QsyRequest) -> Result<QsyR
     // The mode is read fresh before the move (a click right after PKTLSB ->
     // CW used the LSB offset) and again after it, for a radio whose band
     // memory changes the mode. The window thread must not wait on CAT.
-    let rf_hz = body.rf_hz;
+    let target = match (body.dial_hz, body.rf_hz) {
+        (Some(hz), _) if hz.is_finite() && hz > 0.0 => spots::QsyTarget::Dial(hz),
+        (None, Some(hz)) if hz.is_finite() && hz > 0.0 => spots::QsyTarget::Station(hz),
+        _ => return Err("No frequency to tune to".into()),
+    };
     let done = tauri::async_runtime::spawn_blocking(move || {
-        spots::qsy_radio(&watch, &choice, rf_hz, spots::BAND_MEMORY_SETTLE)
+        spots::qsy_to(&watch, &choice, target, spots::BAND_MEMORY_SETTLE)
     })
     .await
     .map_err(|err| err.to_string())?;
+    let khz = target.hz() / 1000.0;
     match &done {
         Ok(done) => log::info!(
-            "QSY to {:.1} kHz: dial {:.0} Hz, mode {}",
-            rf_hz / 1000.0,
+            "QSY to {khz:.1} kHz ({}): dial {:.0} Hz, mode {}",
+            target.kind(),
             done.dial_hz,
             done.mode.as_deref().unwrap_or("unknown")
         ),
-        Err(err) => log::warn!("QSY to {:.1} kHz failed: {err}", rf_hz / 1000.0),
+        Err(err) => log::warn!("QSY to {khz:.1} kHz failed: {err}"),
     }
     let done = done?;
+    let rf_hz = match target {
+        spots::QsyTarget::Station(hz) => Some(hz),
+        spots::QsyTarget::Dial(_) => None,
+    };
     Ok(QsyResponse {
         ok: true,
         frequency_hz: done.dial_hz,
-        rf_hz: body.rf_hz,
-        spot_khz: round_spot_khz(body.rf_hz),
+        rf_hz,
+        spot_khz: rf_hz.map(round_spot_khz),
         mode: done.mode,
     })
 }

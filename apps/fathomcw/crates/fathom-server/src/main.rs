@@ -2206,8 +2206,12 @@ async fn set_tune(
 
 #[derive(Deserialize)]
 struct QsyBody {
+    /// A station on the air, put on the sidetone.
     #[serde(rename = "rfHz")]
-    rf_hz: f64,
+    rf_hz: Option<f64>,
+    /// A dial to set as is (a band button). Wins over `rfHz`.
+    #[serde(rename = "dialHz")]
+    dial_hz: Option<f64>,
     #[serde(rename = "pitchHz")]
     pitch_hz: Option<f64>,
     sideband: Option<String>,
@@ -2232,21 +2236,15 @@ async fn click_call(State(state): State<Arc<AppState>>, Json(body): Json<ClickBo
 }
 
 async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {
-    // The poller reads the mode once a second. A click right after the
-    // operator switched PKTLSB -> CW used the old sideband's offset, so ask
-    // the radio now (one short round trip) and fall back to the poll.
-    let radio = state.cat.lock().radio.clone();
-    let fresh = match radio {
-        Some(radio) => tokio::task::spawn_blocking(move || radio.lock().mode().ok())
-            .await
-            .ok()
-            .flatten(),
-        None => None,
+    let target = match (body.dial_hz, body.rf_hz) {
+        (Some(hz), _) if hz.is_finite() && hz > 0.0 => QsyTarget::Dial(hz),
+        (None, Some(hz)) if hz.is_finite() && hz > 0.0 => QsyTarget::Station(hz),
+        _ => return Json(json!({"ok": false, "reason": "No frequency to tune to"})),
     };
-    if let Some(mode) = &fresh {
-        state.cat.lock().mode = Some(mode.clone());
-    }
-    let mode = fresh.or_else(|| state.cat.lock().mode.clone());
+    // The radio's mode is read again inside the QSY, right before the move:
+    // a click right after the operator switched PKTLSB -> CW must not use
+    // the old sideband's offset.
+    let mode = state.cat.lock().mode.clone();
     let stored = *state.tune.lock();
     let prefs = state.tune_prefs.lock().clone();
     let pitch = body.pitch_hz.unwrap_or(stored.pitch_hz);
@@ -2279,36 +2277,40 @@ async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> J
             .unwrap_or_else(|| "No radio connected".into());
         return Json(json!({"ok": false, "reason": reason}));
     }
-    let mut destination = tune;
-    destination.source = if has_radio {
-        BandSource::Audio
-    } else {
-        BandSource::Iq
-    };
-    let dial_hz = destination.qsy_hz(body.rf_hz);
-    if has_radio {
+    let (dial_hz, radio_mode) = if has_radio {
         let state = Arc::clone(&state);
-        let tuned = tokio::task::spawn_blocking(move || tune_radio_hz(&state, dial_hz)).await;
+        let tuned = tokio::task::spawn_blocking(move || qsy_cat_radio(&state, target)).await;
         match tuned {
-            Ok(Ok(())) => {}
+            Ok(Ok(done)) => (done.dial_hz, done.mode),
             Ok(Err(err)) => return Json(json!({"ok": false, "reason": err})),
             Err(err) => return Json(json!({"ok": false, "reason": err.to_string()})),
         }
-    } else if let Some(tx) = state.rtl_tune.lock().clone() {
+    } else {
+        let mut destination = tune;
+        destination.source = BandSource::Iq;
+        let dial_hz = match target {
+            QsyTarget::Dial(hz) => hz,
+            QsyTarget::Station(hz) => destination.qsy_hz(hz),
+        };
+        let Some(tx) = state.rtl_tune.lock().clone() else {
+            return Json(json!({"ok": false, "reason": "The rtl_tcp stream is gone"}));
+        };
         if tx.send(dial_hz.round() as u64).is_err() {
             return Json(json!({"ok": false, "reason": "The rtl_tcp stream is gone"}));
         }
-    }
-    {
-        let mut slot = state.dial_khz.lock();
-        *slot = dial_hz / 1000.0;
-    }
-    Json(json!({
+        *state.dial_khz.lock() = dial_hz / 1000.0;
+        (dial_hz, None)
+    };
+    let mut reply = json!({
         "ok": true,
         "frequencyHz": dial_hz,
-        "rfHz": body.rf_hz,
-        "spotKhz": fathom_core::round_spot_khz(body.rf_hz),
-    }))
+        "mode": radio_mode,
+    });
+    if let QsyTarget::Station(rf_hz) = target {
+        reply["rfHz"] = json!(rf_hz);
+        reply["spotKhz"] = json!(fathom_core::round_spot_khz(rf_hz));
+    }
+    Json(reply)
 }
 
 async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
@@ -2570,7 +2572,7 @@ fn pref_value(state: &AppState) -> Value {
 fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<Option<String>, String> {
     let has_cat = state.cat.lock().link.is_some();
     if has_cat {
-        return match qsy_cat_radio(state, station_hz) {
+        return match qsy_cat_radio(state, QsyTarget::Station(station_hz)) {
             Ok(done) => {
                 tracing::info!(
                     hz = done.dial_hz,
@@ -2598,8 +2600,9 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<Option<String>
     Ok(None)
 }
 
-/// The listener's CAT radio, read and moved directly for a QSY.
-struct CatRadio(Arc<parking_lot::Mutex<Radio>>);
+/// The listener's CAT radio, read and moved directly for a QSY, with the
+/// dial from the last poll.
+struct CatRadio(Arc<parking_lot::Mutex<Radio>>, Option<f64>);
 
 impl fathom_rig::QsyRadio for CatRadio {
     fn mode_now(&self) -> Option<String> {
@@ -2610,27 +2613,47 @@ impl fathom_rig::QsyRadio for CatRadio {
         self.0.lock().frequency_hz().ok()
     }
 
+    fn last_dial(&self) -> Option<f64> {
+        self.1
+    }
+
     fn set_dial(&self, hz: f64) -> Result<(), String> {
         self.0.lock().set_frequency_hz(hz)
     }
 }
 
-fn qsy_cat_radio(state: &AppState, station_hz: f64) -> Result<fathom_rig::QsyDone, String> {
-    let radio = {
+/// Where a QSY puts the radio.
+#[derive(Clone, Copy, Debug)]
+enum QsyTarget {
+    /// A station's frequency on the air, put on the sidetone with the dial
+    /// rule for the radio's mode.
+    Station(f64),
+    /// A dial as is, in any mode (a band button's band memory).
+    Dial(f64),
+}
+
+fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyDone, String> {
+    let (radio, polled) = {
         let cat = state.cat.lock();
         match cat.radio.clone() {
-            Some(radio) => radio,
+            Some(radio) => (radio, cat.frequency_hz),
             None => return Err(cat.error.clone().unwrap_or_else(|| "No radio connected".into())),
         }
     };
     let prefs = state.tune_prefs.lock().clone();
     let pitch = state.tune.lock().pitch_hz;
     let dial_for = |mode: Option<&str>| -> Result<f64, String> {
-        let tune = tune_from_flags(pitch, &prefs.sideband, &prefs.dial_reference, mode)?;
-        Ok(tune.qsy_hz(station_hz))
+        match target {
+            QsyTarget::Dial(hz) => Ok(hz),
+            QsyTarget::Station(station_hz) => {
+                let tune =
+                    tune_from_flags(pitch, &prefs.sideband, &prefs.dial_reference, mode)?;
+                Ok(tune.qsy_hz(station_hz))
+            }
+        }
     };
     let done = fathom_rig::qsy_radio(
-        &CatRadio(Arc::clone(&radio)),
+        &CatRadio(Arc::clone(&radio), polled),
         dial_for,
         fathom_rig::BAND_MEMORY_SETTLE,
     )?;

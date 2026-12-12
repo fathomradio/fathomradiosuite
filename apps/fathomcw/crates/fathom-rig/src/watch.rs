@@ -348,6 +348,10 @@ impl crate::qsy::QsyRadio for CatWatch {
         CatWatch::dial_now(self)
     }
 
+    fn last_dial(&self) -> Option<f64> {
+        self.snapshot().frequency_hz
+    }
+
     fn set_dial(&self, hz: f64) -> Result<(), String> {
         self.qsy(hz)
     }

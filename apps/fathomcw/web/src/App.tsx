@@ -6,7 +6,7 @@ import type { LiveDisplay, LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
-import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneRadio, type TuneSettings } from "./tune"
+import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneDial, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, noiseLevel, paintPassband, rendererStamp, rendererStatus, type RendererStatus } from "./waterfall"
 import { rendererLine } from "./waterfall-gl"
 import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
@@ -2394,7 +2394,9 @@ export default function App() {
       return
     }
     try {
-      setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
+      // The band memory is a dial: it goes to the radio as is, whatever mode
+      // the radio's own band memory puts it in.
+      setStatus(await tuneDial(khz, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change band.")
     }
