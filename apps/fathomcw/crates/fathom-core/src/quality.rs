@@ -191,9 +191,6 @@ impl CopyLedger {
                 continue;
             }
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
-            if call == heard {
-                self.absorb_weaker(&call, spot.frequency_khz, copies, master, cfg);
-            }
             self.credit(call.clone(), spot, copies, at_secs, cfg);
             claimed.push((call, spot.frequency_khz));
         }
@@ -254,20 +251,10 @@ impl CopyLedger {
         if let Some(winner) = unique_leader(&in_master, &self.sightings) {
             return winner;
         }
-        if let Some((other, _)) = claimed.iter().find(|(other, freq)| {
-            partners.iter().any(|partner| partner == other)
-                && near(spot.frequency_khz, *freq, cfg.tolerance_khz)
-        }) {
-            return other.clone();
-        }
-        partners
-            .into_iter()
-            .filter(|other| {
-                copies_of(other, spot.frequency_khz, &self.sightings, cfg)
-                    > call_occurrences(&spot.text, &call)
-            })
-            .max_by_key(|other| copies_of(other, spot.frequency_khz, &self.sightings, cfg))
-            .unwrap_or(call)
+        // Outside Master.scp each reading keeps its own copies. Readings of
+        // one signal are weighed against each other when the spots are
+        // formed, and a miss never adds to another call's count.
+        call
     }
 
     /// The portable form of `call` (`W1AMXY/4` for `W1AMXY`) already heard on this frequency.
@@ -326,45 +313,6 @@ impl CopyLedger {
                 && at_secs.saturating_sub(sighting.at_secs) <= BLEED_SECS
                 && sighting.spot.snr_db >= spot.snr_db + BLEED_DB
         })
-    }
-
-    /// A weaker one-character miss already on this frequency takes the winner's call.
-    ///
-    /// Weaker means fewer copies than the winner has with this one. In a fade
-    /// the real call and a bust of it are often each heard once; letting the
-    /// newer one take the older one's copy confirmed whichever came second,
-    /// and the real call then went out as its BUSTED form (N7AXZR heard once,
-    /// then N7AXZH once: N7AXZH went out VALID).
-    fn absorb_weaker(
-        &mut self,
-        winner: &str,
-        freq: f64,
-        incoming: u32,
-        master: &MasterList,
-        cfg: &ConfirmConfig,
-    ) {
-        let winner_copies = copies_of(winner, freq, &self.sightings, cfg) + incoming;
-        let totals: Vec<u32> = self
-            .sightings
-            .iter()
-            .map(|sighting| copies_of(&sighting.spot.callsign, freq, &self.sightings, cfg))
-            .collect();
-        for (sighting, other_copies) in self.sightings.iter_mut().zip(totals) {
-            if other_copies >= winner_copies {
-                continue;
-            }
-            let other = sighting.spot.callsign.clone();
-            if other == winner || master.contains(&other) {
-                continue;
-            }
-            if !one_slip(winner, &other) {
-                continue;
-            }
-            if !near(freq, sighting.spot.frequency_khz, cfg.tolerance_khz) {
-                continue;
-            }
-            sighting.spot.callsign = winner.to_string();
-        }
     }
 
     fn credit(
@@ -439,7 +387,8 @@ impl CopyLedger {
         }
         let mut spots = Vec::new();
         let mut publish = Vec::new();
-        for group in groups {
+        for (group, variants) in readings_of_one_signal(groups, master, cfg) {
+            let rival = variants.iter().map(|variant| variant.copies).max().unwrap_or(0);
             let in_master = master.contains(&group.call);
             let needed = if in_master {
                 cfg.master_copies
@@ -448,7 +397,10 @@ impl CopyLedger {
             }
             .max(1)
                 + u32::from(is_one_by_one(&group.call));
-            let confirmed = group.copies >= needed;
+            // Outside Master.scp a reading is only confirmed while it has
+            // more copies than any other reading of the signal.
+            let outvoted = !in_master && group.copies <= rival;
+            let confirmed = group.copies >= needed && !outvoted;
             let fresh = confirmed && !group.published;
             if fresh {
                 for index in &group.indexes {
@@ -461,6 +413,14 @@ impl CopyLedger {
             spot.copies = group.copies;
             spot.copies_needed = needed;
             spot.in_master = in_master;
+            if confirmed {
+                // The other readings go out as BUSTED once, beside it.
+                for variant in &variants {
+                    if !master.contains(&variant.call) {
+                        self.note_bust(&variant.spot, at_secs);
+                    }
+                }
+            }
             if fresh {
                 spot.quality = self.classify(&group.call, group.freq_khz, cfg);
                 self.note_home(&group.call, group.freq_khz, cfg);
@@ -567,6 +527,52 @@ fn same_keying(a: &str, b: &str) -> bool {
     !ka.is_empty() && ka == kb
 }
 
+/// Busted readings of one signal (`K1ABC`, `K1AABT`, `K1AAHC`, `K1AB`) are
+/// one spot. Groups within the frequency tolerance whose calls are a couple
+/// of copying slips apart are clustered, and only the best-supported
+/// reading is kept: a call in Master.scp first, then the most copies, then
+/// the loudest. Each kept group comes with its variants. A variant's copies
+/// never count for the kept reading.
+/// Two calls that are both in Master.scp stay apart.
+fn readings_of_one_signal(
+    mut groups: Vec<Group>,
+    master: &MasterList,
+    cfg: &ConfirmConfig,
+) -> Vec<(Group, Vec<Group>)> {
+    groups.sort_by(|a, b| {
+        master
+            .contains(&b.call)
+            .cmp(&master.contains(&a.call))
+            .then(b.copies.cmp(&a.copies))
+            .then(b.spot.snr_db.total_cmp(&a.spot.snr_db))
+    });
+    let mut kept: Vec<(Group, Vec<Group>)> = Vec::new();
+    for group in groups {
+        let leader = kept.iter_mut().find(|(leader, _)| {
+            near(leader.freq_khz, group.freq_khz, cfg.tolerance_khz)
+                && variant_reading(&leader.call, &group.call)
+                // Two calls both in Master.scp are two stations.
+                && !(master.contains(&leader.call) && master.contains(&group.call))
+        });
+        match leader {
+            Some((_, variants)) => variants.push(group),
+            None => kept.push((group, Vec::new())),
+        }
+    }
+    kept
+}
+
+/// Two readings of one call: up to two characters apart (one for calls of
+/// three characters or fewer), or the same dits and dahs.
+fn variant_reading(a: &str, b: &str) -> bool {
+    let (a, b) = (base_call(a), base_call(b));
+    if a == b {
+        return true;
+    }
+    let slips = if a.len().min(b.len()) >= 4 { 2 } else { 1 };
+    levenshtein(a, b) <= slips || same_keying(a, b)
+}
+
 struct Group {
     call: String,
     freq_khz: f64,
@@ -609,17 +615,6 @@ fn labeled(spot: &Spot, call: &str) -> Spot {
 
 fn near(a: f64, b: f64, tolerance_khz: f64) -> bool {
     (a - b).abs() <= tolerance_khz + 1e-6
-}
-
-fn copies_of(call: &str, freq: f64, sightings: &[Sighting], cfg: &ConfirmConfig) -> u32 {
-    sightings
-        .iter()
-        .filter(|sighting| {
-            sighting.spot.callsign == call
-                && near(sighting.spot.frequency_khz, freq, cfg.tolerance_khz)
-        })
-        .map(|sighting| sighting.copies)
-        .sum()
 }
 
 fn unique_leader(calls: &[String], sightings: &[Sighting]) -> Option<String> {
@@ -964,6 +959,70 @@ mod tests {
                 .quality,
             SkimQuality::Valid
         );
+    }
+
+    /// One strong CQ read several ways over a few windows: one spot, the
+    /// best-supported reading, and no variant confirming another.
+    #[test]
+    fn busted_readings_of_one_signal_are_one_spot() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let mut sent = Vec::new();
+        let mut last = None;
+        for (at, call, khz) in [
+            (1_000, "K1ABC", 28019.68),
+            (1_012, "K1AAHC", 28019.70),
+            (1_024, "K1AABT", 28019.67),
+            (1_036, "K1AB", 28019.68),
+            (1_048, "K1ABC", 28019.69),
+            (1_060, "K1ABCE", 28019.68),
+            (1_072, "K1ABC", 28019.68),
+        ] {
+            let text = format!("CQ TEST {call}");
+            let update = ledger.observe(&[spot(call, khz, 25.0, &text)], at, &master, &cfg());
+            sent.extend(update.publish);
+            last = Some(update.spots);
+        }
+        let spots = last.unwrap();
+        assert_eq!(spots.len(), 1, "{spots:?}");
+        assert_eq!(spots[0].callsign, "K1ABC");
+        assert_eq!(spots[0].copies, 3, "variants do not add copies");
+        let valid: Vec<_> = sent
+            .iter()
+            .filter(|spot| spot.quality != SkimQuality::Busted)
+            .map(|spot| spot.callsign.as_str())
+            .collect();
+        assert_eq!(valid, ["K1ABC"]);
+    }
+
+    /// Two readings of one signal with as many copies each: neither goes
+    /// out until one of them has more.
+    #[test]
+    fn a_tie_between_readings_is_held() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let mut sent = Vec::new();
+        for (at, calls) in [
+            (1_000, vec!["K1AABT"]),
+            (1_030, vec!["K1ABC"]),
+            (1_060, vec!["K1AABT", "K1ABC"]),
+        ] {
+            let batch: Vec<Spot> = calls
+                .iter()
+                .map(|call| spot(call, 28019.7, 25.0, &format!("CQ {call}")))
+                .collect();
+            sent.extend(ledger.observe(&batch, at, &master, &cfg()).publish);
+        }
+        assert!(sent.is_empty(), "two copies against two: {sent:?}");
+        let update = ledger.observe(&[spot("K1ABC", 28019.7, 25.0, "CQ K1ABC")], 1_090, &master, &cfg());
+        let valid: Vec<_> = update
+            .publish
+            .iter()
+            .filter(|spot| spot.quality != SkimQuality::Busted)
+            .map(|spot| spot.callsign.as_str())
+            .collect();
+        assert_eq!(valid, ["K1ABC"]);
+        assert_eq!(update.spots.len(), 1);
     }
 
     #[test]
