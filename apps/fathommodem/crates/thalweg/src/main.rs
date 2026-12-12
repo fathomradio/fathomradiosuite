@@ -3,7 +3,8 @@
 //! Command-line entry point for the modem, the simulator, and the host interface.
 //!
 //! `sim` runs the channel simulator and the measurement harness through
-//! the threaded receive pipeline, with or without the LDPC code. `tx-file`, `rx`, and `serve` are
+//! the threaded receive pipeline, for the OFDM modem or the reference
+//! FSK modem, with or without the LDPC code. `tx-file`, `rx`, and `serve` are
 //! accepted and do not run the modem yet.
 
 #![forbid(unsafe_code)]
@@ -13,6 +14,8 @@ use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use thalweg_fec::{BlockSize, LdpcCode, Rate};
+use thalweg_phy::{Modulation, PaprControl};
+use thalweg_rt::ofdm::{CodedOfdm, OfdmModem, OfdmSettings};
 use thalweg_rt::sim::{measure_coded_pipelined, measure_pipelined, CodedFsk, DecodeStats};
 use thalweg_rt::{OverrunEvent, PipelineReport, RuntimeConfig, Threading};
 use thalweg_sim::{
@@ -60,6 +63,59 @@ enum ChannelKind {
     Poor,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ModemKind {
+    /// Reference 2-FSK at 100 bit/s, a yardstick for the simulator.
+    Fsk,
+    /// OFDM, 2300 Hz profile.
+    Ofdm,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ModulationKind {
+    /// One bit per carrier.
+    Bpsk,
+    /// Two bits per carrier.
+    Qpsk,
+    /// Four bits per carrier.
+    #[value(name = "16qam")]
+    Qam16,
+    /// Six bits per carrier.
+    #[value(name = "64qam")]
+    Qam64,
+}
+
+impl ModulationKind {
+    fn modulation(self) -> Modulation {
+        match self {
+            Self::Bpsk => Modulation::Bpsk,
+            Self::Qpsk => Modulation::Qpsk,
+            Self::Qam16 => Modulation::Qam16,
+            Self::Qam64 => Modulation::Qam64,
+        }
+    }
+}
+
+/// Clip level for PAPR control, or none.
+#[derive(Clone, Copy)]
+struct Clip(Option<f32>);
+
+fn parse_clip(text: &str) -> Result<Clip, String> {
+    match text.trim() {
+        "none" => Ok(Clip(None)),
+        value => {
+            let db: f32 = value
+                .parse()
+                .map_err(|_| "expected a level in dB or none".to_string())?;
+            if db.is_finite() && db > 0.0 {
+                Ok(Clip(Some(db)))
+            } else {
+                Err("the clip level must be above 0 dB".to_string())
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum CodeSize {
     /// 768-bit codewords.
@@ -98,6 +154,16 @@ fn parse_rate(text: &str) -> Result<Coding, String> {
 
 #[derive(Args)]
 struct SimArgs {
+    /// Modem under test.
+    #[arg(long, value_enum, default_value = "fsk")]
+    modem: ModemKind,
+    /// OFDM payload modulation.
+    #[arg(long, value_enum, default_value = "qpsk")]
+    modulation: ModulationKind,
+    /// OFDM peak-to-average power control: clip level in dB above the
+    /// mean envelope power, or none.
+    #[arg(long, value_name = "DB", default_value = "6.5", value_parser = parse_clip)]
+    papr_clip_db: Clip,
     /// Channel model.
     #[arg(long, value_enum, default_value = "awgn")]
     channel: ChannelKind,
@@ -157,12 +223,14 @@ struct SimArgs {
     /// are information bits and Eb/N0 is per information bit.
     #[arg(long, value_name = "RATE", default_value = "none", value_parser = parse_rate)]
     fec: Coding,
-    /// LDPC codeword length.
+    /// LDPC codeword length. Without a code, OFDM frames still carry
+    /// blocks of this many bits.
     #[arg(long, value_enum, default_value = "long")]
     fec_size: CodeSize,
-    /// Codewords interleaved together.
-    #[arg(long, value_name = "CODEWORDS", default_value_t = 1)]
-    interleave: usize,
+    /// Codewords interleaved together. OFDM sends one interleaver frame
+    /// per PHY frame. Defaults to 1 for FSK and 4 for OFDM.
+    #[arg(long, value_name = "CODEWORDS")]
+    interleave: Option<usize>,
     /// Most LDPC decoder iterations per codeword.
     #[arg(long, default_value_t = 20)]
     ldpc_iterations: u32,
@@ -276,6 +344,174 @@ impl SimArgs {
     }
 }
 
+/// The modem a simulation runs.
+enum SimModem {
+    Fsk(ReferenceFsk),
+    CodedFsk(Box<CodedFsk>),
+    Ofdm(OfdmModem),
+    CodedOfdm(Box<CodedOfdm>),
+}
+
+impl SimModem {
+    fn new(args: &SimArgs) -> Result<Self, String> {
+        let depth = args.interleave.unwrap_or(match args.modem {
+            ModemKind::Fsk => 1,
+            ModemKind::Ofdm => 4,
+        });
+        if depth == 0 {
+            return Err("--interleave must be at least 1".into());
+        }
+        let block_size = args.fec_size.block_size();
+        Ok(match args.modem {
+            ModemKind::Fsk => {
+                let fsk = ReferenceFsk::new(args.sample_rate).map_err(|e| e.to_string())?;
+                match args.fec.0 {
+                    Some(rate) => Self::CodedFsk(Box::new(
+                        CodedFsk::new(
+                            fsk,
+                            LdpcCode::new(rate, block_size),
+                            depth,
+                            args.ldpc_iterations,
+                        )
+                        .map_err(|e| e.to_string())?,
+                    )),
+                    None => Self::Fsk(fsk),
+                }
+            }
+            ModemKind::Ofdm => {
+                if args.sample_rate != thalweg_phy::AUDIO_RATE {
+                    return Err(format!(
+                        "the OFDM modem runs at {} Hz",
+                        thalweg_phy::AUDIO_RATE
+                    ));
+                }
+                let blocks = u8::try_from(depth)
+                    .ok()
+                    .filter(|&b| b <= thalweg_phy::header::MAX_BLOCKS)
+                    .ok_or_else(|| {
+                        format!(
+                            "OFDM frames hold at most {} blocks",
+                            thalweg_phy::header::MAX_BLOCKS
+                        )
+                    })?;
+                let mut settings =
+                    OfdmSettings::wide(args.modulation.modulation(), block_size, blocks);
+                settings.papr = PaprControl {
+                    clip_db: args.papr_clip_db.0,
+                    ..PaprControl::default()
+                };
+                match args.fec.0 {
+                    Some(rate) => Self::CodedOfdm(Box::new(
+                        CodedOfdm::new(settings, rate, args.ldpc_iterations)
+                            .map_err(|e| e.to_string())?,
+                    )),
+                    None => Self::Ofdm(OfdmModem::new(settings)),
+                }
+            }
+        })
+    }
+
+    /// The code: rate, codeword bits, interleaver depth, iterations.
+    fn code(&self) -> Option<(Rate, usize, usize, u32)> {
+        match self {
+            Self::CodedFsk(m) => Some((
+                m.code().rate(),
+                m.code().codeword_bits(),
+                m.interleaver().depth(),
+                m.max_iterations(),
+            )),
+            Self::CodedOfdm(m) => Some((
+                m.code().rate(),
+                m.code().codeword_bits(),
+                usize::from(m.settings().blocks),
+                m.max_iterations(),
+            )),
+            Self::Fsk(_) | Self::Ofdm(_) => None,
+        }
+    }
+
+    fn info_bits(&self) -> Option<usize> {
+        match self {
+            Self::CodedFsk(m) => Some(m.code().info_bits()),
+            Self::CodedOfdm(m) => Some(m.code().info_bits()),
+            Self::Fsk(_) | Self::Ofdm(_) => None,
+        }
+    }
+
+    fn describe(&self, sample_rate: u32) -> String {
+        let ofdm = |s: &OfdmSettings| {
+            let clip = s.papr.clip_db.map_or("no PAPR clipping".to_string(), |db| {
+                format!("PAPR clipped at {db} dB")
+            });
+            format!(
+                "OFDM {:.0} Hz, {}, {:.0} bit/s raw, {} blocks of {} bits per frame ({:.2} s), {clip}",
+                s.profile.occupied_bandwidth_hz(),
+                s.modulation.name(),
+                s.raw_bit_rate(),
+                s.blocks,
+                s.block_size.codeword_bits(),
+                s.frame_duration_s(),
+            )
+        };
+        match self {
+            Self::Fsk(_) | Self::CodedFsk(_) => format!(
+                "reference 2-FSK, {} bit/s, {sample_rate} Hz sample rate",
+                ReferenceFsk::BAUD
+            ),
+            Self::Ofdm(m) => ofdm(m.settings()),
+            Self::CodedOfdm(m) => ofdm(m.settings()),
+        }
+    }
+
+    fn measure(
+        &mut self,
+        config: &ChannelConfig,
+        trial: Trial,
+        runtime: &RuntimeConfig,
+        workers: usize,
+        pace: Option<f64>,
+    ) -> Result<(Measurement, Option<DecodeStats>, PipelineReport), SimError> {
+        let coded = |r: (Measurement, DecodeStats, PipelineReport)| (r.0, Some(r.1), r.2);
+        let plain = |r: (Measurement, PipelineReport)| (r.0, None, r.1);
+        Ok(match self {
+            Self::Fsk(m) => plain(measure_pipelined(
+                m,
+                config,
+                trial,
+                runtime,
+                pace,
+                &log_overrun,
+            )?),
+            Self::Ofdm(m) => plain(measure_pipelined(
+                m,
+                config,
+                trial,
+                runtime,
+                pace,
+                &log_overrun,
+            )?),
+            Self::CodedFsk(m) => coded(measure_coded_pipelined(
+                m.as_mut(),
+                config,
+                trial,
+                runtime,
+                workers,
+                pace,
+                &log_overrun,
+            )?),
+            Self::CodedOfdm(m) => coded(measure_coded_pipelined(
+                m.as_mut(),
+                config,
+                trial,
+                runtime,
+                workers,
+                pace,
+                &log_overrun,
+            )?),
+        })
+    }
+}
+
 fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     let fading = args.fading()?;
     if let Some(pace) = args.pace {
@@ -283,23 +519,7 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             return Err("--pace must be a positive number".into());
         }
     }
-    if args.interleave == 0 {
-        return Err("--interleave must be at least 1".into());
-    }
-    let fsk = ReferenceFsk::new(args.sample_rate).map_err(|e| e.to_string())?;
-    let mut coded = match args.fec.0 {
-        Some(rate) => Some(
-            CodedFsk::new(
-                fsk.clone(),
-                LdpcCode::new(rate, args.fec_size.block_size()),
-                args.interleave,
-                args.ldpc_iterations,
-            )
-            .map_err(|e| e.to_string())?,
-        ),
-        None => None,
-    };
-    let mut plain = fsk;
+    let mut modem = SimModem::new(args)?;
     let mut config = ChannelConfig::clean(args.sample_rate);
     config.fading = fading;
     config.offset_hz = args.offset_hz;
@@ -308,7 +528,7 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     config.noise_bandwidth_hz = args.noise_bandwidth_hz;
     let frame_bits = args
         .frame_bits
-        .unwrap_or_else(|| coded.as_ref().map_or(256, |modem| modem.code().info_bits()));
+        .unwrap_or_else(|| modem.info_bits().unwrap_or(256));
     let trial = Trial {
         bit_count: args.bits,
         frame_bits,
@@ -333,24 +553,17 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
         let mut header = String::from(
             "snr_db,eb_n0_db,bits,bit_errors,ber,frames,frame_errors,fer,throughput_bps",
         );
-        if coded.is_some() {
+        if modem.code().is_some() {
             header.push_str(",codewords,codeword_failures,mean_iterations");
         }
         println!("{header}");
     } else {
         println!("channel: {}", args.describe_channel(fading));
-        println!(
-            "modem: reference 2-FSK, {} bit/s, {} Hz sample rate",
-            ReferenceFsk::BAUD,
-            args.sample_rate
-        );
-        if let Some(modem) = &coded {
-            let (num, den) = modem.code().rate().fraction();
+        println!("modem: {}", modem.describe(args.sample_rate));
+        if let Some((rate, bits, depth, iterations)) = modem.code() {
+            let (num, den) = rate.fraction();
             println!(
-                "code: LDPC rate {num}/{den}, {} bits per codeword, interleaved {} deep, at most {} iterations, {} decoder thread(s)",
-                modem.code().codeword_bits(),
-                modem.interleaver().depth(),
-                modem.max_iterations(),
+                "code: LDPC rate {num}/{den}, {bits} bits per codeword, interleaved {depth} deep, at most {iterations} iterations, {} decoder thread(s)",
                 workers.max(1)
             );
         }
@@ -363,7 +576,7 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             "{:>7} {:>8} {:>9} {:>10} {:>7} {:>8} {:>10}",
             "SNR dB", "Eb/N0 dB", "bits", "errors", "BER", "FER", "bit/s"
         );
-        if coded.is_some() {
+        if modem.code().is_some() {
             header.push_str(&format!(" {:>9} {:>6}", "cw fail", "iter"));
         }
         println!("{header}");
@@ -376,33 +589,9 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     let mut audio_s = 0.0;
     for &snr_db in &args.snr_db {
         config.snr_db = Some(snr_db);
-        let (m, stats, report) = match coded.as_mut() {
-            Some(modem) => {
-                let (m, stats, report) = measure_coded_pipelined(
-                    modem,
-                    &config,
-                    trial,
-                    &runtime,
-                    workers,
-                    args.pace,
-                    &log_overrun,
-                )
-                .map_err(|e| e.to_string())?;
-                (m, Some(stats), report)
-            }
-            None => {
-                let (m, report) = measure_pipelined(
-                    &mut plain,
-                    &config,
-                    trial,
-                    &runtime,
-                    args.pace,
-                    &log_overrun,
-                )
-                .map_err(|e| e.to_string())?;
-                (m, None, report)
-            }
-        };
+        let (m, stats, report) = modem
+            .measure(&config, trial, &runtime, workers, args.pace)
+            .map_err(|e| e.to_string())?;
         print_row(&m, stats.as_ref(), args.csv);
         audio_s += m.airtime_s;
         match total.as_mut() {

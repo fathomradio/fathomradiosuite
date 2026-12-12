@@ -15,7 +15,7 @@ It sends keyboard and message traffic on HF. A two-port TCP command and data int
 
 ## Status
 
-Early development. The workspace, license checks, and crate boundaries are in place. The modem's OFDM physical layer, the fountain code, and the host interface are not implemented yet. `thalweg-dsp` has filtering, resampling, and FFT helpers. `thalweg-fec` has LDPC codes at rates 1/2, 2/3, 3/4, and 5/6 in 768-, 1536-, and 2304-bit codewords, and an interleaver across codewords; the decode stage in `thalweg-rt` spreads codewords over a pool of decoder threads. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`; `--fec` adds the LDPC code and `--interleave` the interleaver to the reference modem. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. The broadcast crate has a packet header and a serialization round trip.
+Early development. The workspace, license checks, and crate boundaries are in place. The OFDM physical layer has its 2300 Hz profile; the other profiles, the link layer, the fountain code, and the host interface are not implemented yet. `thalweg-dsp` has filtering, resampling, and FFT helpers. `thalweg-phy` builds and receives OFDM frames: 73 carriers 31.25 Hz apart around 1500 Hz (2281 Hz occupied), BPSK to 64-QAM, a preamble for detection, timing and frequency offset (up to 150 Hz), pilots for channel estimation and drift tracking, a convolutionally coded header, and PAPR control by clipping and filtering. `thalweg-fec` has LDPC codes at rates 1/2, 2/3, 3/4, and 5/6 in 768-, 1536-, and 2304-bit codewords, and an interleaver across codewords; the decode stage in `thalweg-rt` spreads codewords over a pool of decoder threads. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`; `--fec` adds the LDPC code and `--interleave` the interleaver to the reference modem. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. The broadcast crate has a packet header and a serialization round trip.
 
 ## Crate layout
 
@@ -25,7 +25,7 @@ Crates live under `crates/`.
 | --- | --- |
 | `thalweg-dsp` | Filtering, resampling, and other baseband helpers. |
 | `thalweg-fec` | Forward error correction and interleaving. |
-| `thalweg-phy` | OFDM physical layer. |
+| `thalweg-phy` | OFDM physical layer: framing, pilots, channel estimation, synchronisation, PAPR control. |
 | `thalweg-link` | Sessions, ARQ, incremental redundancy, and station identification. |
 | `thalweg-broadcast` | Fountain-code broadcast file transfer. |
 | `thalweg-hostif` | TCP host interface, KISS, and the native API. |
@@ -60,7 +60,7 @@ scripts/check-example-calls.sh
 
 ## Simulator
 
-`thalweg sim` sends random bits through a channel at a list of SNR points and prints the bit-error rate, frame-error rate, and throughput. Until the modem exists it uses a reference 100-baud two-tone FSK modem whose error rates have closed forms, which checks the channel and the SNR bookkeeping. The SNR is measured in 3000 Hz unless `--noise-bandwidth-hz` says otherwise.
+`thalweg sim` sends random bits through a channel at a list of SNR points and prints the bit-error rate, frame-error rate, and throughput. `--modem ofdm` runs the OFDM modem; the default is a reference 100-baud two-tone FSK modem whose error rates have closed forms, which checks the channel and the SNR bookkeeping. The SNR is measured in 3000 Hz unless `--noise-bandwidth-hz` says otherwise. Throughput counts the whole air time, preamble and header included.
 
 ```bash
 # Poor two-path fading (2 ms, 1 Hz), 20 Hz off frequency, a heterodyne 10 dB down
@@ -68,7 +68,12 @@ cargo run --release -- sim --channel poor --snr-db 0,5,10,15 --offset-hz 20 --qr
 
 # Moderate fading at the default SNR points, comma-separated output
 cargo run --release -- sim --channel moderate --csv
+
+# OFDM, 16-QAM with the rate 3/4 LDPC code, four codewords per frame
+cargo run --release -- sim --modem ofdm --modulation 16qam --fec 3/4 --interleave 4 --channel moderate --snr-db 15,20,25
 ```
+
+With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `--interleave` sets the codewords per frame (default 4), and `--papr-clip-db` sets the clip level above the mean envelope power (default 6.5, or `none`). The receiver finds every frame on its own from the audio. `cargo run --release -p thalweg-phy --example phy_cost` measures the transmitter's and receiver's CPU cost.
 
 `--channel` takes `awgn`, `good` (0.5 ms, 0.1 Hz), `moderate` (1 ms, 0.5 Hz), or `poor` (2 ms, 1 Hz). `--delay-ms` and `--spread-hz` override the fading profile. `--qrm-keyed` adds a randomly keyed carrier. `--seed` fixes every random process, so runs repeat exactly. `cargo run --release -p thalweg-sim --example channel_cost` measures the simulator's CPU cost.
 

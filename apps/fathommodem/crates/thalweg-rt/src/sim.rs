@@ -9,7 +9,8 @@
 //! are the same as [`thalweg_sim::measure`] gives, threaded or not.
 //!
 //! [`CodedFsk`] adds the LDPC code and the interleaver to the reference
-//! modem, and [`measure_coded_pipelined`] runs it with a soft-decision
+//! modem, and [`measure_coded_pipelined`] runs any [`CodedModem`], such
+//! as it or the OFDM modem in [`crate::ofdm`], with a soft-decision
 //! receiver and the decoder pool in place of the framer.
 
 use std::time::Duration;
@@ -303,49 +304,112 @@ impl Modem for CodedFsk {
     }
 
     fn modulate(&mut self, bits: &[bool]) -> Vec<f64> {
-        let k = self.code.info_bits();
-        let mut info = bits.to_vec();
-        info.resize(
-            self.air_bits(bits.len()) / self.code.codeword_bits() * k,
-            false,
-        );
-        let mut packed = vec![0u8; self.code.info_bytes()];
-        let mut word = vec![0u8; self.code.codeword_bytes()];
-        let mut coded = Vec::with_capacity(self.air_bits(bits.len()));
-        for chunk in info.chunks_exact(k) {
-            pack_bits(chunk, &mut packed);
-            self.code.encode(&packed, &mut word).expect("lengths");
-            unpack_bits(&word, &mut coded);
-        }
-        let mut air = vec![false; coded.len()];
-        for (frame, out) in coded
-            .chunks_exact(self.interleaver.frame_len())
-            .zip(air.chunks_exact_mut(self.interleaver.frame_len()))
-        {
-            self.interleaver.interleave(frame, out).expect("lengths");
-        }
+        let air = encode_frames(&self.code, &self.interleaver, bits);
         self.fsk.modulate(&air)
     }
 
     fn demodulate(&mut self, samples: &[f64], bit_count: usize) -> Vec<bool> {
         let mut receiver = self.fsk.soft_receiver();
         let mut llrs = Vec::new();
-        receiver.push(samples, &mut llrs);
-        llrs.truncate(self.air_bits(bit_count));
-        let mut stage = self.decode_stage(0);
-        let mut frames = Vec::new();
-        stage.process(llrs, &mut frames);
-        stage.finish(&mut frames);
-        let mut bits = Vec::new();
-        for frame in &frames {
-            unpack_bits(&frame.info, &mut bits);
-        }
-        bits.truncate(bit_count);
-        bits
+        SoftReceiver::push(&mut receiver, samples, &mut llrs);
+        decode_llrs(self, llrs, bit_count)
     }
 }
 
-fn pack_bits(bits: &[bool], bytes: &mut [u8]) {
+impl CodedModem for CodedFsk {
+    type Receiver = FskSoftReceiver;
+
+    fn soft_receiver(&self) -> FskSoftReceiver {
+        self.fsk.soft_receiver()
+    }
+
+    fn air_bits(&self, bit_count: usize) -> usize {
+        CodedFsk::air_bits(self, bit_count)
+    }
+
+    fn decode_stage(&self, workers: usize) -> FecDecodeStage {
+        CodedFsk::decode_stage(self, workers)
+    }
+}
+
+/// A receiver that turns audio into soft bits as it arrives.
+pub trait SoftReceiver: Send {
+    /// Take the next block of samples and append log-likelihood ratios,
+    /// positive for a 0 bit, to `llrs`.
+    fn push(&mut self, samples: &[f64], llrs: &mut Vec<f32>);
+}
+
+impl SoftReceiver for FskSoftReceiver {
+    fn push(&mut self, samples: &[f64], llrs: &mut Vec<f32>) {
+        FskSoftReceiver::push(self, samples, llrs);
+    }
+}
+
+/// A modem with an LDPC code and an interleaver, whose receiver can run
+/// as a soft-decision stream followed by the decoder pool.
+pub trait CodedModem: Modem {
+    /// Soft-decision stream receiver.
+    type Receiver: SoftReceiver;
+    /// A soft-decision receiver at the start of a stream.
+    fn soft_receiver(&self) -> Self::Receiver;
+    /// Coded bits on the air for `bit_count` information bits.
+    fn air_bits(&self, bit_count: usize) -> usize;
+    /// The decode stage, with `workers` decoder threads.
+    fn decode_stage(&self, workers: usize) -> FecDecodeStage;
+}
+
+/// Encode `bits` into codewords, filling out the last interleaver frame
+/// with zero bits, and interleave each frame. Returns the coded bits in
+/// air order.
+pub(crate) fn encode_frames(
+    code: &LdpcCode,
+    interleaver: &Interleaver,
+    bits: &[bool],
+) -> Vec<bool> {
+    let k = code.info_bits();
+    let frame_info = interleaver.depth() * k;
+    let frames = bits.len().div_ceil(frame_info);
+    let mut info = bits.to_vec();
+    info.resize(frames * frame_info, false);
+    let mut packed = vec![0u8; code.info_bytes()];
+    let mut word = vec![0u8; code.codeword_bytes()];
+    let mut coded = Vec::with_capacity(frames * interleaver.frame_len());
+    for chunk in info.chunks_exact(k) {
+        pack_bits(chunk, &mut packed);
+        code.encode(&packed, &mut word).expect("lengths");
+        unpack_bits(&word, &mut coded);
+    }
+    let mut air = vec![false; coded.len()];
+    for (frame, out) in coded
+        .chunks_exact(interleaver.frame_len())
+        .zip(air.chunks_exact_mut(interleaver.frame_len()))
+    {
+        interleaver.interleave(frame, out).expect("lengths");
+    }
+    air
+}
+
+/// Decode soft values from a whole burst into `bit_count` bits, on the
+/// caller's thread.
+pub(crate) fn decode_llrs<M: CodedModem>(
+    modem: &M,
+    mut llrs: Vec<f32>,
+    bit_count: usize,
+) -> Vec<bool> {
+    llrs.truncate(modem.air_bits(bit_count));
+    let mut stage = modem.decode_stage(0);
+    let mut frames = Vec::new();
+    stage.process(llrs, &mut frames);
+    stage.finish(&mut frames);
+    let mut bits = Vec::new();
+    for frame in &frames {
+        unpack_bits(&frame.info, &mut bits);
+    }
+    bits.truncate(bit_count);
+    bits
+}
+
+pub(crate) fn pack_bits(bits: &[bool], bytes: &mut [u8]) {
     for (byte, chunk) in bytes.iter_mut().zip(bits.chunks(8)) {
         *byte = chunk
             .iter()
@@ -354,20 +418,30 @@ fn pack_bits(bits: &[bool], bytes: &mut [u8]) {
     }
 }
 
-fn unpack_bits(bytes: &[u8], bits: &mut Vec<bool>) {
+pub(crate) fn unpack_bits(bytes: &[u8], bits: &mut Vec<bool>) {
     for byte in bytes {
         bits.extend((0..8).map(|i| (byte >> (7 - i)) & 1 == 1));
     }
 }
 
-/// Runs the soft-decision FSK receiver on audio blocks.
-pub struct SoftDemodStage {
-    receiver: FskSoftReceiver,
+/// Runs a soft-decision receiver on audio blocks.
+pub struct SoftDemodStage<R> {
+    receiver: R,
     /// LLRs still to pass on; the rest of the stream is padding.
     remaining: usize,
 }
 
-impl Stage for SoftDemodStage {
+impl<R: SoftReceiver> SoftDemodStage<R> {
+    /// Pass on the first `count` soft values from `receiver`.
+    pub fn new(receiver: R, count: usize) -> Self {
+        Self {
+            receiver,
+            remaining: count,
+        }
+    }
+}
+
+impl<R: SoftReceiver> Stage for SoftDemodStage<R> {
     type In = Vec<f64>;
     type Out = Vec<f32>;
 
@@ -428,8 +502,8 @@ impl DecodeStats {
 /// threads (zero decodes on the decode stage's own thread). Pacing is
 /// as for [`measure_pipelined`]. The measurement is the same as
 /// [`thalweg_sim::measure`] gives for `modem`, whatever the threading.
-pub fn measure_coded_pipelined(
-    modem: &mut CodedFsk,
+pub fn measure_coded_pipelined<M: CodedModem>(
+    modem: &mut M,
     config: &ChannelConfig,
     trial: Trial,
     runtime: &RuntimeConfig,
@@ -439,10 +513,7 @@ pub fn measure_coded_pipelined(
 ) -> Result<(Measurement, DecodeStats, PipelineReport), SimError> {
     let (burst, channel) = prepare(modem, config, trial)?;
     let source = ChannelSource::new(burst.tx.clone(), channel, config.sample_rate);
-    let demod = SoftDemodStage {
-        receiver: modem.fsk.soft_receiver(),
-        remaining: modem.air_bits(trial.bit_count),
-    };
+    let demod = SoftDemodStage::new(modem.soft_receiver(), modem.air_bits(trial.bit_count));
     let decode = modem.decode_stage(workers);
     let (frames, report) = run_paced(
         source,

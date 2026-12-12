@@ -6,10 +6,50 @@
 //! Adaptive OFDM physical layer.
 //!
 //! Three occupied bandwidths are planned, about 500 Hz, 2300 Hz, and
-//! 2800 Hz, plus a robust low-SNR profile. The layer will send pilots,
-//! estimate a fading channel, limit PAPR, and track carrier offset and
-//! drift. Framing and modulation are not implemented yet. The widest
-//! profile stays at the 2.8 kHz occupied-bandwidth limit.
+//! 2800 Hz, plus a robust low-SNR profile. The 2300 Hz profile is
+//! implemented: 73 carriers 31.25 Hz apart around 1500 Hz, 32 ms
+//! symbols with a 5 ms cyclic prefix, BPSK to 64-QAM, 1459 to 8757
+//! bit/s before coding.
+//!
+//! A frame on the air is:
+//!
+//! 1. a synchronisation preamble of six identical 16 ms periods, for
+//!    detection, coarse timing and the fractional frequency offset;
+//! 2. a reference symbol of known QPSK on every carrier, for timing,
+//!    the whole frequency offset and the first channel estimate;
+//! 3. two header symbols carrying the [`FrameHeader`] in BPSK, protected
+//!    by a rate 1/2 convolutional code;
+//! 4. the payload symbols, with a pilot on every fourth carrier and the
+//!    band edges;
+//! 5. a short silence.
+//!
+//! [`Transmitter`] builds frames and [`Receiver`] finds and demodulates
+//! them from a stream of audio, giving log-likelihood ratios for the
+//! FEC decoder. Both are `no_std`, single-threaded and deterministic.
+//! Running several profiles side by side, for automatic mode detection,
+//! means running one [`Receiver`] per entry of [`ProfileId::ALL`] on
+//! the same audio; that belongs to the threaded runtime.
+
+extern crate alloc;
+
+mod chest;
+mod conv;
+pub mod error;
+mod frontend;
+pub mod header;
+pub mod modulation;
+pub mod pn;
+pub mod profile;
+pub mod rx;
+mod symbols;
+pub mod tx;
+
+pub use error::PhyError;
+pub use header::FrameHeader;
+pub use modulation::Modulation;
+pub use profile::{Profile, ProfileId, AUDIO_RATE};
+pub use rx::{Receiver, RxFrame};
+pub use tx::{PaprControl, PaprStats, Transmitter};
 
 /// Nominal occupied bandwidths, narrow to wide, in hertz.
 pub const OCCUPIED_BANDWIDTHS_HZ: [u32; 3] = [500, 2300, 2800];
@@ -18,21 +58,4 @@ pub const OCCUPIED_BANDWIDTHS_HZ: [u32; 3] = [500, 2300, 2800];
 pub const MAX_OCCUPIED_BANDWIDTH_HZ: u32 = 2800;
 
 #[cfg(test)]
-mod tests {
-    use super::{MAX_OCCUPIED_BANDWIDTH_HZ, OCCUPIED_BANDWIDTHS_HZ};
-
-    #[test]
-    fn occupied_bandwidths_stay_within_the_cap() {
-        assert_eq!(OCCUPIED_BANDWIDTHS_HZ.len(), 3);
-        let mut previous = 0;
-        for hz in OCCUPIED_BANDWIDTHS_HZ {
-            assert!(hz > previous);
-            assert!(hz <= MAX_OCCUPIED_BANDWIDTH_HZ);
-            previous = hz;
-        }
-        assert_eq!(
-            OCCUPIED_BANDWIDTHS_HZ[OCCUPIED_BANDWIDTHS_HZ.len() - 1],
-            MAX_OCCUPIED_BANDWIDTH_HZ
-        );
-    }
-}
+mod tests;

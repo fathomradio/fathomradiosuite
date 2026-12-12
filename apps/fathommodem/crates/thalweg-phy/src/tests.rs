@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! End-to-end tests of the transmitter and receiver.
+
+use std::f64::consts::TAU;
+
+use thalweg_dsp::{Complex32, Fft, Window};
+use thalweg_fec::{BlockSize, Rate};
+
+use crate::tx::{frame_len, PaprControl};
+use crate::{FrameHeader, Modulation, Profile, ProfileId, Receiver, RxFrame, Transmitter};
+
+/// Small deterministic generator for test bits and noise.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn bit(&mut self) -> bool {
+        self.next() >> 63 == 1
+    }
+
+    fn uniform(&mut self) -> f64 {
+        ((self.next() >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    }
+
+    fn gauss(&mut self) -> f64 {
+        let r = (-2.0 * self.uniform().ln()).sqrt();
+        r * (TAU * self.uniform()).cos()
+    }
+}
+
+fn header(modulation: Modulation, blocks: u8, sequence: u8) -> FrameHeader {
+    FrameHeader {
+        profile: ProfileId::Wide2300,
+        modulation,
+        rate: Some(Rate::R1_2),
+        block_size: BlockSize::Short,
+        blocks,
+        sequence,
+    }
+}
+
+fn payload(rng: &mut Rng, header: &FrameHeader) -> Vec<bool> {
+    (0..header.payload_bits()).map(|_| rng.bit()).collect()
+}
+
+/// Add white noise for an SNR in dB measured in 3000 Hz, against the
+/// mean power of `signal_power`.
+fn add_noise(audio: &mut [f32], signal_power: f64, snr_db: f64, rng: &mut Rng) {
+    let noise_power = signal_power / 10f64.powf(snr_db / 10.0) * (4000.0 / 3000.0);
+    let sigma = noise_power.sqrt();
+    for x in audio.iter_mut() {
+        *x += (sigma * rng.gauss()) as f32;
+    }
+}
+
+/// Shift real audio by `offset_hz` through its analytic signal, computed
+/// with one large FFT.
+fn shift(audio: &[f32], offset_hz: f64) -> Vec<f32> {
+    let n = audio.len().next_power_of_two();
+    let fft = Fft::new(n).unwrap();
+    let mut buf: Vec<Complex32> = audio.iter().map(|&x| Complex32::new(x, 0.0)).collect();
+    buf.resize(n, Complex32::ZERO);
+    fft.forward(&mut buf);
+    for (k, x) in buf.iter_mut().enumerate() {
+        if k == 0 || k == n / 2 {
+            continue;
+        }
+        *x = if k < n / 2 {
+            x.scale(2.0)
+        } else {
+            Complex32::ZERO
+        };
+    }
+    fft.inverse(&mut buf);
+    buf.iter()
+        .take(audio.len())
+        .enumerate()
+        .map(|(t, z)| {
+            let angle = TAU * offset_hz * t as f64 / 8000.0;
+            (*z * Complex32::new(angle.cos() as f32, angle.sin() as f32)).re
+        })
+        .collect()
+}
+
+fn mean_power(x: &[f32]) -> f64 {
+    x.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / x.len() as f64
+}
+
+fn receive(audio: &[f32]) -> Vec<RxFrame> {
+    let mut rx = Receiver::new(Profile::WIDE_2300);
+    let mut frames = Vec::new();
+    rx.push(audio, &mut frames);
+    frames
+}
+
+fn errors(frame: &RxFrame, bits: &[bool]) -> usize {
+    frame
+        .llrs
+        .iter()
+        .zip(bits)
+        .filter(|(l, &b)| (**l < 0.0) != b)
+        .count()
+        + bits.len().saturating_sub(frame.llrs.len())
+}
+
+#[test]
+fn clean_loopback_for_every_modulation() {
+    let mut rng = Rng(12_345);
+    for modulation in Modulation::ALL {
+        let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+        let h = header(modulation, 2, 7);
+        let bits = payload(&mut rng, &h);
+        let mut audio = vec![0.0; 1234];
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+        audio.extend(std::iter::repeat_n(0.0, 500));
+        let frames = receive(&audio);
+        assert_eq!(frames.len(), 1, "{modulation:?}");
+        assert_eq!(frames[0].header, h);
+        assert_eq!(errors(&frames[0], &bits), 0, "{modulation:?}");
+        assert!(frames[0].offset_hz.abs() < 0.5);
+        assert!(frames[0].snr_db > 25.0, "{}", frames[0].snr_db);
+        assert!(
+            (frames[0].position as i64 - 1234).abs() < 8,
+            "{}",
+            frames[0].position
+        );
+    }
+}
+
+#[test]
+fn back_to_back_frames_with_noise_and_offset() {
+    let mut rng = Rng(777);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let mut audio = vec![0.0; 3000];
+    let mut sent = Vec::new();
+    for seq in 0..3u8 {
+        let h = header(Modulation::Qpsk, 3, seq);
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+        sent.push((h, bits));
+    }
+    audio.extend(std::iter::repeat_n(0.0, 2000));
+    let power = mean_power(&audio[3000..audio.len() - 2000]);
+    for offset in [-140.0, -37.0, 0.0, 61.0, 125.0] {
+        let mut shifted = shift(&audio, offset);
+        add_noise(&mut shifted, power, 15.0, &mut rng);
+        let frames = receive(&shifted);
+        assert_eq!(frames.len(), 3, "offset {offset}");
+        for (frame, (h, bits)) in frames.iter().zip(&sent) {
+            assert_eq!(frame.header, *h);
+            // The start estimate comes from one symbol; tracking refines it.
+            assert!(
+                (f64::from(frame.offset_hz) - offset).abs() < 2.0,
+                "{offset} {}",
+                frame.offset_hz
+            );
+            assert!(
+                (f64::from(frame.end_offset_hz) - offset).abs() < 0.2,
+                "{offset} {}",
+                frame.end_offset_hz
+            );
+            let e = errors(frame, bits);
+            assert!(e * 1000 < bits.len(), "offset {offset}: {e} errors");
+        }
+    }
+}
+
+#[test]
+fn block_size_does_not_change_the_result() {
+    let mut rng = Rng(99);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let h = header(Modulation::Qam16, 2, 1);
+    let bits = payload(&mut rng, &h);
+    let mut audio = vec![0.0; 700];
+    tx.modulate(&h, &bits, &mut audio).unwrap();
+    audio.extend(std::iter::repeat_n(0.0, 300));
+    let power = mean_power(&audio);
+    add_noise(&mut audio, power, 20.0, &mut rng);
+    let whole = receive(&audio);
+    let mut rx = Receiver::new(Profile::WIDE_2300);
+    let mut parts = Vec::new();
+    for chunk in audio.chunks(97) {
+        rx.push(chunk, &mut parts);
+    }
+    assert_eq!(whole.len(), 1);
+    assert_eq!(whole, parts);
+}
+
+#[test]
+fn noise_alone_finds_nothing() {
+    let mut rng = Rng(4242);
+    let mut audio: Vec<f32> = (0..8000 * 20).map(|_| (0.3 * rng.gauss()) as f32).collect();
+    // A steady carrier in the band as well, for the second half.
+    for (t, x) in audio.iter_mut().enumerate().skip(8000 * 10) {
+        *x += (0.3 * (TAU * 1210.0 * t as f64 / 8000.0).cos()) as f32;
+    }
+    assert!(receive(&audio).is_empty());
+}
+
+#[test]
+fn clipping_limits_the_peaks() {
+    let mut rng = Rng(5);
+    let h = header(Modulation::Qam16, 8, 0);
+    let bits = payload(&mut rng, &h);
+    let mut plain = Transmitter::new(
+        Profile::WIDE_2300,
+        PaprControl {
+            clip_db: None,
+            iterations: 0,
+        },
+    );
+    let mut audio = Vec::new();
+    plain.modulate(&h, &bits, &mut audio).unwrap();
+    let unclipped = plain.last_papr().papr_db();
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    audio.clear();
+    tx.modulate(&h, &bits, &mut audio).unwrap();
+    let clipped = tx.last_papr().papr_db();
+    assert!(unclipped > 9.0, "{unclipped}");
+    assert!(clipped < 8.0, "{clipped}");
+    // The audio peak stays well inside full scale.
+    let peak = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak < 0.95, "{peak}");
+}
+
+/// Width of the band holding 99 % of the power, from an averaged
+/// periodogram, and the level outside the occupied band.
+fn occupied_bandwidth(audio: &[f32], guard_hz: f64) -> (f64, f64) {
+    let n = 1024;
+    let fft = Fft::new(n).unwrap();
+    let mut window = vec![0.0f32; n];
+    Window::Hann.periodic(&mut window);
+    let mut power = vec![0.0f64; n / 2];
+    for chunk in audio.chunks_exact(n / 2).collect::<Vec<_>>().windows(2) {
+        let mut buf: Vec<Complex32> = chunk[0]
+            .iter()
+            .chain(chunk[1])
+            .zip(&window)
+            .map(|(&x, &w)| Complex32::new(x * w, 0.0))
+            .collect();
+        fft.forward(&mut buf);
+        for (p, z) in power.iter_mut().zip(&buf) {
+            *p += f64::from(z.norm_sqr());
+        }
+    }
+    let total: f64 = power.iter().sum();
+    let mut low = 0.0;
+    let mut lo = 0;
+    while low + power[lo] < 0.005 * total {
+        low += power[lo];
+        lo += 1;
+    }
+    let mut high = 0.0;
+    let mut hi = n / 2 - 1;
+    while high + power[hi] < 0.005 * total {
+        high += power[hi];
+        hi -= 1;
+    }
+    let bin_hz = 8000.0 / n as f64;
+    let width = (hi - lo + 1) as f64 * bin_hz;
+    // Peak level beyond 200 Hz outside the nominal band edges, relative
+    // to the mean in-band level per bin.
+    let edge_lo = ((1500.0 - 1140.6 - guard_hz) / bin_hz) as usize;
+    let edge_hi = ((1500.0 + 1140.6 + guard_hz) / bin_hz) as usize;
+    let in_band: f64 =
+        power[edge_lo + 10..edge_hi - 10].iter().sum::<f64>() / (edge_hi - edge_lo - 20) as f64;
+    let outside = power[..edge_lo]
+        .iter()
+        .chain(&power[edge_hi..])
+        .fold(0.0f64, |m, &p| m.max(p));
+    (width, 10.0 * (outside / in_band).log10())
+}
+
+#[test]
+fn signal_stays_inside_the_occupied_bandwidth() {
+    let mut rng = Rng(31);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let mut audio = Vec::new();
+    for seq in 0..3 {
+        let h = header(Modulation::Qam64, 6, seq);
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+    }
+    let (width, near_db) = occupied_bandwidth(&audio, 200.0);
+    let (_, far_db) = occupied_bandwidth(&audio, 500.0);
+    assert!(width <= 2400.0, "99% bandwidth {width} Hz");
+    assert!(width <= f64::from(crate::MAX_OCCUPIED_BANDWIDTH_HZ));
+    assert!(
+        near_db < -24.0,
+        "level 200 Hz outside the band: {near_db} dB"
+    );
+    assert!(far_db < -40.0, "level 500 Hz outside the band: {far_db} dB");
+}
+
+#[test]
+fn frame_length_matches_the_audio() {
+    let mut rng = Rng(8);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let h = header(Modulation::Bpsk, 1, 0);
+    let bits = payload(&mut rng, &h);
+    let mut audio = Vec::new();
+    tx.modulate(&h, &bits, &mut audio).unwrap();
+    assert_eq!(audio.len(), frame_len(&Profile::WIDE_2300, &h));
+    assert!(tx.modulate(&h, &bits[1..], &mut audio).is_err());
+}
