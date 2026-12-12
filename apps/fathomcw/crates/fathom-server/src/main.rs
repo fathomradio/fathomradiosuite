@@ -163,7 +163,7 @@ enum Command {
         /// Impulse noise blanker: off, low, medium, high. Default off.
         #[arg(long)]
         noise_blanker: Option<String>,
-        /// Hide carriers quieter than this, in dB.
+        /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
         #[arg(long)]
         squelch_db: Option<f32>,
         /// Sound-card sample rate. Omit for the device default.
@@ -1022,7 +1022,7 @@ fn decoder_value(state: &AppState) -> Value {
 
 fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate) {
     note_sample(state);
-    if let Some(floor) = *state.squelch_db.lock() {
+    if let Some(floor) = state.squelch_db.lock().filter(|floor| *floor > 0.0) {
         update.channels.retain(|channel| channel.snr_db >= floor);
         update.spots.retain(|spot| spot.snr_db >= floor);
     }

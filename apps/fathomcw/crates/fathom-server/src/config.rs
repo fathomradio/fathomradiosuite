@@ -134,6 +134,11 @@ pub struct ServeOverrides {
     pub rigctld_path: Option<String>,
 }
 
+/// Channels and spots quieter than this (read SNR, dB) are hidden unless
+/// the operator sets another value. Noise reads about 0 dB and readable CW
+/// 4 dB and up. 0 turns it off.
+pub const DEFAULT_SQUELCH_DB: f32 = 3.0;
+
 /// The listener settings after the file and the CLI have been merged.
 #[derive(Clone, Debug)]
 pub struct ServeSettings {
@@ -209,7 +214,7 @@ impl ServeSettings {
             rtl_ppm: 0,
             sensitivity: 1.0,
             noise_blanker: fathom_core::BlankerLevel::Off,
-            squelch_db: None,
+            squelch_db: Some(DEFAULT_SQUELCH_DB),
             audio_rate: None,
             log_level: "info".into(),
             log_file: None,
@@ -318,7 +323,7 @@ pub fn resolve(
                 format!("noise_blanker {text:?}: use off, low, medium, or high")
             })?,
         },
-        squelch_db: cli.squelch_db.or(file.squelch_db),
+        squelch_db: cli.squelch_db.or(file.squelch_db).or(base.squelch_db),
         audio_rate: cli.audio_rate.or(file.audio_rate),
         log_level: cli
             .log_level
@@ -529,6 +534,21 @@ mod tests {
         assert_eq!(settings.pitch_hz, 600.0);
         assert!(bind_requires_token(settings.http));
         assert!(!bind_requires_token(ServeSettings::defaults().http));
+    }
+
+    #[test]
+    fn the_squelch_is_on_unless_set() {
+        let none = FileConfig::default();
+        let cli = ServeOverrides::default();
+        let settings = resolve(&cli, &none, None).unwrap();
+        assert_eq!(settings.squelch_db, Some(DEFAULT_SQUELCH_DB));
+        let file: FileConfig = toml::from_str("squelch_db = 0.0").unwrap();
+        assert_eq!(resolve(&cli, &file, None).unwrap().squelch_db, Some(0.0));
+        let cli = ServeOverrides {
+            squelch_db: Some(6.0),
+            ..ServeOverrides::default()
+        };
+        assert_eq!(resolve(&cli, &file, None).unwrap().squelch_db, Some(6.0));
     }
 
     #[test]

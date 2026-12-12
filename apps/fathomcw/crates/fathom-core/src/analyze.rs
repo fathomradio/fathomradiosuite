@@ -1272,7 +1272,12 @@ fn accept_channel(
     if good < need || decoded.wpm < 5.0 {
         return None;
     }
-    let callsigns = extract_sending_calls(&decoded.text);
+    // Only calls a station sends (after DE, CQ or TEST, or doubled) with
+    // a prefix that exists. A call-shaped word in noise is not listed.
+    let callsigns = extract_sending_calls(&decoded.text)
+        .into_iter()
+        .filter(|call| is_plausible_callsign(call) && call_is_sent(&decoded.text, call))
+        .collect();
     Some(ChannelResult {
         id,
         frequency_hz: freq,
@@ -1523,6 +1528,16 @@ mod tests {
         let noise = channel("?IE? E EE I EH E5I E SE E", "E5I");
         let faded = channel("CGI BE NIIT4X TA5X", "TA5X");
         assert!(spots_from(&[noise, faded], &opts).is_empty());
+    }
+
+    #[test]
+    fn a_channel_lists_only_calls_a_station_sends() {
+        let noise = accept_channel(1, 900.0, read("E E EIT?M0E4 T E5I TEIE"), 1.0).unwrap();
+        assert!(noise.callsigns.is_empty(), "{:?}", noise.callsigns);
+        let unallocated = accept_channel(1, 900.0, read("CQ DE D1ADC D1ADC K"), 1.0).unwrap();
+        assert!(unallocated.callsigns.is_empty(), "{:?}", unallocated.callsigns);
+        let cq = accept_channel(1, 900.0, read("CQ TEST K1ABC K1ABC TEST"), 1.0).unwrap();
+        assert_eq!(cq.callsigns, ["K1ABC"]);
     }
 
     #[test]

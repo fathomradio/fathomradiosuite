@@ -188,6 +188,9 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         } else {
             prominence
         };
+        if keyed < NOISE_KEYED && p90[k] < local[k] * STEADY_OVER_LOCAL {
+            continue;
+        }
         let freq = interp_freq(k, &p90, stft);
         let score = prominence * keyed.max(1.0);
         found.push(Detection {
@@ -256,6 +259,13 @@ fn local_floor(p50: &[f32], stft: &Stft, noise: f32) -> Vec<f32> {
     }
     out
 }
+
+/// A bin of plain noise has a 90th percentile about 1.8 times its median.
+/// A keyed carrier is far over its own median when the key is down.
+const NOISE_KEYED: f32 = 2.1;
+/// A bin that does not key is still a carrier when it stands this far over
+/// the noise around it (a steady carrier, or one keyed most of the time).
+const STEADY_OVER_LOCAL: f32 = 4.0;
 
 /// Half-width of the neighbourhood [`local_floor`] takes its median over.
 const LOCAL_FLOOR_HZ: f32 = 150.0;
