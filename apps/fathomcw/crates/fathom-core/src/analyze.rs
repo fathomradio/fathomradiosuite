@@ -129,16 +129,19 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     dets.truncate(opts.max_channels);
     let cleaned = without_splatter(samples, sample_rate, &stft, &mut dets, opts);
     let carriers = Carriers::measure(&stft, &dets);
-    let mut channels = Vec::new();
-    let mut levels = Vec::new();
-    for (idx, det) in dets.into_iter().enumerate() {
+    let reads = each_carrier(dets.len(), |idx| {
+        let det = &dets[idx];
         let beside_loud = cleaned.as_ref().filter(|c| c.covers(det.frequency_hz));
         let look = carriers.look(idx);
         let audio = beside_loud.map_or(samples, |c| &c.audio[..]);
         let speed = opts.speed_at(det.frequency_hz);
-        let (decoded, disputed) =
-            best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior, speed);
-        if (look.sharp || beside_loud.is_some()) && click_train(&decoded.text) {
+        let read = best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior, speed);
+        (read, look.sharp || beside_loud.is_some())
+    });
+    let mut channels = Vec::new();
+    let mut levels = Vec::new();
+    for ((idx, det), ((decoded, disputed), near_loud)) in dets.into_iter().enumerate().zip(reads) {
+        if near_loud && click_train(&decoded.text) {
             continue;
         }
         if let Some(mut channel) =
@@ -175,14 +178,17 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     dets.retain(|det| opts.in_band(det.frequency_hz));
     dets.truncate(opts.max_channels);
     let carriers = Carriers::measure(&stft, &dets);
-    let mut channels = Vec::new();
-    let mut levels = Vec::new();
-    for (idx, det) in dets.into_iter().enumerate() {
+    let reads = each_carrier(dets.len(), |idx| {
+        let det = &dets[idx];
         let look = carriers.look(idx);
         let speed = opts.speed_at(det.frequency_hz);
-        let (decoded, disputed) =
-            best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior, speed);
-        if look.sharp && click_train(&decoded.text) {
+        let read = best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior, speed);
+        (read, look.sharp)
+    });
+    let mut channels = Vec::new();
+    let mut levels = Vec::new();
+    for ((idx, det), ((decoded, disputed), sharp)) in dets.into_iter().enumerate().zip(reads) {
+        if sharp && click_train(&decoded.text) {
             continue;
         }
         if let Some(mut channel) =
@@ -205,6 +211,48 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
         channels,
         spots,
     }
+}
+
+/// `read(0..count)`, in order. Each carrier's read is independent of the
+/// others, so on a native build they run on all cores. WebAssembly runs
+/// them one after another.
+fn each_carrier<T, F>(count: usize, read: F) -> Vec<T>
+where
+    T: Send,
+    F: Fn(usize) -> T + Sync,
+{
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(count);
+        if workers > 1 {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..workers)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut mine = Vec::new();
+                            loop {
+                                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                if k >= count {
+                                    break mine;
+                                }
+                                mine.push((k, read(k)));
+                            }
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect()
+            });
+            done.sort_by_key(|(k, _)| *k);
+            return done.into_iter().map(|(_, t)| t).collect();
+        }
+    }
+    (0..count).map(read).collect()
 }
 
 fn best_real(

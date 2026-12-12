@@ -75,4 +75,4 @@ A loud, hard-keyed carrier spreads clicks across the passband and can hide or im
 
 ## CPU
 
-Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On the development machine this found 8 channels in 0.945 s (118 ms per channel, 1.59x realtime). Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; strongly copied stations never run it.
+Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On a 4-core development machine this found 6 channels in 0.286 s (5.25x realtime), with each carrier read on its own core. The two channels no longer found were noise reads at 0 dB SNR. Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; strongly copied stations never run it.

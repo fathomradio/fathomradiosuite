@@ -257,6 +257,14 @@ impl Monitor {
         self.cfg.tune = tune;
     }
 
+    /// Audio was skipped between the last push and the next one (the caller
+    /// fell behind and dropped it). Nobody's copy runs on across the hole.
+    pub fn note_gap(&mut self) {
+        for track in &mut self.tracks {
+            track.word_break = true;
+        }
+    }
+
     fn drop_audio(&mut self) {
         self.pending_i.clear();
         self.pending_q.clear();
@@ -272,6 +280,11 @@ impl Monitor {
 
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.cfg.sensitivity = sensitivity.clamp(0.4, 3.0);
+    }
+
+    #[must_use]
+    pub fn sample_rate(&self) -> u32 {
+        self.cfg.sample_rate
     }
 
     pub fn channels(&self) -> &[ChannelResult] {

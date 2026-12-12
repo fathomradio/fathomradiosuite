@@ -165,6 +165,7 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         .map(|(_, v)| *v)
         .collect();
     let noise = noise_floor(floor_vals);
+    let local = local_floor(&p50, stft, noise);
 
     // A 100 ms FFT window swallows a dit, so keyed CW often looks like a
     // steady peak. Prominence above the noise floor finds those carriers.
@@ -178,7 +179,7 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         if p90[k] < p90[k - 1] || p90[k] <= p90[k + 1] {
             continue;
         }
-        if p90[k] < noise * noise_need {
+        if p90[k] < local[k] * noise_need {
             continue;
         }
         let prominence = p90[k] / noise;
@@ -218,6 +219,48 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
     }
     kept
 }
+
+/// Noise level around each bin: the median of the bin medians within
+/// [`LOCAL_FLOOR_HZ`], and never below the passband's floor.
+///
+/// A receiver filter is not flat. Its skirts, and a passband that fills most
+/// of the audio band, pull the passband-wide floor below the noise in the
+/// middle of the filter, and then every noise bin there looks like a carrier.
+/// A keyed carrier spends most of its time key-up, so its own median stays
+/// at the noise beside it, and a few carriers in the neighbourhood do not
+/// move a median of several dozen bins.
+fn local_floor(p50: &[f32], stft: &Stft, noise: f32) -> Vec<f32> {
+    let bins = p50.len();
+    let reach = (LOCAL_FLOOR_HZ / stft.bin_hz).round().max(12.0) as usize;
+    // The carrier's own main lobe is left out of its floor.
+    let own = (OWN_LOBE_HZ / stft.bin_hz).ceil().max(2.0) as usize;
+    let mut out = vec![noise; bins];
+    let mut near = Vec::with_capacity(2 * reach + 1);
+    for (k, slot) in out.iter_mut().enumerate() {
+        if skip_bin(k, bins, stft) {
+            continue;
+        }
+        near.clear();
+        let lo = k.saturating_sub(reach);
+        let hi = (k + reach).min(bins - 1);
+        near.extend(
+            (lo..=hi)
+                .filter(|&j| j.abs_diff(k) > own && !skip_bin(j, bins, stft))
+                .map(|j| p50[j]),
+        );
+        if near.len() < reach {
+            continue;
+        }
+        near.sort_unstable_by(f32::total_cmp);
+        *slot = near[near.len() / 2].max(noise);
+    }
+    out
+}
+
+/// Half-width of the neighbourhood [`local_floor`] takes its median over.
+const LOCAL_FLOOR_HZ: f32 = 150.0;
+/// Half-width of a carrier's own peak, left out of its local floor.
+const OWN_LOBE_HZ: f32 = 20.0;
 
 /// Typical noise level per bin, from each bin's median magnitude.
 ///
@@ -561,6 +604,53 @@ pub fn scale_db(db: f32, db_min: f32, db_max: f32) -> u8 {
 mod tests {
     use super::*;
     use crate::generate::{render_audio, Station};
+
+    /// Second-order sections in cascade: high-pass at `low`, low-pass at
+    /// `high`, the shape a receiver's filter gives its audio.
+    fn receiver_filter(audio: &mut [f32], rate: f32, low: f32, high: f32) {
+        let section = |audio: &mut [f32], hz: f32, high_pass: bool| {
+            let w = std::f32::consts::TAU * hz / rate;
+            let (c, alpha) = (w.cos(), w.sin() / std::f32::consts::SQRT_2);
+            let b = if high_pass {
+                [(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0]
+            } else {
+                [(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0]
+            };
+            let a = [1.0 + alpha, -2.0 * c, 1.0 - alpha];
+            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+            for s in audio.iter_mut() {
+                let y = (b[0] * *s + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2) / a[0];
+                (x2, x1, y2, y1) = (x1, *s, y1, y);
+                *s = y;
+            }
+        };
+        for _ in 0..3 {
+            section(audio, low, true);
+            section(audio, high, false);
+        }
+    }
+
+    #[test]
+    fn noise_through_a_wide_filter_is_not_a_carrier() {
+        // A 2.1 kHz filter fills more than half of 8 kHz audio.
+        let mut audio = render_audio(&[], 8_000, 12.0, 0.05, 9);
+        receiver_filter(&mut audio, 8_000.0, 200.0, 2_300.0);
+        let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
+        assert!(found.len() <= 1, "{} noise carriers: {found:?}", found.len());
+    }
+
+    #[test]
+    fn a_keyed_carrier_in_a_wide_filter_is_found() {
+        let text = "CQ TEST K1ABC K1ABC TEST ".repeat(3);
+        let station = Station::new(text.trim(), 1_100.0, 26.0, 0.0);
+        let mut audio = render_audio(&[station], 8_000, 12.0, 0.05, 9);
+        receiver_filter(&mut audio, 8_000.0, 200.0, 2_300.0);
+        let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
+        assert!(
+            found.iter().any(|d| (d.frequency_hz - 1_100.0).abs() < 15.0),
+            "{found:?}"
+        );
+    }
 
     #[test]
     fn finds_two_tones() {

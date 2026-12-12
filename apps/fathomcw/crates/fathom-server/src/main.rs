@@ -23,6 +23,7 @@ use fathom_core::{
 use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
+use fathom_server::live::{self, LiveQueue};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -351,6 +352,8 @@ struct AppState {
     telnet_ready: Arc<AtomicBool>,
     telnet_clients: Arc<AtomicUsize>,
     last_sample_ms: AtomicU64,
+    /// Audio waiting for the live decoder, while one is running.
+    live_queue: Mutex<Option<Arc<LiveQueue>>>,
     /// PSK Reporter uploads; off unless turned on.
     psk: fathom_pskreporter::PskReporter,
     psk_grid: Mutex<String>,
@@ -757,6 +760,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         telnet_ready: Arc::clone(&telnet_ready),
         telnet_clients: Arc::clone(&telnet_clients),
         last_sample_ms: AtomicU64::new(0),
+        live_queue: Mutex::new(None),
         psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
         psk_grid: Mutex::new(args.grid.clone()),
         psk_antenna: Mutex::new(args.antenna.clone()),
@@ -824,9 +828,13 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         set_input(&state, "stdin pcm", "running", None);
         let rate = args.sample_rate;
         let state = state.clone();
-        tokio::task::spawn_blocking(move || {
+        let queue = Arc::new(LiveQueue::new(rate, live::MAX_BEHIND_SEC));
+        *state.live_queue.lock() = Some(Arc::clone(&queue));
+        // The reader only queues, so the pipe or socket never backs up while
+        // a rescan runs.
+        let reader_queue = Arc::clone(&queue);
+        std::thread::spawn(move || {
             use std::io::Read;
-            let mut monitor = Monitor::new(live_config(&state, rate, false));
             let stdin = std::io::stdin();
             let mut handle = stdin.lock();
             let mut buf = [0_u8; 4096];
@@ -839,12 +847,18 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
                 pending.extend_from_slice(&buf[..n]);
                 let (samples, used) = pcm_s16le(&pending);
                 pending.drain(..used);
-                if samples.is_empty() {
-                    continue;
+                reader_queue.push_real(&samples);
+            }
+            reader_queue.close();
+        });
+        tokio::task::spawn_blocking(move || {
+            let mut monitor = Monitor::new(live_config(&state, rate, false));
+            loop {
+                match queue.take(Duration::from_secs(1)) {
+                    Some(taken) => decode_live(&state, &queue, &mut monitor, taken, false),
+                    None if queue.is_closed() => break,
+                    None => {}
                 }
-                note_sample(&state);
-                sync_monitor(&state, &mut monitor, false);
-                publish_live(&state, monitor.push_real(&samples));
             }
             set_input(&state, "stdin pcm", "idle", Some("stdin closed".into()));
         });
@@ -945,6 +959,54 @@ fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConf
     }
 }
 
+/// Decode one batch from the live queue and publish the result.
+fn decode_live(
+    state: &AppState,
+    queue: &LiveQueue,
+    monitor: &mut Monitor,
+    taken: live::Taken,
+    complex: bool,
+) {
+    if taken.dropped > 0 {
+        monitor.note_gap();
+        // At most one line every ten seconds while it keeps happening.
+        static LAST_WARN_MS: AtomicU64 = AtomicU64::new(0);
+        let now = unix_now_ms();
+        if now.saturating_sub(LAST_WARN_MS.load(Ordering::Relaxed)) >= 10_000 {
+            LAST_WARN_MS.store(now, Ordering::Relaxed);
+            let lag = queue.stats();
+            tracing::warn!(
+                dropped_total_sec = lag.dropped_sec,
+                max_behind_sec = queue.max_behind_sec(),
+                "decoder fell behind; dropping the oldest audio"
+            );
+        }
+    }
+    sync_monitor(state, monitor, complex);
+    let started = std::time::Instant::now();
+    let update = if complex {
+        monitor.push_iq(&taken.i, &taken.q)
+    } else {
+        monitor.push_real(&taken.i)
+    };
+    queue.note_decode(taken.i.len(), started.elapsed());
+    publish_live(state, update);
+}
+
+fn decoder_value(state: &AppState) -> Value {
+    let Some(queue) = state.live_queue.lock().clone() else {
+        return Value::Null;
+    };
+    let lag = queue.stats();
+    let round = |value: f32, per: f64| (f64::from(value) * per).round() / per;
+    json!({
+        "behindSec": round(lag.behind_sec, 100.0),
+        "droppedSec": round(lag.dropped_sec, 10.0),
+        "load": round(lag.load, 100.0),
+        "maxBehindSec": round(queue.max_behind_sec(), 10.0),
+    })
+}
+
 fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate) {
     note_sample(state);
     if let Some(floor) = *state.squelch_db.lock() {
@@ -1014,7 +1076,35 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
     }
     let _clear = RtlTuneGuard(state);
     set_input(state, "rtl_tcp", "running", None);
-    let mut monitor = Monitor::new(live_config(state, out_rate, true));
+    let queue = Arc::new(LiveQueue::new(out_rate, live::MAX_BEHIND_SEC));
+    *state.live_queue.lock() = Some(Arc::clone(&queue));
+    std::thread::scope(|scope| {
+        // Decoding runs beside the reader, so the socket is drained while a
+        // rescan runs.
+        scope.spawn(|| {
+            let mut monitor = Monitor::new(live_config(state, out_rate, true));
+            loop {
+                match queue.take(Duration::from_secs(1)) {
+                    Some(taken) => decode_live(state, &queue, &mut monitor, taken, true),
+                    None if queue.is_closed() => break,
+                    None => {}
+                }
+            }
+        });
+        let stop = read_rtl(state, &mut rtl, &queue, &rx, &hf_rx, factor);
+        queue.close();
+        stop
+    })
+}
+
+fn read_rtl(
+    state: &AppState,
+    rtl: &mut RtlTcp,
+    queue: &LiveQueue,
+    rx: &Receiver<u64>,
+    hf_rx: &Receiver<fathom_server::rtl::RtlHf>,
+    factor: usize,
+) -> RtlStop {
     let mut decimator = IqDecimator::new(factor);
     loop {
         while let Ok(hz) = rx.try_recv() {
@@ -1030,7 +1120,6 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
                 *state.rtl_hf.lock() = hf;
             }
         }
-        sync_monitor(state, &mut monitor, true);
         let read = rtl.read_iq(factor * 4096);
         let (i, q) = match read {
             Ok(pair) => pair,
@@ -1042,7 +1131,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
             }
         };
         let (i, q) = decimator.push(&i, &q);
-        publish_live(state, monitor.push_iq(&i, &q));
+        queue.push_iq(&i, &q);
     }
 }
 
@@ -1379,6 +1468,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
             "clients": state.telnet_clients.load(Ordering::Relaxed),
         },
         "lastSampleAgeMs": sample_age_ms(&state),
+        "decoder": decoder_value(&state),
         "rigctld": state.rigctld.status(),
         "pskReporter": state.psk.status(),
         "pskGrid": *state.psk_grid.lock(),
@@ -1630,12 +1720,24 @@ fn pump_audio(
     commands: &Receiver<AudioChoice>,
 ) -> AudioNext {
     let mut monitor = Monitor::new(live_config(state, capture.sample_rate, false));
+    let queue = Arc::new(LiveQueue::new(capture.sample_rate, live::MAX_BEHIND_SEC));
+    *state.live_queue.lock() = Some(Arc::clone(&queue));
     loop {
-        match capture.samples.recv_timeout(Duration::from_millis(50)) {
-            Ok(CaptureEvent::Samples(block)) if !block.is_empty() => {
-                sync_monitor(state, &mut monitor, false);
-                publish_live(state, monitor.push_real(&block));
-            }
+        let mut event = capture.samples.recv_timeout(Duration::from_millis(50));
+        // Everything the capture delivered while the last rescan ran goes in
+        // one push, and only the newest audio is kept if that is too much.
+        while let Ok(CaptureEvent::Samples(block)) = &event {
+            queue.push_real(block);
+            event = match capture.samples.try_recv() {
+                Ok(next) => Ok(next),
+                Err(mpsc::TryRecvError::Empty) => Err(RecvTimeoutError::Timeout),
+                Err(mpsc::TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
+            };
+        }
+        if let Some(taken) = queue.take(Duration::ZERO) {
+            decode_live(state, &queue, &mut monitor, taken, false);
+        }
+        match event {
             Ok(CaptureEvent::Samples(_)) => {}
             Ok(CaptureEvent::Fault(err)) => {
                 {
@@ -2741,6 +2843,7 @@ mod tests {
             telnet_ready: Arc::new(AtomicBool::new(true)),
             telnet_clients: Arc::new(AtomicUsize::new(0)),
             last_sample_ms: AtomicU64::new(0),
+        live_queue: Mutex::new(None),
             psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
             psk_grid: Mutex::new(String::new()),
             psk_antenna: Mutex::new(String::new()),
@@ -2963,6 +3066,9 @@ mod tests {
         state.audio.lock().device = Some("test".into());
         state.audio.lock().sample_rate = Some(48_000);
         note_sample(&state);
+        let queue = Arc::new(LiveQueue::new(48_000, live::MAX_BEHIND_SEC));
+        queue.push_real(&vec![0.0; 24_000]);
+        *state.live_queue.lock() = Some(queue);
         let app = router(state, PathBuf::from("web/dist"));
         let response = app
             .oneshot(
@@ -2982,6 +3088,9 @@ mod tests {
         assert_eq!(value["cat"]["state"], "off");
         assert_eq!(value["telnet"]["state"], "listening");
         assert!(value["lastSampleAgeMs"].as_u64().is_some());
+        assert_eq!(value["decoder"]["behindSec"], 0.5);
+        assert_eq!(value["decoder"]["droppedSec"], 0.0);
+        assert_eq!(value["decoder"]["maxBehindSec"], 2.0);
     }
 
     #[tokio::test]

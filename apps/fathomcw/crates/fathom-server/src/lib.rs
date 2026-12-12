@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod config;
+pub mod live;
 pub mod practice;
 pub mod rtl;
 /// The telnet spot port lives in its own crate so the desktop app can run it too.
