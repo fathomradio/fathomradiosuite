@@ -80,6 +80,28 @@ impl SkimQuality {
     }
 }
 
+/// The amateur band a frequency is in, by its usual name in metres, or
+/// `None` outside the bands.
+#[must_use]
+pub fn band_name(khz: f64) -> Option<&'static str> {
+    Some(match khz {
+        1_800.0..=2_000.0 => "160",
+        3_500.0..=4_000.0 => "80",
+        // 60 m channelized allocation (US channels and the WRC segment).
+        5_330.0..=5_407.0 => "60",
+        7_000.0..=7_300.0 => "40",
+        10_100.0..=10_150.0 => "30",
+        14_000.0..=14_350.0 => "20",
+        18_068.0..=18_168.0 => "17",
+        21_000.0..=21_450.0 => "15",
+        24_890.0..=24_990.0 => "12",
+        28_000.0..=29_700.0 => "10",
+        50_000.0..=54_000.0 => "6",
+        144_000.0..=148_000.0 => "2",
+        _ => return None,
+    })
+}
+
 #[must_use]
 pub fn utc_hhmm() -> String {
     // The browser build has no OS clock. Callers there pass `time_utc` in.

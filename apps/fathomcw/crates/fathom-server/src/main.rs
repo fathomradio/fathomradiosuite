@@ -23,7 +23,7 @@ use fathom_core::{
 use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
-use fathom_server::live::{self, LiveQueue};
+use fathom_server::live::{self, Heard, LiveQueue};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -833,6 +833,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         // The reader only queues, so the pipe or socket never backs up while
         // a rescan runs.
         let reader_queue = Arc::clone(&queue);
+        let reader_state = Arc::clone(&state);
         std::thread::spawn(move || {
             use std::io::Read;
             let stdin = std::io::stdin();
@@ -847,7 +848,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
                 pending.extend_from_slice(&buf[..n]);
                 let (samples, used) = pcm_s16le(&pending);
                 pending.drain(..used);
-                reader_queue.push_real(&samples);
+                reader_queue.push_real(heard_now(&reader_state, false), &samples);
             }
             reader_queue.close();
         });
@@ -938,13 +939,6 @@ fn current_tune(state: &AppState, complex: bool) -> Tune {
     tune
 }
 
-fn sync_monitor(state: &AppState, monitor: &mut Monitor, complex: bool) {
-    monitor.set_dial_khz(*state.dial_khz.lock());
-    monitor.set_tune(current_tune(state, complex));
-    monitor.set_sensitivity(*state.sensitivity.lock());
-    monitor.set_noise_blanker(*state.noise_blanker.lock());
-}
-
 fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConfig {
     let dial = *state.dial_khz.lock();
     MonitorConfig {
@@ -982,15 +976,32 @@ fn decode_live(
             );
         }
     }
-    sync_monitor(state, monitor, complex);
+    monitor.set_sensitivity(*state.sensitivity.lock());
+    monitor.set_noise_blanker(*state.noise_blanker.lock());
     let started = std::time::Instant::now();
-    let update = if complex {
-        monitor.push_iq(&taken.i, &taken.q)
-    } else {
-        monitor.push_real(&taken.i)
-    };
-    queue.note_decode(taken.i.len(), started.elapsed());
-    publish_live(state, update);
+    let samples = taken.samples();
+    for segment in taken.segments {
+        if segment.retuned {
+            monitor.forget_recent(queue.settle_sec());
+        }
+        monitor.set_tune(segment.heard.tune);
+        monitor.set_dial_khz(segment.heard.dial_khz);
+        let update = if complex {
+            monitor.push_iq(&segment.i, &segment.q)
+        } else {
+            monitor.push_real(&segment.i)
+        };
+        publish_live(state, update);
+    }
+    queue.note_decode(samples, started.elapsed());
+}
+
+/// The dial and tune audio arriving now is heard on.
+fn heard_now(state: &AppState, complex: bool) -> Heard {
+    Heard {
+        dial_khz: *state.dial_khz.lock(),
+        tune: current_tune(state, complex),
+    }
 }
 
 fn decoder_value(state: &AppState) -> Value {
@@ -1004,6 +1015,8 @@ fn decoder_value(state: &AppState) -> Value {
         "droppedSec": round(lag.dropped_sec, 10.0),
         "load": round(lag.load, 100.0),
         "maxBehindSec": round(queue.max_behind_sec(), 10.0),
+        "settleSec": round(queue.settle_sec(), 10.0),
+        "retunes": lag.retunes,
     })
 }
 
@@ -1131,7 +1144,7 @@ fn read_rtl(
             }
         };
         let (i, q) = decimator.push(&i, &q);
-        queue.push_iq(&i, &q);
+        queue.push_iq(heard_now(state, true), &i, &q);
     }
 }
 
@@ -1727,7 +1740,7 @@ fn pump_audio(
         // Everything the capture delivered while the last rescan ran goes in
         // one push, and only the newest audio is kept if that is too much.
         while let Ok(CaptureEvent::Samples(block)) = &event {
-            queue.push_real(block);
+            queue.push_real(heard_now(state, false), block);
             event = match capture.samples.try_recv() {
                 Ok(next) => Ok(next),
                 Err(mpsc::TryRecvError::Empty) => Err(RecvTimeoutError::Timeout),
@@ -2777,6 +2790,63 @@ mod tests {
         assert_eq!(sets.lock().len(), 80);
     }
 
+    /// Audio still queued when the radio moves was heard on the old dial.
+    /// Decoding it after the move must not spot its stations on the new one.
+    #[test]
+    fn queued_audio_is_spotted_on_the_dial_it_was_heard_on() {
+        let state = test_state();
+        *state.dial_khz.lock() = 28_019.0;
+        let tune = current_tune(&state, false);
+        let rate = 8_000;
+        let text = "CQ TEST K1ABC K1ABC TEST ".repeat(8);
+        let mut station = Station::new(text.trim(), 1_100.0, 26.0, 12.0);
+        station.seed = 4;
+        let heard = render_audio(&[station], rate, 15.0, 0.05, 3);
+        let quiet = render_audio(&[], rate, 14.0, 0.05, 5);
+        let want_khz = tune.rf_hz(28_019_000.0, 1_100.0) / 1000.0;
+
+        let queue = LiveQueue::new(rate, 60.0);
+        let (before, in_flight) = heard.split_at(14 * rate as usize);
+        queue.push_real(heard_now(&state, false), before);
+        // The radio moves 11 kHz up. The last second of the old audio is
+        // still on its way and arrives after the move.
+        *state.dial_khz.lock() = 28_030.0;
+        queue.push_real(heard_now(&state, false), in_flight);
+        queue.push_real(heard_now(&state, false), &quiet);
+
+        let mut monitor = Monitor::new(live_config(&state, rate, false));
+        let taken = queue.take(Duration::ZERO).expect("audio");
+        assert_eq!(taken.segments.len(), 2);
+        // Decode in pieces, the way the live loop sees it.
+        for segment in taken.segments {
+            for (k, piece) in segment.i.chunks(rate as usize / 2).enumerate() {
+                let one = live::Taken {
+                    segments: vec![live::Segment {
+                        heard: segment.heard,
+                        i: piece.to_vec(),
+                        q: Vec::new(),
+                        retuned: segment.retuned && k == 0,
+                    }],
+                    dropped: 0,
+                };
+                decode_live(&state, &queue, &mut monitor, one, false);
+            }
+        }
+        let lines = state.spot_history.lock().lines();
+        let spotted: Vec<f64> = lines
+            .iter()
+            .filter(|line| line.contains("K1ABC"))
+            .filter_map(|line| line.split_whitespace().nth(3)?.parse().ok())
+            .collect();
+        assert!(!spotted.is_empty(), "K1ABC was not spotted: {lines:?}");
+        for khz in spotted {
+            assert!(
+                (khz - want_khz).abs() < 0.15,
+                "K1ABC spotted at {khz} kHz, heard at {want_khz:.1}: {lines:?}"
+            );
+        }
+    }
+
     fn test_state() -> Arc<AppState> {
         test_state_auth(false, None)
     }
@@ -3067,7 +3137,7 @@ mod tests {
         state.audio.lock().sample_rate = Some(48_000);
         note_sample(&state);
         let queue = Arc::new(LiveQueue::new(48_000, live::MAX_BEHIND_SEC));
-        queue.push_real(&vec![0.0; 24_000]);
+        queue.push_real(heard_now(&state, false), &vec![0.0; 24_000]);
         *state.live_queue.lock() = Some(queue);
         let app = router(state, PathBuf::from("web/dist"));
         let response = app

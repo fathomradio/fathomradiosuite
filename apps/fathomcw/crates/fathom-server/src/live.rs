@@ -6,31 +6,77 @@
 //! rescan takes longer, the next push simply carries more audio. If the
 //! decoder still falls more than [`LiveQueue::max_behind_sec`] behind, the
 //! oldest audio is dropped so spots never describe audio from long ago.
+//!
+//! Each block is stamped with the dial and tune in effect when it arrived,
+//! so audio heard before a retune is decoded against the old dial even when
+//! the decoder reaches it after the retune. Around a retune the audio is
+//! uncertain for a moment either way: the dial is read about once a second,
+//! and audio from before the change can still be on its way. The first
+//! [`LiveQueue::settle_sec`] after a change is skipped, and the decoder is
+//! told to forget the same span before it.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use fathom_core::Tune;
 use parking_lot::{Condvar, Mutex};
 
 /// Default limit on undecoded audio, in seconds.
 pub const MAX_BEHIND_SEC: f32 = 2.0;
+/// Default span around a retune that is not decoded, in seconds.
+pub const SETTLE_SEC: f32 = 1.5;
+
+/// The dial and tune audio was heard on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    pub dial_khz: f64,
+    pub tune: Tune,
+}
+
+impl Heard {
+    fn same(&self, other: &Self) -> bool {
+        (self.dial_khz - other.dial_khz).abs() <= 1e-4 && self.tune == other.tune
+    }
+}
+
+/// A run of audio heard on one dial.
+#[derive(Debug)]
+pub struct Segment {
+    pub heard: Heard,
+    pub i: Vec<f32>,
+    /// Empty for real audio.
+    pub q: Vec<f32>,
+    /// The first audio after a retune (and its settle time).
+    pub retuned: bool,
+}
 
 /// Audio taken from the queue in one go.
 #[derive(Debug, Default)]
 pub struct Taken {
-    pub i: Vec<f32>,
-    /// Empty for real audio.
-    pub q: Vec<f32>,
-    /// Samples dropped since the last take, before the first sample of `i`.
+    pub segments: Vec<Segment>,
+    /// Samples dropped since the last take, before the first segment.
     pub dropped: u64,
+}
+
+impl Taken {
+    #[must_use]
+    pub fn samples(&self) -> usize {
+        self.segments.iter().map(|segment| segment.i.len()).sum()
+    }
 }
 
 #[derive(Default)]
 struct Inner {
-    i: VecDeque<f32>,
-    q: VecDeque<f32>,
+    segments: VecDeque<Segment>,
+    queued: usize,
+    last: Option<Heard>,
+    /// Samples still to skip after the last retune.
+    settle_left: usize,
+    /// The next audio kept starts a segment marked `retuned`.
+    retune_pending: bool,
     dropped_pending: u64,
     dropped_total: u64,
+    retunes: u64,
     closed: bool,
 }
 
@@ -44,11 +90,14 @@ pub struct LagStats {
     /// Decode time over audio time for recent pushes. Above 1.0 the decoder
     /// cannot keep up and audio is being dropped.
     pub load: f32,
+    /// Retunes seen in the audio stream.
+    pub retunes: u64,
 }
 
 pub struct LiveQueue {
     rate: u32,
     max_behind: usize,
+    settle: usize,
     inner: Mutex<Inner>,
     ready: Condvar,
     load: Mutex<f32>,
@@ -57,14 +106,23 @@ pub struct LiveQueue {
 impl LiveQueue {
     #[must_use]
     pub fn new(rate: u32, max_behind_sec: f32) -> Self {
-        let max_behind = (f64::from(rate.max(1)) * f64::from(max_behind_sec.max(0.1))) as usize;
+        let rate = rate.max(1);
+        let max_behind = (f64::from(rate) * f64::from(max_behind_sec.max(0.1))) as usize;
         Self {
-            rate: rate.max(1),
+            rate,
             max_behind,
+            settle: (f64::from(rate) * f64::from(SETTLE_SEC)) as usize,
             inner: Mutex::new(Inner::default()),
             ready: Condvar::new(),
             load: Mutex::new(0.0),
         }
+    }
+
+    /// Change the span skipped around a retune.
+    #[must_use]
+    pub fn with_settle_sec(mut self, settle_sec: f32) -> Self {
+        self.settle = (f64::from(self.rate) * f64::from(settle_sec.max(0.0))) as usize;
+        self
     }
 
     #[must_use]
@@ -72,33 +130,74 @@ impl LiveQueue {
         self.max_behind as f32 / self.rate as f32
     }
 
-    /// Queue real audio.
-    pub fn push_real(&self, samples: &[f32]) {
-        self.push(samples, None);
+    #[must_use]
+    pub fn settle_sec(&self) -> f32 {
+        self.settle as f32 / self.rate as f32
     }
 
-    /// Queue complex baseband.
-    pub fn push_iq(&self, i: &[f32], q: &[f32]) {
+    /// Queue real audio heard on `heard`.
+    pub fn push_real(&self, heard: Heard, samples: &[f32]) {
+        self.push(heard, samples, None);
+    }
+
+    /// Queue complex baseband heard on `heard`.
+    pub fn push_iq(&self, heard: Heard, i: &[f32], q: &[f32]) {
         let n = i.len().min(q.len());
-        self.push(&i[..n], Some(&q[..n]));
+        self.push(heard, &i[..n], Some(&q[..n]));
     }
 
-    fn push(&self, i: &[f32], q: Option<&[f32]>) {
+    fn push(&self, heard: Heard, mut i: &[f32], mut q: Option<&[f32]>) {
+        let mut inner = self.inner.lock();
+        if inner.last.is_some_and(|last| !last.same(&heard)) {
+            inner.settle_left = self.settle;
+            inner.retune_pending = true;
+            inner.retunes += 1;
+        }
+        inner.last = Some(heard);
+        let skip = inner.settle_left.min(i.len());
+        inner.settle_left -= skip;
+        i = &i[skip..];
+        q = q.map(|q| &q[skip.min(q.len())..]);
         if i.is_empty() {
             return;
         }
-        let mut inner = self.inner.lock();
-        inner.i.extend(i.iter().copied());
-        if let Some(q) = q {
-            inner.q.extend(q.iter().copied());
+        let retuned = std::mem::take(&mut inner.retune_pending);
+        let joins = !retuned
+            && inner
+                .segments
+                .back()
+                .is_some_and(|tail| tail.heard.same(&heard));
+        if joins {
+            let tail = inner.segments.back_mut().expect("tail");
+            tail.i.extend_from_slice(i);
+            if let Some(q) = q {
+                tail.q.extend_from_slice(q);
+            }
+        } else {
+            inner.segments.push_back(Segment {
+                heard,
+                i: i.to_vec(),
+                q: q.map(<[f32]>::to_vec).unwrap_or_default(),
+                retuned,
+            });
         }
-        let over = inner.i.len().saturating_sub(self.max_behind);
-        if over > 0 {
-            inner.i.drain(..over);
-            let q_over = over.min(inner.q.len());
-            inner.q.drain(..q_over);
-            inner.dropped_pending += over as u64;
-            inner.dropped_total += over as u64;
+        inner.queued += i.len();
+        let mut over = inner.queued.saturating_sub(self.max_behind);
+        while over > 0 {
+            let Some(head) = inner.segments.front_mut() else {
+                break;
+            };
+            let cut = over.min(head.i.len());
+            head.i.drain(..cut);
+            let q_cut = cut.min(head.q.len());
+            head.q.drain(..q_cut);
+            if head.i.is_empty() {
+                inner.segments.pop_front();
+            }
+            inner.queued -= cut;
+            inner.dropped_pending += cut as u64;
+            inner.dropped_total += cut as u64;
+            over -= cut;
         }
         drop(inner);
         self.ready.notify_one();
@@ -116,20 +215,20 @@ impl LiveQueue {
     pub fn take(&self, wait: Duration) -> Option<Taken> {
         let deadline = Instant::now() + wait;
         let mut inner = self.inner.lock();
-        while inner.i.is_empty() {
+        while inner.segments.is_empty() {
             if inner.closed {
                 return None;
             }
-            if self.ready.wait_until(&mut inner, deadline).timed_out() && inner.i.is_empty() {
+            if self.ready.wait_until(&mut inner, deadline).timed_out() && inner.segments.is_empty()
+            {
                 return None;
             }
         }
-        let taken = Taken {
-            i: inner.i.drain(..).collect(),
-            q: inner.q.drain(..).collect(),
+        inner.queued = 0;
+        Some(Taken {
+            segments: inner.segments.drain(..).collect(),
             dropped: std::mem::take(&mut inner.dropped_pending),
-        };
-        Some(taken)
+        })
     }
 
     /// Whether the reader has closed the queue.
@@ -159,9 +258,10 @@ impl LiveQueue {
     pub fn stats(&self) -> LagStats {
         let inner = self.inner.lock();
         LagStats {
-            behind_sec: inner.i.len() as f32 / self.rate as f32,
+            behind_sec: inner.queued as f32 / self.rate as f32,
             dropped_sec: inner.dropped_total as f32 / self.rate as f32,
             load: *self.load.lock(),
+            retunes: inner.retunes,
         }
     }
 }
@@ -170,14 +270,31 @@ impl LiveQueue {
 mod tests {
     use super::*;
 
+    fn on(dial_khz: f64) -> Heard {
+        Heard {
+            dial_khz,
+            tune: Tune::cw_audio(),
+        }
+    }
+
+    fn all_i(taken: &Taken) -> Vec<f32> {
+        taken
+            .segments
+            .iter()
+            .flat_map(|s| s.i.iter().copied())
+            .collect()
+    }
+
     #[test]
     fn a_take_returns_everything_queued() {
         let queue = LiveQueue::new(1000, 2.0);
-        queue.push_real(&[0.1; 300]);
-        queue.push_real(&[0.2; 200]);
+        queue.push_real(on(7000.0), &[0.1; 300]);
+        queue.push_real(on(7000.0), &[0.2; 200]);
         let taken = queue.take(Duration::ZERO).expect("audio");
-        assert_eq!(taken.i.len(), 500);
-        assert!(taken.q.is_empty());
+        assert_eq!(taken.segments.len(), 1);
+        assert_eq!(taken.samples(), 500);
+        assert!(taken.segments[0].q.is_empty());
+        assert!(!taken.segments[0].retuned);
         assert_eq!(taken.dropped, 0);
         assert!(queue.take(Duration::ZERO).is_none());
     }
@@ -186,29 +303,65 @@ mod tests {
     fn the_oldest_audio_goes_when_the_decoder_falls_behind() {
         let queue = LiveQueue::new(1000, 2.0);
         for k in 0..5 {
-            queue.push_real(&[k as f32; 1000]);
+            queue.push_real(on(7000.0), &[k as f32; 1000]);
         }
         let stats = queue.stats();
         assert!((stats.behind_sec - 2.0).abs() < 1e-6);
         assert!((stats.dropped_sec - 3.0).abs() < 1e-6);
         let taken = queue.take(Duration::ZERO).expect("audio");
-        assert_eq!(taken.i.len(), 2000);
+        let audio = all_i(&taken);
+        assert_eq!(audio.len(), 2000);
         assert_eq!(taken.dropped, 3000);
         // The newest two seconds are the ones kept.
-        assert_eq!(taken.i[0], 3.0);
-        assert_eq!(taken.i[1999], 4.0);
-        queue.push_real(&[9.0; 10]);
+        assert_eq!(audio[0], 3.0);
+        assert_eq!(audio[1999], 4.0);
+        assert_eq!(queue.stats().behind_sec, 0.0);
+        queue.push_real(on(7000.0), &[9.0; 10]);
         assert_eq!(queue.take(Duration::ZERO).expect("audio").dropped, 0);
     }
 
     #[test]
     fn iq_drops_both_halves_together() {
         let queue = LiveQueue::new(100, 1.0);
-        queue.push_iq(&[1.0; 150], &[2.0; 150]);
+        queue.push_iq(on(7000.0), &[1.0; 150], &[2.0; 150]);
         let taken = queue.take(Duration::ZERO).expect("audio");
-        assert_eq!(taken.i.len(), 100);
-        assert_eq!(taken.q.len(), 100);
+        assert_eq!(taken.segments[0].i.len(), 100);
+        assert_eq!(taken.segments[0].q.len(), 100);
         assert_eq!(taken.dropped, 50);
+    }
+
+    #[test]
+    fn audio_keeps_the_dial_it_was_heard_on() {
+        let queue = LiveQueue::new(1000, 10.0).with_settle_sec(0.5);
+        queue.push_real(on(28_019.0), &[1.0; 800]);
+        // The dial moves while that audio is still queued.
+        queue.push_real(on(28_030.0), &[2.0; 300]);
+        queue.push_real(on(28_030.0), &[3.0; 400]);
+        let taken = queue.take(Duration::ZERO).expect("audio");
+        assert_eq!(taken.segments.len(), 2);
+        let (old, new) = (&taken.segments[0], &taken.segments[1]);
+        assert_eq!(old.heard.dial_khz, 28_019.0);
+        assert_eq!(old.i.len(), 800);
+        assert!(!old.retuned);
+        // The first half second on the new dial is skipped.
+        assert_eq!(new.heard.dial_khz, 28_030.0);
+        assert!(new.retuned);
+        assert_eq!(new.i.len(), 200);
+        assert!(new.i.iter().all(|&x| x == 3.0));
+        assert_eq!(queue.stats().retunes, 1);
+    }
+
+    #[test]
+    fn a_mode_change_is_a_retune_too() {
+        let queue = LiveQueue::new(1000, 10.0).with_settle_sec(0.1);
+        queue.push_real(on(7_023.5), &[1.0; 500]);
+        let mut lsb = on(7_023.5);
+        lsb.tune.sideband = fathom_core::Sideband::Lsb;
+        queue.push_real(lsb, &[2.0; 500]);
+        let taken = queue.take(Duration::ZERO).expect("audio");
+        assert_eq!(taken.segments.len(), 2);
+        assert!(taken.segments[1].retuned);
+        assert_eq!(taken.segments[1].i.len(), 400);
     }
 
     #[test]
@@ -217,13 +370,13 @@ mod tests {
         let reader = {
             let queue = queue.clone();
             std::thread::spawn(move || {
-                queue.push_real(&[0.5; 100]);
+                queue.push_real(on(7000.0), &[0.5; 100]);
                 queue.close();
             })
         };
         reader.join().unwrap();
         assert_eq!(
-            queue.take(Duration::from_secs(1)).expect("audio").i.len(),
+            queue.take(Duration::from_secs(1)).expect("audio").samples(),
             100
         );
         assert!(queue.take(Duration::from_secs(1)).is_none());

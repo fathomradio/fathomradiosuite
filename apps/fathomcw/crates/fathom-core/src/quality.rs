@@ -13,7 +13,7 @@ use std::path::Path;
 use crate::callsign::{base_call, call_occurrences, is_one_by_one, is_plausible_callsign};
 use crate::decode::levenshtein;
 use crate::morse::encode_morse;
-use crate::spot::{activity_tag, SkimQuality, Spot};
+use crate::spot::{activity_tag, band_name, SkimQuality, Spot};
 
 /// A copy of a call this far from a louder copy of the same call, heard at
 /// the same time, is that station bleeding into another channel: key clicks
@@ -27,6 +27,10 @@ const BLEED_KHZ: f64 = 25.0;
 const BLEED_SECS: u64 = 120;
 /// How much weaker than the real copy a bleed copy is.
 const BLEED_DB: f32 = 6.0;
+
+/// A confirmed call this close to where it was last confirmed on the same
+/// band is tagged QSY, in kHz.
+const QSY_KHZ: f64 = 5.0;
 
 /// How many copies it takes to publish.
 #[derive(Clone, Debug, PartialEq)]
@@ -485,19 +489,28 @@ impl CopyLedger {
         QualityUpdate { spots, publish }
     }
 
+    /// QSY when the call was last confirmed elsewhere on the same band,
+    /// within [`QSY_KHZ`]. A station heard on another band, or far up the
+    /// band, is a new spot: one receiver cannot tell a move from a second
+    /// operating position, and a copy that far off is more often old audio.
     fn classify(&self, call: &str, freq: f64, cfg: &ConfirmConfig) -> SkimQuality {
-        let known = self.homes.iter().any(|(home, _)| home == call);
-        let here = self
+        let band = band_name(freq);
+        let homes: Vec<f64> = self
             .homes
             .iter()
-            .any(|(home, old)| home == call && near(*old, freq, cfg.tolerance_khz));
-        if known && !here {
+            .filter(|(home, old)| home == call && band_name(*old) == band)
+            .map(|(_, old)| *old)
+            .collect();
+        let here = homes.iter().any(|old| near(*old, freq, cfg.tolerance_khz));
+        let moved = homes.iter().any(|old| (old - freq).abs() <= QSY_KHZ);
+        if moved && !here {
             SkimQuality::Qsy
         } else {
             SkimQuality::Valid
         }
     }
 
+    /// One home per call per band.
     fn note_home(&mut self, call: &str, freq: f64, cfg: &ConfirmConfig) {
         if let Some(home) = self
             .homes
@@ -507,7 +520,9 @@ impl CopyLedger {
             home.1 = freq;
             return;
         }
-        self.homes.retain(|(home, _)| home != call);
+        let band = band_name(freq);
+        self.homes
+            .retain(|(home, old)| home != call || band_name(*old) != band);
         self.homes.push((call.to_string(), freq));
     }
 
@@ -1033,6 +1048,23 @@ mod tests {
         assert_eq!(moved.publish.len(), 1);
         assert_eq!(moved.publish[0].quality, SkimQuality::Qsy);
         assert!((moved.publish[0].frequency_khz - 14026.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_call_on_another_band_or_far_up_the_band_is_not_a_qsy() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let text = "CQ TEST W1AMXY W1AMXY";
+        ledger.observe(&[spot("W1AMXY", 28019.7, 20.0, text)], 1_000, &master, &cfg());
+        for (at, khz) in [(1_100, 7021.7), (1_200, 28030.7)] {
+            let update = ledger.observe(&[spot("W1AMXY", khz, 20.0, text)], at, &master, &cfg());
+            assert_eq!(update.publish.len(), 1, "{khz}");
+            assert_eq!(update.publish[0].quality, SkimQuality::Valid, "{khz}");
+        }
+        // The 10 m home is now 28030.7, and a small move from there is a QSY.
+        let back = ledger.observe(&[spot("W1AMXY", 28031.5, 20.0, text)], 1_300, &master, &cfg());
+        assert_eq!(back.publish.len(), 1);
+        assert_eq!(back.publish[0].quality, SkimQuality::Qsy);
     }
 
     /// A loud K8AXLR leaks into the weak station 300 Hz up. That copy must not

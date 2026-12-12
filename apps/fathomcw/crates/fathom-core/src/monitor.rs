@@ -257,6 +257,26 @@ impl Monitor {
         self.cfg.tune = tune;
     }
 
+    /// Forget the newest `seconds` of audio. Around a retune the caller
+    /// cannot tell which dial that audio was heard on, so it is not decoded
+    /// against either.
+    pub fn forget_recent(&mut self, seconds: f32) {
+        let n = (seconds.max(0.0) * self.cfg.sample_rate as f32) as usize;
+        let n = n.min(self.preroll_i.len());
+        if n == 0 {
+            return;
+        }
+        let keep = self.preroll_i.len() - n;
+        self.preroll_i.truncate(keep);
+        self.preroll_q.truncate(keep.min(self.preroll_q.len()));
+        self.pending_i.truncate(self.pending_i.len().saturating_sub(n));
+        self.pending_q.truncate(self.pending_q.len().saturating_sub(n));
+        // Times count decoded audio, so the forgotten span never happened.
+        self.total = self.total.saturating_sub(n as u64);
+        self.since_scan = self.since_scan.saturating_sub(n);
+        self.note_gap();
+    }
+
     /// Audio was skipped between the last push and the next one (the caller
     /// fell behind and dropped it). Nobody's copy runs on across the hole.
     pub fn note_gap(&mut self) {
@@ -932,6 +952,19 @@ mod tests {
                 spot.rf_hz
             );
         }
+    }
+
+    #[test]
+    fn forgetting_recent_audio_takes_it_off_the_end() {
+        let mut m = monitor(7025.0);
+        let _ = feed(&mut m, &band(0.0, 6.0));
+        let (kept, total) = (m.preroll_i.len(), m.total);
+        m.forget_recent(1.5);
+        assert_eq!(m.preroll_i.len(), kept - 12_000);
+        assert_eq!(m.total, total - 12_000);
+        assert!(m.tracks.iter().all(|t| t.word_break));
+        m.forget_recent(60.0);
+        assert!(m.preroll_i.is_empty());
     }
 
     #[test]
