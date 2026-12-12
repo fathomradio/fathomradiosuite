@@ -962,7 +962,13 @@ fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConf
         tune: current_tune(state, complex),
         noise_blanker: *state.noise_blanker.lock(),
         workers: state.decode_workers,
+        squelch_db: squelch_now(state),
     }
+}
+
+/// The listener's squelch in dB, 0 when it is off.
+fn squelch_now(state: &AppState) -> f32 {
+    state.squelch_db.lock().unwrap_or(0.0).max(0.0)
 }
 
 /// Decode one batch from the live queue and publish the result.
@@ -990,6 +996,9 @@ fn decode_live(
     }
     monitor.set_sensitivity(*state.sensitivity.lock());
     monitor.set_noise_blanker(*state.noise_blanker.lock());
+    // Squelched carriers are not read again until a re-test, so channels
+    // nobody sees cost no decoding time.
+    monitor.set_squelch_db(squelch_now(state));
     let started = std::time::Instant::now();
     let samples = taken.samples();
     let mut channels = monitor.channels().len();

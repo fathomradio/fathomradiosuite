@@ -34,6 +34,10 @@ pub struct MonitorConfig {
     /// Decoder threads. 0 picks one per core less one. The result is the
     /// same for any number; only the time it takes changes.
     pub workers: usize,
+    /// Channels below this SNR (dB) are not listed, and their carriers are
+    /// not read again until a re-test every [`SQUELCH_RETEST_SCANS`] rescans.
+    /// 0 or below turns the squelch off.
+    pub squelch_db: f32,
 }
 
 impl MonitorConfig {
@@ -49,6 +53,7 @@ impl MonitorConfig {
             tune: Tune::cw_audio(),
             noise_blanker: BlankerLevel::Off,
             workers: 0,
+            squelch_db: 0.0,
         }
     }
 }
@@ -120,6 +125,8 @@ pub struct Monitor {
     col_db: (f32, f32),
     /// Threads a rescan's carriers are decoded on.
     workers: Workers,
+    /// Carriers the squelch hid, by RF, and the rescan that reads them again.
+    quiet: Vec<Quiet>,
 }
 
 impl Monitor {
@@ -157,6 +164,7 @@ impl Monitor {
             columns_enabled: true,
             col_db: (-150.0, -104.0),
             workers: Workers::new(cfg.workers),
+            quiet: Vec::new(),
             cfg,
         }
     }
@@ -303,6 +311,15 @@ impl Monitor {
         // New audio does not continue the last word of anyone's copy.
         for track in &mut self.tracks {
             track.word_break = true;
+        }
+    }
+
+    /// Hide channels below `db` SNR from the next rescan on, and skip
+    /// reading their carriers between re-tests. 0 or below turns it off.
+    pub fn set_squelch_db(&mut self, db: f32) {
+        if db != self.cfg.squelch_db {
+            self.cfg.squelch_db = db;
+            self.quiet.clear();
         }
     }
 
@@ -549,6 +566,53 @@ impl Monitor {
         out
     }
 
+    /// Detector frequencies of the carriers the squelch is holding back
+    /// this rescan.
+    fn skipped(&self) -> Vec<f32> {
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let tune = self.cfg.tune;
+        let zero = tune.rf_hz(dial_hz, 0.0);
+        let slope = tune.rf_hz(dial_hz, 1.0) - zero;
+        self.quiet
+            .iter()
+            .filter(|quiet| quiet.retest_scan > self.scans)
+            .map(|quiet| ((quiet.rf_hz - zero) / slope) as f32)
+            .collect()
+    }
+
+    /// Drop channels (and their spots) below the squelch, and hold their
+    /// carriers back from the next few rescans. A carrier that reads over
+    /// the squelch again is let through at once.
+    fn squelch(
+        &mut self,
+        mut channels: Vec<ChannelResult>,
+        mut spots: Vec<Spot>,
+    ) -> (Vec<ChannelResult>, Vec<Spot>) {
+        let floor = self.cfg.squelch_db;
+        if floor <= 0.0 {
+            self.quiet.clear();
+            return (channels, spots);
+        }
+        let scans = self.scans;
+        self.quiet.retain(|quiet| quiet.retest_scan >= scans);
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let tune = self.cfg.tune;
+        for ch in &channels {
+            let rf = tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
+            self.quiet
+                .retain(|quiet| (quiet.rf_hz - rf).abs() > MATCH_HZ);
+            if ch.snr_db < floor {
+                self.quiet.push(Quiet {
+                    rf_hz: rf,
+                    retest_scan: scans + SQUELCH_RETEST_SCANS,
+                });
+            }
+        }
+        channels.retain(|ch| ch.snr_db >= floor);
+        spots.retain(|spot| spot.snr_db >= floor);
+        (channels, spots)
+    }
+
     /// Speeds this rescan reads near, by detector frequency.
     fn held_speeds(&self) -> Vec<HeldSpeed> {
         let dial_hz = self.cfg.dial_khz * 1000.0;
@@ -578,6 +642,7 @@ impl Monitor {
             band_low_hz: self.band.0,
             band_high_hz: self.band.1,
             held_speeds: self.held_speeds(),
+            skip_hz: self.skipped(),
             ..AnalyzeOptions::default()
         };
         let i: Vec<f32> = self.preroll_i.iter().copied().collect();
@@ -589,9 +654,10 @@ impl Monitor {
             self.workers.run(|| analyze_audio(&i, rate, &opts))
         };
         self.scans += 1;
-        self.channels = self.follow(analysis.channels);
+        let (channels, spots) = self.squelch(analysis.channels, analysis.spots);
+        self.channels = self.follow(channels);
         let mut fresh = Vec::new();
-        for spot in analysis.spots {
+        for spot in spots {
             // The window ends mid-transmission. A call that is still the last word
             // may be missing its tail (`DE K6AXS` while the second S is keyed), so
             // wait for the rescan that shows a word gap after it.
@@ -763,6 +829,16 @@ const COMMIT_GUARD_SEC: f64 = 3.0;
 const SAME_CHAR_SEC: f64 = 0.06;
 /// A carrier within this many hertz of a known station is that station.
 const MATCH_HZ: f64 = 30.0;
+/// A carrier the squelch hid is read again after this many rescans (about
+/// a second each), so a station that comes up out of the noise is listed.
+pub const SQUELCH_RETEST_SCANS: u64 = 4;
+
+struct Quiet {
+    rf_hz: f64,
+    /// First rescan that reads this carrier again.
+    retest_scan: u64,
+}
+
 /// A station not heard for this long is forgotten.
 const TRACK_TTL_SEC: f64 = 120.0;
 /// A station silent for this long starts a new word when it comes back.
@@ -935,6 +1011,80 @@ mod tests {
         m.cfg
             .tune
             .rf_hz(m.cfg.dial_khz * 1000.0, f64::from(ch.frequency_hz))
+    }
+
+    /// One loud station at 600 Hz and one at 1300 Hz at `snr_db`.
+    fn pair(snr_db: f32, seconds: f32) -> Vec<f32> {
+        let mut loud = Station::new(
+            "CQ TEST K8AXLR K8AXLR TEST CQ TEST K8AXLR K8AXLR TEST",
+            600.0,
+            24.0,
+            14.0,
+        );
+        loud.seed = 2;
+        let mut other = Station::new(
+            "CQ DE N7AXZR N7AXZR K CQ DE N7AXZR N7AXZR K CQ DE N7AXZR N7AXZR K",
+            1300.0,
+            24.0,
+            snr_db,
+        );
+        other.seed = 3;
+        render_audio(&[loud, other], RATE, seconds, 0.02, 7)
+    }
+
+    fn near(channels: &[ChannelResult], freq: f32) -> Option<&ChannelResult> {
+        channels
+            .iter()
+            .find(|ch| (ch.frequency_hz - freq).abs() < 30.0)
+    }
+
+    #[test]
+    fn the_squelch_skips_reading_a_hidden_carrier_until_a_retest() {
+        let audio = pair(2.0, 12.0);
+        let (open, _) = feed(&mut monitor(7_000.0), &audio);
+        let loud = near(&open, 600.0).expect("loud station").snr_db;
+        let weak = near(&open, 1300.0).expect("weak station").snr_db;
+        assert!(weak + 2.0 < loud, "weak {weak} loud {loud}");
+
+        let mut m = monitor(7_000.0);
+        m.set_squelch_db((weak + loud) / 2.0);
+        let (shown, _) = feed(&mut m, &audio);
+        assert!(near(&shown, 600.0).is_some());
+        assert!(near(&shown, 1300.0).is_none());
+        // Held back for the next few rescans, then read again.
+        let skipped: Vec<u64> = (0..=SQUELCH_RETEST_SCANS + 1)
+            .map(|_| {
+                let held = m.skipped().iter().any(|f| (f - 1300.0).abs() < 30.0);
+                feed(&mut m, &audio[..RATE as usize]);
+                u64::from(held)
+            })
+            .collect();
+        assert!(
+            skipped.iter().sum::<u64>() >= SQUELCH_RETEST_SCANS - 1,
+            "{skipped:?}"
+        );
+        assert!(skipped.contains(&0), "never re-tested: {skipped:?}");
+    }
+
+    #[test]
+    fn a_squelched_station_that_comes_up_is_listed_after_a_retest() {
+        let quiet = pair(-2.0, 20.0);
+        let loud = pair(14.0, 20.0);
+        let (open, _) = feed(&mut monitor(7_000.0), &quiet);
+        let weak = near(&open, 1300.0).expect("weak station").snr_db;
+        let (bright, _) = feed(&mut monitor(7_000.0), &loud);
+        let strong = near(&bright, 1300.0)
+            .expect("station after it comes up")
+            .snr_db;
+        assert!(strong > weak + 4.0, "weak {weak} strong {strong}");
+        let mut m = monitor(7_000.0);
+        m.set_squelch_db((weak + strong) / 2.0);
+        let split = RATE as usize * 12;
+        let (before, _) = feed(&mut m, &quiet[..split]);
+        assert!(near(&before, 1300.0).is_none());
+        // The station comes up; within a retest and the 12 s window it is back.
+        let (after, _) = feed(&mut m, &loud[split..]);
+        assert!(near(&after, 1300.0).is_some(), "{after:?}");
     }
 
     #[test]

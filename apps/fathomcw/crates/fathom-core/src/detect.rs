@@ -124,10 +124,15 @@ pub fn stft_iq(i: &[f32], q: &[f32], sample_rate: u32) -> Stft {
 
 #[must_use]
 pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
-    let frames = &stft.frames;
-    if frames.len() < 6 {
+    if stft.frames.len() < 6 {
         return Vec::new();
     }
+    let frames = &stft.frames;
+    // Static crashes and AGC pumping move every bin of the passband up and
+    // down together. A carrier is only taken as keyed when it still keys
+    // measured against the passband's level in the same frame.
+    let level = band_level(stft);
+    let mut column = Vec::with_capacity(frames.len());
     let bins = frames[0].len();
     let seconds = frames.len() as f32 * stft.hop as f32 / stft.sample_rate as f32;
     let sensitivity = sensitivity.clamp(0.4, 3.0);
@@ -199,6 +204,26 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         if keyed < NOISE_KEYED && p90[k] < local[k] * STEADY_OVER_LOCAL {
             continue;
         }
+        if let Some((scale, typical)) = &level {
+            let typical = *typical;
+            column.clear();
+            column.extend(frames.iter().zip(scale).map(|(f, s)| f[k] * s));
+            column.sort_unstable_by(f32::total_cmp);
+            let lp50 = column[column.len() / 2];
+            let lp90 = column[(column.len() * 9) / 10];
+            let lkeyed = if lp50 > 0.0 { lp90 / lp50 } else { keyed };
+            if lkeyed < NOISE_KEYED && lp90 < local[k] * STEADY_OVER_LOCAL {
+                continue;
+            }
+            // A loud carrier's own keying splatter moves the passband's
+            // level with it, so only bins near that level are tested.
+            if lp90 < typical * NEAR_BAND_LEVEL && keys_with_band(frames, k, scale) {
+                continue;
+            }
+        }
+        if shifts_tone(stft, k, p50[k], p90[k]) {
+            continue;
+        }
         let freq = interp_freq(k, &p90, stft);
         let score = prominence * keyed.max(1.0);
         found.push(Detection {
@@ -230,6 +255,193 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
     }
     kept
 }
+
+/// For each frame, the factor that brings the passband's level in that
+/// frame back to its typical level, and that typical level. `None` when
+/// the level holds steady over the buffer.
+///
+/// The level is the lower quartile of the bins that carry receiver noise,
+/// so carriers, which only ever lift bins, hardly move it. Static crashes, impulse noise and a
+/// receiver's AGC lift or drop all of those bins at once. Without this a
+/// burst of them lifts every bin's 90th percentile together and each bin
+/// reads as a keyed carrier.
+fn band_level(stft: &Stft) -> Option<(Vec<f32>, f32)> {
+    let frames = &stft.frames;
+    let bins = frames.first()?.len();
+    let mut mean = vec![0.0f32; bins];
+    for frame in frames {
+        for (m, v) in mean.iter_mut().zip(frame) {
+            *m += *v;
+        }
+    }
+    let used: Vec<usize> = (0..bins).filter(|&k| !skip_bin(k, bins, stft)).collect();
+    let carry = passband_bins(&mean, used);
+    if carry.len() < MIN_LEVEL_BINS {
+        return None;
+    }
+    let mut scratch = Vec::with_capacity(carry.len());
+    let level: Vec<f32> = frames
+        .iter()
+        .map(|frame| {
+            scratch.clear();
+            scratch.extend(carry.iter().map(|&k| frame[k]));
+            let low = scratch.len() / 4;
+            *scratch.select_nth_unstable_by(low, f32::total_cmp).1
+        })
+        .collect();
+    let mut sorted = level.clone();
+    sorted.sort_unstable_by(f32::total_cmp);
+    let typical = sorted[sorted.len() / 2];
+    let low = sorted[sorted.len() / 10];
+    let high = sorted[(sorted.len() * 9) / 10];
+    if typical <= 0.0 || low <= 0.0 || high / low < LEVEL_SWING {
+        return None;
+    }
+    let scale = level
+        .iter()
+        .map(|&l| typical / l.max(typical * 1e-3))
+        .collect();
+    Some((scale, typical))
+}
+
+/// Whether bin `k` rises and falls with the whole passband: a crash, or the
+/// AGC recovering from one. Bins where levelling against the passband does
+/// not fully cancel the swing are caught by this. A carrier keys on its
+/// own, so its level hardly follows the passband's.
+fn keys_with_band(frames: &[Vec<f32>], k: usize, scale: &[f32]) -> bool {
+    let n = frames.len() as f64;
+    let (mut sx, mut sy, mut sxx, mut syy, mut sxy) = (0.0f64, 0.0, 0.0, 0.0, 0.0);
+    for (frame, &s) in frames.iter().zip(scale) {
+        let x = f64::from(frame[k].max(1e-12)).ln();
+        // The passband's own level is the inverse of its levelling factor.
+        let y = -f64::from(s.max(1e-12)).ln();
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        syy += y * y;
+        sxy += x * y;
+    }
+    let vx = sxx - sx * sx / n;
+    let vy = syy - sy * sy / n;
+    if vx <= 0.0 || vy <= 0.0 {
+        return false;
+    }
+    let r = (sxy - sx * sy / n) / (vx * vy).sqrt();
+    r >= f64::from(FOLLOWS_BAND)
+}
+
+/// Only a bin whose levelled 90th percentile stays under this many times
+/// the passband's typical level (20 dB) is tested against the passband.
+/// Noise reaches about three times it; a carrier loud enough to move the
+/// passband with its own splatter stands far higher.
+const NEAR_BAND_LEVEL: f32 = 10.0;
+/// Correlation between a bin's level and the passband's, frame by frame,
+/// at which the bin is taken as keyed by the band rather than by a sender.
+const FOLLOWS_BAND: f32 = 0.5;
+
+/// The bins among `used` that carry the receiver's passband: the louder
+/// group when the spectrum splits into two groups at least 20 dB apart (a
+/// filter narrower than the audio band), then those within 6 dB of that
+/// group's median, so the filter's skirts and its stop band are left out.
+/// The stop band holds the sound card's own noise, which no crash or AGC
+/// change moves.
+fn passband_bins(mean: &[f32], used: Vec<usize>) -> Vec<usize> {
+    let mut order = used;
+    order.sort_unstable_by(|&a, &b| mean[a].total_cmp(&mean[b]));
+    let logs: Vec<f64> = order
+        .iter()
+        .map(|&k| f64::from(mean[k].max(1e-12)).log10())
+        .collect();
+    let n = logs.len();
+    if n < 2 {
+        return order;
+    }
+    let total: f64 = logs.iter().sum();
+    let mut below = 0.0;
+    let mut best = (0.0, 0usize);
+    for split in 1..n {
+        below += logs[split - 1];
+        let m0 = below / split as f64;
+        let m1 = (total - below) / (n - split) as f64;
+        let w0 = split as f64 / n as f64;
+        let between = w0 * (1.0 - w0) * (m1 - m0) * (m1 - m0);
+        if between > best.0 {
+            best = (between, split);
+        }
+    }
+    let split = best.1;
+    let mut group = &order[..];
+    if split > 0 {
+        let m0 = logs[..split].iter().sum::<f64>() / split as f64;
+        let m1 = logs[split..].iter().sum::<f64>() / (n - split) as f64;
+        if m1 - m0 >= 1.0 {
+            group = &order[split..];
+        }
+    }
+    let typical = mean[group[group.len() / 2]];
+    group
+        .iter()
+        .copied()
+        .filter(|&k| mean[k] >= typical * IN_PASSBAND)
+        .collect()
+}
+
+/// A passband bin's mean is at least this fraction of the passband's
+/// median (6 dB down in power).
+const IN_PASSBAND: f32 = 0.5;
+/// Fewer bins than this are too few for a level that carriers cannot move.
+const MIN_LEVEL_BINS: usize = 24;
+/// The passband's level swings by at least this much (90th over 10th
+/// percentile of frames) before bins are measured against it. Steady
+/// noise moves it by a few percent and a band full of keyed carriers by
+/// about a third; crashes and AGC swings move it several times over.
+const LEVEL_SWING: f32 = 2.0;
+
+/// Whether bin `k` is one tone of a frequency-shift keyed signal rather than
+/// a keyed carrier.
+///
+/// A keyed carrier is silent when its key is up. A shift-keyed signal moves
+/// its tone instead: while this bin is quiet, another bin a few tens of
+/// hertz away carries the tone, and it goes quiet when this one sounds. A
+/// second CW station that close keys on its own, as often while this bin
+/// sounds as while it is quiet.
+fn shifts_tone(stft: &Stft, k: usize, p50: f32, p90: f32) -> bool {
+    let bins = stft.frames[0].len();
+    let near = ((FSK_NEAR_HZ / stft.bin_hz).ceil() as usize).max(2);
+    let reach = ((FSK_REACH_HZ / stft.bin_hz).round() as usize).max(near + 1);
+    let mid = p50 + 0.45 * (p90 - p50);
+    let (mut quiet, mut quiet_filled, mut sounding, mut sounding_filled) = (0u32, 0u32, 0u32, 0u32);
+    for frame in &stft.frames {
+        let other = (near..=reach)
+            .flat_map(|d| [k.checked_sub(d), Some(k + d)])
+            .flatten()
+            .filter(|&j| j < bins && !skip_bin(j, bins, stft))
+            .any(|j| frame[j] > mid);
+        if frame[k] > mid {
+            sounding += 1;
+            sounding_filled += u32::from(other);
+        } else {
+            quiet += 1;
+            quiet_filled += u32::from(other);
+        }
+    }
+    if quiet == 0 || sounding == 0 {
+        return false;
+    }
+    let filled_quiet = quiet_filled as f32 / quiet as f32;
+    let filled_sounding = sounding_filled as f32 / sounding as f32;
+    filled_quiet >= FSK_FILLED && filled_quiet - filled_sounding >= FSK_TRADE
+}
+
+/// Tones of one shift-keyed signal are looked for this far from a bin,
+/// past the bin's own window lobe.
+const FSK_NEAR_HZ: f32 = 10.0;
+const FSK_REACH_HZ: f32 = 60.0;
+/// Share of a bin's quiet frames in which a tone sounds beside it.
+const FSK_FILLED: f32 = 0.5;
+/// How much more often the tone sounds beside the bin while the bin is
+/// quiet than while it sounds.
+const FSK_TRADE: f32 = 0.3;
 
 /// Noise level around each bin: the median of the bin medians within
 /// [`LOCAL_FLOOR_HZ`], and never below the passband's floor.

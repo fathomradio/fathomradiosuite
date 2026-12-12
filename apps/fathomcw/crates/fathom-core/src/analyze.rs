@@ -39,7 +39,16 @@ pub struct AnalyzeOptions {
     /// of these is read near that speed rather than from scratch.
     #[cfg_attr(feature = "serde", serde(default))]
     pub held_speeds: Vec<HeldSpeed>,
+    /// Detector frequencies not to read this pass: carriers the squelch
+    /// hid on an earlier pass. A carrier within [`SKIP_MATCH_HZ`] of one is
+    /// left out before channels are counted against `max_channels`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub skip_hz: Vec<f32>,
 }
+
+/// A carrier this close to a frequency in [`AnalyzeOptions::skip_hz`] is
+/// that carrier.
+pub const SKIP_MATCH_HZ: f32 = 20.0;
 
 /// A carrier's speed carried over from earlier windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +85,17 @@ impl AnalyzeOptions {
             .min_by(|a, b| (a.freq_hz - freq_hz).abs().total_cmp(&(b.freq_hz - freq_hz).abs()))
             .map_or(SpeedRange::ANY, |held| SpeedRange::around(held.wpm, HOLD_SPREAD))
     }
+
+    /// Whether a carrier at `freq_hz` is read this pass: inside the decode
+    /// band and not one the squelch is holding back.
+    #[must_use]
+    pub fn reads(&self, freq_hz: f32) -> bool {
+        self.in_band(freq_hz)
+            && !self
+                .skip_hz
+                .iter()
+                .any(|skip| (skip - freq_hz).abs() <= SKIP_MATCH_HZ)
+    }
 }
 
 impl Default for AnalyzeOptions {
@@ -91,6 +111,7 @@ impl Default for AnalyzeOptions {
             band_low_hz: 0.0,
             band_high_hz: 0.0,
             held_speeds: Vec::new(),
+            skip_hz: Vec::new(),
         }
     }
 }
@@ -125,7 +146,7 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
     let stft = stft_real(samples, sample_rate);
     let spec = spectrogram(&stft);
     let mut dets = detect_signals(&stft, opts.sensitivity);
-    dets.retain(|det| opts.in_band(det.frequency_hz));
+    dets.retain(|det| opts.reads(det.frequency_hz));
     dets.truncate(opts.max_channels);
     let cleaned = without_splatter(samples, sample_rate, &stft, &mut dets, opts);
     let carriers = Carriers::measure(&stft, &dets);
@@ -175,7 +196,7 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
     let stft = stft_iq(i, q, sample_rate);
     let spec = spectrogram(&stft);
     let mut dets = detect_signals(&stft, opts.sensitivity);
-    dets.retain(|det| opts.in_band(det.frequency_hz));
+    dets.retain(|det| opts.reads(det.frequency_hz));
     dets.truncate(opts.max_channels);
     let carriers = Carriers::measure(&stft, &dets);
     let reads = each_carrier(dets.len(), |idx| {
@@ -459,7 +480,7 @@ fn without_splatter(
         .filter(|det| {
             let f = det.frequency_hz;
             let by_gone = gone.iter().any(|g| (g - f).abs() < SPLATTER_NEW_FROM_HZ);
-            opts.in_band(f) && beside(&gone, f) && !by_gone && !near(f, dets)
+            opts.reads(f) && beside(&gone, f) && !by_gone && !near(f, dets)
         })
         .collect();
     let found = Carriers::measure(&stft, &again);

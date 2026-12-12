@@ -76,3 +76,22 @@ A loud, hard-keyed carrier spreads clicks across the passband and can hide or im
 ## CPU
 
 Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On a 4-core development machine this found 6 channels in 0.286 s (5.25x realtime), with each carrier read on its own core. The two channels no longer found were noise reads at 0 dB SNR. Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; strongly copied stations never run it.
+
+### Live load on a wide passband
+
+The live decoder rescans the last 12 seconds once a second, so its load is the share of each second spent decoding (1.0 is one decoder thread's worth, and above 1.0 it falls behind). Measured on 30 seconds of synthetic 8 kHz audio through a 300-3300 Hz receiver filter, fed in 100 ms blocks with the waterfall off and a 3 dB squelch, on a 4-core x86 development machine. Static crashes are 4 per second with a decaying tail, followed by a receiver AGC (2 ms attack, 300 ms release). The FSK case is eight 8-tone signals spaced 6.25 Hz with 160 ms symbols. The busy band is eight CW stations at +2 to +8 dB.
+
+| Audio | Workers | Load before | Channels before | Load now | Channels now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Band noise only | 1 | 0.014 | 0.1 | 0.015 | 0.0 |
+| Static crashes and AGC | 1 | 1.12 | 14.7 | 0.014 | 0.0 |
+| Static crashes and AGC | 3 | 0.40 | 14.7 | 0.010 | 0.0 |
+| FSK signals | 1 | 0.85 | 12.8 | 0.026 | 0.0 |
+| FSK signals | 3 | 0.30 | 12.8 | 0.015 | 0.0 |
+| Two CW stations in crashes and AGC | 1 | 1.09 | 13.5 | 0.097 | 1.4 |
+| Two CW stations among FSK signals | 1 | 0.82 | 12.9 | 0.083 | 1.5 |
+| Eight CW stations | 1 | 0.17 | 5.3 | 0.17 | 5.2 |
+| Eight CW stations | 3 | 0.093 | 5.3 | 0.090 | 5.2 |
+
+"Before" is the decoder without the crash, AGC and FSK checks and with the squelch applied only after decoding. The CW stations are copied the same in both. On a slower single-board computer, scale the load by how much slower one of its cores is than the machine you compare with: at two to three times slower, one worker keeps up with all of the cases above.
+
