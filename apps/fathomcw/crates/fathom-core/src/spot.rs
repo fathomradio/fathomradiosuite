@@ -37,6 +37,10 @@ pub struct Spot {
     /// The call is in the loaded Master.scp list.
     #[cfg_attr(feature = "serde", serde(default))]
     pub in_master: bool,
+    /// Confirmed earlier, but no copy has been credited to it recently or
+    /// the receiver is no longer tuned to it. Shown, never sent as news.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub stale: bool,
     /// Skimmer-quality tag sent on the telnet comment field.
     #[cfg_attr(feature = "serde", serde(default))]
     pub quality: SkimQuality,
@@ -346,6 +350,7 @@ mod tests {
             copies: 2,
             copies_needed: 2,
             in_master: false,
+            stale: false,
             quality: SkimQuality::Valid,
         };
         let line = format_cluster_spot("N0CALL", &spot);
@@ -422,6 +427,7 @@ mod tests {
             copies: 2,
             copies_needed: 2,
             in_master: false,
+            stale: false,
             quality: SkimQuality::Valid,
         }
     }
@@ -446,6 +452,7 @@ mod tests {
                 copies: 2,
                 copies_needed: 2,
                 in_master: false,
+                stale: false,
                 quality: SkimQuality::Valid,
             },
         );

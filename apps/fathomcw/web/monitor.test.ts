@@ -69,6 +69,11 @@ test("only confirmed calls go to the logger feed", () => {
   )
 })
 
+test("a confirmed call no longer heard stays off the logger feed", () => {
+  const old = { ...spot("K1ABC", true), stale: true }
+  assert.deepEqual(feedable([old, spot("W2AXYZ", true)]).map((s) => s.callsign), ["W2AXYZ"])
+})
+
 test("feed status reads plainly", () => {
   const base = { listening: true, address: "127.0.0.1:7300", clients: 1, call: "K1ABC", sent: 4, error: null }
   assert.equal(describeFeed(base), "Telnet 127.0.0.1:7300 · 1 logger connected · 4 sent")

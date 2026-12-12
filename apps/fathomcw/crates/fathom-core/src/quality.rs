@@ -130,6 +130,8 @@ impl MasterList {
 struct Sighting {
     spot: Spot,
     at_secs: u64,
+    /// The last time a copy was credited to this sighting.
+    last_secs: u64,
     copies: u32,
     published: bool,
 }
@@ -150,6 +152,11 @@ pub struct CopyLedger {
     /// Last confirmed frequency of a call, kept after the copy window expires.
     homes: Vec<(String, f64)>,
     busts: Vec<PendingBust>,
+    /// When each call was last published on each frequency. Kept for a full
+    /// copy window, after the sightings that confirmed it have expired.
+    sent: Vec<(String, f64, u64)>,
+    /// The RF the receiver hears now, in kHz, when the caller knows it.
+    heard_span_khz: Option<(f64, f64)>,
 }
 
 /// Spots to show, and the ones that just became publishable.
@@ -160,6 +167,13 @@ pub struct QualityUpdate {
 }
 
 impl CopyLedger {
+    /// The RF range the receiver hears now, low and high in kHz. A call is
+    /// only published while its frequency is inside this range. `None`
+    /// publishes anywhere, for callers that do not track the dial.
+    pub fn set_heard_span(&mut self, span_khz: Option<(f64, f64)>) {
+        self.heard_span_khz = span_khz.map(|(a, b)| (a.min(b), a.max(b)));
+    }
+
     pub fn observe(
         &mut self,
         incoming: &[Spot],
@@ -171,6 +185,8 @@ impl CopyLedger {
             .retain(|sighting| at_secs.saturating_sub(sighting.at_secs) <= cfg.window_secs);
         self.busts
             .retain(|bust| at_secs.saturating_sub(bust.at_secs) <= cfg.window_secs);
+        self.sent
+            .retain(|(_, _, sent)| at_secs.saturating_sub(*sent) < cfg.window_secs);
         let mut batch: Vec<Spot> = incoming
             .iter()
             .filter(|spot| is_plausible_callsign(&spot.callsign))
@@ -335,6 +351,7 @@ impl CopyLedger {
             if copies > prev.copies {
                 prev.copies = copies;
             }
+            prev.last_secs = prev.last_secs.max(at_secs);
             prev.spot = stronger_copy(&prev.spot, &labeled(spot, &call));
             return;
         }
@@ -343,6 +360,7 @@ impl CopyLedger {
         self.sightings.push(Sighting {
             spot: stored,
             at_secs,
+            last_secs: at_secs,
             copies,
             published: false,
         });
@@ -369,6 +387,7 @@ impl CopyLedger {
             }) {
                 group.copies += sighting.copies;
                 group.published |= sighting.published;
+                group.last_secs = group.last_secs.max(sighting.last_secs);
                 group.indexes.push(index);
                 if sighting.spot.snr_db > group.spot.snr_db {
                     group.freq_khz = sighting.spot.frequency_khz;
@@ -380,6 +399,7 @@ impl CopyLedger {
                     freq_khz: sighting.spot.frequency_khz,
                     copies: sighting.copies,
                     published: sighting.published,
+                    last_secs: sighting.last_secs,
                     spot: sighting.spot.clone(),
                     indexes: vec![index],
                 });
@@ -387,6 +407,9 @@ impl CopyLedger {
         }
         let mut spots = Vec::new();
         let mut publish = Vec::new();
+        // Confirmed calls being heard right now. A BUSTED line only goes
+        // out beside one of these.
+        let mut live_confirmed: Vec<f64> = Vec::new();
         for (group, variants) in readings_of_one_signal(groups, master, cfg) {
             let rival = variants.iter().map(|variant| variant.copies).max().unwrap_or(0);
             let in_master = master.contains(&group.call);
@@ -401,11 +424,23 @@ impl CopyLedger {
             // more copies than any other reading of the signal.
             let outvoted = !in_master && group.copies <= rival;
             let confirmed = group.copies >= needed && !outvoted;
-            let fresh = confirmed && !group.published;
+            // A spot goes out when a copy is credited to it now, on a
+            // frequency the receiver is tuned to. Copies left over after
+            // older ones expire, or a station the receiver has tuned away
+            // from, are not news.
+            let heard_now = self.heard_now(&group, at_secs, cfg);
+            let fresh = confirmed
+                && heard_now
+                && !group.published
+                && !self.sent_recently(&group.call, group.freq_khz, cfg);
+            if confirmed && heard_now {
+                live_confirmed.push(group.freq_khz);
+            }
             if fresh {
                 for index in &group.indexes {
                     self.sightings[*index].published = true;
                 }
+                self.note_sent(&group.call, group.freq_khz, at_secs, cfg);
             }
             let mut spot = group.spot;
             spot.callsign = group.call.clone();
@@ -413,10 +448,13 @@ impl CopyLedger {
             spot.copies = group.copies;
             spot.copies_needed = needed;
             spot.in_master = in_master;
+            spot.stale = !heard_now;
             if confirmed {
                 // The other readings go out as BUSTED once, beside it.
                 for variant in &variants {
-                    if !master.contains(&variant.call) {
+                    if !master.contains(&variant.call)
+                        && self.heard_now(variant, at_secs, cfg)
+                    {
                         self.note_bust(&variant.spot, at_secs);
                     }
                 }
@@ -432,9 +470,9 @@ impl CopyLedger {
             if bust.emitted {
                 continue;
             }
-            let confirmed_near = spots.iter().any(|spot| {
-                spot.confirmed && near(spot.frequency_khz, bust.freq, cfg.tolerance_khz)
-            });
+            let confirmed_near = live_confirmed
+                .iter()
+                .any(|freq| near(*freq, bust.freq, cfg.tolerance_khz));
             if !confirmed_near {
                 continue;
             }
@@ -447,6 +485,29 @@ impl CopyLedger {
         }
         spots.sort_by(|a, b| a.frequency_khz.total_cmp(&b.frequency_khz));
         QualityUpdate { spots, publish }
+    }
+
+    /// A copy was credited to the group within one independent-copy
+    /// interval of now, and its frequency is inside the heard span.
+    fn heard_now(&self, group: &Group, at_secs: u64, cfg: &ConfirmConfig) -> bool {
+        let recent = at_secs.saturating_sub(group.last_secs) <= cfg.independent_secs;
+        let tuned = self.heard_span_khz.is_none_or(|(low, high)| {
+            group.freq_khz >= low - cfg.tolerance_khz && group.freq_khz <= high + cfg.tolerance_khz
+        });
+        recent && tuned
+    }
+
+    /// The call was published on this frequency within the copy window.
+    fn sent_recently(&self, call: &str, freq: f64, cfg: &ConfirmConfig) -> bool {
+        self.sent
+            .iter()
+            .any(|(sent, old, _)| sent == call && near(*old, freq, cfg.tolerance_khz))
+    }
+
+    fn note_sent(&mut self, call: &str, freq: f64, at_secs: u64, cfg: &ConfirmConfig) {
+        self.sent
+            .retain(|(sent, old, _)| sent != call || !near(*old, freq, cfg.tolerance_khz));
+        self.sent.push((call.to_string(), freq, at_secs));
     }
 
     /// QSY when the call was last confirmed elsewhere on the same band,
@@ -578,6 +639,8 @@ struct Group {
     freq_khz: f64,
     copies: u32,
     published: bool,
+    /// The newest copy in the group.
+    last_secs: u64,
     spot: Spot,
     indexes: Vec<usize>,
 }
@@ -661,6 +724,7 @@ mod tests {
             copies: 0,
             copies_needed: 0,
             in_master: false,
+            stale: false,
             quality: SkimQuality::Valid,
         }
     }
@@ -760,6 +824,64 @@ mod tests {
         assert_eq!(second.spots[0].copies, 2);
         assert_eq!(second.publish.len(), 1);
         assert!((second.publish[0].frequency_khz - 14025.1).abs() < 1e-6);
+    }
+
+    /// Copies of a station keep arriving after it is published. When the
+    /// copies that published it expire, the later ones are still enough to
+    /// confirm it, but nothing new was heard, so nothing goes out again.
+    #[test]
+    fn leftover_copies_are_not_published_again_after_the_first_ones_expire() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let text = "CQ TEST K1AMXT";
+        let mut sent = Vec::new();
+        for at in [1_000, 1_040, 1_100, 1_200, 1_300] {
+            let update = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
+            sent.extend(update.publish.into_iter().map(|s| (at, s.callsign)));
+        }
+        assert_eq!(sent, vec![(1_040, "K1AMXT".to_string())]);
+        // Tuned away: only other stations are heard from here on.
+        for at in (1_310..=1_900).step_by(10) {
+            let update = ledger.observe(&[spot("W1AMXY", 28076.0, 18.0, "CQ TEST W1AMXY W1AMXY")], at, &master, &cfg());
+            assert!(
+                update.publish.iter().all(|s| s.callsign != "K1AMXT"),
+                "K1AMXT published again at {at} s with no new copy"
+            );
+        }
+    }
+
+    #[test]
+    fn a_station_still_heard_a_window_later_is_spotted_again() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        let text = "CQ TEST K1AMXT";
+        let mut sent = Vec::new();
+        for at in (1_000..=1_700).step_by(50) {
+            let update = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
+            sent.extend(update.publish.into_iter().map(|_| at));
+        }
+        assert_eq!(sent, vec![1_050, 1_700]);
+    }
+
+    #[test]
+    fn a_call_outside_the_heard_span_is_not_published() {
+        let mut ledger = CopyLedger::default();
+        let master = MasterList::default();
+        ledger.set_heard_span(Some((14_024.7, 14_027.7)));
+        let update = ledger.observe(
+            &[
+                spot("K1AMXT", 28051.0, 18.0, "CQ TEST K1AMXT K1AMXT"),
+                spot("W1AMXY", 14025.5, 18.0, "CQ TEST W1AMXY W1AMXY"),
+            ],
+            1_000,
+            &master,
+            &cfg(),
+        );
+        let calls: Vec<&str> = update.publish.iter().map(|s| s.callsign.as_str()).collect();
+        assert_eq!(calls, vec!["W1AMXY"]);
+        ledger.set_heard_span(None);
+        let later = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, "CQ TEST K1AMXT")], 1_005, &master, &cfg());
+        assert_eq!(later.publish.len(), 1);
     }
 
     #[test]
@@ -1237,6 +1359,7 @@ mod fade_busts {
             copies: 0,
             copies_needed: 0,
             in_master: false,
+            stale: false,
             quality: SkimQuality::Valid,
         }
     }

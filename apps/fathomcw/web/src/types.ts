@@ -28,6 +28,8 @@ export type Spot = {
   copies?: number
   copiesNeeded?: number
   inMaster?: boolean
+  /** Confirmed earlier but not heard recently, or no longer in the passband. */
+  stale?: boolean
 }
 
 export type Spectrogram = {

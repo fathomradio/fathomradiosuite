@@ -675,6 +675,7 @@ mod tests {
             copies: 2,
             copies_needed: 2,
             in_master: true,
+            stale: false,
             quality: fathom_core::SkimQuality::default(),
         }
     }

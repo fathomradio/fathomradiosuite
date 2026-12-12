@@ -8,7 +8,8 @@
 //! carry a dial its station was not heard on, no move between bands may be
 //! called a QSY, and a station that sends a busted form of its own call is
 //! published under its own call, with the busted form only ever tagged as
-//! busted.
+//! busted. A station the receiver has tuned away from is never published
+//! again from copies left over in the ledger.
 
 use std::time::Duration;
 
@@ -78,7 +79,7 @@ fn usb() -> Tune {
 }
 
 /// What the receiver hears on `dial_khz` in `tune`, for the whole replay.
-fn audio_on(dial_khz: f64, tune: Tune) -> Vec<f32> {
+fn audio_on(dial_khz: f64, tune: Tune, seconds: f32) -> Vec<f32> {
     let dial_hz = dial_khz * 1000.0;
     let zero = tune.rf_hz(dial_hz, 0.0);
     let slope = tune.rf_hz(dial_hz, 1.0) - zero;
@@ -103,7 +104,7 @@ fn audio_on(dial_khz: f64, tune: Tune) -> Vec<f32> {
             })
         })
         .collect();
-    render_audio(&heard, RATE, SECONDS, 0.02, 99)
+    render_audio(&heard, RATE, seconds, 0.02, 99)
 }
 
 struct Leg {
@@ -148,11 +149,10 @@ fn band_of(khz: f64) -> u32 {
 }
 
 /// Every spot the ledger publishes, with the replay time it came out at.
-fn replay() -> Vec<(f32, Spot)> {
-    let script = script();
+fn replay(script: &[Leg], seconds: f32, confirm: &ConfirmConfig) -> Vec<(f32, Spot)> {
     let renders: Vec<Vec<f32>> = script
         .iter()
-        .map(|leg| audio_on(leg.dial_khz, leg.tune))
+        .map(|leg| audio_on(leg.dial_khz, leg.tune, seconds))
         .collect();
 
     let queue = LiveQueue::new(RATE, MAX_BEHIND_SEC).with_settle_sec(SETTLE_SEC);
@@ -164,17 +164,16 @@ fn replay() -> Vec<(f32, Spot)> {
     monitor.set_columns(false);
     let mut ledger = CopyLedger::default();
     let master = MasterList::default();
-    let confirm = ConfirmConfig::default();
     let mut published = Vec::new();
 
     let block = RATE as usize / 10;
-    let blocks = (SECONDS * 10.0) as usize;
+    let blocks = (seconds * 10.0) as usize;
     let batch_blocks = (BATCH_SEC * 10.0) as usize;
     for b in 0..blocks {
         let t = b as f32 / 10.0;
         // The radio changes at the leg's start; the dial reading follows late.
-        let on_air = leg_at(&script, t);
-        let read = &script[leg_at(&script, (t - DIAL_LAG_SEC).max(0.0))];
+        let on_air = leg_at(script, t);
+        let read = &script[leg_at(script, (t - DIAL_LAG_SEC).max(0.0))];
         let heard = Heard {
             dial_khz: read.dial_khz,
             tune: read.tune,
@@ -193,8 +192,9 @@ fn replay() -> Vec<(f32, Spot)> {
             }
             monitor.set_tune(segment.heard.tune);
             monitor.set_dial_khz(segment.heard.dial_khz);
+            ledger.set_heard_span(Some(monitor.heard_span_khz()));
             let update = monitor.push_real(&segment.i);
-            let judged = ledger.observe(&update.spots, 1_000 + t as u64, &master, &confirm);
+            let judged = ledger.observe(&update.spots, 1_000 + t as u64, &master, confirm);
             published.extend(judged.publish.into_iter().map(|spot| (t, spot)));
         }
     }
@@ -203,7 +203,7 @@ fn replay() -> Vec<(f32, Spot)> {
 
 #[test]
 fn a_replayed_contest_band_keeps_every_spot_on_its_own_dial() {
-    let published = replay();
+    let published = replay(&script(), SECONDS, &ConfirmConfig::default());
     let on_air = stations();
     let mut problems = Vec::new();
     for (t, spot) in &published {
@@ -258,5 +258,62 @@ fn a_replayed_contest_band_keeps_every_spot_on_its_own_dial() {
         "\n{}\npublished:\n{}\n",
         problems.join("\n"),
         list.join("\n")
+    );
+}
+
+fn listing(published: &[(f32, Spot)]) -> String {
+    published
+        .iter()
+        .map(|(t, s)| {
+            format!(
+                "{t:5.1} s {} {:.1} {:?}",
+                s.callsign, s.frequency_khz, s.quality
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Copy the 40 m stations, tune to 20 m, and stay there until every 40 m
+/// copy has expired. The copy window is cut to 40 s so the replay covers it.
+/// The copies that published each station expire before the later ones,
+/// which are still enough to confirm it, but none of it was heard again.
+#[test]
+fn a_station_tuned_away_from_is_not_published_again() {
+    const AWAY_AT: f32 = 50.0;
+    const LENGTH: f32 = 130.0;
+    let script = vec![
+        Leg {
+            from_sec: 0.0,
+            dial_khz: 7_020.0,
+            tune: Tune::cw_audio(),
+        },
+        Leg {
+            from_sec: AWAY_AT,
+            dial_khz: 14_025.0,
+            tune: Tune::cw_audio(),
+        },
+    ];
+    let confirm = ConfirmConfig {
+        window_secs: 40,
+        ..ConfirmConfig::default()
+    };
+    let published = replay(&script, LENGTH, &confirm);
+    let settled = AWAY_AT + DIAL_LAG_SEC + SETTLE_SEC + BATCH_SEC;
+    let late: Vec<String> = published
+        .iter()
+        .filter(|(t, spot)| *t > settled && band_of(spot.frequency_khz) == 40)
+        .map(|(t, spot)| format!("{t:5.1} s: {} at {:.1} kHz", spot.callsign, spot.frequency_khz))
+        .collect();
+    let early = published
+        .iter()
+        .filter(|(t, spot)| *t <= AWAY_AT && band_of(spot.frequency_khz) == 40)
+        .count();
+    assert!(early >= 2, "40 m was never copied:\n{}", listing(&published));
+    assert!(
+        late.is_empty(),
+        "published after tuning away:\n{}\npublished:\n{}\n",
+        late.join("\n"),
+        listing(&published)
     );
 }

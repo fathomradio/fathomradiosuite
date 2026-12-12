@@ -860,7 +860,8 @@ pub fn plausible_spot_khz(khz: f64) -> bool {
     khz.is_finite() && (SPOT_MIN_KHZ..=SPOT_MAX_KHZ).contains(&khz)
 }
 
-/// Lets each confirmed station through once per [`RESPOT_AFTER`].
+/// Lets each confirmed station through once per [`RESPOT_AFTER`], and only
+/// while it is being heard: a spot marked stale is never news.
 ///
 /// The live decoder reports every station it still hears on each rescan, so a
 /// logger would otherwise see the same call every second. A station that moves
@@ -878,7 +879,7 @@ impl SpotGate {
 
     /// True when this spot should go out now. Records it if so.
     pub fn admit(&mut self, spot: &fathom_core::Spot, now: SystemTime) -> bool {
-        if !spot.confirmed || spot.callsign.trim().is_empty() {
+        if !spot.confirmed || spot.stale || spot.callsign.trim().is_empty() {
             return false;
         }
         if !plausible_spot_khz(spot.frequency_khz) {
@@ -964,6 +965,7 @@ mod tests {
                 copies: 2,
                 copies_needed: 2,
                 in_master: false,
+                stale: false,
                 quality,
             },
         )
@@ -1461,6 +1463,7 @@ mod tests {
             copies: 2,
             copies_needed: 2,
             in_master: false,
+            stale: false,
             quality: SkimQuality::default(),
         }
     }
@@ -1482,6 +1485,21 @@ mod tests {
         );
         assert!(!gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(599)));
         assert!(gate.admit(&heard("K1ABC", 7025.0, true), t0 + Duration::from_secs(601)));
+    }
+
+    #[test]
+    fn gate_never_spots_a_station_no_longer_heard() {
+        let mut gate = SpotGate::new();
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        assert!(gate.admit(&heard("K1AMXT", 28051.0, true), t0));
+        // Ten minutes on, the call is still confirmed from copies that are
+        // minutes old, but nothing new was heard.
+        let old = Spot {
+            stale: true,
+            ..heard("K1AMXT", 28051.0, true)
+        };
+        assert!(!gate.admit(&old, t0 + Duration::from_secs(601)));
+        assert!(gate.admit(&heard("K1AMXT", 28051.0, true), t0 + Duration::from_secs(602)));
     }
 
     #[test]

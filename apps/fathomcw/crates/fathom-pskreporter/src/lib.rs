@@ -756,6 +756,7 @@ mod tests {
             copies: 2,
             copies_needed: 2,
             in_master: false,
+            stale: false,
             quality: Default::default(),
         };
         reporter.offer(&[spot.clone()]);

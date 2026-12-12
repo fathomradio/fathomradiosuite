@@ -1008,6 +1008,10 @@ fn decode_live(
         }
         monitor.set_tune(segment.heard.tune);
         monitor.set_dial_khz(segment.heard.dial_khz);
+        state
+            .quality
+            .lock()
+            .set_heard_span(Some(monitor.heard_span_khz()));
         let update = if complex {
             monitor.push_iq(&segment.i, &segment.q)
         } else {
@@ -3043,6 +3047,7 @@ mod tests {
             copies: 0,
             copies_needed: 0,
             in_master: false,
+            stale: false,
             quality: fathom_core::SkimQuality::Valid,
         }
     }

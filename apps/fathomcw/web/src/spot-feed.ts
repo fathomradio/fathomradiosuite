@@ -30,9 +30,9 @@ function invoker(): Invoke | null {
   return tauri?.core?.invoke ?? null
 }
 
-/** Only confirmed spots leave the page. The shell drops repeats. */
+/** Only confirmed spots that are being heard now leave the page. The shell drops repeats. */
 export function feedable(spots: Spot[]): Spot[] {
-  return spots.filter((spot) => spot.confirmed && spot.callsign.trim() !== "")
+  return spots.filter((spot) => spot.confirmed && !spot.stale && spot.callsign.trim() !== "")
 }
 
 export async function publishSpots(spots: Spot[]): Promise<number> {

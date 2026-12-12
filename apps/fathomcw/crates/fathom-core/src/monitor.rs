@@ -341,6 +341,19 @@ impl Monitor {
         self.workers.count()
     }
 
+    /// The RF the receiver hears on the current dial and tune, low and high
+    /// in kHz: the audio from 0 Hz to Nyquist, or either side of the centre
+    /// for I/Q.
+    #[must_use]
+    pub fn heard_span_khz(&self) -> (f64, f64) {
+        let nyquist = f64::from(self.cfg.sample_rate) / 2.0;
+        let low_offset = if self.cfg.complex { -nyquist } else { 0.0 };
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let a = self.cfg.tune.rf_hz(dial_hz, low_offset) / 1000.0;
+        let b = self.cfg.tune.rf_hz(dial_hz, nyquist) / 1000.0;
+        (a.min(b), a.max(b))
+    }
+
     #[must_use]
     pub fn sample_rate(&self) -> u32 {
         self.cfg.sample_rate

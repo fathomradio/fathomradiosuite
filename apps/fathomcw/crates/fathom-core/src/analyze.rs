@@ -1377,6 +1377,7 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
                 copies: 0,
                 copies_needed: 0,
                 in_master: false,
+                stale: false,
                 quality: crate::spot::SkimQuality::Valid,
             });
         }
