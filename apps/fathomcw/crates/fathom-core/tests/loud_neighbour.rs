@@ -393,7 +393,7 @@ fn stations_keyed_in_step_with_their_own_calls_are_kept() {
         ("K1ABC", 700.0, 35.0),
         ("W4AXKY", 1_500.0, 26.0),
         ("N2AXRP", 2_100.0, 24.0),
-        ("VE3AXXJ", 2_600.0, 17.0),
+        ("VE3AMXJ", 2_600.0, 17.0),
     ];
     for seed in 0..3u64 {
         let stations: Vec<Station> = calls
@@ -420,7 +420,7 @@ fn stations_keyed_in_step_with_their_own_calls_are_kept() {
             .collect();
         assert_eq!(
             spotted,
-            ["K1ABC", "N2AXRP", "VE3AXXJ", "W4AXKY"],
+            ["K1ABC", "N2AXRP", "VE3AMXJ", "W4AXKY"],
             "seed {seed}: {rows:?}"
         );
     }

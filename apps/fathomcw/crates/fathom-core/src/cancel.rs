@@ -438,7 +438,7 @@ mod tests {
     fn a_shaped_carrier_comes_out_too() {
         let mut loud = Station::new("CQ TEST K1ABC K1ABC TEST", 700.0, 22.0, in_500(35.0));
         loud.seed = 4;
-        let mut weak = Station::new("CQ VE3AXXJ VE3AXXJ TEST", 550.0, 20.0, in_500(15.0));
+        let mut weak = Station::new("CQ VE3AMXJ VE3AMXJ TEST", 550.0, 20.0, in_500(15.0));
         weak.seed = 9;
         let audio = render_audio(&[loud, weak], 8_000, 8.0, 0.02, 12);
         let cleaned = cancel_carrier(&audio, 8_000, 698.0, &[]).expect("cancelled");

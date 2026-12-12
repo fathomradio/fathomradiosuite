@@ -1241,7 +1241,7 @@ mod slip_tests {
             // A missed E at the end of one sending, a noise dit before the next.
             ("W9AXT EW9AXTE DE K", "W9AXTE W9AXTE DE K"),
             // A T read onto the end of the first sending instead of the second.
-            ("CQ TA1AXYT A1AXXY", "CQ TA1AXXY TA1AXXY"),
+            ("CQ TA1AMXYT A1AMXY", "CQ TA1AMXY TA1AMXY"),
         ] {
             let mut l = letters(read);
             mend_slipped_repeat(&mut l);

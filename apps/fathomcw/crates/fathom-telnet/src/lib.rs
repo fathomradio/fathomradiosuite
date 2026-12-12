@@ -920,8 +920,8 @@ mod tests {
     #[test]
     fn click_announcement_matches_the_skimmer_format() {
         assert_eq!(
-            click_line_at("ti8/dl1abc", 14012.94, "2014"),
-            "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL1AABC\" at 14012.9"
+            click_line_at("ti8/dl1amxt", 14012.94, "2014"),
+            "To ALL de SKIMMER <2014Z> : Clicked on \"TI8/DL1AMXT\" at 14012.9"
         );
         assert_eq!(
             click_line_at("K1\"AMXT", 7030.0, "0000"),
@@ -1123,8 +1123,8 @@ mod tests {
         });
         let (mut lines, mut write) = read_prompt_and_call(addr, "W1AMXY").await;
         for line in [
-            "SKIMMER/STATUS S52XB 14017.0 DUPE",
-            "skimmer/status vp8xdx/p 14025.0 newcty",
+            "SKIMMER/STATUS S52AMXB 14017.0 DUPE",
+            "skimmer/status vp8axdx/p 14025.0 newcty",
             "SKIMMER/STATUS K1ABC 7025.0 NOTCFM",
             "SKIMMER/STATUS K1ABC 7025.0 NONE",
         ] {
@@ -1141,7 +1141,7 @@ mod tests {
             .iter()
             .map(|mark| (mark.call.as_str(), mark.code.as_str()))
             .collect();
-        assert_eq!(codes, vec![("S52XB", "DUPE"), ("VP8AXDX", "NEWCTY")]);
+        assert_eq!(codes, vec![("S52AMXB", "DUPE"), ("VP8AXDX", "NEWCTY")]);
         assert!((marks[0].khz - 14017.0).abs() < 1e-9);
 
         write.write_all(b"SKIMMER/STOP\r\n").await.unwrap();

@@ -4,16 +4,19 @@
 #
 # These are fictional examples, not anyone's station. Use them for fixtures,
 # docs and UI hints. Need another? Add a made-up one here, never a real call.
-# A US-format example station (K, N, W or AA-AL prefix) gets a four-letter
-# suffix, which is never issued, so it cannot be anyone's call. Each section
-# starts with a "## name" line.
+# Every example station, whatever its prefix, gets a four-letter suffix
+# (K1AMXT, DL1AMXT, JA1AXLO). US licensing never issues one, and few other
+# countries do, so it is very unlikely to be anyone's call. No shape rule can
+# promise that, though: scripts/check-example-calls.py --master FILE also
+# refuses any example found in a Master.scp-format file you supply. Each
+# section starts with a "## name" line.
 
 ## Example stations
 N0CALL K1AMXT K1AMXR K1AMXD W1AMXY K8AXLR N7AXZR N7AMQX K6AXSS W8IXAA
 K9DXTE W9AXYZ W2AXYZ N2ABCD W6ABCD K6ABCD N6AMXV N2AXRP W0AXIH W4AXKY
-W4AXSS W9AXTE N3AQQQ N0ABND KH6AABCD DL1AABC UA9AABC UA3AABC JA1AXYZ VE3AXYZ G4AABC EK1ABC
-XE1AB VE3AXXJ JA1AXLO VP8AXDX VE2AXXM GM3AXET DL1AXAM IS7AXXN OH2AXXH S52XB TA1AXXY
-TA5X 3DA0XYZ
+W4AXSS W9AXTE N3AQQQ N0ABND KH6ABCD DL1AMXT UA9AMXT UA3AMXT JA1AMXT VE3AMXT
+G4AMXT VE3AMXJ JA1AXLO VP8AXDX VE2AMXM GM3AXET DL1AXAM IS7AMXN OH2AMXH S52AMXB
+TA1AMXY 3DA0AMXT
 
 ## Approved short examples
 K1ABC
@@ -23,10 +26,11 @@ K1ABC
 # two-letter suffixes that shape tests need
 S50X T88XB E77XA V51XB P29XY A61X Z81X S01XS T77X 9A1X 5B4XG 1A0XM 1S1A
 4U1X 3D2AB S0AB AA1X Z8AB 3Y0X VP8XP NQ7X NZ7X NB7X NK7X K7X T7X N3Q 9A1T
+XE1AB TA5X
 # two-letter, digit-letter and letter-digit-digit prefixes with four-letter
 # suffixes, and an
 # anniversary number in place of the call-area digit
-DL1AMXT 5B4AMXT S52AMXB W100AMX
+5B4AMXT W100AMX
 
 ## Shapes it must refuse
 # unallocated or impossible prefixes, noise
@@ -37,10 +41,10 @@ K599K
 ## Misreadings
 # misreadings of the example stations that the tests feed the decoder; each
 # is at most two edits from one
-W1AMXZ W1AMSY A1AXXY TA1AXYT K8AXLT K8AXL N7AXZX N7AXZH N7AXZQ T7AXZR N7AXG
-K6AXS K9DXT K9DXD K9MXT K9MXTE K9DOTE W9AXT EW9AXTE OH2AXXD W4AXS K1ABCE K6AXSE
+W1AMXZ W1AMSY A1AMXY K8AXLT K8AXL N7AXZX N7AXZH N7AXZQ T7AXZR N7AXG
+K6AXS K9DXT K9DXD K9MXT K9MXTE K9DOTE W9AXT EW9AXTE OH2AMXD W4AXS K1ABCE K6AXSE
 K1ABCK K1ABBC K1ANE K1A K1AB W9AXYE EK9DXTE N6AMXU N6AMXK K1AMXE
-K1ANXT K1AAMX K1AMXN EK1AAMXR
+K1ANXT K1AMXN EK1AMXR EK1ABC
 
 ## Noise fragments
 # keying fragments that happen to look like calls

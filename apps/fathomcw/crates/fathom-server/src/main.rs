@@ -3386,11 +3386,11 @@ mod tests {
         let state = test_state();
         state
             .logger
-            .mark("S52XB", 14017.0, "DUPE", SystemTime::now());
+            .mark("S52AMXB", 14017.0, "DUPE", SystemTime::now());
         state.logger.set_stopped(true);
         let value = logger_json(&state.logger);
         assert_eq!(value["stopped"], true);
-        assert_eq!(value["marks"][0]["call"], "S52XB");
+        assert_eq!(value["marks"][0]["call"], "S52AMXB");
         assert_eq!(value["marks"][0]["code"], "DUPE");
     }
 

@@ -24,7 +24,7 @@ Fed. Rep. of Germany:     14:  28:  EU:   51.00:   -10.00:    -1.0:  DL:
     DA,DB,DC,DD,DE,DF,DG,DH,DI,DJ,DK,DL,DM,DN,DO,DP,DQ,DR;
 Canada:                   05:  09:  NA:   44.35:    78.75:     5.0:  VE:
     CF,CG,CJ,CK,CY,CZ,VA,VB,VC,VD,VE,VF,VG,VO,VX,VY,
-    VE3(4)[4],VA3(4)[4],=VE2AXXM(2);
+    VE3(4)[4],VA3(4)[4],=VE2AMXM(2);
 European Russia:          16:  29:  EU:   53.65:   -41.37:    -4.0:  UA:
     R,U;
 Asiatic Russia:           17:  30:  AS:   55.88:   -84.08:    -7.0:  UA9:
@@ -39,12 +39,12 @@ test("cty.dat lookups follow prefixes, overrides, exact calls and portable rules
   assert.equal(lookupEntity(cty, "K1AMXT")?.prefix, "K")
   assert.equal(lookupEntity(cty, "K1AMXT")?.cq, 5)
   assert.equal(lookupEntity(cty, "W6ABCD")?.cq, 3, "(3) overrides the zone")
-  assert.equal(lookupEntity(cty, "KH6AABCD")?.prefix, "KH6", "longest prefix wins over K")
-  assert.equal(lookupEntity(cty, "DL1AABC")?.prefix, "DL")
-  assert.equal(lookupEntity(cty, "VE3AXYZ")?.cq, 4)
-  assert.equal(lookupEntity(cty, "VE2AXXM")?.cq, 2, "exact call")
-  assert.equal(lookupEntity(cty, "UA9AABC")?.prefix, "UA9")
-  assert.equal(lookupEntity(cty, "UA3AABC")?.prefix, "UA")
+  assert.equal(lookupEntity(cty, "KH6ABCD")?.prefix, "KH6", "longest prefix wins over K")
+  assert.equal(lookupEntity(cty, "DL1AMXT")?.prefix, "DL")
+  assert.equal(lookupEntity(cty, "VE3AMXT")?.cq, 4)
+  assert.equal(lookupEntity(cty, "VE2AMXM")?.cq, 2, "exact call")
+  assert.equal(lookupEntity(cty, "UA9AMXT")?.prefix, "UA9")
+  assert.equal(lookupEntity(cty, "UA3AMXT")?.prefix, "UA")
   assert.equal(lookupEntity(cty, "GM3AXET")?.prefix, "GM/s", "WAE-only star dropped")
   // Portable calls count where they operate from.
   assert.equal(lookupEntity(cty, "DL/K1AMXT")?.prefix, "DL")
@@ -59,9 +59,9 @@ test("cty.dat lookups follow prefixes, overrides, exact calls and portable rules
 
 test("WPX prefixes", () => {
   assert.equal(wpxPrefix("K1AMXT"), "K1")
-  assert.equal(wpxPrefix("KH6AABCD"), "KH6")
+  assert.equal(wpxPrefix("KH6ABCD"), "KH6")
   assert.equal(wpxPrefix("5B4XG"), "5B4")
-  assert.equal(wpxPrefix("3DA0XYZ"), "3DA0")
+  assert.equal(wpxPrefix("3DA0AMXT"), "3DA0")
   assert.equal(wpxPrefix("K1AMXT/4"), "K4")
   assert.equal(wpxPrefix("DL/K1AMXT"), "DL0")
   assert.equal(wpxPrefix("VE3/K1AMXT"), "VE3")
@@ -72,7 +72,7 @@ test("dupes and multipliers", () => {
   const cty = parseCty(CTY)
   const log = [
     { call: "K1AMXT", band: "20" },
-    { call: "DL1AABC", band: "20" },
+    { call: "DL1AMXT", band: "20" },
   ]
   const cqww = buildContest(log, "cqww", cty)
   const prefs = { mults: "cqww" as const, dupes: "band" as const }
@@ -81,7 +81,7 @@ test("dupes and multipliers", () => {
   assert.equal(spotStatus({ callsign: "K1AMXT", frequencyKhz: 7025 }, cqww, prefs, cty), "mult", "a new band: country and zone again")
   assert.equal(spotStatus({ callsign: "N7AXZR", frequencyKhz: 14025 }, cqww, prefs, cty), "new", "K zone 5 already worked on 20")
   assert.equal(spotStatus({ callsign: "W6ABCD", frequencyKhz: 14025 }, cqww, prefs, cty), "mult", "zone 3 is new")
-  assert.equal(spotStatus({ callsign: "KH6AABCD", frequencyKhz: 14025 }, cqww, prefs, cty), "mult")
+  assert.equal(spotStatus({ callsign: "KH6ABCD", frequencyKhz: 14025 }, cqww, prefs, cty), "mult")
   assert.equal(spotStatus({ callsign: "XX9ZZZ", frequencyKhz: 14025 }, cqww, prefs, cty), "unknown")
   assert.equal(spotStatus({ callsign: "N7AXZR", frequencyKhz: 9000 }, cqww, prefs, cty), "unknown")
   assert.equal(
@@ -104,23 +104,23 @@ test("logs read from ADIF and Cabrillo", () => {
   const adif = `Fathom ADIF export
 <ADIF_VER:5>3.1.4 <EOH>
 <CALL:6>K1AMXT <BAND:3>20m <MODE:2>CW <EOR>
-<call:6>dl1abc <freq:7>7.02512 <mode:2>CW <eor>
+<call:7>dl1amxt <freq:7>7.02512 <mode:2>CW <eor>
 <CALL:6>N0ABND <MODE:2>CW <EOR>
 <CALL:5>K1ABC <BAND:3>40m <MODE:2>CW <SWL:1>Y <EOR>`
   assert.deepEqual(readAdif(adif), [
     { call: "K1AMXT", band: "20" },
-    { call: "DL1AABC", band: "40" },
+    { call: "DL1AMXT", band: "40" },
   ])
   const cabrillo = `START-OF-LOG: 3.0
 CONTEST: CQ-WW-CW
 QSO: 14025 CW 2026-11-28 0001 N7AMQX          599 05     K1AMXT          599 05     0
 QSO:  7012 CW 2026-11-28 0002 N7AMQX          599 05     DL/K1ABC      599 14     0
-QSO: 21050 CW 2026-11-28 0003 N7AMQX          599 05     UA9AABC        599 17
+QSO: 21050 CW 2026-11-28 0003 N7AMQX          599 05     UA9AMXT       599 17
 END-OF-LOG:`
   assert.deepEqual(readCabrillo(cabrillo), [
     { call: "K1AMXT", band: "20" },
     { call: "DL/K1ABC", band: "40" },
-    { call: "UA9AABC", band: "15" },
+    { call: "UA9AMXT", band: "15" },
   ])
   assert.equal(readLog(cabrillo).length, 3)
   assert.equal(readLog(adif).length, 2)
@@ -166,12 +166,12 @@ test("contest prefs default off and the backup skips cty.dat", () => {
 test("a logger's SKIMMER/STATUS colors a call on that band only", async () => {
   const { loggerStatus } = await import("./src/contest.ts")
   const marks = [
-    { call: "S52XB", khz: 14017, code: "DUPE" },
+    { call: "S52AMXB", khz: 14017, code: "DUPE" },
     { call: "VP8AXDX", khz: 14025, code: "NEWCTY" },
     { call: "K1ABC", khz: 7025, code: "NOTCFM" },
   ]
-  assert.equal(loggerStatus({ callsign: "S52XB", frequencyKhz: 14019.5 }, marks), "dupe")
-  assert.equal(loggerStatus({ callsign: "S52XB", frequencyKhz: 7025 }, marks), null)
+  assert.equal(loggerStatus({ callsign: "S52AMXB", frequencyKhz: 14019.5 }, marks), "dupe")
+  assert.equal(loggerStatus({ callsign: "S52AMXB", frequencyKhz: 7025 }, marks), null)
   assert.equal(loggerStatus({ callsign: "VP8AXDX/P", frequencyKhz: 14025.2 }, marks), "mult")
   assert.equal(loggerStatus({ callsign: "K1ABC", frequencyKhz: 7026 }, marks), "unconfirmed")
   assert.equal(loggerStatus({ callsign: "W1AMXY", frequencyKhz: 7026 }, marks), null)

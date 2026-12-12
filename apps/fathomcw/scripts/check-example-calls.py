@@ -7,18 +7,26 @@ person's call never belongs in this repository; add a fictional one to the
 list instead.
 
 Rules for the list itself:
-- An example station in the US format (K, N, W or AA-AL prefix) has a
-  four-letter suffix (N0CALL, K1AMXT). The FCC never issues those, so no
-  station can hold one. Only the calls under "Approved short examples" may
+- Every example station, whatever its prefix, has a four-letter suffix
+  (N0CALL, K1AMXT, DL1AMXT, JA1AXLO). US licensing never issues those and
+  few other countries do. Only the calls under "Approved short examples" may
   be shorter.
 - A misreading is at most two edits from an example station or a listed
   call shape.
 
+No shape rule can promise a call is unissued: special-event and other
+calls come in almost every shape. With --master, the list is also checked
+against a Master.scp-format file you supply (one call per line, lines
+starting with # ignored), and any example, call shape, misreading or noise
+word found in it fails the check. That file is read locally and never
+fetched or stored in the repository.
+
 Words are matched case-insensitively, with "_" as a word boundary, so calls
 in identifiers and lowercase strings count too.
 
-  scripts/check-example-calls.py          check, exit 1 on a stranger
-  scripts/check-example-calls.py --list   print every call-shaped word found
+  scripts/check-example-calls.py                   check, exit 1 on a stranger
+  scripts/check-example-calls.py --master FILE     also refuse calls in FILE
+  scripts/check-example-calls.py --list            print every call-shaped word found
 """
 import os
 import re
@@ -43,7 +51,10 @@ SKIP_FILES = re.compile(
 )
 # Hex numbers, colours and string escapes ("\\nK1ABC") are not part of a word.
 NOT_WORDS = re.compile(r"0x[0-9a-f_]+|#[0-9a-f]{3,8}\b|\\[nrt]", re.IGNORECASE)
-US = re.compile(r"^([KNW][A-Z]?|A[A-L])([0-9])([A-Z]+)$")
+# The suffix: the letters after the last digit.
+SUFFIX = re.compile(r"[0-9]([A-Z]+)$")
+# Sections whose words are real on purpose, or are not calls at all.
+REAL_OR_NOT_CALLS = {"NCDXF beacons", "Prefixes", "Words that are not calls"}
 
 
 def files():
@@ -97,6 +108,21 @@ def read_list():
     return sections
 
 
+def master_calls(path):
+    """Calls in a Master.scp-format file: the first word of each line, and
+    the home call of a portable form."""
+    calls = set()
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            word = line.strip().split(maxsplit=1)[0] if line.strip() else ""
+            if not word or word[0] in "#!;":
+                continue
+            word = word.upper()
+            calls.add(word)
+            calls.update(part for part in word.split("/") if re.search(r"[0-9]", part))
+    return calls
+
+
 def distance(a, b):
     row = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
@@ -107,19 +133,45 @@ def distance(a, b):
 
 
 def main():
+    args = sys.argv[1:]
     found = found_words()
-    if sys.argv[1:] == ["--list"]:
+    if args == ["--list"]:
         print("\n".join(sorted(found)))
         return 0
+    master = None
+    if args[:1] == ["--master"]:
+        if len(args) != 2:
+            sys.exit("usage: check-example-calls.py --master FILE")
+        try:
+            master = master_calls(args[1])
+        except OSError as err:
+            sys.exit(f"--master: {err}")
+    elif args:
+        sys.exit(__doc__)
     sections = read_list()
     problems = []
     stations = sections.get("Example stations", [])
     approved = sections.get("Approved short examples", [])
     for call in stations:
-        us = US.match(call)
-        if us and len(us.group(3)) != 4 and call not in approved:
+        suffix = SUFFIX.search(call)
+        if (not suffix or len(suffix.group(1)) != 4) and call not in approved:
             problems.append(
-                f"example station {call} needs a four-letter suffix (like N0CALL), or a place under 'Approved short examples'"
+                f"example station {call} needs a four-letter suffix (like K1AMXT or DL1AMXT), or a place under 'Approved short examples'"
+            )
+    if master is not None:
+        issued = sorted(
+            {
+                word
+                for name, words in sections.items()
+                if name not in REAL_OR_NOT_CALLS
+                for word in words
+                if word in master
+            }
+        )
+        if issued:
+            problems.append(
+                f"in {args[1]}, so possibly someone's call; pick another fictional one:\n"
+                + "\n".join(f"    {word}" for word in issued)
             )
     bases = stations + approved + sections.get("Call shapes the call checker must accept", [])
     for word in sections.get("Misreadings", []):
@@ -137,7 +189,8 @@ def main():
         for problem in problems:
             print(f"  {problem}", file=sys.stderr)
         return 1
-    print(f"Example calls: all {len(found)} call-shaped words are listed.")
+    checked = f", none in {args[1]}" if master is not None else ""
+    print(f"Example calls: all {len(found)} call-shaped words are listed{checked}.")
     return 0
 
 

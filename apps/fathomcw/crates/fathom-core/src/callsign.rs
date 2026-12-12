@@ -392,9 +392,9 @@ mod tests {
             assert!(!is_plausible_callsign(bust), "{bust}");
         }
         for call in [
-            "K1ABC", "DL1AABC", "D2AB", "E7AA", "H4XY", "J8AB", "P4AB", "S5AB", "T8AB", "V5AB",
+            "K1ABC", "DL1AMXT", "D2AB", "E7AA", "H4XY", "J8AB", "P4AB", "S5AB", "T8AB", "V5AB",
             "Z8AB", "1A0XM", "1S1A", "4U1X", "3D2AB", "9A1X", "S0AB", "W1AMXY/4", "DL/K1ABC",
-            "OH1XY", "UA9AABC", "XE1AB",
+            "OH1XY", "UA9AMXT", "XE1AB",
         ] {
             assert!(is_plausible_callsign(call), "{call}");
         }

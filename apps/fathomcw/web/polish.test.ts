@@ -189,7 +189,7 @@ test("call-shaped words nothing backs up are marked unsure in the copy", () => {
   assert.deepEqual([...unsureCalls("CQ TEST W9AXYZ W9AXYE", ["W9AXYZ"])], ["W9AXYE"])
   // Sent twice the same way, it is not a one-off bust.
   assert.equal(unsureCalls("CQ CQ DE W9AXYE W9AXYE K", []).size, 0)
-  assert.deepEqual([...unsureCalls("UR RST IS7AXXN NAME JOE", [])], ["IS7AXXN"])
+  assert.deepEqual([...unsureCalls("UR RST IS7AMXN NAME JOE", [])], ["IS7AMXN"])
   // A confirmed call stays plain, in its portable form too.
   assert.equal(unsureCalls("CQ W1AMXY/4 K", ["W1AMXY"]).size, 0)
   assert.equal(unsureCalls("DE K8AXLR K", ["", "K8AXLR"]).size, 0)

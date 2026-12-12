@@ -590,7 +590,7 @@ fn same_keying(a: &str, b: &str) -> bool {
     !ka.is_empty() && ka == kb
 }
 
-/// Busted readings of one signal (`K1AMXT`, `K1AMXE`, `K1ANXT`, `K1AAMX`) are
+/// Busted readings of one signal (`K1AMXT`, `K1AMXE`, `K1ANXT`, `K1AMXN`) are
 /// one spot. Groups within the frequency tolerance whose calls are a couple
 /// of copying slips apart are clustered, and only the best-supported
 /// reading is kept: a call in Master.scp first, then the most copies, then
@@ -1097,7 +1097,7 @@ mod tests {
             (1_000, "K1AMXT", 28019.68),
             (1_012, "K1ANXT", 28019.70),
             (1_024, "K1AMXE", 28019.67),
-            (1_036, "K1AAMX", 28019.68),
+            (1_036, "K1AMXN", 28019.68),
             (1_048, "K1AMXT", 28019.69),
             (1_060, "K1AMXN", 28019.68),
             (1_072, "K1AMXT", 28019.68),

@@ -127,7 +127,7 @@ export function lookupEntity(cty: CtyDat, call: string): Entity | null {
 
 /**
  * The CQ WPX prefix: the letters and digits up to the last digit of the
- * prefix. K1AMXT → K1, KH6AABCD → KH6, K1AMXT/4 → K4, DL/K1AMXT → DL0, 3DA0XYZ → 3DA0.
+ * prefix. K1AMXT → K1, KH6ABCD → KH6, K1AMXT/4 → K4, DL/K1AMXT → DL0, 3DA0AMXT → 3DA0.
  */
 export function wpxPrefix(call: string): string | null {
   const upper = call.trim().toUpperCase()
