@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { markCopy, nextStation, occupiedBand, stationAt, stationMarks } from "./src/stations.ts"
+import { looksLikeCall, markCopy, nextStation, occupiedBand, stationAt, stationMarks } from "./src/stations.ts"
 import { DEFAULT_WATERFALL, fractionInView, readWaterfall, visibleBins, writeWaterfall } from "./src/waterfall-view.ts"
 import type { Channel, Spot } from "./src/types.ts"
 
@@ -119,4 +119,14 @@ test("fitting reads levels in dB, and a few loud stations do not narrow the view
     for (let b = 0; b < bins; b += 1) columns[t * bins + b] = b * binHz > 300 && b * binHz < 3000 ? 90 : 40
   const band = occupiedBand(columns, bins, cols, binHz, 0, [[-130, -2.5]])
   assert.ok(band && band.lowHz <= 300 && band.highHz >= 3000 && band.highHz <= 3600)
+})
+
+test("special-event, short and portable calls look like calls", () => {
+  for (const call of [
+    "N3Q", "AA1X", "DL1AMXT", "5B4AMXT", "S50X", "S52AMXB", "VX3AMXTEST", "XK2AMXTOWN", "CF150AMX", "XM2026AMX", "W100AMX",
+    "GB1000AMX", "8J150AMX", "VE3/K1AMXT", "K1AMXT/P", "K1AMXT/MM", "K1AMXT/QRP", "K1AMXT/1",
+  ]) {
+    assert.ok(looksLikeCall(call), call)
+  }
+  for (const word of ["K12ABC", "DL1AMXTEST", "TEST", "599", "W10000AMX"]) assert.ok(!looksLikeCall(word), word)
 })

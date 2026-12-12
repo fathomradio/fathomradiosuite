@@ -211,11 +211,42 @@ pub fn format_cluster_spot(spotter: &str, spot: &Spot) -> String {
         head = format!("{head:<16}");
     }
     let freq = format!("{:8.1}", spot.frequency_khz);
-    let call: String = spot.callsign.chars().take(12).collect();
+    let call = fit_call(&spot.callsign, CALL_COLUMNS);
     let call = format!("{call:<12}");
     let comment = comment_field(spot);
     let time = time4(&spot.time_utc);
     format!("{head}{freq}  {call} {comment} {time}Z")
+}
+
+/// Width of the call column in a cluster line. Loggers read the call from
+/// these columns.
+const CALL_COLUMNS: usize = 12;
+
+/// The call as it fits the call column. A call that is too long loses its
+/// portable designators, the one after the call first, before any letter is
+/// cut: `VE3/K1AMXT/QRP` goes out as `VE3/K1AMXT`, never as a different call.
+fn fit_call(call: &str, width: usize) -> String {
+    let call = call.trim();
+    if call.len() <= width {
+        return call.to_string();
+    }
+    let home = crate::callsign::base_call(call);
+    let parts: Vec<&str> = call.split('/').collect();
+    if let Some(at) = parts.iter().position(|part| *part == home) {
+        let before = parts[..at].join("/");
+        let with_prefix = if before.is_empty() {
+            home.to_string()
+        } else {
+            format!("{before}/{home}")
+        };
+        if with_prefix.len() <= width {
+            return with_prefix;
+        }
+    }
+    if home.len() <= width {
+        return home.to_string();
+    }
+    home.chars().take(width).collect()
 }
 
 /// The cluster line as it goes out now, stamped with the time it is sent.

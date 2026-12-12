@@ -10,7 +10,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::callsign::{base_call, call_occurrences, is_one_by_one, is_plausible_callsign};
+use crate::callsign::{
+    base_call, call_occurrences, is_event_shape, is_one_by_one, is_plausible_callsign,
+};
 use crate::decode::levenshtein;
 use crate::morse::encode_morse;
 use crate::spot::{activity_tag, band_name, SkimQuality, Spot};
@@ -419,7 +421,7 @@ impl CopyLedger {
                 cfg.copies
             }
             .max(1)
-                + u32::from(is_one_by_one(&group.call));
+                + u32::from(is_one_by_one(&group.call) || is_event_shape(&group.call));
             // Outside Master.scp a reading is only confirmed while it has
             // more copies than any other reading of the signal.
             let outvoted = !in_master && group.copies <= rival;

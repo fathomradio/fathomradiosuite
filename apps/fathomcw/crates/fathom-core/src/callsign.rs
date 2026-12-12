@@ -10,7 +10,12 @@
 pub fn is_callsign(token: &str) -> bool {
     let s = token.trim().to_ascii_uppercase();
     let b = base_call(&s).as_bytes();
-    style_a(b) || style_b(b) || style_c(b)
+    call_shape(b)
+}
+
+/// Every shape a home call can take.
+fn call_shape(b: &[u8]) -> bool {
+    style_a(b) || style_b(b) || style_c(b) || style_event(b)
 }
 
 /// The home call inside a portable call: `W1AMXY` from `W1AMXY/4`, `DL/W1AMXY`,
@@ -24,8 +29,7 @@ pub fn base_call(call: &str) -> &str {
     let parts: Vec<&str> = call.split('/').collect();
     let is_home = |part: &str| {
         let up = part.to_ascii_uppercase();
-        let b = up.as_bytes();
-        style_a(b) || style_b(b) || style_c(b)
+        call_shape(up.as_bytes())
     };
     // `KH6/W1AMXY`: both halves are call-shaped. The home call is the longer.
     parts
@@ -246,7 +250,7 @@ pub fn answering(text: &str, sender: &str) -> Option<String> {
 
 fn style_a(b: &[u8]) -> bool {
     // [A-Z]{1,2}[0-9][A-Z]{1,4}
-    if !(3..=6).contains(&b.len()) {
+    if !(3..=7).contains(&b.len()) {
         return false;
     }
     let prefix = if b.len() >= 4 && b[1].is_ascii_alphabetic() && b[0].is_ascii_alphabetic() {
@@ -264,10 +268,10 @@ fn style_a(b: &[u8]) -> bool {
 }
 
 fn style_c(b: &[u8]) -> bool {
-    // [A-Z][0-9][0-9][A-Z]{1,3}   e.g. S50X, T88XB, E77XA, V51XB, P29XY.
+    // [A-Z][0-9][0-9][A-Z]{1,4}   e.g. S50X, T88XB, E77XA, V51XB, P29XY, S52AMXB.
     // Only where a letter-digit block is its own country (S5 Slovenia, T8
     // Palau); a `K12ABC` or `W10X` is noise, not a call.
-    if !(4..=6).contains(&b.len()) {
+    if !(4..=7).contains(&b.len()) {
         return false;
     }
     b"ACDEHJPSTVZ".contains(&b[0])
@@ -279,13 +283,69 @@ fn style_c(b: &[u8]) -> bool {
 
 fn style_b(b: &[u8]) -> bool {
     // [0-9][A-Z][0-9][A-Z]{1,4}   e.g. 5B4XG, 9A1X
-    if !(4..=6).contains(&b.len()) {
+    if !(4..=7).contains(&b.len()) {
         return false;
     }
     b[0].is_ascii_digit()
         && b[1].is_ascii_alphabetic()
         && b[2].is_ascii_digit()
         && b[3..].iter().all(|c| c.is_ascii_alphabetic())
+}
+
+/// Canadian prefix blocks: CF-CK, CY, CZ, VA-VG, VO, VX, VY and XJ-XO.
+/// Their special-event calls can carry a whole word as the suffix.
+fn canadian_block(first: u8, second: u8) -> bool {
+    match first {
+        b'C' => matches!(second, b'F'..=b'K' | b'Y' | b'Z'),
+        b'V' => matches!(second, b'A'..=b'G' | b'O' | b'X' | b'Y'),
+        b'X' => matches!(second, b'J'..=b'O'),
+        _ => false,
+    }
+}
+
+/// Special-event shapes outside the ordinary ones:
+/// - an anniversary or year number in place of the call-area digit, three
+///   or four digits after a one- or two-character prefix, then one to four
+///   letters (`W100AMX`, `CF150AMX`, `GB1000AMX`, `8J150AMX`);
+/// - a Canadian block, one digit, and a five- to eight-letter word
+///   (`VX3AMXTEST`).
+///
+/// Two digits after a letter stay noise (`K12ABC`) unless the letter and
+/// first digit are a country block on their own, which [`style_c`] covers.
+fn style_event(b: &[u8]) -> bool {
+    if !(5..=11).contains(&b.len()) || !b[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    let prefix = match (b[0].is_ascii_digit(), b[1].is_ascii_alphabetic()) {
+        // `8J`
+        (true, true) => 2,
+        (true, false) => return false,
+        (false, true) => 2,
+        (false, false) => 1,
+    };
+    let rest = &b[prefix..];
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    let suffix = &rest[digits..];
+    if suffix.is_empty() || !suffix.iter().all(u8::is_ascii_alphabetic) {
+        return false;
+    }
+    // A signal report run into a letter (`K599K`) is not an anniversary.
+    let report = digits == 3 && rest[0] == b'5' && rest[2] == b'9';
+    match digits {
+        3 | 4 => suffix.len() <= 4 && !report,
+        1 => prefix == 2 && canadian_block(b[0], b[1]) && (5..=8).contains(&suffix.len()),
+        _ => false,
+    }
+}
+
+/// A special-event call in one of the [`style_event`] shapes. Fewer real
+/// stations use these than noise produces them, so, like a one-by-one, one
+/// needs a copy more before it is spotted.
+#[must_use]
+pub fn is_event_shape(call: &str) -> bool {
+    let up = base_call(call).to_ascii_uppercase();
+    let b = up.as_bytes();
+    style_event(b) && !(style_a(b) || style_b(b) || style_c(b))
 }
 
 /// A one-by-one call (`K1A`: one letter, one digit, one letter). Real ones

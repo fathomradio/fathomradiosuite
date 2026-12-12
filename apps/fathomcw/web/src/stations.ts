@@ -82,7 +82,11 @@ export type CopySegment = { text: string; kind: "call" | "cue" | "report" | "pla
 
 const CUES = new Set(["CQ", "DE", "TEST", "QRZ", "K", "KN", "SK", "TU", "BK", "<SK>", "<KN>"])
 
-const CALL_SHAPE = /^(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,3})$/
+// Ordinary calls (K1AMXT, DL1AMXT, 5B4XG), a letter-digit country block
+// (S50X), anniversary and year numbers (W100AMX, XM2026AMX), and Canadian
+// special-event words (VX3AMXTEST).
+export const CALL_SHAPE =
+  /^(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,4}|[ACDEHJPSTVZ][0-9]{2}[A-Z]{1,4}|(?:[A-Z]{1,2}|[0-9][A-Z])[0-9]{3,4}[A-Z]{1,4}|(?:C[F-KYZ]|V[A-GOXY]|X[J-O])[0-9][A-Z]{5,8})$/
 
 /** The home call inside a portable call: K1AMXT from K1AMXT/4, DL/K1AMXT, or K1AMXT/P. */
 export function baseCall(call: string): string {

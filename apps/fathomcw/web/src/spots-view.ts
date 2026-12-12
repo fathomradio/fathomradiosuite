@@ -1,5 +1,5 @@
 import type { Spot } from "./types"
-import { baseCall } from "./stations.ts"
+import { CALL_SHAPE, baseCall } from "./stations.ts"
 
 export type TrackedSpot = Spot & { seenAt: number }
 
@@ -175,7 +175,7 @@ const NCDXF = new Set([
   "4U1UN", "VE8AT", "W6WX", "KH6RS", "ZL6B", "VK6RBP", "JA2IGY", "RR9O", "VR2B", "4S7B", "ZS6DN",
   "5Z4B", "4X6TU", "OH2B", "CS3B", "LU4AA", "OA4B", "YV5B",
 ])
-const CALLISH = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}[0-9][A-Z]{1,4}|[0-9][A-Z][0-9][A-Z]{1,3})(?:\/[A-Z0-9]{1,4})?$/
+const CALLISH = new RegExp(`^(?:[A-Z0-9]{1,4}/)?(?:${CALL_SHAPE.source.slice(1, -1)})(?:/[A-Z0-9]{1,4})?$`)
 
 /**
  * What the station is doing, from its copy. Matches the tags the telnet port

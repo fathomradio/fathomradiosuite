@@ -23,11 +23,16 @@ K1ABC
 # two-letter suffixes that shape tests need
 S50X T88XB E77XA V51XB P29XY A61X Z81X S01XS T77X 9A1X 5B4XG 1A0XM 1S1A
 4U1X 3D2AB S0AB AA1X Z8AB 3Y0X VP8XP NQ7X NZ7X NB7X NK7X K7X T7X N3Q 9A1T
+# two-letter, digit-letter and letter-digit-digit prefixes with four-letter
+# suffixes, and an
+# anniversary number in place of the call-area digit
+DL1AMXT 5B4AMXT S52AMXB W100AMX
 
 ## Shapes it must refuse
 # unallocated or impossible prefixes, noise
 D1ADC Q1ABC Q2ABC QA1B 0A1B 1B1AB E9XY H5AB V1ABC Z9AA O1XY OH1XY K12ABC
 W10X N55AA D12AB E90X Q22AB E1EEEE T1TTTT A1AAAA XX9ZZZ
+K599K
 
 ## Misreadings
 # misreadings of the example stations that the tests feed the decoder; each

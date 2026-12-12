@@ -35,7 +35,7 @@ pub use blanker::{BlankerLevel, NoiseBlanker};
 pub use dc::DcBlocker;
 pub use callsign::{
     answering, base_call, call_occurrences, extract_sending_calls, full_call, is_callsign,
-    is_plausible_callsign,
+    is_event_shape, is_one_by_one, is_plausible_callsign,
 };
 pub use decode::{char_accuracy, levenshtein};
 pub use generate::{
