@@ -23,7 +23,7 @@
 
 use crate::callsign::is_plausible_callsign;
 use crate::decode::{levenshtein, DecodedStream, SpeedRange, TimedChar};
-use crate::morse::encode_morse;
+use crate::morse::{encode_morse, UNKNOWN};
 
 /// Quarter-dit bins: fine enough for a paddle's uneven gaps.
 const BINS_PER_DIT: usize = 4;
@@ -416,7 +416,7 @@ fn read_bins(n: usize, mark: impl Fn(usize, usize) -> f64, tree: &Tree) -> Read 
             t = s;
             continue;
         }
-        let letter = tree.letter[node].unwrap_or('?');
+        let letter = tree.letter[node].unwrap_or(UNKNOWN);
         let word = how == 2 || broken;
         let top = marks[at(node, s)];
         broken = false;

@@ -2,13 +2,14 @@
 
 use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
-use crate::decode::{decode_envelope_at, DecodedStream, SpeedRange, TimedChar};
+use crate::decode::{decode_envelope_at, levenshtein, DecodedStream, SpeedRange, TimedChar};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
 use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
     quadrature_envelope_with,
 };
 use crate::letters::{letter_read_iq, letter_read_real};
+use crate::morse::UNKNOWN;
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
 
@@ -816,6 +817,34 @@ fn has_agreed_call(reads: &[(i32, DecodedStream)]) -> bool {
 /// so agreement adds to a read's score.
 const AGREE_BONUS: i32 = 40;
 
+/// Looks whose whole copy matches another look's are reading the same
+/// keying the same way. Free text (a ragchew) has no call to agree on, and
+/// a look that turns noise into a call-shaped word must not outrank the
+/// looks that agree letter for letter. Used only when no call is agreed.
+const TEXT_AGREE_BONUS: i32 = 60;
+
+/// Copies this close (edit distance over length, spaces ignored) agree.
+const TEXT_AGREE_DISTANCE: f32 = 0.2;
+
+/// How many other looks copied nearly the same text as look number k.
+fn text_votes(reads: &[(i32, DecodedStream)], k: usize) -> i32 {
+    let squash = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mine = squash(&reads[k].1.text);
+    if mine.chars().count() < 6 {
+        return 0;
+    }
+    reads
+        .iter()
+        .enumerate()
+        .filter(|(j, _)| *j != k)
+        .filter(|(_, (_, d))| {
+            let other = squash(&d.text);
+            let len = mine.chars().count().max(other.chars().count()) as f32;
+            (levenshtein(&mine, &other) as f32) <= TEXT_AGREE_DISTANCE * len
+        })
+        .count() as i32
+}
+
 /// The chosen read, and whether the looks disagreed on the call: the winner's
 /// call came from that one look alone while another look copied a different
 /// call. A call like that is a guess, so it is shown but not spotted.
@@ -833,10 +862,23 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
         })
         .collect();
     let votes = |call: &String| calls.iter().filter(|cs| cs.contains(call)).count() as i32;
+    // Whole-text agreement decides only when no call is agreed on; when
+    // one is, the call vote above already says which looks read it right.
+    // It backs only looks that spell no call: free text that several looks
+    // copy alike beats a lone call-shaped word made of noise, but looks a
+    // fade broke the same way must not outvote the look that read the call.
+    let by_text = !has_agreed_call(&reads);
     let mut best: Option<(i32, usize)> = None;
     for (k, (score, _)) in reads.iter().enumerate() {
         let agree = calls[k].iter().map(votes).max().unwrap_or(1).max(1) - 1;
-        let total = score.saturating_add(AGREE_BONUS * agree);
+        let text_agree = if by_text && calls[k].is_empty() {
+            TEXT_AGREE_BONUS * text_votes(&reads, k)
+        } else {
+            0
+        };
+        let total = score
+            .saturating_add(AGREE_BONUS * agree)
+            .saturating_add(text_agree);
         if best.map_or(true, |(b, _)| total > b) {
             best = Some((total, k));
         }
@@ -909,7 +951,7 @@ fn best_iq(
 
 fn text_score(d: &DecodedStream, prior: &[String]) -> i32 {
     let good = d.text.chars().filter(|c| c.is_ascii_alphanumeric()).count() as i32;
-    let bad = d.text.chars().filter(|c| *c == '?').count() as i32;
+    let bad = d.text.chars().filter(|c| *c == UNKNOWN).count() as i32;
     if good == 0 {
         return i32::MIN / 4;
     }
@@ -1035,7 +1077,7 @@ fn call_is_sent(text: &str, call: &str) -> bool {
             // doubled call with a misplaced gap (`TEST KOILR K8AXLR`).
             let middle = three[1].to_ascii_uppercase();
             let slip = middle.len() >= 4
-                && (crate::decode::levenshtein(&middle, &call.to_ascii_uppercase()) == 1
+                && (levenshtein(&middle, &call.to_ascii_uppercase()) == 1
                     || same_keying_with_dahs(&middle, call));
             let after_cq = three[0].to_ascii_uppercase().starts_with("CQ");
             opener(three[0]) && ((after_cq && three[1].len() <= 2) || slip) && is_call(three[2])
@@ -1280,7 +1322,7 @@ fn drift_twin(s: &ChannelResult, w: &ChannelResult, strong: &str, weak: &str) ->
         return true;
     }
     let longest = strong.len().max(weak.len()).max(1);
-    weak.len() >= 10 && (crate::decode::levenshtein(strong, weak) as f32) <= 0.2 * longest as f32
+    weak.len() >= 10 && (levenshtein(strong, weak) as f32) <= 0.2 * longest as f32
 }
 
 fn same_carrier(a: &Spot, b: &Spot) -> bool {

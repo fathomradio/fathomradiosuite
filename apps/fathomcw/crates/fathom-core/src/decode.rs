@@ -6,7 +6,7 @@
 //! fist stretches a few dits.
 
 use crate::callsign::{extract_sending_calls, is_plausible_callsign};
-use crate::morse::{char_for, prosign_for};
+use crate::morse::{char_for, prosign_for, UNKNOWN};
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -266,9 +266,9 @@ pub(crate) fn decode_runs(
         let score = copy_score(&text, alt.confidence);
         // A longer dit that splits one element into two raises the letter
         // count without improving the reading. Accept a neighbor only
-        // when it removes a `?` or it is the first reading with a call.
-        let fewer_holes = text.chars().filter(|c| *c == '?').count()
-            < best.0.chars().filter(|c| *c == '?').count();
+        // when it removes an unknown pattern or it is the first reading with a call.
+        let fewer_holes = text.chars().filter(|c| *c == UNKNOWN).count()
+            < best.0.chars().filter(|c| *c == UNKNOWN).count();
         let found_call = has_call(&text) && !has_call(&best.0);
         if score > best_score && (fewer_holes || found_call) {
             best_score = score;
@@ -596,7 +596,7 @@ fn classify(runs: &[(bool, f32)], timing: &Timing, rate_hz: f32) -> (String, Vec
         let mut one = [0u8; 4];
         let symbol = match prosign_for(elements) {
             Some(prosign) => prosign,
-            None => char_for(elements).unwrap_or('?').encode_utf8(&mut one),
+            None => char_for(elements).unwrap_or(UNKNOWN).encode_utf8(&mut one),
         };
         for ch in symbol.chars() {
             text.push(ch);
@@ -760,7 +760,7 @@ pub fn decode_envelope_at(
     // slice missed.
     let mut hard_score = copy_score(&text, confidence);
     let letters = text.chars().filter(|c| c.is_ascii_alphanumeric()).count();
-    let bad = text.chars().filter(|c| *c == '?').count();
+    let bad = text.chars().filter(|c| *c == UNKNOWN).count();
     // A long, already-clean copy does not need the dit search. That search is
     // for a weak carrier, and it is expensive on a 15 minute practice file.
     let long_clean =
@@ -777,9 +777,15 @@ pub fn decode_envelope_at(
         && runs[1..runs.len() - 1]
             .iter()
             .any(|(mark, n)| !*mark && *n as f32 > HOLE_DITS * dit_samples);
+    // Free text (a ragchew) has no call in most windows. A clean, confident
+    // slice of it is not shaky just for that.
+    let clean_text = confidence >= 0.75 && letters >= 6 && bad == 0;
     let shaky = !long_clean
         && !practice
-        && (text.contains('?') || confidence < 0.62 || !has_call(&text) || hole);
+        && (text.contains(UNKNOWN)
+            || confidence < 0.62
+            || (!has_call(&text) && !clean_text)
+            || hole);
     let faded = !long_clean && !practice && fade_swing(&blanked, rate_hz) > FADE_SWING;
     if shaky || faded {
         // A fade the peak tracker cannot follow leaves the weak half of the
@@ -1051,7 +1057,7 @@ fn has_call(text: &str) -> bool {
 /// Prefer a short exchange that contains a call over a longer string of noise.
 fn copy_score(text: &str, confidence: f32) -> i32 {
     let good = text.chars().filter(|c| c.is_ascii_alphanumeric()).count() as i32;
-    let bad = text.chars().filter(|c| *c == '?').count() as i32;
+    let bad = text.chars().filter(|c| *c == UNKNOWN).count() as i32;
     if good == 0 {
         return i32::MIN / 4;
     }

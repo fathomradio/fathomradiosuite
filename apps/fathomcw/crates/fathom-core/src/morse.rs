@@ -51,6 +51,11 @@ const TABLE: &[(&str, char)] = &[
     (".--.-.", '@'),
 ];
 
+/// What the readers write for a run of elements that spells no character.
+/// It is not a question mark: "HW?" is ordinary ragchew text, and
+/// counting it as a misread makes a clean copy look broken.
+pub(crate) const UNKNOWN: char = '*';
+
 /// Prosigns sent as one run with no letter gap, and shown in angle brackets.
 /// BT and AR keep their usual single-character forms, `=` and `+`.
 const PROSIGNS: &[(&str, &str)] = &[("...-.-", "<SK>"), ("-.--.", "<KN>")];

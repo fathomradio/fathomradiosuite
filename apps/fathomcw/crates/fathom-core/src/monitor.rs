@@ -521,6 +521,7 @@ impl Monitor {
                     last_seen: self.total,
                     word_break: false,
                     speed: SpeedHold::default(),
+                    reads: VecDeque::new(),
                 });
                 self.next_track_id = self.next_track_id.wrapping_add(1).max(1);
                 used.push(false);
@@ -544,12 +545,32 @@ impl Monitor {
             // characters in one pass can share a time. Only compare against
             // what earlier rescans committed.
             let before = track.committed_until;
+            let read: Vec<(char, f64)> = ch
+                .chars
+                .iter()
+                .map(|c| (c.ch, base + f64::from(c.time_sec)))
+                .collect();
+            // An unconfirmed character is still shown, and holds back the
+            // ones after it so the copy stays in order. One that no rescan
+            // repeats is dropped once it is well past the guard.
+            let mut held = false;
             for c in &ch.chars {
                 let at = base + f64::from(c.time_sec);
                 if at <= before + SAME_CHAR_SEC {
                     continue;
                 }
-                if at <= commit_before {
+                if at <= commit_before && !held {
+                    let seen = track.reads.iter().any(|r| {
+                        r.iter()
+                            .any(|(pc, pt)| *pc == c.ch && (pt - at).abs() <= CONFIRM_SEC)
+                    });
+                    if !seen {
+                        if at > commit_before - UNCONFIRMED_DROP_SEC {
+                            held = true;
+                            push_char(&mut live, c.ch);
+                        }
+                        continue;
+                    }
                     if track.word_break {
                         push_char(&mut track.committed, ' ');
                         track.word_break = false;
@@ -559,6 +580,10 @@ impl Monitor {
                 } else {
                     push_char(&mut live, c.ch);
                 }
+            }
+            track.reads.push_back(read);
+            while track.reads.len() > CONFIRM_READS {
+                track.reads.pop_front();
             }
             cap_front(&mut track.committed, COPY_CAP);
             let mut text = track.committed.clone();
@@ -573,9 +598,12 @@ impl Monitor {
             out.push(ch);
         }
         let ttl = (TRACK_TTL_SEC * rate) as u64;
+        let qso_ttl = (QSO_TTL_SEC * rate) as u64;
         let now = self.total;
-        self.tracks
-            .retain(|t| now.saturating_sub(t.last_seen) <= ttl);
+        self.tracks.retain(|t| {
+            let quiet = now.saturating_sub(t.last_seen);
+            quiet <= ttl || (quiet <= qso_ttl && t.committed.len() >= QSO_MIN_CHARS)
+        });
         out
     }
 
@@ -842,6 +870,12 @@ fn fft64(re: &mut [f64], im: &mut [f64], inverse: bool) {
 const COMMIT_GUARD_SEC: f64 = 3.0;
 /// Two copies of a character this close in time are the same character.
 const SAME_CHAR_SEC: f64 = 0.06;
+/// Earlier rescans a character is looked for in before it is committed.
+const CONFIRM_READS: usize = 2;
+/// An unconfirmed character this far past the commit guard is dropped.
+const UNCONFIRMED_DROP_SEC: f64 = 2.0;
+/// Two rescans' readings of a character this close in time are the same one.
+const CONFIRM_SEC: f64 = 0.15;
 /// A carrier within this many hertz of a known station is that station.
 const MATCH_HZ: f64 = 30.0;
 /// A carrier the squelch hid is read again after this many rescans (about
@@ -861,6 +895,12 @@ struct Quiet {
 const REPORT_AGAIN_SEC: f64 = 20.0;
 /// A station not heard for this long is forgotten.
 const TRACK_TTL_SEC: f64 = 120.0;
+/// A station with real copy keeps its id this long while the other side of
+/// a QSO sends. A ragchew over often runs two or three minutes, and a
+/// station that comes back on its frequency belongs on the same line.
+const QSO_TTL_SEC: f64 = 600.0;
+/// Committed characters that make a track a station in a QSO.
+const QSO_MIN_CHARS: usize = 20;
 /// A station silent for this long starts a new word when it comes back.
 const BREAK_AFTER_SEC: f64 = 3.0;
 /// Characters of copy kept per station.
@@ -876,6 +916,10 @@ struct Track {
     last_seen: u64,
     /// The next committed character starts a new word.
     word_break: bool,
+    /// The characters the last few rescans read, at input time. A character
+    /// is committed only when an earlier rescan read it too, so one window
+    /// that turns noise or a neighbour's keying into letters adds nothing.
+    reads: VecDeque<Vec<(char, f64)>>,
 }
 
 impl Track {
