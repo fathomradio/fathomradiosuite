@@ -1512,11 +1512,25 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         },
         "lastSampleAgeMs": sample_age_ms(&state),
         "decoder": decoder_value(&state),
+        "memory": memory_value(),
         "rigctld": state.rigctld.status(),
         "pskReporter": state.psk.status(),
         "pskGrid": *state.psk_grid.lock(),
         "pskAntenna": *state.psk_antenna.lock(),
     }))
+}
+
+/// Resident memory in MB, now and at its peak. Null where the system does
+/// not report it.
+fn memory_value() -> Value {
+    let Some((rss, peak)) = fathom_server::memory::resident() else {
+        return Value::Null;
+    };
+    let mb = |bytes: u64| (bytes as f64 / 1_048_576.0 * 10.0).round() / 10.0;
+    json!({
+        "rssMb": mb(rss),
+        "peakRssMb": mb(peak),
+    })
 }
 
 fn cat_value(cat: &CatSession, dial_khz: f64) -> Value {
@@ -3327,6 +3341,10 @@ mod tests {
         assert_eq!(value["decoder"]["blockMs"], 250.0);
         assert_eq!(value["decoder"]["blockMsPeak"], 250.0);
         assert_eq!(value["decoder"]["blockSec"], 1.0);
+        if cfg!(target_os = "linux") {
+            assert!(value["memory"]["rssMb"].as_f64().unwrap() > 0.0);
+            assert!(value["memory"]["peakRssMb"].as_f64().unwrap() > 0.0);
+        }
         assert_eq!(value["decoder"]["load"], 0.25);
     }
 
