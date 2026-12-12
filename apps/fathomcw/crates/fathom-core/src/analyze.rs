@@ -1713,8 +1713,8 @@ mod tests {
         assert_eq!(channels.len(), 2);
         // An image kilohertz away copies the call too, even busted.
         let mut channels = vec![
-            timed(700.0, 30.0, "5NN 05 5NN 05 DE K1ABC", 0.0, 0.2),
-            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE K1AAHC", 0.01, 0.2),
+            timed(700.0, 30.0, "5NN 05 5NN 05 DE K1AMXT", 0.0, 0.2),
+            timed(2_100.0, 18.0, "5NN 05 5NN 05 DE K1ANXT", 0.01, 0.2),
         ];
         drop_echoes(&mut channels);
         assert_eq!(channels.len(), 1);

@@ -527,7 +527,7 @@ fn same_keying(a: &str, b: &str) -> bool {
     !ka.is_empty() && ka == kb
 }
 
-/// Busted readings of one signal (`K1ABC`, `K1AABT`, `K1AAHC`, `K1AB`) are
+/// Busted readings of one signal (`K1AMXT`, `K1AMXE`, `K1ANXT`, `K1AAMX`) are
 /// one spot. Groups within the frequency tolerance whose calls are a couple
 /// of copying slips apart are clustered, and only the best-supported
 /// reading is kept: a call in Master.scp first, then the most copies, then
@@ -970,13 +970,13 @@ mod tests {
         let mut sent = Vec::new();
         let mut last = None;
         for (at, call, khz) in [
-            (1_000, "K1ABC", 28019.68),
-            (1_012, "K1AAHC", 28019.70),
-            (1_024, "K1AABT", 28019.67),
-            (1_036, "K1AB", 28019.68),
-            (1_048, "K1ABC", 28019.69),
-            (1_060, "K1ABCE", 28019.68),
-            (1_072, "K1ABC", 28019.68),
+            (1_000, "K1AMXT", 28019.68),
+            (1_012, "K1ANXT", 28019.70),
+            (1_024, "K1AMXE", 28019.67),
+            (1_036, "K1AAMX", 28019.68),
+            (1_048, "K1AMXT", 28019.69),
+            (1_060, "K1AMXN", 28019.68),
+            (1_072, "K1AMXT", 28019.68),
         ] {
             let text = format!("CQ TEST {call}");
             let update = ledger.observe(&[spot(call, khz, 25.0, &text)], at, &master, &cfg());
@@ -985,14 +985,14 @@ mod tests {
         }
         let spots = last.unwrap();
         assert_eq!(spots.len(), 1, "{spots:?}");
-        assert_eq!(spots[0].callsign, "K1ABC");
+        assert_eq!(spots[0].callsign, "K1AMXT");
         assert_eq!(spots[0].copies, 3, "variants do not add copies");
         let valid: Vec<_> = sent
             .iter()
             .filter(|spot| spot.quality != SkimQuality::Busted)
             .map(|spot| spot.callsign.as_str())
             .collect();
-        assert_eq!(valid, ["K1ABC"]);
+        assert_eq!(valid, ["K1AMXT"]);
     }
 
     /// Two readings of one signal with as many copies each: neither goes
@@ -1003,9 +1003,9 @@ mod tests {
         let master = MasterList::default();
         let mut sent = Vec::new();
         for (at, calls) in [
-            (1_000, vec!["K1AABT"]),
-            (1_030, vec!["K1ABC"]),
-            (1_060, vec!["K1AABT", "K1ABC"]),
+            (1_000, vec!["K1AMXE"]),
+            (1_030, vec!["K1AMXT"]),
+            (1_060, vec!["K1AMXE", "K1AMXT"]),
         ] {
             let batch: Vec<Spot> = calls
                 .iter()
@@ -1014,14 +1014,14 @@ mod tests {
             sent.extend(ledger.observe(&batch, at, &master, &cfg()).publish);
         }
         assert!(sent.is_empty(), "two copies against two: {sent:?}");
-        let update = ledger.observe(&[spot("K1ABC", 28019.7, 25.0, "CQ K1ABC")], 1_090, &master, &cfg());
+        let update = ledger.observe(&[spot("K1AMXT", 28019.7, 25.0, "CQ K1AMXT")], 1_090, &master, &cfg());
         let valid: Vec<_> = update
             .publish
             .iter()
             .filter(|spot| spot.quality != SkimQuality::Busted)
             .map(|spot| spot.callsign.as_str())
             .collect();
-        assert_eq!(valid, ["K1ABC"]);
+        assert_eq!(valid, ["K1AMXT"]);
         assert_eq!(update.spots.len(), 1);
     }
 

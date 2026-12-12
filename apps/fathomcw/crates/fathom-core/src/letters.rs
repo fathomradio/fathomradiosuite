@@ -1252,7 +1252,7 @@ mod slip_tests {
     #[test]
     fn other_text_is_left_alone() {
         for read in [
-            "K1AABT EK1AABE DE K",
+            "K1AMXE EK1AAMXR DE K",
             "CQ EK1ABC K1ABC",
             "CQ W1AMXYT T",
             "K1ABCE K1ABC",
