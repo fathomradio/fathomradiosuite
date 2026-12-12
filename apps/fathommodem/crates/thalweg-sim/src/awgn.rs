@@ -7,7 +7,7 @@
 //! is the mean square of the clean samples. The generator is for the
 //! simulator only.
 
-use std::f64::consts::TAU;
+use crate::rng::Rng;
 
 /// Why an AWGN channel could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub enum ChannelError {
 #[derive(Debug)]
 #[must_use]
 pub struct AwgnChannel {
-    state: u64,
+    rng: Rng,
     sigma: f64,
 }
 
@@ -36,9 +36,7 @@ impl AwgnChannel {
     /// `seed` selects the noise sequence. The same seed and the same
     /// samples produce the same output.
     pub fn new(seed: u64, snr_db: f64, signal_power: f64) -> Result<Self, ChannelError> {
-        if seed == 0 {
-            return Err(ChannelError::BadSeed);
-        }
+        let rng = Rng::new(seed).ok_or(ChannelError::BadSeed)?;
         if !snr_db.is_finite() {
             return Err(ChannelError::BadSnr);
         }
@@ -50,7 +48,7 @@ impl AwgnChannel {
         if !sigma.is_finite() {
             return Err(ChannelError::BadSnr);
         }
-        Ok(Self { state: seed, sigma })
+        Ok(Self { rng, sigma })
     }
 
     /// Standard deviation of the noise added to each sample.
@@ -66,30 +64,8 @@ impl AwgnChannel {
     /// from `samples`.
     pub fn apply(&mut self, samples: &mut [f64]) {
         for sample in samples.iter_mut() {
-            *sample += self.sigma * self.next_standard_normal();
+            *sample += self.sigma * self.rng.next_standard_normal();
         }
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.state = x;
-        x
-    }
-
-    /// Uniform draw on (0, 1].
-    fn next_unit_open(&mut self) -> f64 {
-        let bits = self.next_u64() >> 11;
-        (bits as f64 + 1.0) / ((1u64 << 53) as f64)
-    }
-
-    fn next_standard_normal(&mut self) -> f64 {
-        let u1 = self.next_unit_open();
-        let u2 = self.next_unit_open();
-        let magnitude = (-2.0 * u1.ln()).sqrt();
-        magnitude * (u2 * TAU).cos()
     }
 }
 

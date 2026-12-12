@@ -4,11 +4,30 @@
 
 //! Channel simulator and measurement harness.
 //!
-//! Planned channels are AWGN, the Watterson model at good, moderate, and
-//! poor severity, frequency drift, and QRM. The harness will report
-//! bit-error rate and throughput. Tests in this crate must never key a
-//! transmitter. AWGN is implemented. The other models are not.
+//! The channel models are AWGN, the two-path Watterson fading model at
+//! good, moderate, and poor severity, frequency offset with linear drift,
+//! and QRM from steady or keyed carriers. [`Channel`] chains them for
+//! real audio samples. The harness in [`harness`] measures bit-error
+//! rate, frame-error rate, and throughput for any [`Modem`]. Nothing in
+//! this crate touches a radio.
 
 pub mod awgn;
+pub mod channel;
+mod complex;
+mod error;
+pub mod harness;
+mod hilbert;
+pub mod qrm;
+mod rng;
+pub mod shift;
+pub mod watterson;
 
 pub use awgn::{AwgnChannel, ChannelError};
+pub use channel::{Channel, ChannelConfig};
+pub use complex::Complex;
+pub use error::SimError;
+pub use harness::{measure, Measurement, Modem, ReferenceFsk, Trial};
+pub use hilbert::AnalyticSignal;
+pub use qrm::{Interferer, Keying, Qrm};
+pub use shift::FrequencyShift;
+pub use watterson::{FadingParams, Profile, WattersonChannel};

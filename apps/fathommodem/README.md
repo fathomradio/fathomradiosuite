@@ -15,7 +15,7 @@ It sends keyboard and message traffic on HF. A two-port TCP command and data int
 
 ## Status
 
-Early development. The workspace, license checks, and crate boundaries are in place. Modem DSP, FEC, the fountain code, and the host interface are not implemented yet. The simulator has an AWGN channel. The broadcast crate has a packet header and a serialization round trip.
+Early development. The workspace, license checks, and crate boundaries are in place. Modem DSP, FEC, the fountain code, and the host interface are not implemented yet. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`. The broadcast crate has a packet header and a serialization round trip.
 
 ## Crate layout
 
@@ -30,7 +30,7 @@ Crates live under `crates/`.
 | `thalweg-broadcast` | Fountain-code broadcast file transfer. |
 | `thalweg-hostif` | TCP host interface, KISS, and the native API. |
 | `thalweg-sim` | Channel simulator and measurement harness. |
-| `thalweg` | Command-line tool. `sim`, `tx-file`, `rx`, and `serve` are stubs. |
+| `thalweg` | Command-line tool. `sim` runs the simulator; `tx-file`, `rx`, and `serve` are stubs. |
 
 ## Building
 
@@ -56,6 +56,20 @@ scripts/check-example-calls.sh
 ```
 
 `cargo deny check` needs cargo-deny (`cargo install cargo-deny --locked`). Example callsigns and the example grid live in [`scripts/example-calls.txt`](scripts/example-calls.txt).
+
+## Simulator
+
+`thalweg sim` sends random bits through a channel at a list of SNR points and prints the bit-error rate, frame-error rate, and throughput. Until the modem exists it uses a reference 100-baud two-tone FSK modem whose error rates have closed forms, which checks the channel and the SNR bookkeeping. The SNR is measured in 3000 Hz unless `--noise-bandwidth-hz` says otherwise.
+
+```bash
+# Poor two-path fading (2 ms, 1 Hz), 20 Hz off frequency, a heterodyne 10 dB down
+cargo run --release -- sim --channel poor --snr-db 0,5,10,15 --offset-hz 20 --qrm 2200:-10
+
+# Moderate fading at the default SNR points, comma-separated output
+cargo run --release -- sim --channel moderate --csv
+```
+
+`--channel` takes `awgn`, `good` (0.5 ms, 0.1 Hz), `moderate` (1 ms, 0.5 Hz), or `poor` (2 ms, 1 Hz). `--delay-ms` and `--spread-hz` override the fading profile. `--qrm-keyed` adds a randomly keyed carrier. `--seed` fixes every random process, so runs repeat exactly. `cargo run --release -p thalweg-sim --example channel_cost` measures the simulator's CPU cost.
 
 ## License
 

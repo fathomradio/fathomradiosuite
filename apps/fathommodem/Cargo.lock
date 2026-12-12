@@ -156,6 +156,7 @@ name = "thalweg"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "thalweg-sim",
 ]
 
 [[package]]
