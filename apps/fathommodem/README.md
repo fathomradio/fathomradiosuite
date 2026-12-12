@@ -15,7 +15,7 @@ It sends keyboard and message traffic on HF. A two-port TCP command and data int
 
 ## Status
 
-Early development. The workspace, license checks, and crate boundaries are in place. Modem DSP, FEC, the fountain code, and the host interface are not implemented yet. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`. The broadcast crate has a packet header and a serialization round trip.
+Early development. The workspace, license checks, and crate boundaries are in place. Modem DSP, FEC, the fountain code, and the host interface are not implemented yet. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. The broadcast crate has a packet header and a serialization round trip.
 
 ## Crate layout
 
@@ -30,6 +30,7 @@ Crates live under `crates/`.
 | `thalweg-broadcast` | Fountain-code broadcast file transfer. |
 | `thalweg-hostif` | TCP host interface, KISS, and the native API. |
 | `thalweg-sim` | Channel simulator and measurement harness. |
+| `thalweg-rt` | Threaded receive and transmit pipeline, with a single-thread mode, overrun accounting, and per-thread CPU reports. |
 | `thalweg` | Command-line tool. `sim` runs the simulator; `tx-file`, `rx`, and `serve` are stubs. |
 
 ## Building

@@ -26,7 +26,10 @@ pub use awgn::{AwgnChannel, ChannelError};
 pub use channel::{Channel, ChannelConfig};
 pub use complex::Complex;
 pub use error::SimError;
-pub use harness::{measure, Measurement, Modem, ReferenceFsk, Trial};
+pub use harness::{
+    measure, prepare, score, Burst, FskReceiver, Measurement, Modem, ReferenceFsk, StreamReceiver,
+    StreamingModem, Trial,
+};
 pub use hilbert::AnalyticSignal;
 pub use qrm::{Interferer, Keying, Qrm};
 pub use shift::FrequencyShift;

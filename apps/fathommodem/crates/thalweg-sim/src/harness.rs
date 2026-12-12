@@ -90,12 +90,25 @@ impl Measurement {
     }
 }
 
-/// Run one trial of `modem` over the channel described by `config`.
-pub fn measure(
+/// The transmitted side of one trial, ready to send through a channel.
+#[derive(Clone, Debug)]
+pub struct Burst {
+    /// Bits sent.
+    pub bits: Vec<bool>,
+    /// Modulated audio samples.
+    pub tx: Vec<f64>,
+}
+
+/// Check a trial, draw its bits, modulate them, and build the channel.
+///
+/// [`measure`] is `prepare`, [`Channel::run`], the demodulator, and
+/// [`score`]. Callers that run the receiver some other way, such as a
+/// threaded pipeline, use the same three steps and get the same result.
+pub fn prepare(
     modem: &mut dyn Modem,
     config: &ChannelConfig,
     trial: Trial,
-) -> Result<Measurement, SimError> {
+) -> Result<(Burst, Channel), SimError> {
     if trial.bit_count == 0 || trial.frame_bits == 0 {
         return Err(SimError::BadTrial);
     }
@@ -109,10 +122,21 @@ pub fn measure(
     let bits: Vec<bool> = (0..trial.bit_count).map(|_| rng.next_bool()).collect();
     let tx = modem.modulate(&bits);
     let signal_power = tx.iter().map(|x| x * x).sum::<f64>() / tx.len().max(1) as f64;
-    let mut channel = Channel::new(config, signal_power, derive_seed(trial.seed, 0x200))?;
-    let rx = channel.run(&tx);
-    let decided = modem.demodulate(&rx, bits.len());
+    let channel = Channel::new(config, signal_power, derive_seed(trial.seed, 0x200))?;
+    Ok((Burst { bits, tx }, channel))
+}
 
+/// Count the errors in `decided` against the burst and build the
+/// measurement. Bits missing from `decided` count as errors.
+#[must_use]
+pub fn score(
+    burst: &Burst,
+    decided: &[bool],
+    config: &ChannelConfig,
+    trial: Trial,
+    bit_rate: f64,
+) -> Measurement {
+    let bits = &burst.bits;
     let wrong = |index: usize| decided.get(index) != Some(&bits[index]);
     let bit_errors = (0..bits.len()).filter(|&i| wrong(i)).count();
     let frames = bits.len() / trial.frame_bits;
@@ -122,17 +146,48 @@ pub fn measure(
             (start..start + trial.frame_bits).any(wrong)
         })
         .count();
-    Ok(Measurement {
+    Measurement {
         snr_db: config.snr_db,
         noise_bandwidth_hz: config.noise_bandwidth_hz,
-        bit_rate: modem.bit_rate(),
+        bit_rate,
         bits: bits.len(),
         bit_errors,
         frame_bits: trial.frame_bits,
         frames,
         frame_errors,
-        airtime_s: tx.len() as f64 / f64::from(config.sample_rate),
-    })
+        airtime_s: burst.tx.len() as f64 / f64::from(config.sample_rate),
+    }
+}
+
+/// Run one trial of `modem` over the channel described by `config`.
+pub fn measure(
+    modem: &mut dyn Modem,
+    config: &ChannelConfig,
+    trial: Trial,
+) -> Result<Measurement, SimError> {
+    let (burst, mut channel) = prepare(modem, config, trial)?;
+    let rx = channel.run(&burst.tx);
+    let decided = modem.demodulate(&rx, burst.bits.len());
+    Ok(score(&burst, &decided, config, trial, modem.bit_rate()))
+}
+
+/// A demodulator that takes audio in blocks of any length, as it
+/// arrives, and returns bits as soon as they are decided.
+pub trait StreamReceiver {
+    /// Take the next block of samples and append any decided bits to
+    /// `bits`. Blocks continue where the previous one ended.
+    fn push(&mut self, samples: &[f64], bits: &mut Vec<bool>);
+}
+
+/// A [`Modem`] whose receiver can also run on a stream.
+///
+/// For the same samples, the stream receiver decides the same bits as
+/// [`Modem::demodulate`], however the samples are split into blocks.
+pub trait StreamingModem: Modem {
+    /// Stream receiver type.
+    type Receiver: StreamReceiver + Send;
+    /// A receiver at the start of a stream.
+    fn receiver(&self) -> Self::Receiver;
 }
 
 /// Reference modem: non-coherent binary FSK at 100 baud, with tones at
@@ -183,6 +238,12 @@ impl ReferenceFsk {
         }
         re * re + im * im
     }
+
+    /// Decide one symbol that starts at sample `start` of the burst.
+    fn decide(&self, symbol: &[f64], start: usize) -> bool {
+        self.tone_energy(symbol, start, Self::ONE_HZ)
+            > self.tone_energy(symbol, start, Self::ZERO_HZ)
+    }
 }
 
 impl Modem for ReferenceFsk {
@@ -216,18 +277,47 @@ impl Modem for ReferenceFsk {
             .chunks_exact(sps)
             .take(bit_count)
             .enumerate()
-            .map(|(index, symbol)| {
-                let start = index * sps;
-                self.tone_energy(symbol, start, Self::ONE_HZ)
-                    > self.tone_energy(symbol, start, Self::ZERO_HZ)
-            })
+            .map(|(index, symbol)| self.decide(symbol, index * sps))
             .collect()
+    }
+}
+
+/// Stream receiver for [`ReferenceFsk`].
+#[derive(Clone, Debug)]
+pub struct FskReceiver {
+    modem: ReferenceFsk,
+    pending: Vec<f64>,
+    next_start: usize,
+}
+
+impl StreamReceiver for FskReceiver {
+    fn push(&mut self, samples: &[f64], bits: &mut Vec<bool>) {
+        let sps = self.modem.samples_per_symbol;
+        self.pending.extend_from_slice(samples);
+        let whole = self.pending.len() / sps * sps;
+        for symbol in self.pending[..whole].chunks_exact(sps) {
+            bits.push(self.modem.decide(symbol, self.next_start));
+            self.next_start += sps;
+        }
+        self.pending.drain(..whole);
+    }
+}
+
+impl StreamingModem for ReferenceFsk {
+    type Receiver = FskReceiver;
+
+    fn receiver(&self) -> FskReceiver {
+        FskReceiver {
+            modem: self.clone(),
+            pending: Vec::with_capacity(self.samples_per_symbol),
+            next_start: 0,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{measure, Modem, ReferenceFsk, Trial};
+    use super::{measure, prepare, Modem, ReferenceFsk, StreamReceiver, StreamingModem, Trial};
     use crate::channel::ChannelConfig;
     use crate::error::SimError;
 
@@ -268,6 +358,28 @@ mod tests {
             m.ber()
         );
         assert!((m.eb_n0_db().expect("snr") - eb_n0_db).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_stream_receiver_matches_the_batch_demodulator() {
+        let mut modem = ReferenceFsk::new(8000).expect("modem");
+        let mut config = ChannelConfig::clean(8000);
+        config.snr_db = Some(-12.0);
+        let trial = Trial {
+            bit_count: 500,
+            frame_bits: 50,
+            seed: 7,
+        };
+        let (burst, mut channel) = prepare(&mut modem, &config, trial).expect("prepare");
+        let rx = channel.run(&burst.tx);
+        let batch = modem.demodulate(&rx, burst.bits.len());
+        let mut receiver = modem.receiver();
+        let mut streamed = Vec::new();
+        for block in rx.chunks(37) {
+            receiver.push(block, &mut streamed);
+        }
+        assert_eq!(streamed, batch);
+        assert!(batch.iter().zip(&burst.bits).any(|(a, b)| a != b));
     }
 
     #[test]
