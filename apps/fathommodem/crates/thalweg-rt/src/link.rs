@@ -398,10 +398,16 @@ pub fn run_session(
     let cpu_start = thread_cpu_time();
     let profile = Profile::WIDE_2300;
     let power = reference_power(config.papr);
+    // A sample clock offset is between the two sound cards, so the
+    // called station hears the caller's clock off the other way.
+    let reverse = ChannelConfig {
+        clock_ppm: -config.channel.clock_ppm,
+        ..config.channel.clone()
+    };
     let paths = [
         Path::new(&config.channel, power, stream_seed(config.seed, 1), profile)
             .map_err(SessionError::Sim)?,
-        Path::new(&config.channel, power, stream_seed(config.seed, 2), profile)
+        Path::new(&reverse, power, stream_seed(config.seed, 2), profile)
             .map_err(SessionError::Sim)?,
     ];
     let mut a = Station::new(config.caller).map_err(SessionError::Link)?;

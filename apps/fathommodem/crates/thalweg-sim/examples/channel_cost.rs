@@ -47,7 +47,14 @@ fn configs(sample_rate: u32) -> Vec<(&'static str, ChannelConfig)> {
         ("awgn", noisy),
         ("poor fading + awgn", poor),
         ("poor + offset/drift + awgn", shifted),
-        ("poor + offset/drift + 2 qrm + awgn", everything),
+        ("poor + offset/drift + 2 qrm + awgn", everything.clone()),
+        (
+            "everything + 80 ppm sample clock",
+            ChannelConfig {
+                clock_ppm: 80.0,
+                ..everything
+            },
+        ),
     ]
 }
 

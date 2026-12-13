@@ -266,7 +266,13 @@ impl SimNet {
             let n = (from * self.nodes.len().max(64) + to) as u64 + 1;
             let seed = stream_seed(self.seed, n);
             let channel = self.paths.entry((from, to)).or_insert_with(|| {
-                Channel::new(&self.channel, power, seed).expect("checked settings")
+                // A sample clock offset is between two sound cards, so
+                // each station hears the other's clock off the other way.
+                let mut config = self.channel.clone();
+                if from > to {
+                    config.clock_ppm = -config.clock_ppm;
+                }
+                Channel::new(&config, power, seed).expect("checked settings")
             });
             let out = channel.process(&input);
             rx_audio.clear();

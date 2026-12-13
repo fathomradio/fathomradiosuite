@@ -400,3 +400,100 @@ fn robust_frames_are_found_where_wide_ones_are_not() {
     assert!(found[0] <= 1, "{found:?}");
     assert!(found[1] >= count - 1, "{found:?}");
 }
+
+/// Audio as a receiving sound card whose clock runs `ppm` parts per
+/// million fast would take it: sample `m` of the output is the input
+/// at time `m / (1 + ppm)`, from a Hann-windowed sinc of 48 taps.
+fn resample(audio: &[f32], ppm: f64) -> Vec<f32> {
+    const HALF: i64 = 24;
+    let ratio = 1.0 + ppm * 1e-6;
+    let len = (audio.len() as f64 * ratio) as usize;
+    (0..len)
+        .map(|m| {
+            let t = m as f64 / ratio;
+            let centre = t.floor() as i64;
+            let mut acc = 0.0;
+            for k in centre - HALF + 1..=centre + HALF {
+                let Some(&x) = usize::try_from(k).ok().and_then(|k| audio.get(k)) else {
+                    continue;
+                };
+                let d = t - k as f64;
+                let sinc = if d.abs() < 1e-9 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * d).sin() / (std::f64::consts::PI * d)
+                };
+                let window = 0.5 + 0.5 * (std::f64::consts::PI * d / HALF as f64).cos();
+                acc += f64::from(x) * sinc * window;
+            }
+            acc as f32
+        })
+        .collect()
+}
+
+#[test]
+fn long_frames_follow_a_sample_clock_offset() {
+    let mut rng = Rng(4242);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let mut h = header(Modulation::Qam16, 16, 0);
+    h.block_size = BlockSize::Long;
+    let mut audio = vec![0.0; 2000];
+    let mut sent = Vec::new();
+    for seq in 0..2u8 {
+        h.sequence = seq;
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+        sent.push(bits);
+    }
+    audio.extend(std::iter::repeat_n(0.0, 4000));
+    // Each frame is over 6 s long: at 400 ppm it ends ten baseband
+    // samples away from where its start puts it.
+    let seconds = frame_len(&h) as f64 / f64::from(crate::AUDIO_RATE);
+    assert!(seconds > 6.0, "{seconds}");
+    let power = mean_power(&audio[2000..audio.len() - 4000]);
+    for ppm in [-400.0, 400.0] {
+        let mut heard = resample(&audio, ppm);
+        add_noise(&mut heard, power, 25.0, &mut rng);
+        let mut rx = Receiver::new(Profile::WIDE_2300);
+        let mut frames = Vec::new();
+        for chunk in heard.chunks(160) {
+            rx.push(chunk, &mut frames);
+        }
+        assert_eq!(frames.len(), 2, "{ppm} ppm");
+        for (frame, bits) in frames.iter().zip(&sent) {
+            let e = errors(frame, bits);
+            assert!(e * 1000 < bits.len(), "{ppm} ppm: {e} errors");
+            assert!(
+                (f64::from(frame.clock_ppm) - ppm).abs() < 10.0,
+                "{ppm} ppm measured as {}",
+                frame.clock_ppm
+            );
+        }
+        let learned = rx.clock_ppm().expect("learned from the frames");
+        assert!((f64::from(learned) - ppm).abs() < 10.0, "{learned}");
+    }
+}
+
+#[test]
+fn block_size_does_not_change_the_result_with_a_clock_offset() {
+    let mut rng = Rng(515);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let mut audio = vec![0.0; 700];
+    for seq in 0..2u8 {
+        let h = header(Modulation::Qpsk, 6, seq);
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+    }
+    audio.extend(std::iter::repeat_n(0.0, 1500));
+    let power = mean_power(&audio);
+    let mut heard = resample(&audio, -250.0);
+    add_noise(&mut heard, power, 12.0, &mut rng);
+    let whole = receive(&heard);
+    let mut rx = Receiver::new(Profile::WIDE_2300);
+    let mut parts = Vec::new();
+    for chunk in heard.chunks(113) {
+        rx.push(chunk, &mut parts);
+    }
+    assert_eq!(whole.len(), 2);
+    assert_eq!(whole, parts);
+}

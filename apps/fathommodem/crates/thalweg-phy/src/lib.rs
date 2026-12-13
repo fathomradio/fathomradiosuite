@@ -40,6 +40,7 @@
 extern crate alloc;
 
 mod chest;
+mod clock;
 mod conv;
 pub mod error;
 mod frontend;

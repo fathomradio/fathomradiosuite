@@ -482,6 +482,7 @@ mod tests {
             position: 0,
             offset_hz: 0.0,
             end_offset_hz: 0.0,
+            clock_ppm: 0.0,
             snr_db: 30.0,
         }
     }

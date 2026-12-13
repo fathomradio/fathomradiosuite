@@ -23,6 +23,8 @@ pub enum SimError {
     BadSpread,
     /// The frequency offset or drift is not finite.
     BadOffset,
+    /// The sample clock offset is not finite or too large.
+    BadClock,
     /// An interferer frequency is outside (0, sample_rate / 2).
     BadInterfererFrequency,
     /// An interferer level is not finite.
@@ -55,6 +57,7 @@ impl fmt::Display for SimError {
             Self::BadDelay => "the path delay must be between 0 and 20 ms",
             Self::BadSpread => "the frequency spread must be between 0.01 and 50 Hz",
             Self::BadOffset => "the frequency offset and drift must be finite",
+            Self::BadClock => "the sample clock offset must be finite and at most 2000 ppm",
             Self::BadInterfererFrequency => {
                 "an interferer frequency must be above 0 Hz and below half the sample rate"
             }
