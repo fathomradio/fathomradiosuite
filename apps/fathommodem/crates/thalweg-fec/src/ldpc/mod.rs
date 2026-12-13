@@ -17,6 +17,15 @@
 //! gives the first one directly, and the rest follow in one pass. The
 //! information part has no 4-cycles at any lifting size; the tests check
 //! this.
+//!
+//! [`LdpcCode::with_increments`] extends a code with up to three
+//! increments of extra parity, for sending to a receiver that failed to
+//! decode the first transmission. Each increment adds 24 block rows that
+//! each check a few columns of the first transmission plus one new
+//! parity block of their own, so the extended codes are lower-rate
+//! protograph codes that contain the first transmission unchanged. The
+//! decoder treats an extended code like any other; an increment that
+//! has not arrived is passed as zero soft values.
 
 mod decode;
 mod tables;
@@ -32,6 +41,8 @@ use crate::error::{check_len, FecError};
 const BASE_COLUMNS: usize = 24;
 /// Lifting size the table shifts are given for.
 const TABLE_LIFT: usize = 96;
+/// Block rows, and block columns, in each increment of extra parity.
+const INCREMENT_ROWS: usize = BASE_COLUMNS;
 
 /// Code rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -131,17 +142,32 @@ pub(crate) struct Block {
     pub shift: u16,
 }
 
-/// One code: a rate and a block size, with its lifted base matrix.
+/// Extra parity increments a code can add to its first transmission.
+pub const MAX_INCREMENTS: usize = 3;
+
+/// One code: a rate and a block size, with its lifted base matrix, and
+/// optionally some increments of extra parity.
+///
+/// A code built with [`LdpcCode::new`] is the code of a first
+/// transmission. [`LdpcCode::with_increments`] adds up to
+/// [`MAX_INCREMENTS`] increments of extra parity, each as long as the
+/// first transmission. Each increment adds 24 block rows and 24 block
+/// columns: row `j` of increment `i` checks a few columns of the first
+/// transmission and parity block `j` of the increment, which takes part
+/// in no other check. The first transmission is unchanged, so the codes
+/// with 0 to 3 increments form a rate-compatible family: rate `r`, `r/2`,
+/// `r/3` and `r/4`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LdpcCode {
     rate: Rate,
     size: BlockSize,
+    increments: usize,
     /// Nonzero blocks of each block row, information columns first.
     rows: Vec<Vec<Block>>,
 }
 
 impl LdpcCode {
-    /// Build the code for `rate` and `size`.
+    /// Build the code for `rate` and `size`, without extra parity.
     #[must_use]
     pub fn new(rate: Rate, size: BlockSize) -> Self {
         let z = size.lift();
@@ -177,10 +203,51 @@ impl LdpcCode {
                 blocks.push(parity(row + 1, 0));
             }
         }
-        Self { rate, size, rows }
+        Self {
+            rate,
+            size,
+            increments: 0,
+            rows,
+        }
     }
 
-    /// Code rate.
+    /// Build the code for `rate` and `size` with `increments` increments
+    /// of extra parity, at most [`MAX_INCREMENTS`].
+    pub fn with_increments(
+        rate: Rate,
+        size: BlockSize,
+        increments: usize,
+    ) -> Result<Self, FecError> {
+        if increments > MAX_INCREMENTS {
+            return Err(FecError::Increments {
+                requested: increments,
+            });
+        }
+        let mut code = Self::new(rate, size);
+        let z = size.lift();
+        let table = tables::extension(rate);
+        for increment in 1..=increments {
+            for j in 0..INCREMENT_ROWS {
+                let entries = table[(increment - 1) * INCREMENT_ROWS + j];
+                let mut blocks: Vec<Block> = entries
+                    .iter()
+                    .map(|&(col, shift)| Block {
+                        col: u16::from(col),
+                        shift: (usize::from(shift) * z / TABLE_LIFT) as u16,
+                    })
+                    .collect();
+                blocks.push(Block {
+                    col: (increment * BASE_COLUMNS + j) as u16,
+                    shift: 0,
+                });
+                code.rows.push(blocks);
+            }
+        }
+        code.increments = increments;
+        Ok(code)
+    }
+
+    /// Code rate of the first transmission.
     #[must_use]
     pub fn rate(&self) -> Rate {
         self.rate
@@ -192,15 +259,29 @@ impl LdpcCode {
         self.size
     }
 
+    /// Increments of extra parity.
+    #[must_use]
+    pub fn increments(&self) -> usize {
+        self.increments
+    }
+
     /// Lifting size.
     #[must_use]
     pub fn lift(&self) -> usize {
         self.size.lift()
     }
 
-    /// Codeword length `n` in bits.
+    /// Codeword length `n` in bits: the first transmission and every
+    /// increment.
     #[must_use]
     pub fn codeword_bits(&self) -> usize {
+        (1 + self.increments) * self.size.codeword_bits()
+    }
+
+    /// Length in bits of the first transmission, and of each increment:
+    /// [`BlockSize::codeword_bits`].
+    #[must_use]
+    pub fn increment_bits(&self) -> usize {
         self.size.codeword_bits()
     }
 
@@ -222,6 +303,22 @@ impl LdpcCode {
         self.codeword_bits() / 8
     }
 
+    /// Length in bytes of the first transmission and of each increment.
+    #[must_use]
+    pub fn increment_bytes(&self) -> usize {
+        self.increment_bits() / 8
+    }
+
+    /// Every nonzero block of the base matrix as (block row, block
+    /// column, cyclic shift at this code's lifting size), row by row.
+    pub fn base_matrix(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+        self.rows.iter().enumerate().flat_map(|(row, blocks)| {
+            blocks
+                .iter()
+                .map(move |b| (row, usize::from(b.col), usize::from(b.shift)))
+        })
+    }
+
     /// Nonzero blocks of each block row.
     pub(crate) fn rows(&self) -> &[Vec<Block>] {
         &self.rows
@@ -234,7 +331,8 @@ impl LdpcCode {
 
     /// Encode `info` (packed, [`LdpcCode::info_bytes`] long) into
     /// `codeword` (packed, [`LdpcCode::codeword_bytes`] long). The
-    /// codeword starts with the information bits.
+    /// codeword starts with the information bits, then the parity bits
+    /// of the first transmission, then each increment in turn.
     pub fn encode(&self, info: &[u8], codeword: &mut [u8]) -> Result<(), FecError> {
         check_len(info.len(), self.info_bytes())?;
         check_len(codeword.len(), self.codeword_bytes())?;
@@ -246,7 +344,7 @@ impl LdpcCode {
 
         // Row sums of the information part, one block per row.
         let mut sums = vec![0u8; mb * z];
-        for (row, blocks) in self.rows.iter().enumerate() {
+        for (row, blocks) in self.rows[..mb].iter().enumerate() {
             let sum = &mut sums[row * z..][..z];
             for block in blocks.iter().filter(|b| usize::from(b.col) < kb) {
                 let column = &bits[usize::from(block.col) * z..][..z];
@@ -254,7 +352,8 @@ impl LdpcCode {
             }
         }
 
-        let (_, parity) = bits.split_at_mut(self.info_bits());
+        let (first_word, extra) = bits.split_at_mut(self.increment_bits());
+        let (_, parity) = first_word.split_at_mut(self.info_bits());
         let (first, rest) = parity.split_at_mut(z);
         // First parity block: the sum of every row.
         for row in sums.chunks_exact(z) {
@@ -277,8 +376,57 @@ impl LdpcCode {
             }
             previous.copy_from_slice(block);
         }
+        self.extend(first_word, &self.rows[mb..], extra);
         pack(&bits, codeword);
         Ok(())
+    }
+
+    /// Compute increment `increment` (1 to [`MAX_INCREMENTS`]) of the
+    /// extra parity of `first` and write it to `out`. `first` is a
+    /// packed first transmission, as [`LdpcCode::encode`] writes for a
+    /// code without increments, and `out` is as long. This works on a
+    /// code with any number of increments, so a sender can keep only
+    /// the first transmission and compute increments when asked for them.
+    pub fn encode_increment(
+        &self,
+        first: &[u8],
+        increment: usize,
+        out: &mut [u8],
+    ) -> Result<(), FecError> {
+        check_len(first.len(), self.increment_bytes())?;
+        check_len(out.len(), self.increment_bytes())?;
+        if increment == 0 || increment > MAX_INCREMENTS {
+            return Err(FecError::Increments {
+                requested: increment,
+            });
+        }
+        let code = Self::with_increments(self.rate, self.size, increment)?;
+        let n = self.increment_bits();
+        let mut bits = vec![0u8; 2 * n];
+        let (first_bits, extra) = bits.split_at_mut(n);
+        unpack(first, first_bits);
+        let rows = &code.rows[code.rows.len() - INCREMENT_ROWS..];
+        self.extend(first_bits, rows, extra);
+        pack(&bits[n..], out);
+        Ok(())
+    }
+
+    /// Fill the extra parity `extra` (one bit per byte, increments in
+    /// turn) from the first transmission `first` for the increment
+    /// block rows `rows`, each of which ends with its own parity block.
+    fn extend(&self, first: &[u8], rows: &[Vec<Block>], extra: &mut [u8]) {
+        let z = self.lift();
+        for (blocks, out) in rows.iter().zip(extra.chunks_exact_mut(z)) {
+            out.fill(0);
+            let Some((own, checked)) = blocks.split_last() else {
+                continue;
+            };
+            debug_assert!(usize::from(own.col) >= BASE_COLUMNS && own.shift == 0);
+            for block in checked {
+                let column = &first[usize::from(block.col) * z..][..z];
+                xor_rotated(out, column, usize::from(block.shift));
+            }
+        }
     }
 
     /// Whether the packed `codeword` satisfies every parity check.
@@ -332,7 +480,8 @@ pub(crate) fn pack(bits: &[u8], bytes: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{BlockSize, LdpcCode, Rate, BASE_COLUMNS};
+    use super::{BlockSize, LdpcCode, Rate, BASE_COLUMNS, MAX_INCREMENTS};
+    use crate::FecError;
 
     fn random_bytes(len: usize, seed: u64) -> Vec<u8> {
         let mut state = seed;
@@ -385,9 +534,11 @@ mod tests {
     /// differences, so the lifted graph has no 4-cycles.
     #[test]
     fn no_four_cycles() {
+        // Increment parity blocks sit in one row each, so only the
+        // columns of the first transmission can close a cycle.
         for size in BlockSize::ALL {
             for rate in Rate::ALL {
-                let code = LdpcCode::new(rate, size);
+                let code = LdpcCode::with_increments(rate, size, MAX_INCREMENTS).expect("code");
                 let z = code.lift() as i64;
                 let shift = |row: usize, col: u16| {
                     code.rows()[row]
@@ -453,6 +604,120 @@ mod tests {
             let weight: u32 = word.iter().map(|b| b.count_ones()).sum();
             assert!(weight >= 4, "bit {bit} weight {weight}");
         }
+    }
+
+    #[test]
+    fn increments_extend_the_first_transmission() {
+        for size in BlockSize::ALL {
+            for rate in Rate::ALL {
+                let first_code = LdpcCode::new(rate, size);
+                let info = random_bytes(first_code.info_bytes(), 7);
+                let mut first = vec![0; first_code.codeword_bytes()];
+                first_code.encode(&info, &mut first).expect("encode");
+                for increments in 1..=MAX_INCREMENTS {
+                    let code = LdpcCode::with_increments(rate, size, increments).expect("code");
+                    assert_eq!(code.increments(), increments);
+                    assert_eq!(code.info_bits(), first_code.info_bits());
+                    assert_eq!(code.increment_bits(), first_code.codeword_bits());
+                    assert_eq!(
+                        code.codeword_bits(),
+                        (1 + increments) * first_code.codeword_bits()
+                    );
+                    let mut word = vec![0; code.codeword_bytes()];
+                    code.encode(&info, &mut word).expect("encode");
+                    let n = code.increment_bytes();
+                    assert_eq!(&word[..n], &first[..], "{rate:?} {size:?}");
+                    assert!(code.is_codeword(&word).expect("check"), "{rate:?} {size:?}");
+                    // Each increment can be made from the first
+                    // transmission alone, by a code of any length.
+                    let mut out = vec![0; n];
+                    for increment in 1..=increments {
+                        first_code
+                            .encode_increment(&first, increment, &mut out)
+                            .expect("increment");
+                        assert_eq!(&word[increment * n..][..n], &out[..]);
+                    }
+                    let last = n * increments;
+                    word[last + 3] ^= 0x01;
+                    assert!(!code.is_codeword(&word).expect("check"));
+                }
+            }
+        }
+    }
+
+    /// The first bytes of each increment for a fixed message, as listed
+    /// in `docs/on-air-format.md`.
+    #[test]
+    fn increments_match_the_documented_vectors() {
+        let expected: [(Rate, [&str; 3]); 4] = [
+            (
+                Rate::R1_2,
+                [
+                    "5E C7 6B 0E 69 7B 0C 3A",
+                    "B1 90 D8 72 25 59 D6 F2",
+                    "5C 5D 0E B1 11 5B 47 96",
+                ],
+            ),
+            (
+                Rate::R2_3,
+                [
+                    "EE C7 B8 5D A7 86 40 51",
+                    "33 7A 73 5B 02 81 F0 23",
+                    "4C 58 31 45 7D 91 4E 4E",
+                ],
+            ),
+            (
+                Rate::R3_4,
+                [
+                    "92 18 6E 4D FF 68 F8 ED",
+                    "C4 F0 FC 62 FA C0 4C 7A",
+                    "F0 A8 45 3E 75 F4 C1 4B",
+                ],
+            ),
+            (
+                Rate::R5_6,
+                [
+                    "F2 00 E8 4B AD BB 3A 99",
+                    "89 B9 86 62 DE A5 B0 B1",
+                    "9B 42 23 C8 63 38 38 86",
+                ],
+            ),
+        ];
+        for (rate, vectors) in expected {
+            let code =
+                LdpcCode::with_increments(rate, BlockSize::Short, MAX_INCREMENTS).expect("code");
+            let info: Vec<u8> = (0..code.info_bytes())
+                .map(|i| (i as u8).wrapping_mul(37).wrapping_add(1))
+                .collect();
+            let mut word = vec![0; code.codeword_bytes()];
+            code.encode(&info, &mut word).expect("encode");
+            let n = code.increment_bytes();
+            for (increment, vector) in vectors.iter().enumerate() {
+                let head: String = word[(increment + 1) * n..][..8]
+                    .iter()
+                    .map(|b| format!("{b:02X} "))
+                    .collect();
+                assert_eq!(
+                    head.trim_end(),
+                    *vector,
+                    "{rate:?} increment {}",
+                    increment + 1
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_too_many_increments() {
+        let err = LdpcCode::with_increments(Rate::R1_2, BlockSize::Short, MAX_INCREMENTS + 1);
+        assert_eq!(err, Err(FecError::Increments { requested: 4 }));
+        let code = LdpcCode::new(Rate::R1_2, BlockSize::Short);
+        let first = vec![0; code.increment_bytes()];
+        let mut out = vec![0; code.increment_bytes()];
+        for bad in [0, MAX_INCREMENTS + 1] {
+            assert!(code.encode_increment(&first, bad, &mut out).is_err());
+        }
+        assert!(code.encode_increment(&first[1..], 1, &mut out).is_err());
     }
 
     #[test]

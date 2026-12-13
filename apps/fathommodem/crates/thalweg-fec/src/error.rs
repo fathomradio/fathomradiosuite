@@ -16,6 +16,12 @@ pub enum FecError {
     },
     /// An interleaver needs at least one codeword of at least one bit.
     EmptyInterleaver,
+    /// A code has at most [`crate::ldpc::MAX_INCREMENTS`] increments of
+    /// extra parity, numbered from 1.
+    Increments {
+        /// Increment, or number of increments, asked for.
+        requested: usize,
+    },
 }
 
 impl fmt::Display for FecError {
@@ -25,6 +31,11 @@ impl fmt::Display for FecError {
                 write!(f, "buffer holds {actual} items, expected {expected}")
             }
             Self::EmptyInterleaver => f.write_str("interleaver needs a non-empty frame"),
+            Self::Increments { requested } => write!(
+                f,
+                "increment {requested} is out of range; codes have at most {} increments",
+                crate::ldpc::MAX_INCREMENTS
+            ),
         }
     }
 }

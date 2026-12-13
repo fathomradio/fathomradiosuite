@@ -1,6 +1,6 @@
 # Thalweg on-air format, version 1
 
-This document defines what Thalweg sends on the air above the OFDM waveform: the frame header that every frame starts with, and what the codewords of each frame type carry. The test vectors at the end are checked by the round-trip tests in `thalweg-phy`, `thalweg-link` and `thalweg-broadcast`.
+This document defines what Thalweg sends on the air above the OFDM waveform: the frame header that every frame starts with, and what the codewords of each frame type carry. The test vectors at the end are checked by the round-trip tests in `thalweg-phy`, `thalweg-fec`, `thalweg-link` and `thalweg-broadcast`.
 
 The format is frozen at version 1. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
 
@@ -21,7 +21,7 @@ A frame is, in order: a synchronisation preamble, a reference symbol, three head
 
 The 48-bit frame header is coded with a rate 1/2 convolutional code, constraint length 7, generators 171 and 133 (octal), started in the zero state and flushed with 6 zero bits: 108 coded bits. The header symbols' 162 data carriers carry the coded bits in order and start again from the first when they run out, so 54 coded bits go out twice. Each slot is whitened and sent in BPSK.
 
-The payload is the frame's `blocks` LDPC codewords. Each codeword is its information bits followed by its parity bits, information bytes most significant bit first. The codewords are interleaved together by `thalweg-fec`'s interleaver for `blocks` codewords of that length, then whitened and mapped onto the payload carriers.
+The payload is the frame's `blocks` codeword slots. In a frame with redundancy version 0, each slot holds one LDPC codeword: its information bits followed by its parity bits, information bytes most significant bit first. In a frame with redundancy version 1 to 3, each slot instead holds that increment of extra parity for a codeword already sent (see [Extra parity](#extra-parity)); an increment is as long as the codeword. The slots are interleaved together by `thalweg-fec`'s interleaver for `blocks` codewords of that length, then whitened and mapped onto the payload carriers.
 
 ## Frame header
 
@@ -49,9 +49,17 @@ A receiver drops the frame if the CRC fails, the version is not 1, a field holds
 | Modulation | 0 BPSK, 1 QPSK, 2 16-QAM, 3 64-QAM |
 | Codeword length | 0 short (768 bits), 1 medium (1536 bits), 2 long (2304 bits) |
 | Code | 0 none (raw bits), 1 LDPC rate 1/2, 2 rate 2/3, 3 rate 3/4, 4 rate 5/6 |
-| Redundancy version | 0 a first transmission of each codeword; 1 to 3 are kept for sending extra parity of codewords already sent |
+| Redundancy version | 0 a first transmission of each codeword; 1 to 3 that increment of extra parity for codewords already sent |
 
-The LDPC codes are the quasi-cyclic codes in `thalweg-fec` (`crates/thalweg-fec/src/ldpc/`); the codeword length and code fields pick one. In this version every frame has redundancy version 0.
+The LDPC codes are the quasi-cyclic codes in `thalweg-fec` (`crates/thalweg-fec/src/ldpc/`); the codeword length and code fields pick one. Only ARQ data frames may have a redundancy version other than 0; a receiver drops a frame of any other type that has one.
+
+### Extra parity
+
+Each LDPC code can be extended by up to three increments of extra parity, so that a sender can answer a failed codeword with new parity bits instead of the same codeword again. The receiver keeps the soft values of the first transmission and decodes it together with every increment it has, as one longer code of rate `r/2`, `r/3` or `r/4` for a code of rate `r`. The first transmission is the same codeword whether or not increments follow, so the codes form a rate-compatible family and a frame with redundancy version 0 never changes.
+
+The codes are protograph codes. The first transmission's base matrix has 24 block columns. Each increment adds 24 block rows and 24 block columns. Block row `j` of increment `i` checks a few block columns of the first transmission, each with a cyclic shift, and block column `24 i + j`, with shift 0. That column takes part in no other check, so increment `i`'s parity block `j` is the sum of the checked columns of the first transmission, each rotated by its shift: bit `k` of the block is the sum of bits `(k + shift) mod z` of each checked column. The rows and shifts are the `EXTENSION_*` tables in `crates/thalweg-fec/src/ldpc/tables.rs`, made by `examples/ldpc_increment_search.rs`. Shifts are given for a lifting size of 96 and scale down as `shift * z / 96`, as for the first transmission. Increments are independent: a receiver that missed increment 1 can still use increment 2.
+
+A frame with redundancy version `i` has the same code and codeword length as the frame whose codewords it extends; its modulation and number of slots may differ. Which earlier codeword each slot extends is up to the frame type; for ARQ data frames it is defined by the link protocol, and in this version the link protocol sends no extra parity yet.
 
 The sequence number's meaning depends on the frame type:
 
@@ -306,3 +314,14 @@ From N0CALL to K1AMXT, port 7, the ASCII text `e2e4`, in one Fast codeword (96 b
 4E 30 43 41 4C 4C 00 00 00 00 4B 31 41 4D 58 54
 00 00 00 00 07 00 04 65 32 65 34 9C 3A 84 42 00
 ```
+
+### Extra parity
+
+Short codewords, rate as listed, with information byte `i` equal to `(37 i + 1) mod 256`. The first 8 bytes of each increment:
+
+| Code | Increment 1 | Increment 2 | Increment 3 |
+|---|---|---|---|
+| Rate 1/2 | `5E C7 6B 0E 69 7B 0C 3A` | `B1 90 D8 72 25 59 D6 F2` | `5C 5D 0E B1 11 5B 47 96` |
+| Rate 2/3 | `EE C7 B8 5D A7 86 40 51` | `33 7A 73 5B 02 81 F0 23` | `4C 58 31 45 7D 91 4E 4E` |
+| Rate 3/4 | `92 18 6E 4D FF 68 F8 ED` | `C4 F0 FC 62 FA C0 4C 7A` | `F0 A8 45 3E 75 F4 C1 4B` |
+| Rate 5/6 | `F2 00 E8 4B AD BB 3A 99` | `89 B9 86 62 DE A5 B0 B1` | `9B 42 23 C8 63 38 38 86` |
