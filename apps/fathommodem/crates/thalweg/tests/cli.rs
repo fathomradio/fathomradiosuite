@@ -217,3 +217,84 @@ fn sim_rejects_bad_ofdm_settings() {
         assert!(!output.status.success(), "{args:?}");
     }
 }
+
+fn broadcast_file(name: &str, contents: &[u8]) -> String {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, contents).expect("write test file");
+    path.to_str().expect("utf-8 path").to_string()
+}
+
+#[test]
+fn sim_broadcasts_a_file_over_ofdm() {
+    let text = b"N0CALL test bulletin for grid FN31.\n".repeat(60);
+    let path = broadcast_file("bulletin.txt", &text);
+    let args = [
+        "sim",
+        "--modem",
+        "ofdm",
+        "--fec",
+        "1/2",
+        "--channel",
+        "moderate",
+        "--snr-db",
+        "-10,20",
+        "--broadcast",
+        path.as_str(),
+        "--sign",
+        "--repair",
+        "40",
+        "--csv",
+    ];
+    let output = run(&args);
+    assert!(output.status.success(), "exit {}", output.status);
+    let text = String::from_utf8(output.stdout).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].starts_with("snr_db,packets_sent,packets_received"));
+    // Nothing gets through at -10 dB; at 20 dB the file comes back whole
+    // with a valid signature.
+    assert!(lines[1].contains(",not recovered,"), "{}", lines[1]);
+    let fields: Vec<&str> = lines[2].split(',').collect();
+    assert_eq!(fields.len(), 10, "{}", lines[2]);
+    assert_eq!(fields[5], "ok", "{}", lines[2]);
+    assert_eq!(fields[9], "valid", "{}", lines[2]);
+
+    let mut single = vec!["--single-thread"];
+    single.extend_from_slice(&args);
+    let output = run(&single);
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), text);
+}
+
+#[test]
+fn sim_rejects_bad_broadcast_settings() {
+    let path = broadcast_file("small.bin", b"abc");
+    let missing = broadcast_file("gone.bin", b"");
+    std::fs::remove_file(&missing).expect("remove");
+    for args in [
+        &["sim", "--broadcast", path.as_str()][..],
+        &["sim", "--fec", "1/2", "--broadcast", missing.as_str()][..],
+        &[
+            "sim",
+            "--fec",
+            "1/2",
+            "--broadcast",
+            path.as_str(),
+            "--packet-codewords",
+            "0",
+        ][..],
+        &[
+            "sim",
+            "--fec",
+            "1/2",
+            "--broadcast",
+            path.as_str(),
+            "--station",
+            "N0 CALL",
+        ][..],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(!output.stderr.is_empty());
+    }
+}

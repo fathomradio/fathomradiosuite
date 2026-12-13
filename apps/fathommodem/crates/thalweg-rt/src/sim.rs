@@ -200,7 +200,7 @@ pub fn measure_pipelined<M: StreamingModem>(
 
 /// Run a pipeline from `source`, paced at `pace` times real time when
 /// given.
-fn run_paced<A, B, C>(
+pub(crate) fn run_paced<A, B, C>(
     source: ChannelSource,
     a: A,
     b: B,
@@ -319,6 +319,10 @@ impl Modem for CodedFsk {
 impl CodedModem for CodedFsk {
     type Receiver = FskSoftReceiver;
 
+    fn code(&self) -> &LdpcCode {
+        &self.code
+    }
+
     fn soft_receiver(&self) -> FskSoftReceiver {
         self.fsk.soft_receiver()
     }
@@ -350,6 +354,8 @@ impl SoftReceiver for FskSoftReceiver {
 pub trait CodedModem: Modem {
     /// Soft-decision stream receiver.
     type Receiver: SoftReceiver;
+    /// The LDPC code.
+    fn code(&self) -> &LdpcCode;
     /// A soft-decision receiver at the start of a stream.
     fn soft_receiver(&self) -> Self::Receiver;
     /// Coded bits on the air for `bit_count` information bits.

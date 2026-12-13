@@ -4,19 +4,26 @@
 //!
 //! `sim` runs the channel simulator and the measurement harness through
 //! the threaded receive pipeline, for the OFDM modem or the reference
-//! FSK modem, with or without the LDPC code. `tx-file`, `rx`, and `serve` are
-//! accepted and do not run the modem yet.
+//! FSK modem, with or without the LDPC code. With `--broadcast FILE` it
+//! sends a file as a fountain-coded broadcast instead and reports
+//! whether, and how soon, the receiver got it back. `tx-file`, `rx`, and
+//! `serve` are accepted and do not run the modem yet.
 
 #![forbid(unsafe_code)]
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use thalweg_broadcast::{BuildOptions, SignatureStatus, SigningKey, HEADER_LEN};
 use thalweg_fec::{BlockSize, LdpcCode, Rate};
 use thalweg_phy::{Modulation, PaprControl};
+use thalweg_rt::broadcast::{measure_broadcast, packet_stream, BroadcastResult};
 use thalweg_rt::ofdm::{CodedOfdm, OfdmModem, OfdmSettings};
-use thalweg_rt::sim::{measure_coded_pipelined, measure_pipelined, CodedFsk, DecodeStats};
+use thalweg_rt::sim::{
+    measure_coded_pipelined, measure_pipelined, CodedFsk, CodedModem, DecodeStats,
+};
 use thalweg_rt::{OverrunEvent, PipelineReport, RuntimeConfig, Threading};
 use thalweg_sim::{
     channel::DEFAULT_NOISE_BANDWIDTH_HZ, Channel, ChannelConfig, FadingParams, Interferer, Keying,
@@ -256,6 +263,39 @@ struct SimArgs {
     /// simulator runs as fast as the receiver takes audio.
     #[arg(long, value_name = "SPEED")]
     pace: Option<f64>,
+    #[command(flatten)]
+    broadcast: BroadcastArgs,
+}
+
+#[derive(Args)]
+struct BroadcastArgs {
+    /// Send this file as a fountain-coded broadcast instead of random
+    /// bits, and report when the receiver recovered it. Needs --fec.
+    #[arg(long, value_name = "FILE")]
+    broadcast: Option<PathBuf>,
+    /// Repair packets to send, as a percentage of the packets that carry
+    /// the file once.
+    #[arg(long, value_name = "PERCENT", default_value_t = 50)]
+    repair: u32,
+    /// Codewords per broadcast packet. A packet is lost when any of its
+    /// codewords fails to decode, so longer packets save header bytes
+    /// on good channels and lose more on poor ones.
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    packet_codewords: usize,
+    /// Callsign of the sending station, sent in plain text with the file.
+    #[arg(long, value_name = "CALL", default_value = "N0CALL")]
+    station: String,
+    /// Send the file without zstd compression.
+    #[arg(long)]
+    no_compress: bool,
+    /// Sign the broadcast with an ed25519 key made from --seed, so the
+    /// receiver's signature check is exercised. Signing never encrypts.
+    #[arg(long)]
+    sign: bool,
+    /// Fountain decoder threads. Defaults to the available cores, at
+    /// most 2; --single-thread decodes on the pipeline's thread.
+    #[arg(long, value_name = "N")]
+    fountain_threads: Option<usize>,
 }
 
 fn parse_interferer(text: &str) -> Result<(f64, f64), String> {
@@ -520,6 +560,9 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
         }
     }
     let mut modem = SimModem::new(args)?;
+    if args.broadcast.broadcast.is_some() && modem.code().is_none() {
+        return Err("--broadcast needs a code: add --fec".into());
+    }
     let mut config = ChannelConfig::clean(args.sample_rate);
     config.fading = fading;
     config.offset_hz = args.offset_hz;
@@ -548,6 +591,9 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             .decode_threads
             .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4))),
     };
+    if args.broadcast.broadcast.is_some() {
+        return run_broadcast(args, &mut modem, &mut config, threading, workers);
+    }
 
     if args.csv {
         let mut header = String::from(
@@ -609,6 +655,257 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A file ready to broadcast in the simulator.
+struct BroadcastPlan {
+    name: String,
+    contents: Vec<u8>,
+    data_len: usize,
+    compressed: bool,
+    public_key: Option<[u8; 32]>,
+    blocks: usize,
+    symbols: usize,
+    symbol_size: usize,
+    packets: u64,
+    stream: Vec<u8>,
+}
+
+impl BroadcastPlan {
+    fn new(args: &SimArgs, info_bytes: usize) -> Result<Self, String> {
+        let b = &args.broadcast;
+        let path = b.broadcast.as_ref().expect("broadcast mode");
+        let contents =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("the file name is not valid UTF-8")?
+            .to_string();
+        if b.packet_codewords == 0 {
+            return Err("--packet-codewords must be at least 1".into());
+        }
+        let packet_len = b.packet_codewords * info_bytes;
+        if packet_len <= HEADER_LEN || packet_len - HEADER_LEN > usize::from(u16::MAX) {
+            return Err("--packet-codewords gives no room for a packet".into());
+        }
+        let symbol_size = packet_len - HEADER_LEN;
+        // A test key, the same for every run with this seed.
+        let mut seed = [0u8; 32];
+        for (i, chunk) in seed.chunks_mut(8).enumerate() {
+            chunk.copy_from_slice(&(args.seed ^ ((i as u64 + 1) * 1_000_003)).to_le_bytes());
+        }
+        let key = SigningKey::from_seed(&seed);
+        let options = BuildOptions {
+            compress: !b.no_compress,
+            signing_key: b.sign.then_some(&key),
+        };
+        let (data, flags) = thalweg_broadcast::build(&contents, &name, &b.station, options)
+            .map_err(|e| e.to_string())?;
+        let transfer_id = (args.seed as u32) ^ 0x7417_0001;
+        let mut sender = thalweg_broadcast::Sender::new(transfer_id, &data, flags, symbol_size)
+            .map_err(|e| format!("cannot send this file: {e:?}"))?;
+        let packets = sender.packets_for(b.repair);
+        let blocks = sender.layout().blocks();
+        let rounds = packets / blocks as u64;
+        let stream = packet_stream(&mut [&mut sender], rounds, info_bytes);
+        Ok(Self {
+            name,
+            data_len: data.len(),
+            compressed: flags.bits() & thalweg_broadcast::HeaderFlags::COMPRESSED != 0,
+            public_key: b.sign.then(|| key.public_key()),
+            blocks,
+            symbols: sender.layout().symbols(),
+            symbol_size,
+            packets,
+            stream,
+            contents,
+        })
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn broadcast_point<M: CodedModem>(
+    modem: &mut M,
+    plan: &BroadcastPlan,
+    config: &ChannelConfig,
+    args: &SimArgs,
+    runtime: &RuntimeConfig,
+    workers: usize,
+    fountain_workers: usize,
+) -> Result<(BroadcastResult, PipelineReport), SimError> {
+    measure_broadcast(
+        modem,
+        &plan.stream,
+        plan.packets,
+        config,
+        args.seed,
+        runtime,
+        workers,
+        fountain_workers,
+        args.pace,
+        &log_overrun,
+    )
+}
+
+fn run_broadcast(
+    args: &SimArgs,
+    modem: &mut SimModem,
+    config: &mut ChannelConfig,
+    threading: Threading,
+    workers: usize,
+) -> Result<(), String> {
+    let info_bytes = modem.info_bits().expect("coded") / 8;
+    let plan = BroadcastPlan::new(args, info_bytes)?;
+    let fountain_workers = match threading {
+        Threading::Single => 0,
+        Threading::Threaded => args
+            .broadcast
+            .fountain_threads
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(2))),
+    };
+    let fading = config.fading;
+    if args.csv {
+        println!("snr_db,packets_sent,packets_received,packets_lost,symbols_used,recovered,time_s,airtime_s,goodput_bps,signature");
+    } else {
+        println!("channel: {}", args.describe_channel(fading));
+        println!("modem: {}", modem.describe(args.sample_rate));
+        if let Some((rate, bits, depth, iterations)) = modem.code() {
+            let (num, den) = rate.fraction();
+            println!(
+                "code: LDPC rate {num}/{den}, {bits} bits per codeword, interleaved {depth} deep, at most {iterations} iterations, {} decoder thread(s)",
+                workers.max(1)
+            );
+        }
+        let signing = plan.public_key.map_or("unsigned".to_string(), |key| {
+            format!("signed by test key {}", hex(&key[..8]))
+        });
+        println!(
+            "broadcast: {} ({} bytes), {} bytes to send{}, {signing}, station {}",
+            plan.name,
+            plan.contents.len(),
+            plan.data_len,
+            if plan.compressed { " after zstd" } else { "" },
+            args.broadcast.station,
+        );
+        println!(
+            "fountain: {} symbols of {} bytes in {} block(s), {} packets ({}% repair) of {} codeword(s), {} decoder thread(s)",
+            plan.symbols,
+            plan.symbol_size,
+            plan.blocks,
+            plan.packets,
+            args.broadcast.repair,
+            args.broadcast.packet_codewords,
+            fountain_workers.max(1),
+        );
+        println!();
+        println!(
+            "{:>7} {:>7} {:>7} {:>6} {:>6} {:>11} {:>9} {:>9}  result",
+            "SNR dB", "sent", "rcvd", "lost", "used", "recovered s", "air s", "file b/s"
+        );
+    }
+    let runtime = RuntimeConfig {
+        threading,
+        ..RuntimeConfig::default()
+    };
+    let mut total: Option<PipelineReport> = None;
+    let mut audio_s = 0.0;
+    for &snr_db in &args.snr_db {
+        config.snr_db = Some(snr_db);
+        let point = match modem {
+            SimModem::CodedFsk(m) => broadcast_point(
+                m.as_mut(),
+                &plan,
+                config,
+                args,
+                &runtime,
+                workers,
+                fountain_workers,
+            ),
+            SimModem::CodedOfdm(m) => broadcast_point(
+                m.as_mut(),
+                &plan,
+                config,
+                args,
+                &runtime,
+                workers,
+                fountain_workers,
+            ),
+            SimModem::Fsk(_) | SimModem::Ofdm(_) => unreachable!("checked for a code"),
+        };
+        let (result, report) = point.map_err(|e| e.to_string())?;
+        print_broadcast_row(snr_db, &plan, &result, args.csv);
+        audio_s += result.airtime_s;
+        match total.as_mut() {
+            Some(total) => total.merge(&report),
+            None => total = Some(report),
+        }
+    }
+    if let Some(report) = total.filter(|_| args.cpu) {
+        let text = cpu_report(&report, audio_s);
+        if args.csv {
+            eprint!("{text}");
+        } else {
+            println!();
+            print!("{text}");
+        }
+    }
+    Ok(())
+}
+
+fn print_broadcast_row(snr_db: f64, plan: &BroadcastPlan, result: &BroadcastResult, csv: bool) {
+    let stats = &result.stats;
+    let got = result.received.first();
+    let (outcome, signature) = match got.map(|r| &r.completed.result) {
+        None => ("not recovered".to_string(), "-"),
+        Some(Err(e)) => (format!("failed: {e}"), "-"),
+        Some(Ok(file)) => {
+            let outcome = if file.contents == plan.contents && file.name == plan.name {
+                "ok"
+            } else {
+                "wrong file"
+            };
+            let signature = match file.signature {
+                SignatureStatus::Unsigned => "unsigned",
+                SignatureStatus::Valid(_) => "valid",
+                SignatureStatus::Invalid(_) => "INVALID",
+            };
+            (outcome.to_string(), signature)
+        }
+    };
+    let time = got.map(|r| r.time_s);
+    let goodput = time.map_or(0.0, |t| plan.contents.len() as f64 * 8.0 / t);
+    let time_text = time.map_or("-".to_string(), |t| format!("{t:.1}"));
+    if csv {
+        println!(
+            "{snr_db},{},{},{},{},{},{},{:.1},{goodput:.1},{signature}",
+            result.packets_sent,
+            stats.deframe.packets,
+            stats.deframe.lost_packets,
+            stats.useful,
+            outcome,
+            time.map_or("-".to_string(), |t| format!("{t:.2}")),
+            result.airtime_s,
+        );
+    } else {
+        let outcome = if signature == "-" || signature == "unsigned" {
+            outcome
+        } else {
+            format!("{outcome}, signature {signature}")
+        };
+        println!(
+            "{snr_db:>7.1} {:>7} {:>7} {:>6} {:>6} {time_text:>11} {:>9.1} {goodput:>9.1}  {outcome}",
+            result.packets_sent,
+            stats.deframe.packets,
+            stats.deframe.lost_packets,
+            stats.useful,
+            result.airtime_s,
+        );
+    }
 }
 
 fn log_overrun(event: OverrunEvent) {
