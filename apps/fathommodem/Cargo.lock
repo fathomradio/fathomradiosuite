@@ -163,6 +163,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "thalweg-fec",
+ "thalweg-phy",
  "thalweg-rt",
  "thalweg-sim",
 ]
@@ -193,12 +194,18 @@ version = "0.1.0"
 [[package]]
 name = "thalweg-phy"
 version = "0.1.0"
+dependencies = [
+ "libm",
+ "thalweg-dsp",
+ "thalweg-fec",
+]
 
 [[package]]
 name = "thalweg-rt"
 version = "0.1.0"
 dependencies = [
  "thalweg-fec",
+ "thalweg-phy",
  "thalweg-sim",
 ]
 

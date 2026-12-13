@@ -29,6 +29,7 @@
 
 pub mod cpu;
 pub mod fec;
+pub mod ofdm;
 mod pipeline;
 pub mod sim;
 mod stage;

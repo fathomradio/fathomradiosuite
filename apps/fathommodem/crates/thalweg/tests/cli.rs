@@ -175,3 +175,45 @@ fn sim_rejects_bad_fec_settings() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+#[test]
+fn sim_runs_the_ofdm_modem() {
+    let output = run(&[
+        "sim",
+        "--modem",
+        "ofdm",
+        "--modulation",
+        "16qam",
+        "--fec",
+        "1/2",
+        "--interleave",
+        "2",
+        "--channel",
+        "moderate",
+        "--snr-db",
+        "25",
+        "--bits",
+        "4608",
+        "--csv",
+    ]);
+    assert!(output.status.success(), "exit {}", output.status);
+    let text = String::from_utf8(output.stdout).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    let fields: Vec<&str> = lines[1].split(',').collect();
+    assert_eq!(fields.len(), 12, "{}", lines[1]);
+    // No bit errors at 25 dB.
+    assert_eq!(fields[3], "0", "{}", lines[1]);
+}
+
+#[test]
+fn sim_rejects_bad_ofdm_settings() {
+    for args in [
+        &["sim", "--modem", "ofdm", "--sample-rate", "48000"][..],
+        &["sim", "--modem", "ofdm", "--interleave", "32"][..],
+        &["sim", "--modem", "ofdm", "--papr-clip-db", "-1"][..],
+    ] {
+        let output = run(args);
+        assert!(!output.status.success(), "{args:?}");
+    }
+}

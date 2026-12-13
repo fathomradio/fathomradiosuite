@@ -8,6 +8,7 @@ description = "Threaded receive and transmit runtime for Thalweg."
 
 [dependencies]
 thalweg-fec = { path = "../thalweg-fec" }
+thalweg-phy = { path = "../thalweg-phy" }
 thalweg-sim = { path = "../thalweg-sim" }
 
 [lints]
