@@ -149,3 +149,25 @@ fn a_strong_carrier_on_a_pilot_is_left_out() {
     let m = measure(&mut modem, &config, trial).expect("measure");
     assert_eq!(m.bit_errors, 0);
 }
+
+#[test]
+fn long_frames_survive_a_sample_clock_offset() {
+    // Frames of 24 long codewords are about 19 s; at 300 ppm the last
+    // symbols arrive 23 baseband samples late, beyond the cyclic prefix.
+    let mut modem = coded(Modulation::Qpsk, Rate::R1_2, 24);
+    for ppm in [300.0, -300.0] {
+        let mut config = config(Some(Profile::Moderate), 12.0);
+        config.clock_ppm = ppm;
+        let trial = Trial {
+            bit_count: 2 * modem.frame_info_bits(),
+            frame_bits: 1152,
+            seed: 3,
+        };
+        let batch = measure(&mut modem, &config, trial).expect("batch");
+        assert_eq!(batch.bit_errors, 0, "{ppm} ppm");
+        let (streamed, _, _) =
+            measure_coded_pipelined(&mut modem, &config, trial, &single(), 0, None, &quiet)
+                .expect("streamed");
+        assert_eq!(streamed, batch, "{ppm} ppm");
+    }
+}

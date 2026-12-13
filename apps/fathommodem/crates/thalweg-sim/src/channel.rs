@@ -3,7 +3,7 @@
 //! The full simulated HF channel for real audio samples.
 //!
 //! Stages run in this order: fading, frequency offset and drift, QRM,
-//! then AWGN. Fading and the frequency shift act on the analytic signal,
+//! the sample clock offset between the two sound cards, then AWGN. Fading and the frequency shift act on the analytic signal,
 //! so the input is converted with a Hilbert transformer first and only
 //! the real part is kept afterwards. When neither stage is in use the
 //! conversion is skipped.
@@ -14,6 +14,7 @@
 //! fade lowers the instantaneous SNR as it would on the air.
 
 use crate::awgn::AwgnChannel;
+use crate::clock::SampleClock;
 use crate::complex::Complex;
 use crate::error::SimError;
 use crate::hilbert::AnalyticSignal;
@@ -40,6 +41,9 @@ pub struct ChannelConfig {
     pub offset_hz: f64,
     /// Change of the offset per second, in hertz.
     pub drift_hz_per_s: f64,
+    /// How far the receiving sound card's sample clock runs fast
+    /// against the transmitting card's, in parts per million.
+    pub clock_ppm: f64,
     /// Interfering carriers.
     pub interferers: Vec<Interferer>,
     /// SNR in dB in `noise_bandwidth_hz`, or `None` for no noise.
@@ -57,6 +61,7 @@ impl ChannelConfig {
             fading: None,
             offset_hz: 0.0,
             drift_hz_per_s: 0.0,
+            clock_ppm: 0.0,
             interferers: Vec::new(),
             snr_db: None,
             noise_bandwidth_hz: DEFAULT_NOISE_BANDWIDTH_HZ,
@@ -78,6 +83,7 @@ pub struct Channel {
     fading: Option<WattersonChannel>,
     shift: Option<FrequencyShift>,
     qrm: Qrm,
+    clock: Option<SampleClock>,
     awgn: Option<AwgnChannel>,
 }
 
@@ -123,6 +129,9 @@ impl Channel {
             config.sample_rate,
             derive_seed(seed, 2),
         )?;
+        let clock = (config.clock_ppm != 0.0)
+            .then(|| SampleClock::new(config.clock_ppm))
+            .transpose()?;
         let awgn = config
             .snr_db
             .map(|snr_db| {
@@ -142,6 +151,7 @@ impl Channel {
             fading,
             shift,
             qrm,
+            clock,
             awgn,
         })
     }
@@ -150,11 +160,14 @@ impl Channel {
     #[must_use]
     pub fn latency(&self) -> usize {
         self.analytic.as_ref().map_or(0, AnalyticSignal::latency)
+            + self.clock.as_ref().map_or(0, SampleClock::latency)
     }
 
-    /// Pass a block of samples through the channel. The output has the
-    /// same length and lags the input by [`Channel::latency`] samples.
-    /// Call repeatedly to stream.
+    /// Pass a block of samples through the channel. The output lags the
+    /// input by [`Channel::latency`] samples. It has the same length,
+    /// unless the sample clocks differ: then it has as many samples as
+    /// the receiving card's clock takes in the same time. Call
+    /// repeatedly to stream.
     pub fn process(&mut self, input: &[f64]) -> Vec<f64> {
         let mut output = match self.analytic.as_mut() {
             Some(analytic) => input
@@ -173,6 +186,11 @@ impl Channel {
             None => input.to_vec(),
         };
         self.qrm.apply(&mut output);
+        if let Some(clock) = self.clock.as_mut() {
+            let mut clocked = Vec::with_capacity(output.len() + output.len() / 256 + 2);
+            clock.process(&output, &mut clocked);
+            output = clocked;
+        }
         if let Some(awgn) = self.awgn.as_mut() {
             awgn.apply(&mut output);
         }
@@ -180,16 +198,17 @@ impl Channel {
     }
 
     /// Pass a whole burst through the channel and return output aligned
-    /// with the input, with the same length. The converter latency is
-    /// removed. The second fading path's tail past the end of the burst
-    /// is cut off.
+    /// with the input. The converter latency is removed. The output has
+    /// the same length as the input, or with a sample clock offset as
+    /// many samples as the receiving clock takes in the same time. The
+    /// second fading path's tail past the end of the burst is cut off.
     pub fn run(&mut self, input: &[f64]) -> Vec<f64> {
         let latency = self.latency();
         let mut padded = Vec::with_capacity(input.len() + latency);
         padded.extend_from_slice(input);
         padded.resize(input.len() + latency, 0.0);
         let mut output = self.process(&padded);
-        output.drain(..latency);
+        output.drain(..latency.min(output.len()));
         output
     }
 }
@@ -260,6 +279,27 @@ mod tests {
     }
 
     #[test]
+    fn clock_offset_changes_the_sample_count() {
+        let mut config = ChannelConfig::clean(8000);
+        config.clock_ppm = -500.0;
+        let mut channel = Channel::new(&config, 0.5, 1).expect("channel");
+        let input = tone(1000.0, 8000, 8000);
+        let mut count = 0;
+        for _ in 0..10 {
+            count += channel.process(&input).len();
+        }
+        assert!(
+            (count as f64 - 80_000.0 * (1.0 - 500e-6)).abs() < 2.0,
+            "{count}"
+        );
+        let mut config = ChannelConfig::clean(8000);
+        config.clock_ppm = 1000.0;
+        let mut channel = Channel::new(&config, 0.5, 1).expect("channel");
+        let len = channel.run(&input).len();
+        assert!((len as f64 - 8008.0).abs() < 2.0, "{len}");
+    }
+
+    #[test]
     fn rejects_bad_configuration() {
         let config = ChannelConfig::clean(4000);
         assert_eq!(
@@ -277,6 +317,12 @@ mod tests {
         assert_eq!(
             Channel::new(&config, 1.0, 1).err(),
             Some(SimError::BadOffset)
+        );
+        let mut config = ChannelConfig::clean(8000);
+        config.clock_ppm = f64::NAN;
+        assert_eq!(
+            Channel::new(&config, 1.0, 1).err(),
+            Some(SimError::BadClock)
         );
         assert_eq!(
             Channel::new(&ChannelConfig::clean(8000), 1.0, 0).err(),

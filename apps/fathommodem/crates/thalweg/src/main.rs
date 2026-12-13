@@ -227,6 +227,15 @@ struct SimArgs {
         allow_negative_numbers = true
     )]
     drift_hz_per_s: f64,
+    /// Sample clock offset between the sound cards: how far the
+    /// receiving card runs fast, in parts per million.
+    #[arg(
+        long,
+        value_name = "PPM",
+        default_value_t = 0.0,
+        allow_negative_numbers = true
+    )]
+    clock_ppm: f64,
     /// Steady interfering carrier as FREQ_HZ:LEVEL_DB, relative to the
     /// signal. Repeat for more carriers.
     #[arg(long, value_name = "FREQ:DB", value_parser = parse_interferer)]
@@ -424,6 +433,9 @@ impl SimArgs {
             "; offset {} Hz, drift {} Hz/s",
             self.offset_hz, self.drift_hz_per_s
         ));
+        if self.clock_ppm != 0.0 {
+            text.push_str(&format!("; sample clock {} ppm", self.clock_ppm));
+        }
         for (freq, level) in &self.qrm {
             text.push_str(&format!("; carrier {freq} Hz at {level} dB"));
         }
@@ -620,6 +632,7 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     config.fading = fading;
     config.offset_hz = args.offset_hz;
     config.drift_hz_per_s = args.drift_hz_per_s;
+    config.clock_ppm = args.clock_ppm;
     config.interferers = args.interferers();
     config.noise_bandwidth_hz = args.noise_bandwidth_hz;
     let frame_bits = args
