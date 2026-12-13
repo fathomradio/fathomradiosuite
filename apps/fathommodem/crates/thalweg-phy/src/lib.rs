@@ -9,26 +9,33 @@
 //! 2800 Hz, plus a robust low-SNR profile. The 2300 Hz profile is
 //! implemented: 73 carriers 31.25 Hz apart around 1500 Hz, 32 ms
 //! symbols with a 5 ms cyclic prefix, BPSK to 64-QAM, 1459 to 8757
-//! bit/s before coding.
+//! bit/s before coding. So is the robust profile, on the same carriers:
+//! a preamble twice as long, eight header symbols that send the coded
+//! header four times on different carriers, and three increments of
+//! extra parity after every codeword (see [`Profile::ROBUST_2300`]).
 //!
 //! A frame on the air is:
 //!
-//! 1. a synchronisation preamble of six identical 16 ms periods, for
+//! 1. a synchronisation preamble of identical 16 ms periods, for
 //!    detection, coarse timing and the fractional frequency offset;
 //! 2. a reference symbol of known QPSK on every carrier, for timing,
 //!    the whole frequency offset and the first channel estimate;
-//! 3. three header symbols carrying the [`FrameHeader`] in BPSK, protected
-//!    by a rate 1/2 convolutional code;
+//! 3. header symbols carrying the [`FrameHeader`] in BPSK, protected by
+//!    a rate 1/2 convolutional code;
 //! 4. the payload symbols, with a pilot on every fourth carrier and the
 //!    band edges;
 //! 5. a short silence.
 //!
+//! The profile sets the number of preamble periods and header symbols.
+//!
 //! [`Transmitter`] builds frames and [`Receiver`] finds and demodulates
 //! them from a stream of audio, giving log-likelihood ratios for the
 //! FEC decoder. Both are `no_std`, single-threaded and deterministic.
-//! Running several profiles side by side, for automatic mode detection,
-//! means running one [`Receiver`] per entry of [`ProfileId::ALL`] on
-//! the same audio; that belongs to the threaded runtime.
+//! Both handle every profile that shares the carriers of the one they
+//! were made for, so one receiver hears frames of the 2300 Hz and the
+//! robust profiles alike. Profiles with other carriers, for automatic
+//! mode detection, will need one [`Receiver`] each on the same audio;
+//! that belongs to the threaded runtime.
 
 extern crate alloc;
 

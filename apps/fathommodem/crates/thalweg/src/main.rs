@@ -995,12 +995,15 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
             .take(usize::from(args.session.top_mode) + 1)
         {
             let (num, den) = m.rate.fraction();
+            let extra = m.code().2;
             println!(
-                "  {i}: {} rate {num}/{den}, {} x {} bits per frame, {:.0} bit/s on the air, from {} dB",
+                "  {i}: {}{} rate {num}/{}, {} x {} bits per frame, {:.0} bit/s on the air, from {} dB",
+                if extra > 0 { "robust " } else { "" },
                 m.modulation.name(),
+                den * (1 + extra as u32),
                 m.blocks,
-                m.block_size.codeword_bits(),
-                m.info_rate_bps(&profile),
+                m.block_size.codeword_bits() * (1 + extra),
+                m.info_rate_bps(),
                 if i == 0 {
                     "-".to_string()
                 } else {

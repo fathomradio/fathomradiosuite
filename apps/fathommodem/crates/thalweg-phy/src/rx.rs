@@ -3,14 +3,16 @@
 //! The receiver: audio in, frames of soft bits out.
 //!
 //! The receiver takes audio in blocks of any size and finds frames on
-//! its own. Its steps are:
+//! its own. One front end feeds a demodulator for each profile that
+//! shares the carriers; each looks for its own profile's frames. Each
+//! demodulator's steps are:
 //!
 //! 1. **Front end.** Mix the audio to complex baseband, filter and
 //!    decimate.
 //! 2. **Detection.** The synchronisation preamble repeats every
 //!    [`Profile::sync_period`] samples. The receiver correlates the
-//!    baseband with itself one period later, over four periods, and
-//!    normalises by the power of both windows. The result is near zero
+//!    baseband with itself one period later, over all but two periods
+//!    of the preamble, and normalises by the power of both windows. The result is near zero
 //!    on noise and near one on the preamble, whatever the level and the
 //!    frequency offset. Where it crosses a threshold, the receiver looks
 //!    a little further for the top of the plateau. The phase of the
@@ -22,10 +24,13 @@
 //!    offset. The strongest peak gives the whole offset; the earliest
 //!    path within the cyclic prefix of that peak gives the symbol timing,
 //!    so echoes arrive inside the prefix.
-//! 4. **Header.** The header symbols are demodulated with a channel
-//!    estimate from their pilots and the reference symbol, and the
-//!    convolutional code on the header is decoded before the CRC is
-//!    checked. A bad CRC sends the receiver back to detection.
+//! 4. **Header.** The common phase drift of the pilots across the
+//!    header symbols corrects what is left of the frequency offset. The
+//!    header symbols are then demodulated with a channel estimate from
+//!    their pilots and the reference symbol, and the convolutional code
+//!    on the header is decoded before the CRC is checked. A bad CRC
+//!    sends the receiver back to detection. Once a header is read, the
+//!    other profiles' demodulators skip the rest of the frame.
 //! 5. **Payload.** Once the whole frame has arrived, every symbol is
 //!    transformed. The common phase drift of the pilots from symbol to
 //!    symbol steers a frequency-tracking loop, which follows drift
@@ -47,12 +52,10 @@ use crate::chest;
 use crate::conv;
 use crate::frontend::Downconverter;
 use crate::header::{FrameHeader, HEADER_BITS};
-use crate::profile::Profile;
+use crate::profile::{Profile, ProfileId};
 use crate::symbols::Known;
-use crate::tx::{header_slots, payload_symbols, HEADER_CODED_BITS};
+use crate::tx::{header_bit, header_slots, payload_symbols, HEADER_CODED_BITS};
 
-/// Detection threshold of the normalised preamble correlation.
-const DETECT_THRESHOLD: f32 = 0.05;
 /// Least normalised reference correlation accepted.
 const REFERENCE_THRESHOLD: f32 = 0.08;
 /// Samples by which the FFT window starts ahead of the earliest path.
@@ -136,12 +139,117 @@ struct Detector {
     hunt: Vec<(f32, Complex32)>,
 }
 
-/// Finds and demodulates frames of one profile.
+/// Finds and demodulates frames of the profiles that share one set of
+/// carriers.
+///
+/// One front end turns the audio into baseband; one demodulator per
+/// profile looks for that profile's frames in it. The profiles' frames
+/// differ in their reference symbols, so each demodulator rejects the
+/// others' frames.
 #[derive(Clone, Debug)]
 pub struct Receiver {
     profile: Profile,
-    known: Known,
     front: Downconverter,
+    demodulators: Vec<Demodulator>,
+    block: Vec<Complex32>,
+}
+
+impl Receiver {
+    /// A receiver for `profile` and every other profile that shares its
+    /// carriers (see [`Profile::shares_carriers`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the profile's FFT length is not a power of two.
+    #[must_use]
+    pub fn new(profile: Profile) -> Self {
+        let profiles: Vec<Profile> = ProfileId::ALL
+            .iter()
+            .map(|id| id.profile())
+            .filter(|p| p.shares_carriers(&profile))
+            .collect();
+        Self::with_profiles(profile, &profiles)
+    }
+
+    /// A receiver for `profile` alone.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the profile's FFT length is not a power of two.
+    #[must_use]
+    pub fn single(profile: Profile) -> Self {
+        Self::with_profiles(profile, &[profile])
+    }
+
+    fn with_profiles(profile: Profile, profiles: &[Profile]) -> Self {
+        let front = Downconverter::new(&profile);
+        let delay = front.delay();
+        Self {
+            profile,
+            front,
+            demodulators: profiles
+                .iter()
+                .map(|p| Demodulator::new(*p, delay))
+                .collect(),
+            block: Vec::new(),
+        }
+    }
+
+    /// The profile the receiver was made for.
+    #[must_use]
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// Whether frames of `profile` are received.
+    #[must_use]
+    pub fn receives(&self, profile: ProfileId) -> bool {
+        self.demodulators.iter().any(|d| d.profile.id == profile)
+    }
+
+    /// Whether the receiver is only looking for a preamble, rather than
+    /// checking one it found or reading a frame. A station uses this to
+    /// tell that an over has ended, and that the channel is clear.
+    #[must_use]
+    pub fn is_searching(&self) -> bool {
+        self.demodulators.iter().all(Demodulator::is_searching)
+    }
+
+    /// Take the next block of audio and append any frames completed by
+    /// it to `frames`, in the order they started.
+    pub fn push(&mut self, audio: &[f32], frames: &mut Vec<RxFrame>) {
+        self.block.clear();
+        self.front.push(audio, &mut self.block);
+        let first = frames.len();
+        for d in &mut self.demodulators {
+            d.push(&self.block, frames);
+        }
+        // Frames of different profiles never overlap. Once one
+        // demodulator has read a header, the others skip the rest of that
+        // frame instead of searching its payload.
+        if let Some((reader, end)) = self
+            .demodulators
+            .iter()
+            .enumerate()
+            .find_map(|(i, d)| d.frame_end().map(|end| (i, end)))
+        {
+            for (i, d) in self.demodulators.iter_mut().enumerate() {
+                if i != reader {
+                    d.skip_to(end);
+                }
+            }
+        }
+        frames[first..].sort_by_key(|f| f.position);
+    }
+}
+
+/// Finds and demodulates frames of one profile in baseband.
+#[derive(Clone, Debug)]
+struct Demodulator {
+    profile: Profile,
+    known: Known,
+    /// Delay of the front end, in audio samples.
+    front_delay: usize,
     fft: Fft,
     /// Baseband samples from index `base` on.
     bb: Vec<Complex32>,
@@ -160,14 +268,8 @@ pub struct Receiver {
     scratch: Vec<Complex32>,
 }
 
-impl Receiver {
-    /// A receiver for `profile`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the profile's FFT length is not a power of two.
-    #[must_use]
-    pub fn new(profile: Profile) -> Self {
+impl Demodulator {
+    fn new(profile: Profile, front_delay: usize) -> Self {
         let known = Known::new(&profile);
         let n = profile.fft_len;
         let fft = Fft::new(n).expect("profile FFT length");
@@ -181,9 +283,9 @@ impl Receiver {
             .filter(|&i| profile.is_pilot(i))
             .collect();
         Self {
-            front: Downconverter::new(&profile),
             profile,
             known,
+            front_delay,
             fft,
             bb: Vec::new(),
             base: 0,
@@ -198,24 +300,38 @@ impl Receiver {
         }
     }
 
-    /// The profile.
-    #[must_use]
-    pub fn profile(&self) -> &Profile {
-        &self.profile
-    }
-
-    /// Whether the receiver is only looking for a preamble, rather than
-    /// checking one it found or reading a frame. A station uses this to
-    /// tell that an over has ended, and that the channel is clear.
-    #[must_use]
-    pub fn is_searching(&self) -> bool {
+    fn is_searching(&self) -> bool {
         matches!(self.pending, Pending::Search)
     }
 
-    /// Take the next block of audio and append any frames completed by
-    /// it to `frames`.
-    pub fn push(&mut self, audio: &[f32], frames: &mut Vec<RxFrame>) {
-        self.front.push(audio, &mut self.bb);
+    /// Baseband index after the frame being read, if one is.
+    fn frame_end(&self) -> Option<u64> {
+        match self.pending {
+            Pending::Frame(f) => {
+                let symbols = self.frame_symbols(&f.header) as u64;
+                Some(f.window + symbols * self.symbol_len())
+            }
+            _ => None,
+        }
+    }
+
+    /// Stop looking for frames before baseband index `end`, unless a
+    /// frame is being read.
+    fn skip_to(&mut self, end: u64) {
+        let behind = match self.pending {
+            Pending::Search => self.detector.pos < end,
+            Pending::Acquire(c) => c.trigger < end,
+            Pending::Frame(_) => false,
+        };
+        if behind {
+            self.restart(end);
+        }
+    }
+
+    /// Take the next block of baseband and append any frames completed
+    /// by it to `frames`.
+    fn push(&mut self, baseband: &[Complex32], frames: &mut Vec<RxFrame>) {
+        self.bb.extend_from_slice(baseband);
         loop {
             match self.pending {
                 Pending::Search => match self.detect() {
@@ -268,7 +384,7 @@ impl Receiver {
     }
 
     fn frame_symbols(&self, header: &FrameHeader) -> usize {
-        1 + self.profile.header_symbols + payload_symbols(&self.profile, header)
+        1 + self.profile.header_symbols + payload_symbols(header)
     }
 
     /// Go back to detection at baseband index `pos`.
@@ -288,7 +404,9 @@ impl Receiver {
             Pending::Frame(f) => f.window.min(self.detector.pos),
         };
         let margin = (self.profile.sync_len() + 2 * self.profile.symbol_len()) as u64;
-        let keep_from = keep_from.saturating_sub(margin).max(self.base);
+        let keep_from = keep_from
+            .saturating_sub(margin)
+            .clamp(self.base, self.end());
         let drop = (keep_from - self.base) as usize;
         if drop >= 4096 {
             self.bb.drain(..drop);
@@ -352,7 +470,7 @@ impl Receiver {
                 0.0
             };
             match det.trigger {
-                None if metric > DETECT_THRESHOLD => {
+                None if metric > self.profile.detect_threshold => {
                     det.trigger = Some(d);
                     det.hunt.clear();
                     det.hunt.push((metric, corr));
@@ -486,7 +604,7 @@ impl Receiver {
             halves[k / half] += r.conj() * *x;
         }
         let drift = halves[1] * halves[0].conj();
-        let offset_hz = coarse_hz + f64::from(drift.arg()) * rate / (TAU * half as f64);
+        let mut offset_hz = coarse_hz + f64::from(drift.arg()) * rate / (TAU * half as f64);
         if rho < REFERENCE_THRESHOLD {
             return None;
         }
@@ -504,12 +622,39 @@ impl Receiver {
         let pilots = self.pilot_positions.len();
         let mut grid = vec![Complex32::ZERO; symbols * p.carriers];
         let mut ls = vec![Complex32::ZERO; symbols * pilots];
-        for s in 0..symbols {
-            let start = window + s as u64 * self.symbol_len();
-            let phase = TAU * offset_hz * start as f64 / rate;
-            let row = &mut grid[s * p.carriers..(s + 1) * p.carriers];
-            self.transform(start, phase, offset_hz, row);
-            self.pilot_estimates(s, row, &mut ls[s * pilots..(s + 1) * pilots]);
+        // The offset from one known symbol can be a few hertz out at low
+        // SNR, which turns the channel by tens of degrees from one header
+        // symbol to the next. The common phase drift of the pilots
+        // measures what is left; the header is transformed again with it
+        // removed.
+        let symbol_s = self.symbol_len() as f64 / rate;
+        for pass in 0..2 {
+            for s in 0..symbols {
+                let start = window + s as u64 * self.symbol_len();
+                let phase = TAU * offset_hz * start as f64 / rate;
+                let row = &mut grid[s * p.carriers..(s + 1) * p.carriers];
+                self.transform(start, phase, offset_hz, row);
+                self.pilot_estimates(s, row, &mut ls[s * pilots..(s + 1) * pilots]);
+            }
+            if pass == 1 {
+                break;
+            }
+            let mut acc = Complex32::ZERO;
+            for s in 1..symbols {
+                let (before, now) = (
+                    &ls[(s - 1) * pilots..s * pilots],
+                    &ls[s * pilots..][..pilots],
+                );
+                for ((a, b), &ok) in now.iter().zip(before).zip(&self.usable) {
+                    if ok {
+                        acc += *a * b.conj();
+                    }
+                }
+            }
+            if acc.norm_sqr() == 0.0 {
+                break;
+            }
+            offset_hz += f64::from(acc.arg()) / (TAU * symbol_s);
         }
         let mut smoothed = Vec::new();
         chest::smooth(&ls, pilots, &self.usable, &mut smoothed);
@@ -531,7 +676,7 @@ impl Receiver {
                 if self.known.header_whitening(slot) {
                     soft = -soft;
                 }
-                sums[slot % HEADER_CODED_BITS] += soft / noise.max(self.interference[i]);
+                sums[header_bit(&p, slot)] += soft / noise.max(self.interference[i]);
                 slot += 1;
             }
         }
@@ -756,7 +901,7 @@ impl Receiver {
             header,
             llrs,
             position: ((f.window + BACKOFF as u64) * p.decimation as u64).saturating_sub(
-                ((p.sync_len() + p.cp_len) * p.decimation + self.front.delay()) as u64,
+                ((p.sync_len() + p.cp_len) * p.decimation + self.front_delay) as u64,
             ),
             offset_hz: f.offset_hz as f32,
             end_offset_hz: offset as f32,

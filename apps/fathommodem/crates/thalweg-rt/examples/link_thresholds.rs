@@ -14,12 +14,18 @@
 //! from. Lost frames count as failed codewords in the bin of the SNR the
 //! channel was set to, converted with the mean reported-minus-set offset
 //! of the frames that were found.
+//!
+//! The last column is where the mode's expected goodput, its rate on
+//! the air times the share of codewords that decode, passes that of
+//! the mode below it in every bin from there up. The slowest modes take
+//! their thresholds from that column instead, since near the bottom of
+//! the ladder a few failed codewords cost less than halving the rate.
 
 use thalweg_link::{CodewordDecoder, LocalDecoder, MODES};
 use thalweg_phy::{PaprControl, Profile, Receiver, Transmitter, AUDIO_RATE};
 use thalweg_sim::{Channel, ChannelConfig, Profile as Fading};
 
-const LOW_DB: i32 = -5;
+const LOW_DB: i32 = -12;
 const HIGH_DB: i32 = 35;
 const FRAMES: usize = 12;
 
@@ -33,7 +39,10 @@ fn main() {
         ("poor", Some(Fading::Poor)),
     ];
     let bins = (HIGH_DB - LOW_DB + 1) as usize;
-    println!("mode  modulation  rate  threshold (dB, reported SNR, <10 % codeword failures)");
+    println!(
+        "mode  modulation  rate  threshold (dB, reported SNR): <10 % codeword failures, goodput above the mode below"
+    );
+    let mut below: Option<(f64, Vec<u64>, Vec<u64>)> = None;
     for (index, mode) in MODES.iter().enumerate() {
         let mut fails = vec![0u64; bins];
         let mut totals = vec![0u64; bins];
@@ -52,7 +61,7 @@ fn main() {
                 let mut infos = Vec::new();
                 let mut x = seed as u32 | 1;
                 for f in 0..FRAMES {
-                    let header = mode.header(&profile, f as u8);
+                    let header = mode.header(f as u8);
                     let mut coded = Vec::new();
                     for _ in 0..blocks {
                         let info: Vec<u8> = (0..k)
@@ -132,6 +141,24 @@ fn main() {
             }
             threshold = Some(bin as i32 + LOW_DB);
         }
+        let rate = mode.info_rate_bps();
+        let goodput = |rate: f64, fails: &[u64], totals: &[u64], bin: usize| {
+            rate * (1.0 - fails[bin] as f64 / totals[bin] as f64)
+        };
+        let mut crossover = None;
+        if let Some((low_rate, low_fails, low_totals)) = &below {
+            for bin in (0..bins).rev() {
+                if totals[bin] == 0 || low_totals[bin] == 0 {
+                    continue;
+                }
+                if goodput(rate, &fails, &totals, bin)
+                    < goodput(*low_rate, low_fails, low_totals, bin)
+                {
+                    break;
+                }
+                crossover = Some(bin as i32 + LOW_DB);
+            }
+        }
         let curve: Vec<String> = (0..bins)
             .filter(|&b| totals[b] > 0)
             .map(|b| {
@@ -142,13 +169,16 @@ fn main() {
                 )
             })
             .collect();
+        let (num, den) = mode.rate.fraction();
+        let extra = mode.code().2 as u32;
         println!(
-            "{index:>4}  {:<10}  {}/{}   {}",
+            "{index:>4}  {:<10}  {num}/{:<3} {:>4} {:>4}",
             mode.modulation.name(),
-            mode.rate.fraction().0,
-            mode.rate.fraction().1,
-            threshold.map_or("-".to_string(), |t| t.to_string())
+            den * (1 + extra),
+            threshold.map_or("-".to_string(), |t| t.to_string()),
+            crossover.map_or("-".to_string(), |t| t.to_string())
         );
         println!("      {}", curve.join(" "));
+        below = Some((rate, fails, totals));
     }
 }

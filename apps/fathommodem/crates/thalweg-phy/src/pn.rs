@@ -54,7 +54,9 @@ pub const HEADER_OFFSET: usize = 0;
 pub const PAYLOAD_OFFSET: usize = 200;
 /// Start of the pilot values within [`sequence`].
 pub const PILOT_OFFSET: usize = 300;
-/// Start of the reference symbol within [`sequence`].
+/// Start of the 2300 Hz profile's reference symbol within
+/// [`sequence`]. Each profile names its own in
+/// [`Profile::reference_offset`](crate::Profile::reference_offset).
 pub const REFERENCE_OFFSET: usize = 37;
 
 #[cfg(test)]

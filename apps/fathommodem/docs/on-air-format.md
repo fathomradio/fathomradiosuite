@@ -1,10 +1,12 @@
-# Thalweg on-air format, version 1
+# Thalweg on-air format, version 2
 
 This document defines what Thalweg sends on the air above the OFDM waveform: the frame header that every frame starts with, and what the codewords of each frame type carry. The test vectors at the end are checked by the round-trip tests in `thalweg-phy`, `thalweg-fec`, `thalweg-link` and `thalweg-broadcast`.
 
-The format is frozen at version 1. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
+The format is frozen at version 2. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
 
-Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. All frames fit the 2300 Hz profile's 2281 Hz occupied bandwidth.
+Version 2 added the robust profile, control frames on it, and two data modes on it at the bottom of the mode ladder. Everything else is as in version 1, apart from the version number.
+
+Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. Both profiles use the same carriers, 2281 Hz of occupied bandwidth.
 
 ## Conventions
 
@@ -17,17 +19,28 @@ Nothing in this format is encrypted or obscured. Every frame type carries the se
 
 ## Frame on the air
 
-A frame is, in order: a synchronisation preamble, a reference symbol, three header symbols, the payload symbols and a short silence. The waveform (carriers, pilots, preamble, whitening sequence, PAPR control) is defined by `thalweg-phy`; the 2300 Hz profile is 73 carriers 31.25 Hz apart around 1500 Hz with 32 ms symbols and a 5 ms cyclic prefix.
+A frame is, in order: a synchronisation preamble, a reference symbol, the header symbols, the payload symbols and a short silence. The waveform (carriers, pilots, preamble, whitening sequence, PAPR control) is defined by `thalweg-phy`. There are two profiles, both 73 carriers 31.25 Hz apart around 1500 Hz with 32 ms symbols and a 5 ms cyclic prefix:
 
-The 48-bit frame header is coded with a rate 1/2 convolutional code, constraint length 7, generators 171 and 133 (octal), started in the zero state and flushed with 6 zero bits: 108 coded bits. The header symbols' 162 data carriers carry the coded bits in order and start again from the first when they run out, so 54 coded bits go out twice. Each slot is whitened and sent in BPSK.
+| | 2300 Hz profile | Robust profile |
+|---|---|---|
+| Profile field | 0 | 1 |
+| Preamble | 6 periods of 16 ms | 12 periods of 16 ms |
+| Reference symbol | QPSK from bit 37 of the pseudo-random sequence | QPSK from bit 263 |
+| Header symbols | 3 | 8 |
+| Header rotation | 0 | 27 |
+| Extra parity with each codeword | none | increments 1 to 3 |
 
-The payload is the frame's `blocks` codeword slots. In a frame with redundancy version 0, each slot holds one LDPC codeword: its information bits followed by its parity bits, information bytes most significant bit first. In a frame with redundancy version 1 to 3, each slot instead holds that increment of extra parity for a codeword already sent (see [Extra parity](#extra-parity)); an increment is as long as the codeword. The slots are interleaved together by `thalweg-fec`'s interleaver for `blocks` codewords of that length, then whitened and mapped onto the payload carriers.
+The two reference symbols differ so that a receiver tells the profiles apart before it reads the header. The robust profile spends its longer preamble and header on finding frames and reading headers at lower SNR, and its extra parity on decoding them.
+
+The 48-bit frame header is coded with a rate 1/2 convolutional code, constraint length 7, generators 171 and 133 (octal), started in the zero state and flushed with 6 zero bits: 108 coded bits. The header symbols' data carriers (162 in the 2300 Hz profile, 432 in the robust profile) carry the coded bits: slot `j` carries coded bit `(j + r * floor(j / 108)) mod 108`, where `r` is the profile's header rotation. In the 2300 Hz profile that is the coded bits in order, starting again from the first, so 54 coded bits go out twice. In the robust profile every coded bit goes out four times, in four different symbols and on carriers about 850 Hz apart. Each slot is whitened and sent in BPSK.
+
+The payload is the frame's `blocks` codeword slots. In a frame with redundancy version 0, each slot holds one LDPC codeword: its information bits followed by its parity bits, information bytes most significant bit first. In the robust profile the slot goes on with increments 1, 2 and 3 of the codeword's extra parity (see [Extra parity](#extra-parity)), so it is four times as long and the code rate is a quarter of the one named in the header. In a frame with redundancy version 1 to 3, each slot instead holds that increment of extra parity for a codeword already sent (see [Extra parity](#extra-parity)); an increment is as long as the codeword. The slots are interleaved together by `thalweg-fec`'s interleaver for `blocks` codewords of that length, then whitened and mapped onto the payload carriers.
 
 ## Frame header
 
 | Byte | Bits | Field |
 |---|---|---|
-| 0 | 7-4 | Format version: 1 |
+| 0 | 7-4 | Format version: 2 |
 | 0 | 3-0 | Frame type |
 | 1 | 7-5 | Profile |
 | 1 | 4-2 | Modulation |
@@ -40,18 +53,18 @@ The payload is the frame's `blocks` codeword slots. In a frame with redundancy v
 | 4 | 1-0 | Reserved for retransmission fields, zero |
 | 5 | 7-0 | CRC-8 of bytes 0 to 4 |
 
-A receiver drops the frame if the CRC fails, the version is not 1, a field holds a value not listed below, a reserved bit is set, or the frame has no codewords.
+A receiver drops the frame if the CRC fails, the version is not 2, a field holds a value not listed below, a reserved bit is set, or the frame has no codewords.
 
 | Field | Values |
 |---|---|
 | Frame type | 0 ARQ data, 1 control, 2 broadcast, 3 datagram |
-| Profile | 0 the 2300 Hz profile |
+| Profile | 0 the 2300 Hz profile, 1 the robust profile |
 | Modulation | 0 BPSK, 1 QPSK, 2 16-QAM, 3 64-QAM |
 | Codeword length | 0 short (768 bits), 1 medium (1536 bits), 2 long (2304 bits) |
 | Code | 0 none (raw bits), 1 LDPC rate 1/2, 2 rate 2/3, 3 rate 3/4, 4 rate 5/6 |
 | Redundancy version | 0 a first transmission of each codeword; 1 to 3 that increment of extra parity for codewords already sent |
 
-The LDPC codes are the quasi-cyclic codes in `thalweg-fec` (`crates/thalweg-fec/src/ldpc/`); the codeword length and code fields pick one. Only ARQ data frames may have a redundancy version other than 0; a receiver drops a frame of any other type that has one.
+The LDPC codes are the quasi-cyclic codes in `thalweg-fec` (`crates/thalweg-fec/src/ldpc/`); the codeword length and code fields pick one. Only ARQ data frames may have a redundancy version other than 0; a receiver drops a frame of any other type that has one. A frame on the robust profile already carries increments 1 to 3, so a receiver drops one with a redundancy version other than 0.
 
 ### Extra parity
 
@@ -59,7 +72,7 @@ Each LDPC code can be extended by up to three increments of extra parity, so tha
 
 The codes are protograph codes. The first transmission's base matrix has 24 block columns. Each increment adds 24 block rows and 24 block columns. Block row `j` of increment `i` checks a few block columns of the first transmission, each with a cyclic shift, and block column `24 i + j`, with shift 0. That column takes part in no other check, so increment `i`'s parity block `j` is the sum of the checked columns of the first transmission, each rotated by its shift: bit `k` of the block is the sum of bits `(k + shift) mod z` of each checked column. The rows and shifts are the `EXTENSION_*` tables in `crates/thalweg-fec/src/ldpc/tables.rs`, made by `examples/ldpc_increment_search.rs`. Shifts are given for a lifting size of 96 and scale down as `shift * z / 96`, as for the first transmission. Increments are independent: a receiver that missed increment 1 can still use increment 2.
 
-A frame with redundancy version `i` has the same code and codeword length as the frame whose codewords it extends; its modulation and number of slots may differ. Which earlier codeword each slot extends is up to the frame type; for ARQ data frames it is defined by the link protocol, and in this version the link protocol sends no extra parity yet.
+A frame with redundancy version `i` has the same code and codeword length as the frame whose codewords it extends; its modulation and number of slots may differ. Which earlier codeword each slot extends is up to the frame type; for ARQ data frames it is defined by the link protocol, and in this version the link protocol sends no extra parity in separate frames yet.
 
 The sequence number's meaning depends on the frame type:
 
@@ -69,7 +82,12 @@ The sequence number's meaning depends on the frame type:
 
 ## ARQ data and control frames
 
-These frames belong to a connected session between two stations. Each codeword's information bytes hold one link message. Control frames are BPSK, rate 1/2, short codewords, and carry each message twice in a row, so a receiver adds up both copies' soft values before decoding. ARQ data frames use a mode from the ladder below and carry data messages.
+These frames belong to a connected session between two stations. Each codeword's information bytes hold one link message. Control frames come in two formats, both BPSK with rate 1/2 short codewords:
+
+- Robust: on the robust profile, each message once, with its extra parity. Connect, connect accept, disconnect and disconnect accept messages always use it, and so does every other control frame unless the link is good.
+- Fast: on the 2300 Hz profile, each message twice in a row, so a receiver adds up both copies' soft values before decoding. A station in a session may use it for acknowledgement, turn, break and identification messages when it hears the other station well (the reference implementation's rule: a reported SNR of 8 dB or more on the last frame heard, and no control message of the session lost so far).
+
+A receiver tells the two apart by the header's profile field. ARQ data frames use a mode from the ladder below and carry data messages.
 
 A link message starts with its kind byte and ends with a CRC-16 of every byte before the CRC, in the last two bytes of the codeword. Unused bytes in between are zero. An all-zero codeword is fill and has no CRC.
 
@@ -93,18 +111,20 @@ A link message starts with its kind byte and ends with a CRC-16 of every byte be
 
 Modes, by the index sent in these messages:
 
-| Mode | Modulation | Code | Codeword | Codewords per frame |
-|---|---|---|---|---|
-| 0 | BPSK | 1/2 | medium | 2 |
-| 1 | QPSK | 1/2 | long | 2 |
-| 2 | QPSK | 2/3 | long | 2 |
-| 3 | QPSK | 3/4 | long | 3 |
-| 4 | 16-QAM | 1/2 | long | 4 |
-| 5 | 16-QAM | 2/3 | long | 4 |
-| 6 | 16-QAM | 3/4 | long | 4 |
-| 7 | 64-QAM | 2/3 | long | 6 |
-| 8 | 64-QAM | 3/4 | long | 6 |
-| 9 | 64-QAM | 5/6 | long | 6 |
+| Mode | Profile | Modulation | Code | Codeword | Codewords per frame |
+|---|---|---|---|---|---|
+| 0 | robust | BPSK | 1/2 with increments 1 to 3 | medium | 1 |
+| 1 | robust | QPSK | 1/2 with increments 1 to 3 | medium | 2 |
+| 2 | 2300 Hz | BPSK | 1/2 | medium | 2 |
+| 3 | 2300 Hz | QPSK | 1/2 | long | 2 |
+| 4 | 2300 Hz | QPSK | 2/3 | long | 2 |
+| 5 | 2300 Hz | QPSK | 3/4 | long | 3 |
+| 6 | 2300 Hz | 16-QAM | 1/2 | long | 4 |
+| 7 | 2300 Hz | 16-QAM | 2/3 | long | 4 |
+| 8 | 2300 Hz | 16-QAM | 3/4 | long | 4 |
+| 9 | 2300 Hz | 64-QAM | 2/3 | long | 6 |
+| 10 | 2300 Hz | 64-QAM | 3/4 | long | 6 |
+| 11 | 2300 Hz | 64-QAM | 5/6 | long | 6 |
 
 ## Broadcast frames
 
@@ -213,12 +233,14 @@ Bytes are in hexadecimal.
 
 | Frame | Header bytes |
 |---|---|
-| ARQ data, 16-QAM, rate 3/4, long, 4 codewords, sequence 201 | `10 0A 64 C9 00 90` |
-| Control, BPSK, rate 1/2, short, 2 codewords, sequence 0 | `11 00 22 00 00 C5` |
-| Broadcast, BPSK, rate 1/2, long, 4 codewords, sequence 7 | `12 02 24 07 00 59` |
-| Datagram, QPSK, rate 1/2, medium, 1 codeword, sequence 0, redundancy version 2 | `13 05 21 00 08 CA` |
+| ARQ data, 16-QAM, rate 3/4, long, 4 codewords, sequence 201 | `20 0A 64 C9 00 C6` |
+| Control, fast format, BPSK, rate 1/2, short, 2 codewords, sequence 0 | `21 00 22 00 00 93` |
+| Broadcast, BPSK, rate 1/2, long, 4 codewords, sequence 7 | `22 02 24 07 00 0F` |
+| Datagram, QPSK, rate 1/2, medium, 1 codeword, sequence 0, redundancy version 2 | `23 05 21 00 08 9C` |
+| Control, robust profile, BPSK, rate 1/2, short, 1 codeword, sequence 0 | `21 20 21 00 00 E0` |
+| ARQ data, robust profile, QPSK, rate 1/2, medium, 2 codewords, sequence 0x13 (mode 1) | `20 25 22 13 00 19` |
 
-The last one is a valid header but not a frame a version 1 sender makes; it pins down where the redundancy version goes.
+All except the fourth are on the 2300 Hz profile unless they say otherwise. The fourth is a valid header but not a frame a version 2 sender makes; it pins down where the redundancy version goes.
 
 ### Link messages
 
@@ -246,7 +268,7 @@ Identification from K1AMXT (48 bytes):
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0C F9
 ```
 
-Data, session 7, offset 1200, the ASCII text `QTC 1 FN31`, in a medium rate 1/2 codeword (96 bytes, mode 0):
+Data, session 7, offset 1200, the ASCII text `QTC 1 FN31`, in a medium rate 1/2 codeword (96 bytes, modes 0 and 2):
 
 ```
 03 07 00 00 00 04 B0 0A 51 54 43 20 31 20 46 4E

@@ -42,7 +42,7 @@ pub const HEADER_BYTES: usize = HEADER_BITS / 8;
 /// Largest number of blocks in one frame.
 pub const MAX_BLOCKS: u8 = 31;
 /// On-air format version this build sends and accepts.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// Highest redundancy version.
 pub const MAX_REDUNDANCY: u8 = 3;
 
@@ -116,16 +116,35 @@ pub struct FrameHeader {
 }
 
 impl FrameHeader {
-    /// Payload bits on the air: codeword bits of every block.
+    /// Codeword slot length in bits. A slot of a first transmission
+    /// holds the codeword followed by the profile's
+    /// [`extra_parity`](crate::Profile::extra_parity) increments; any
+    /// other slot is as long as the codeword.
     #[must_use]
-    pub fn payload_bits(&self) -> usize {
-        usize::from(self.blocks) * self.block_size.codeword_bits()
+    pub fn slot_bits(&self) -> usize {
+        let extra = if self.rate.is_some() && self.redundancy == 0 {
+            self.profile.profile().extra_parity
+        } else {
+            0
+        };
+        (1 + extra) * self.block_size.codeword_bits()
     }
 
-    /// Whether every field is in range.
+    /// Payload bits on the air: the slot bits of every block.
+    #[must_use]
+    pub fn payload_bits(&self) -> usize {
+        usize::from(self.blocks) * self.slot_bits()
+    }
+
+    /// Whether every field is in range. A redundancy version the
+    /// profile already sends with each first transmission is out of
+    /// range.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        (1..=MAX_BLOCKS).contains(&self.blocks) && self.redundancy <= MAX_REDUNDANCY
+        let extra = self.profile.profile().extra_parity;
+        (1..=MAX_BLOCKS).contains(&self.blocks)
+            && self.redundancy <= MAX_REDUNDANCY
+            && (self.redundancy == 0 || usize::from(self.redundancy) > extra)
     }
 
     /// The header as bytes, CRC included.
@@ -289,8 +308,8 @@ mod tests {
     /// Test vectors from `docs/on-air-format.md`.
     #[test]
     fn matches_the_documented_vectors() {
-        let vectors: [(FrameHeader, [u8; 6]); 4] = [
-            (sample(), [0x10, 0x0A, 0x64, 0xC9, 0x00, 0x90]),
+        let vectors: [(FrameHeader, [u8; 6]); 6] = [
+            (sample(), [0x20, 0x0A, 0x64, 0xC9, 0x00, 0xC6]),
             (
                 FrameHeader {
                     frame_type: FrameType::Control,
@@ -301,7 +320,7 @@ mod tests {
                     sequence: 0,
                     ..sample()
                 },
-                [0x11, 0x00, 0x22, 0x00, 0x00, 0xC5],
+                [0x21, 0x00, 0x22, 0x00, 0x00, 0x93],
             ),
             (
                 FrameHeader {
@@ -313,7 +332,7 @@ mod tests {
                     sequence: 7,
                     ..sample()
                 },
-                [0x12, 0x02, 0x24, 0x07, 0x00, 0x59],
+                [0x22, 0x02, 0x24, 0x07, 0x00, 0x0F],
             ),
             (
                 FrameHeader {
@@ -326,7 +345,32 @@ mod tests {
                     redundancy: 2,
                     ..sample()
                 },
-                [0x13, 0x05, 0x21, 0x00, 0x08, 0xCA],
+                [0x23, 0x05, 0x21, 0x00, 0x08, 0x9C],
+            ),
+            (
+                FrameHeader {
+                    frame_type: FrameType::Control,
+                    profile: ProfileId::Robust2300,
+                    modulation: Modulation::Bpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Short,
+                    blocks: 1,
+                    sequence: 0,
+                    ..sample()
+                },
+                [0x21, 0x20, 0x21, 0x00, 0x00, 0xE0],
+            ),
+            (
+                FrameHeader {
+                    profile: ProfileId::Robust2300,
+                    modulation: Modulation::Qpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Medium,
+                    blocks: 2,
+                    sequence: 0x13,
+                    ..sample()
+                },
+                [0x20, 0x25, 0x22, 0x13, 0x00, 0x19],
             ),
         ];
         for (header, bytes) in vectors {
@@ -357,12 +401,12 @@ mod tests {
             b[5] = crc8(&b[..5]);
             b
         };
-        for version in [0, 2, 15] {
+        for version in [0, 1, 3, 15] {
             let mut b = good;
             b[0] = (version << 4) | (b[0] & 15);
             assert_eq!(FrameHeader::from_bytes(&resign(b)), None, "{version}");
         }
-        assert_eq!(VERSION, 1);
+        assert_eq!(VERSION, 2);
         for bit in [0x80, 0x40, 0x20, 0x10, 0x02, 0x01] {
             let mut b = good;
             b[4] |= bit;
@@ -371,6 +415,36 @@ mod tests {
         let mut b = good;
         b[0] = (b[0] & 0xF0) | 4;
         assert_eq!(FrameHeader::from_bytes(&resign(b)), None);
+    }
+
+    #[test]
+    fn robust_frames_carry_their_extra_parity() {
+        let first = FrameHeader {
+            profile: ProfileId::Robust2300,
+            modulation: Modulation::Bpsk,
+            rate: Some(Rate::R1_2),
+            block_size: BlockSize::Short,
+            blocks: 2,
+            ..sample()
+        };
+        assert_eq!(first.slot_bits(), 4 * 768);
+        assert_eq!(first.payload_bits(), 2 * 4 * 768);
+        // The increments the profile already sends cannot come again.
+        for redundancy in 1..=3 {
+            let later = FrameHeader {
+                redundancy,
+                ..first
+            };
+            assert!(!later.is_valid());
+            assert_eq!(FrameHeader::from_bits(&later.to_bits()), None);
+        }
+        let raw = FrameHeader {
+            rate: None,
+            ..first
+        };
+        assert_eq!(raw.slot_bits(), 768);
+        // The 2300 Hz profile sends no extra parity.
+        assert_eq!(sample().slot_bits(), 2304);
     }
 
     #[test]

@@ -128,7 +128,7 @@ where
             let Some(over) = me.poll(now) else {
                 continue;
             };
-            let end = now + over.duration_ms(me.profile());
+            let end = now + over.duration_ms();
             let frames = channel(side, &over);
             other.receive(&frames, end, decoder);
             log.overs.push(Over {

@@ -23,8 +23,12 @@
 //! The channel is half-duplex, so one station holds it at a time and
 //! sends data bursts, and the other acknowledges them.
 //!
-//! Control messages go out in the [`CONTROL`] format, each one twice in
-//! the same frame (see [`CONTROL_COPIES`]).
+//! Control messages go out in the [`CONTROL`] format, on the robust
+//! low-SNR profile. Once the session is up and the other station is
+//! heard at [`FAST_CONTROL_MIN_SNR_DB`] or better, acknowledgements,
+//! turn, break and identification messages go out in the shorter
+//! [`FAST_CONTROL`] format instead, each one twice in the same frame
+//! (see [`CONTROL_COPIES`]).
 //!
 //! 1. The caller sends a connect request with both callsigns, in the
 //!    control format, and repeats it until accepted or out of tries.
@@ -99,7 +103,8 @@ use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKi
 use crate::error::LinkError;
 use crate::message::{Ack, Message};
 use crate::mode::{
-    next_mode, snr_ceiling, BurstQuality, CodeId, Mode, BURST_TARGET_MS, CONTROL, MODES, TOP_MODE,
+    next_mode, snr_ceiling, BurstQuality, CodeId, Mode, BURST_TARGET_MS, CONTROL, FAST_CONTROL,
+    FAST_CONTROL_MIN_SNR_DB, MODES, TOP_MODE,
 };
 use crate::ranges::RangeSet;
 
@@ -110,9 +115,9 @@ pub const MAX_TRANSFER_BYTES: usize = 1 << 24;
 /// bits.
 pub const MAX_STREAM_BYTES: u64 = u32::MAX as u64;
 
-/// Copies of each control message in a control frame. The receiver adds
-/// their soft values before decoding, for about 3 dB more margin than
-/// the data in the most robust mode.
+/// Copies of each control message in a [`FAST_CONTROL`] frame. The
+/// receiver adds their soft values before decoding. [`CONTROL`] frames
+/// send each message once, with extra parity instead.
 pub const CONTROL_COPIES: usize = 2;
 
 /// Extra time a station waits for an answer beyond the answer's own
@@ -516,6 +521,12 @@ pub struct Station {
     /// Last session that ended here, to answer a repeated disconnect.
     last_session: Option<(u8, Callsign)>,
     next_session: u8,
+    /// SNR of the last frame heard.
+    heard_snr: Option<f32>,
+    /// A control message of this session was lost: it was sent again,
+    /// or the other station repeated what it answered. Every control
+    /// frame until the session ends is in [`CONTROL`].
+    control_lost: bool,
     events: Vec<Event>,
     stats: LinkStats,
 }
@@ -544,6 +555,8 @@ impl Station {
             last_id_ms: None,
             last_session: None,
             next_session: 1,
+            heard_snr: None,
+            control_lost: false,
             events: Vec::new(),
             stats: LinkStats::default(),
         })
@@ -555,7 +568,9 @@ impl Station {
         &self.config
     }
 
-    /// The PHY profile.
+    /// The PHY profile to make the transmitter and receiver for. The
+    /// robust profile's frames share its carriers, so they handle those
+    /// too.
     #[must_use]
     pub fn profile(&self) -> &Profile {
         &self.profile
@@ -634,6 +649,8 @@ impl Station {
         }
         let session = self.next_session;
         self.next_session = self.next_session.wrapping_add(1);
+        self.heard_snr = None;
+        self.control_lost = false;
         self.state = State::Calling(Calling {
             remote,
             session,
@@ -710,9 +727,7 @@ impl Station {
 
     /// Time to wait for a control answer to an over that ends at `end`.
     fn answer_deadline(&self, end: u64) -> u64 {
-        end + 2 * self.config.turnaround_ms
-            + control_ms(&self.profile, 2 * CONTROL_COPIES as u8)
-            + ANSWER_SLACK_MS
+        end + 2 * self.config.turnaround_ms + control_ms(2) + ANSWER_SLACK_MS
     }
 
     /// Time to wait for an answer that may be a data burst.
@@ -725,9 +740,7 @@ impl Station {
     /// waits for an acknowledgement, so a holder that is still sending
     /// repeats its burst first.
     fn break_wait(&self) -> u64 {
-        2 * self.config.turnaround_ms
-            + control_ms(&self.profile, 2 * CONTROL_COPIES as u8)
-            + 2 * ANSWER_SLACK_MS
+        2 * self.config.turnaround_ms + control_ms(2) + 2 * ANSWER_SLACK_MS
     }
 
     /// [`Station::break_wait`], or for a called station that has not
@@ -737,7 +750,7 @@ impl Station {
         if s.confirmed {
             self.break_wait()
         } else {
-            let retry = self.answer_deadline(control_ms(&self.profile, 2 * CONTROL_COPIES as u8));
+            let retry = self.answer_deadline(control_ms(2));
             self.break_wait() + 2 * retry
         }
     }
@@ -768,7 +781,7 @@ impl Station {
             }
             let over = self.send_control(now, reply.kind, reply.messages);
             if let State::Connected(s) = &mut self.state {
-                s.last_activity = now + over.duration_ms(&self.profile);
+                s.last_activity = now + over.duration_ms();
             }
             return Some(over);
         }
@@ -800,7 +813,7 @@ impl Station {
             top_mode: self.config.top_mode,
         };
         let over = self.send_control(now, OverKind::Connect, vec![message]);
-        c.deadline = Some(self.answer_deadline(now + over.duration_ms(&self.profile)));
+        c.deadline = Some(self.answer_deadline(now + over.duration_ms()));
         self.state = State::Calling(c);
         Some(over)
     }
@@ -820,13 +833,14 @@ impl Station {
             return None;
         }
         c.tries += 1;
+        self.control_lost |= c.tries > 1;
         let message = Message::Disconnect {
             session: c.session,
             from: self.config.call,
             to: c.remote,
         };
         let over = self.send_control(now, OverKind::Disconnect, vec![message]);
-        c.deadline = Some(self.answer_deadline(now + over.duration_ms(&self.profile)));
+        c.deadline = Some(self.answer_deadline(now + over.duration_ms()));
         self.state = State::Closing(c);
         Some(over)
     }
@@ -889,7 +903,7 @@ impl Station {
             }
         };
         if let Some(over) = &over {
-            s.last_activity = now + over.duration_ms(&self.profile);
+            s.last_activity = now + over.duration_ms();
         }
         self.state = State::Connected(s);
         over
@@ -903,6 +917,7 @@ impl Station {
     }
 
     fn send_turn(&mut self, now: u64, s: &mut Session, mode: u8, tries: u32) -> Transmission {
+        self.control_lost |= tries > 1;
         let over = self.send_control(
             now,
             OverKind::Turn,
@@ -916,12 +931,13 @@ impl Station {
         s.role = Role::Handing {
             mode,
             tries,
-            deadline: self.burst_deadline(now + over.duration_ms(&self.profile)),
+            deadline: self.burst_deadline(now + over.duration_ms()),
         };
         over
     }
 
     fn send_break(&mut self, now: u64, s: &mut Session, tries: u32) -> Transmission {
+        self.control_lost |= tries > 1;
         let over = self.send_control(
             now,
             OverKind::Break,
@@ -932,10 +948,7 @@ impl Station {
         );
         self.stats.breaks += 1;
         s.role = Role::Listening {
-            breaking: Some((
-                tries,
-                self.burst_deadline(now + over.duration_ms(&self.profile)),
-            )),
+            breaking: Some((tries, self.burst_deadline(now + over.duration_ms()))),
         };
         over
     }
@@ -989,7 +1002,7 @@ impl Station {
                 let mode = current.mode;
                 self.stats.burst_repeats += 1;
                 self.count_burst(mode, &over);
-                let end = now + over.duration_ms(&self.profile);
+                let end = now + over.duration_ms();
                 h.deadline = Some(self.answer_deadline(end));
                 self.count_over(&over);
                 s.role = Role::Holding(h);
@@ -1015,7 +1028,7 @@ impl Station {
             let over = burst.over.clone();
             self.count_burst(burst.mode, &over);
             self.count_over(&over);
-            h.deadline = Some(self.answer_deadline(now + over.duration_ms(&self.profile)));
+            h.deadline = Some(self.answer_deadline(now + over.duration_ms()));
             h.current = Some(burst);
             s.role = Role::Holding(h);
             return Ok(Some(over));
@@ -1048,12 +1061,12 @@ impl Station {
     fn count_burst(&mut self, mode: u8, over: &Transmission) {
         self.stats.bursts += 1;
         self.stats.bursts_per_mode[usize::from(mode)] += 1;
-        self.stats.data_air_ms += over.duration_ms(&self.profile);
+        self.stats.data_air_ms += over.duration_ms();
     }
 
     fn count_over(&mut self, over: &Transmission) {
         self.stats.overs += 1;
-        self.stats.air_ms += over.duration_ms(&self.profile);
+        self.stats.air_ms += over.duration_ms();
     }
 
     /// Build the next data burst, or `None` if nothing is left to send.
@@ -1061,7 +1074,9 @@ impl Station {
         let mode = *Mode::get(out.mode);
         let code = mode.code();
         let blocks = usize::from(mode.blocks);
-        let room = mode.burst_frames(&self.profile) * blocks - usize::from(id_due);
+        // An identification due takes a slot; in a mode with one slot per
+        // burst it goes in a frame of its own after the data.
+        let room = (mode.burst_frames() * blocks - usize::from(id_due)).max(1);
         let total = out.end();
         let mut slots: Vec<Option<Segment>> = Vec::new();
 
@@ -1117,8 +1132,7 @@ impl Station {
             .map(|(f, chunk)| {
                 let refs: Vec<&[u8]> = chunk.iter().map(Vec::as_slice).collect();
                 let seq = data_sequence(id, f, f + 1 == frames);
-                self.codes
-                    .encode_frame(&self.profile, &mode, mode.blocks, seq, &refs)
+                self.codes.encode_frame(&mode, mode.blocks, seq, &refs)
             })
             .collect();
         Some(SentBurst {
@@ -1136,6 +1150,22 @@ impl Station {
             },
             repeated: false,
         })
+    }
+
+    /// The control format for an over of `kind`: [`FAST_CONTROL`] once
+    /// the other station is heard at [`FAST_CONTROL_MIN_SNR_DB`] or
+    /// better, unless the over is a connect request or a control
+    /// message of this session has gone unanswered; [`CONTROL`]
+    /// otherwise.
+    fn control_mode(&self, kind: OverKind) -> Mode {
+        let good = self
+            .heard_snr
+            .is_some_and(|snr| snr >= FAST_CONTROL_MIN_SNR_DB);
+        if kind != OverKind::Connect && good && !self.control_lost {
+            FAST_CONTROL
+        } else {
+            CONTROL
+        }
     }
 
     /// Send control messages, adding an identification when one is due
@@ -1165,7 +1195,8 @@ impl Station {
         if identifies {
             self.last_id_ms = Some(now);
         }
-        let mode = CONTROL;
+        let mode = self.control_mode(kind);
+        let copies = mode.copies();
         let infos: Vec<Vec<u8>> = messages
             .iter()
             .map(|m| {
@@ -1174,15 +1205,13 @@ impl Station {
                 info
             })
             .collect();
-        // Each message goes out CONTROL_COPIES times in a row; the
-        // interleaver puts the copies at different times in the frame.
+        // Each message goes out `copies` times in a row; the interleaver
+        // puts the copies at different times in the frame.
         let refs: Vec<&[u8]> = infos
             .iter()
-            .flat_map(|info| core::iter::repeat_n(info.as_slice(), CONTROL_COPIES))
+            .flat_map(|info| core::iter::repeat_n(info.as_slice(), copies))
             .collect();
-        let frame = self
-            .codes
-            .encode_frame(&self.profile, &mode, refs.len() as u8, 0, &refs);
+        let frame = self.codes.encode_frame(&mode, refs.len() as u8, 0, &refs);
         let over = Transmission {
             kind,
             frames: vec![frame],
@@ -1206,6 +1235,9 @@ impl Station {
                     && matches!(f.header.frame_type, FrameType::ArqData | FrameType::Control)
             })
             .partition(|f| f.header.frame_type == FrameType::Control);
+        if let Some(f) = control.iter().chain(&data).next() {
+            self.heard_snr = Some(f.snr_db);
+        }
         if let State::Connected(s) = &mut self.state {
             s.last_activity = now;
             if let Some(f) = control.iter().chain(&data).next() {
@@ -1232,20 +1264,21 @@ impl Station {
         let Some(llrs) = self.codes.deinterleave(frame) else {
             return Vec::new();
         };
-        let code = self
-            .codes
-            .code((frame.header.rate.expect("coded"), frame.header.block_size))
-            .clone();
+        let Some(id) = Codes::frame_code(&frame.header) else {
+            return Vec::new();
+        };
+        let code = self.codes.code(id).clone();
         // Add up the copies of each message.
+        let copies = if id.2 > 0 { 1 } else { CONTROL_COPIES };
         let n = code.codeword_bits();
         let blocks = usize::from(frame.header.blocks);
-        if blocks % CONTROL_COPIES != 0 {
+        if blocks % copies != 0 {
             return Vec::new();
         }
-        let count = blocks / CONTROL_COPIES;
+        let count = blocks / copies;
         let mut summed = vec![0.0f32; count * n];
         for (i, word) in llrs.chunks_exact(n).enumerate() {
-            let out = &mut summed[(i / CONTROL_COPIES) * n..][..n];
+            let out = &mut summed[(i / copies) * n..][..n];
             for (o, x) in out.iter_mut().zip(word) {
                 *o += x;
             }
@@ -1285,10 +1318,14 @@ impl Station {
                             return;
                         }
                         // The accept was lost; answer again.
+                        self.control_lost = true;
                         false
                     }
                     _ => return,
                 };
+                if fresh {
+                    self.control_lost = false;
+                }
                 let top = top_mode.min(self.config.top_mode).min(TOP_MODE);
                 let mode = snr_ceiling(snr_db, 0).min(top);
                 if fresh {
@@ -1404,6 +1441,10 @@ impl Station {
                 };
                 if !matches {
                     return;
+                }
+                if let State::Idle = self.state {
+                    // The disconnect accept was lost.
+                    self.control_lost = true;
                 }
                 if let State::Connected(_) = self.state {
                     self.state = State::Idle;
@@ -1577,6 +1618,8 @@ impl Station {
             ),
             _ => (false, Vec::new()),
         };
+        // A burst sent again means the acknowledgement was lost.
+        self.control_lost |= repeat;
         let mut heard_frames = 0;
         let mut known_frames = None;
         for f in &frames {
@@ -1595,7 +1638,8 @@ impl Station {
         slots.resize(count, SlotState::Failed(None));
 
         // Gather the codewords to decode, combined with what was kept.
-        let n = mode.block_size.codeword_bits();
+        let ldpc = self.codes.code(code).clone();
+        let n = ldpc.codeword_bits();
         let mut jobs: Vec<usize> = Vec::new();
         let mut combined: Vec<bool> = Vec::new();
         let mut llrs: Vec<f32> = Vec::new();
@@ -1627,7 +1671,6 @@ impl Station {
                 }
             }
         }
-        let ldpc = self.codes.code(code).clone();
         let k = ldpc.info_bytes();
         let mut info = vec![0u8; jobs.len() * k];
         let mut ok = vec![false; jobs.len()];
@@ -1727,11 +1770,12 @@ fn segment(out: &Outbound, session: u8, mode: &Mode, start: u32, end: u32) -> Se
     Segment { start, end, info }
 }
 
-/// Air time of a control over of `blocks` codewords, in milliseconds.
-fn control_ms(profile: &Profile, blocks: u8) -> u64 {
-    let mut header = CONTROL.header(profile, 0);
-    header.blocks = blocks;
-    let samples = thalweg_phy::tx::frame_len(profile, &header) as u64;
+/// Air time of a control over of `messages` messages in the longer
+/// control format, [`CONTROL`], in milliseconds.
+fn control_ms(messages: u8) -> u64 {
+    let mut header = CONTROL.header(0);
+    header.blocks = messages * CONTROL.copies() as u8;
+    let samples = thalweg_phy::tx::frame_len(&header) as u64;
     (samples * 1000).div_ceil(u64::from(thalweg_phy::AUDIO_RATE))
 }
 

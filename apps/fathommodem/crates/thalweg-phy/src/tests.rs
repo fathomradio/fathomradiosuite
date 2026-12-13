@@ -312,6 +312,91 @@ fn frame_length_matches_the_audio() {
     let bits = payload(&mut rng, &h);
     let mut audio = Vec::new();
     tx.modulate(&h, &bits, &mut audio).unwrap();
-    assert_eq!(audio.len(), frame_len(&Profile::WIDE_2300, &h));
+    assert_eq!(audio.len(), frame_len(&h));
     assert!(tx.modulate(&h, &bits[1..], &mut audio).is_err());
+}
+
+fn robust(modulation: Modulation, blocks: u8, sequence: u8) -> FrameHeader {
+    FrameHeader {
+        profile: ProfileId::Robust2300,
+        ..header(modulation, blocks, sequence)
+    }
+}
+
+#[test]
+fn one_receiver_hears_both_profiles_that_share_carriers() {
+    let mut rng = Rng(4_242);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    assert!(tx.sends(ProfileId::Robust2300));
+    let headers = [
+        header(Modulation::Qpsk, 2, 1),
+        robust(Modulation::Bpsk, 1, 2),
+        header(Modulation::Qam16, 3, 3),
+    ];
+    let mut audio = vec![0.0; 800];
+    let mut sent = Vec::new();
+    for h in &headers {
+        let bits = payload(&mut rng, h);
+        tx.modulate(h, &bits, &mut audio).unwrap();
+        audio.extend(std::iter::repeat_n(0.0, 300));
+        sent.push(bits);
+    }
+    let power = mean_power(&audio);
+    let mut audio = shift(&audio, 37.0);
+    add_noise(&mut audio, power, 20.0, &mut rng);
+
+    let frames = receive(&audio);
+    assert_eq!(frames.len(), 3);
+    for ((f, h), bits) in frames.iter().zip(&headers).zip(&sent) {
+        assert_eq!(f.header, *h);
+        assert_eq!(f.llrs.len(), h.payload_bits());
+        assert_eq!(errors(f, bits), 0, "{h:?}");
+        assert!((f.offset_hz - 37.0).abs() < 1.0, "{}", f.offset_hz);
+    }
+
+    // A receiver for one profile alone ignores the other's frames.
+    for (profile, expect) in [(Profile::WIDE_2300, 2), (Profile::ROBUST_2300, 1)] {
+        let mut rx = Receiver::single(profile);
+        assert!(!rx.receives(if profile.id == ProfileId::Wide2300 {
+            ProfileId::Robust2300
+        } else {
+            ProfileId::Wide2300
+        }));
+        let mut frames = Vec::new();
+        rx.push(&audio, &mut frames);
+        assert_eq!(frames.len(), expect, "{profile:?}");
+        assert!(frames.iter().all(|f| f.header.profile == profile.id));
+    }
+}
+
+#[test]
+fn robust_frames_are_found_where_wide_ones_are_not() {
+    // At -6 dB in 3000 Hz, on a plain noisy channel, the 2300 Hz
+    // profile's preamble and header are lost almost every time; the
+    // robust profile's are found almost every time.
+    let mut rng = Rng(9_090);
+    let count = 5;
+    let mut found = [0usize; 2];
+    for (k, make) in [header, robust].into_iter().enumerate() {
+        let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+        let mut audio = vec![0.0; 1000];
+        let mut on_air = 0.0;
+        let mut on_air_len = 0;
+        for i in 0..count {
+            let h = make(Modulation::Bpsk, 1, i as u8);
+            let bits = payload(&mut rng, &h);
+            let start = audio.len();
+            tx.modulate(&h, &bits, &mut audio).unwrap();
+            on_air += mean_power(&audio[start..]) * (audio.len() - start) as f64;
+            on_air_len += audio.len() - start;
+            audio.extend(std::iter::repeat_n(0.0, 2000));
+        }
+        add_noise(&mut audio, on_air / on_air_len as f64, -6.0, &mut rng);
+        found[k] = receive(&audio)
+            .iter()
+            .filter(|f| f.header.sequence < count as u8 && f.header.blocks == 1)
+            .count();
+    }
+    assert!(found[0] <= 1, "{found:?}");
+    assert!(found[1] >= count - 1, "{found:?}");
 }

@@ -285,12 +285,8 @@ pub struct Over {
 impl Over {
     /// Air time in milliseconds, rounded up.
     #[must_use]
-    pub fn duration_ms(&self, profile: &Profile) -> u64 {
-        let samples: usize = self
-            .frames
-            .iter()
-            .map(|f| tx::frame_len(profile, &f.header))
-            .sum();
+    pub fn duration_ms(&self) -> u64 {
+        let samples: usize = self.frames.iter().map(|f| tx::frame_len(&f.header)).sum();
         (samples as u64 * 1000).div_ceil(u64::from(AUDIO_RATE))
     }
 }

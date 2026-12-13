@@ -16,30 +16,37 @@ pub const AUDIO_RATE: u32 = 8000;
 pub enum ProfileId {
     /// About 2300 Hz occupied bandwidth.
     Wide2300,
+    /// The robust low-SNR profile: the carriers of the 2300 Hz profile
+    /// with a longer preamble, a longer header and extra parity sent
+    /// with every codeword.
+    Robust2300,
 }
 
 impl ProfileId {
     /// Every profile that is implemented. A receiver for automatic mode
     /// detection runs one demodulator per entry.
-    pub const ALL: [Self; 1] = [Self::Wide2300];
+    pub const ALL: [Self; 2] = [Self::Wide2300, Self::Robust2300];
 
     /// The profile's parameters.
     #[must_use]
     pub const fn profile(self) -> Profile {
         match self {
             Self::Wide2300 => Profile::WIDE_2300,
+            Self::Robust2300 => Profile::ROBUST_2300,
         }
     }
 
     pub(crate) const fn code(self) -> u8 {
         match self {
             Self::Wide2300 => 0,
+            Self::Robust2300 => 1,
         }
     }
 
     pub(crate) const fn from_code(code: u8) -> Option<Self> {
         match code {
             0 => Some(Self::Wide2300),
+            1 => Some(Self::Robust2300),
             _ => None,
         }
     }
@@ -52,7 +59,7 @@ impl ProfileId {
 /// `pilot_spacing`-th carrier, starting with carrier 0, is a pilot in
 /// every symbol; the last carrier is a pilot too, so the pilots span the
 /// whole band.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     /// Which profile this is.
     pub id: ProfileId,
@@ -82,6 +89,18 @@ pub struct Profile {
     pub header_symbols: usize,
     /// Silence after each frame, in audio samples.
     pub guard_len: usize,
+    /// Start of the reference symbol's values within the pseudo-random
+    /// sequence. Profiles that share carriers have different reference
+    /// symbols, so a receiver tells their frames apart.
+    pub reference_offset: usize,
+    /// How far each repetition of the coded header is rotated, in coded
+    /// bits, so that the copies of one bit land on different carriers.
+    pub header_rotation: usize,
+    /// Detection threshold of the normalised preamble correlation.
+    pub detect_threshold: f32,
+    /// Increments of extra parity sent with each codeword of a first
+    /// transmission.
+    pub extra_parity: usize,
 }
 
 impl Profile {
@@ -102,7 +121,44 @@ impl Profile {
         sync_repeats: 6,
         header_symbols: 3,
         guard_len: 64,
+        reference_offset: crate::pn::REFERENCE_OFFSET,
+        header_rotation: 0,
+        detect_threshold: 0.05,
+        extra_parity: 0,
     };
+
+    /// The robust low-SNR profile. It has the carriers and symbols of
+    /// the 2300 Hz profile, so one receiver front end serves both, but a
+    /// preamble twice as long, for detection at lower SNR, eight header
+    /// symbols that send the coded header four times on different
+    /// carriers, and the first increment of extra parity after every
+    /// codeword, which halves the code rate.
+    pub const ROBUST_2300: Self = Self {
+        id: ProfileId::Robust2300,
+        sync_repeats: 12,
+        header_symbols: 8,
+        reference_offset: 263,
+        header_rotation: 27,
+        detect_threshold: 0.01,
+        extra_parity: 3,
+        ..Self::WIDE_2300
+    };
+
+    /// Whether `other` has the same carriers, symbols and audio
+    /// processing, so that one transmitter and one receiver front end
+    /// serve both.
+    #[must_use]
+    pub const fn shares_carriers(&self, other: &Self) -> bool {
+        self.decimation == other.decimation
+            && self.fft_len == other.fft_len
+            && self.cp_len == other.cp_len
+            && self.taper_len == other.taper_len
+            && self.first_carrier == other.first_carrier
+            && self.carriers == other.carriers
+            && self.pilot_spacing == other.pilot_spacing
+            && self.center_hz == other.center_hz
+            && self.sync_period == other.sync_period
+    }
 
     /// Baseband sample rate in the receiver, in hertz.
     #[must_use]

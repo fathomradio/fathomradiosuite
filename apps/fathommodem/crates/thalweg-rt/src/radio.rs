@@ -205,10 +205,8 @@ impl RadioIo {
             resampler: to_modem,
             out: Vec::new(),
         };
-        let profile = Profile::WIDE_2300;
         let demod = Demod {
-            receiver: OfdmReceiver::new(profile),
-            profile,
+            receiver: OfdmReceiver::new(Profile::WIDE_2300),
             pushed: 0,
             held: Vec::new(),
             last_end: 0,
@@ -433,7 +431,6 @@ impl Stage for ToModemRate {
 
 struct Demod {
     receiver: OfdmReceiver,
-    profile: Profile,
     /// Samples pushed so far.
     pushed: u64,
     /// Frames of the over being heard.
@@ -457,9 +454,7 @@ impl Stage for Demod {
         self.receiver.push(&audio, &mut self.held);
         self.pushed += audio.len() as u64;
         for f in &self.held[before..] {
-            self.last_end = self
-                .last_end
-                .max(f.position + frame_len(&self.profile, &f.header) as u64);
+            self.last_end = self.last_end.max(f.position + frame_len(&f.header) as u64);
         }
         let searching = self.receiver.is_searching();
         if !self.held.is_empty() && searching && self.pushed >= self.last_end + self.gap {
