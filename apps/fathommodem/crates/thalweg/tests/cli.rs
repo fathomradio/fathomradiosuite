@@ -9,17 +9,101 @@ fn run(args: &[&str]) -> Output {
         .expect("run thalweg")
 }
 
+/// A fresh empty directory for one test.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("thalweg-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch directory");
+    dir
+}
+
 #[test]
-fn unfinished_subcommands_print_the_stub() {
-    for command in ["tx-file", "rx", "serve"] {
-        let output = run(&[command]);
-        assert!(
-            output.status.success(),
-            "{command} exited with {}",
-            output.status
-        );
-        assert_eq!(output.stdout, b"not implemented yet\n");
+fn tx_file_and_rx_round_trip_through_a_wav_file() {
+    let dir = scratch("txrx");
+    let file = dir.join("log.txt");
+    let contents: Vec<u8> = b"N0CALL de K1AMXT, FN31. ".repeat(300);
+    std::fs::write(&file, &contents).unwrap();
+    let wav = dir.join("out.wav");
+    let output = run(&[
+        "tx-file",
+        file.to_str().unwrap(),
+        "--call",
+        "N0CALL",
+        "--out",
+        wav.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("no radio was keyed"), "{text}");
+    let saved = dir.join("rx");
+    std::fs::create_dir_all(&saved).unwrap();
+    let output = run(&[
+        "rx",
+        "--in",
+        wav.to_str().unwrap(),
+        "--dir",
+        saved.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("log.txt from N0CALL"), "{text}");
+    assert_eq!(std::fs::read(saved.join("log.txt")).unwrap(), contents);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn rx_reports_nothing_in_silence() {
+    let dir = scratch("silence");
+    let wav = dir.join("quiet.wav");
+    let mut bytes = Vec::new();
+    let samples = 16_000u32;
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32, 1 | (1 << 16), 8000, 16_000, 2 | (16 << 16)] {
+        bytes.extend_from_slice(&v.to_le_bytes());
     }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(samples * 2).to_le_bytes());
+    bytes.resize(bytes.len() + samples as usize * 2, 0);
+    std::fs::write(&wav, bytes).unwrap();
+    let output = run(&["rx", "--in", wav.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8(output.stdout)
+        .unwrap()
+        .contains("nothing received"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn serve_needs_the_simulator_and_binds_to_localhost() {
+    let output = run(&["serve"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8(output.stderr).unwrap().contains("--sim"));
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_thalweg"))
+        .args(["serve", "--sim", "--port", "0", "--sim-station", "K1AMXT"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("start thalweg serve");
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut lines = Vec::new();
+    for _ in 0..3 {
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut stdout, &mut line).unwrap();
+        lines.push(line);
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        lines[0].starts_with("N0CALL: command 127.0.0.1:"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].starts_with("K1AMXT: command 127.0.0.1:"),
+        "{lines:?}"
+    );
+    assert!(lines[2].contains("no radio is keyed"), "{lines:?}");
 }
 
 #[test]

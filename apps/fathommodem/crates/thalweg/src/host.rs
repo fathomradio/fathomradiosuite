@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! The `serve`, `tx-file` and `rx` subcommands.
+//!
+//! There is no sound card support yet, so these work without one:
+//! `serve --sim` serves stations on the channel simulator, `tx-file`
+//! writes a broadcast to a WAV file, and `rx` reads one back. None of
+//! them keys a radio.
+
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use clap::{Args, ValueEnum};
+use thalweg_broadcast::{SignatureStatus, SigningKey};
+use thalweg_hostif::broadcast::{
+    BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes, OutgoingBroadcast,
+};
+use thalweg_hostif::engine::DATAGRAM_PREFIX;
+use thalweg_hostif::server::{self, ServerConfig, StationSetup};
+use thalweg_hostif::EngineConfig;
+use thalweg_link::{Callsign, LocalDecoder};
+use thalweg_phy::{PaprControl, Profile, Receiver, Transmitter, AUDIO_RATE};
+use thalweg_sim::{ChannelConfig, Profile as FadingProfile};
+
+use crate::wav;
+
+/// Frame format of broadcasts, on the command line.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum FormatArg {
+    /// BPSK, rate 1/2, 2304-bit codewords.
+    Robust,
+    /// QPSK, rate 1/2, 1536-bit codewords; about twice as fast.
+    Fast,
+}
+
+impl FormatArg {
+    fn format(self) -> BroadcastFormat {
+        match self {
+            Self::Robust => BroadcastFormat::Robust,
+            Self::Fast => BroadcastFormat::Fast,
+        }
+    }
+}
+
+/// Channel between simulated stations.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum SimChannel {
+    /// No fading.
+    Awgn,
+    /// Two-path fading, 0.5 ms delay, 0.1 Hz spread.
+    Good,
+    /// Two-path fading, 1 ms delay, 0.5 Hz spread.
+    Moderate,
+    /// Two-path fading, 2 ms delay, 1 Hz spread.
+    Poor,
+}
+
+#[derive(Args)]
+pub struct ServeArgs {
+    /// Serve stations on the channel simulator instead of a radio. Required
+    /// until sound card support exists.
+    #[arg(long)]
+    sim: bool,
+    /// This station's callsign.
+    #[arg(long, value_name = "CALL", default_value = "N0CALL")]
+    call: String,
+    /// First port: command, then data, KISS and native API on the next
+    /// three. 0 lets the OS pick.
+    #[arg(long, default_value_t = 8300)]
+    port: u16,
+    /// Address to listen on. Anything but 127.0.0.1 shares the modem on
+    /// the network.
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1")]
+    bind: IpAddr,
+    /// Another simulated station on the same channel, with its own ports
+    /// 10 above the previous station's. Repeat for more.
+    #[arg(long = "sim-station", value_name = "CALL")]
+    sim_stations: Vec<String>,
+    /// Channel between the stations.
+    #[arg(long, value_enum, default_value = "awgn")]
+    channel: SimChannel,
+    /// Signal-to-noise ratio in 3000 Hz.
+    #[arg(
+        long,
+        value_name = "DB",
+        default_value_t = 20.0,
+        allow_hyphen_values = true
+    )]
+    snr_db: f64,
+    /// Run the simulated clock this many times faster than real time.
+    #[arg(long, default_value_t = 1.0)]
+    speed: f64,
+    /// Seed of the channel simulator.
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Frame format of broadcasts and datagrams.
+    #[arg(long, value_enum, default_value = "robust")]
+    format: FormatArg,
+    /// Repair packets of broadcasts, in percent.
+    #[arg(long, value_name = "PERCENT", default_value_t = 50)]
+    repair: u32,
+    /// Do not answer connect requests.
+    #[arg(long)]
+    no_listen: bool,
+    /// LDPC decoder threads; defaults to up to two, none with
+    /// --single-thread.
+    #[arg(long, value_name = "N")]
+    decode_threads: Option<usize>,
+    /// Print client connections on standard error.
+    #[arg(long)]
+    verbose: bool,
+}
+
+#[derive(Args)]
+pub struct TxFileArgs {
+    /// File to send.
+    file: PathBuf,
+    /// Sending station's callsign, sent in plain text with the file.
+    #[arg(long, value_name = "CALL")]
+    call: String,
+    /// WAV file to write the audio to (mono, 16-bit, 8000 Hz).
+    #[arg(long, value_name = "WAV")]
+    out: PathBuf,
+    /// Name to send; defaults to the file's own name.
+    #[arg(long)]
+    name: Option<String>,
+    /// Repair packets, in percent of the source packets.
+    #[arg(long, value_name = "PERCENT", default_value_t = 50)]
+    repair: u32,
+    /// Frame format.
+    #[arg(long, value_enum, default_value = "robust")]
+    format: FormatArg,
+    /// Send the file as it is, without trying zstd.
+    #[arg(long)]
+    no_compress: bool,
+    /// Sign with the ed25519 key whose 32-byte seed is in this file.
+    /// Signing proves who sent the file; it does not hide anything.
+    #[arg(long, value_name = "FILE")]
+    key: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct RxArgs {
+    /// WAV file to read (mono or the first channel, 16-bit or float,
+    /// 8000 Hz).
+    #[arg(long = "in", value_name = "WAV")]
+    input: PathBuf,
+    /// Directory to save received files in.
+    #[arg(long, value_name = "DIR", default_value = ".")]
+    dir: PathBuf,
+}
+
+fn callsign(text: &str) -> Result<Callsign, String> {
+    Callsign::new(text).map_err(|_| format!("{text} is not a valid callsign"))
+}
+
+/// A transfer identifier that differs from run to run.
+fn fresh_id() -> u32 {
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    (t.as_secs() as u32).wrapping_mul(2_654_435_761) ^ t.subsec_nanos()
+}
+
+pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
+    if !args.sim {
+        return Err(
+            "there is no sound card support yet; add --sim to serve stations on the channel simulator"
+                .to_string(),
+        );
+    }
+    if !(args.speed.is_finite() && args.speed > 0.0) {
+        return Err("--speed must be above zero".to_string());
+    }
+    let mut channel = ChannelConfig::clean(AUDIO_RATE);
+    channel.snr_db = Some(args.snr_db);
+    channel.fading = match args.channel {
+        SimChannel::Awgn => None,
+        SimChannel::Good => Some(FadingProfile::Good.params()),
+        SimChannel::Moderate => Some(FadingProfile::Moderate.params()),
+        SimChannel::Poor => Some(FadingProfile::Poor.params()),
+    };
+    let seed = fresh_id();
+    let mut stations = Vec::new();
+    for (i, call) in std::iter::once(&args.call)
+        .chain(&args.sim_stations)
+        .enumerate()
+    {
+        let mut engine = EngineConfig::new(callsign(call)?);
+        engine.listen = !args.no_listen || i > 0;
+        engine.format = args.format.format();
+        engine.repair_percent = args.repair;
+        engine.id_seed = seed.wrapping_add((i as u32) << 24);
+        let base_port = if args.port == 0 {
+            0
+        } else {
+            u16::try_from(u32::from(args.port) + 10 * i as u32)
+                .map_err(|_| "--port is too high for that many stations".to_string())?
+        };
+        stations.push(StationSetup { engine, base_port });
+    }
+    let decode_workers = if single_thread {
+        0
+    } else {
+        args.decode_threads
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().min(2)))
+    };
+    let config = ServerConfig {
+        bind: args.bind,
+        stations,
+        channel,
+        seed: args.seed,
+        speed: args.speed,
+        decode_workers,
+        log: args.verbose,
+    };
+    let server = server::start(config).map_err(|e| e.to_string())?;
+    if !args.bind.is_loopback() {
+        eprintln!(
+            "warning: listening on {}, so other machines on the network can use this modem",
+            args.bind
+        );
+    }
+    for p in server.ports() {
+        println!(
+            "{}: command {}, data {}, KISS {}, native {}",
+            p.call.as_str(),
+            p.command,
+            p.data.port(),
+            p.kiss.port(),
+            p.native.port()
+        );
+    }
+    println!(
+        "simulated channel: {}, SNR {} dB, {}x real time; no radio is keyed",
+        args.channel
+            .to_possible_value()
+            .map_or(String::new(), |v| v.get_name().to_string()),
+        args.snr_db,
+        args.speed
+    );
+    server.wait();
+    Ok(())
+}
+
+fn read_key(path: &Path) -> Result<SigningKey, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let seed: [u8; 32] = bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| format!("{} must hold exactly 32 bytes", path.display()))?;
+    Ok(SigningKey::from_seed(&seed))
+}
+
+/// Silence between overs and at each end of the WAV file, in samples.
+const GAP: usize = AUDIO_RATE as usize / 2;
+
+pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
+    let call = callsign(&args.call)?;
+    let contents = std::fs::read(&args.file)
+        .map_err(|e| format!("cannot read {}: {e}", args.file.display()))?;
+    let name = match &args.name {
+        Some(name) => name.clone(),
+        None => args
+            .file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("the file has no usable name; give one with --name")?
+            .to_string(),
+    };
+    if name.starts_with(DATAGRAM_PREFIX) {
+        return Err(format!(
+            "names starting with {DATAGRAM_PREFIX} are reserved"
+        ));
+    }
+    let key = args.key.as_deref().map(read_key).transpose()?;
+    let format = args.format.format();
+    let mut out = OutgoingBroadcast::new(&BroadcastRequest {
+        transfer_id: fresh_id(),
+        contents: &contents,
+        name: &name,
+        station: call.as_str(),
+        compress: !args.no_compress,
+        signing_key: key.as_ref(),
+        format,
+        repair_percent: args.repair,
+    })
+    .map_err(|e| format!("cannot send {name}: {e}"))?;
+    let profile = Profile::WIDE_2300;
+    let mut codes = FrameCodes::new();
+    let mut tx = Transmitter::new(profile, PaprControl::default());
+    let mut audio = vec![0.0f32; GAP];
+    let (mut overs, mut frames, mut codewords) = (0, 0, 0);
+    while !out.is_done() {
+        for frame in out.next_over(&profile, &mut codes) {
+            codewords += usize::from(frame.header.blocks);
+            frames += 1;
+            tx.modulate(&frame.header, &frame.bits, &mut audio)
+                .map_err(|e| format!("cannot modulate: {e:?}"))?;
+        }
+        overs += 1;
+        audio.resize(audio.len() + GAP, 0.0);
+    }
+    wav::write(&args.out, AUDIO_RATE, &audio)
+        .map_err(|e| format!("cannot write {}: {e}", args.out.display()))?;
+    println!(
+        "{name}: {} bytes from {}, {} packets in {codewords} codewords, {frames} frames, {overs} over(s), {:.1} s of audio{}",
+        contents.len(),
+        call.as_str(),
+        out.packets(),
+        audio.len() as f64 / f64::from(AUDIO_RATE),
+        if key.is_some() { ", signed" } else { "" },
+    );
+    println!("wrote {}; no radio was keyed", args.out.display());
+    Ok(())
+}
+
+fn signature(status: &SignatureStatus) -> String {
+    let hex = |key: &[u8]| key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    match status {
+        SignatureStatus::Unsigned => "unsigned".to_string(),
+        SignatureStatus::Valid(key) => format!("signature valid, key {}", hex(key)),
+        SignatureStatus::Invalid(key) => format!("SIGNATURE INVALID, key {}", hex(key)),
+    }
+}
+
+/// A path in `dir` for `name` that does not exist yet.
+fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    (1..)
+        .map(|n| dir.join(format!("{name}.{n}")))
+        .find(|p| !p.exists())
+        .expect("some free name")
+}
+
+pub fn rx(args: &RxArgs) -> Result<bool, String> {
+    let (rate, samples) =
+        wav::read(&args.input).map_err(|e| format!("cannot read {}: {e}", args.input.display()))?;
+    if rate != AUDIO_RATE {
+        return Err(format!(
+            "{} is at {rate} Hz; only {AUDIO_RATE} Hz is supported",
+            args.input.display()
+        ));
+    }
+    let mut receiver = Receiver::new(Profile::WIDE_2300);
+    let mut broadcast = BroadcastReceiver::new();
+    let mut decoder = LocalDecoder::new(20);
+    let mut frames = Vec::new();
+    let mut done = Vec::new();
+    let tail = vec![0.0f32; GAP];
+    for chunk in samples.chunks(4096).chain(std::iter::once(&tail[..])) {
+        receiver.push(chunk, &mut frames);
+        for frame in frames.drain(..) {
+            broadcast.push(&frame, &mut decoder, &mut done);
+        }
+    }
+    let stats = broadcast.stats();
+    println!(
+        "{} broadcast frames, {} codewords ({} failed), {} packets",
+        stats.frames, stats.codewords, stats.failed, stats.packets
+    );
+    let mut any = false;
+    for completed in done {
+        let file = match completed.result {
+            Ok(file) => file,
+            Err(e) => {
+                println!("transfer {:08x}: unreadable: {e}", completed.transfer_id);
+                continue;
+            }
+        };
+        any = true;
+        if let Some(to) = file.name.strip_prefix(DATAGRAM_PREFIX) {
+            let text = String::from_utf8_lossy(&file.contents);
+            println!(
+                "datagram from {} to {to}, {}: {text}",
+                file.station,
+                signature(&file.signature)
+            );
+            continue;
+        }
+        let path = free_path(&args.dir, &file.name);
+        std::fs::write(&path, &file.contents)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        println!(
+            "{} from {}: {} bytes, {}, saved as {}",
+            file.name,
+            file.station,
+            file.contents.len(),
+            signature(&file.signature),
+            path.display()
+        );
+    }
+    if !any {
+        println!("nothing received");
+    }
+    Ok(any)
+}
