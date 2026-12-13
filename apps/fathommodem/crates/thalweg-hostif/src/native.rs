@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! The native API: one JSON object per line, each way.
+//!
+//! It is meant for programs that exchange small messages over the air,
+//! such as a game between two operators, as well as for full control of
+//! the modem. Every request is an object with an `op` and, optionally,
+//! an `id` of any type, which comes back in the reply and in the events
+//! the request causes.
+//!
+//! | `op`        | fields                                     | does                                  |
+//! |-------------|--------------------------------------------|---------------------------------------|
+//! | `hello`     |                                            | version, callsign and limits          |
+//! | `status`    |                                            | session state, queue, listen setting  |
+//! | `mycall`    | `call`                                     | sets the callsign while idle          |
+//! | `listen`    | `on`                                       | whether to answer connect requests    |
+//! | `datagram`  | `to` (`*` or a call), `text` or `base64`   | one unacknowledged message            |
+//! | `send`      | `to`, `text` or `base64`                   | a session: acknowledged, retried      |
+//! | `broadcast` | `name`, `text` or `base64`, `compress`     | a file to every station               |
+//! | `abort`     |                                            | drops the session or broadcast        |
+//!
+//! A reply is `{"reply": op, "id": ...}` with any results, or
+//! `{"reply": "error", "id": ..., "error": text}`. Events are
+//! `{"event": name, ...}`: `state`, `connected`, `disconnected`,
+//! `failed`, `aborted`, `received`, `delivered`, `datagram`, `file`,
+//! `sent`, `mode` and `identified`. Payloads always come as `base64`,
+//! and also as `text` when they are valid UTF-8.
+
+use thalweg_broadcast::SignatureStatus;
+use thalweg_link::{Callsign, FailReason};
+
+use crate::base64;
+use crate::engine::{Addressee, HostEvent, LinkState};
+use crate::json::{object, Value};
+
+/// A request from a native client.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    /// Version, callsign and limits.
+    Hello,
+    /// Session state and settings.
+    Status,
+    /// Set the callsign.
+    MyCall(Callsign),
+    /// Answer connect requests or not.
+    Listen(bool),
+    /// Send an unacknowledged message.
+    Datagram {
+        /// Who it is for.
+        to: Addressee,
+        /// The message.
+        data: Vec<u8>,
+    },
+    /// Send data in a session.
+    Send {
+        /// The station.
+        to: Callsign,
+        /// The data.
+        data: Vec<u8>,
+    },
+    /// Broadcast a file.
+    Broadcast {
+        /// File name.
+        name: String,
+        /// Contents.
+        data: Vec<u8>,
+        /// Whether to compress.
+        compress: bool,
+    },
+    /// Drop the session or broadcast under way.
+    Abort,
+}
+
+impl Request {
+    /// The `op` that names this request.
+    #[must_use]
+    pub fn op(&self) -> &'static str {
+        match self {
+            Self::Hello => "hello",
+            Self::Status => "status",
+            Self::MyCall(_) => "mycall",
+            Self::Listen(_) => "listen",
+            Self::Datagram { .. } => "datagram",
+            Self::Send { .. } => "send",
+            Self::Broadcast { .. } => "broadcast",
+            Self::Abort => "abort",
+        }
+    }
+}
+
+/// A request line that could not be read: the error text, and the
+/// request's `id` if one was found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RequestError {
+    /// The request's `id`, if any.
+    pub id: Option<Value>,
+    /// What was wrong.
+    pub message: String,
+}
+
+fn payload(v: &Value) -> Result<Vec<u8>, String> {
+    match (v.get("text"), v.get("base64")) {
+        (Some(Value::String(t)), None) => Ok(t.clone().into_bytes()),
+        (None, Some(Value::String(b))) => {
+            base64::decode(b).ok_or_else(|| "base64 is not valid".to_string())
+        }
+        _ => Err("expected text or base64".to_string()),
+    }
+}
+
+fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("expected {key}"))
+}
+
+fn callsign(text: &str) -> Result<Callsign, String> {
+    Callsign::new(text).map_err(|_| "bad callsign".to_string())
+}
+
+/// Read one request line. Returns the request and its `id`.
+///
+/// # Errors
+///
+/// If the line is not a valid request.
+pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestError> {
+    let value = crate::json::parse(line).map_err(|e| RequestError {
+        id: None,
+        message: e.to_string(),
+    })?;
+    let id = value.get("id").cloned();
+    let fail = |message: String| RequestError {
+        id: id.clone(),
+        message,
+    };
+    if !matches!(value, Value::Object(_)) {
+        return Err(fail("expected an object".to_string()));
+    }
+    let op = field(&value, "op").map_err(fail)?;
+    let request = match op {
+        "hello" => Request::Hello,
+        "status" => Request::Status,
+        "abort" => Request::Abort,
+        "mycall" => Request::MyCall(field(&value, "call").and_then(callsign).map_err(fail)?),
+        "listen" => Request::Listen(
+            value
+                .get("on")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| fail("expected on".to_string()))?,
+        ),
+        "datagram" => Request::Datagram {
+            to: field(&value, "to")
+                .and_then(|t| Addressee::parse(t).ok_or_else(|| "bad address".to_string()))
+                .map_err(fail)?,
+            data: payload(&value).map_err(fail)?,
+        },
+        "send" => Request::Send {
+            to: field(&value, "to").and_then(callsign).map_err(fail)?,
+            data: payload(&value).map_err(fail)?,
+        },
+        "broadcast" => Request::Broadcast {
+            name: field(&value, "name").map_err(fail)?.to_string(),
+            data: payload(&value).map_err(fail)?,
+            compress: value
+                .get("compress")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        },
+        _ => return Err(fail("unknown op".to_string())),
+    };
+    Ok((request, id))
+}
+
+fn with_id(mut v: Value, id: Option<&Value>) -> Value {
+    if let (Value::Object(fields), Some(id)) = (&mut v, id) {
+        fields.insert(1, ("id".to_string(), id.clone()));
+    }
+    v
+}
+
+/// A successful reply to `op`, with `fields` after the `reply` and `id`.
+#[must_use]
+pub fn reply(op: &str, id: Option<&Value>, fields: Vec<(String, Value)>) -> String {
+    let mut all = vec![("reply".to_string(), Value::from(op))];
+    all.extend(fields);
+    with_id(Value::Object(all), id).to_json()
+}
+
+/// An error reply.
+#[must_use]
+pub fn error(id: Option<&Value>, message: &str) -> String {
+    with_id(
+        object([("reply", "error".into()), ("error", message.into())]),
+        id,
+    )
+    .to_json()
+}
+
+fn bytes_fields(data: &[u8], out: &mut Vec<(String, Value)>) {
+    if let Ok(text) = std::str::from_utf8(data) {
+        out.push(("text".to_string(), text.into()));
+    }
+    out.push(("base64".to_string(), base64::encode(data).into()));
+}
+
+fn signature(status: &SignatureStatus) -> Value {
+    let hex = |key: &[u8]| key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    match status {
+        SignatureStatus::Unsigned => "unsigned".into(),
+        SignatureStatus::Valid(key) => format!("valid {}", hex(key)).into(),
+        SignatureStatus::Invalid(key) => format!("invalid {}", hex(key)).into(),
+    }
+}
+
+/// The lower-case name of a session state.
+#[must_use]
+pub fn state_name(state: LinkState) -> &'static str {
+    match state {
+        LinkState::Idle => "idle",
+        LinkState::Connecting => "connecting",
+        LinkState::Connected => "connected",
+    }
+}
+
+fn reason(reason: FailReason) -> &'static str {
+    match reason {
+        FailReason::NoAnswer => "no_answer",
+        FailReason::LinkLost => "link_lost",
+        FailReason::Idle => "idle",
+    }
+}
+
+/// The event line for `event`, with `id` for the request that caused it.
+#[must_use]
+pub fn event(event: &HostEvent, id: Option<&Value>) -> String {
+    let mut f: Vec<(String, Value)> = Vec::new();
+    let name = match event {
+        HostEvent::State(state) => {
+            f.push(("state".into(), state_name(*state).into()));
+            "state"
+        }
+        HostEvent::Connected { remote, caller } => {
+            f.push(("remote".into(), remote.as_str().into()));
+            f.push(("caller".into(), (*caller).into()));
+            "connected"
+        }
+        HostEvent::Disconnected { remote } => {
+            f.push(("remote".into(), remote.as_str().into()));
+            "disconnected"
+        }
+        HostEvent::Failed {
+            remote, reason: r, ..
+        } => {
+            f.push(("remote".into(), remote.as_str().into()));
+            f.push(("reason".into(), reason(*r).into()));
+            "failed"
+        }
+        HostEvent::Aborted { .. } => "aborted",
+        HostEvent::Received { from, data } => {
+            f.push(("from".into(), from.as_str().into()));
+            bytes_fields(data, &mut f);
+            "received"
+        }
+        HostEvent::Delivered { to, bytes, .. } => {
+            f.push(("to".into(), to.as_str().into()));
+            f.push(("bytes".into(), (*bytes).into()));
+            "delivered"
+        }
+        HostEvent::Datagram {
+            from,
+            to,
+            data,
+            signature: s,
+        } => {
+            f.push(("from".into(), from.as_str().into()));
+            f.push(("to".into(), to.as_str().into()));
+            bytes_fields(data, &mut f);
+            f.push(("signature".into(), signature(s)));
+            "datagram"
+        }
+        HostEvent::File(file) => {
+            f.push(("from".into(), file.station.as_str().into()));
+            f.push(("name".into(), file.name.as_str().into()));
+            f.push(("compressed".into(), file.compressed.into()));
+            f.push(("signature".into(), signature(&file.signature)));
+            bytes_fields(&file.contents, &mut f);
+            "file"
+        }
+        HostEvent::Sent { .. } => "sent",
+        HostEvent::Mode(mode) => {
+            f.push(("mode".into(), u64::from(*mode).into()));
+            "mode"
+        }
+        HostEvent::Identified(call) => {
+            f.push(("call".into(), call.as_str().into()));
+            "identified"
+        }
+    };
+    let mut all = vec![("event".to_string(), Value::from(name))];
+    all.extend(f);
+    with_id(Value::Object(all), id).to_json()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{error, event, parse_request, reply, Request};
+    use crate::engine::{Addressee, HostEvent};
+    use crate::json::Value;
+    use thalweg_broadcast::SignatureStatus;
+    use thalweg_link::Callsign;
+
+    #[test]
+    fn reads_requests() {
+        let (r, id) =
+            parse_request(r#"{"op":"datagram","id":7,"to":"K1AMXT","text":"e2e4"}"#).unwrap();
+        assert_eq!(id, Some(Value::Number(7.0)));
+        assert_eq!(
+            r,
+            Request::Datagram {
+                to: Addressee::Station(Callsign::new("K1AMXT").unwrap()),
+                data: b"e2e4".to_vec()
+            }
+        );
+        let (r, id) = parse_request(r#"{"op":"send","to":"k1abc","base64":"AAEC"}"#).unwrap();
+        assert_eq!(id, None);
+        assert_eq!(
+            r,
+            Request::Send {
+                to: Callsign::new("K1ABC").unwrap(),
+                data: vec![0, 1, 2]
+            }
+        );
+        let (r, _) = parse_request(r#"{"op":"datagram","to":"*","text":""}"#).unwrap();
+        assert_eq!(
+            r,
+            Request::Datagram {
+                to: Addressee::All,
+                data: vec![]
+            }
+        );
+        assert_eq!(
+            parse_request(r#"{"op":"listen","on":false}"#).unwrap().0,
+            Request::Listen(false)
+        );
+    }
+
+    #[test]
+    fn bad_requests_keep_their_id() {
+        let e = parse_request(r#"{"op":"fly","id":"a"}"#).unwrap_err();
+        assert_eq!(e.id, Some(Value::from("a")));
+        for line in [
+            "nope",
+            "[]",
+            r#"{"op":"send","to":"K1AMXT"}"#,
+            r#"{"op":"send","to":"??","text":"x"}"#,
+            r#"{"op":"datagram","to":"K1AMXT","text":"x","base64":"eA=="}"#,
+            r#"{"op":"datagram","to":"K1AMXT","base64":"!"}"#,
+            r#"{"op":"listen"}"#,
+        ] {
+            assert!(parse_request(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn writes_replies_and_events() {
+        let id = Value::from("m1");
+        assert_eq!(
+            reply("datagram", Some(&id), vec![]),
+            r#"{"reply":"datagram","id":"m1"}"#
+        );
+        assert_eq!(error(None, "busy"), r#"{"reply":"error","error":"busy"}"#);
+        let e = HostEvent::Datagram {
+            from: "N0CALL".into(),
+            to: Addressee::All,
+            data: b"hi".to_vec(),
+            signature: SignatureStatus::Unsigned,
+        };
+        assert_eq!(
+            event(&e, None),
+            r#"{"event":"datagram","from":"N0CALL","to":"*","text":"hi","base64":"aGk=","signature":"unsigned"}"#
+        );
+        assert_eq!(
+            event(&HostEvent::Sent { tag: Some(1) }, Some(&id)),
+            r#"{"event":"sent","id":"m1"}"#
+        );
+    }
+}

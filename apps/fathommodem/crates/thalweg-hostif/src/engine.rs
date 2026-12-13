@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! One station as the host sees it.
+//!
+//! An [`Engine`] joins the link layer's [`Station`] with broadcast
+//! transmission and reception, and offers the operations every host
+//! interface needs: send data to a station in a session, send a short
+//! message (a datagram) or a file to everyone, listen or not, and
+//! abort. What happens comes back as [`HostEvent`]s.
+//!
+//! Like the station, the engine is driven from outside with a clock in
+//! milliseconds and never keys a radio: [`Engine::poll`] returns the
+//! over to send when the channel is clear, [`Engine::receive`] takes
+//! the frames heard in an over, and [`Engine::wake_ms`] says when to
+//! poll next. Requests queue and run one at a time, in order, whenever
+//! no session is under way.
+//!
+//! # Datagrams
+//!
+//! A datagram is a broadcast transfer whose name is `@` and the
+//! callsign it is meant for, or `@*` for everyone. Every station hears
+//! it; the engine passes it on only when it is meant for everyone or
+//! for this station, and never acknowledges it. It suits short
+//! messages between programs, such as moves in a game, where a session
+//! handshake would cost more air time than the message.
+
+use std::collections::VecDeque;
+
+use thalweg_broadcast::{ReceivedFile, SignatureStatus};
+use thalweg_link::{
+    Callsign, CodewordDecoder, Event, FailReason, LinkError, LinkStats, Station, StationConfig,
+    TxFrame,
+};
+use thalweg_phy::{tx, Profile, RxFrame, AUDIO_RATE};
+
+use crate::broadcast::{
+    BroadcastError, BroadcastFormat, BroadcastReceiver, BroadcastRequest, BroadcastRxStats,
+    FrameCodes, OutgoingBroadcast,
+};
+
+/// Caller's label for a request, returned with the events it causes.
+pub type Tag = u64;
+
+/// First character of a datagram's transfer name.
+pub const DATAGRAM_PREFIX: char = '@';
+
+/// Largest datagram, in bytes.
+pub const MAX_DATAGRAM: usize = 64 * 1024;
+
+/// Largest session transfer, in bytes.
+pub const MAX_SESSION: usize = thalweg_link::station::MAX_TRANSFER_BYTES;
+
+/// Where a session stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkState {
+    /// No session.
+    Idle,
+    /// Calling a station.
+    Connecting,
+    /// In a session.
+    Connected,
+}
+
+impl LinkState {
+    /// The state as an upper-case word.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Idle => "IDLE",
+            Self::Connecting => "CONNECTING",
+            Self::Connected => "CONNECTED",
+        }
+    }
+}
+
+/// Who a datagram is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Addressee {
+    /// Every station.
+    All,
+    /// One station.
+    Station(Callsign),
+}
+
+impl Addressee {
+    /// The address as text: `*` or the callsign.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::All => "*",
+            Self::Station(call) => call.as_str(),
+        }
+    }
+
+    /// Parse `*` or a callsign.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        if text.trim() == "*" {
+            Some(Self::All)
+        } else {
+            Callsign::new(text).ok().map(Self::Station)
+        }
+    }
+}
+
+/// Something the host should know.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostEvent {
+    /// The session state changed.
+    State(LinkState),
+    /// A session started.
+    Connected {
+        /// The other station.
+        remote: Callsign,
+        /// Whether this station called.
+        caller: bool,
+    },
+    /// A session ended normally.
+    Disconnected {
+        /// The other station.
+        remote: Callsign,
+    },
+    /// A session ended early.
+    Failed {
+        /// The other station.
+        remote: Callsign,
+        /// Why.
+        reason: FailReason,
+        /// The request that started it, when this station called.
+        tag: Option<Tag>,
+    },
+    /// A session or broadcast was dropped on request.
+    Aborted {
+        /// The request that started it, if any.
+        tag: Option<Tag>,
+    },
+    /// Data arrived in a session.
+    Received {
+        /// The sending station.
+        from: Callsign,
+        /// The data.
+        data: Vec<u8>,
+    },
+    /// The other station confirmed a whole transfer.
+    Delivered {
+        /// The receiving station.
+        to: Callsign,
+        /// Bytes delivered.
+        bytes: usize,
+        /// The request that sent it.
+        tag: Option<Tag>,
+    },
+    /// A datagram for this station or for everyone arrived.
+    Datagram {
+        /// The sending station, as it gave its callsign.
+        from: String,
+        /// Who it was for.
+        to: Addressee,
+        /// The message.
+        data: Vec<u8>,
+        /// Whether it was signed, and whether the signature holds.
+        signature: SignatureStatus,
+    },
+    /// A broadcast file arrived.
+    File(ReceivedFile),
+    /// A broadcast or datagram has gone out in full.
+    Sent {
+        /// The request that sent it.
+        tag: Option<Tag>,
+    },
+    /// The sender's data mode changed.
+    Mode(u8),
+    /// The other station identified during a session.
+    Identified(Callsign),
+}
+
+/// Why a request was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineError {
+    /// The request needs the station to be idle.
+    Busy,
+    /// The data is too long.
+    TooLong,
+    /// The file name is not valid, or starts with
+    /// [`DATAGRAM_PREFIX`].
+    BadName,
+    /// A setting is out of range.
+    BadConfig,
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Busy => "busy",
+            Self::TooLong => "too long",
+            Self::BadName => "bad file name",
+            Self::BadConfig => "bad setting",
+        })
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+/// Engine settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EngineConfig {
+    /// Link-layer settings, including the callsign.
+    pub station: StationConfig,
+    /// Whether to answer connect requests.
+    pub listen: bool,
+    /// Frame format of broadcasts and datagrams.
+    pub format: BroadcastFormat,
+    /// Repair packets of broadcasts, in percent of the source packets.
+    pub repair_percent: u32,
+    /// Repair packets of datagrams, in percent; a one-packet datagram
+    /// gets at least one.
+    pub datagram_repair_percent: u32,
+    /// Seed of broadcast transfer identifiers. Use a different one each
+    /// time the program starts, such as the time, so receivers do not
+    /// mistake a new transfer for an old one.
+    pub id_seed: u32,
+}
+
+impl EngineConfig {
+    /// Default settings for `call`.
+    #[must_use]
+    pub fn new(call: Callsign) -> Self {
+        Self {
+            station: StationConfig::new(call),
+            listen: true,
+            format: BroadcastFormat::Robust,
+            repair_percent: 50,
+            datagram_repair_percent: 100,
+            id_seed: 1,
+        }
+    }
+}
+
+/// What an over carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverContent {
+    /// Part of a session.
+    Session(thalweg_link::OverKind),
+    /// Part of a broadcast or datagram.
+    Broadcast,
+}
+
+/// One over: frames to send back to back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Over {
+    /// What it carries.
+    pub content: OverContent,
+    /// The frames, in order.
+    pub frames: Vec<TxFrame>,
+    /// Whether it identifies the station.
+    pub identifies: bool,
+}
+
+impl Over {
+    /// Air time in milliseconds, rounded up.
+    #[must_use]
+    pub fn duration_ms(&self, profile: &Profile) -> u64 {
+        let samples: usize = self
+            .frames
+            .iter()
+            .map(|f| tx::frame_len(profile, &f.header))
+            .sum();
+        (samples as u64 * 1000).div_ceil(u64::from(AUDIO_RATE))
+    }
+}
+
+enum Job {
+    Session {
+        remote: Callsign,
+        data: Vec<u8>,
+        tag: Option<Tag>,
+    },
+    Broadcast {
+        out: Box<OutgoingBroadcast>,
+        tag: Option<Tag>,
+    },
+}
+
+/// One station: sessions, broadcasts and datagrams.
+pub struct Engine {
+    config: EngineConfig,
+    station: Station,
+    state: LinkState,
+    jobs: VecDeque<Job>,
+    sending: Option<(Box<OutgoingBroadcast>, Option<Tag>)>,
+    session_tag: Option<Tag>,
+    codes: FrameCodes,
+    broadcast_rx: BroadcastReceiver,
+    next_id: u32,
+    events: Vec<HostEvent>,
+    /// Datagrams heard that were meant for another station.
+    pub datagrams_for_others: u64,
+    /// Broadcast transfers that finished but could not be read.
+    pub unreadable: u64,
+}
+
+impl Engine {
+    /// A station that is idle.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::BadConfig`] if a link setting is out of range.
+    pub fn new(config: EngineConfig) -> Result<Self, EngineError> {
+        let station = Station::new(config.station).map_err(|_| EngineError::BadConfig)?;
+        Ok(Self {
+            config,
+            station,
+            state: LinkState::Idle,
+            jobs: VecDeque::new(),
+            sending: None,
+            session_tag: None,
+            codes: FrameCodes::new(),
+            broadcast_rx: BroadcastReceiver::new(),
+            next_id: config.id_seed,
+            events: Vec::new(),
+            datagrams_for_others: 0,
+            unreadable: 0,
+        })
+    }
+
+    /// This station's callsign.
+    #[must_use]
+    pub fn call(&self) -> Callsign {
+        self.config.station.call
+    }
+
+    /// The settings.
+    #[must_use]
+    pub fn config(&self) -> &EngineConfig {
+        &self.config
+    }
+
+    /// The PHY profile.
+    #[must_use]
+    pub fn profile(&self) -> &Profile {
+        self.station.profile()
+    }
+
+    /// Where the session stands.
+    #[must_use]
+    pub fn state(&self) -> LinkState {
+        self.state
+    }
+
+    /// Whether connect requests are answered.
+    #[must_use]
+    pub fn listening(&self) -> bool {
+        self.config.listen
+    }
+
+    /// Requests waiting their turn, not counting the one under way.
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        self.jobs.len()
+    }
+
+    /// Whether nothing is under way or waiting.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.station.is_idle()
+            && self.state == LinkState::Idle
+            && self.sending.is_none()
+            && self.jobs.is_empty()
+    }
+
+    /// Link-layer counters.
+    #[must_use]
+    pub fn link_stats(&self) -> &LinkStats {
+        self.station.stats()
+    }
+
+    /// Broadcast reception counters.
+    #[must_use]
+    pub fn broadcast_stats(&self) -> BroadcastRxStats {
+        self.broadcast_rx.stats()
+    }
+
+    /// Take the events since the last call.
+    pub fn take_events(&mut self) -> Vec<HostEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Change the callsign.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Busy`] unless the station is idle.
+    pub fn set_call(&mut self, call: Callsign) -> Result<(), EngineError> {
+        if call == self.config.station.call {
+            return Ok(());
+        }
+        if !self.is_idle() {
+            return Err(EngineError::Busy);
+        }
+        let mut config = self.config;
+        config.station.call = call;
+        self.station = Station::new(config.station).map_err(|_| EngineError::BadConfig)?;
+        self.config = config;
+        Ok(())
+    }
+
+    /// Answer connect requests or not.
+    pub fn set_listen(&mut self, listen: bool) {
+        self.config.listen = listen;
+    }
+
+    /// Send `data` to `remote` in a session, after any earlier requests.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::TooLong`] if `data` is over [`MAX_SESSION`].
+    pub fn send(
+        &mut self,
+        remote: Callsign,
+        data: Vec<u8>,
+        tag: Option<Tag>,
+    ) -> Result<(), EngineError> {
+        if data.len() > MAX_SESSION {
+            return Err(EngineError::TooLong);
+        }
+        self.jobs.push_back(Job::Session { remote, data, tag });
+        Ok(())
+    }
+
+    fn queue_broadcast(
+        &mut self,
+        contents: &[u8],
+        name: &str,
+        compress: bool,
+        repair_percent: u32,
+        tag: Option<Tag>,
+    ) -> Result<(), EngineError> {
+        let call = self.call();
+        let request = BroadcastRequest {
+            transfer_id: self.next_id,
+            contents,
+            name,
+            station: call.as_str(),
+            compress,
+            signing_key: None,
+            format: self.config.format,
+            repair_percent,
+        };
+        let out = OutgoingBroadcast::new(&request).map_err(|e| match e {
+            BroadcastError::Data(thalweg_broadcast::DataError::BadName) => EngineError::BadName,
+            _ => EngineError::TooLong,
+        })?;
+        self.next_id = self.next_id.wrapping_add(1);
+        self.jobs.push_back(Job::Broadcast {
+            out: Box::new(out),
+            tag,
+        });
+        Ok(())
+    }
+
+    /// Send a datagram, after any earlier requests.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::TooLong`] if `data` is over [`MAX_DATAGRAM`].
+    pub fn datagram(
+        &mut self,
+        to: Addressee,
+        data: &[u8],
+        tag: Option<Tag>,
+    ) -> Result<(), EngineError> {
+        if data.len() > MAX_DATAGRAM {
+            return Err(EngineError::TooLong);
+        }
+        let name = format!("{DATAGRAM_PREFIX}{}", to.as_str());
+        let repair = self.config.datagram_repair_percent;
+        self.queue_broadcast(data, &name, true, repair, tag)
+    }
+
+    /// Broadcast a file, after any earlier requests.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::BadName`] if the name is not valid or starts with
+    /// [`DATAGRAM_PREFIX`], and [`EngineError::TooLong`] if the file is
+    /// too large.
+    pub fn broadcast_file(
+        &mut self,
+        name: &str,
+        contents: &[u8],
+        compress: bool,
+        tag: Option<Tag>,
+    ) -> Result<(), EngineError> {
+        if name.starts_with(DATAGRAM_PREFIX) {
+            return Err(EngineError::BadName);
+        }
+        let repair = self.config.repair_percent;
+        self.queue_broadcast(contents, name, compress, repair, tag)
+    }
+
+    /// Drop the session or broadcast under way at once, without telling
+    /// the other station. Requests still waiting are kept.
+    pub fn abort(&mut self) {
+        let in_session = self.state != LinkState::Idle || !self.station.is_idle();
+        if in_session {
+            // A fresh station keeps the session counter moving, so the
+            // next session does not look like the one dropped.
+            if let Ok(station) = Station::new(self.config.station) {
+                self.station = station;
+            }
+            self.events.push(HostEvent::Aborted {
+                tag: self.session_tag.take(),
+            });
+            self.set_state(LinkState::Idle);
+        }
+        if let Some((_, tag)) = self.sending.take() {
+            self.events.push(HostEvent::Aborted { tag });
+        }
+    }
+
+    fn set_state(&mut self, state: LinkState) {
+        if self.state != state {
+            self.state = state;
+            self.events.push(HostEvent::State(state));
+        }
+    }
+
+    /// When the engine next wants [`Engine::poll`], in milliseconds.
+    #[must_use]
+    pub fn wake_ms(&self) -> Option<u64> {
+        let ours = (self.station.is_idle()
+            && self.state == LinkState::Idle
+            && (self.sending.is_some() || !self.jobs.is_empty()))
+        .then_some(0);
+        match (self.station.wake_ms(), ours) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn start_job(&mut self) {
+        if !self.station.is_idle() || self.state != LinkState::Idle || self.sending.is_some() {
+            return;
+        }
+        match self.jobs.pop_front() {
+            None => {}
+            Some(Job::Session { remote, data, tag }) => match self.station.connect(remote, data) {
+                Ok(()) => {
+                    self.session_tag = tag;
+                    self.set_state(LinkState::Connecting);
+                }
+                Err(LinkError::TooLong) => self.events.push(HostEvent::Aborted { tag }),
+                Err(_) => {}
+            },
+            Some(Job::Broadcast { out, tag }) => self.sending = Some((out, tag)),
+        }
+    }
+
+    /// The over to send now, if any. Call whenever the channel is clear.
+    pub fn poll(&mut self, now: u64) -> Option<Over> {
+        self.start_job();
+        let over = self.station.poll(now);
+        self.collect();
+        if let Some(t) = over {
+            return Some(Over {
+                content: OverContent::Session(t.kind),
+                frames: t.frames,
+                identifies: t.identifies,
+            });
+        }
+        if !self.station.is_idle() || self.state != LinkState::Idle {
+            return None;
+        }
+        let (out, tag) = self.sending.as_mut()?;
+        let profile = *self.station.profile();
+        let frames = out.next_over(&profile, &mut self.codes);
+        if out.is_done() {
+            let tag = *tag;
+            self.sending = None;
+            self.events.push(HostEvent::Sent { tag });
+        }
+        Some(Over {
+            content: OverContent::Broadcast,
+            frames,
+            identifies: true,
+        })
+    }
+
+    /// Take the frames heard in one over, which ended at `now`.
+    pub fn receive(&mut self, frames: &[RxFrame], now: u64, decoder: &mut dyn CodewordDecoder) {
+        let mut done = Vec::new();
+        let mut rest = Vec::new();
+        for frame in frames {
+            if !self.broadcast_rx.push(frame, decoder, &mut done) {
+                rest.push(frame.clone());
+            }
+        }
+        let open = self.config.listen || !self.station.is_idle() || self.state != LinkState::Idle;
+        if !rest.is_empty() && open {
+            self.station.receive(&rest, now, decoder);
+        }
+        for completed in done {
+            match completed.result {
+                Ok(file) => self.file_received(file),
+                Err(_) => self.unreadable += 1,
+            }
+        }
+        self.collect();
+    }
+
+    fn file_received(&mut self, file: ReceivedFile) {
+        let Some(address) = file.name.strip_prefix(DATAGRAM_PREFIX) else {
+            self.events.push(HostEvent::File(file));
+            return;
+        };
+        let to = match Addressee::parse(address) {
+            Some(to @ Addressee::All) => to,
+            Some(to @ Addressee::Station(call)) if call == self.call() => to,
+            _ => {
+                self.datagrams_for_others += 1;
+                return;
+            }
+        };
+        self.events.push(HostEvent::Datagram {
+            from: file.station,
+            to,
+            data: file.contents,
+            signature: file.signature,
+        });
+    }
+
+    /// Turn link events into host events.
+    fn collect(&mut self) {
+        for event in self.station.take_events() {
+            match event {
+                Event::Connected { remote, caller } => {
+                    self.set_state(LinkState::Connected);
+                    self.events.push(HostEvent::Connected { remote, caller });
+                }
+                Event::Received { remote, data } => {
+                    self.events.push(HostEvent::Received { from: remote, data });
+                }
+                Event::Delivered { remote, bytes } => {
+                    self.events.push(HostEvent::Delivered {
+                        to: remote,
+                        bytes,
+                        tag: self.session_tag,
+                    });
+                }
+                Event::ModeChanged { mode } => self.events.push(HostEvent::Mode(mode)),
+                Event::Identified { call } => self.events.push(HostEvent::Identified(call)),
+                Event::Disconnected { remote } => {
+                    self.session_tag = None;
+                    self.events.push(HostEvent::Disconnected { remote });
+                    self.set_state(LinkState::Idle);
+                }
+                Event::Failed { remote, reason } => {
+                    let tag = self.session_tag.take();
+                    self.events.push(HostEvent::Failed {
+                        remote,
+                        reason,
+                        tag,
+                    });
+                    self.set_state(LinkState::Idle);
+                }
+            }
+        }
+    }
+}

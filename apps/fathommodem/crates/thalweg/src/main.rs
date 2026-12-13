@@ -9,10 +9,17 @@
 //! whether, and how soon, the receiver got it back. With `--session` it
 //! runs a connected session between two stations instead, with the
 //! handshake, acknowledgements and rate adaptation of the link layer,
-//! and reports how long the transfer took. `tx-file`, `rx`, and
-//! `serve` are accepted and do not run the modem yet.
+//! and reports how long the transfer took.
+//!
+//! `serve --sim` serves stations on the channel simulator through the
+//! host interface, `tx-file` writes a broadcast to a WAV file, and `rx`
+//! receives broadcasts from one. There is no sound card support yet,
+//! and nothing here keys a radio.
 
 #![forbid(unsafe_code)]
+
+mod host;
+mod wav;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -53,12 +60,12 @@ struct Cli {
 enum Command {
     /// Run the channel simulator and report bit-error rate and throughput.
     Sim(Box<SimArgs>),
-    /// Send a file as a broadcast.
-    TxFile,
-    /// Receive.
-    Rx,
-    /// Serve the host interface.
-    Serve,
+    /// Write a file as a broadcast to a WAV file.
+    TxFile(host::TxFileArgs),
+    /// Receive broadcasts from a WAV file.
+    Rx(host::RxArgs),
+    /// Serve the host interface: command, data, KISS and native API ports.
+    Serve(host::ServeArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1304,9 +1311,27 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Command::TxFile | Command::Rx | Command::Serve => {
-            println!("not implemented yet");
-            ExitCode::SUCCESS
-        }
+        Command::TxFile(args) => match host::tx_file(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("thalweg tx-file: {message}");
+                ExitCode::from(2)
+            }
+        },
+        Command::Rx(args) => match host::rx(&args) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::from(1),
+            Err(message) => {
+                eprintln!("thalweg rx: {message}");
+                ExitCode::from(2)
+            }
+        },
+        Command::Serve(args) => match host::serve(&args, cli.single_thread) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("thalweg serve: {message}");
+                ExitCode::from(2)
+            }
+        },
     }
 }
