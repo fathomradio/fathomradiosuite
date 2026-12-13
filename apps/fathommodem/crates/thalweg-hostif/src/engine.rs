@@ -28,35 +28,36 @@
 //!
 //! # Datagrams
 //!
-//! A datagram is a broadcast transfer whose name is `@` and the
-//! callsign it is meant for, or `@*` for everyone. Every station hears
+//! A datagram is one short message in one datagram frame, sent
+//! [`EngineConfig::datagram_copies`] times in a row. Every station hears
 //! it; the engine passes it on only when it is meant for everyone or
-//! for this station, and never acknowledges it. It suits short
-//! messages between programs, such as moves in a game, where a session
-//! handshake would cost more air time than the message.
+//! for this station, once however many copies arrive, and never
+//! acknowledges it. It suits short messages between programs, such as
+//! moves in a game, where a session handshake would cost more air time
+//! than the message. A port number tells programs' messages apart.
 
 use std::collections::VecDeque;
 
-use thalweg_broadcast::{ReceivedFile, SignatureStatus};
+use thalweg_broadcast::ReceivedFile;
 use thalweg_link::{
-    Callsign, CodewordDecoder, Event, FailReason, LinkError, LinkStats, Station, StationConfig,
-    TxFrame,
+    Callsign, CodewordDecoder, Datagram, Event, FailReason, LinkError, LinkStats, Station,
+    StationConfig, TxFrame,
 };
 use thalweg_phy::{tx, Profile, RxFrame, AUDIO_RATE};
 
 use crate::broadcast::{
-    BroadcastError, BroadcastFormat, BroadcastReceiver, BroadcastRequest, BroadcastRxStats,
-    FrameCodes, OutgoingBroadcast,
+    datagram_over, BroadcastError, BroadcastFormat, BroadcastReceiver, BroadcastRequest,
+    BroadcastRxStats, FrameCodes, OutgoingBroadcast,
 };
+
+pub use crate::broadcast::MAX_DATAGRAM;
 
 /// Caller's label for a request, returned with the events it causes.
 pub type Tag = u64;
 
-/// First character of a datagram's transfer name.
-pub const DATAGRAM_PREFIX: char = '@';
-
-/// Largest datagram, in bytes.
-pub const MAX_DATAGRAM: usize = 64 * 1024;
+/// How long a datagram is remembered, so later copies of it are not
+/// passed on again, in milliseconds.
+const DATAGRAM_MEMORY_MS: u64 = 10_000;
 
 /// Largest session transfer, in bytes.
 pub const MAX_SESSION: usize = thalweg_link::station::MAX_TRANSFER_BYTES;
@@ -181,14 +182,14 @@ pub enum HostEvent {
     },
     /// A datagram for this station or for everyone arrived.
     Datagram {
-        /// The sending station, as it gave its callsign.
-        from: String,
+        /// The sending station.
+        from: Callsign,
         /// Who it was for.
         to: Addressee,
+        /// Which program or message type it is for.
+        port: u8,
         /// The message.
         data: Vec<u8>,
-        /// Whether it was signed, and whether the signature holds.
-        signature: SignatureStatus,
     },
     /// A broadcast file arrived.
     File(ReceivedFile),
@@ -212,8 +213,7 @@ pub enum EngineError {
     NotConnected,
     /// The data is too long.
     TooLong,
-    /// The file name is not valid, or starts with
-    /// [`DATAGRAM_PREFIX`].
+    /// The file name is not valid.
     BadName,
     /// A setting is out of range.
     BadConfig,
@@ -244,13 +244,8 @@ pub struct EngineConfig {
     pub format: BroadcastFormat,
     /// Repair packets of broadcasts, in percent of the source packets.
     pub repair_percent: u32,
-    /// Repair packets of datagrams, in percent; a one-packet datagram
-    /// gets at least one.
-    pub datagram_repair_percent: u32,
-    /// Seed of broadcast transfer identifiers. Use a different one each
-    /// time the program starts, such as the time, so receivers do not
-    /// mistake a new transfer for an old one.
-    pub id_seed: u32,
+    /// Times each datagram frame is sent, at least one.
+    pub datagram_copies: usize,
 }
 
 impl EngineConfig {
@@ -262,8 +257,7 @@ impl EngineConfig {
             listen: true,
             format: BroadcastFormat::Robust,
             repair_percent: 50,
-            datagram_repair_percent: 100,
-            id_seed: 1,
+            datagram_copies: 2,
         }
     }
 }
@@ -313,6 +307,16 @@ enum Job {
         out: Box<OutgoingBroadcast>,
         tag: Option<Tag>,
     },
+    Datagram {
+        frames: Vec<TxFrame>,
+        tag: Option<Tag>,
+    },
+}
+
+/// A broadcast or datagram going out.
+enum Sending {
+    Broadcast(Box<OutgoingBroadcast>),
+    Datagram(Vec<TxFrame>),
 }
 
 /// One station: sessions, broadcasts and datagrams.
@@ -321,7 +325,7 @@ pub struct Engine {
     station: Station,
     state: LinkState,
     jobs: VecDeque<Job>,
-    sending: Option<(Box<OutgoingBroadcast>, Option<Tag>)>,
+    sending: Option<(Sending, Option<Tag>)>,
     /// Requests in the session under way: where each ends in the
     /// session's stream, its length and its tag.
     session_tags: VecDeque<(u64, usize, Option<Tag>)>,
@@ -331,11 +335,13 @@ pub struct Engine {
     confirmed: u64,
     codes: FrameCodes,
     broadcast_rx: BroadcastReceiver,
-    next_id: u32,
+    /// Datagrams passed on lately, and when.
+    recent_datagrams: VecDeque<(u64, Datagram)>,
     events: Vec<HostEvent>,
-    /// Datagrams heard that were meant for another station.
+    /// Datagrams heard that were meant for another station, each
+    /// counted once however many copies arrived.
     pub datagrams_for_others: u64,
-    /// Broadcast transfers that finished but could not be read.
+    /// Broadcast files that finished but could not be read.
     pub unreadable: u64,
 }
 
@@ -358,7 +364,7 @@ impl Engine {
             confirmed: 0,
             codes: FrameCodes::new(),
             broadcast_rx: BroadcastReceiver::new(),
-            next_id: config.id_seed,
+            recent_datagrams: VecDeque::new(),
             events: Vec::new(),
             datagrams_for_others: 0,
             unreadable: 0,
@@ -546,7 +552,7 @@ impl Engine {
             .iter()
             .map(|j| match j {
                 Job::Session { data, .. } => data.len(),
-                Job::Broadcast { .. } => 0,
+                Job::Broadcast { .. } | Job::Datagram { .. } => 0,
             })
             .sum();
         self.station.queued() + waiting
@@ -582,10 +588,10 @@ impl Engine {
     ) -> Result<(), EngineError> {
         let call = self.call();
         let request = BroadcastRequest {
-            transfer_id: self.next_id,
             contents,
             name,
             station: call.as_str(),
+            type_hint: "",
             compress,
             signing_key: None,
             format: self.config.format,
@@ -595,7 +601,6 @@ impl Engine {
             BroadcastError::Data(thalweg_broadcast::DataError::BadName) => EngineError::BadName,
             _ => EngineError::TooLong,
         })?;
-        self.next_id = self.next_id.wrapping_add(1);
         self.jobs.push_back(Job::Broadcast {
             out: Box::new(out),
             tag,
@@ -603,7 +608,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Send a datagram, after any earlier requests.
+    /// Send a datagram to `port`, after any earlier requests.
     ///
     /// # Errors
     ///
@@ -611,24 +616,41 @@ impl Engine {
     pub fn datagram(
         &mut self,
         to: Addressee,
+        port: u8,
         data: &[u8],
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
         if data.len() > MAX_DATAGRAM {
             return Err(EngineError::TooLong);
         }
-        let name = format!("{DATAGRAM_PREFIX}{}", to.as_str());
-        let repair = self.config.datagram_repair_percent;
-        self.queue_broadcast(data, &name, true, repair, tag)
+        let datagram = Datagram {
+            from: self.call(),
+            to: match to {
+                Addressee::All => None,
+                Addressee::Station(call) => Some(call),
+            },
+            port,
+            data: data.to_vec(),
+        };
+        let profile = *self.station.profile();
+        let frames = datagram_over(
+            &datagram,
+            self.config.format,
+            self.config.datagram_copies,
+            &profile,
+            &mut self.codes,
+        )
+        .map_err(|_| EngineError::TooLong)?;
+        self.jobs.push_back(Job::Datagram { frames, tag });
+        Ok(())
     }
 
     /// Broadcast a file, after any earlier requests.
     ///
     /// # Errors
     ///
-    /// [`EngineError::BadName`] if the name is not valid or starts with
-    /// [`DATAGRAM_PREFIX`], and [`EngineError::TooLong`] if the file is
-    /// too large.
+    /// [`EngineError::BadName`] if the name is not valid, and
+    /// [`EngineError::TooLong`] if the file is too large.
     pub fn broadcast_file(
         &mut self,
         name: &str,
@@ -636,9 +658,6 @@ impl Engine {
         compress: bool,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
-        if name.starts_with(DATAGRAM_PREFIX) {
-            return Err(EngineError::BadName);
-        }
         let repair = self.config.repair_percent;
         self.queue_broadcast(contents, name, compress, repair, tag)
     }
@@ -710,7 +729,12 @@ impl Engine {
                     self.set_state(LinkState::Disconnecting);
                 }
             }
-            Some(Job::Broadcast { out, tag }) => self.sending = Some((out, tag)),
+            Some(Job::Broadcast { out, tag }) => {
+                self.sending = Some((Sending::Broadcast(out), tag));
+            }
+            Some(Job::Datagram { frames, tag }) => {
+                self.sending = Some((Sending::Datagram(frames), tag));
+            }
         }
     }
 
@@ -729,10 +753,16 @@ impl Engine {
         if !self.station.is_idle() || self.state != LinkState::Idle {
             return None;
         }
-        let (out, tag) = self.sending.as_mut()?;
+        let (sending, tag) = self.sending.as_mut()?;
         let profile = *self.station.profile();
-        let frames = out.next_over(&profile, &mut self.codes);
-        if out.is_done() {
+        let (frames, done) = match sending {
+            Sending::Broadcast(out) => {
+                let frames = out.next_over(&profile, &mut self.codes);
+                (frames, out.is_done())
+            }
+            Sending::Datagram(frames) => (std::mem::take(frames), true),
+        };
+        if done {
             let tag = *tag;
             self.sending = None;
             self.events.push(HostEvent::Sent { tag });
@@ -749,7 +779,11 @@ impl Engine {
         let mut done = Vec::new();
         let mut rest = Vec::new();
         for frame in frames {
-            if !self.broadcast_rx.push(frame, decoder, &mut done) {
+            if let Some(datagram) = self.broadcast_rx.datagram(frame, decoder) {
+                if let Some(datagram) = datagram {
+                    self.datagram_received(datagram, now);
+                }
+            } else if !self.broadcast_rx.push(frame, decoder, &mut done) {
                 rest.push(frame.clone());
             }
         }
@@ -767,23 +801,34 @@ impl Engine {
     }
 
     fn file_received(&mut self, file: ReceivedFile) {
-        let Some(address) = file.name.strip_prefix(DATAGRAM_PREFIX) else {
-            self.events.push(HostEvent::File(file));
+        self.events.push(HostEvent::File(file));
+    }
+
+    fn datagram_received(&mut self, datagram: Datagram, now: u64) {
+        while self
+            .recent_datagrams
+            .front()
+            .is_some_and(|(at, _)| now.saturating_sub(*at) > DATAGRAM_MEMORY_MS)
+        {
+            self.recent_datagrams.pop_front();
+        }
+        if self.recent_datagrams.iter().any(|(_, d)| *d == datagram) {
             return;
-        };
-        let to = match Addressee::parse(address) {
-            Some(to @ Addressee::All) => to,
-            Some(to @ Addressee::Station(call)) if call == self.call() => to,
-            _ => {
+        }
+        self.recent_datagrams.push_back((now, datagram.clone()));
+        let to = match datagram.to {
+            None => Addressee::All,
+            Some(call) if call == self.call() => Addressee::Station(call),
+            Some(_) => {
                 self.datagrams_for_others += 1;
                 return;
             }
         };
         self.events.push(HostEvent::Datagram {
-            from: file.station,
+            from: datagram.from,
             to,
-            data: file.contents,
-            signature: file.signature,
+            port: datagram.port,
+            data: datagram.data,
         });
     }
 

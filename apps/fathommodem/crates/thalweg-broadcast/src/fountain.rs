@@ -42,8 +42,9 @@ pub const MAX_DATA_SIZE: u64 = 64 << 20;
 
 /// Which block an encoding symbol belongs to and its index in the block.
 ///
-/// On the air it is the `seed` field of the packet header: the block in
-/// the top 8 bits and `esi` in the low 24.
+/// On the air it is the block and symbol index fields of a data packet.
+/// The coefficient generator mixes them as one 32-bit value, the block
+/// in the top 8 bits and `esi` in the low 24.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SymbolId {
     /// Source block.
@@ -53,13 +54,13 @@ pub struct SymbolId {
 }
 
 impl SymbolId {
-    /// The header's seed field for this symbol.
+    /// The block and index as one 32-bit value.
     #[must_use]
     pub fn to_seed(self) -> u32 {
         (u32::from(self.block) << 24) | (self.esi & MAX_ESI)
     }
 
-    /// The symbol a header's seed field names.
+    /// The symbol a 32-bit value from [`SymbolId::to_seed`] names.
     #[must_use]
     pub fn from_seed(seed: u32) -> Self {
         Self {
@@ -174,17 +175,17 @@ fn mix(mut x: u64) -> u64 {
 }
 
 /// Fill `out` with the coefficients of repair symbol `id` of a block
-/// with `out.len()` source symbols, in transfer `transfer_id`.
+/// with `out.len()` source symbols, in file `file_id`.
 ///
 /// The generator is a 64-bit xorshift with a multiplied output, seeded
 /// from the transfer and the symbol. Bytes are taken from each output
 /// word least significant first. If every coefficient comes out zero,
 /// coefficient `esi % k` is set to one.
-pub fn repair_coefficients(transfer_id: u32, id: SymbolId, out: &mut [u8]) {
+pub fn repair_coefficients(file_id: u32, id: SymbolId, out: &mut [u8]) {
     if out.is_empty() {
         return;
     }
-    let mut state = mix((u64::from(transfer_id) << 32) | u64::from(id.to_seed())) | 1;
+    let mut state = mix((u64::from(file_id) << 32) | u64::from(id.to_seed())) | 1;
     for chunk in out.chunks_mut(8) {
         state ^= state << 13;
         state ^= state >> 7;
@@ -201,7 +202,7 @@ pub fn repair_coefficients(transfer_id: u32, id: SymbolId, out: &mut [u8]) {
 /// Makes the encoding symbols of one source block.
 #[derive(Clone, Debug)]
 pub struct BlockEncoder {
-    transfer_id: u32,
+    file_id: u32,
     block: u8,
     k: usize,
     symbol_size: usize,
@@ -211,7 +212,7 @@ pub struct BlockEncoder {
 }
 
 impl BlockEncoder {
-    /// An encoder for block `block` of `transfer_id`, holding `data`,
+    /// An encoder for block `block` of `file_id`, holding `data`,
     /// which is padded with zeros to `k` symbols of `symbol_size`.
     ///
     /// # Panics
@@ -219,13 +220,13 @@ impl BlockEncoder {
     /// If `k` or `symbol_size` is zero, or `data` is longer than `k`
     /// symbols.
     #[must_use]
-    pub fn new(transfer_id: u32, block: u8, data: &[u8], k: usize, symbol_size: usize) -> Self {
+    pub fn new(file_id: u32, block: u8, data: &[u8], k: usize, symbol_size: usize) -> Self {
         assert!(k > 0 && symbol_size > 0, "empty block");
         assert!(data.len() <= k * symbol_size, "block data too long");
         let mut source = data.to_vec();
         source.resize(k * symbol_size, 0);
         Self {
-            transfer_id,
+            file_id,
             block,
             k,
             symbol_size,
@@ -258,7 +259,7 @@ impl BlockEncoder {
             block: self.block,
             esi,
         };
-        repair_coefficients(self.transfer_id, id, &mut self.coefficients);
+        repair_coefficients(self.file_id, id, &mut self.coefficients);
         out.fill(0);
         for (symbol, &c) in self.source.chunks_exact(t).zip(&self.coefficients) {
             gf256::mul_add(out, symbol, c);
@@ -294,7 +295,7 @@ pub enum Absorbed {
 /// rows are held, back substitution gives the block.
 #[derive(Clone, Debug)]
 pub struct BlockDecoder {
-    transfer_id: u32,
+    file_id: u32,
     block: u8,
     k: usize,
     symbol_size: usize,
@@ -305,17 +306,17 @@ pub struct BlockDecoder {
 }
 
 impl BlockDecoder {
-    /// A decoder for block `block` of `transfer_id`, with `k` source
+    /// A decoder for block `block` of `file_id`, with `k` source
     /// symbols of `symbol_size` bytes.
     ///
     /// # Panics
     ///
     /// If `k` or `symbol_size` is zero.
     #[must_use]
-    pub fn new(transfer_id: u32, block: u8, k: usize, symbol_size: usize) -> Self {
+    pub fn new(file_id: u32, block: u8, k: usize, symbol_size: usize) -> Self {
         assert!(k > 0 && symbol_size > 0, "empty block");
         Self {
-            transfer_id,
+            file_id,
             block,
             k,
             symbol_size,
@@ -371,7 +372,7 @@ impl BlockDecoder {
                 block: self.block,
                 esi,
             };
-            repair_coefficients(self.transfer_id, id, &mut self.coefficients);
+            repair_coefficients(self.file_id, id, &mut self.coefficients);
         }
         self.data.copy_from_slice(symbol);
         for column in 0..self.k {

@@ -11,6 +11,8 @@
 //! - [`message`] defines what each codeword carries.
 //! - [`mode`] holds the ladder of data modes and the rate adaptation
 //!   rule.
+//! - [`datagram`] is the unacknowledged one-frame message every station
+//!   hears.
 //! - [`codec`] turns messages into PHY frames and back, and defines the
 //!   [`CodewordDecoder`] interface through which the threaded runtime
 //!   can decode on several cores.
@@ -25,6 +27,7 @@ extern crate alloc;
 pub mod callsign;
 pub mod codec;
 mod crc;
+pub mod datagram;
 pub mod error;
 pub mod exchange;
 pub mod message;
@@ -34,6 +37,7 @@ pub mod station;
 
 pub use callsign::Callsign;
 pub use codec::{CodewordDecoder, LocalDecoder, OverKind, Transmission, TxFrame};
+pub use datagram::{Datagram, DATAGRAM_OVERHEAD};
 pub use error::LinkError;
 pub use message::{Ack, Message};
 pub use mode::{Mode, CONTROL, MODES, TOP_MODE};

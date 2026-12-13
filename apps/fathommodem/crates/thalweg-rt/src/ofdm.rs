@@ -17,7 +17,7 @@
 
 use thalweg_fec::{BlockSize, FecError, Interleaver, LdpcCode, Rate};
 use thalweg_phy::{
-    tx, FrameHeader, Modulation, PaprControl, Profile, Receiver, RxFrame, Transmitter,
+    tx, FrameHeader, FrameType, Modulation, PaprControl, Profile, Receiver, RxFrame, Transmitter,
 };
 use thalweg_sim::{Modem, StreamReceiver, StreamingModem};
 
@@ -55,12 +55,14 @@ impl OfdmSettings {
 
     fn header(&self, rate: Option<Rate>, sequence: u8) -> FrameHeader {
         FrameHeader {
+            frame_type: FrameType::ArqData,
             profile: self.profile.id,
             modulation: self.modulation,
             rate,
             block_size: self.block_size,
             blocks: self.blocks,
             sequence,
+            redundancy: 0,
         }
     }
 

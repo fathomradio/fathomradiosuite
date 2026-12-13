@@ -44,10 +44,10 @@ fn main() {
     for format in BroadcastFormat::ALL {
         let start = cpu_now();
         let mut out = OutgoingBroadcast::new(&BroadcastRequest {
-            transfer_id: 1,
             contents: &file,
             name: "cost.bin",
             station: "N0CALL",
+            type_hint: "",
             compress: false,
             signing_key: None,
             format,

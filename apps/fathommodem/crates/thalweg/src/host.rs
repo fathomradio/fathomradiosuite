@@ -9,14 +9,12 @@
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, ValueEnum};
 use thalweg_broadcast::{SignatureStatus, SigningKey};
 use thalweg_hostif::broadcast::{
     BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes, OutgoingBroadcast,
 };
-use thalweg_hostif::engine::DATAGRAM_PREFIX;
 use thalweg_hostif::server::{self, ServerConfig, StationSetup};
 use thalweg_hostif::{Engine, EngineConfig, RadioNet};
 use thalweg_link::{Callsign, LocalDecoder};
@@ -129,6 +127,9 @@ pub struct TxFileArgs {
     /// Name to send; defaults to the file's own name.
     #[arg(long)]
     name: Option<String>,
+    /// Type hint to send with the file, such as text/plain.
+    #[arg(long = "type", value_name = "TYPE", default_value = "")]
+    type_hint: String,
     /// Repair packets, in percent of the source packets.
     #[arg(long, value_name = "PERCENT", default_value_t = 50)]
     repair: u32,
@@ -157,14 +158,6 @@ pub struct RxArgs {
 
 fn callsign(text: &str) -> Result<Callsign, String> {
     Callsign::new(text).map_err(|_| format!("{text} is not a valid callsign"))
-}
-
-/// A transfer identifier that differs from run to run.
-fn fresh_id() -> u32 {
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    (t.as_secs() as u32).wrapping_mul(2_654_435_761) ^ t.subsec_nanos()
 }
 
 fn decode_workers(args: &ServeArgs, single_thread: bool) -> usize {
@@ -213,7 +206,6 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     engine.listen = !args.no_listen;
     engine.format = args.format.format();
     engine.repair_percent = args.repair;
-    engine.id_seed = fresh_id();
     engine.station.turnaround_ms = args.radio.turnaround_ms;
     let station = Engine::new(engine).map_err(|e| e.to_string())?;
     let radio = args.radio.open(single_thread)?;
@@ -268,7 +260,6 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         SimChannel::Moderate => Some(FadingProfile::Moderate.params()),
         SimChannel::Poor => Some(FadingProfile::Poor.params()),
     };
-    let seed = fresh_id();
     let mut stations = Vec::new();
     for (i, call) in std::iter::once(&args.call)
         .chain(&args.sim_stations)
@@ -278,7 +269,6 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         engine.listen = !args.no_listen || i > 0;
         engine.format = args.format.format();
         engine.repair_percent = args.repair;
-        engine.id_seed = seed.wrapping_add((i as u32) << 24);
         let base_port = if args.port == 0 {
             0
         } else {
@@ -336,18 +326,13 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
             .ok_or("the file has no usable name; give one with --name")?
             .to_string(),
     };
-    if name.starts_with(DATAGRAM_PREFIX) {
-        return Err(format!(
-            "names starting with {DATAGRAM_PREFIX} are reserved"
-        ));
-    }
     let key = args.key.as_deref().map(read_key).transpose()?;
     let format = args.format.format();
     let mut out = OutgoingBroadcast::new(&BroadcastRequest {
-        transfer_id: fresh_id(),
         contents: &contents,
         name: &name,
         station: call.as_str(),
+        type_hint: &args.type_hint,
         compress: !args.no_compress,
         signing_key: key.as_ref(),
         format,
@@ -372,9 +357,10 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
     wav::write(&args.out, AUDIO_RATE, &audio)
         .map_err(|e| format!("cannot write {}: {e}", args.out.display()))?;
     println!(
-        "{name}: {} bytes from {}, {} packets in {codewords} codewords, {frames} frames, {overs} over(s), {:.1} s of audio{}",
+        "{name}: {} bytes from {}, file ID {:08x}, {} data packets in {codewords} codewords, {frames} frames, {overs} over(s), {:.1} s of audio{}",
         contents.len(),
         call.as_str(),
+        out.file_id(),
         out.packets(),
         audio.len() as f64 / f64::from(AUDIO_RATE),
         if key.is_some() { ", signed" } else { "" },
@@ -422,7 +408,21 @@ pub fn rx(args: &RxArgs) -> Result<bool, String> {
     for chunk in samples.chunks(4096).chain(std::iter::once(&tail[..])) {
         receiver.push(chunk, &mut frames);
         for frame in frames.drain(..) {
-            broadcast.push(&frame, &mut decoder, &mut done);
+            match broadcast.datagram(&frame, &mut decoder) {
+                Some(Some(d)) => {
+                    let to = d.to.as_ref().map_or("*", Callsign::as_str);
+                    let text = String::from_utf8_lossy(&d.data);
+                    println!(
+                        "datagram from {} to {to}, port {}: {text}",
+                        d.from.as_str(),
+                        d.port
+                    );
+                }
+                Some(None) => {}
+                None => {
+                    broadcast.push(&frame, &mut decoder, &mut done);
+                }
+            }
         }
     }
     let stats = broadcast.stats();
@@ -435,20 +435,11 @@ pub fn rx(args: &RxArgs) -> Result<bool, String> {
         let file = match completed.result {
             Ok(file) => file,
             Err(e) => {
-                println!("transfer {:08x}: unreadable: {e}", completed.transfer_id);
+                println!("file {:08x}: unreadable: {e}", completed.file_id);
                 continue;
             }
         };
         any = true;
-        if let Some(to) = file.name.strip_prefix(DATAGRAM_PREFIX) {
-            let text = String::from_utf8_lossy(&file.contents);
-            println!(
-                "datagram from {} to {to}, {}: {text}",
-                file.station,
-                signature(&file.signature)
-            );
-            continue;
-        }
         let path = free_path(&args.dir, &file.name);
         std::fs::write(&path, &file.contents)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;

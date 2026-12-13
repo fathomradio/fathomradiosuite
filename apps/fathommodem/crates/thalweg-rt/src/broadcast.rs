@@ -3,9 +3,9 @@
 //! Broadcast reception, with fountain decoding spread across cores.
 //!
 //! [`BroadcastStage`] stands in the link layer's place after the FEC
-//! decoder. It finds broadcast packets in the information bytes of the
-//! codewords, one packet per whole number of codewords, and drops any
-//! packet with a codeword that did not decode. Each accepted symbol goes
+//! decoder. It reads one broadcast packet from the information bytes of
+//! each codeword, and drops any codeword that did not decode. Metadata
+//! packets go to the transfer table. Each accepted symbol goes
 //! to a [`FountainPool`], which runs the block decoders of every
 //! transfer on a fixed set of worker threads. All symbols of one block
 //! go to the same worker, in order, so several blocks and several
@@ -21,8 +21,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use thalweg_broadcast::fountain::{Absorbed, BlockDecoder};
-use thalweg_broadcast::transfer::{Admission, Completed, Packet, TransferTable};
-use thalweg_broadcast::units::{self, DeframeStats, Deframer};
+use thalweg_broadcast::transfer::{Admission, Completed, TransferTable};
+use thalweg_broadcast::{Packet, PacketError};
 use thalweg_sim::{Channel, ChannelConfig, SimError};
 
 use crate::cpu::thread_cpu_time;
@@ -43,7 +43,7 @@ enum Job {
 /// One encoding symbol for a block decoder.
 struct Symbol {
     index: usize,
-    transfer_id: u32,
+    file_id: u32,
     block: u8,
     /// Source symbols in the block.
     k: usize,
@@ -56,7 +56,7 @@ struct Symbol {
 pub struct SymbolDone {
     index: usize,
     /// Transfer the symbol belongs to.
-    pub transfer_id: u32,
+    pub file_id: u32,
     /// Block the symbol belongs to.
     pub block: u8,
     /// Whether it added information.
@@ -87,17 +87,9 @@ impl Decoders {
                 None
             }
             Job::Symbol(s) => {
-                let slot = self
-                    .blocks
-                    .entry((s.transfer_id, s.block))
-                    .or_insert_with(|| {
-                        Some(BlockDecoder::new(
-                            s.transfer_id,
-                            s.block,
-                            s.k,
-                            s.payload.len(),
-                        ))
-                    });
+                let slot = self.blocks.entry((s.file_id, s.block)).or_insert_with(|| {
+                    Some(BlockDecoder::new(s.file_id, s.block, s.k, s.payload.len()))
+                });
                 // A finished block keeps an empty slot until its transfer
                 // is forgotten, so late symbols are not decoded again.
                 let (absorbed, block_data) = match slot {
@@ -113,7 +105,7 @@ impl Decoders {
                 };
                 Some(SymbolDone {
                     index: s.index,
-                    transfer_id: s.transfer_id,
+                    file_id: s.file_id,
                     block: s.block,
                     absorbed,
                     block_data,
@@ -190,21 +182,21 @@ impl FountainPool {
         self.submitted - self.delivered
     }
 
-    fn route(&self, transfer_id: u32, block: u8, workers: usize) -> usize {
-        ((u64::from(transfer_id) * 257 + u64::from(block)) % workers as u64) as usize
+    fn route(&self, file_id: u32, block: u8, workers: usize) -> usize {
+        ((u64::from(file_id) * 257 + u64::from(block)) % workers as u64) as usize
     }
 
-    /// Queue encoding symbol `esi` of block `block` of `transfer_id`,
+    /// Queue encoding symbol `esi` of block `block` of `file_id`,
     /// which has `k` source symbols. Waits while the block's worker has
     /// a full queue.
     ///
     /// # Panics
     ///
     /// If a worker thread has stopped.
-    pub fn submit(&mut self, transfer_id: u32, block: u8, k: usize, esi: u32, payload: &[u8]) {
+    pub fn submit(&mut self, file_id: u32, block: u8, k: usize, esi: u32, payload: &[u8]) {
         let symbol = Symbol {
             index: self.submitted,
-            transfer_id,
+            file_id,
             block,
             k,
             esi,
@@ -213,7 +205,7 @@ impl FountainPool {
         self.submitted += 1;
         match self.workers.as_ref() {
             Some(w) => {
-                let n = self.route(transfer_id, block, w.jobs.len());
+                let n = self.route(file_id, block, w.jobs.len());
                 w.jobs[n]
                     .send(Job::Symbol(symbol))
                     .expect("fountain thread stopped");
@@ -225,21 +217,21 @@ impl FountainPool {
         }
     }
 
-    /// Drop every decoder of `transfer_id`.
+    /// Drop every decoder of `file_id`.
     ///
     /// # Panics
     ///
     /// If a worker thread has stopped.
-    pub fn forget(&mut self, transfer_id: u32) {
+    pub fn forget(&mut self, file_id: u32) {
         match self.workers.as_ref() {
             Some(w) => {
                 for jobs in &w.jobs {
-                    jobs.send(Job::Forget(transfer_id))
+                    jobs.send(Job::Forget(file_id))
                         .expect("fountain thread stopped");
                 }
             }
             None => {
-                self.local.run(Job::Forget(transfer_id));
+                self.local.run(Job::Forget(file_id));
             }
         }
     }
@@ -339,9 +331,15 @@ fn worker(jobs: &Receiver<Job>, done: &Sender<SymbolDone>) -> ThreadReport {
 /// Counts from a [`BroadcastStage`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BroadcastStats {
-    /// Codewords and packets seen by the deframer.
-    pub deframe: DeframeStats,
-    /// Packets that failed their checks or disagreed with their transfer.
+    /// Codewords taken in.
+    pub codewords: u64,
+    /// Codewords that did not decode.
+    pub damaged: u64,
+    /// Packets read from decoded codewords, fill not counted.
+    pub packets: u64,
+    /// Metadata packets among them.
+    pub meta: u64,
+    /// Packets that failed their checks or disagreed with their file.
     pub rejected: u64,
     /// Symbols that added information to a block.
     pub useful: u64,
@@ -370,9 +368,7 @@ pub enum BroadcastEvent {
 pub struct BroadcastStage {
     pool: FountainPool,
     table: TransferTable,
-    deframer: Deframer,
     unit: usize,
-    packet: Vec<u8>,
     /// Codeword count when each in-flight symbol was submitted.
     submitted_at: VecDeque<u64>,
     codewords: u64,
@@ -384,17 +380,12 @@ impl BroadcastStage {
     /// Receive packets carried in codewords with `info_bytes` bytes of
     /// information each, decoding with `pool`.
     ///
-    /// # Panics
-    ///
-    /// If a codeword cannot hold a packet header.
     #[must_use]
     pub fn new(info_bytes: usize, pool: FountainPool) -> Self {
         Self {
             pool,
             table: TransferTable::new(),
-            deframer: Deframer::new(info_bytes),
             unit: info_bytes,
-            packet: Vec::new(),
             submitted_at: VecDeque::new(),
             codewords: 0,
             done: Vec::new(),
@@ -402,29 +393,52 @@ impl BroadcastStage {
         }
     }
 
-    fn handle_packet(&mut self, out: &mut Vec<BroadcastEvent>) {
-        let bytes = std::mem::take(&mut self.packet);
-        let Ok(packet) = Packet::parse(&bytes) else {
-            self.stats.rejected += 1;
-            self.packet = bytes;
-            return;
+    fn evicted(&mut self, evicted: Option<u32>) {
+        if let Some(old) = evicted {
+            self.stats.evicted += 1;
+            self.pool.forget(old);
+        }
+    }
+
+    fn handle_unit(&mut self, unit: &[u8], out: &mut Vec<BroadcastEvent>) {
+        let packet = match Packet::decode(unit) {
+            Ok(packet) => packet,
+            Err(PacketError::Fill) => return,
+            Err(_) => {
+                self.stats.packets += 1;
+                self.stats.rejected += 1;
+                return;
+            }
         };
-        // Starting a transfer may drop another one. Settle every symbol
-        // in flight first, so which one goes does not depend on timing.
-        if self.table.would_evict(&packet) {
+        self.stats.packets += 1;
+        // Starting a file may drop another one. Settle every symbol in
+        // flight first, so which one goes does not depend on timing.
+        if self.table.would_evict(packet.file_id()) {
             self.drain(true, out);
         }
+        let packet = match packet {
+            Packet::Meta(segment) => {
+                self.stats.meta += 1;
+                let (evicted, done) = self.table.admit_meta(&segment);
+                self.evicted(evicted);
+                if let Some(completed) = done {
+                    self.pool.forget(completed.file_id);
+                    out.push(BroadcastEvent::Completed {
+                        completed,
+                        codewords: self.codewords,
+                    });
+                }
+                return;
+            }
+            Packet::Data(packet) => packet,
+        };
         match self.table.admit(&packet) {
             Admission::Decode { evicted } => {
-                if let Some(old) = evicted {
-                    self.stats.evicted += 1;
-                    self.pool.forget(old);
-                }
-                let block = packet.symbol.block;
+                self.evicted(evicted);
                 self.pool.submit(
-                    packet.header.transfer_id,
-                    block,
-                    packet.layout.block_symbols(block.into()),
+                    packet.file_id,
+                    packet.symbol.block,
+                    packet.k.into(),
                     packet.symbol.esi,
                     packet.payload,
                 );
@@ -433,7 +447,6 @@ impl BroadcastStage {
             Admission::Finished | Admission::BlockDone => self.stats.redundant += 1,
             Admission::Mismatch => self.stats.rejected += 1,
         }
-        self.packet = bytes;
     }
 
     /// Pass on what the pool has finished, waiting for all of it with
@@ -453,8 +466,8 @@ impl BroadcastStage {
             let Some(data) = done.block_data else {
                 continue;
             };
-            if let Some(completed) = self.table.block_done(done.transfer_id, done.block, data) {
-                self.pool.forget(completed.transfer_id);
+            if let Some(completed) = self.table.block_done(done.file_id, done.block, data) {
+                self.pool.forget(completed.file_id);
                 out.push(BroadcastEvent::Completed {
                     completed,
                     codewords,
@@ -475,9 +488,11 @@ impl Stage for BroadcastStage {
     fn process(&mut self, input: DecodedFrame, out: &mut Vec<BroadcastEvent>) {
         for (unit, result) in input.info.chunks_exact(self.unit).zip(&input.results) {
             self.codewords += 1;
-            self.packet.clear();
-            if self.deframer.push(unit, result.converged, &mut self.packet) {
-                self.handle_packet(out);
+            self.stats.codewords += 1;
+            if result.converged {
+                self.handle_unit(unit, out);
+            } else {
+                self.stats.damaged += 1;
             }
         }
         self.drain(false, out);
@@ -485,7 +500,6 @@ impl Stage for BroadcastStage {
 
     fn finish(&mut self, out: &mut Vec<BroadcastEvent>) {
         self.drain(true, out);
-        self.stats.deframe = self.deframer.stats();
         out.push(BroadcastEvent::Stats(self.stats));
     }
 
@@ -519,8 +533,7 @@ pub struct BroadcastResult {
     pub airtime_s: f64,
 }
 
-/// Send `packets`, each already padded to whole codewords of `modem`,
-/// through the channel and receive them through the pipeline: soft
+/// Send `stream`, packets of one codeword each of `modem`, through the channel and receive them through the pipeline: soft
 /// demodulation, the LDPC decoder pool with `ldpc_workers` threads, and
 /// a [`BroadcastStage`] with `fountain_workers` threads. Pacing is as
 /// for [`crate::sim::measure_pipelined`].
@@ -528,10 +541,6 @@ pub struct BroadcastResult {
 /// # Errors
 ///
 /// If the channel settings are invalid or there is nothing to send.
-///
-/// # Panics
-///
-/// If the modem's codewords cannot hold a packet header.
 #[allow(clippy::too_many_arguments)]
 pub fn measure_broadcast<M: CodedModem>(
     modem: &mut M,
@@ -593,22 +602,15 @@ pub fn measure_broadcast<M: CodedModem>(
     Ok((result, report))
 }
 
-/// Lay out packets `0..count` of each sender in turn, padded to whole
-/// codewords with `info_bytes` bytes of information each, as one
-/// stream. Senders take turns packet by packet, so their transfers go
-/// out side by side.
-pub fn packet_stream(
-    senders: &mut [&mut thalweg_broadcast::Sender],
-    count: u64,
-    info_bytes: usize,
-) -> Vec<u8> {
+/// Lay out packets `0..count` of each sender's send order (see
+/// [`thalweg_broadcast::Sender::unit`]) in turn, as one stream of
+/// codewords' information bytes. Senders take turns packet by packet,
+/// so their files go out side by side.
+pub fn packet_stream(senders: &mut [&mut thalweg_broadcast::Sender], count: u64) -> Vec<u8> {
     let mut stream = Vec::new();
-    let mut packet = Vec::new();
     for n in 0..count {
         for sender in senders.iter_mut() {
-            packet.clear();
-            sender.packet(n, &mut packet);
-            units::push_packet(&packet, info_bytes, &mut stream);
+            sender.unit(n, &mut stream);
         }
     }
     stream
@@ -620,6 +622,10 @@ mod tests {
     use crate::fec::DecodedFrame;
     use crate::stage::Stage;
     use thalweg_broadcast::{build, BuildOptions, Sender};
+
+    fn ids(senders: &[&Sender]) -> Vec<u32> {
+        senders.iter().map(|s| s.file_id()).collect()
+    }
     use thalweg_fec::DecodeResult;
 
     fn file(len: usize, seed: u32) -> Vec<u8> {
@@ -634,9 +640,9 @@ mod tests {
             .collect()
     }
 
-    fn sender(id: u32, contents: &[u8]) -> Sender {
-        let (data, flags) = build(contents, "f.bin", "N0CALL", BuildOptions::default()).unwrap();
-        Sender::new(id, &data, flags, 116).unwrap()
+    fn sender(contents: &[u8]) -> Sender {
+        let file = build(contents, "f.bin", "N0CALL", BuildOptions::default()).unwrap();
+        Sender::new(&file, 144).unwrap()
     }
 
     /// Run a stream of codewords through a broadcast stage with
@@ -673,42 +679,46 @@ mod tests {
     fn transfers_decode_side_by_side_with_any_number_of_workers() {
         let unit = 144;
         // Three blocks in the first transfer, one in each of the others.
-        let big = file(250_000, 1);
+        let big = file(300_000, 1);
         let small = file(9_000, 2);
         let text: Vec<u8> = b"N0CALL bulletin. ".repeat(500);
-        let mut a = sender(11, &big);
-        let mut b = sender(12, &small);
-        let (data, flags) = build(
+        let mut a = sender(&big);
+        let mut b = sender(&small);
+        let file = build(
             &text,
             "t.txt",
             "K1ABC",
             BuildOptions {
                 compress: true,
-                signing_key: None,
+                ..BuildOptions::default()
             },
         )
         .unwrap();
-        let mut c = Sender::new(13, &data, flags, 116).unwrap();
+        let mut c = Sender::new(&file, unit).unwrap();
         assert_eq!(a.layout().blocks(), 3);
-        let count = a.packets_for(25);
-        let stream = packet_stream(&mut [&mut a, &mut b, &mut c], count, unit);
+        let count = a.units_for(a.packets_for(25));
+        let [id_a, id_b, id_c] = ids(&[&a, &b, &c])[..] else {
+            unreachable!()
+        };
+        let stream = packet_stream(&mut [&mut a, &mut b, &mut c], count);
         let lose = |i: usize| i % 9 == 4 || i.is_multiple_of(13);
         let single = receive(&stream, unit, 0, lose);
         let files: Vec<(u32, Vec<u8>)> = single
             .iter()
             .filter_map(|e| match e {
                 BroadcastEvent::Completed { completed, .. } => Some((
-                    completed.transfer_id,
+                    completed.file_id,
                     completed.result.as_ref().unwrap().contents.clone(),
                 )),
                 BroadcastEvent::Stats(_) => None,
             })
             .collect();
-        assert_eq!(files, [(13, text.clone()), (12, small), (11, big)]);
+        assert_eq!(files, [(id_c, text.clone()), (id_b, small), (id_a, big)]);
         let Some(BroadcastEvent::Stats(stats)) = single.last() else {
             panic!("no stats");
         };
-        assert!(stats.deframe.damaged_units > 0);
+        assert!(stats.damaged > 0);
+        assert!(stats.meta > 0);
         assert_eq!(stats.rejected, 0);
         for workers in [1, 2, 3] {
             assert_eq!(receive(&stream, unit, workers, lose), single, "{workers}");
@@ -729,21 +739,29 @@ mod tests {
         let unit = modem.code().info_bytes();
         let key = thalweg_broadcast::SigningKey::from_seed(&[9; 32]);
         let text = b"K1AMXT net bulletin, grid FN31.\n".repeat(80);
-        let (data, flags) = build(
+        let prepared = build(
             &text,
             "net.txt",
             "K1AMXT",
             BuildOptions {
                 compress: true,
                 signing_key: Some(&key),
+                type_hint: "text/plain",
             },
         )
         .unwrap();
-        let mut a = Sender::new(21, &data, flags, unit - thalweg_broadcast::HEADER_LEN).unwrap();
+        let mut a = Sender::new(&prepared, unit).unwrap();
         let binary = file(3_000, 5);
-        let mut b = sender(22, &binary);
-        let count = a.packets_for(60).max(b.packets_for(60));
-        let stream = packet_stream(&mut [&mut a, &mut b], count, unit);
+        let mut b = Sender::new(
+            &build(&binary, "f.bin", "N0CALL", BuildOptions::default()).unwrap(),
+            unit,
+        )
+        .unwrap();
+        let count = a
+            .units_for(a.packets_for(60))
+            .max(b.units_for(b.packets_for(60)));
+        let (id_a, id_b) = (a.file_id(), b.file_id());
+        let stream = packet_stream(&mut [&mut a, &mut b], count);
 
         let mut config = ChannelConfig::clean(thalweg_phy::AUDIO_RATE);
         config.fading = Some(Profile::Moderate.params());
@@ -777,13 +795,14 @@ mod tests {
         for got in &result.received {
             let file = got.completed.result.as_ref().unwrap();
             assert!(got.time_s <= result.airtime_s);
-            match got.completed.transfer_id {
-                21 => {
-                    assert_eq!(file.contents, text);
-                    assert_eq!(file.signature, SignatureStatus::Valid(key.public_key()));
-                }
-                22 => assert_eq!(file.contents, binary),
-                other => panic!("unexpected transfer {other}"),
+            let id = got.completed.file_id;
+            if id == id_a {
+                assert_eq!(file.contents, text);
+                assert_eq!(file.type_hint, "text/plain");
+                assert_eq!(file.signature, SignatureStatus::Valid(key.public_key()));
+            } else {
+                assert_eq!(id, id_b);
+                assert_eq!(file.contents, binary);
             }
         }
     }
@@ -791,9 +810,19 @@ mod tests {
     #[test]
     fn many_transfers_evict_the_same_way_with_threads() {
         let unit = 48;
-        let mut senders: Vec<Sender> = (0..12).map(|id| sender(id, &file(600, id))).collect();
+        let mut senders: Vec<Sender> = (0..12)
+            .map(|id| {
+                let f = build(
+                    &file(600, 2 * id + 1),
+                    "f.bin",
+                    "N0CALL",
+                    BuildOptions::default(),
+                );
+                Sender::new(&f.unwrap(), unit).unwrap()
+            })
+            .collect();
         let mut refs: Vec<&mut Sender> = senders.iter_mut().collect();
-        let stream = packet_stream(&mut refs, 12, unit);
+        let stream = packet_stream(&mut refs, 30);
         let lose = |i: usize| i % 5 == 1;
         let single = receive(&stream, unit, 0, lose);
         assert_eq!(receive(&stream, unit, 3, lose), single);

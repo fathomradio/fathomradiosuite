@@ -17,13 +17,16 @@
 //! moves the mode down quickly and up one step at a time.
 
 use thalweg_fec::{BlockSize, LdpcCode, Rate};
-use thalweg_phy::{tx, FrameHeader, Modulation, Profile};
+use thalweg_phy::{tx, FrameHeader, FrameType, Modulation, Profile};
 
 use crate::message::DATA_OVERHEAD;
 
 /// One data mode.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mode {
+    /// Frame type: ARQ data for the data modes, control for
+    /// [`CONTROL`].
+    pub frame_type: FrameType,
     /// Payload modulation.
     pub modulation: Modulation,
     /// LDPC code rate.
@@ -75,13 +78,16 @@ pub const MODES: [Mode; 10] = [
 ];
 
 /// Format of control frames: BPSK, rate 1/2, short codewords.
-pub const CONTROL: Mode = mode(
-    Modulation::Bpsk,
-    Rate::R1_2,
-    BlockSize::Short,
-    1,
-    f32::NEG_INFINITY,
-);
+pub const CONTROL: Mode = Mode {
+    frame_type: FrameType::Control,
+    ..mode(
+        Modulation::Bpsk,
+        Rate::R1_2,
+        BlockSize::Short,
+        1,
+        f32::NEG_INFINITY,
+    )
+};
 
 /// Index of the fastest mode.
 pub const TOP_MODE: u8 = MODES.len() as u8 - 1;
@@ -94,6 +100,7 @@ const fn mode(
     min_snr_db: f32,
 ) -> Mode {
     Mode {
+        frame_type: FrameType::ArqData,
         modulation,
         rate,
         block_size,
@@ -136,12 +143,14 @@ impl Mode {
     #[must_use]
     pub fn header(&self, profile: &Profile, sequence: u8) -> FrameHeader {
         FrameHeader {
+            frame_type: self.frame_type,
             profile: profile.id,
             modulation: self.modulation,
             rate: Some(self.rate),
             block_size: self.block_size,
             blocks: self.blocks,
             sequence,
+            redundancy: 0,
         }
     }
 
@@ -171,7 +180,9 @@ impl Mode {
     /// Whether `header` is a frame of this mode.
     #[must_use]
     pub fn matches(&self, header: &FrameHeader) -> bool {
-        header.modulation == self.modulation
+        header.frame_type == self.frame_type
+            && header.redundancy == 0
+            && header.modulation == self.modulation
             && header.rate == Some(self.rate)
             && header.block_size == self.block_size
             && header.blocks == self.blocks

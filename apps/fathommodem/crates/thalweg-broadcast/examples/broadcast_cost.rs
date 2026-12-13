@@ -14,7 +14,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use thalweg_broadcast::fountain::{BlockDecoder, BlockEncoder};
-use thalweg_broadcast::{build, gf256, parse, BuildOptions, SigningKey};
+use thalweg_broadcast::{build, gf256, meta, BuildOptions, SigningKey};
 
 fn bytes(len: usize, seed: u64) -> Vec<u8> {
     let mut state = seed | 1;
@@ -168,24 +168,26 @@ fn main() {
     }
 
     println!();
-    println!("transfer data: zstd and ed25519");
+    println!("file preparation: zstd, SHA-256 file ID and ed25519");
     let key = SigningKey::from_seed(&[5; 32]);
     for (name, file) in [("text", text(150_000)), ("random", bytes(150_000, 4))] {
         let options = BuildOptions {
             compress: true,
             signing_key: Some(&key),
+            type_hint: "",
         };
         let start = Instant::now();
-        let (data, flags) = build(&file, "f", "N0CALL", options).expect("build");
+        let prepared = build(&file, "f", "N0CALL", options).expect("build");
         let build_ms = ms(start);
         let start = Instant::now();
-        let got = parse(&data, flags).expect("parse");
+        let got =
+            meta::finish(prepared.file_id, &prepared.record, &prepared.content).expect("finish");
         let parse_ms = ms(start);
         assert_eq!(got.contents, file);
         println!(
-            "  {name:<6} {} -> {} bytes; compress + sign {build_ms:.2} ms, decompress + check {parse_ms:.2} ms",
+            "  {name:<6} {} -> {} bytes; compress + hash + sign {build_ms:.2} ms, hash + check + decompress {parse_ms:.2} ms",
             file.len(),
-            data.len(),
+            prepared.content.len(),
         );
     }
 }

@@ -2,22 +2,33 @@
 
 //! The frame header.
 //!
-//! The header tells a receiver how to demodulate the rest of the frame.
-//! It is 32 bits, most significant first:
+//! Every frame on the air starts with the same versioned header, whatever
+//! it carries. It tells a receiver what the frame is and how to
+//! demodulate and decode the rest of it. It is 48 bits, sent most
+//! significant bit first:
 //!
-//! | bits  | field                                              |
-//! |-------|----------------------------------------------------|
-//! | 0-1   | version, 0                                         |
-//! | 2-3   | profile                                            |
-//! | 4-5   | modulation                                         |
-//! | 6-8   | code: none, or LDPC rate 1/2, 2/3, 3/4, 5/6        |
-//! | 9-10  | block size: short, medium, long                    |
-//! | 11-15 | blocks in the frame, 1 to 31                       |
-//! | 16-23 | frame sequence number                              |
-//! | 24-31 | CRC-8 (polynomial `x^8 + x^2 + x + 1`) of bits 0-23 |
+//! | byte | bits | field                                                   |
+//! |------|------|---------------------------------------------------------|
+//! | 0    | 7-4  | format version, [`VERSION`]                              |
+//! | 0    | 3-0  | frame type: ARQ data, control, broadcast, datagram        |
+//! | 1    | 7-5  | profile                                                 |
+//! | 1    | 4-2  | modulation                                              |
+//! | 1    | 1-0  | block size: short, medium, long                         |
+//! | 2    | 7-5  | code: none, or LDPC rate 1/2, 2/3, 3/4, 5/6              |
+//! | 2    | 4-0  | blocks in the frame, 1 to 31                            |
+//! | 3    | 7-0  | sequence number                                         |
+//! | 4    | 7-4  | flags, reserved and zero in this version                |
+//! | 4    | 3-2  | redundancy version, 0 for a first transmission          |
+//! | 4    | 1-0  | reserved for retransmission fields, zero                |
+//! | 5    | 7-0  | CRC-8 (polynomial `x^8 + x^2 + x + 1`) of bytes 0-4      |
+//!
+//! A receiver drops a frame whose header has another version, a value
+//! this version does not define, or a reserved bit set. Any later change
+//! to the on-air format takes a new version number.
 //!
 //! The payload is `blocks` LDPC codewords of the given size, interleaved
-//! together. Without a code it is the same number of raw bits.
+//! together. Without a code it is the same number of raw bits. The
+//! layout of every frame type is in `docs/on-air-format.md`.
 
 use thalweg_fec::{BlockSize, Rate};
 
@@ -25,13 +36,68 @@ use crate::modulation::Modulation;
 use crate::profile::ProfileId;
 
 /// Header length in bits.
-pub const HEADER_BITS: usize = 32;
+pub const HEADER_BITS: usize = 48;
+/// Header length in bytes.
+pub const HEADER_BYTES: usize = HEADER_BITS / 8;
 /// Largest number of blocks in one frame.
 pub const MAX_BLOCKS: u8 = 31;
+/// On-air format version this build sends and accepts.
+pub const VERSION: u8 = 1;
+/// Highest redundancy version.
+pub const MAX_REDUNDANCY: u8 = 3;
+
+/// What a frame carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FrameType {
+    /// Data of a connected session.
+    ArqData,
+    /// Control messages of a connected session: handshake,
+    /// acknowledgements, turn changes, identification.
+    Control,
+    /// Packets of a one-to-many broadcast transfer.
+    Broadcast,
+    /// One unacknowledged datagram.
+    Datagram,
+}
+
+impl FrameType {
+    /// Every frame type.
+    pub const ALL: [Self; 4] = [
+        Self::ArqData,
+        Self::Control,
+        Self::Broadcast,
+        Self::Datagram,
+    ];
+
+    /// The value sent in the header.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::ArqData => 0,
+            Self::Control => 1,
+            Self::Broadcast => 2,
+            Self::Datagram => 3,
+        }
+    }
+
+    /// The type a header value names.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::ArqData),
+            1 => Some(Self::Control),
+            2 => Some(Self::Broadcast),
+            3 => Some(Self::Datagram),
+            _ => None,
+        }
+    }
+}
 
 /// Contents of a frame header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
+    /// What the frame carries.
+    pub frame_type: FrameType,
     /// Profile of the frame.
     pub profile: ProfileId,
     /// Payload modulation.
@@ -42,8 +108,11 @@ pub struct FrameHeader {
     pub block_size: BlockSize,
     /// Codewords in the frame, 1 to [`MAX_BLOCKS`].
     pub blocks: u8,
-    /// Sequence number, counting frames modulo 256.
+    /// Sequence number. Its meaning depends on the frame type.
     pub sequence: u8,
+    /// Redundancy version, 0 to [`MAX_REDUNDANCY`]. 0 is a first
+    /// transmission of each codeword.
+    pub redundancy: u8,
 }
 
 impl FrameHeader {
@@ -56,12 +125,12 @@ impl FrameHeader {
     /// Whether every field is in range.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        (1..=MAX_BLOCKS).contains(&self.blocks)
+        (1..=MAX_BLOCKS).contains(&self.blocks) && self.redundancy <= MAX_REDUNDANCY
     }
 
-    /// The header as bits, CRC included.
+    /// The header as bytes, CRC included.
     #[must_use]
-    pub fn to_bits(&self) -> [bool; HEADER_BITS] {
+    pub fn to_bytes(&self) -> [u8; HEADER_BYTES] {
         let rate = match self.rate {
             None => 0,
             Some(Rate::R1_2) => 1,
@@ -74,35 +143,40 @@ impl FrameHeader {
             BlockSize::Medium => 1,
             BlockSize::Long => 2,
         };
-        let word: u32 = (u32::from(self.profile.code()) << 20)
-            | (u32::from(self.modulation.code()) << 18)
-            | (rate << 15)
-            | (size << 13)
-            | (u32::from(self.blocks & 31) << 8)
-            | u32::from(self.sequence);
-        let word = (word << 8) | u32::from(crc8(word));
-        let mut bits = [false; HEADER_BITS];
-        for (i, bit) in bits.iter_mut().enumerate() {
-            *bit = (word >> (HEADER_BITS - 1 - i)) & 1 == 1;
-        }
-        bits
+        let mut bytes = [
+            (VERSION << 4) | self.frame_type.code(),
+            (self.profile.code() << 5) | (self.modulation.code() << 2) | size,
+            (rate << 5) | (self.blocks & 31),
+            self.sequence,
+            (self.redundancy & 3) << 2,
+            0,
+        ];
+        bytes[5] = crc8(&bytes[..5]);
+        bytes
     }
 
-    /// Parse header bits. Returns `None` if the CRC fails or a field is
-    /// out of range.
+    /// Parse header bytes. Returns `None` if the CRC fails, the version
+    /// is not [`VERSION`], a field is out of range or a reserved bit is
+    /// set.
     #[must_use]
-    pub fn from_bits(bits: &[bool; HEADER_BITS]) -> Option<Self> {
-        let word = bits.iter().fold(0u32, |acc, &b| (acc << 1) | u32::from(b));
-        let body = word >> 8;
-        if crc8(body) != (word & 255) as u8 {
+    pub fn from_bytes(bytes: &[u8; HEADER_BYTES]) -> Option<Self> {
+        if crc8(&bytes[..5]) != bytes[5] || bytes[0] >> 4 != VERSION {
             return None;
         }
-        if body >> 22 != 0 {
+        // Flags and the low two bits of byte 4 are reserved.
+        if bytes[4] & 0xF3 != 0 {
             return None;
         }
-        let profile = ProfileId::from_code(((body >> 20) & 3) as u8)?;
-        let modulation = Modulation::from_code(((body >> 18) & 3) as u8)?;
-        let rate = match (body >> 15) & 7 {
+        let frame_type = FrameType::from_code(bytes[0] & 15)?;
+        let profile = ProfileId::from_code(bytes[1] >> 5)?;
+        let modulation = Modulation::from_code((bytes[1] >> 2) & 7)?;
+        let block_size = match bytes[1] & 3 {
+            0 => BlockSize::Short,
+            1 => BlockSize::Medium,
+            2 => BlockSize::Long,
+            _ => return None,
+        };
+        let rate = match bytes[2] >> 5 {
             0 => None,
             1 => Some(Rate::R1_2),
             2 => Some(Rate::R2_3),
@@ -110,34 +184,53 @@ impl FrameHeader {
             4 => Some(Rate::R5_6),
             _ => return None,
         };
-        let block_size = match (body >> 13) & 3 {
-            0 => BlockSize::Short,
-            1 => BlockSize::Medium,
-            2 => BlockSize::Long,
-            _ => return None,
-        };
         let header = Self {
+            frame_type,
             profile,
             modulation,
             rate,
             block_size,
-            blocks: ((body >> 8) & 31) as u8,
-            sequence: (body & 255) as u8,
+            blocks: bytes[2] & 31,
+            sequence: bytes[3],
+            redundancy: (bytes[4] >> 2) & 3,
         };
         header.is_valid().then_some(header)
     }
+
+    /// The header as bits, most significant bit of byte 0 first.
+    #[must_use]
+    pub fn to_bits(&self) -> [bool; HEADER_BITS] {
+        let bytes = self.to_bytes();
+        let mut bits = [false; HEADER_BITS];
+        for (i, bit) in bits.iter_mut().enumerate() {
+            *bit = (bytes[i / 8] >> (7 - i % 8)) & 1 == 1;
+        }
+        bits
+    }
+
+    /// Parse header bits. See [`FrameHeader::from_bytes`].
+    #[must_use]
+    pub fn from_bits(bits: &[bool; HEADER_BITS]) -> Option<Self> {
+        let mut bytes = [0u8; HEADER_BYTES];
+        for (i, &bit) in bits.iter().enumerate() {
+            bytes[i / 8] |= u8::from(bit) << (7 - i % 8);
+        }
+        Self::from_bytes(&bytes)
+    }
 }
 
-/// CRC-8 of the low 24 bits of `word`, most significant first, with
-/// polynomial `x^8 + x^2 + x + 1` and a zero start value.
-fn crc8(word: u32) -> u8 {
+/// CRC-8 of `bytes`, most significant bit first, with polynomial
+/// `x^8 + x^2 + x + 1`, a zero start value and no final inversion.
+fn crc8(bytes: &[u8]) -> u8 {
     let mut crc: u8 = 0;
-    for i in (0..24).rev() {
-        let bit = ((word >> i) & 1) as u8;
-        let top = (crc >> 7) ^ bit;
-        crc <<= 1;
-        if top == 1 {
-            crc ^= 7;
+    for &byte in bytes {
+        crc ^= byte;
+        for _ in 0..8 {
+            crc = if crc & 0x80 != 0 {
+                (crc << 1) ^ 7
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -145,39 +238,101 @@ fn crc8(word: u32) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{FrameHeader, HEADER_BITS};
+    use super::{crc8, FrameHeader, FrameType, HEADER_BITS, VERSION};
     use crate::modulation::Modulation;
     use crate::profile::ProfileId;
     use thalweg_fec::{BlockSize, Rate};
 
     fn sample() -> FrameHeader {
         FrameHeader {
+            frame_type: FrameType::ArqData,
             profile: ProfileId::Wide2300,
             modulation: Modulation::Qam16,
             rate: Some(Rate::R3_4),
             block_size: BlockSize::Long,
             blocks: 4,
             sequence: 201,
+            redundancy: 0,
         }
     }
 
     #[test]
+    fn crc8_check_value() {
+        assert_eq!(crc8(b"123456789"), 0xF4);
+    }
+
+    #[test]
     fn round_trips_every_field() {
-        for modulation in Modulation::ALL {
-            for rate in [None, Some(Rate::R1_2), Some(Rate::R5_6)] {
-                for block_size in BlockSize::ALL {
-                    let header = FrameHeader {
-                        modulation,
-                        rate,
-                        block_size,
-                        blocks: 31,
-                        ..sample()
-                    };
-                    assert_eq!(FrameHeader::from_bits(&header.to_bits()), Some(header));
+        for frame_type in FrameType::ALL {
+            for modulation in Modulation::ALL {
+                for rate in [None, Some(Rate::R1_2), Some(Rate::R5_6)] {
+                    for block_size in BlockSize::ALL {
+                        for redundancy in 0..=3 {
+                            let header = FrameHeader {
+                                frame_type,
+                                modulation,
+                                rate,
+                                block_size,
+                                blocks: 31,
+                                redundancy,
+                                ..sample()
+                            };
+                            assert_eq!(FrameHeader::from_bits(&header.to_bits()), Some(header));
+                        }
+                    }
                 }
             }
         }
         assert_eq!(sample().payload_bits(), 4 * 2304);
+    }
+
+    /// Test vectors from `docs/on-air-format.md`.
+    #[test]
+    fn matches_the_documented_vectors() {
+        let vectors: [(FrameHeader, [u8; 6]); 4] = [
+            (sample(), [0x10, 0x0A, 0x64, 0xC9, 0x00, 0x90]),
+            (
+                FrameHeader {
+                    frame_type: FrameType::Control,
+                    modulation: Modulation::Bpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Short,
+                    blocks: 2,
+                    sequence: 0,
+                    ..sample()
+                },
+                [0x11, 0x00, 0x22, 0x00, 0x00, 0xC5],
+            ),
+            (
+                FrameHeader {
+                    frame_type: FrameType::Broadcast,
+                    modulation: Modulation::Bpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Long,
+                    blocks: 4,
+                    sequence: 7,
+                    ..sample()
+                },
+                [0x12, 0x02, 0x24, 0x07, 0x00, 0x59],
+            ),
+            (
+                FrameHeader {
+                    frame_type: FrameType::Datagram,
+                    modulation: Modulation::Qpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Medium,
+                    blocks: 1,
+                    sequence: 0,
+                    redundancy: 2,
+                    ..sample()
+                },
+                [0x13, 0x05, 0x21, 0x00, 0x08, 0xCA],
+            ),
+        ];
+        for (header, bytes) in vectors {
+            assert_eq!(header.to_bytes(), bytes, "{header:?}");
+            assert_eq!(FrameHeader::from_bytes(&bytes), Some(header));
+        }
     }
 
     #[test]
@@ -193,6 +348,29 @@ mod tests {
                 assert_eq!(FrameHeader::from_bits(&twice), None);
             }
         }
+    }
+
+    #[test]
+    fn other_versions_and_reserved_bits_are_rejected() {
+        let good = sample().to_bytes();
+        let resign = |mut b: [u8; 6]| {
+            b[5] = crc8(&b[..5]);
+            b
+        };
+        for version in [0, 2, 15] {
+            let mut b = good;
+            b[0] = (version << 4) | (b[0] & 15);
+            assert_eq!(FrameHeader::from_bytes(&resign(b)), None, "{version}");
+        }
+        assert_eq!(VERSION, 1);
+        for bit in [0x80, 0x40, 0x20, 0x10, 0x02, 0x01] {
+            let mut b = good;
+            b[4] |= bit;
+            assert_eq!(FrameHeader::from_bytes(&resign(b)), None, "{bit:#x}");
+        }
+        let mut b = good;
+        b[0] = (b[0] & 0xF0) | 4;
+        assert_eq!(FrameHeader::from_bytes(&resign(b)), None);
     }
 
     #[test]

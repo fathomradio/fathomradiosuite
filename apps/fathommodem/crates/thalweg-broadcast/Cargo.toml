@@ -9,6 +9,7 @@ description = "Fountain-code broadcast file transfer for Thalweg."
 [dependencies]
 ed25519-dalek = { version = "3.0", default-features = false, features = ["fast", "zeroize"] }
 ruzstd = { version = "0.9", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true

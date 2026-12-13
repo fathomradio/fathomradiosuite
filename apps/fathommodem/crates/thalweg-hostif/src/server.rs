@@ -8,7 +8,7 @@
 //! |----------|----------------------------------------------------------|
 //! | base     | command lines ([`crate::command`])                       |
 //! | base + 1 | session data, byte for byte                              |
-//! | base + 2 | KISS frames ([`crate::kiss`]); data frames are datagrams |
+//! | base + 2 | KISS frames ([`crate::kiss`]); data frames are datagrams on port 0 |
 //! | base + 3 | the native API ([`crate::native`])                       |
 //!
 //! A base port of 0 lets the OS pick each port; [`Server::ports`] says
@@ -55,6 +55,9 @@ const MAX_COMMAND_LINE: usize = 1024;
 const MAX_NATIVE_LINE: usize = 24 << 20;
 /// Messages queued for one client before it is dropped.
 const CLIENT_QUEUE: usize = 4096;
+
+/// Datagram port that KISS data frames go out on and come in from.
+const KISS_PORT: u8 = 0;
 /// Requests queued for the modem thread before readers wait.
 const INPUT_QUEUE: usize = 1024;
 /// Read timeout of connections, so readers notice a stop request.
@@ -640,10 +643,12 @@ impl Hub {
                     return;
                 };
                 if frame.command == kiss::DATA {
-                    let result =
-                        self.net
-                            .engine_mut(station)
-                            .datagram(Addressee::All, &frame.payload, None);
+                    let result = self.net.engine_mut(station).datagram(
+                        Addressee::All,
+                        KISS_PORT,
+                        &frame.payload,
+                        None,
+                    );
                     if result.is_err() && self.log {
                         eprintln!("KISS frame of {} bytes refused", frame.payload.len());
                     }
@@ -751,9 +756,12 @@ impl Hub {
                 engine.abort();
                 Ok(Vec::new())
             }
-            Request::Datagram { to, data } => {
+            Request::Datagram { to, port, data } => {
                 let tag = self.new_tag();
-                let r = self.net.engine_mut(station).datagram(to, &data, Some(tag));
+                let r = self
+                    .net
+                    .engine_mut(station)
+                    .datagram(to, port, &data, Some(tag));
                 if r.is_ok() {
                     self.stations[station].ids.insert(tag, id.clone());
                 }
@@ -893,12 +901,12 @@ impl Hub {
             HostEvent::Received { data, .. } => {
                 self.broadcast_to(station, PortKind::Data, data);
             }
-            HostEvent::Datagram { data, .. } => {
+            HostEvent::Datagram { port, data, .. } if *port == KISS_PORT => {
                 let mut wire = Vec::new();
                 kiss::Frame::data(data.clone()).encode(&mut wire);
                 self.broadcast_to(station, PortKind::Kiss, &wire);
             }
-            HostEvent::File(_) | HostEvent::Identified(_) => {}
+            HostEvent::Datagram { .. } | HostEvent::File(_) | HostEvent::Identified(_) => {}
         }
     }
 }
