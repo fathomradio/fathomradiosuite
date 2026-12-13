@@ -18,19 +18,22 @@
 //! | 5    | disconnect        | session, from call, to call                          |
 //! | 6    | disconnect accept | session, from call, to call                          |
 //! | 7    | identification    | from call                                           |
-//! | 8    | turn              | session, mode                                       |
-//! | 9    | break             | session                                             |
+//! | 8    | turn              | session, mode, flags                                |
+//! | 9    | break             | session, flags                                      |
 //!
 //! Each station's data is one byte stream for the whole session, and a
 //! data message's offset counts from the start of the sending station's
 //! stream. A data message's flags are zero. An acknowledgement's flags
 //! have bit 0 set when the acknowledging station wants the channel, to
-//! send data of its own or to end the session. Its SNR is in
-//! half-decibel steps, signed.
+//! send data of its own or to end the session, and bit 1 set when it
+//! has data waiting. Its SNR is in half-decibel steps, signed.
 //!
 //! A turn message hands the channel to the other station and names the
-//! mode of its first data burst. A break message asks the station that
-//! holds an idle channel to hand it over.
+//! mode of its first data burst; bit 0 of its flags is set when the
+//! station handing over still has data waiting, and so wants the channel
+//! back. A break message asks the station that holds an idle channel to
+//! hand it over; bit 0 of its flags is set when the asking station has
+//! data waiting, and clear when it only wants to end the session.
 
 use alloc::vec::Vec;
 
@@ -71,6 +74,8 @@ pub struct Ack {
     pub snr_half_db: i8,
     /// The acknowledging station wants the channel.
     pub wants_turn: bool,
+    /// The acknowledging station has data waiting.
+    pub has_data: bool,
 }
 
 /// One message.
@@ -144,11 +149,15 @@ pub enum Message {
         session: u8,
         /// Mode of the other station's first data burst.
         mode: u8,
+        /// The station handing over still has data waiting.
+        more: bool,
     },
     /// Asks the station holding the channel to hand it over.
     Break {
         /// Session number.
         session: u8,
+        /// The asking station has data waiting.
+        has_data: bool,
     },
 }
 
@@ -216,7 +225,7 @@ impl Message {
                     && w.bytes(&a.prefix.to_be_bytes())
                     && w.byte(a.mode)
                     && w.byte(a.snr_half_db as u8)
-                    && w.byte(u8::from(a.wants_turn))
+                    && w.byte(u8::from(a.wants_turn) | u8::from(a.has_data) << 1)
             }
             Self::Disconnect { session, from, to } => {
                 w.byte(DISCONNECT) && w.byte(*session) && w.call(from) && w.call(to)
@@ -225,8 +234,14 @@ impl Message {
                 w.byte(DISCONNECT_ACCEPT) && w.byte(*session) && w.call(from) && w.call(to)
             }
             Self::Ident { from } => w.byte(IDENT) && w.call(from),
-            Self::Turn { session, mode } => w.byte(TURN) && w.byte(*session) && w.byte(*mode),
-            Self::Break { session } => w.byte(BREAK) && w.byte(*session),
+            Self::Turn {
+                session,
+                mode,
+                more,
+            } => w.byte(TURN) && w.byte(*session) && w.byte(*mode) && w.byte(u8::from(*more)),
+            Self::Break { session, has_data } => {
+                w.byte(BREAK) && w.byte(*session) && w.byte(u8::from(*has_data))
+            }
         };
         if !ok {
             info.fill(0);
@@ -280,15 +295,25 @@ impl Message {
                     bytes,
                 }
             }
-            ACK => Self::Ack(Ack {
-                session: r.byte()?,
-                burst: r.byte()?,
-                decoded: u64::from_be_bytes(r.array()?),
-                prefix: u32::from_be_bytes(r.array()?),
-                mode: r.byte()?,
-                snr_half_db: r.byte()? as i8,
-                wants_turn: r.byte()? & 1 != 0,
-            }),
+            ACK => {
+                let session = r.byte()?;
+                let burst = r.byte()?;
+                let decoded = u64::from_be_bytes(r.array()?);
+                let prefix = u32::from_be_bytes(r.array()?);
+                let mode = r.byte()?;
+                let snr_half_db = r.byte()? as i8;
+                let flags = r.byte()?;
+                Self::Ack(Ack {
+                    session,
+                    burst,
+                    decoded,
+                    prefix,
+                    mode,
+                    snr_half_db,
+                    wants_turn: flags & 1 != 0,
+                    has_data: flags & 2 != 0,
+                })
+            }
             DISCONNECT => Self::Disconnect {
                 session: r.byte()?,
                 from: r.call()?,
@@ -303,8 +328,12 @@ impl Message {
             TURN => Self::Turn {
                 session: r.byte()?,
                 mode: r.byte()?,
+                more: r.byte()? & 1 != 0,
             },
-            BREAK => Self::Break { session: r.byte()? },
+            BREAK => Self::Break {
+                session: r.byte()?,
+                has_data: r.byte()? & 1 != 0,
+            },
             FILL => return None,
             _ => return None,
         };
@@ -409,6 +438,7 @@ mod tests {
                 mode: 4,
                 snr_half_db: -9,
                 wants_turn: true,
+                has_data: true,
             }),
             Message::Disconnect {
                 session: 7,
@@ -424,8 +454,12 @@ mod tests {
             Message::Turn {
                 session: 7,
                 mode: 5,
+                more: true,
             },
-            Message::Break { session: 7 },
+            Message::Break {
+                session: 7,
+                has_data: false,
+            },
         ]
     }
 

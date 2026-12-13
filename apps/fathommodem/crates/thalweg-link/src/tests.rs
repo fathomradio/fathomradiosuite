@@ -722,3 +722,32 @@ fn a_quiet_session_ends_after_the_idle_timeout() {
         remote: call("N0CALL")
     }));
 }
+
+#[test]
+fn a_station_that_only_wants_to_end_the_session_waits_for_the_data() {
+    let mut config_b = StationConfig::new(call("K1AMXT"));
+    config_b.max_hold_ms = 10_000;
+    config_b.top_mode = 1;
+    let mut a = Station::new(StationConfig::new(call("N0CALL"))).unwrap();
+    let mut b = Station::new(config_b).unwrap();
+    let to_a = data(12_000);
+    let mut hosts = [
+        Host {
+            reply: Some(data(500)),
+            close_after_delivered: Some(500),
+            ..Host::default()
+        },
+        Host {
+            reply: Some(to_a.clone()),
+            ..Host::default()
+        },
+    ];
+    let mut fake = Fake::clean();
+    let log = hosted(&mut a, &mut b, &mut hosts, &mut fake, 3_600_000);
+    assert!(!log.timed_out);
+    // A asked to end the session long before B was through, and B held
+    // the channel past its hold time, since A had no data of its own.
+    assert!(received(&hosts[0].events, &to_a));
+    assert_eq!(turns(&log, Side::B), 1);
+    assert!(a.is_idle() && b.is_idle());
+}

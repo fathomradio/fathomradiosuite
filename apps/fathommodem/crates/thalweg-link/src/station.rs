@@ -38,8 +38,10 @@
 //!    whether the acknowledging station wants the channel.
 //! 4. The holder hands the channel over with a turn message when the
 //!    other station wants it and either everything the holder had has
-//!    been confirmed, or the holder has kept the channel for
-//!    [`StationConfig::max_hold_ms`]. The turn message names the mode
+//!    been confirmed, or the other station has data waiting and the
+//!    holder has kept the channel for [`StationConfig::max_hold_ms`]. A
+//!    turn message given part way says so, and the channel comes back
+//!    once the other station is through or its own hold time is up. The turn message names the mode
 //!    of the other station's first burst, chosen from the SNR of what
 //!    the holder last heard from it. The other station answers with its
 //!    first burst, which also confirms the turn.
@@ -47,7 +49,10 @@
 //!    asked for the channel, the channel goes quiet. If the listening
 //!    station then has something to send, it waits until the holder
 //!    has clearly stopped and sends a break message, which the holder
-//!    answers with a turn message.
+//!    answers with a turn message. A called station that has not heard
+//!    the caller since the handshake waits longer, so that if its
+//!    connect accept was lost, the caller's repeated request comes
+//!    first.
 //! 6. The session ends once a host asks for it, its station holds the
 //!    channel with everything confirmed, and the other station does not
 //!    want the channel, so data queued at both ends goes through first.
@@ -458,6 +463,11 @@ struct Session {
     close: bool,
     /// The other station has asked for the channel since it last had it.
     remote_wants: bool,
+    /// The other station has data waiting, as far as this one knows.
+    remote_data: bool,
+    /// The other station has been heard in the session since the
+    /// handshake, so it knows the session is up.
+    confirmed: bool,
     /// End of the last over sent or heard.
     last_activity: u64,
     /// SNR of the last over heard.
@@ -688,7 +698,9 @@ impl Station {
                     let drop = s.last_activity + 2 * self.config.idle_timeout_ms;
                     match breaking {
                         Some((_, deadline)) => (*deadline).min(drop),
-                        None if s.wants_turn() => (s.last_activity + self.break_wait()).min(drop),
+                        None if s.wants_turn() => {
+                            (s.last_activity + self.break_wait_for(s)).min(drop)
+                        }
                         None => drop,
                     }
                 }
@@ -719,6 +731,18 @@ impl Station {
             + 2 * ANSWER_SLACK_MS
     }
 
+    /// [`Station::break_wait`], or for a called station that has not
+    /// heard the caller since the handshake, long enough for the caller
+    /// to send its connect request twice more if the accept was lost.
+    fn break_wait_for(&self, s: &Session) -> u64 {
+        if s.confirmed {
+            self.break_wait()
+        } else {
+            let retry = self.answer_deadline(control_ms(&self.profile, 2 * CONTROL_COPIES as u8));
+            self.break_wait() + 2 * retry
+        }
+    }
+
     fn id_due(&self, now: u64) -> bool {
         self.last_id_ms
             .is_none_or(|t| now + ID_LOOKAHEAD_MS >= t + self.config.id_interval_ms)
@@ -735,9 +759,11 @@ impl Station {
                 // The host may have queued data or asked to end the
                 // session since the acknowledgement was built.
                 let wants = s.wants_turn();
+                let data = s.out.pending();
                 for m in &mut reply.messages {
                     if let Message::Ack(ack) = m {
                         ack.wants_turn = wants;
+                        ack.has_data = data;
                     }
                 }
             }
@@ -885,6 +911,7 @@ impl Station {
             vec![Message::Turn {
                 session: s.id,
                 mode,
+                more: s.out.pending(),
             }],
         );
         self.stats.turns += 1;
@@ -897,7 +924,14 @@ impl Station {
     }
 
     fn send_break(&mut self, now: u64, s: &mut Session, tries: u32) -> Transmission {
-        let over = self.send_control(now, OverKind::Break, vec![Message::Break { session: s.id }]);
+        let over = self.send_control(
+            now,
+            OverKind::Break,
+            vec![Message::Break {
+                session: s.id,
+                has_data: s.out.pending(),
+            }],
+        );
         self.stats.breaks += 1;
         s.role = Role::Listening {
             breaking: Some((
@@ -969,7 +1003,9 @@ impl Station {
         }
 
         let pending = s.out.pending();
-        let hold_over = s.remote_wants && now >= h.since + self.config.max_hold_ms;
+        // Hand over part way only to a station with data of its own, not
+        // to one that only wants to end the session.
+        let hold_over = s.remote_wants && s.remote_data && now >= h.since + self.config.max_hold_ms;
         if pending && !hold_over {
             let id_due = self.id_due(now);
             let burst = self
@@ -1001,6 +1037,7 @@ impl Station {
         }
         if s.remote_wants {
             s.remote_wants = false;
+            s.remote_data = false;
             let mode = self.turn_mode(s);
             self.events.push(Event::Turn { sending: false });
             return Ok(Some(self.send_turn(now, s, mode, 1)));
@@ -1263,6 +1300,8 @@ impl Station {
                         role: Role::Listening { breaking: None },
                         close: false,
                         remote_wants: false,
+                        remote_data: false,
+                        confirmed: false,
                         last_activity: now,
                         last_snr: Some(snr_db),
                     }));
@@ -1324,22 +1363,30 @@ impl Station {
                     }),
                     close: c.close,
                     remote_wants: false,
+                    remote_data: false,
+                    confirmed: true,
                     last_activity: now,
                     last_snr: Some(snr_db),
                 }));
             }
             Message::Ack(ack) => self.handle_ack(&ack, now),
-            Message::Turn { session, mode } => self.handle_turn(session, mode, now),
-            Message::Break { session } => {
+            Message::Turn {
+                session,
+                mode,
+                more,
+            } => self.handle_turn(session, mode, more, now),
+            Message::Break { session, has_data } => {
                 let State::Connected(s) = &mut self.state else {
                     return;
                 };
                 if s.id != session {
                     return;
                 }
+                s.confirmed = true;
                 match &mut s.role {
                     Role::Holding(h) => {
                         s.remote_wants = true;
+                        s.remote_data = has_data;
                         if h.current.is_none() {
                             h.due = h.due.max(reply_due);
                         }
@@ -1386,7 +1433,7 @@ impl Station {
         }
     }
 
-    fn handle_turn(&mut self, session: u8, mode: u8, now: u64) {
+    fn handle_turn(&mut self, session: u8, mode: u8, more: bool, now: u64) {
         let reply_due = now + self.config.turnaround_ms;
         let top = self.config.top_mode;
         let State::Connected(s) = &mut self.state else {
@@ -1395,6 +1442,7 @@ impl Station {
         if s.id != session {
             return;
         }
+        s.confirmed = true;
         match &mut s.role {
             Role::Holding(h) => {
                 if h.current.is_some() {
@@ -1416,7 +1464,9 @@ impl Station {
                     misses: 0,
                     since: now,
                 });
-                s.remote_wants = false;
+                // A station that handed over part way wants it back.
+                s.remote_wants = more;
+                s.remote_data = more;
                 self.events.push(Event::Turn { sending: true });
                 if mode != s.out.mode {
                     s.out.mode = mode;
@@ -1462,6 +1512,7 @@ impl Station {
         h.misses = 0;
         h.due = now + turnaround;
         s.remote_wants = ack.wants_turn;
+        s.remote_data = ack.has_data;
         let prefix = out.confirmed.prefix().min(out.end());
         if prefix > out.reported {
             out.reported = prefix;
@@ -1496,6 +1547,7 @@ impl Station {
                 s.role = Role::Listening { breaking: None };
             }
         }
+        s.confirmed = true;
         let r = &mut s.inbound;
         let first = frames[0];
         let Some(mode_index) = MODES.iter().position(|m| m.matches(&first.header)) else {
@@ -1643,12 +1695,14 @@ impl Station {
             mode: next,
             snr_half_db: snr.map_or(i8::MIN, half_db),
             wants_turn: false,
+            has_data: false,
         };
         r.slots = slots;
         r.slots_code = Some(code);
         r.last_burst = Some(burst);
         let ack = Ack {
             wants_turn: s.wants_turn(),
+            has_data: s.out.pending(),
             ..ack
         };
         self.reply = Some(Reply {

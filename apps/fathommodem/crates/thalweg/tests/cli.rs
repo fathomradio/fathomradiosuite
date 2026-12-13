@@ -404,9 +404,37 @@ fn sim_session_delivers_and_prints_one_csv_row_per_snr() {
     assert!(lines[0].starts_with("snr_db,delivered,transfer_s,goodput_bps"));
     for row in &lines[1..] {
         let fields: Vec<&str> = row.split(',').collect();
-        assert_eq!(fields.len(), 13, "{row}");
+        assert_eq!(fields.len(), 17, "{row}");
         assert_eq!(fields[1], "true", "{row}");
     }
+}
+
+#[test]
+fn sim_session_with_a_reply_carries_data_both_ways() {
+    let output = run(&[
+        "sim",
+        "--modem",
+        "ofdm",
+        "--session-bytes",
+        "1500",
+        "--reply-bytes",
+        "2500",
+        "--snr-db",
+        "15",
+        "--csv",
+    ]);
+    assert!(output.status.success(), "exit {}", output.status);
+    let text = String::from_utf8(output.stdout).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].ends_with("forward_s,reply_s,turns,reply_modes"));
+    let fields: Vec<&str> = lines[1].split(',').collect();
+    assert_eq!(fields[1], "true", "{text}");
+    let forward: f64 = fields[13].parse().unwrap();
+    let reply: f64 = fields[14].parse().unwrap();
+    let total: f64 = fields[2].parse().unwrap();
+    assert!(forward > 0.0 && reply > forward && (total - reply).abs() < 1e-9);
+    assert!(fields[15].parse::<u32>().unwrap() >= 2, "{text}");
 }
 
 #[test]
