@@ -308,6 +308,10 @@ impl Modem for CodedOfdm {
 impl CodedModem for CodedOfdm {
     type Receiver = OfdmSoftReceiver;
 
+    fn code(&self) -> &LdpcCode {
+        &self.code
+    }
+
     fn soft_receiver(&self) -> OfdmSoftReceiver {
         OfdmSoftReceiver::new(self.settings.profile)
     }

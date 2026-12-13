@@ -24,7 +24,7 @@ pub struct HeaderFlags {
 impl HeaderFlags {
     /// The payload is zstd-compressed.
     pub const COMPRESSED: u8 = 1 << 0;
-    /// An ed25519 signature follows the payload.
+    /// The transfer data ends with an ed25519 public key and signature.
     ///
     /// The signature is an authenticity check. It is not encryption.
     pub const SIGNED: u8 = 1 << 1;
@@ -81,10 +81,14 @@ pub struct PacketHeader {
     pub flags: HeaderFlags,
     /// Identifies one file transfer. Independent of packet order.
     pub transfer_id: u32,
-    /// Fountain seed for this packet.
+    /// Which encoding symbol the payload is: the source block in the
+    /// top 8 bits and the symbol index in the low 24. See
+    /// [`crate::fountain::SymbolId`].
     pub seed: u32,
-    /// Uncompressed size of the original file, in bytes.
-    pub file_size: u64,
+    /// Size of the transfer data the fountain code carries, in bytes:
+    /// the file, compressed when that helps, with its description and
+    /// any signature. See [`crate::data`].
+    pub data_size: u64,
     /// Fountain symbol size, in bytes.
     pub symbol_size: u16,
     /// Length of the payload that follows the header, in bytes.
@@ -102,7 +106,7 @@ impl PacketHeader {
         bytes[6..8].copy_from_slice(&self.payload_len.to_le_bytes());
         bytes[8..12].copy_from_slice(&self.transfer_id.to_le_bytes());
         bytes[12..16].copy_from_slice(&self.seed.to_le_bytes());
-        bytes[16..24].copy_from_slice(&self.file_size.to_le_bytes());
+        bytes[16..24].copy_from_slice(&self.data_size.to_le_bytes());
         bytes[24..26].copy_from_slice(&self.symbol_size.to_le_bytes());
         let crc = crc16(&bytes[..26]);
         bytes[26..28].copy_from_slice(&crc.to_le_bytes());
@@ -137,7 +141,7 @@ impl PacketHeader {
             payload_len: u16::from_le_bytes(read_array(bytes, 6)),
             transfer_id: u32::from_le_bytes(read_array(bytes, 8)),
             seed: u32::from_le_bytes(read_array(bytes, 12)),
-            file_size: u64::from_le_bytes(read_array(bytes, 16)),
+            data_size: u64::from_le_bytes(read_array(bytes, 16)),
             symbol_size: u16::from_le_bytes(read_array(bytes, 24)),
         })
     }
@@ -177,7 +181,7 @@ mod tests {
                 .expect("known flags"),
             transfer_id: 0x0102_0304,
             seed: 42,
-            file_size: 1_048_576,
+            data_size: 1_048_576,
             symbol_size: 128,
             payload_len: 96,
         }
@@ -212,7 +216,7 @@ mod tests {
             flags: HeaderFlags::empty(),
             transfer_id: u32::MAX,
             seed: u32::MAX,
-            file_size: u64::MAX,
+            data_size: u64::MAX,
             symbol_size: u16::MAX,
             payload_len: u16::MAX,
         };

@@ -23,10 +23,15 @@
 //! a decode stage owns; its worker threads show up in the run's report
 //! next to the pipeline's own.
 //!
+//! Broadcast reception decodes fountain blocks across cores through
+//! [`broadcast::FountainPool`], several blocks and transfers side by
+//! side, in [`broadcast::BroadcastStage`].
+//!
 //! Every run returns per-thread CPU time (where the OS reports it) and
 //! per-stage busy time, so benchmarks show how the load spreads across
 //! cores.
 
+pub mod broadcast;
 pub mod cpu;
 pub mod fec;
 pub mod ofdm;
