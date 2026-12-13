@@ -4,9 +4,20 @@
 //!
 //! An [`Engine`] joins the link layer's [`Station`] with broadcast
 //! transmission and reception, and offers the operations every host
-//! interface needs: send data to a station in a session, send a short
+//! interface needs: open a session and exchange data both ways in it,
+//! send data to a station in a session of its own, send a short
 //! message (a datagram) or a file to everyone, listen or not, and
 //! abort. What happens comes back as [`HostEvent`]s.
+//!
+//! # Sessions
+//!
+//! [`Engine::connect`] opens a session that stays up until
+//! [`Engine::disconnect`]: data from [`Engine::write`] goes out as one
+//! stream, and the other station's data comes back in
+//! [`HostEvent::Received`] as it arrives, whichever station called.
+//! [`Engine::send`] adds to the session if one is up with that station,
+//! and otherwise calls it, sends the data and ends the session once
+//! everything queued at both ends has gone through.
 //!
 //! Like the station, the engine is driven from outside with a clock in
 //! milliseconds and never keys a radio: [`Engine::poll`] returns the
@@ -59,6 +70,8 @@ pub enum LinkState {
     Connecting,
     /// In a session.
     Connected,
+    /// Ending a session once everything queued has gone through.
+    Disconnecting,
 }
 
 impl LinkState {
@@ -69,6 +82,7 @@ impl LinkState {
             Self::Idle => "IDLE",
             Self::Connecting => "CONNECTING",
             Self::Connected => "CONNECTED",
+            Self::Disconnecting => "DISCONNECTING",
         }
     }
 }
@@ -134,21 +148,36 @@ pub enum HostEvent {
         /// The request that started it, if any.
         tag: Option<Tag>,
     },
-    /// Data arrived in a session.
+    /// The next bytes of the other station's data arrived in a session.
     Received {
         /// The sending station.
         from: Callsign,
         /// The data.
         data: Vec<u8>,
     },
-    /// The other station confirmed a whole transfer.
+    /// The other station confirmed all the data of one request.
     Delivered {
         /// The receiving station.
         to: Callsign,
-        /// Bytes delivered.
+        /// Bytes of the request.
         bytes: usize,
         /// The request that sent it.
         tag: Option<Tag>,
+    },
+    /// The other station confirmed more of this station's data in the
+    /// session.
+    Acknowledged {
+        /// The receiving station.
+        to: Callsign,
+        /// Bytes confirmed since the session started.
+        total: u64,
+        /// Bytes handed to the session and not yet confirmed.
+        unconfirmed: usize,
+    },
+    /// The channel changed hands in a session.
+    Turn {
+        /// Whether this station now sends.
+        sending: bool,
     },
     /// A datagram for this station or for everyone arrived.
     Datagram {
@@ -179,6 +208,8 @@ pub enum HostEvent {
 pub enum EngineError {
     /// The request needs the station to be idle.
     Busy,
+    /// The request needs a session.
+    NotConnected,
     /// The data is too long.
     TooLong,
     /// The file name is not valid, or starts with
@@ -192,6 +223,7 @@ impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Busy => "busy",
+            Self::NotConnected => "not connected",
             Self::TooLong => "too long",
             Self::BadName => "bad file name",
             Self::BadConfig => "bad setting",
@@ -274,6 +306,8 @@ enum Job {
         remote: Callsign,
         data: Vec<u8>,
         tag: Option<Tag>,
+        /// End the session once everything has gone through.
+        close: bool,
     },
     Broadcast {
         out: Box<OutgoingBroadcast>,
@@ -288,7 +322,13 @@ pub struct Engine {
     state: LinkState,
     jobs: VecDeque<Job>,
     sending: Option<(Box<OutgoingBroadcast>, Option<Tag>)>,
-    session_tag: Option<Tag>,
+    /// Requests in the session under way: where each ends in the
+    /// session's stream, its length and its tag.
+    session_tags: VecDeque<(u64, usize, Option<Tag>)>,
+    /// Bytes handed to the session so far.
+    stream_end: u64,
+    /// Bytes the other station has confirmed so far.
+    confirmed: u64,
     codes: FrameCodes,
     broadcast_rx: BroadcastReceiver,
     next_id: u32,
@@ -313,7 +353,9 @@ impl Engine {
             state: LinkState::Idle,
             jobs: VecDeque::new(),
             sending: None,
-            session_tag: None,
+            session_tags: VecDeque::new(),
+            stream_end: 0,
+            confirmed: 0,
             codes: FrameCodes::new(),
             broadcast_rx: BroadcastReceiver::new(),
             next_id: config.id_seed,
@@ -409,7 +451,11 @@ impl Engine {
         self.config.listen = listen;
     }
 
-    /// Send `data` to `remote` in a session, after any earlier requests.
+    /// Send `data` to `remote` in a session. If a session with `remote`
+    /// is up or being set up, and no other request waits, the data joins
+    /// it. Otherwise, after any earlier requests, the engine calls
+    /// `remote`, sends the data, and ends the session once everything
+    /// queued at both ends has gone through.
     ///
     /// # Errors
     ///
@@ -423,8 +469,107 @@ impl Engine {
         if data.len() > MAX_SESSION {
             return Err(EngineError::TooLong);
         }
-        self.jobs.push_back(Job::Session { remote, data, tag });
+        let open = self.jobs.is_empty()
+            && self.station.remote() == Some(remote)
+            && matches!(self.state, LinkState::Connecting | LinkState::Connected);
+        if open {
+            return self.write_tagged(&data, tag);
+        }
+        self.jobs.push_back(Job::Session {
+            remote,
+            data,
+            tag,
+            close: true,
+        });
+        self.start_job();
         Ok(())
+    }
+
+    /// Open a session with `remote`, after any earlier requests, that
+    /// stays up until [`Engine::disconnect`]. `data` goes out first.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::TooLong`] if `data` is over [`MAX_SESSION`].
+    pub fn connect(
+        &mut self,
+        remote: Callsign,
+        data: Vec<u8>,
+        tag: Option<Tag>,
+    ) -> Result<(), EngineError> {
+        if data.len() > MAX_SESSION {
+            return Err(EngineError::TooLong);
+        }
+        self.jobs.push_back(Job::Session {
+            remote,
+            data,
+            tag,
+            close: false,
+        });
+        self.start_job();
+        Ok(())
+    }
+
+    /// Add `data` to the session that is up or being set up, whichever
+    /// station called.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::NotConnected`] without a session, and
+    /// [`EngineError::TooLong`] if too much would wait unconfirmed.
+    pub fn write(&mut self, data: &[u8], tag: Option<Tag>) -> Result<(), EngineError> {
+        if !matches!(self.state, LinkState::Connecting | LinkState::Connected) {
+            return Err(EngineError::NotConnected);
+        }
+        self.write_tagged(data, tag)
+    }
+
+    fn write_tagged(&mut self, data: &[u8], tag: Option<Tag>) -> Result<(), EngineError> {
+        self.station.send(data).map_err(|e| match e {
+            LinkError::TooLong => EngineError::TooLong,
+            _ => EngineError::NotConnected,
+        })?;
+        self.stream_end += data.len() as u64;
+        if tag.is_some() || data.is_empty() {
+            self.session_tags
+                .push_back((self.stream_end, data.len(), tag));
+        }
+        Ok(())
+    }
+
+    /// Bytes handed to the session and not yet confirmed, and bytes of
+    /// session requests still waiting their turn.
+    #[must_use]
+    pub fn unconfirmed(&self) -> usize {
+        let waiting: usize = self
+            .jobs
+            .iter()
+            .map(|j| match j {
+                Job::Session { data, .. } => data.len(),
+                Job::Broadcast { .. } => 0,
+            })
+            .sum();
+        self.station.queued() + waiting
+    }
+
+    /// The other station in the session, if one is up or being set up.
+    #[must_use]
+    pub fn remote(&self) -> Option<Callsign> {
+        self.station.remote()
+    }
+
+    /// End the session once everything queued at both ends has gone
+    /// through. Does nothing without a session.
+    pub fn disconnect(&mut self) {
+        for job in &mut self.jobs {
+            if let Job::Session { close, .. } = job {
+                *close = true;
+            }
+        }
+        if matches!(self.state, LinkState::Connecting | LinkState::Connected) {
+            self.station.disconnect();
+            self.set_state(LinkState::Disconnecting);
+        }
     }
 
     fn queue_broadcast(
@@ -508,9 +653,7 @@ impl Engine {
             if let Ok(station) = Station::new(self.config.station) {
                 self.station = station;
             }
-            self.events.push(HostEvent::Aborted {
-                tag: self.session_tag.take(),
-            });
+            self.end_session(|tag| HostEvent::Aborted { tag });
             self.set_state(LinkState::Idle);
         }
         if let Some((_, tag)) = self.sending.take() {
@@ -544,14 +687,29 @@ impl Engine {
         }
         match self.jobs.pop_front() {
             None => {}
-            Some(Job::Session { remote, data, tag }) => match self.station.connect(remote, data) {
-                Ok(()) => {
-                    self.session_tag = tag;
-                    self.set_state(LinkState::Connecting);
+            Some(Job::Session {
+                remote,
+                data,
+                tag,
+                close,
+            }) => {
+                if self.station.connect(remote).is_err() {
+                    self.events.push(HostEvent::Aborted { tag });
+                    return;
                 }
-                Err(LinkError::TooLong) => self.events.push(HostEvent::Aborted { tag }),
-                Err(_) => {}
-            },
+                self.stream_end = 0;
+                self.confirmed = 0;
+                self.session_tags.clear();
+                self.set_state(LinkState::Connecting);
+                if self.write_tagged(&data, tag).is_err() {
+                    self.abort();
+                    return;
+                }
+                if close {
+                    self.station.disconnect();
+                    self.set_state(LinkState::Disconnecting);
+                }
+            }
             Some(Job::Broadcast { out, tag }) => self.sending = Some((out, tag)),
         }
     }
@@ -629,34 +787,88 @@ impl Engine {
         });
     }
 
+    /// Close out every request still in the session with `event`; one
+    /// event with no tag if none is waiting.
+    fn end_session(&mut self, event: impl Fn(Option<Tag>) -> HostEvent) {
+        let waiting: Vec<Option<Tag>> =
+            self.session_tags.drain(..).map(|(_, _, tag)| tag).collect();
+        if waiting.is_empty() {
+            self.events.push(event(None));
+        }
+        for tag in waiting {
+            self.events.push(event(tag));
+        }
+        self.stream_end = 0;
+        self.confirmed = 0;
+    }
+
     /// Turn link events into host events.
     fn collect(&mut self) {
         for event in self.station.take_events() {
             match event {
                 Event::Connected { remote, caller } => {
-                    self.set_state(LinkState::Connected);
+                    if !caller {
+                        self.stream_end = 0;
+                        self.confirmed = 0;
+                        self.session_tags.clear();
+                    }
+                    let state = if self.state == LinkState::Disconnecting {
+                        LinkState::Disconnecting
+                    } else {
+                        LinkState::Connected
+                    };
+                    self.set_state(state);
                     self.events.push(HostEvent::Connected { remote, caller });
+                    // Requests with nothing to send are done once the
+                    // session is up.
+                    while let Some(&(_, 0, tag)) = self.session_tags.front() {
+                        self.session_tags.pop_front();
+                        self.events.push(HostEvent::Delivered {
+                            to: remote,
+                            bytes: 0,
+                            tag,
+                        });
+                    }
                 }
                 Event::Received { remote, data } => {
                     self.events.push(HostEvent::Received { from: remote, data });
                 }
                 Event::Delivered { remote, bytes } => {
-                    self.events.push(HostEvent::Delivered {
+                    self.confirmed = bytes;
+                    while let Some(&(end, len, tag)) = self.session_tags.front() {
+                        if end > bytes {
+                            break;
+                        }
+                        self.session_tags.pop_front();
+                        self.events.push(HostEvent::Delivered {
+                            to: remote,
+                            bytes: len,
+                            tag,
+                        });
+                    }
+                    self.events.push(HostEvent::Acknowledged {
                         to: remote,
-                        bytes,
-                        tag: self.session_tag,
+                        total: bytes,
+                        unconfirmed: self.station.queued(),
                     });
                 }
+                Event::Turn { sending } => self.events.push(HostEvent::Turn { sending }),
                 Event::ModeChanged { mode } => self.events.push(HostEvent::Mode(mode)),
                 Event::Identified { call } => self.events.push(HostEvent::Identified(call)),
                 Event::Disconnected { remote } => {
-                    self.session_tag = None;
+                    // Anything not confirmed by now did not go through.
+                    let left: Vec<Option<Tag>> =
+                        self.session_tags.drain(..).map(|(_, _, tag)| tag).collect();
+                    for tag in left {
+                        self.events.push(HostEvent::Aborted { tag });
+                    }
+                    self.stream_end = 0;
+                    self.confirmed = 0;
                     self.events.push(HostEvent::Disconnected { remote });
                     self.set_state(LinkState::Idle);
                 }
                 Event::Failed { remote, reason } => {
-                    let tag = self.session_tag.take();
-                    self.events.push(HostEvent::Failed {
+                    self.end_session(|tag| HostEvent::Failed {
                         remote,
                         reason,
                         tag,

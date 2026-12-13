@@ -3,8 +3,9 @@
 //! Two-station sessions over the simulated channel.
 //!
 //! [`run_session`] connects two [`Station`]s through the OFDM PHY and
-//! one simulated HF channel per direction, and sends a file from the
-//! first to the second. Each over is modulated, played through the
+//! one simulated HF channel per direction, sends a file from the first
+//! to the second and, optionally, a reply from the second to the first
+//! in the same session. Each over is modulated, played through the
 //! channel for its direction with a little noise before and after, and
 //! demodulated by the other station's receiver, which runs for the
 //! whole session as it would on the air. The clock is simulated, so a
@@ -21,8 +22,8 @@ use std::time::{Duration, Instant};
 use thalweg_fec::{Decoder, LdpcCode};
 use thalweg_link::exchange::{self, Log, Side};
 use thalweg_link::{
-    Callsign, CodewordDecoder, Event, LinkError, LinkStats, LocalDecoder, OverKind, Station,
-    StationConfig, Transmission,
+    Callsign, CodewordDecoder, Event, LinkError, LinkStats, LocalDecoder, Station, StationConfig,
+    Transmission,
 };
 use thalweg_phy::{PaprControl, Profile, Receiver, RxFrame, Transmitter, AUDIO_RATE};
 use thalweg_sim::{Channel, ChannelConfig, SimError};
@@ -138,9 +139,9 @@ pub struct SessionConfig {
     pub channel: ChannelConfig,
     /// Seed for both channels. Must be non-zero.
     pub seed: u64,
-    /// Calling station: sends the file.
+    /// Calling station: sends the file and asks to end the session.
     pub caller: StationConfig,
-    /// Called station: receives it.
+    /// Called station: receives the file and sends the reply.
     pub called: StationConfig,
     /// Decoder threads per station; zero decodes on the caller's thread.
     pub decode_workers: usize,
@@ -205,18 +206,25 @@ impl SessionTiming {
 pub struct SessionResult {
     /// Every over.
     pub log: Log,
-    /// Events at the caller.
-    pub caller_events: Vec<Event>,
-    /// Events at the called station.
-    pub called_events: Vec<Event>,
+    /// Events at the caller, with the simulated time each was taken.
+    pub caller_events: Vec<(u64, Event)>,
+    /// Events at the called station, with their times.
+    pub called_events: Vec<(u64, Event)>,
     /// Counters at the caller.
     pub caller_stats: LinkStats,
     /// Counters at the called station.
     pub called_stats: LinkStats,
-    /// Whether the called station got the file, byte for byte.
+    /// Whether the called station got the file and the caller the reply,
+    /// byte for byte.
     pub delivered: bool,
-    /// Simulated time from the first connect request to the
-    /// acknowledgement that completed the transfer, in milliseconds.
+    /// Simulated time from the first connect request until the caller
+    /// heard the file confirmed, in milliseconds.
+    pub forward_ms: Option<u64>,
+    /// Simulated time from the first connect request until the called
+    /// station heard the reply confirmed, in milliseconds.
+    pub reply_ms: Option<u64>,
+    /// Simulated time from the first connect request until both were
+    /// confirmed, in milliseconds.
     pub transfer_ms: Option<u64>,
     /// Audio both stations sent, in seconds.
     pub airtime_s: f64,
@@ -225,7 +233,8 @@ pub struct SessionResult {
 }
 
 impl SessionResult {
-    /// File bits per second of session time, handshake included.
+    /// Bits per second of session time, handshake included, for `bytes`
+    /// carried in both directions together.
     #[must_use]
     pub fn goodput_bps(&self, bytes: usize) -> Option<f64> {
         self.transfer_ms
@@ -347,12 +356,39 @@ fn reference_power(papr: PaprControl) -> f64 {
         / audio.len() as f64
 }
 
-/// Send `data` from the caller to the called station.
+/// Bytes the events say arrived, in order.
+fn arrived(events: &[(u64, Event)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (_, e) in events {
+        if let Event::Received { data, .. } = e {
+            out.extend_from_slice(data);
+        }
+    }
+    out
+}
+
+/// When the other station confirmed the first `bytes` of the stream.
+fn confirmed_at(events: &[(u64, Event)], bytes: usize) -> Option<u64> {
+    events.iter().find_map(|(t, e)| match e {
+        Event::Delivered { bytes: n, .. } if *n >= bytes as u64 => Some(*t),
+        _ => None,
+    })
+}
+
+/// Send `data` from the caller to the called station and, in the same
+/// session, `reply` back once the session is up. The caller asks to
+/// end the session at the start, so it ends once both have gone
+/// through.
 ///
 /// # Errors
 ///
-/// If the channel or station settings are invalid.
-pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult, SessionError> {
+/// If the channel or station settings are invalid, or the data is too
+/// long.
+pub fn run_session(
+    config: &SessionConfig,
+    data: &[u8],
+    reply: &[u8],
+) -> Result<SessionResult, SessionError> {
     let wall = Instant::now();
     let cpu_start = thread_cpu_time();
     let profile = Profile::WIDE_2300;
@@ -365,8 +401,12 @@ pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult,
     ];
     let mut a = Station::new(config.caller).map_err(SessionError::Link)?;
     let mut b = Station::new(config.called).map_err(SessionError::Link)?;
-    a.connect(config.called.call, data.to_vec())
-        .map_err(SessionError::Link)?;
+    a.connect(config.called.call).map_err(SessionError::Link)?;
+    a.send(data).map_err(SessionError::Link)?;
+    a.disconnect();
+    if reply.len() > thalweg_link::station::MAX_TRANSFER_BYTES {
+        return Err(SessionError::Link(LinkError::TooLong));
+    }
     let mut air = Air {
         transmitter: Transmitter::new(profile, config.papr),
         paths,
@@ -374,30 +414,42 @@ pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult,
         airtime_s: 0.0,
     };
     let mut decoder = ParallelDecoder::new(config.decode_workers, config.max_iterations);
-    let log = exchange::run(
+    let mut caller_events = Vec::new();
+    let mut called_events = Vec::new();
+    let mut reply_queued = reply.is_empty();
+    let log = exchange::run_with(
         &mut a,
         &mut b,
         0,
         config.limit_ms,
         &mut |side, over| air.pass(side, over),
         &mut decoder,
+        &mut |a, b, now| {
+            caller_events.extend(a.take_events().into_iter().map(|e| (now, e)));
+            called_events.extend(b.take_events().into_iter().map(|e| (now, e)));
+            if !reply_queued && b.is_connected() {
+                reply_queued = b.send(reply).is_ok();
+            }
+        },
     );
-    let caller_events = a.take_events();
-    let called_events = b.take_events();
-    let delivered = called_events
-        .iter()
-        .any(|e| matches!(e, Event::Received { data: got, .. } if got == data));
-    let transfer_ms = delivered
-        .then(|| {
-            // The acknowledgement that completed the transfer is the
-            // last over before the first disconnect request.
-            let first = log
-                .overs
-                .iter()
-                .position(|o| o.kind == OverKind::Disconnect)?;
-            first.checked_sub(1).map(|i| log.overs[i].end_ms)
-        })
-        .flatten();
+    let end = log.end_ms;
+    caller_events.extend(a.take_events().into_iter().map(|e| (end, e)));
+    called_events.extend(b.take_events().into_iter().map(|e| (end, e)));
+    let delivered = arrived(&called_events) == data && arrived(&caller_events) == reply;
+    let forward_ms = if data.is_empty() {
+        Some(0)
+    } else {
+        confirmed_at(&caller_events, data.len())
+    };
+    let reply_ms = if reply.is_empty() {
+        Some(0)
+    } else {
+        confirmed_at(&called_events, reply.len())
+    };
+    let transfer_ms = match (forward_ms, reply_ms) {
+        (Some(f), Some(r)) if delivered => Some(f.max(r)),
+        _ => None,
+    };
     let mut timing = air.timing;
     let (worker_cpu, _) = decoder.worker_time();
     timing.decode_workers_cpu = worker_cpu;
@@ -413,6 +465,8 @@ pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult,
         caller_stats: a.stats().clone(),
         called_stats: b.stats().clone(),
         delivered,
+        forward_ms: forward_ms.filter(|_| delivered),
+        reply_ms: reply_ms.filter(|_| delivered),
         transfer_ms,
         airtime_s: air.airtime_s,
         timing,
@@ -423,7 +477,7 @@ pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult,
 mod tests {
     use super::{run_session, ParallelDecoder, SessionConfig};
     use thalweg_fec::{BlockSize, LdpcCode, Rate};
-    use thalweg_link::{CodewordDecoder, Event, LocalDecoder};
+    use thalweg_link::{CodewordDecoder, Event, LocalDecoder, OverKind};
     use thalweg_sim::{ChannelConfig, Profile};
 
     fn file(len: usize) -> Vec<u8> {
@@ -469,17 +523,44 @@ mod tests {
         let mut config = SessionConfig::new(channel, 5);
         config.decode_workers = 2;
         let data = file(6000);
-        let result = run_session(&config, &data).unwrap();
+        let result = run_session(&config, &data, &[]).unwrap();
         assert!(result.delivered, "{:?}", result.log);
         assert!(result.transfer_ms.is_some());
         assert!(result
             .caller_events
             .iter()
-            .any(|e| matches!(e, Event::Disconnected { .. })));
+            .any(|(_, e)| matches!(e, Event::Disconnected { .. })));
         // Same settings, any number of decoder threads: the same session.
         config.decode_workers = 0;
-        let again = run_session(&config, &data).unwrap();
+        let again = run_session(&config, &data, &[]).unwrap();
         assert_eq!(again.log, result.log);
         assert_eq!(again.called_stats, result.called_stats);
+    }
+
+    #[test]
+    fn a_reply_comes_back_in_the_same_session_through_the_phy() {
+        let mut channel = ChannelConfig::clean(thalweg_phy::AUDIO_RATE);
+        channel.fading = Some(Profile::Good.params());
+        channel.snr_db = Some(12.0);
+        let config = SessionConfig::new(channel, 11);
+        let data = file(4000);
+        let reply: Vec<u8> = file(3000).into_iter().map(|x| !x).collect();
+        let result = run_session(&config, &data, &reply).unwrap();
+        assert!(result.delivered, "{:?}", result.log);
+        let forward = result.forward_ms.unwrap();
+        let back = result.reply_ms.unwrap();
+        assert!(forward > 0 && back > 0);
+        assert_eq!(result.transfer_ms, Some(forward.max(back)));
+        assert!(result.caller_stats.turns >= 1);
+        assert!(result.called_stats.turns >= 1);
+        assert_eq!(
+            result
+                .log
+                .overs
+                .iter()
+                .filter(|o| o.kind == OverKind::Connect)
+                .count(),
+            1
+        );
     }
 }

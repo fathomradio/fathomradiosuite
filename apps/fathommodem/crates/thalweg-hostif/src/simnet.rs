@@ -349,6 +349,96 @@ mod tests {
         assert_eq!(net.engine(1).state(), LinkState::Idle);
     }
 
+    fn received(events: &[HostEvent]) -> Vec<u8> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                HostEvent::Received { data, .. } => Some(data.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn an_open_session_carries_data_both_ways_until_disconnect() {
+        let mut net = net(15.0, &["N0CALL", "K1AMXT"]);
+        let ask: Vec<u8> = (0..2000u32).map(|i| (i % 253) as u8).collect();
+        let answer: Vec<u8> = (0..3500u32).map(|i| (i * 3 % 256) as u8).collect();
+        net.engine_mut(0)
+            .connect(call("K1AMXT"), ask.clone(), Some(1))
+            .unwrap();
+        let mut events: Vec<Vec<HostEvent>> = vec![Vec::new(), Vec::new()];
+        let mut answered = false;
+        let mut asked_more = false;
+        let mut closed = false;
+        while let Some(t) = net.next_due() {
+            assert!(t <= 1_200_000, "still busy at {t} ms");
+            net.advance(t);
+            for (i, e) in events.iter_mut().enumerate() {
+                e.extend(net.engine_mut(i).take_events());
+            }
+            // K1AMXT's host answers once the question is in.
+            if !answered && received(&events[1]) == ask {
+                answered = true;
+                net.engine_mut(1).write(&answer, Some(2)).unwrap();
+            }
+            // N0CALL's host asks again in the same session, through a
+            // request that joins it, then hangs up once all is through.
+            if answered && !asked_more && received(&events[0]) == answer {
+                asked_more = true;
+                net.engine_mut(0)
+                    .send(call("K1AMXT"), b"and again".to_vec(), Some(3))
+                    .unwrap();
+                assert_eq!(net.engine(0).queued(), 0);
+            }
+            let delivered = |tag| {
+                events[0]
+                    .iter()
+                    .any(|e| matches!(e, HostEvent::Delivered { tag: t, .. } if *t == Some(tag)))
+            };
+            if asked_more && !closed && delivered(3) {
+                closed = true;
+                net.engine_mut(0).disconnect();
+            }
+        }
+        assert!(closed);
+        let mut both = ask.clone();
+        both.extend_from_slice(b"and again");
+        assert_eq!(received(&events[1]), both);
+        assert_eq!(received(&events[0]), answer);
+        assert!(events[1].contains(&HostEvent::Delivered {
+            to: call("N0CALL"),
+            bytes: answer.len(),
+            tag: Some(2)
+        }));
+        assert!(events[0].contains(&HostEvent::Delivered {
+            to: call("K1AMXT"),
+            bytes: ask.len(),
+            tag: Some(1)
+        }));
+        assert!(events[1].contains(&HostEvent::Turn { sending: true }));
+        // One session from start to end.
+        let connects = events[0]
+            .iter()
+            .filter(|e| matches!(e, HostEvent::Connected { .. }))
+            .count();
+        assert_eq!(connects, 1);
+        assert!(events[0].contains(&HostEvent::State(LinkState::Disconnecting)));
+        assert_eq!(net.engine(0).state(), LinkState::Idle);
+        assert_eq!(net.engine(1).state(), LinkState::Idle);
+    }
+
+    #[test]
+    fn writing_needs_a_session() {
+        let mut net = net(15.0, &["N0CALL", "K1AMXT"]);
+        assert_eq!(
+            net.engine_mut(0).write(b"x", None),
+            Err(crate::engine::EngineError::NotConnected)
+        );
+    }
+
     #[test]
     fn datagrams_reach_the_station_they_are_for() {
         let mut net = net(15.0, &["N0CALL", "K1AMXT", "DL1AMXT"]);

@@ -16,13 +16,13 @@
 //! | `VERSION`             | `VERSION 0.1.0`            |                                            |
 //! | `MYCALL [call]`       | `MYCALL N0CALL`            | sets or shows this station's callsign      |
 //! | `LISTEN [ON\|OFF]`     | `LISTEN ON`                | whether to answer connect requests         |
-//! | `CONNECT call`        | `PENDING`                  | sends the data buffer in a session to call |
-//! | `DISCONNECT`          | `DISCONNECTING`            | ends the session                           |
+//! | `CONNECT call`        | `PENDING`                  | opens a session with call                  |
+//! | `DISCONNECT`          | `DISCONNECTING`            | ends the session once all data is through  |
 //! | `ABORT`               | `ABORT`                    | drops the session at once                  |
-//! | `BUFFER`              | `BUFFER n`                 | bytes waiting to be sent                   |
+//! | `BUFFER`              | `BUFFER n`                 | bytes not yet confirmed by the other end   |
 //! | `CLEAR`               | `BUFFER 0`                 | empties the data buffer                    |
 //! | `BROADCAST name`      | `PENDING`                  | sends the data buffer as a broadcast file  |
-//! | `STATE`               | `STATE IDLE`               | `IDLE`, `CONNECTING` or `CONNECTED`        |
+//! | `STATE`               | `STATE IDLE`               | `IDLE`, `CONNECTING`, `CONNECTED` or `DISCONNECTING` |
 //! | `BW`                  | `BW 2300`                  | occupied bandwidth in hertz                |
 //!
 //! Lines the modem sends on its own:
@@ -31,14 +31,24 @@
 //! - `DISCONNECTED` when it ends;
 //! - `NEWSTATE state` when the state changes;
 //! - `BUFFER n` when the data buffer changes;
-//! - `DELIVERED n` when the other station has confirmed `n` bytes;
+//! - `DELIVERED n` when the other station has confirmed `n` bytes of
+//!   this station's data in the session, in total;
+//! - `TURN SEND` or `TURN RECEIVE` when the channel changes hands in a
+//!   session;
 //! - `SENT` when a broadcast has gone out;
 //! - `MODE n` when the data mode changes;
 //! - `FAULT text` when something failed.
 //!
-//! A session carries one transfer, from the calling station to the
-//! called one: data written to the data port before `CONNECT` goes out,
-//! and the called station's host reads it from its own data port.
+//! A session carries data both ways and stays up until either host
+//! sends `DISCONNECT`, whichever station called. Bytes written to the
+//! data port during a session join this station's stream to the other
+//! one; bytes the other station sends come out of the data port in
+//! order as they arrive. Outside a session, bytes written to the data
+//! port wait in the buffer: `CONNECT` sends them first, an incoming
+//! session takes them, and `BROADCAST` sends them as a file. The modem
+//! decides when the channel changes hands, so the host never has to.
+//! `DISCONNECT` ends the session once everything queued at both ends
+//! has been confirmed; `ABORT` drops it at once.
 
 use thalweg_link::Callsign;
 

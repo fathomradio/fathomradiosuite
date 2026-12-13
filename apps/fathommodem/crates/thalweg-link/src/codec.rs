@@ -52,6 +52,10 @@ pub enum OverKind {
     Disconnect,
     /// Disconnect accept.
     DisconnectAccept,
+    /// Hands the channel to the other station.
+    Turn,
+    /// Asks for the channel.
+    Break,
 }
 
 /// One transmission: frames sent back to back.

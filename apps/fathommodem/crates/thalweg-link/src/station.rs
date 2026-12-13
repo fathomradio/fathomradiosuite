@@ -16,20 +16,45 @@
 //!
 //! # Session
 //!
+//! A session carries data both ways. Each station has one byte stream
+//! to the other for the whole session: the host adds to it with
+//! [`Station::send`] whenever it likes, and the other station's host
+//! gets the bytes in order, as they arrive, in [`Event::Received`].
+//! The channel is half-duplex, so one station holds it at a time and
+//! sends data bursts, and the other acknowledges them.
+//!
 //! Control messages go out in the [`CONTROL`] format, each one twice in
 //! the same frame (see [`CONTROL_COPIES`]).
 //!
 //! 1. The caller sends a connect request with both callsigns, in the
 //!    control format, and repeats it until accepted or out of tries.
 //! 2. The called station answers with a connect accept that names the
-//!    first data mode, chosen from the SNR of the request.
-//! 3. The caller sends data bursts; the called station acknowledges
-//!    each one. A burst is up to eight frames in one mode; the
-//!    acknowledgement says which codewords decoded, how much of the
-//!    transfer has arrived in one piece, and the mode for the next
-//!    burst.
-//! 4. Once the receiver reports the transfer complete, the caller sends
-//!    a disconnect, and the called station confirms it.
+//!    first data mode, chosen from the SNR of the request. The caller
+//!    holds the channel first.
+//! 3. The station holding the channel sends data bursts; the other one
+//!    acknowledges each one. A burst is up to eight frames in one mode;
+//!    the acknowledgement says which codewords decoded, how much of the
+//!    stream has arrived in one piece, the mode for the next burst, and
+//!    whether the acknowledging station wants the channel.
+//! 4. The holder hands the channel over with a turn message when the
+//!    other station wants it and either everything the holder had has
+//!    been confirmed, or the holder has kept the channel for
+//!    [`StationConfig::max_hold_ms`]. The turn message names the mode
+//!    of the other station's first burst, chosen from the SNR of what
+//!    the holder last heard from it. The other station answers with its
+//!    first burst, which also confirms the turn.
+//! 5. When the holder has nothing to send and the other station has not
+//!    asked for the channel, the channel goes quiet. If the listening
+//!    station then has something to send, it waits until the holder
+//!    has clearly stopped and sends a break message, which the holder
+//!    answers with a turn message.
+//! 6. The session ends once a host asks for it, its station holds the
+//!    channel with everything confirmed, and the other station does not
+//!    want the channel, so data queued at both ends goes through first.
+//!    The holder then sends a disconnect, and the other station
+//!    confirms it. A holder whose channel has been
+//!    quiet for [`StationConfig::idle_timeout_ms`] ends the session the
+//!    same way.
 //!
 //! Both callsigns are in every handshake message, so each station
 //! identifies at the start and the end of the session. During a long
@@ -44,13 +69,19 @@
 //! bit the same and in the same order, and the receiver adds their soft
 //! values to the ones it kept from before, so each repeat gains about
 //! 3 dB. If the code changed, the missing bytes are cut into new
-//! codewords of the new mode instead.
+//! codewords of the new mode instead. Both ends keep this state for each
+//! direction across turns.
 //!
 //! If the sender hears no acknowledgement, it sends the same burst
 //! again, with the same burst number, and the receiver combines every
 //! codeword it still lacks. If that goes unanswered as well, the sender
 //! drops a mode and starts a new burst, skipping a burst number so the
 //! receiver knows not to line up its kept codewords with it.
+//!
+//! A lost turn or break message is sent again after a wait long enough
+//! for the longest answer. A station that gets a turn message again
+//! after taking the channel knows its first burst was lost, and sends
+//! it again at once.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -63,11 +94,17 @@ use crate::callsign::Callsign;
 use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKind, Transmission};
 use crate::error::LinkError;
 use crate::message::{Ack, Message, VERSION};
-use crate::mode::{next_mode, snr_ceiling, BurstQuality, CodeId, Mode, CONTROL, MODES, TOP_MODE};
+use crate::mode::{
+    next_mode, snr_ceiling, BurstQuality, CodeId, Mode, BURST_TARGET_MS, CONTROL, MODES, TOP_MODE,
+};
 use crate::ranges::RangeSet;
 
-/// Largest transfer one session carries, in bytes.
+/// Most bytes a station keeps queued and not yet confirmed.
 pub const MAX_TRANSFER_BYTES: usize = 1 << 24;
+
+/// Most bytes one station sends in one session. Stream offsets are 32
+/// bits.
+pub const MAX_STREAM_BYTES: u64 = u32::MAX as u64;
 
 /// Copies of each control message in a control frame. The receiver adds
 /// their soft values before decoding, for about 3 dB more margin than
@@ -78,10 +115,12 @@ pub const CONTROL_COPIES: usize = 2;
 /// air time and two turnarounds, in milliseconds.
 const ANSWER_SLACK_MS: u64 = 500;
 
+/// Longer than any over, in milliseconds.
+const LONGEST_OVER_MS: u64 = BURST_TARGET_MS + 4000;
+
 /// An over that starts this close to the end of the identification
-/// interval identifies, so that no over ends past it. Longer than any
-/// over.
-const ID_LOOKAHEAD_MS: u64 = crate::mode::BURST_TARGET_MS + 4000;
+/// interval identifies, so that no over ends past it.
+const ID_LOOKAHEAD_MS: u64 = LONGEST_OVER_MS;
 
 /// Station settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,14 +136,19 @@ pub struct StationConfig {
     pub id_interval_ms: u64,
     /// Fastest mode this station will use or ask for.
     pub top_mode: u8,
-    /// Connect and disconnect requests sent before giving up.
+    /// Connect, disconnect, turn and break messages sent before giving
+    /// up.
     pub tries: u32,
     /// Bursts in a row without an acknowledgement before the sender
     /// gives up.
     pub max_misses: u32,
-    /// Silence after which a receiving station drops the session, in
-    /// milliseconds.
+    /// Quiet time after which the station holding the channel ends the
+    /// session, in milliseconds. A listening station that hears nothing
+    /// for twice as long drops the session.
     pub idle_timeout_ms: u64,
+    /// Longest time a station keeps the channel while the other station
+    /// wants it, in milliseconds.
+    pub max_hold_ms: u64,
 }
 
 impl StationConfig {
@@ -119,6 +163,7 @@ impl StationConfig {
             tries: 6,
             max_misses: 12,
             idle_timeout_ms: 120_000,
+            max_hold_ms: 60_000,
         }
     }
 }
@@ -128,9 +173,9 @@ impl StationConfig {
 pub enum FailReason {
     /// The called station never answered.
     NoAnswer,
-    /// Too many bursts went unacknowledged.
+    /// Too many bursts, turns or breaks went unanswered.
     LinkLost,
-    /// Nothing was heard from the sender for too long.
+    /// Nothing was heard from the other station for too long.
     Idle,
 }
 
@@ -144,21 +189,26 @@ pub enum Event {
         /// Whether this station called.
         caller: bool,
     },
-    /// The whole transfer arrived.
+    /// The next bytes of the other station's stream arrived.
     Received {
         /// The sending station.
         remote: Callsign,
-        /// The data.
+        /// The bytes, following on from the last ones passed on.
         data: Vec<u8>,
     },
-    /// The receiver confirmed the whole transfer.
+    /// The other station confirmed more of this station's stream.
     Delivered {
         /// The receiving station.
         remote: Callsign,
-        /// Bytes delivered.
-        bytes: usize,
+        /// Bytes of the stream confirmed so far, in total.
+        bytes: u64,
     },
-    /// The sender changed data mode.
+    /// The channel changed hands.
+    Turn {
+        /// Whether this station now holds the channel and sends.
+        sending: bool,
+    },
+    /// This station's data mode changed.
     ModeChanged {
         /// New mode index.
         mode: u8,
@@ -189,6 +239,8 @@ pub struct LinkStats {
     pub overs: u64,
     /// Air time of those overs, in milliseconds.
     pub air_ms: u64,
+    /// Air time of data bursts, in milliseconds.
+    pub data_air_ms: u64,
     /// Data bursts sent, including repeats.
     pub bursts: u64,
     /// Bursts sent again because no acknowledgement came.
@@ -205,11 +257,15 @@ pub struct LinkStats {
     pub failed: u64,
     /// Codewords that decoded only after soft combining.
     pub combined_recoveries: u64,
+    /// Turn messages sent, including repeats.
+    pub turns: u64,
+    /// Break messages sent, including repeats.
+    pub breaks: u64,
     /// Data bursts sent in each mode.
     pub bursts_per_mode: [u64; MODES.len()],
 }
 
-/// A codeword of file data, kept until it is acknowledged.
+/// A codeword of stream data, kept until it is acknowledged.
 #[derive(Clone, Debug)]
 struct Segment {
     start: u32,
@@ -221,36 +277,72 @@ struct Segment {
 struct SentBurst {
     id: u8,
     mode: u8,
-    /// File data per codeword; `None` for identification and fill.
+    /// Stream data per codeword; `None` for identification and fill.
     slots: Vec<Option<Segment>>,
     over: Transmission,
     repeated: bool,
 }
 
+/// This station's stream to the other one.
 #[derive(Clone, Debug)]
-struct Calling {
-    remote: Callsign,
-    session: u8,
+struct Outbound {
+    /// Stream offset of `data[0]`; everything before it is confirmed.
+    base: u32,
+    /// The stream from `base` to the end of what the host has queued.
     data: Vec<u8>,
-    tries: u32,
-    deadline: Option<u64>,
-}
-
-#[derive(Clone, Debug)]
-struct Sending {
-    remote: Callsign,
-    session: u8,
-    data: Vec<u8>,
-    mode: u8,
     confirmed: RangeSet,
+    /// Confirmed bytes last reported to the host.
+    reported: u32,
+    mode: u8,
     /// Codewords of the last burst that did not decode, in order.
     resend: Vec<Segment>,
     resend_code: Option<CodeId>,
     next_burst: u8,
-    current: Option<SentBurst>,
-    due: u64,
-    deadline: Option<u64>,
-    misses: u32,
+}
+
+impl Outbound {
+    fn new(data: Vec<u8>) -> Self {
+        Self {
+            base: 0,
+            data,
+            confirmed: RangeSet::new(),
+            reported: 0,
+            mode: 0,
+            resend: Vec::new(),
+            resend_code: None,
+            next_burst: 0,
+        }
+    }
+
+    /// Stream offset of the end of the queue.
+    fn end(&self) -> u32 {
+        self.base + self.data.len() as u32
+    }
+
+    /// Whether anything queued is not yet confirmed.
+    fn pending(&self) -> bool {
+        self.confirmed.prefix() < self.end()
+    }
+
+    /// Add `bytes` to the queue.
+    fn push(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
+        if self.data.len() + bytes.len() > MAX_TRANSFER_BYTES
+            || u64::from(self.end()) + bytes.len() as u64 > MAX_STREAM_BYTES
+        {
+            return Err(LinkError::TooLong);
+        }
+        self.data.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    /// Drop confirmed bytes from the front of the queue.
+    fn trim(&mut self) {
+        let prefix = self.confirmed.prefix().min(self.end());
+        if prefix > self.base {
+            self.data.drain(..(prefix - self.base) as usize);
+            self.base = prefix;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -259,19 +351,124 @@ enum SlotState {
     Failed(Option<Vec<f32>>),
 }
 
+/// The other station's stream to this one.
 #[derive(Clone, Debug)]
-struct Receiving {
-    remote: Callsign,
-    session: u8,
+struct Inbound {
     top_mode: u8,
+    /// Bytes before this offset have been passed to the host.
+    base: u32,
+    /// The stream from `base`, with holes where `have` has gaps.
     buffer: Vec<u8>,
     have: RangeSet,
-    total: Option<u32>,
-    complete: bool,
     last_burst: Option<u8>,
     slots: Vec<SlotState>,
     slots_code: Option<CodeId>,
-    last_heard: u64,
+}
+
+impl Inbound {
+    fn new(top_mode: u8) -> Self {
+        Self {
+            top_mode,
+            base: 0,
+            buffer: Vec::new(),
+            have: RangeSet::new(),
+            last_burst: None,
+            slots: Vec::new(),
+            slots_code: None,
+        }
+    }
+
+    /// Keep bytes that arrived in a data message.
+    fn store(&mut self, offset: u32, bytes: &[u8]) {
+        let Some(end) = offset.checked_add(bytes.len() as u32) else {
+            return;
+        };
+        if end <= self.base || (end - self.base) as usize > MAX_TRANSFER_BYTES {
+            return;
+        }
+        let skip = self.base.saturating_sub(offset);
+        let start = offset + skip;
+        let at = (start - self.base) as usize;
+        let need = (end - self.base) as usize;
+        if self.buffer.len() < need {
+            self.buffer.resize(need, 0);
+        }
+        self.buffer[at..need].copy_from_slice(&bytes[skip as usize..]);
+        self.have.insert(start, end);
+    }
+
+    /// Bytes that now follow on from those already passed on, if any.
+    fn take_ready(&mut self) -> Option<Vec<u8>> {
+        let prefix = self.have.prefix();
+        if prefix <= self.base {
+            return None;
+        }
+        let n = (prefix - self.base) as usize;
+        let ready: Vec<u8> = self.buffer.drain(..n).collect();
+        self.base = prefix;
+        Some(ready)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Calling {
+    remote: Callsign,
+    session: u8,
+    data: Vec<u8>,
+    close: bool,
+    tries: u32,
+    deadline: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct Holding {
+    current: Option<SentBurst>,
+    /// Earliest time for the next over.
+    due: u64,
+    /// When to give up waiting for an acknowledgement.
+    deadline: Option<u64>,
+    misses: u32,
+    /// When this station got the channel.
+    since: u64,
+}
+
+#[derive(Clone, Debug)]
+enum Role {
+    /// Holds the channel and sends.
+    Holding(Holding),
+    /// Sent a turn message; waits for the other station to take the
+    /// channel.
+    Handing { mode: u8, tries: u32, deadline: u64 },
+    /// The other station holds the channel.
+    Listening {
+        /// Break messages sent, and when to give up on the last one.
+        breaking: Option<(u32, u64)>,
+    },
+}
+
+#[derive(Clone, Debug)]
+struct Session {
+    remote: Callsign,
+    id: u8,
+    caller: bool,
+    out: Outbound,
+    inbound: Inbound,
+    role: Role,
+    /// The host asked to end the session.
+    close: bool,
+    /// The other station has asked for the channel since it last had it.
+    remote_wants: bool,
+    /// End of the last over sent or heard.
+    last_activity: u64,
+    /// SNR of the last over heard.
+    last_snr: Option<f32>,
+}
+
+impl Session {
+    /// Whether this station wants the channel.
+    fn wants_turn(&self) -> bool {
+        self.out.pending() || self.close
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -287,8 +484,7 @@ struct Closing {
 enum State {
     Idle,
     Calling(Calling),
-    Sending(Sending),
-    Receiving(Receiving),
+    Connected(alloc::boxed::Box<Session>),
     Closing(Closing),
 }
 
@@ -326,6 +522,7 @@ impl Station {
             || config.tries == 0
             || config.id_interval_ms <= ID_LOOKAHEAD_MS
             || config.max_misses == 0
+            || config.max_hold_ms == 0
         {
             return Err(LinkError::BadConfig);
         }
@@ -367,12 +564,47 @@ impl Station {
         matches!(self.state, State::Idle) && self.reply.is_none()
     }
 
-    /// The sender's current data mode, while sending.
+    /// Whether a session is up.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        matches!(self.state, State::Connected(_))
+    }
+
+    /// The other station, while calling, connected or closing.
+    #[must_use]
+    pub fn remote(&self) -> Option<Callsign> {
+        match &self.state {
+            State::Idle => None,
+            State::Calling(c) => Some(c.remote),
+            State::Connected(s) => Some(s.remote),
+            State::Closing(c) => Some(c.remote),
+        }
+    }
+
+    /// Whether this station holds the channel in a session.
+    #[must_use]
+    pub fn is_sending(&self) -> bool {
+        matches!(&self.state, State::Connected(s) if matches!(s.role, Role::Holding(_)))
+    }
+
+    /// This station's data mode, while connected.
     #[must_use]
     pub fn mode(&self) -> Option<u8> {
         match &self.state {
-            State::Sending(s) => Some(s.mode),
+            State::Connected(s) => Some(s.out.mode),
             _ => None,
+        }
+    }
+
+    /// Bytes queued for the other station and not yet confirmed.
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        match &self.state {
+            State::Calling(c) => c.data.len(),
+            State::Connected(s) => {
+                (s.out.end() - s.out.confirmed.prefix().min(s.out.end())) as usize
+            }
+            _ => 0,
         }
     }
 
@@ -381,29 +613,58 @@ impl Station {
         mem::take(&mut self.events)
     }
 
-    /// Start a session with `remote` to send `data`.
+    /// Call `remote` and start a session. Data comes with
+    /// [`Station::send`], before or after the session is up.
     ///
     /// # Errors
     ///
-    /// [`LinkError::Busy`] if a session is under way, and
-    /// [`LinkError::TooLong`] if `data` is over [`MAX_TRANSFER_BYTES`].
-    pub fn connect(&mut self, remote: Callsign, data: Vec<u8>) -> Result<(), LinkError> {
+    /// [`LinkError::Busy`] if a session is under way.
+    pub fn connect(&mut self, remote: Callsign) -> Result<(), LinkError> {
         if !self.is_idle() {
             return Err(LinkError::Busy);
-        }
-        if data.len() > MAX_TRANSFER_BYTES {
-            return Err(LinkError::TooLong);
         }
         let session = self.next_session;
         self.next_session = self.next_session.wrapping_add(1);
         self.state = State::Calling(Calling {
             remote,
             session,
-            data,
+            data: Vec::new(),
+            close: false,
             tries: 0,
             deadline: None,
         });
         Ok(())
+    }
+
+    /// Add `data` to this station's stream to the other station.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::NotConnected`] outside a session, and
+    /// [`LinkError::TooLong`] if more than [`MAX_TRANSFER_BYTES`] would
+    /// wait unconfirmed, or the stream would pass [`MAX_STREAM_BYTES`].
+    pub fn send(&mut self, data: &[u8]) -> Result<(), LinkError> {
+        match &mut self.state {
+            State::Calling(c) => {
+                if c.data.len() + data.len() > MAX_TRANSFER_BYTES {
+                    return Err(LinkError::TooLong);
+                }
+                c.data.extend_from_slice(data);
+                Ok(())
+            }
+            State::Connected(s) => s.out.push(data),
+            _ => Err(LinkError::NotConnected),
+        }
+    }
+
+    /// End the session once everything queued at both ends has gone
+    /// through. Does nothing outside a session.
+    pub fn disconnect(&mut self) {
+        match &mut self.state {
+            State::Calling(c) => c.close = true,
+            State::Connected(s) => s.close = true,
+            _ => {}
+        }
     }
 
     /// When the station next wants [`Station::poll`], in milliseconds,
@@ -416,17 +677,46 @@ impl Station {
         match &self.state {
             State::Idle => None,
             State::Calling(c) => Some(c.deadline.unwrap_or(0)),
-            State::Sending(s) => Some(s.deadline.unwrap_or(s.due)),
-            State::Receiving(r) => Some(r.last_heard + self.config.idle_timeout_ms),
+            State::Connected(s) => Some(match &s.role {
+                Role::Holding(h) => match h.deadline {
+                    Some(d) => d,
+                    None if s.out.pending() || s.remote_wants || s.close => h.due,
+                    None => s.last_activity + self.config.idle_timeout_ms,
+                },
+                Role::Handing { deadline, .. } => *deadline,
+                Role::Listening { breaking } => {
+                    let drop = s.last_activity + 2 * self.config.idle_timeout_ms;
+                    match breaking {
+                        Some((_, deadline)) => (*deadline).min(drop),
+                        None if s.wants_turn() => (s.last_activity + self.break_wait()).min(drop),
+                        None => drop,
+                    }
+                }
+            }),
             State::Closing(c) => Some(c.deadline.unwrap_or(c.due)),
         }
     }
 
-    /// Time to wait for an answer to an over that ends at `end`.
+    /// Time to wait for a control answer to an over that ends at `end`.
     fn answer_deadline(&self, end: u64) -> u64 {
         end + 2 * self.config.turnaround_ms
             + control_ms(&self.profile, 2 * CONTROL_COPIES as u8)
             + ANSWER_SLACK_MS
+    }
+
+    /// Time to wait for an answer that may be a data burst.
+    fn burst_deadline(&self, end: u64) -> u64 {
+        end + 2 * self.config.turnaround_ms + LONGEST_OVER_MS + ANSWER_SLACK_MS
+    }
+
+    /// Quiet time after its own last over or the holder's before a
+    /// listening station asks for the channel. Longer than the holder
+    /// waits for an acknowledgement, so a holder that is still sending
+    /// repeats its burst first.
+    fn break_wait(&self) -> u64 {
+        2 * self.config.turnaround_ms
+            + control_ms(&self.profile, 2 * CONTROL_COPIES as u8)
+            + 2 * ANSWER_SLACK_MS
     }
 
     fn id_due(&self, now: u64) -> bool {
@@ -440,24 +730,27 @@ impl Station {
             if now < reply.due {
                 return None;
             }
-            let reply = self.reply.take().expect("reply");
-            return Some(self.send_control(now, reply.kind, reply.messages));
+            let mut reply = self.reply.take().expect("reply");
+            if let State::Connected(s) = &self.state {
+                // The host may have queued data or asked to end the
+                // session since the acknowledgement was built.
+                let wants = s.wants_turn();
+                for m in &mut reply.messages {
+                    if let Message::Ack(ack) = m {
+                        ack.wants_turn = wants;
+                    }
+                }
+            }
+            let over = self.send_control(now, reply.kind, reply.messages);
+            if let State::Connected(s) = &mut self.state {
+                s.last_activity = now + over.duration_ms(&self.profile);
+            }
+            return Some(over);
         }
         match mem::replace(&mut self.state, State::Idle) {
             State::Idle => None,
             State::Calling(c) => self.poll_calling(now, c),
-            State::Sending(s) => self.poll_sending(now, s),
-            State::Receiving(r) => {
-                if now >= r.last_heard + self.config.idle_timeout_ms {
-                    self.events.push(Event::Failed {
-                        remote: r.remote,
-                        reason: FailReason::Idle,
-                    });
-                } else {
-                    self.state = State::Receiving(r);
-                }
-                None
-            }
+            State::Connected(s) => self.poll_session(now, s),
             State::Closing(c) => self.poll_closing(now, c),
         }
     }
@@ -514,34 +807,146 @@ impl Station {
         Some(over)
     }
 
-    fn poll_sending(&mut self, now: u64, mut s: Sending) -> Option<Transmission> {
-        if let Some(deadline) = s.deadline {
+    fn poll_session(
+        &mut self,
+        now: u64,
+        mut s: alloc::boxed::Box<Session>,
+    ) -> Option<Transmission> {
+        let over = match mem::replace(&mut s.role, Role::Listening { breaking: None }) {
+            Role::Holding(h) => match self.poll_holding(now, &mut s, h) {
+                Ok(over) => over,
+                // The session ended; a disconnect may be due.
+                Err(()) => return self.poll(now),
+            },
+            Role::Handing {
+                mode,
+                tries,
+                deadline,
+            } => {
+                if now < deadline {
+                    s.role = Role::Handing {
+                        mode,
+                        tries,
+                        deadline,
+                    };
+                    None
+                } else if tries >= self.config.tries {
+                    self.fail(&s, FailReason::LinkLost);
+                    return None;
+                } else {
+                    Some(self.send_turn(now, &mut s, mode, tries + 1))
+                }
+            }
+            Role::Listening { breaking } => {
+                let drop = s.last_activity + 2 * self.config.idle_timeout_ms;
+                match breaking {
+                    Some((_, deadline)) if now < deadline => {
+                        if now >= drop {
+                            self.fail(&s, FailReason::Idle);
+                            return None;
+                        }
+                        s.role = Role::Listening { breaking };
+                        None
+                    }
+                    Some((tries, _)) if tries >= self.config.tries => {
+                        self.fail(&s, FailReason::LinkLost);
+                        return None;
+                    }
+                    Some((tries, _)) => Some(self.send_break(now, &mut s, tries + 1)),
+                    None if now >= drop => {
+                        self.fail(&s, FailReason::Idle);
+                        return None;
+                    }
+                    None if s.wants_turn() && now >= s.last_activity + self.break_wait() => {
+                        Some(self.send_break(now, &mut s, 1))
+                    }
+                    None => None,
+                }
+            }
+        };
+        if let Some(over) = &over {
+            s.last_activity = now + over.duration_ms(&self.profile);
+        }
+        self.state = State::Connected(s);
+        over
+    }
+
+    fn fail(&mut self, s: &Session, reason: FailReason) {
+        self.events.push(Event::Failed {
+            remote: s.remote,
+            reason,
+        });
+    }
+
+    fn send_turn(&mut self, now: u64, s: &mut Session, mode: u8, tries: u32) -> Transmission {
+        let over = self.send_control(
+            now,
+            OverKind::Turn,
+            vec![Message::Turn {
+                session: s.id,
+                mode,
+            }],
+        );
+        self.stats.turns += 1;
+        s.role = Role::Handing {
+            mode,
+            tries,
+            deadline: self.burst_deadline(now + over.duration_ms(&self.profile)),
+        };
+        over
+    }
+
+    fn send_break(&mut self, now: u64, s: &mut Session, tries: u32) -> Transmission {
+        let over = self.send_control(now, OverKind::Break, vec![Message::Break { session: s.id }]);
+        self.stats.breaks += 1;
+        s.role = Role::Listening {
+            breaking: Some((
+                tries,
+                self.burst_deadline(now + over.duration_ms(&self.profile)),
+            )),
+        };
+        over
+    }
+
+    /// Mode of the other station's first burst after a turn, from the
+    /// SNR of the last over heard from it.
+    fn turn_mode(&self, s: &Session) -> u8 {
+        s.last_snr
+            .map_or(0, |snr| snr_ceiling(snr, 0))
+            .min(s.inbound.top_mode)
+    }
+
+    /// The holder's next over. `Err` when the session ended.
+    fn poll_holding(
+        &mut self,
+        now: u64,
+        s: &mut Session,
+        mut h: Holding,
+    ) -> Result<Option<Transmission>, ()> {
+        if let Some(deadline) = h.deadline {
             if now < deadline {
-                self.state = State::Sending(s);
-                return None;
+                s.role = Role::Holding(h);
+                return Ok(None);
             }
-            s.deadline = None;
-            s.misses += 1;
+            h.deadline = None;
+            h.misses += 1;
             self.stats.ack_timeouts += 1;
-            if s.misses >= self.config.max_misses {
-                self.events.push(Event::Failed {
-                    remote: s.remote,
-                    reason: FailReason::LinkLost,
-                });
-                return None;
+            if h.misses >= self.config.max_misses {
+                self.fail(s, FailReason::LinkLost);
+                return Err(());
             }
-            let current = s.current.as_mut().expect("a burst awaits its ack");
+            let current = h.current.as_mut().expect("a burst awaits its ack");
             if current.repeated {
                 // Give up on this burst: start a new one a mode lower,
                 // one burst number further on.
                 let id = current.id;
-                s.current = None;
-                s.resend.clear();
-                s.resend_code = None;
-                s.next_burst = (id + 2) & 15;
-                if s.mode > 0 {
-                    s.mode -= 1;
-                    self.events.push(Event::ModeChanged { mode: s.mode });
+                h.current = None;
+                s.out.resend.clear();
+                s.out.resend_code = None;
+                s.out.next_burst = (id + 2) & 15;
+                if s.out.mode > 0 {
+                    s.out.mode -= 1;
+                    self.events.push(Event::ModeChanged { mode: s.out.mode });
                 }
             } else {
                 current.repeated = true;
@@ -549,49 +954,66 @@ impl Station {
                 if let OverKind::Data { repeat, .. } = &mut over.kind {
                     *repeat = true;
                 }
+                let mode = current.mode;
                 self.stats.burst_repeats += 1;
-                self.count_burst(current.mode);
+                self.count_burst(mode, &over);
                 let end = now + over.duration_ms(&self.profile);
-                s.deadline = Some(self.answer_deadline(end));
+                h.deadline = Some(self.answer_deadline(end));
                 self.count_over(&over);
-                self.state = State::Sending(s);
-                return Some(over);
+                s.role = Role::Holding(h);
+                return Ok(Some(over));
             }
-        } else if now < s.due {
-            self.state = State::Sending(s);
-            return None;
+        } else if now < h.due {
+            s.role = Role::Holding(h);
+            return Ok(None);
         }
-        let id_due = self.id_due(now);
-        let Some(burst) = self.build_burst(&mut s, id_due) else {
-            // Everything is confirmed.
-            self.events.push(Event::Delivered {
-                remote: s.remote,
-                bytes: s.data.len(),
-            });
+
+        let pending = s.out.pending();
+        let hold_over = s.remote_wants && now >= h.since + self.config.max_hold_ms;
+        if pending && !hold_over {
+            let id_due = self.id_due(now);
+            let burst = self
+                .build_burst(&mut s.out, s.id, id_due)
+                .expect("pending data makes a burst");
+            if burst.over.identifies {
+                self.last_id_ms = Some(now);
+            }
+            let over = burst.over.clone();
+            self.count_burst(burst.mode, &over);
+            self.count_over(&over);
+            h.deadline = Some(self.answer_deadline(now + over.duration_ms(&self.profile)));
+            h.current = Some(burst);
+            s.role = Role::Holding(h);
+            return Ok(Some(over));
+        }
+        let closing = !pending && s.close && !s.remote_wants;
+        if closing
+            || (!pending && !s.remote_wants && now >= s.last_activity + self.config.idle_timeout_ms)
+        {
             self.state = State::Closing(Closing {
                 remote: s.remote,
-                session: s.session,
+                session: s.id,
                 tries: 0,
                 due: now,
                 deadline: None,
             });
-            return self.poll(now);
-        };
-        if burst.over.identifies {
-            self.last_id_ms = Some(now);
+            return Err(());
         }
-        let over = burst.over.clone();
-        self.count_burst(burst.mode);
-        self.count_over(&over);
-        s.deadline = Some(self.answer_deadline(now + over.duration_ms(&self.profile)));
-        s.current = Some(burst);
-        self.state = State::Sending(s);
-        Some(over)
+        if s.remote_wants {
+            s.remote_wants = false;
+            let mode = self.turn_mode(s);
+            self.events.push(Event::Turn { sending: false });
+            return Ok(Some(self.send_turn(now, s, mode, 1)));
+        }
+        // Nothing to send and nobody waiting: the channel goes quiet.
+        s.role = Role::Holding(h);
+        Ok(None)
     }
 
-    fn count_burst(&mut self, mode: u8) {
+    fn count_burst(&mut self, mode: u8, over: &Transmission) {
         self.stats.bursts += 1;
         self.stats.bursts_per_mode[usize::from(mode)] += 1;
+        self.stats.data_air_ms += over.duration_ms(&self.profile);
     }
 
     fn count_over(&mut self, over: &Transmission) {
@@ -600,40 +1022,34 @@ impl Station {
     }
 
     /// Build the next data burst, or `None` if nothing is left to send.
-    fn build_burst(&mut self, s: &mut Sending, id_due: bool) -> Option<SentBurst> {
-        let mode = *Mode::get(s.mode);
+    fn build_burst(&mut self, out: &mut Outbound, session: u8, id_due: bool) -> Option<SentBurst> {
+        let mode = *Mode::get(out.mode);
         let code = mode.code();
         let blocks = usize::from(mode.blocks);
         let room = mode.burst_frames(&self.profile) * blocks - usize::from(id_due);
-        let total = s.data.len() as u32;
+        let total = out.end();
         let mut slots: Vec<Option<Segment>> = Vec::new();
 
-        let resend = mem::take(&mut s.resend);
-        if s.resend_code == Some(code) {
+        let resend = mem::take(&mut out.resend);
+        if out.resend_code == Some(code) {
             slots.extend(resend.into_iter().take(room).map(Some));
             self.stats.combined_resends += slots.len() as u64;
         }
-        s.resend_code = None;
+        out.resend_code = None;
 
-        let mut covered = s.confirmed.clone();
+        let mut covered = out.confirmed.clone();
         for seg in slots.iter().flatten() {
             covered.insert(seg.start, seg.end);
         }
         let capacity = mode.data_capacity() as u32;
-        if total == 0 {
-            if slots.is_empty() && s.confirmed.is_empty() {
-                slots.push(Some(self.segment(s, &mode, 0, 0)));
-            }
-        } else {
-            'gaps: for (mut a, b) in covered.gaps(total).collect::<Vec<_>>() {
-                while a < b {
-                    if slots.len() >= room {
-                        break 'gaps;
-                    }
-                    let end = b.min(a + capacity);
-                    slots.push(Some(self.segment(s, &mode, a, end)));
-                    a = end;
+        'gaps: for (mut a, b) in covered.gaps(total).collect::<Vec<_>>() {
+            while a < b {
+                if slots.len() >= room {
+                    break 'gaps;
                 }
+                let end = b.min(a + capacity);
+                slots.push(Some(segment(out, session, &mode, a, end)));
+                a = end;
             }
         }
         if slots.is_empty() {
@@ -659,7 +1075,7 @@ impl Station {
             infos.push(vec![0u8; info_len]);
             slots.push(None);
         }
-        let id = s.next_burst;
+        let id = out.next_burst;
         let frames: Vec<_> = infos
             .chunks(blocks)
             .enumerate()
@@ -672,12 +1088,12 @@ impl Station {
             .collect();
         Some(SentBurst {
             id,
-            mode: s.mode,
+            mode: out.mode,
             slots,
             over: Transmission {
                 kind: OverKind::Data {
                     burst: id,
-                    mode: s.mode,
+                    mode: out.mode,
                     repeat: false,
                 },
                 frames,
@@ -685,19 +1101,6 @@ impl Station {
             },
             repeated: false,
         })
-    }
-
-    fn segment(&self, s: &Sending, mode: &Mode, start: u32, end: u32) -> Segment {
-        let mut info = vec![0u8; mode.info_bytes()];
-        let ok = Message::Data {
-            session: s.session,
-            offset: start,
-            last: end as usize == s.data.len(),
-            bytes: s.data[start as usize..end as usize].to_vec(),
-        }
-        .encode(&mut info);
-        debug_assert!(ok);
-        Segment { start, end, info }
     }
 
     /// Send control messages, adding an identification when one is due
@@ -760,13 +1163,16 @@ impl Station {
         if frames.is_empty() {
             return;
         }
-        if let State::Receiving(r) = &mut self.state {
-            r.last_heard = now;
-        }
         let (control, data): (Vec<&RxFrame>, Vec<&RxFrame>) = frames
             .iter()
             .filter(|f| f.header.rate.is_some())
             .partition(|f| f.header.block_size == BlockSize::Short);
+        if let State::Connected(s) = &mut self.state {
+            s.last_activity = now;
+            if let Some(f) = control.iter().chain(&data).next() {
+                s.last_snr = Some(f.snr_db);
+            }
+        }
         for frame in control {
             let messages = self.decode_frame(frame, decoder);
             for message in messages.into_iter().flatten() {
@@ -835,11 +1241,12 @@ impl Station {
             } if to == me && version == VERSION => {
                 let fresh = match &self.state {
                     State::Idle => true,
-                    State::Receiving(r) => {
-                        if r.remote != from || r.session != session {
+                    State::Connected(s) => {
+                        if s.remote != from || s.id != session || s.caller {
                             // Busy with another session.
                             return;
                         }
+                        // The accept was lost; answer again.
                         false
                     }
                     _ => return,
@@ -847,23 +1254,23 @@ impl Station {
                 let top = top_mode.min(self.config.top_mode).min(TOP_MODE);
                 let mode = snr_ceiling(snr_db, 0).min(top);
                 if fresh {
-                    self.state = State::Receiving(Receiving {
+                    self.state = State::Connected(alloc::boxed::Box::new(Session {
                         remote: from,
-                        session,
-                        top_mode: top,
-                        buffer: Vec::new(),
-                        have: RangeSet::new(),
-                        total: None,
-                        complete: false,
-                        last_burst: None,
-                        slots: Vec::new(),
-                        slots_code: None,
-                        last_heard: now,
-                    });
+                        id: session,
+                        caller: false,
+                        out: Outbound::new(Vec::new()),
+                        inbound: Inbound::new(top),
+                        role: Role::Listening { breaking: None },
+                        close: false,
+                        remote_wants: false,
+                        last_activity: now,
+                        last_snr: Some(snr_db),
+                    }));
                     self.events.push(Event::Connected {
                         remote: from,
                         caller: false,
                     });
+                    self.events.push(Event::Turn { sending: false });
                 }
                 self.reply = Some(Reply {
                     due: reply_due,
@@ -898,33 +1305,60 @@ impl Station {
                     remote: from,
                     caller: true,
                 });
+                self.events.push(Event::Turn { sending: true });
                 self.events.push(Event::ModeChanged { mode });
-                self.state = State::Sending(Sending {
+                let mut out = Outbound::new(c.data);
+                out.mode = mode;
+                self.state = State::Connected(alloc::boxed::Box::new(Session {
                     remote: c.remote,
-                    session: c.session,
-                    data: c.data,
-                    mode,
-                    confirmed: RangeSet::new(),
-                    resend: Vec::new(),
-                    resend_code: None,
-                    next_burst: 0,
-                    current: None,
-                    due: reply_due,
-                    deadline: None,
-                    misses: 0,
-                });
+                    id: c.session,
+                    caller: true,
+                    out,
+                    inbound: Inbound::new(self.config.top_mode),
+                    role: Role::Holding(Holding {
+                        current: None,
+                        due: reply_due,
+                        deadline: None,
+                        misses: 0,
+                        since: now,
+                    }),
+                    close: c.close,
+                    remote_wants: false,
+                    last_activity: now,
+                    last_snr: Some(snr_db),
+                }));
             }
             Message::Ack(ack) => self.handle_ack(&ack, now),
+            Message::Turn { session, mode } => self.handle_turn(session, mode, now),
+            Message::Break { session } => {
+                let State::Connected(s) = &mut self.state else {
+                    return;
+                };
+                if s.id != session {
+                    return;
+                }
+                match &mut s.role {
+                    Role::Holding(h) => {
+                        s.remote_wants = true;
+                        if h.current.is_none() {
+                            h.due = h.due.max(reply_due);
+                        }
+                    }
+                    // The turn message was lost; send it again soon.
+                    Role::Handing { deadline, .. } => *deadline = (*deadline).min(reply_due),
+                    Role::Listening { .. } => {}
+                }
+            }
             Message::Disconnect { session, from, to } if to == me => {
                 let matches = match &self.state {
-                    State::Receiving(r) => r.session == session && r.remote == from,
+                    State::Connected(s) => s.id == session && s.remote == from,
                     State::Idle => self.last_session == Some((session, from)),
                     _ => false,
                 };
                 if !matches {
                     return;
                 }
-                if let State::Receiving(_) = self.state {
+                if let State::Connected(_) = self.state {
                     self.state = State::Idle;
                     self.last_session = Some((session, from));
                     self.events.push(Event::Disconnected { remote: from });
@@ -952,61 +1386,120 @@ impl Station {
         }
     }
 
-    fn handle_ack(&mut self, ack: &Ack, now: u64) {
-        let State::Sending(s) = &mut self.state else {
+    fn handle_turn(&mut self, session: u8, mode: u8, now: u64) {
+        let reply_due = now + self.config.turnaround_ms;
+        let top = self.config.top_mode;
+        let State::Connected(s) = &mut self.state else {
             return;
         };
-        let Some(current) = &s.current else {
-            return;
-        };
-        if ack.session != s.session || ack.burst != current.id || s.deadline.is_none() {
+        if s.id != session {
             return;
         }
-        let current = s.current.take().expect("current burst");
+        match &mut s.role {
+            Role::Holding(h) => {
+                if h.current.is_some() {
+                    // The first burst after the turn was lost: the other
+                    // station is still waiting. Send it again now.
+                    h.deadline = Some(reply_due);
+                } else {
+                    // Nothing went out yet, or nothing is left: answer.
+                    s.remote_wants = true;
+                    h.due = h.due.max(reply_due);
+                }
+            }
+            Role::Handing { .. } | Role::Listening { .. } => {
+                let mode = mode.min(top).min(TOP_MODE);
+                s.role = Role::Holding(Holding {
+                    current: None,
+                    due: reply_due,
+                    deadline: None,
+                    misses: 0,
+                    since: now,
+                });
+                s.remote_wants = false;
+                self.events.push(Event::Turn { sending: true });
+                if mode != s.out.mode {
+                    s.out.mode = mode;
+                    self.events.push(Event::ModeChanged { mode });
+                }
+            }
+        }
+    }
+
+    fn handle_ack(&mut self, ack: &Ack, now: u64) {
+        let turnaround = self.config.turnaround_ms;
+        let top = self.config.top_mode;
+        let State::Connected(s) = &mut self.state else {
+            return;
+        };
+        let Role::Holding(h) = &mut s.role else {
+            return;
+        };
+        let Some(current) = &h.current else {
+            return;
+        };
+        if ack.session != s.id || ack.burst != current.id || h.deadline.is_none() {
+            return;
+        }
+        let current = h.current.take().expect("current burst");
+        let out = &mut s.out;
         let mut resend = Vec::new();
         for (i, slot) in current.slots.into_iter().enumerate() {
             let Some(seg) = slot else { continue };
             if i < 64 && ack.decoded >> i & 1 == 1 {
-                s.confirmed.insert(seg.start, seg.end);
+                out.confirmed.insert(seg.start, seg.end);
             } else {
                 resend.push(seg);
             }
         }
-        s.confirmed.insert(0, ack.prefix.min(s.data.len() as u32));
-        resend.retain(|seg| seg.start == seg.end || !s.confirmed.contains(seg.start, seg.end));
-        s.resend = resend;
-        s.resend_code = Some(Mode::get(current.mode).code());
-        s.next_burst = (current.id + 1) & 15;
-        s.deadline = None;
-        s.misses = 0;
-        s.due = now + self.config.turnaround_ms;
-        let mode = ack.mode.min(self.config.top_mode).min(TOP_MODE);
-        if mode != s.mode {
-            s.mode = mode;
-            self.events.push(Event::ModeChanged { mode });
-        }
-        if ack.complete {
+        out.confirmed.insert(0, ack.prefix.min(out.end()));
+        resend.retain(|seg| !out.confirmed.contains(seg.start, seg.end));
+        out.resend = resend;
+        out.resend_code = Some(Mode::get(current.mode).code());
+        out.next_burst = (current.id + 1) & 15;
+        out.trim();
+        h.deadline = None;
+        h.misses = 0;
+        h.due = now + turnaround;
+        s.remote_wants = ack.wants_turn;
+        let prefix = out.confirmed.prefix().min(out.end());
+        if prefix > out.reported {
+            out.reported = prefix;
             self.events.push(Event::Delivered {
                 remote: s.remote,
-                bytes: s.data.len(),
+                bytes: u64::from(prefix),
             });
-            self.state = State::Closing(Closing {
-                remote: s.remote,
-                session: s.session,
-                tries: 0,
-                due: now + self.config.turnaround_ms,
-                deadline: None,
-            });
+        }
+        let mode = ack.mode.min(top).min(TOP_MODE);
+        if mode != out.mode {
+            out.mode = mode;
+            self.events.push(Event::ModeChanged { mode });
         }
     }
 
     fn receive_burst(&mut self, frames: &[&RxFrame], now: u64, decoder: &mut dyn CodewordDecoder) {
-        let State::Receiving(mut r) = mem::replace(&mut self.state, State::Idle) else {
+        let State::Connected(mut s) = mem::replace(&mut self.state, State::Idle) else {
             return;
         };
+        match s.role {
+            Role::Holding(_) => {
+                // Not expected while this station holds the channel.
+                self.state = State::Connected(s);
+                return;
+            }
+            Role::Handing { .. } => {
+                // The other station took the channel.
+                s.role = Role::Listening { breaking: None };
+            }
+            Role::Listening { .. } => {
+                // A burst answers any break message.
+                s.role = Role::Listening { breaking: None };
+            }
+        }
+        let r = &mut s.inbound;
         let first = frames[0];
         let Some(mode_index) = MODES.iter().position(|m| m.matches(&first.header)) else {
-            self.state = State::Receiving(r);
+            self.state = State::Connected(s);
             return;
         };
         let mode = MODES[mode_index];
@@ -1102,9 +1595,8 @@ impl Station {
                         Message::Data {
                             session,
                             offset,
-                            last,
                             bytes,
-                        } if session == r.session => store(&mut r, offset, last, &bytes),
+                        } if session == s.id => s.inbound.store(offset, &bytes),
                         Message::Ident { from } => {
                             self.events.push(Event::Identified { call: from });
                         }
@@ -1118,6 +1610,7 @@ impl Station {
             }
         }
 
+        let r = &mut s.inbound;
         let failed = slots
             .iter()
             .filter(|s| matches!(s, SlotState::Failed(_)))
@@ -1135,63 +1628,49 @@ impl Station {
                 decoded |= 1 << i;
             }
         }
-        if !r.complete {
-            if let Some(total) = r.total {
-                if r.have.contains(0, total) {
-                    r.complete = true;
-                    let mut data = mem::take(&mut r.buffer);
-                    data.truncate(total as usize);
-                    self.events.push(Event::Received {
-                        remote: r.remote,
-                        data,
-                    });
-                }
-            }
+        if let Some(data) = r.take_ready() {
+            self.events.push(Event::Received {
+                remote: s.remote,
+                data,
+            });
         }
+        let r = &mut s.inbound;
         let ack = Ack {
-            session: r.session,
+            session: s.id,
             burst,
             decoded,
-            prefix: if r.complete {
-                r.total.unwrap_or(0)
-            } else {
-                r.have.prefix()
-            },
+            prefix: r.have.prefix(),
             mode: next,
             snr_half_db: snr.map_or(i8::MIN, half_db),
-            complete: r.complete,
+            wants_turn: false,
         };
         r.slots = slots;
         r.slots_code = Some(code);
         r.last_burst = Some(burst);
+        let ack = Ack {
+            wants_turn: s.wants_turn(),
+            ..ack
+        };
         self.reply = Some(Reply {
             due: now + self.config.turnaround_ms,
             kind: OverKind::Ack,
             messages: vec![Message::Ack(ack)],
         });
-        self.state = State::Receiving(r);
+        self.state = State::Connected(s);
     }
 }
 
-/// Keep file bytes that arrived in a data message.
-fn store(r: &mut Receiving, offset: u32, last: bool, bytes: &[u8]) {
-    if r.complete {
-        return;
+/// A codeword of `out`'s stream from `start` to `end`.
+fn segment(out: &Outbound, session: u8, mode: &Mode, start: u32, end: u32) -> Segment {
+    let mut info = vec![0u8; mode.info_bytes()];
+    let ok = Message::Data {
+        session,
+        offset: start,
+        bytes: out.data[(start - out.base) as usize..(end - out.base) as usize].to_vec(),
     }
-    let Some(end) = offset.checked_add(bytes.len() as u32) else {
-        return;
-    };
-    if end as usize > MAX_TRANSFER_BYTES || r.total.is_some_and(|t| end > t) {
-        return;
-    }
-    if last {
-        r.total = Some(end);
-    }
-    if r.buffer.len() < end as usize {
-        r.buffer.resize(end as usize, 0);
-    }
-    r.buffer[offset as usize..end as usize].copy_from_slice(bytes);
-    r.have.insert(offset, end);
+    .encode(&mut info);
+    debug_assert!(ok);
+    Segment { start, end, info }
 }
 
 /// Air time of a control over of `blocks` codewords, in milliseconds.

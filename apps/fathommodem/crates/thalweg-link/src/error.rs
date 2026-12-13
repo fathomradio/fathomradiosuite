@@ -11,6 +11,8 @@ pub enum LinkError {
     BadCallsign,
     /// The station is already in a session.
     Busy,
+    /// The station is not in a session.
+    NotConnected,
     /// The data is longer than a session can carry.
     TooLong,
     /// A setting is out of range.
@@ -24,7 +26,8 @@ impl fmt::Display for LinkError {
                 "a callsign is 3 to 10 letters, digits and '/', with a letter and a digit"
             }
             Self::Busy => "the station is already in a session",
-            Self::TooLong => "the data is too long for one session",
+            Self::NotConnected => "the station is not in a session",
+            Self::TooLong => "too much data is waiting to be sent",
             Self::BadConfig => "a link setting is out of range",
         })
     }
