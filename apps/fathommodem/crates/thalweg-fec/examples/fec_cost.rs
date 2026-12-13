@@ -177,9 +177,8 @@ fn main() {
     ];
     for (rate, points) in thresholds {
         let (num, den) = rate.fraction();
-        for increments in 0..=MAX_INCREMENTS {
+        for (increments, &eb_n0) in points.iter().enumerate().take(MAX_INCREMENTS + 1) {
             let code = LdpcCode::with_increments(rate, BlockSize::Long, increments).expect("code");
-            let eb_n0 = points[increments];
             let n_words = words.max(200);
             let p = run_point(&code, eb_n0, n_words, &mut noise);
             println!(
