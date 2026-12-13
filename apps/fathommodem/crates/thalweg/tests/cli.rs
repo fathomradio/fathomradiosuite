@@ -298,3 +298,37 @@ fn sim_rejects_bad_broadcast_settings() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+#[test]
+fn sim_session_delivers_and_prints_one_csv_row_per_snr() {
+    let output = run(&[
+        "sim",
+        "--modem",
+        "ofdm",
+        "--session-bytes",
+        "3000",
+        "--channel",
+        "moderate",
+        "--snr-db",
+        "12,25",
+        "--csv",
+    ]);
+    assert!(output.status.success(), "exit {}", output.status);
+    let text = String::from_utf8(output.stdout).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].starts_with("snr_db,delivered,transfer_s,goodput_bps"));
+    for row in &lines[1..] {
+        let fields: Vec<&str> = row.split(',').collect();
+        assert_eq!(fields.len(), 13, "{row}");
+        assert_eq!(fields[1], "true", "{row}");
+    }
+}
+
+#[test]
+fn sim_session_needs_the_ofdm_modem() {
+    let output = run(&["sim", "--session-bytes", "100"]);
+    assert!(!output.status.success());
+    let text = String::from_utf8(output.stderr).expect("utf-8");
+    assert!(text.contains("--modem ofdm"), "{text}");
+}

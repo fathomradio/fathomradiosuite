@@ -6,7 +6,10 @@
 //! the threaded receive pipeline, for the OFDM modem or the reference
 //! FSK modem, with or without the LDPC code. With `--broadcast FILE` it
 //! sends a file as a fountain-coded broadcast instead and reports
-//! whether, and how soon, the receiver got it back. `tx-file`, `rx`, and
+//! whether, and how soon, the receiver got it back. With `--session` it
+//! runs a connected session between two stations instead, with the
+//! handshake, acknowledgements and rate adaptation of the link layer,
+//! and reports how long the transfer took. `tx-file`, `rx`, and
 //! `serve` are accepted and do not run the modem yet.
 
 #![forbid(unsafe_code)]
@@ -265,6 +268,33 @@ struct SimArgs {
     pace: Option<f64>,
     #[command(flatten)]
     broadcast: BroadcastArgs,
+    #[command(flatten)]
+    session: SessionArgs,
+}
+
+#[derive(Args)]
+struct SessionArgs {
+    /// Send this file from one station to another in a connected session
+    /// with ARQ and rate adaptation, over the same channel model in both
+    /// directions. The session chooses its own modulation and code, so
+    /// --modulation, --fec and --interleave do not apply. Needs
+    /// --modem ofdm.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["broadcast", "session_bytes"])]
+    session: Option<PathBuf>,
+    /// Send this many pseudo-random bytes in a connected session instead
+    /// of a file.
+    #[arg(long, value_name = "BYTES", conflicts_with = "broadcast")]
+    session_bytes: Option<usize>,
+    /// Time from the end of one over to the start of the reply, in
+    /// milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 300)]
+    turnaround_ms: u64,
+    /// Fastest data mode, 0 to 9.
+    #[arg(long, value_name = "MODE", default_value_t = thalweg_link::TOP_MODE)]
+    top_mode: u8,
+    /// Print every over of the session.
+    #[arg(long)]
+    session_log: bool,
 }
 
 #[derive(Args)]
@@ -594,6 +624,12 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
     if args.broadcast.broadcast.is_some() {
         return run_broadcast(args, &mut modem, &mut config, threading, workers);
     }
+    if args.session.session.is_some() || args.session.session_bytes.is_some() {
+        if args.modem != ModemKind::Ofdm {
+            return Err("--session needs --modem ofdm".into());
+        }
+        return run_session(args, &mut config, workers);
+    }
 
     if args.csv {
         let mut header = String::from(
@@ -851,6 +887,231 @@ fn run_broadcast(
             eprint!("{text}");
         } else {
             println!();
+            print!("{text}");
+        }
+    }
+    Ok(())
+}
+
+/// Contents to send in a session, and what to call them.
+fn session_contents(args: &SimArgs) -> Result<(Vec<u8>, String), String> {
+    if let Some(path) = &args.session.session {
+        let contents =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        return Ok((contents, path.display().to_string()));
+    }
+    let len = args.session.session_bytes.unwrap_or(0);
+    let mut x = args.seed | 1;
+    let contents = (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 32) as u8
+        })
+        .collect();
+    Ok((contents, format!("{len} pseudo-random bytes")))
+}
+
+fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Result<(), String> {
+    use thalweg_link::{Mode, MODES, TOP_MODE};
+    use thalweg_rt::link::SessionConfig;
+
+    if args.session.top_mode > TOP_MODE {
+        return Err(format!("--top-mode is 0 to {TOP_MODE}"));
+    }
+    let (contents, name) = session_contents(args)?;
+    if contents.len() > thalweg_link::station::MAX_TRANSFER_BYTES {
+        return Err("the file is too large for one session".into());
+    }
+    let fading = config.fading;
+    let profile = thalweg_phy::Profile::WIDE_2300;
+    if args.csv {
+        println!("snr_db,delivered,transfer_s,goodput_bps,airtime_s,overs,bursts,repeats,ack_timeouts,codewords,codeword_failures,combined_recoveries,modes");
+    } else {
+        println!(
+            "channel: {} (both directions)",
+            args.describe_channel(fading)
+        );
+        println!(
+            "session: {name} from N0CALL to K1AMXT, OFDM {:.0} Hz, modes 0 to {}, {} ms turnaround, {} decoder thread(s)",
+            profile.occupied_bandwidth_hz(),
+            args.session.top_mode,
+            args.session.turnaround_ms,
+            workers.max(1),
+        );
+        println!("modes:");
+        for (i, m) in MODES
+            .iter()
+            .enumerate()
+            .take(usize::from(args.session.top_mode) + 1)
+        {
+            let (num, den) = m.rate.fraction();
+            println!(
+                "  {i}: {} rate {num}/{den}, {} x {} bits per frame, {:.0} bit/s on the air, from {} dB",
+                m.modulation.name(),
+                m.blocks,
+                m.block_size.codeword_bits(),
+                m.info_rate_bps(&profile),
+                if i == 0 {
+                    "-".to_string()
+                } else {
+                    format!("{:.0}", m.min_snr_db)
+                }
+            );
+        }
+        println!();
+        println!(
+            "{:>7} {:>10} {:>9} {:>8} {:>6} {:>7} {:>7} {:>9} {:>9}  modes used (mode:bursts)",
+            "SNR dB",
+            "time s",
+            "file b/s",
+            "air s",
+            "overs",
+            "repeat",
+            "timeout",
+            "cw fail",
+            "combined"
+        );
+    }
+    let mut total_air = 0.0;
+    let mut total_cpu = std::time::Duration::ZERO;
+    let mut parts = [std::time::Duration::ZERO; 5];
+    for &snr_db in &args.snr_db {
+        config.snr_db = Some(snr_db);
+        let mut session = SessionConfig::new(config.clone(), args.seed);
+        session.decode_workers = workers;
+        session.max_iterations = args.ldpc_iterations;
+        session.papr = PaprControl {
+            clip_db: args.papr_clip_db.0,
+            ..PaprControl::default()
+        };
+        for station in [&mut session.caller, &mut session.called] {
+            station.turnaround_ms = args.session.turnaround_ms;
+            station.top_mode = args.session.top_mode;
+        }
+        let result =
+            thalweg_rt::link::run_session(&session, &contents).map_err(|e| e.to_string())?;
+        let a = &result.caller_stats;
+        let b = &result.called_stats;
+        let modes: Vec<String> = a
+            .bursts_per_mode
+            .iter()
+            .enumerate()
+            .filter(|(_, &n)| n > 0)
+            .map(|(i, n)| format!("{i}:{n}"))
+            .collect();
+        let time = result.transfer_ms.map(|ms| ms as f64 / 1000.0);
+        let goodput = result.goodput_bps(contents.len());
+        let codewords = b.decoded + b.failed;
+        if args.csv {
+            println!(
+                "{snr_db},{},{},{},{:.1},{},{},{},{},{codewords},{},{},{}",
+                result.delivered,
+                time.map_or("-".to_string(), |t| format!("{t:.2}")),
+                goodput.map_or("-".to_string(), |g| format!("{g:.1}")),
+                result.airtime_s,
+                result.log.overs.len(),
+                a.bursts,
+                a.burst_repeats,
+                a.ack_timeouts,
+                b.failed,
+                b.combined_recoveries,
+                modes.join(" "),
+            );
+        } else {
+            let outcome = if result.delivered {
+                String::new()
+            } else {
+                "  not delivered".to_string()
+            };
+            println!(
+                "{snr_db:>7.1} {:>10} {:>9} {:>8.1} {:>6} {:>7} {:>7} {:>9} {:>9}  {}{outcome}",
+                time.map_or("-".to_string(), |t| format!("{t:.1}")),
+                goodput.map_or("-".to_string(), |g| format!("{g:.0}")),
+                result.airtime_s,
+                result.log.overs.len(),
+                a.burst_repeats,
+                a.ack_timeouts,
+                format!("{}/{codewords}", b.failed),
+                b.combined_recoveries,
+                modes.join(" "),
+            );
+        }
+        if args.session.session_log {
+            for o in &result.log.overs {
+                let who = match o.from {
+                    thalweg_link::exchange::Side::A => "N0CALL",
+                    thalweg_link::exchange::Side::B => "K1AMXT",
+                };
+                let what = match o.kind {
+                    thalweg_link::OverKind::Data {
+                        burst,
+                        mode,
+                        repeat,
+                    } => format!(
+                        "data burst {burst}, mode {mode} ({} {}/{}){}",
+                        Mode::get(mode).modulation.name(),
+                        Mode::get(mode).rate.fraction().0,
+                        Mode::get(mode).rate.fraction().1,
+                        if repeat { ", repeat" } else { "" }
+                    ),
+                    kind => format!("{kind:?}"),
+                };
+                let line = format!(
+                    "  {:>8.2} s {:>8.2} s  {who}  {what}, {}/{} frames heard{}",
+                    o.start_ms as f64 / 1000.0,
+                    o.end_ms as f64 / 1000.0,
+                    o.frames_heard,
+                    o.frames_sent,
+                    if o.identifies { ", identifies" } else { "" },
+                );
+                if args.csv {
+                    eprintln!("{line}");
+                } else {
+                    println!("{line}");
+                }
+            }
+        }
+        let t = &result.timing;
+        total_air += result.airtime_s;
+        total_cpu += t.modem_cpu();
+        parts[0] += t.transmit;
+        parts[1] += t.demodulate;
+        parts[2] += t.link;
+        parts[3] += t.decode_workers_cpu;
+        parts[4] += t.channel;
+    }
+    if args.cpu {
+        let pct = |d: std::time::Duration| 100.0 * d.as_secs_f64() / total_air.max(1e-9);
+        let mut text =
+            format!("\nsession CPU over {total_air:.1} s of audio (both stations together):\n");
+        for (name, d) in [
+            ("modulate", parts[0]),
+            ("demodulate", parts[1]),
+            ("link layer and decoding on the main thread", parts[2]),
+            ("decoder threads", parts[3]),
+        ] {
+            text.push_str(&format!(
+                "  {name:<44} {:>9.1} ms {:>7.2} %\n",
+                millis(d),
+                pct(d)
+            ));
+        }
+        text.push_str(&format!(
+            "  {:<44} {:>9.1} ms {:>7.2} % of one core at real time\n",
+            "modem total",
+            millis(total_cpu),
+            pct(total_cpu)
+        ));
+        text.push_str(&format!(
+            "  {:<44} {:>9.1} ms (not part of the modem)\n",
+            "channel simulator",
+            millis(parts[4])
+        ));
+        if args.csv {
+            eprint!("{text}");
+        } else {
             print!("{text}");
         }
     }

@@ -10,6 +10,7 @@ description = "Command-line tool for the Thalweg HF modem."
 clap = { version = "4.5", features = ["derive"] }
 thalweg-broadcast = { path = "../thalweg-broadcast" }
 thalweg-fec = { path = "../thalweg-fec" }
+thalweg-link = { path = "../thalweg-link" }
 thalweg-phy = { path = "../thalweg-phy" }
 thalweg-rt = { path = "../thalweg-rt" }
 thalweg-sim = { path = "../thalweg-sim" }

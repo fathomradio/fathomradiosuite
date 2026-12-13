@@ -8,3 +8,7 @@ description = "Session, acknowledgement, and rate control for the Thalweg modem.
 
 [lints]
 workspace = true
+
+[dependencies]
+thalweg-fec = { path = "../thalweg-fec" }
+thalweg-phy = { path = "../thalweg-phy" }

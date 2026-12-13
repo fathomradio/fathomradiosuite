@@ -332,6 +332,7 @@ dependencies = [
  "clap",
  "thalweg-broadcast",
  "thalweg-fec",
+ "thalweg-link",
  "thalweg-phy",
  "thalweg-rt",
  "thalweg-sim",
@@ -363,6 +364,10 @@ version = "0.1.0"
 [[package]]
 name = "thalweg-link"
 version = "0.1.0"
+dependencies = [
+ "thalweg-fec",
+ "thalweg-phy",
+]
 
 [[package]]
 name = "thalweg-phy"
@@ -379,6 +384,7 @@ version = "0.1.0"
 dependencies = [
  "thalweg-broadcast",
  "thalweg-fec",
+ "thalweg-link",
  "thalweg-phy",
  "thalweg-sim",
 ]
