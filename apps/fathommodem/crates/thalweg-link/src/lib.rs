@@ -3,17 +3,41 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-//! Sessions, acknowledgements, and rate control.
+//! Connected sessions: handshake, ARQ with soft combining, rate
+//! adaptation and station identification.
 //!
-//! A connected transfer uses ARQ with incremental redundancy, a rate
-//! adaptation loop, and a session handshake. Station identification is
-//! sent in plain text on every session. The state machine is not
-//! implemented yet.
+//! - [`Station`] is one end of a session, a state machine driven by a
+//!   millisecond clock. See the station module for the protocol.
+//! - [`message`] defines what each codeword carries.
+//! - [`mode`] holds the ladder of data modes and the rate adaptation
+//!   rule.
+//! - [`codec`] turns messages into PHY frames and back, and defines the
+//!   [`CodewordDecoder`] interface through which the threaded runtime
+//!   can decode on several cores.
+//!
+//! Callsigns go out as ASCII in every handshake message and in
+//! identification messages during long sessions. Nothing is encrypted.
+//! The crate is `no_std`, single-threaded and deterministic: the same
+//! frames in give the same frames and events out.
+
+extern crate alloc;
+
+pub mod callsign;
+pub mod codec;
+mod crc;
+pub mod error;
+pub mod exchange;
+pub mod message;
+pub mod mode;
+pub mod ranges;
+pub mod station;
+
+pub use callsign::Callsign;
+pub use codec::{CodewordDecoder, LocalDecoder, OverKind, Transmission, TxFrame};
+pub use error::LinkError;
+pub use message::{Ack, Message};
+pub use mode::{Mode, CONTROL, MODES, TOP_MODE};
+pub use station::{Event, FailReason, LinkStats, Station, StationConfig};
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn package_name_is_stable() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "thalweg-link");
-    }
-}
+mod tests;

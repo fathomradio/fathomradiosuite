@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! Two-station sessions over the simulated channel.
+//!
+//! [`run_session`] connects two [`Station`]s through the OFDM PHY and
+//! one simulated HF channel per direction, and sends a file from the
+//! first to the second. Each over is modulated, played through the
+//! channel for its direction with a little noise before and after, and
+//! demodulated by the other station's receiver, which runs for the
+//! whole session as it would on the air. The clock is simulated, so a
+//! session runs much faster than real time, and the same settings give
+//! the same session every time.
+//!
+//! The stations decode through a [`ParallelDecoder`], which spreads the
+//! codewords of each over across worker threads. The result does not
+//! depend on the number of workers.
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use thalweg_fec::{Decoder, LdpcCode};
+use thalweg_link::exchange::{self, Log, Side};
+use thalweg_link::{
+    Callsign, CodewordDecoder, Event, LinkError, LinkStats, LocalDecoder, OverKind, Station,
+    StationConfig, Transmission,
+};
+use thalweg_phy::{PaprControl, Profile, Receiver, RxFrame, Transmitter, AUDIO_RATE};
+use thalweg_sim::{Channel, ChannelConfig, SimError};
+
+use crate::cpu::thread_cpu_time;
+
+/// Decodes the codewords of a batch on several threads.
+///
+/// Each worker has its own decoder per code. A batch is split into
+/// equal runs of codewords, one per worker, so the output is the same
+/// as decoding them in order on one thread.
+pub struct ParallelDecoder {
+    workers: usize,
+    max_iterations: u32,
+    local: LocalDecoder,
+    /// Per code, one decoder per worker.
+    decoders: Vec<Vec<Decoder>>,
+    worker_cpu: Duration,
+    worker_busy: Duration,
+}
+
+impl ParallelDecoder {
+    /// A decoder with `workers` threads, or the caller's thread alone for
+    /// zero or one, running at most `max_iterations` per codeword.
+    #[must_use]
+    pub fn new(workers: usize, max_iterations: u32) -> Self {
+        Self {
+            workers,
+            max_iterations,
+            local: LocalDecoder::new(max_iterations),
+            decoders: Vec::new(),
+            worker_cpu: Duration::ZERO,
+            worker_busy: Duration::ZERO,
+        }
+    }
+
+    /// Worker threads, zero when decoding on the caller's thread.
+    #[must_use]
+    pub fn workers(&self) -> usize {
+        if self.workers > 1 {
+            self.workers
+        } else {
+            0
+        }
+    }
+
+    /// CPU time the worker threads have used, where the OS reports it,
+    /// and their busy time.
+    #[must_use]
+    pub fn worker_time(&self) -> (Duration, Duration) {
+        (self.worker_cpu, self.worker_busy)
+    }
+}
+
+impl CodewordDecoder for ParallelDecoder {
+    fn decode(&mut self, code: &LdpcCode, llrs: &[f32], info: &mut [u8], ok: &mut [bool]) {
+        let count = ok.len();
+        if self.workers <= 1 || count < 2 {
+            self.local.decode(code, llrs, info, ok);
+            return;
+        }
+        let i = match self
+            .decoders
+            .iter()
+            .position(|d| d.first().is_some_and(|d| d.code() == code))
+        {
+            Some(i) => i,
+            None => {
+                let decoder = Decoder::new(code).with_max_iterations(self.max_iterations);
+                self.decoders.push(vec![decoder; self.workers]);
+                self.decoders.len() - 1
+            }
+        };
+        let n = code.codeword_bits();
+        let k = code.info_bytes();
+        let per = count.div_ceil(self.workers);
+        let times: Vec<(Option<Duration>, Duration)> = thread::scope(|scope| {
+            let handles: Vec<_> = self.decoders[i]
+                .iter_mut()
+                .zip(llrs.chunks(per * n))
+                .zip(info.chunks_mut(per * k).zip(ok.chunks_mut(per)))
+                .map(|((decoder, llrs), (info, ok))| {
+                    scope.spawn(move || {
+                        let cpu = thread_cpu_time();
+                        let start = Instant::now();
+                        for ((word, out), ok) in
+                            llrs.chunks_exact(n).zip(info.chunks_exact_mut(k)).zip(ok)
+                        {
+                            *ok = decoder.decode(word, out).is_ok_and(|r| r.converged);
+                        }
+                        let busy = start.elapsed();
+                        let cpu = cpu.and_then(|c| thread_cpu_time().map(|d| d - c));
+                        (cpu, busy)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("decoder thread"))
+                .collect()
+        });
+        for (cpu, busy) in times {
+            self.worker_cpu += cpu.unwrap_or(busy);
+            self.worker_busy += busy;
+        }
+    }
+}
+
+/// Settings of a simulated session.
+#[derive(Clone, Debug)]
+pub struct SessionConfig {
+    /// Channel for both directions; each gets its own random state.
+    pub channel: ChannelConfig,
+    /// Seed for both channels. Must be non-zero.
+    pub seed: u64,
+    /// Calling station: sends the file.
+    pub caller: StationConfig,
+    /// Called station: receives it.
+    pub called: StationConfig,
+    /// Decoder threads per station; zero decodes on the caller's thread.
+    pub decode_workers: usize,
+    /// Most LDPC iterations per codeword.
+    pub max_iterations: u32,
+    /// Peak-to-average power control of both transmitters.
+    pub papr: PaprControl,
+    /// Give up after this much simulated time, in milliseconds.
+    pub limit_ms: u64,
+}
+
+impl SessionConfig {
+    /// A session between N0CALL and K1AMXT over `channel`.
+    #[must_use]
+    pub fn new(channel: ChannelConfig, seed: u64) -> Self {
+        let call = |c| Callsign::new(c).expect("example call");
+        Self {
+            channel,
+            seed,
+            caller: StationConfig::new(call("N0CALL")),
+            called: StationConfig::new(call("K1AMXT")),
+            decode_workers: 0,
+            max_iterations: 20,
+            papr: PaprControl::default(),
+            limit_ms: 3_600_000,
+        }
+    }
+}
+
+/// Where the time went, on the thread that ran the session.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SessionTiming {
+    /// Building frames and modulating them.
+    pub transmit: Duration,
+    /// The channel simulator.
+    pub channel: Duration,
+    /// The PHY receivers.
+    pub demodulate: Duration,
+    /// The link layer, including LDPC decoding on this thread.
+    pub link: Duration,
+    /// CPU time of this thread, where the OS reports it.
+    pub cpu: Option<Duration>,
+    /// CPU time of the decoder threads, or their busy time.
+    pub decode_workers_cpu: Duration,
+    /// Wall-clock time of the whole run.
+    pub wall: Duration,
+}
+
+impl SessionTiming {
+    /// CPU time of the modem: everything but the channel simulator.
+    #[must_use]
+    pub fn modem_cpu(&self) -> Duration {
+        let here = self
+            .cpu
+            .unwrap_or(self.transmit + self.channel + self.demodulate + self.link);
+        here.saturating_sub(self.channel) + self.decode_workers_cpu
+    }
+}
+
+/// What a simulated session did.
+#[derive(Clone, Debug)]
+pub struct SessionResult {
+    /// Every over.
+    pub log: Log,
+    /// Events at the caller.
+    pub caller_events: Vec<Event>,
+    /// Events at the called station.
+    pub called_events: Vec<Event>,
+    /// Counters at the caller.
+    pub caller_stats: LinkStats,
+    /// Counters at the called station.
+    pub called_stats: LinkStats,
+    /// Whether the called station got the file, byte for byte.
+    pub delivered: bool,
+    /// Simulated time from the first connect request to the
+    /// acknowledgement that completed the transfer, in milliseconds.
+    pub transfer_ms: Option<u64>,
+    /// Audio both stations sent, in seconds.
+    pub airtime_s: f64,
+    /// Time spent, by part.
+    pub timing: SessionTiming,
+}
+
+impl SessionResult {
+    /// File bits per second of session time, handshake included.
+    #[must_use]
+    pub fn goodput_bps(&self, bytes: usize) -> Option<f64> {
+        self.transfer_ms
+            .map(|ms| bytes as f64 * 8.0 * 1000.0 / ms.max(1) as f64)
+    }
+}
+
+/// Error from a simulated session.
+#[derive(Debug)]
+pub enum SessionError {
+    /// The channel settings are invalid.
+    Sim(SimError),
+    /// The link settings are invalid.
+    Link(LinkError),
+}
+
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sim(e) => e.fmt(f),
+            Self::Link(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+/// Noise played before and after each over, in audio samples.
+const PAD: usize = AUDIO_RATE as usize / 4;
+
+/// One direction: a channel and the receiver at its far end.
+struct Path {
+    channel: Channel,
+    receiver: Receiver,
+    audio: Vec<f32>,
+    frames: Vec<RxFrame>,
+}
+
+impl Path {
+    fn new(
+        config: &ChannelConfig,
+        power: f64,
+        seed: u64,
+        profile: Profile,
+    ) -> Result<Self, SimError> {
+        Ok(Self {
+            channel: Channel::new(config, power, seed)?,
+            receiver: Receiver::new(profile),
+            audio: Vec::new(),
+            frames: Vec::new(),
+        })
+    }
+}
+
+/// The simulated air between the stations.
+struct Air {
+    transmitter: Transmitter,
+    paths: [Path; 2],
+    timing: SessionTiming,
+    airtime_s: f64,
+}
+
+impl Air {
+    fn pass(&mut self, side: Side, over: &Transmission) -> Vec<RxFrame> {
+        let start = Instant::now();
+        let mut tx = Vec::new();
+        for frame in &over.frames {
+            self.transmitter
+                .modulate(&frame.header, &frame.bits, &mut tx)
+                .expect("the link builds valid frames");
+        }
+        self.airtime_s += tx.len() as f64 / f64::from(AUDIO_RATE);
+        let mut input = vec![0.0f64; PAD];
+        input.extend(tx.iter().map(|&x| f64::from(x)));
+        input.resize(input.len() + PAD, 0.0);
+        let modulated = Instant::now();
+        self.timing.transmit += modulated - start;
+
+        let path = &mut self.paths[match side {
+            Side::A => 0,
+            Side::B => 1,
+        }];
+        let rx = path.channel.process(&input);
+        let passed = Instant::now();
+        self.timing.channel += passed - modulated;
+
+        path.audio.clear();
+        path.audio.extend(rx.iter().map(|&x| x as f32));
+        path.receiver.push(&path.audio, &mut path.frames);
+        self.timing.demodulate += passed.elapsed();
+        std::mem::take(&mut path.frames)
+    }
+}
+
+/// A seed for stream `n` of `seed`, never zero.
+fn stream_seed(seed: u64, n: u64) -> u64 {
+    let mut x = seed ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 31;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 29;
+    x.max(1)
+}
+
+/// Mean square of the transmitter's output for a typical frame.
+fn reference_power(papr: PaprControl) -> f64 {
+    let profile = Profile::WIDE_2300;
+    let mode = thalweg_link::Mode::get(0);
+    let header = mode.header(&profile, 0);
+    let bits: Vec<bool> = (0..header.payload_bits())
+        .map(|i| (i * 7 + i / 3) % 5 < 2)
+        .collect();
+    let mut tx = Transmitter::new(profile, papr);
+    let mut audio = Vec::new();
+    tx.modulate(&header, &bits, &mut audio).expect("frame");
+    audio
+        .iter()
+        .map(|&x| f64::from(x) * f64::from(x))
+        .sum::<f64>()
+        / audio.len() as f64
+}
+
+/// Send `data` from the caller to the called station.
+///
+/// # Errors
+///
+/// If the channel or station settings are invalid.
+pub fn run_session(config: &SessionConfig, data: &[u8]) -> Result<SessionResult, SessionError> {
+    let wall = Instant::now();
+    let cpu_start = thread_cpu_time();
+    let profile = Profile::WIDE_2300;
+    let power = reference_power(config.papr);
+    let paths = [
+        Path::new(&config.channel, power, stream_seed(config.seed, 1), profile)
+            .map_err(SessionError::Sim)?,
+        Path::new(&config.channel, power, stream_seed(config.seed, 2), profile)
+            .map_err(SessionError::Sim)?,
+    ];
+    let mut a = Station::new(config.caller).map_err(SessionError::Link)?;
+    let mut b = Station::new(config.called).map_err(SessionError::Link)?;
+    a.connect(config.called.call, data.to_vec())
+        .map_err(SessionError::Link)?;
+    let mut air = Air {
+        transmitter: Transmitter::new(profile, config.papr),
+        paths,
+        timing: SessionTiming::default(),
+        airtime_s: 0.0,
+    };
+    let mut decoder = ParallelDecoder::new(config.decode_workers, config.max_iterations);
+    let log = exchange::run(
+        &mut a,
+        &mut b,
+        0,
+        config.limit_ms,
+        &mut |side, over| air.pass(side, over),
+        &mut decoder,
+    );
+    let caller_events = a.take_events();
+    let called_events = b.take_events();
+    let delivered = called_events
+        .iter()
+        .any(|e| matches!(e, Event::Received { data: got, .. } if got == data));
+    let transfer_ms = delivered
+        .then(|| {
+            // The acknowledgement that completed the transfer is the
+            // last over before the first disconnect request.
+            let first = log
+                .overs
+                .iter()
+                .position(|o| o.kind == OverKind::Disconnect)?;
+            first.checked_sub(1).map(|i| log.overs[i].end_ms)
+        })
+        .flatten();
+    let mut timing = air.timing;
+    let (worker_cpu, _) = decoder.worker_time();
+    timing.decode_workers_cpu = worker_cpu;
+    timing.wall = wall.elapsed();
+    timing.cpu = cpu_start.and_then(|c| thread_cpu_time().map(|d| d - c));
+    timing.link = timing
+        .wall
+        .saturating_sub(timing.transmit + timing.channel + timing.demodulate);
+    Ok(SessionResult {
+        log,
+        caller_events,
+        called_events,
+        caller_stats: a.stats().clone(),
+        called_stats: b.stats().clone(),
+        delivered,
+        transfer_ms,
+        airtime_s: air.airtime_s,
+        timing,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{run_session, ParallelDecoder, SessionConfig};
+    use thalweg_fec::{BlockSize, LdpcCode, Rate};
+    use thalweg_link::{CodewordDecoder, Event, LocalDecoder};
+    use thalweg_sim::{ChannelConfig, Profile};
+
+    fn file(len: usize) -> Vec<u8> {
+        let mut x = 12_345u32;
+        (0..len)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parallel_decoding_matches_one_thread() {
+        let code = LdpcCode::new(Rate::R2_3, BlockSize::Long);
+        let n = code.codeword_bits();
+        let count = 7;
+        let mut x = 99u32;
+        let llrs: Vec<f32> = (0..n * count)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                ((x >> 16) % 200) as f32 / 10.0 - 6.0
+            })
+            .collect();
+        let mut info1 = vec![0u8; count * code.info_bytes()];
+        let mut ok1 = vec![false; count];
+        LocalDecoder::new(20).decode(&code, &llrs, &mut info1, &mut ok1);
+        for workers in [2, 3, 4] {
+            let mut info = vec![0u8; count * code.info_bytes()];
+            let mut ok = vec![false; count];
+            ParallelDecoder::new(workers, 20).decode(&code, &llrs, &mut info, &mut ok);
+            assert_eq!(info, info1);
+            assert_eq!(ok, ok1);
+        }
+    }
+
+    #[test]
+    fn a_file_crosses_a_fading_channel_through_the_phy() {
+        let mut channel = ChannelConfig::clean(thalweg_phy::AUDIO_RATE);
+        channel.fading = Some(Profile::Moderate.params());
+        channel.snr_db = Some(15.0);
+        channel.offset_hz = 7.0;
+        let mut config = SessionConfig::new(channel, 5);
+        config.decode_workers = 2;
+        let data = file(6000);
+        let result = run_session(&config, &data).unwrap();
+        assert!(result.delivered, "{:?}", result.log);
+        assert!(result.transfer_ms.is_some());
+        assert!(result
+            .caller_events
+            .iter()
+            .any(|e| matches!(e, Event::Disconnected { .. })));
+        // Same settings, any number of decoder threads: the same session.
+        config.decode_workers = 0;
+        let again = run_session(&config, &data).unwrap();
+        assert_eq!(again.log, result.log);
+        assert_eq!(again.called_stats, result.called_stats);
+    }
+}

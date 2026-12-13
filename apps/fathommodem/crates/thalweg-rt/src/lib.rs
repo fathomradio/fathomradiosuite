@@ -27,6 +27,10 @@
 //! [`broadcast::FountainPool`], several blocks and transfers side by
 //! side, in [`broadcast::BroadcastStage`].
 //!
+//! Connected sessions between two stations run over the simulated
+//! channel in [`link::run_session`], which decodes each over's codewords
+//! across cores through [`link::ParallelDecoder`].
+//!
 //! Every run returns per-thread CPU time (where the OS reports it) and
 //! per-stage busy time, so benchmarks show how the load spreads across
 //! cores.
@@ -34,6 +38,7 @@
 pub mod broadcast;
 pub mod cpu;
 pub mod fec;
+pub mod link;
 pub mod ofdm;
 mod pipeline;
 pub mod sim;
