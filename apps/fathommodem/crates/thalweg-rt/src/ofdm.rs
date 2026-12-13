@@ -10,10 +10,11 @@
 //! in step when a frame is lost: a missed frame comes out as erasures,
 //! soft values of zero, so the bits after it still line up.
 //!
-//! Automatic mode detection will run one [`thalweg_phy::Receiver`] per
-//! profile on the same audio. Each receiver is independent, so a stage
-//! can hand them to separate threads once there is more than one
-//! profile.
+//! With [`OfdmSettings::detect_all`] the stream receivers listen for
+//! every profile through a [`ModeDetector`], one receiver per set of
+//! carriers, as a station does when it does not know which profile is
+//! coming; the simulator then measures what automatic mode detection
+//! costs.
 
 use thalweg_fec::{BlockSize, FecError, Interleaver, LdpcCode, Rate};
 use thalweg_phy::{
@@ -21,7 +22,9 @@ use thalweg_phy::{
 };
 use thalweg_sim::{Modem, StreamReceiver, StreamingModem};
 
+use crate::detect::ModeDetector;
 use crate::fec::{DecodePool, FecDecodeStage};
+use crate::pipeline::ThreadReport;
 use crate::sim::{decode_llrs, encode_frames, CodedModem, SoftReceiver};
 
 /// Frame settings shared by the coded and uncoded modems.
@@ -40,19 +43,38 @@ pub struct OfdmSettings {
     pub papr: PaprControl,
     /// Whether the receiver notches strong carriers out of the band.
     pub notch: bool,
+    /// Whether the receiver listens for every profile, as for automatic
+    /// mode detection, instead of the frames' own profile alone.
+    pub detect_all: bool,
+    /// With `detect_all`, whether each set of carriers' receiver runs on
+    /// a thread of its own.
+    pub detect_threads: bool,
 }
 
 impl OfdmSettings {
     /// Settings for the 2300 Hz profile.
     #[must_use]
     pub fn wide(modulation: Modulation, block_size: BlockSize, blocks: u8) -> Self {
+        Self::for_profile(Profile::WIDE_2300, modulation, block_size, blocks)
+    }
+
+    /// Settings for `profile`.
+    #[must_use]
+    pub fn for_profile(
+        profile: Profile,
+        modulation: Modulation,
+        block_size: BlockSize,
+        blocks: u8,
+    ) -> Self {
         Self {
-            profile: Profile::WIDE_2300,
+            profile,
             modulation,
             block_size,
             blocks,
             papr: PaprControl::default(),
             notch: true,
+            detect_all: false,
+            detect_threads: false,
         }
     }
 
@@ -101,11 +123,18 @@ fn send(settings: &OfdmSettings, rate: Option<Rate>, air: &[bool]) -> Vec<f64> {
     audio.into_iter().map(f64::from).collect()
 }
 
+/// The receiver behind a stream receiver.
+enum Listener {
+    /// One receiver for the frames' own carriers.
+    One(Box<Receiver>),
+    /// Every profile's receiver.
+    All(ModeDetector),
+}
+
 /// OFDM soft-decision receiver for a stream of frames with consecutive
 /// sequence numbers.
-#[derive(Clone, Debug)]
 pub struct OfdmSoftReceiver {
-    receiver: Receiver,
+    receiver: Listener,
     expected: u8,
     frames: Vec<RxFrame>,
     audio: Vec<f32>,
@@ -127,8 +156,19 @@ impl OfdmSoftReceiver {
     /// A receiver for `profile`.
     #[must_use]
     pub fn new(profile: Profile) -> Self {
+        Self::with_listener(Listener::One(Box::new(Receiver::new(profile))))
+    }
+
+    /// A receiver that listens for every profile, each set of carriers'
+    /// receiver on a thread of its own when `threaded` is set.
+    #[must_use]
+    pub fn all_profiles(notch: bool, threaded: bool) -> Self {
+        Self::with_listener(Listener::All(ModeDetector::all(notch, threaded)))
+    }
+
+    fn with_listener(receiver: Listener) -> Self {
         Self {
-            receiver: Receiver::new(profile),
+            receiver,
             expected: 0,
             frames: Vec::new(),
             audio: Vec::new(),
@@ -136,15 +176,13 @@ impl OfdmSoftReceiver {
         }
     }
 
-    /// Turn the receiver's notch filters for strong carriers on or off.
-    pub fn set_notch(&mut self, enabled: bool) {
-        self.receiver.set_notch(enabled);
-    }
-
     fn for_settings(settings: &OfdmSettings) -> Self {
-        let mut receiver = Self::new(settings.profile);
+        if settings.detect_all {
+            return Self::all_profiles(settings.notch, settings.detect_threads);
+        }
+        let mut receiver = Receiver::new(settings.profile);
         receiver.set_notch(settings.notch);
-        receiver
+        Self::with_listener(Listener::One(Box::new(receiver)))
     }
 
     /// Frame counts so far.
@@ -158,7 +196,10 @@ impl SoftReceiver for OfdmSoftReceiver {
     fn push(&mut self, samples: &[f64], llrs: &mut Vec<f32>) {
         self.audio.clear();
         self.audio.extend(samples.iter().map(|&x| x as f32));
-        self.receiver.push(&self.audio, &mut self.frames);
+        match &mut self.receiver {
+            Listener::One(r) => r.push(&self.audio, &mut self.frames),
+            Listener::All(d) => d.push(&self.audio, &mut self.frames),
+        }
         for frame in self.frames.drain(..) {
             let gap = frame.header.sequence.wrapping_sub(self.expected);
             if gap >= 128 {
@@ -174,10 +215,16 @@ impl SoftReceiver for OfdmSoftReceiver {
             self.stats.snr_db_sum += f64::from(frame.snr_db);
         }
     }
+
+    fn worker_reports(&mut self) -> Vec<ThreadReport> {
+        match &mut self.receiver {
+            Listener::One(_) => Vec::new(),
+            Listener::All(d) => d.shutdown(),
+        }
+    }
 }
 
 /// Hard-decision form of [`OfdmSoftReceiver`].
-#[derive(Clone, Debug)]
 pub struct OfdmHardReceiver {
     inner: OfdmSoftReceiver,
     llrs: Vec<f32>,

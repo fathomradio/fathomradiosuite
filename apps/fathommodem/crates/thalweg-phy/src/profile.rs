@@ -11,6 +11,14 @@
 /// Audio sample rate of every profile, in hertz.
 pub const AUDIO_RATE: u32 = 8000;
 
+/// Start of the 500 Hz profile's reference symbol within the
+/// pseudo-random sequence, the start that gives its reference symbol the
+/// lowest peak-to-average power.
+const NARROW_REFERENCE_OFFSET: usize = 396;
+/// Start of the 2800 Hz profile's reference symbol within the
+/// pseudo-random sequence, chosen the same way.
+const WIDE_2800_REFERENCE_OFFSET: usize = 229;
+
 /// Which profile a frame uses. The value is sent in the frame header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ProfileId {
@@ -20,12 +28,51 @@ pub enum ProfileId {
     /// with a longer preamble, a longer header and extra parity sent
     /// with every codeword.
     Robust2300,
+    /// About 500 Hz occupied bandwidth, for narrow channels and low
+    /// SNR: the same power in a fifth of the bandwidth.
+    Narrow500,
+    /// About 2700 Hz occupied bandwidth, the widest that fits the 2.8 kHz
+    /// limit and a 2.8 kHz transmit filter.
+    Wide2800,
 }
 
 impl ProfileId {
-    /// Every profile that is implemented. A receiver for automatic mode
-    /// detection runs one demodulator per entry.
-    pub const ALL: [Self; 2] = [Self::Wide2300, Self::Robust2300];
+    /// Every profile that is implemented. Automatic mode detection
+    /// listens for all of them: one receiver per set of carriers, each
+    /// with one demodulator per profile on those carriers.
+    pub const ALL: [Self; 4] = [
+        Self::Wide2300,
+        Self::Robust2300,
+        Self::Narrow500,
+        Self::Wide2800,
+    ];
+
+    /// One profile for each set of carriers among [`ProfileId::ALL`], in
+    /// that order. A [`Receiver`](crate::Receiver) made for each one
+    /// hears every profile: the 2300 Hz profile (with the robust
+    /// profile), the 500 Hz profile and the 2800 Hz profile.
+    #[must_use]
+    pub fn carrier_sets() -> alloc::vec::Vec<Profile> {
+        let mut sets: alloc::vec::Vec<Profile> = alloc::vec::Vec::new();
+        for id in Self::ALL {
+            let p = id.profile();
+            if !sets.iter().any(|s| s.shares_carriers(&p)) {
+                sets.push(p);
+            }
+        }
+        sets
+    }
+
+    /// Short name of the profile's bandwidth, for reports.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Wide2300 => "2300",
+            Self::Robust2300 => "robust",
+            Self::Narrow500 => "500",
+            Self::Wide2800 => "2800",
+        }
+    }
 
     /// The profile's parameters.
     #[must_use]
@@ -33,6 +80,8 @@ impl ProfileId {
         match self {
             Self::Wide2300 => Profile::WIDE_2300,
             Self::Robust2300 => Profile::ROBUST_2300,
+            Self::Narrow500 => Profile::NARROW_500,
+            Self::Wide2800 => Profile::WIDE_2800,
         }
     }
 
@@ -40,6 +89,8 @@ impl ProfileId {
         match self {
             Self::Wide2300 => 0,
             Self::Robust2300 => 1,
+            Self::Narrow500 => 2,
+            Self::Wide2800 => 3,
         }
     }
 
@@ -47,6 +98,8 @@ impl ProfileId {
         match code {
             0 => Some(Self::Wide2300),
             1 => Some(Self::Robust2300),
+            2 => Some(Self::Narrow500),
+            3 => Some(Self::Wide2800),
             _ => None,
         }
     }
@@ -141,6 +194,45 @@ impl Profile {
         header_rotation: 27,
         detect_threshold: 0.01,
         extra_parity: 3,
+        ..Self::WIDE_2300
+    };
+
+    /// 31 carriers 15.625 Hz apart around 1500 Hz: 484 Hz occupied,
+    /// 64 ms symbols with a 5 ms cyclic prefix. The receiver decimates
+    /// by 4, so its FFT is as long as the 2300 Hz profile's. The longer
+    /// symbols halve the carrier spacing; a pilot on every sixth carrier
+    /// keeps the pilots about 94 Hz apart. Five header symbols carry the
+    /// coded header a little more than once, which the higher power per
+    /// carrier makes up for.
+    pub const NARROW_500: Self = Self {
+        id: ProfileId::Narrow500,
+        decimation: 4,
+        fft_len: 128,
+        cp_len: 10,
+        taper_len: 16,
+        first_carrier: -15,
+        carriers: 31,
+        pilot_spacing: 6,
+        center_hz: 1500,
+        sync_period: 64,
+        sync_repeats: 6,
+        header_symbols: 5,
+        guard_len: 64,
+        reference_offset: NARROW_REFERENCE_OFFSET,
+        header_rotation: 0,
+        detect_threshold: 0.05,
+        extra_parity: 0,
+    };
+
+    /// 87 carriers 31.25 Hz apart around 1625 Hz: 2719 Hz occupied, from
+    /// 266 Hz to 2984 Hz, with the symbols, pilots and header of the
+    /// 2300 Hz profile.
+    pub const WIDE_2800: Self = Self {
+        id: ProfileId::Wide2800,
+        first_carrier: -43,
+        carriers: 87,
+        center_hz: 1625,
+        reference_offset: WIDE_2800_REFERENCE_OFFSET,
         ..Self::WIDE_2300
     };
 
@@ -303,6 +395,35 @@ mod tests {
             assert!(high < 3000.0);
             assert!(p.is_pilot(0) && p.is_pilot(p.carriers - 1));
             assert_eq!(ProfileId::from_code(id.code()), Some(id));
+        }
+    }
+
+    #[test]
+    fn new_profile_numbers() {
+        let n = Profile::NARROW_500;
+        assert_eq!(n.baseband_rate(), 2000);
+        assert!((n.carrier_spacing_hz() - 15.625).abs() < 1e-6);
+        assert!((n.occupied_bandwidth_hz() - 484.375).abs() < 1e-3);
+        assert_eq!((n.pilots(), n.data_carriers()), (6, 25));
+        assert!((n.symbol_duration_s() - 0.069).abs() < 1e-12);
+        assert_eq!(n.sync_period * 2, n.fft_len);
+        let w = Profile::WIDE_2800;
+        assert!((w.occupied_bandwidth_hz() - 2718.75).abs() < 1e-3);
+        assert_eq!((w.pilots(), w.data_carriers()), (23, 64));
+        assert_eq!(w.center_bin(), 52);
+        let ids: Vec<ProfileId> = ProfileId::carrier_sets().iter().map(|p| p.id).collect();
+        assert_eq!(
+            ids,
+            [
+                ProfileId::Wide2300,
+                ProfileId::Narrow500,
+                ProfileId::Wide2800
+            ]
+        );
+        // The header fits in the header symbols of every profile.
+        for id in ProfileId::ALL {
+            let p = id.profile();
+            assert!(p.header_symbols * p.data_carriers() >= 108, "{id:?}");
         }
     }
 }

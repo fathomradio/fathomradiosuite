@@ -93,7 +93,7 @@ enum ChannelKind {
 enum ModemKind {
     /// Reference 2-FSK at 100 bit/s, a yardstick for the simulator.
     Fsk,
-    /// OFDM, 2300 Hz profile.
+    /// OFDM, on the profile chosen with --profile.
     Ofdm,
 }
 
@@ -183,6 +183,14 @@ struct SimArgs {
     /// Modem under test.
     #[arg(long, value_enum, default_value = "fsk")]
     modem: ModemKind,
+    /// OFDM profile, by occupied bandwidth.
+    #[arg(long, value_enum, default_value = "2300")]
+    profile: host::ProfileArg,
+    /// Have the OFDM receiver listen for every profile, one receiver per
+    /// set of carriers, as for automatic mode detection. Each receiver
+    /// runs on a thread of its own unless --single-thread is given.
+    #[arg(long)]
+    detect_all: bool,
     /// OFDM payload modulation.
     #[arg(long, value_enum, default_value = "qpsk")]
     modulation: ModulationKind,
@@ -462,7 +470,7 @@ enum SimModem {
 }
 
 impl SimModem {
-    fn new(args: &SimArgs) -> Result<Self, String> {
+    fn new(args: &SimArgs, single_thread: bool) -> Result<Self, String> {
         let depth = args.interleave.unwrap_or(match args.modem {
             ModemKind::Fsk => 1,
             ModemKind::Ofdm => 4,
@@ -503,8 +511,14 @@ impl SimModem {
                             thalweg_phy::header::MAX_BLOCKS
                         )
                     })?;
-                let mut settings =
-                    OfdmSettings::wide(args.modulation.modulation(), block_size, blocks);
+                let mut settings = OfdmSettings::for_profile(
+                    args.profile.profile(),
+                    args.modulation.modulation(),
+                    block_size,
+                    blocks,
+                );
+                settings.detect_all = args.detect_all;
+                settings.detect_threads = !single_thread;
                 settings.papr = PaprControl {
                     clip_db: args.papr_clip_db.0,
                     ..PaprControl::default()
@@ -554,8 +568,13 @@ impl SimModem {
                 format!("PAPR clipped at {db} dB")
             });
             let notch = if s.notch { "" } else { ", notch off" };
+            let detect = match (s.detect_all, s.detect_threads) {
+                (false, _) => "",
+                (true, true) => ", every profile's receiver, one thread each",
+                (true, false) => ", every profile's receiver",
+            };
             format!(
-                "OFDM {:.0} Hz, {}, {:.0} bit/s raw, {} blocks of {} bits per frame ({:.2} s), {clip}{notch}",
+                "OFDM {:.0} Hz, {}, {:.0} bit/s raw, {} blocks of {} bits per frame ({:.2} s), {clip}{notch}{detect}",
                 s.profile.occupied_bandwidth_hz(),
                 s.modulation.name(),
                 s.raw_bit_rate(),
@@ -630,7 +649,7 @@ fn run_sim(args: &SimArgs, threading: Threading) -> Result<(), String> {
             return Err("--pace must be a positive number".into());
         }
     }
-    let mut modem = SimModem::new(args)?;
+    let mut modem = SimModem::new(args, threading == Threading::Single)?;
     if args.broadcast.broadcast.is_some() && modem.code().is_none() {
         return Err("--broadcast needs a code: add --fec".into());
     }
@@ -1438,7 +1457,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Command::Rx(args) => match host::rx(&args) {
+        Command::Rx(args) => match host::rx(&args, cli.single_thread) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::from(1),
             Err(message) => {

@@ -5,8 +5,10 @@
 //! The audio is multiplied by a carrier at the profile's centre
 //! frequency, which moves the signal to 0 Hz, then lowpass filtered and
 //! decimated. The filter passes the occupied band plus the largest
-//! frequency offset the receiver acquires, and removes the image of the
-//! signal at twice the centre frequency.
+//! frequency offset the receiver acquires. It removes the image of the
+//! signal at twice the centre frequency and whatever would alias into
+//! the band after decimation, and, for narrow profiles, other signals
+//! more than half the occupied bandwidth beyond the band edge.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -19,8 +21,8 @@ use thalweg_dsp::{Complex32, Window};
 
 use crate::profile::{Profile, AUDIO_RATE};
 
-/// Taps of the decimating lowpass filter.
-const TAPS: usize = 57;
+/// Least number of taps of the decimating lowpass filter.
+const MIN_TAPS: usize = 57;
 /// Stopband attenuation of the filter, in dB.
 const ATTENUATION_DB: f32 = 50.0;
 
@@ -30,7 +32,8 @@ pub(crate) struct Downconverter {
     mix: Vec<Complex32>,
     t: usize,
     taps: Vec<f32>,
-    /// Mixed samples not yet consumed. The first `TAPS - 1` are history.
+    /// Mixed samples not yet consumed. The first `taps.len() - 1` are
+    /// history.
     pending: Vec<Complex32>,
     /// Index in `pending` where the next output's window starts.
     next: usize,
@@ -49,9 +52,12 @@ impl Downconverter {
             .collect();
         let half_band = profile.occupied_bandwidth_hz() / 2.0;
         let pass = half_band + profile.max_offset_hz();
-        let stop = 2.0 * profile.center_hz as f32 - half_band - profile.max_offset_hz();
+        let image = 2.0 * profile.center_hz as f32 - pass;
+        let alias = profile.baseband_rate() as f32 - pass;
+        let stop = image.min(alias).min(pass + half_band);
         let cutoff = (pass + stop) / 2.0 / AUDIO_RATE as f32;
-        let mut taps = vec![0.0; TAPS];
+        let len = filter_len(stop - pass);
+        let mut taps = vec![0.0; len];
         lowpass(
             cutoff,
             Window::Kaiser {
@@ -63,8 +69,8 @@ impl Downconverter {
         Self {
             mix,
             t: 0,
+            pending: vec![Complex32::ZERO; len - 1],
             taps,
-            pending: vec![Complex32::ZERO; TAPS - 1],
             next: 0,
             decimation: profile.decimation,
         }
@@ -72,7 +78,7 @@ impl Downconverter {
 
     /// Delay of the filter, in audio samples.
     pub fn delay(&self) -> usize {
-        (TAPS - 1) / 2
+        (self.taps.len() - 1) / 2
     }
 
     /// Mix, filter and decimate `input`, appending baseband samples to
@@ -84,15 +90,25 @@ impl Downconverter {
             self.pending.push(self.mix[self.t].scale(x));
             self.t = (self.t + 1) % n;
         }
+        let taps = self.taps.len();
         let mut j = self.next;
-        while j + TAPS <= self.pending.len() {
-            out.push(dot(&self.taps, &self.pending[j..j + TAPS]));
+        while j + taps <= self.pending.len() {
+            out.push(dot(&self.taps, &self.pending[j..j + taps]));
             j += self.decimation;
         }
         let consumed = j.min(self.pending.len());
         self.pending.drain(..consumed);
         self.next = j - consumed;
     }
+}
+
+/// Odd number of taps for a Kaiser-window lowpass filter with a
+/// transition band of `transition_hz` and [`ATTENUATION_DB`] in the
+/// stopband, and at least [`MIN_TAPS`].
+fn filter_len(transition_hz: f32) -> usize {
+    let width = core::f32::consts::TAU * transition_hz / AUDIO_RATE as f32;
+    let order = libm::ceilf((ATTENUATION_DB - 7.95) / (2.285 * width)) as usize;
+    (order + 1).max(MIN_TAPS) | 1
 }
 
 #[cfg(test)]
@@ -109,7 +125,11 @@ mod tests {
     }
 
     fn level(freq: f64) -> f32 {
-        let mut dc = Downconverter::new(&Profile::WIDE_2300);
+        level_for(&Profile::WIDE_2300, freq)
+    }
+
+    fn level_for(profile: &Profile, freq: f64) -> f32 {
+        let mut dc = Downconverter::new(profile);
         let mut out = Vec::new();
         dc.push(&tone(freq, 8000), &mut out);
         let tail = &out[200..];
@@ -126,6 +146,26 @@ mod tests {
         // audio near 3500 Hz would alias into the band after decimation.
         for f in [3400.0, 3700.0] {
             assert!(level(f) < 0.5 * 0.004, "{f} {}", level(f));
+        }
+    }
+
+    #[test]
+    fn narrow_and_2800_filters_pass_their_bands() {
+        let narrow = Profile::NARROW_500;
+        for f in [1280.0, 1500.0, 1720.0] {
+            assert!((level_for(&narrow, f) - 0.5).abs() < 0.01, "{f}");
+        }
+        // Neighbouring signals, and audio that would alias into the band
+        // after decimation by 4.
+        for f in [800.0, 2200.0, 3200.0, 3700.0] {
+            assert!(level_for(&narrow, f) < 0.5 * 0.004, "{f}");
+        }
+        let wide = Profile::WIDE_2800;
+        for f in [280.0, 1625.0, 2970.0] {
+            assert!((level_for(&wide, f) - 0.5).abs() < 0.01, "{f}");
+        }
+        for f in [3450.0, 3700.0] {
+            assert!(level_for(&wide, f) < 0.5 * 0.004, "{f}");
         }
     }
 

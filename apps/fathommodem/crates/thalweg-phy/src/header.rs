@@ -42,7 +42,7 @@ pub const HEADER_BYTES: usize = HEADER_BITS / 8;
 /// Largest number of blocks in one frame.
 pub const MAX_BLOCKS: u8 = 31;
 /// On-air format version this build sends and accepts.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// Highest redundancy version.
 pub const MAX_REDUNDANCY: u8 = 3;
 
@@ -308,8 +308,8 @@ mod tests {
     /// Test vectors from `docs/on-air-format.md`.
     #[test]
     fn matches_the_documented_vectors() {
-        let vectors: [(FrameHeader, [u8; 6]); 6] = [
-            (sample(), [0x20, 0x0A, 0x64, 0xC9, 0x00, 0xC6]),
+        let vectors: [(FrameHeader, [u8; 6]); 8] = [
+            (sample(), [0x30, 0x0A, 0x64, 0xC9, 0x00, 0xF4]),
             (
                 FrameHeader {
                     frame_type: FrameType::Control,
@@ -320,7 +320,7 @@ mod tests {
                     sequence: 0,
                     ..sample()
                 },
-                [0x21, 0x00, 0x22, 0x00, 0x00, 0x93],
+                [0x31, 0x00, 0x22, 0x00, 0x00, 0xA1],
             ),
             (
                 FrameHeader {
@@ -332,7 +332,7 @@ mod tests {
                     sequence: 7,
                     ..sample()
                 },
-                [0x22, 0x02, 0x24, 0x07, 0x00, 0x0F],
+                [0x32, 0x02, 0x24, 0x07, 0x00, 0x3D],
             ),
             (
                 FrameHeader {
@@ -345,7 +345,7 @@ mod tests {
                     redundancy: 2,
                     ..sample()
                 },
-                [0x23, 0x05, 0x21, 0x00, 0x08, 0x9C],
+                [0x33, 0x05, 0x21, 0x00, 0x08, 0xAE],
             ),
             (
                 FrameHeader {
@@ -358,7 +358,7 @@ mod tests {
                     sequence: 0,
                     ..sample()
                 },
-                [0x21, 0x20, 0x21, 0x00, 0x00, 0xE0],
+                [0x31, 0x20, 0x21, 0x00, 0x00, 0xD2],
             ),
             (
                 FrameHeader {
@@ -370,7 +370,32 @@ mod tests {
                     sequence: 0x13,
                     ..sample()
                 },
-                [0x20, 0x25, 0x22, 0x13, 0x00, 0x19],
+                [0x30, 0x25, 0x22, 0x13, 0x00, 0x2B],
+            ),
+            (
+                FrameHeader {
+                    frame_type: FrameType::Broadcast,
+                    profile: ProfileId::Narrow500,
+                    modulation: Modulation::Bpsk,
+                    rate: Some(Rate::R1_2),
+                    block_size: BlockSize::Long,
+                    blocks: 1,
+                    sequence: 5,
+                    ..sample()
+                },
+                [0x32, 0x42, 0x21, 0x05, 0x00, 0x4C],
+            ),
+            (
+                FrameHeader {
+                    profile: ProfileId::Wide2800,
+                    modulation: Modulation::Qam16,
+                    rate: Some(Rate::R3_4),
+                    block_size: BlockSize::Long,
+                    blocks: 4,
+                    sequence: 0x21,
+                    ..sample()
+                },
+                [0x30, 0x6A, 0x64, 0x21, 0x00, 0x4A],
             ),
         ];
         for (header, bytes) in vectors {
@@ -401,12 +426,12 @@ mod tests {
             b[5] = crc8(&b[..5]);
             b
         };
-        for version in [0, 1, 3, 15] {
+        for version in [0, 1, 2, 4, 15] {
             let mut b = good;
             b[0] = (version << 4) | (b[0] & 15);
             assert_eq!(FrameHeader::from_bytes(&resign(b)), None, "{version}");
         }
-        assert_eq!(VERSION, 2);
+        assert_eq!(VERSION, 3);
         for bit in [0x80, 0x40, 0x20, 0x10, 0x02, 0x01] {
             let mut b = good;
             b[4] |= bit;

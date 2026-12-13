@@ -5,7 +5,8 @@
 //! `serve` serves one station on a radio, with a sound card and
 //! push-to-talk through rigctld, or with `--sim` several stations on
 //! the channel simulator. `tx-file` writes a broadcast to a WAV file,
-//! and `rx` reads one back; neither keys a radio.
+//! on any profile, and `rx` reads one back, listening for every profile
+//! at once; neither keys a radio.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,8 @@ use thalweg_hostif::broadcast::{
 use thalweg_hostif::server::{self, ServerConfig, StationSetup};
 use thalweg_hostif::{Engine, EngineConfig, RadioNet};
 use thalweg_link::{Callsign, LocalDecoder};
-use thalweg_phy::{PaprControl, Profile, Receiver, Transmitter, AUDIO_RATE};
+use thalweg_phy::{PaprControl, Profile, Transmitter, AUDIO_RATE};
+use thalweg_rt::detect::ModeDetector;
 use thalweg_rt::radio::RadioIo;
 use thalweg_sim::{ChannelConfig, Profile as FadingProfile};
 
@@ -114,6 +116,30 @@ pub struct ServeArgs {
     radio: RadioArgs,
 }
 
+/// OFDM profile, by occupied bandwidth.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ProfileArg {
+    /// 31 carriers, 484 Hz occupied.
+    #[value(name = "500")]
+    Narrow500,
+    /// 73 carriers, 2281 Hz occupied.
+    #[value(name = "2300")]
+    Wide2300,
+    /// 87 carriers, 2719 Hz occupied.
+    #[value(name = "2800")]
+    Wide2800,
+}
+
+impl ProfileArg {
+    pub fn profile(self) -> thalweg_phy::Profile {
+        match self {
+            Self::Narrow500 => Profile::NARROW_500,
+            Self::Wide2300 => Profile::WIDE_2300,
+            Self::Wide2800 => Profile::WIDE_2800,
+        }
+    }
+}
+
 #[derive(Args)]
 pub struct TxFileArgs {
     /// File to send.
@@ -136,6 +162,10 @@ pub struct TxFileArgs {
     /// Frame format.
     #[arg(long, value_enum, default_value = "robust")]
     format: FormatArg,
+    /// OFDM profile, by occupied bandwidth. `rx` finds every profile on
+    /// its own.
+    #[arg(long, value_enum, default_value = "2300")]
+    profile: ProfileArg,
     /// Send the file as it is, without trying zstd.
     #[arg(long)]
     no_compress: bool,
@@ -339,7 +369,7 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
         repair_percent: args.repair,
     })
     .map_err(|e| format!("cannot send {name}: {e}"))?;
-    let profile = Profile::WIDE_2300;
+    let profile = args.profile.profile();
     let mut codes = FrameCodes::new();
     let mut tx = Transmitter::new(profile, PaprControl::default());
     let mut audio = vec![0.0f32; GAP];
@@ -390,7 +420,7 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
         .expect("some free name")
 }
 
-pub fn rx(args: &RxArgs) -> Result<bool, String> {
+pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
     let (rate, samples) =
         wav::read(&args.input).map_err(|e| format!("cannot read {}: {e}", args.input.display()))?;
     if rate != AUDIO_RATE {
@@ -399,7 +429,7 @@ pub fn rx(args: &RxArgs) -> Result<bool, String> {
             args.input.display()
         ));
     }
-    let mut receiver = Receiver::new(Profile::WIDE_2300);
+    let mut receiver = ModeDetector::all(true, !single_thread);
     let mut broadcast = BroadcastReceiver::new();
     let mut decoder = LocalDecoder::new(20);
     let mut frames = Vec::new();
