@@ -44,7 +44,7 @@ impl Known {
             .collect();
         let reference = (0..profile.carriers)
             .map(|i| {
-                let at = |k: usize| pn[(pn::REFERENCE_OFFSET + k) % PERIOD];
+                let at = |k: usize| pn[(profile.reference_offset + k) % PERIOD];
                 let re = if at(2 * i) {
                     -FRAC_1_SQRT_2
                 } else {

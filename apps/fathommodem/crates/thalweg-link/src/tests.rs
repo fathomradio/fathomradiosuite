@@ -212,13 +212,13 @@ fn lost_frames_and_noise_still_deliver_exactly() {
 #[test]
 fn soft_combining_recovers_codewords_that_fail_alone() {
     let (mut a, mut b) = pair();
-    let contents = data(8000);
+    let contents = data(2000);
     let mut fake = Fake::clean();
-    // Noisy enough that most codewords fail on their own; the PHY's SNR
-    // report keeps the mode where it is.
-    fake.sigma = [1.05, 0.3];
+    // Noisy enough that most codewords fail on their own even in the
+    // most robust mode.
+    fake.sigma = [1.9, 0.3];
     fake.control_sigma = Some(0.3);
-    fake.snr_db = [4.0, 30.0];
+    fake.snr_db = [-6.0, 30.0];
     let log = session(&mut a, &mut b, &contents, &mut fake, 3_600_000);
     assert!(!log.timed_out);
     assert!(received(&b.take_events(), &contents));
@@ -598,10 +598,10 @@ fn more_data_later_in_the_session_follows_on() {
 fn a_station_that_wants_the_channel_gets_it_within_the_hold_time() {
     let mut config_a = StationConfig::new(call("N0CALL"));
     config_a.max_hold_ms = 20_000;
-    config_a.top_mode = 2;
+    config_a.top_mode = 4;
     let mut config_b = StationConfig::new(call("K1AMXT"));
     config_b.max_hold_ms = 20_000;
-    config_b.top_mode = 2;
+    config_b.top_mode = 4;
     let mut a = Station::new(config_a).unwrap();
     let mut b = Station::new(config_b).unwrap();
     let to_b = data(30_000);
@@ -629,7 +629,12 @@ fn a_station_that_wants_the_channel_gets_it_within_the_hold_time() {
     // No station kept the channel much past the hold time while the
     // other wanted it.
     let mut holder = Side::A;
-    let mut since = 0;
+    // The caller holds the channel from the end of the handshake.
+    let mut since = log
+        .overs
+        .iter()
+        .find(|o| o.kind == OverKind::Accept)
+        .map_or(0, |o| o.end_ms);
     for o in &log.overs {
         if o.kind == OverKind::Turn {
             if o.from == holder {
@@ -727,7 +732,7 @@ fn a_quiet_session_ends_after_the_idle_timeout() {
 fn a_station_that_only_wants_to_end_the_session_waits_for_the_data() {
     let mut config_b = StationConfig::new(call("K1AMXT"));
     config_b.max_hold_ms = 10_000;
-    config_b.top_mode = 1;
+    config_b.top_mode = 3;
     let mut a = Station::new(StationConfig::new(call("N0CALL"))).unwrap();
     let mut b = Station::new(config_b).unwrap();
     let to_a = data(12_000);
@@ -750,4 +755,73 @@ fn a_station_that_only_wants_to_end_the_session_waits_for_the_data() {
     assert!(received(&hosts[0].events, &to_a));
     assert_eq!(turns(&log, Side::B), 1);
     assert!(a.is_idle() && b.is_idle());
+}
+
+/// Sender, kind and profile of each over, in order, for a session at
+/// the reported SNR `snr_db`, with the called station's overs numbered
+/// in `drop_b` lost.
+fn control_profiles(
+    snr_db: f32,
+    drop_b: &[usize],
+) -> Vec<(Side, OverKind, thalweg_phy::ProfileId)> {
+    let (mut a, mut b) = pair();
+    let mut fake = Fake::clean();
+    fake.snr_db = [snr_db, snr_db];
+    fake.drop_overs[1] = drop_b.to_vec();
+    a.connect(b.config().call).unwrap();
+    a.send(&data(3000)).unwrap();
+    a.disconnect();
+    let mut decoder = LocalDecoder::new(20);
+    let mut seen = Vec::new();
+    let log = run(
+        &mut a,
+        &mut b,
+        0,
+        3_600_000,
+        &mut |side, over| {
+            seen.push((side, over.kind, over.frames[0].header.profile));
+            fake.pass(side, over)
+        },
+        &mut decoder,
+    );
+    assert!(!log.timed_out);
+    seen
+}
+
+#[test]
+fn control_frames_use_the_robust_profile_unless_the_link_is_good() {
+    use thalweg_phy::ProfileId;
+    let control = |k: OverKind| !matches!(k, OverKind::Data { .. });
+    // On a good link only the connect request, sent before anything is
+    // heard, needs the robust profile.
+    let good = control_profiles(30.0, &[]);
+    assert!(good.iter().any(|&(_, k, _)| k == OverKind::Ack));
+    assert!(good
+        .iter()
+        .any(|&(_, k, _)| k == OverKind::DisconnectAccept));
+    for &(_, kind, profile) in good.iter().filter(|o| control(o.1)) {
+        let expect = if kind == OverKind::Connect {
+            ProfileId::Robust2300
+        } else {
+            ProfileId::Wide2300
+        };
+        assert_eq!(profile, expect, "{kind:?}");
+    }
+    // On a poor one every control frame does.
+    let poor = control_profiles(2.0, &[]);
+    for &(_, kind, profile) in poor.iter().filter(|o| control(o.1)) {
+        assert_eq!(profile, ProfileId::Robust2300, "{kind:?}");
+    }
+    // Once an acknowledgement is lost, the rest of the session's control
+    // frames from that station are robust.
+    let lost = control_profiles(30.0, &[1]);
+    let after: Vec<_> = lost
+        .iter()
+        .filter(|o| o.0 == Side::B && control(o.1))
+        .skip(2)
+        .collect();
+    assert!(!after.is_empty());
+    for &&(_, kind, profile) in &after {
+        assert_eq!(profile, ProfileId::Robust2300, "{kind:?}");
+    }
 }

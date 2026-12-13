@@ -338,11 +338,16 @@ fn stream_seed(seed: u64, n: u64) -> u64 {
     x.max(1)
 }
 
-/// Mean square of the transmitter's output for a typical frame.
+/// Mean square of the transmitter's output for a typical frame: one of
+/// the most robust data mode on the 2300 Hz profile. Channel SNRs are
+/// set against it.
 fn reference_power(papr: PaprControl) -> f64 {
     let profile = Profile::WIDE_2300;
-    let mode = thalweg_link::Mode::get(0);
-    let header = mode.header(&profile, 0);
+    let mode = thalweg_link::MODES
+        .iter()
+        .find(|m| m.profile == profile.id)
+        .expect("a mode on the 2300 Hz profile");
+    let header = mode.header(0);
     let bits: Vec<bool> = (0..header.payload_bits())
         .map(|i| (i * 7 + i / 3) % 5 < 2)
         .collect();

@@ -17,7 +17,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use thalweg_fec::{Decoder, Interleaver, LdpcCode};
-use thalweg_phy::{tx, FrameHeader, Profile, RxFrame};
+use thalweg_phy::{tx, FrameHeader, RxFrame};
 
 use crate::mode::{ldpc, CodeId, Mode};
 
@@ -72,17 +72,14 @@ pub struct Transmission {
 impl Transmission {
     /// Audio samples of the whole over.
     #[must_use]
-    pub fn samples(&self, profile: &Profile) -> usize {
-        self.frames
-            .iter()
-            .map(|f| tx::frame_len(profile, &f.header))
-            .sum()
+    pub fn samples(&self) -> usize {
+        self.frames.iter().map(|f| tx::frame_len(&f.header)).sum()
     }
 
     /// Air time of the whole over, in milliseconds, rounded up.
     #[must_use]
-    pub fn duration_ms(&self, profile: &Profile) -> u64 {
-        (self.samples(profile) as u64 * 1000).div_ceil(u64::from(thalweg_phy::AUDIO_RATE))
+    pub fn duration_ms(&self) -> u64 {
+        (self.samples() as u64 * 1000).div_ceil(u64::from(thalweg_phy::AUDIO_RATE))
     }
 }
 
@@ -166,10 +163,10 @@ impl Codes {
     }
 
     /// Build one frame of `mode` with `blocks` codewords from the
-    /// information bytes in `infos`.
+    /// information bytes in `infos`. Each codeword carries the extra
+    /// parity of the mode's profile.
     pub fn encode_frame(
         &mut self,
-        profile: &Profile,
         mode: &Mode,
         blocks: u8,
         sequence: u8,
@@ -191,15 +188,22 @@ impl Codes {
         self.interleaver(n, infos.len())
             .interleave(&coded, &mut bits)
             .expect("frame length");
-        let mut header = mode.header(profile, sequence);
+        let mut header = mode.header(sequence);
         header.blocks = blocks;
         TxFrame { header, bits }
     }
 
+    /// The code of the codewords of a first transmission in a frame
+    /// with `header`, with the extra parity its profile sends.
+    pub fn frame_code(header: &FrameHeader) -> Option<CodeId> {
+        let extra = (header.slot_bits() / header.block_size.codeword_bits()) - 1;
+        Some((header.rate?, header.block_size, extra))
+    }
+
     /// Soft values of each codeword of `frame`, one after another.
     pub fn deinterleave(&mut self, frame: &RxFrame) -> Option<Vec<f32>> {
-        let rate = frame.header.rate?;
-        let n = self.code((rate, frame.header.block_size)).codeword_bits();
+        let id = Self::frame_code(&frame.header)?;
+        let n = self.code(id).codeword_bits();
         let depth = usize::from(frame.header.blocks);
         if frame.llrs.len() != n * depth {
             return None;

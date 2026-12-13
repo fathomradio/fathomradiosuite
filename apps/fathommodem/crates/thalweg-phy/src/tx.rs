@@ -58,7 +58,8 @@ pub const DEFAULT_CLIP_DB: f32 = 6.5;
 
 /// Number of payload symbols in a frame with `header`.
 #[must_use]
-pub fn payload_symbols(profile: &Profile, header: &FrameHeader) -> usize {
+pub fn payload_symbols(header: &FrameHeader) -> usize {
+    let profile = header.profile.profile();
     let per_symbol = profile.data_carriers() * header.modulation.bits_per_symbol();
     header.payload_bits().div_ceil(per_symbol)
 }
@@ -70,14 +71,22 @@ pub(crate) fn header_slots(profile: &Profile) -> usize {
 }
 
 /// Coded header bits. The header slots carry them in order, starting
-/// again from the first when they run out.
+/// again when they run out; each repetition starts
+/// [`Profile::header_rotation`] bits further on.
 pub(crate) const HEADER_CODED_BITS: usize = 2 * (HEADER_BITS + conv::TAIL);
+
+/// The coded header bit that header slot `slot` carries.
+pub(crate) fn header_bit(profile: &Profile, slot: usize) -> usize {
+    let copy = slot / HEADER_CODED_BITS;
+    (slot + copy * profile.header_rotation) % HEADER_CODED_BITS
+}
 
 /// Audio samples in a frame with `header`.
 #[must_use]
-pub fn frame_len(profile: &Profile, header: &FrameHeader) -> usize {
+pub fn frame_len(header: &FrameHeader) -> usize {
+    let profile = header.profile.profile();
     profile.audio_preamble_len()
-        + payload_symbols(profile, header) * profile.audio_symbol_len()
+        + payload_symbols(header) * profile.audio_symbol_len()
         + profile.taper_len
         + profile.guard_len
 }
@@ -103,11 +112,13 @@ impl PaprStats {
     }
 }
 
-/// Builds frames for one profile.
+/// Builds frames for one profile and every other profile that shares
+/// its carriers.
 #[derive(Clone, Debug)]
 pub struct Transmitter {
     profile: Profile,
-    known: Known,
+    /// Known symbols of each profile this transmitter sends.
+    known: Vec<(Profile, Known)>,
     fft: Fft,
     papr: PaprControl,
     /// Carrier at the centre frequency, one FFT length of it.
@@ -153,8 +164,14 @@ impl Transmitter {
         // envelope power 1 / n^2, and the real part half of that.
         let envelope_rms = libm::sqrtf(profile.carriers as f32) / n as f32;
         let gain = AUDIO_RMS * core::f32::consts::SQRT_2 / envelope_rms;
+        let known = crate::profile::ProfileId::ALL
+            .iter()
+            .map(|id| id.profile())
+            .filter(|p| p.shares_carriers(&profile))
+            .map(|p| (p, Known::new(&p)))
+            .collect();
         Self {
-            known: Known::new(&profile),
+            known,
             profile,
             fft,
             papr,
@@ -168,10 +185,17 @@ impl Transmitter {
         }
     }
 
-    /// The profile.
+    /// The profile the transmitter was made for.
     #[must_use]
     pub fn profile(&self) -> &Profile {
         &self.profile
+    }
+
+    /// Whether the transmitter sends frames of `profile`: the profile
+    /// it was made for, or one that shares its carriers.
+    #[must_use]
+    pub fn sends(&self, profile: crate::ProfileId) -> bool {
+        self.known.iter().any(|(p, _)| p.id == profile)
     }
 
     /// The PAPR control settings.
@@ -188,39 +212,45 @@ impl Transmitter {
     }
 
     /// Append one frame to `out`. `payload` holds
-    /// [`FrameHeader::payload_bits`] bits.
+    /// [`FrameHeader::payload_bits`] bits. The frame uses the profile
+    /// the header names.
     ///
     /// # Errors
     ///
-    /// [`PhyError::BadHeader`] if the header is out of range or names
-    /// another profile, [`PhyError::PayloadLength`] if `payload` has the
-    /// wrong length.
+    /// [`PhyError::BadHeader`] if the header is out of range or names a
+    /// profile this transmitter does not send (see
+    /// [`Transmitter::sends`]), [`PhyError::PayloadLength`] if `payload`
+    /// has the wrong length.
     pub fn modulate(
         &mut self,
         header: &FrameHeader,
         payload: &[bool],
         out: &mut Vec<f32>,
     ) -> Result<(), PhyError> {
-        if !header.is_valid() || header.profile != self.profile.id {
+        let Some(index) = self.known.iter().position(|(p, _)| p.id == header.profile) else {
+            return Err(PhyError::BadHeader);
+        };
+        if !header.is_valid() {
             return Err(PhyError::BadHeader);
         }
         if payload.len() != header.payload_bits() {
             return Err(PhyError::PayloadLength);
         }
-        let p = self.profile;
+        let p = self.known[index].0;
+        let known = self.known[index].1.clone();
         let start = out.len();
-        out.resize(start + frame_len(&p, header), 0.0);
+        out.resize(start + frame_len(header), 0.0);
         let frame = &mut out[start..];
         self.stats = PaprStats::default();
         self.stats_count = 0;
         let mut pos = 0;
         let mut bins = vec![Complex32::ZERO; p.carriers];
 
-        bins.copy_from_slice(&self.known.sync);
+        bins.copy_from_slice(&known.sync);
         self.symbol(&bins, false);
         pos = self.emit(frame, pos, 0, p.sync_len() * p.decimation);
 
-        bins.copy_from_slice(&self.known.reference);
+        bins.copy_from_slice(&known.reference);
         self.symbol(&bins, false);
         let cp = p.cp_len * p.decimation;
         let body = p.audio_fft_len();
@@ -229,26 +259,33 @@ impl Transmitter {
         let coded = conv::encode(&header.to_bits());
         let mut slot_bits = vec![false; header_slots(&p)];
         for (j, bit) in slot_bits.iter_mut().enumerate() {
-            *bit = coded[j % HEADER_CODED_BITS] ^ self.known.header_whitening(j);
+            *bit = coded[header_bit(&p, j)] ^ known.header_whitening(j);
         }
         let per_header_symbol = p.data_carriers();
         for (h, chunk) in slot_bits.chunks(per_header_symbol).enumerate() {
-            self.fill_symbol(&mut bins, 1 + h, chunk, crate::Modulation::Bpsk);
+            fill_symbol(&p, &known, &mut bins, 1 + h, chunk, crate::Modulation::Bpsk);
             self.symbol(&bins, true);
             pos = self.emit(frame, pos, cp, body);
         }
 
         let modulation = header.modulation;
         let per_symbol = p.data_carriers() * modulation.bits_per_symbol();
-        let symbols = payload_symbols(&p, header);
+        let symbols = payload_symbols(header);
         let mut bits = vec![false; per_symbol];
         for s in 0..symbols {
             for (k, bit) in bits.iter_mut().enumerate() {
                 let index = s * per_symbol + k;
                 let value = payload.get(index).copied().unwrap_or(false);
-                *bit = value ^ self.known.payload_whitening(index);
+                *bit = value ^ known.payload_whitening(index);
             }
-            self.fill_symbol(&mut bins, 1 + p.header_symbols + s, &bits, modulation);
+            fill_symbol(
+                &p,
+                &known,
+                &mut bins,
+                1 + p.header_symbols + s,
+                &bits,
+                modulation,
+            );
             self.symbol(&bins, true);
             pos = self.emit(frame, pos, cp, body);
         }
@@ -256,28 +293,6 @@ impl Transmitter {
             self.stats.mean /= self.stats_count as f32;
         }
         Ok(())
-    }
-
-    /// Put pilots and the mapped `bits` on the carriers of symbol
-    /// `symbol` (the reference symbol being 0).
-    fn fill_symbol(
-        &self,
-        bins: &mut [Complex32],
-        symbol: usize,
-        bits: &[bool],
-        modulation: crate::Modulation,
-    ) {
-        let bps = modulation.bits_per_symbol();
-        let mut chunks = bits.chunks_exact(bps);
-        let mut pilot = 0;
-        for (i, bin) in bins.iter_mut().enumerate() {
-            if self.profile.is_pilot(i) {
-                *bin = self.known.pilot(symbol, pilot, i);
-                pilot += 1;
-            } else {
-                *bin = chunks.next().map_or(Complex32::ZERO, |c| modulation.map(c));
-            }
-        }
     }
 
     /// Build the complex envelope of one symbol in `self.buf`, clipped
@@ -342,8 +357,66 @@ impl Transmitter {
     }
 }
 
+/// Put pilots and the mapped `bits` on the carriers of symbol `symbol`
+/// (the reference symbol being 0).
+fn fill_symbol(
+    profile: &Profile,
+    known: &Known,
+    bins: &mut [Complex32],
+    symbol: usize,
+    bits: &[bool],
+    modulation: crate::Modulation,
+) {
+    let bps = modulation.bits_per_symbol();
+    let mut chunks = bits.chunks_exact(bps);
+    let mut pilot = 0;
+    for (i, bin) in bins.iter_mut().enumerate() {
+        if profile.is_pilot(i) {
+            *bin = known.pilot(symbol, pilot, i);
+            pilot += 1;
+        } else {
+            *bin = chunks.next().map_or(Complex32::ZERO, |c| modulation.map(c));
+        }
+    }
+}
+
 /// Duration of a frame with `header`, in seconds.
 #[must_use]
-pub fn frame_duration_s(profile: &Profile, header: &FrameHeader) -> f64 {
-    frame_len(profile, header) as f64 / f64::from(AUDIO_RATE)
+pub fn frame_duration_s(header: &FrameHeader) -> f64 {
+    frame_len(header) as f64 / f64::from(AUDIO_RATE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{header_bit, header_slots, HEADER_CODED_BITS};
+    use crate::Profile;
+
+    #[test]
+    fn the_wide_header_repeats_in_order() {
+        let p = Profile::WIDE_2300;
+        for slot in 0..header_slots(&p) {
+            assert_eq!(header_bit(&p, slot), slot % HEADER_CODED_BITS);
+        }
+    }
+
+    #[test]
+    fn robust_header_copies_land_on_different_symbols_and_carriers() {
+        let p = Profile::ROBUST_2300;
+        let per_symbol = p.data_carriers();
+        let slots = header_slots(&p);
+        assert_eq!(slots, 4 * HEADER_CODED_BITS);
+        for bit in 0..HEADER_CODED_BITS {
+            let places: Vec<(usize, usize)> = (0..slots)
+                .filter(|&s| header_bit(&p, s) == bit)
+                .map(|s| (s / per_symbol, s % per_symbol))
+                .collect();
+            assert_eq!(places.len(), 4);
+            let mut symbols: Vec<usize> = places.iter().map(|p| p.0).collect();
+            symbols.dedup();
+            assert_eq!(symbols.len(), 4, "{bit}");
+            let carriers: Vec<usize> = places.iter().map(|p| p.1).collect();
+            let spread = carriers.iter().max().unwrap() - carriers.iter().min().unwrap();
+            assert!(spread >= per_symbol / 2 - 1, "{bit} {carriers:?}");
+        }
+    }
 }

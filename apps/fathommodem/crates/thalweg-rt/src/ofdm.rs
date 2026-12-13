@@ -77,7 +77,7 @@ impl OfdmSettings {
     /// Air time of one frame, in seconds.
     #[must_use]
     pub fn frame_duration_s(&self) -> f64 {
-        tx::frame_duration_s(&self.profile, &self.header(None, 0))
+        tx::frame_duration_s(&self.header(None, 0))
     }
 
     fn payload_bits(&self) -> usize {
