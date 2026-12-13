@@ -15,15 +15,24 @@
 //! | `mycall`    | `call`                                     | sets the callsign while idle          |
 //! | `listen`    | `on`                                       | whether to answer connect requests    |
 //! | `datagram`  | `to` (`*` or a call), `text` or `base64`   | one unacknowledged message            |
-//! | `send`      | `to`, `text` or `base64`                   | a session: acknowledged, retried      |
+//! | `send`      | `to`, `text` or `base64`                   | acknowledged data, in its own session or the one up with `to` |
+//! | `connect`   | `to`, optional `text` or `base64`          | opens a session that stays up         |
+//! | `write`     | `text` or `base64`                         | adds data to the session that is up   |
+//! | `disconnect`|                                            | ends the session once all is through  |
 //! | `broadcast` | `name`, `text` or `base64`, `compress`     | a file to every station               |
 //! | `abort`     |                                            | drops the session or broadcast        |
 //!
 //! A reply is `{"reply": op, "id": ...}` with any results, or
 //! `{"reply": "error", "id": ..., "error": text}`. Events are
 //! `{"event": name, ...}`: `state`, `connected`, `disconnected`,
-//! `failed`, `aborted`, `received`, `delivered`, `datagram`, `file`,
-//! `sent`, `mode` and `identified`. Payloads always come as `base64`,
+//! `failed`, `aborted`, `received`, `delivered`, `acknowledged`,
+//! `turn`, `datagram`, `file`, `sent`, `mode` and `identified`.
+//!
+//! In a session, data goes both ways: `received` events carry the
+//! other station's data in order, as it arrives, whichever station
+//! called. `delivered` comes once per `send`, `connect` or `write` when
+//! all its data is confirmed; `acknowledged` gives the running total
+//! confirmed; `turn` says whether this station now sends. Payloads always come as `base64`,
 //! and also as `text` when they are valid UTF-8.
 
 use thalweg_broadcast::SignatureStatus;
@@ -67,6 +76,17 @@ pub enum Request {
         /// Whether to compress.
         compress: bool,
     },
+    /// Open a session that stays up.
+    Connect {
+        /// The station.
+        to: Callsign,
+        /// Data to send first.
+        data: Vec<u8>,
+    },
+    /// Add data to the session that is up.
+    Write(Vec<u8>),
+    /// End the session once everything has gone through.
+    Disconnect,
     /// Drop the session or broadcast under way.
     Abort,
 }
@@ -84,6 +104,9 @@ impl Request {
             Self::Send { .. } => "send",
             Self::Broadcast { .. } => "broadcast",
             Self::Abort => "abort",
+            Self::Connect { .. } => "connect",
+            Self::Write(_) => "write",
+            Self::Disconnect => "disconnect",
         }
     }
 }
@@ -158,6 +181,16 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
             to: field(&value, "to").and_then(callsign).map_err(fail)?,
             data: payload(&value).map_err(fail)?,
         },
+        "connect" => Request::Connect {
+            to: field(&value, "to").and_then(callsign).map_err(fail)?,
+            data: if value.get("text").is_none() && value.get("base64").is_none() {
+                Vec::new()
+            } else {
+                payload(&value).map_err(fail)?
+            },
+        },
+        "write" => Request::Write(payload(&value).map_err(fail)?),
+        "disconnect" => Request::Disconnect,
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,
@@ -219,6 +252,7 @@ pub fn state_name(state: LinkState) -> &'static str {
         LinkState::Idle => "idle",
         LinkState::Connecting => "connecting",
         LinkState::Connected => "connected",
+        LinkState::Disconnecting => "disconnecting",
     }
 }
 
@@ -265,6 +299,20 @@ pub fn event(event: &HostEvent, id: Option<&Value>) -> String {
             f.push(("to".into(), to.as_str().into()));
             f.push(("bytes".into(), (*bytes).into()));
             "delivered"
+        }
+        HostEvent::Acknowledged {
+            to,
+            total,
+            unconfirmed,
+        } => {
+            f.push(("to".into(), to.as_str().into()));
+            f.push(("total".into(), (*total).into()));
+            f.push(("unconfirmed".into(), (*unconfirmed).into()));
+            "acknowledged"
+        }
+        HostEvent::Turn { sending } => {
+            f.push(("sending".into(), (*sending).into()));
+            "turn"
         }
         HostEvent::Datagram {
             from,
@@ -342,6 +390,23 @@ mod tests {
             parse_request(r#"{"op":"listen","on":false}"#).unwrap().0,
             Request::Listen(false)
         );
+        assert_eq!(
+            parse_request(r#"{"op":"connect","to":"K1AMXT"}"#)
+                .unwrap()
+                .0,
+            Request::Connect {
+                to: Callsign::new("K1AMXT").unwrap(),
+                data: vec![]
+            }
+        );
+        assert_eq!(
+            parse_request(r#"{"op":"write","text":"QTC 1"}"#).unwrap().0,
+            Request::Write(b"QTC 1".to_vec())
+        );
+        assert_eq!(
+            parse_request(r#"{"op":"disconnect"}"#).unwrap().0,
+            Request::Disconnect
+        );
     }
 
     #[test]
@@ -356,6 +421,8 @@ mod tests {
             r#"{"op":"datagram","to":"K1AMXT","text":"x","base64":"eA=="}"#,
             r#"{"op":"datagram","to":"K1AMXT","base64":"!"}"#,
             r#"{"op":"listen"}"#,
+            r#"{"op":"write"}"#,
+            r#"{"op":"connect","text":"x"}"#,
         ] {
             assert!(parse_request(line).is_err(), "{line}");
         }

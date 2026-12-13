@@ -18,10 +18,22 @@
 //! | 5    | disconnect        | session, from call, to call                          |
 //! | 6    | disconnect accept | session, from call, to call                          |
 //! | 7    | identification    | from call                                           |
+//! | 8    | turn              | session, mode, flags                                |
+//! | 9    | break             | session, flags                                      |
 //!
-//! A data message's flags have bit 0 set on the message holding the last
-//! byte of the transfer. An acknowledgement's flags have bit 0 set when
-//! the transfer is complete. Its SNR is in half-decibel steps, signed.
+//! Each station's data is one byte stream for the whole session, and a
+//! data message's offset counts from the start of the sending station's
+//! stream. A data message's flags are zero. An acknowledgement's flags
+//! have bit 0 set when the acknowledging station wants the channel, to
+//! send data of its own or to end the session, and bit 1 set when it
+//! has data waiting. Its SNR is in half-decibel steps, signed.
+//!
+//! A turn message hands the channel to the other station and names the
+//! mode of its first data burst; bit 0 of its flags is set when the
+//! station handing over still has data waiting, and so wants the channel
+//! back. A break message asks the station that holds an idle channel to
+//! hand it over; bit 0 of its flags is set when the asking station has
+//! data waiting, and clear when it only wants to end the session.
 
 use alloc::vec::Vec;
 
@@ -29,8 +41,8 @@ use crate::callsign::Callsign;
 use crate::crc::crc16;
 
 /// Protocol version sent in the handshake.
-pub const VERSION: u8 = 1;
-/// Bytes of a data message that are not file data: kind, session,
+pub const VERSION: u8 = 2;
+/// Bytes of a data message that are not stream data: kind, session,
 /// flags, offset, length and CRC.
 pub const DATA_OVERHEAD: usize = 10;
 
@@ -42,6 +54,8 @@ const ACK: u8 = 4;
 const DISCONNECT: u8 = 5;
 const DISCONNECT_ACCEPT: u8 = 6;
 const IDENT: u8 = 7;
+const TURN: u8 = 8;
+const BREAK: u8 = 9;
 
 /// An acknowledgement of one data burst.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +72,10 @@ pub struct Ack {
     pub mode: u8,
     /// Mean SNR of the burst, in half-decibel steps.
     pub snr_half_db: i8,
-    /// Every byte of the transfer has arrived.
-    pub complete: bool,
+    /// The acknowledging station wants the channel.
+    pub wants_turn: bool,
+    /// The acknowledging station has data waiting.
+    pub has_data: bool,
 }
 
 /// One message.
@@ -93,14 +109,12 @@ pub enum Message {
         /// Mode of the first data burst.
         mode: u8,
     },
-    /// File bytes.
+    /// Stream bytes.
     Data {
         /// Session number.
         session: u8,
-        /// Offset of the first byte in the transfer.
+        /// Offset of the first byte in the sending station's stream.
         offset: u32,
-        /// Holds the last byte of the transfer.
-        last: bool,
         /// The bytes.
         bytes: Vec<u8>,
     },
@@ -128,6 +142,22 @@ pub enum Message {
     Ident {
         /// The station.
         from: Callsign,
+    },
+    /// Hands the channel to the other station.
+    Turn {
+        /// Session number.
+        session: u8,
+        /// Mode of the other station's first data burst.
+        mode: u8,
+        /// The station handing over still has data waiting.
+        more: bool,
+    },
+    /// Asks the station holding the channel to hand it over.
+    Break {
+        /// Session number.
+        session: u8,
+        /// The asking station has data waiting.
+        has_data: bool,
     },
 }
 
@@ -177,13 +207,12 @@ impl Message {
             Self::Data {
                 session,
                 offset,
-                last,
                 bytes,
             } => {
                 u8::try_from(bytes.len()).is_ok()
                     && w.byte(DATA)
                     && w.byte(*session)
-                    && w.byte(u8::from(*last))
+                    && w.byte(0)
                     && w.bytes(&offset.to_be_bytes())
                     && w.byte(bytes.len() as u8)
                     && w.bytes(bytes)
@@ -196,7 +225,7 @@ impl Message {
                     && w.bytes(&a.prefix.to_be_bytes())
                     && w.byte(a.mode)
                     && w.byte(a.snr_half_db as u8)
-                    && w.byte(u8::from(a.complete))
+                    && w.byte(u8::from(a.wants_turn) | u8::from(a.has_data) << 1)
             }
             Self::Disconnect { session, from, to } => {
                 w.byte(DISCONNECT) && w.byte(*session) && w.call(from) && w.call(to)
@@ -205,6 +234,14 @@ impl Message {
                 w.byte(DISCONNECT_ACCEPT) && w.byte(*session) && w.call(from) && w.call(to)
             }
             Self::Ident { from } => w.byte(IDENT) && w.call(from),
+            Self::Turn {
+                session,
+                mode,
+                more,
+            } => w.byte(TURN) && w.byte(*session) && w.byte(*mode) && w.byte(u8::from(*more)),
+            Self::Break { session, has_data } => {
+                w.byte(BREAK) && w.byte(*session) && w.byte(u8::from(*has_data))
+            }
         };
         if !ok {
             info.fill(0);
@@ -248,26 +285,35 @@ impl Message {
             },
             DATA => {
                 let session = r.byte()?;
-                let flags = r.byte()?;
+                let _flags = r.byte()?;
                 let offset = u32::from_be_bytes(r.array()?);
                 let len = usize::from(r.byte()?);
                 let bytes = r.take(len)?.to_vec();
                 Self::Data {
                     session,
                     offset,
-                    last: flags & 1 != 0,
                     bytes,
                 }
             }
-            ACK => Self::Ack(Ack {
-                session: r.byte()?,
-                burst: r.byte()?,
-                decoded: u64::from_be_bytes(r.array()?),
-                prefix: u32::from_be_bytes(r.array()?),
-                mode: r.byte()?,
-                snr_half_db: r.byte()? as i8,
-                complete: r.byte()? & 1 != 0,
-            }),
+            ACK => {
+                let session = r.byte()?;
+                let burst = r.byte()?;
+                let decoded = u64::from_be_bytes(r.array()?);
+                let prefix = u32::from_be_bytes(r.array()?);
+                let mode = r.byte()?;
+                let snr_half_db = r.byte()? as i8;
+                let flags = r.byte()?;
+                Self::Ack(Ack {
+                    session,
+                    burst,
+                    decoded,
+                    prefix,
+                    mode,
+                    snr_half_db,
+                    wants_turn: flags & 1 != 0,
+                    has_data: flags & 2 != 0,
+                })
+            }
             DISCONNECT => Self::Disconnect {
                 session: r.byte()?,
                 from: r.call()?,
@@ -279,6 +325,15 @@ impl Message {
                 to: r.call()?,
             },
             IDENT => Self::Ident { from: r.call()? },
+            TURN => Self::Turn {
+                session: r.byte()?,
+                mode: r.byte()?,
+                more: r.byte()? & 1 != 0,
+            },
+            BREAK => Self::Break {
+                session: r.byte()?,
+                has_data: r.byte()? & 1 != 0,
+            },
             FILL => return None,
             _ => return None,
         };
@@ -373,7 +428,6 @@ mod tests {
             Message::Data {
                 session: 7,
                 offset: 123_456,
-                last: true,
                 bytes: (0..38).collect(),
             },
             Message::Ack(Ack {
@@ -383,7 +437,8 @@ mod tests {
                 prefix: 99_999,
                 mode: 4,
                 snr_half_db: -9,
-                complete: false,
+                wants_turn: true,
+                has_data: true,
             }),
             Message::Disconnect {
                 session: 7,
@@ -396,6 +451,15 @@ mod tests {
                 to: a,
             },
             Message::Ident { from: b },
+            Message::Turn {
+                session: 7,
+                mode: 5,
+                more: true,
+            },
+            Message::Break {
+                session: 7,
+                has_data: false,
+            },
         ]
     }
 
@@ -427,7 +491,6 @@ mod tests {
         let m = Message::Data {
             session: 1,
             offset: 0,
-            last: false,
             bytes: vec![0x5A; info_len - DATA_OVERHEAD],
         };
         let mut info = vec![0u8; info_len];
@@ -436,7 +499,6 @@ mod tests {
         let too_long = Message::Data {
             session: 1,
             offset: 0,
-            last: false,
             bytes: vec![1; info_len - DATA_OVERHEAD + 1],
         };
         assert!(!too_long.encode(&mut info));

@@ -71,6 +71,34 @@ pub fn run<C>(
 where
     C: FnMut(Side, &Transmission) -> Vec<RxFrame>,
 {
+    run_with(
+        a,
+        b,
+        start_ms,
+        limit_ms,
+        channel,
+        decoder,
+        &mut |_, _, _| {},
+    )
+}
+
+/// [`run`], calling `host` with both stations and the clock after each
+/// over has been heard, so a test or simulation can act as each
+/// station's host: take events, queue data, or ask to disconnect.
+pub fn run_with<C, H>(
+    a: &mut Station,
+    b: &mut Station,
+    start_ms: u64,
+    limit_ms: u64,
+    channel: &mut C,
+    decoder: &mut dyn CodewordDecoder,
+    host: &mut H,
+) -> Log
+where
+    C: FnMut(Side, &Transmission) -> Vec<RxFrame>,
+    H: FnMut(&mut Station, &mut Station, u64),
+{
+    host(a, b, start_ms);
     let mut log = Log::default();
     let mut now = start_ms;
     loop {
@@ -116,6 +144,7 @@ where
             sent = true;
             break;
         }
+        host(a, b, now);
         if !sent {
             // A timer fired that needed no over.
             now += 1;

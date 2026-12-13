@@ -101,7 +101,7 @@ fn native_clients_exchange_datagrams() {
 }
 
 #[test]
-fn command_and_data_ports_carry_a_session() {
+fn command_and_data_ports_carry_a_two_way_session() {
     let server = server();
     let ports = server.ports().to_vec();
     let mut a_cmd = Client::new(ports[0].command);
@@ -120,12 +120,28 @@ fn command_and_data_ports_carry_a_session() {
     a_cmd.until_text("PENDING\r");
     let expect = message.clone();
     b_data.until("the data", move |got| got == expect.as_slice());
-    let text = a_cmd.until_text("DISCONNECTED\r");
+    let text = a_cmd.until_text("DELIVERED 1500\r");
     assert!(text.contains("CONNECTED K1AMXT 2300\r"), "{text}");
-    assert!(text.contains("DELIVERED 1500\r"), "{text}");
-    assert!(text.contains("BUFFER 0\r"), "{text}");
-    let text = b_cmd.until_text("DISCONNECTED\r");
+    // The called station answers in the same session, as a mail
+    // client would, and the calling one reads the answer.
+    let answer: Vec<u8> = (0..900u32).map(|i| (i * 7 % 256) as u8).collect();
+    b_data.send(&answer);
+    let expect = answer.clone();
+    a_data.until("the answer", move |got| got == expect.as_slice());
+    let text = b_cmd.until_text("DELIVERED 900\r");
     assert!(text.contains("CONNECTED N0CALL 2300\r"), "{text}");
+    assert!(text.contains("TURN SEND\r"), "{text}");
+    // A second message from the caller follows on in the same session.
+    a_data.send(b"one more");
+    let expect: Vec<u8> = message.iter().chain(b"one more").copied().collect();
+    b_data.until("the second message", move |got| got == expect.as_slice());
+    a_cmd.send(b"DISCONNECT\r");
+    let text = a_cmd.until_text("DISCONNECTED\r");
+    assert!(text.contains("DISCONNECTING\r"), "{text}");
+    assert!(text.contains("TURN RECEIVE\r"), "{text}");
+    assert!(text.contains("DELIVERED 1508\r"), "{text}");
+    assert!(text.contains("BUFFER 0\r"), "{text}");
+    b_cmd.until_text("DISCONNECTED\r");
     a_cmd.send(b"STATE\r");
     a_cmd.until_text("STATE IDLE\r");
     a_cmd.send(b"WHAT\r");

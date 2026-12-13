@@ -451,12 +451,8 @@ struct Client {
 struct StationIo {
     /// Bytes from the data port, not yet handed to a session.
     buffer: Vec<u8>,
-    /// Bytes in the session under way, until delivered.
-    in_flight: usize,
     /// Native request ids, by tag.
     ids: BTreeMap<Tag, Option<Value>>,
-    /// Tag of the session the command port started.
-    command_session: Option<Tag>,
 }
 
 struct Hub {
@@ -547,8 +543,7 @@ impl Hub {
     }
 
     fn buffer_len(&self, station: usize) -> usize {
-        let io = &self.stations[station];
-        io.buffer.len() + io.in_flight
+        self.stations[station].buffer.len() + self.net.engine(station).unconfirmed()
     }
 
     fn new_tag(&mut self) -> Tag {
@@ -594,11 +589,19 @@ impl Hub {
                 let Some(station) = self.clients.get(&client).map(|c| c.station) else {
                     return;
                 };
-                let io = &mut self.stations[station];
-                let room = crate::engine::MAX_SESSION.saturating_sub(io.buffer.len());
-                io.buffer.extend_from_slice(&bytes[..bytes.len().min(room)]);
-                if bytes.len() > room {
-                    self.notify(station, "FAULT data buffer full");
+                let engine = self.net.engine_mut(station);
+                if matches!(engine.state(), LinkState::Connecting | LinkState::Connected) {
+                    // A session is up: the bytes join its stream.
+                    if engine.write(&bytes, None).is_err() {
+                        self.notify(station, "FAULT data buffer full");
+                    }
+                } else {
+                    let io = &mut self.stations[station];
+                    let room = crate::engine::MAX_SESSION.saturating_sub(io.buffer.len());
+                    io.buffer.extend_from_slice(&bytes[..bytes.len().min(room)]);
+                    if bytes.len() > room {
+                        self.notify(station, "FAULT data buffer full");
+                    }
                 }
                 let n = self.buffer_len(station);
                 self.notify(station, &format!("BUFFER {n}"));
@@ -642,28 +645,20 @@ impl Hub {
                 format!("LISTEN {}", if engine.listening() { "ON" } else { "OFF" })
             }
             Command::Connect(remote) => {
-                if engine.state() != LinkState::Idle || self.stations[station].in_flight > 0 {
+                if engine.state() != LinkState::Idle || !engine.is_idle() {
                     return "FAULT busy".to_string();
                 }
-                let tag = self.new_tag();
-                let io = &mut self.stations[station];
-                let data = std::mem::take(&mut io.buffer);
-                let len = data.len();
-                match self.net.engine_mut(station).send(remote, data, Some(tag)) {
-                    Ok(()) => {
-                        let io = &mut self.stations[station];
-                        io.in_flight = len;
-                        io.command_session = Some(tag);
-                        "PENDING".to_string()
-                    }
+                let data = std::mem::take(&mut self.stations[station].buffer);
+                match self.net.engine_mut(station).connect(remote, data, None) {
+                    Ok(()) => "PENDING".to_string(),
                     Err(e) => format!("FAULT {e}"),
                 }
             }
             Command::Disconnect => {
-                if engine.state() == LinkState::Idle {
+                if engine.state() == LinkState::Idle && engine.is_idle() {
                     "DISCONNECTED".to_string()
                 } else {
-                    engine.abort();
+                    engine.disconnect();
                     "DISCONNECTING".to_string()
                 }
             }
@@ -744,6 +739,26 @@ impl Hub {
                 }
                 r.map(|()| Vec::new())
             }
+            Request::Connect { to, data } => {
+                let tag = self.new_tag();
+                let r = self.net.engine_mut(station).connect(to, data, Some(tag));
+                if r.is_ok() {
+                    self.stations[station].ids.insert(tag, id.clone());
+                }
+                r.map(|()| Vec::new())
+            }
+            Request::Write(data) => {
+                let tag = self.new_tag();
+                let r = self.net.engine_mut(station).write(&data, Some(tag));
+                if r.is_ok() {
+                    self.stations[station].ids.insert(tag, id.clone());
+                }
+                r.map(|()| Vec::new())
+            }
+            Request::Disconnect => {
+                self.net.engine_mut(station).disconnect();
+                Ok(Vec::new())
+            }
             Request::Broadcast {
                 name,
                 data,
@@ -791,19 +806,41 @@ impl Hub {
         let line = native::event(event, id.as_ref());
         self.broadcast_to(station, PortKind::Native, &Self::json_line(&line));
 
-        let command_session = tag.is_some() && tag == self.stations[station].command_session;
-        if done && command_session {
-            self.stations[station].command_session = None;
-            self.stations[station].in_flight = 0;
-        }
         match event {
             HostEvent::State(state) => {
                 self.notify(station, &format!("NEWSTATE {}", state.word()));
             }
-            HostEvent::Connected { remote, .. } => {
+            HostEvent::Connected { remote, caller } => {
                 self.notify(station, &format!("CONNECTED {} 2300", remote.as_str()));
+                if !*caller && !self.stations[station].buffer.is_empty() {
+                    // Data the host left waiting goes to the station
+                    // that called.
+                    let data = std::mem::take(&mut self.stations[station].buffer);
+                    if self.net.engine_mut(station).write(&data, None).is_err() {
+                        self.stations[station].buffer = data;
+                    }
+                }
             }
-            HostEvent::Disconnected { .. } => self.notify(station, "DISCONNECTED"),
+            HostEvent::Acknowledged { total, .. } => {
+                self.notify(station, &format!("DELIVERED {total}"));
+                let n = self.buffer_len(station);
+                self.notify(station, &format!("BUFFER {n}"));
+            }
+            HostEvent::Turn { sending } => {
+                self.notify(
+                    station,
+                    if *sending {
+                        "TURN SEND"
+                    } else {
+                        "TURN RECEIVE"
+                    },
+                );
+            }
+            HostEvent::Disconnected { .. } => {
+                self.notify(station, "DISCONNECTED");
+                let n = self.buffer_len(station);
+                self.notify(station, &format!("BUFFER {n}"));
+            }
             HostEvent::Failed { remote, reason, .. } => {
                 let why = match reason {
                     thalweg_link::FailReason::NoAnswer => "no answer from",
@@ -812,25 +849,17 @@ impl Hub {
                 };
                 self.notify(station, &format!("FAULT {why} {}", remote.as_str()));
                 self.notify(station, "DISCONNECTED");
-                if command_session {
-                    let n = self.buffer_len(station);
-                    self.notify(station, &format!("BUFFER {n}"));
-                }
+                let n = self.buffer_len(station);
+                self.notify(station, &format!("BUFFER {n}"));
             }
             HostEvent::Aborted { .. } => {
-                self.notify(station, "DISCONNECTED");
-                if command_session {
-                    let n = self.buffer_len(station);
-                    self.notify(station, &format!("BUFFER {n}"));
+                if self.net.engine(station).state() == LinkState::Idle {
+                    self.notify(station, "DISCONNECTED");
                 }
+                let n = self.buffer_len(station);
+                self.notify(station, &format!("BUFFER {n}"));
             }
-            HostEvent::Delivered { bytes, .. } => {
-                self.notify(station, &format!("DELIVERED {bytes}"));
-                if command_session {
-                    let n = self.buffer_len(station);
-                    self.notify(station, &format!("BUFFER {n}"));
-                }
-            }
+            HostEvent::Delivered { .. } => {}
             HostEvent::Sent { .. } => self.notify(station, "SENT"),
             HostEvent::Mode(mode) => self.notify(station, &format!("MODE {mode}")),
             HostEvent::Received { data, .. } => {

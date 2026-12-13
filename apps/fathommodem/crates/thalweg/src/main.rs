@@ -292,6 +292,18 @@ struct SessionArgs {
     /// of a file.
     #[arg(long, value_name = "BYTES", conflicts_with = "broadcast")]
     session_bytes: Option<usize>,
+    /// Have the called station send this file back in the same session,
+    /// once the session is up, so data goes both ways.
+    #[arg(long, value_name = "FILE", conflicts_with = "reply_bytes")]
+    reply: Option<PathBuf>,
+    /// Have the called station send this many pseudo-random bytes back
+    /// in the same session.
+    #[arg(long, value_name = "BYTES")]
+    reply_bytes: Option<usize>,
+    /// Longest time a station keeps the channel while the other one
+    /// wants it, in milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 60_000)]
+    max_hold_ms: u64,
     /// Time from the end of one over to the start of the reply, in
     /// milliseconds.
     #[arg(long, value_name = "MS", default_value_t = 300)]
@@ -920,6 +932,26 @@ fn session_contents(args: &SimArgs) -> Result<(Vec<u8>, String), String> {
     Ok((contents, format!("{len} pseudo-random bytes")))
 }
 
+/// Contents the called station sends back, and what to call them.
+fn reply_contents(args: &SimArgs) -> Result<(Vec<u8>, String), String> {
+    if let Some(path) = &args.session.reply {
+        let contents =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        return Ok((contents, path.display().to_string()));
+    }
+    let len = args.session.reply_bytes.unwrap_or(0);
+    let mut x = args.seed.wrapping_mul(31) | 1;
+    let contents = (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 32) as u8
+        })
+        .collect();
+    Ok((contents, format!("{len} pseudo-random bytes")))
+}
+
 fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Result<(), String> {
     use thalweg_link::{Mode, MODES, TOP_MODE};
     use thalweg_rt::link::SessionConfig;
@@ -928,13 +960,17 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
         return Err(format!("--top-mode is 0 to {TOP_MODE}"));
     }
     let (contents, name) = session_contents(args)?;
-    if contents.len() > thalweg_link::station::MAX_TRANSFER_BYTES {
-        return Err("the file is too large for one session".into());
+    let (reply, reply_name) = reply_contents(args)?;
+    for c in [&contents, &reply] {
+        if c.len() > thalweg_link::station::MAX_TRANSFER_BYTES {
+            return Err("the file is too large for one session".into());
+        }
     }
+    let two_way = !reply.is_empty();
     let fading = config.fading;
     let profile = thalweg_phy::Profile::WIDE_2300;
     if args.csv {
-        println!("snr_db,delivered,transfer_s,goodput_bps,airtime_s,overs,bursts,repeats,ack_timeouts,codewords,codeword_failures,combined_recoveries,modes");
+        println!("snr_db,delivered,transfer_s,goodput_bps,airtime_s,overs,bursts,repeats,ack_timeouts,codewords,codeword_failures,combined_recoveries,modes,forward_s,reply_s,turns,reply_modes");
     } else {
         println!(
             "channel: {} (both directions)",
@@ -947,6 +983,12 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
             args.session.turnaround_ms,
             workers.max(1),
         );
+        if two_way {
+            println!(
+                "reply: {reply_name} from K1AMXT to N0CALL in the same session, {} ms longest hold",
+                args.session.max_hold_ms
+            );
+        }
         println!("modes:");
         for (i, m) in MODES
             .iter()
@@ -968,18 +1010,36 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
             );
         }
         println!();
-        println!(
-            "{:>7} {:>10} {:>9} {:>8} {:>6} {:>7} {:>7} {:>9} {:>9}  modes used (mode:bursts)",
-            "SNR dB",
-            "time s",
-            "file b/s",
-            "air s",
-            "overs",
-            "repeat",
-            "timeout",
-            "cw fail",
-            "combined"
-        );
+        if two_way {
+            println!(
+                "{:>7} {:>10} {:>9} {:>8} {:>8} {:>8} {:>6} {:>5} {:>7} {:>7} {:>9} {:>9}  modes used (mode:bursts)",
+                "SNR dB",
+                "time s",
+                "b/s",
+                "fwd s",
+                "reply s",
+                "air s",
+                "overs",
+                "turns",
+                "repeat",
+                "timeout",
+                "cw fail",
+                "combined"
+            );
+        } else {
+            println!(
+                "{:>7} {:>10} {:>9} {:>8} {:>6} {:>7} {:>7} {:>9} {:>9}  modes used (mode:bursts)",
+                "SNR dB",
+                "time s",
+                "file b/s",
+                "air s",
+                "overs",
+                "repeat",
+                "timeout",
+                "cw fail",
+                "combined"
+            );
+        }
     }
     let mut total_air = 0.0;
     let mut total_cpu = std::time::Duration::ZERO;
@@ -996,35 +1056,73 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
         for station in [&mut session.caller, &mut session.called] {
             station.turnaround_ms = args.session.turnaround_ms;
             station.top_mode = args.session.top_mode;
+            station.max_hold_ms = args.session.max_hold_ms;
         }
-        let result =
-            thalweg_rt::link::run_session(&session, &contents).map_err(|e| e.to_string())?;
+        let result = thalweg_rt::link::run_session(&session, &contents, &reply)
+            .map_err(|e| e.to_string())?;
         let a = &result.caller_stats;
         let b = &result.called_stats;
-        let modes: Vec<String> = a
-            .bursts_per_mode
-            .iter()
-            .enumerate()
-            .filter(|(_, &n)| n > 0)
-            .map(|(i, n)| format!("{i}:{n}"))
-            .collect();
-        let time = result.transfer_ms.map(|ms| ms as f64 / 1000.0);
-        let goodput = result.goodput_bps(contents.len());
-        let codewords = b.decoded + b.failed;
+        let mode_list = |s: &thalweg_link::LinkStats| -> String {
+            s.bursts_per_mode
+                .iter()
+                .enumerate()
+                .filter(|(_, &n)| n > 0)
+                .map(|(i, n)| format!("{i}:{n}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let modes = mode_list(a);
+        let reply_modes = mode_list(b);
+        let secs = |ms: Option<u64>| ms.map(|ms| ms as f64 / 1000.0);
+        let time = secs(result.transfer_ms);
+        let goodput = result.goodput_bps(contents.len() + reply.len());
+        // Codewords received: at the called station, and at both when
+        // data goes both ways.
+        let (codewords, failed, combined) = if two_way {
+            (
+                a.decoded + a.failed + b.decoded + b.failed,
+                a.failed + b.failed,
+                a.combined_recoveries + b.combined_recoveries,
+            )
+        } else {
+            (b.decoded + b.failed, b.failed, b.combined_recoveries)
+        };
+        let repeats = a.burst_repeats + b.burst_repeats;
+        let timeouts = a.ack_timeouts + b.ack_timeouts;
+        let turns = a.turns + b.turns;
+        let opt =
+            |t: Option<f64>, digits: usize| t.map_or("-".to_string(), |t| format!("{t:.digits$}"));
         if args.csv {
             println!(
-                "{snr_db},{},{},{},{:.1},{},{},{},{},{codewords},{},{},{}",
+                "{snr_db},{},{},{},{:.1},{},{},{repeats},{timeouts},{codewords},{failed},{combined},{modes},{},{},{turns},{reply_modes}",
                 result.delivered,
-                time.map_or("-".to_string(), |t| format!("{t:.2}")),
-                goodput.map_or("-".to_string(), |g| format!("{g:.1}")),
+                opt(time, 2),
+                opt(goodput, 1),
                 result.airtime_s,
                 result.log.overs.len(),
-                a.bursts,
-                a.burst_repeats,
-                a.ack_timeouts,
-                b.failed,
-                b.combined_recoveries,
-                modes.join(" "),
+                a.bursts + b.bursts,
+                opt(secs(result.forward_ms), 2),
+                opt(secs(result.reply_ms), 2),
+            );
+        } else if two_way {
+            let outcome = if result.delivered {
+                String::new()
+            } else {
+                "  not delivered".to_string()
+            };
+            println!(
+                "{snr_db:>7.1} {:>10} {:>9} {:>8} {:>8} {:>8.1} {:>6} {:>5} {:>7} {:>7} {:>9} {:>9}  N0CALL {modes}, K1AMXT {reply_modes}{outcome}",
+                opt(time, 1),
+                opt(goodput, 0),
+                opt(secs(result.forward_ms), 1),
+                opt(secs(result.reply_ms), 1),
+                result.airtime_s,
+                result.log.overs.len(),
+                turns,
+                repeats,
+                timeouts,
+                format!("{failed}/{codewords}"),
+                combined,
             );
         } else {
             let outcome = if result.delivered {
@@ -1040,9 +1138,9 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
                 result.log.overs.len(),
                 a.burst_repeats,
                 a.ack_timeouts,
-                format!("{}/{codewords}", b.failed),
-                b.combined_recoveries,
-                modes.join(" "),
+                format!("{failed}/{codewords}"),
+                combined,
+                modes,
             );
         }
         if args.session.session_log {
