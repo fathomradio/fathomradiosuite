@@ -36,9 +36,9 @@ Thalweg is an open-source HF data modem and a one-to-many broadcast file transfe
 
 ## Building
 
-No system libraries are required to build and test the workspace today. `rust-toolchain.toml` selects the stable Rust toolchain, including rustfmt and clippy.
+No system libraries are required to build and test the workspace. `rust-toolchain.toml` selects the stable Rust toolchain, including rustfmt and clippy.
 
-Radio control will use Hamlib. Install the Hamlib package from the OS (the development library and `rigctld`) when you work on CAT or PTT. Link Hamlib dynamically, or talk to `rigctld` as a separate program.
+Sound card support loads ALSA (`libasound.so.2`) at run time, so it is not needed to build; tests that use ALSA's `null` device are skipped where ALSA is missing. Radio control talks to Hamlib's `rigctld` as a separate program. Install the Hamlib utilities from the OS when you work on CAT or PTT: one test starts `rigctld` with Hamlib's dummy radio, which controls no hardware, and is skipped where `rigctld` is missing. Every other radio test uses a fake rigctld and fake audio devices.
 
 ```bash
 cargo build --workspace

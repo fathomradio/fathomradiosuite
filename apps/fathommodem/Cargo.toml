@@ -9,6 +9,8 @@ members = [
     "crates/thalweg-hostif",
     "crates/thalweg-sim",
     "crates/thalweg-rt",
+    "crates/thalweg-audio",
+    "crates/thalweg-rig",
     "crates/thalweg",
 ]
 

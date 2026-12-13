@@ -204,6 +204,14 @@ impl Receiver {
         &self.profile
     }
 
+    /// Whether the receiver is only looking for a preamble, rather than
+    /// checking one it found or reading a frame. A station uses this to
+    /// tell that an over has ended, and that the channel is clear.
+    #[must_use]
+    pub fn is_searching(&self) -> bool {
+        matches!(self.pending, Pending::Search)
+    }
+
     /// Take the next block of audio and append any frames completed by
     /// it to `frames`.
     pub fn push(&mut self, audio: &[f32], frames: &mut Vec<RxFrame>) {

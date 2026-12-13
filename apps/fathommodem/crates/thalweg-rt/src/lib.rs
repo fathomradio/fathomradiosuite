@@ -41,6 +41,7 @@ pub mod fec;
 pub mod link;
 pub mod ofdm;
 mod pipeline;
+pub mod radio;
 pub mod sim;
 mod stage;
 

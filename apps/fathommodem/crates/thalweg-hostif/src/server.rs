@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! TCP host interface over the simulated channel.
+//! TCP host interface, over a radio or the simulated channel.
 //!
 //! Each station gets four TCP ports, numbered up from its base port:
 //!
@@ -17,9 +17,11 @@
 //!
 //! # Threads
 //!
-//! One modem thread owns the [`SimNet`] and every station, and runs the
-//! simulated clock against the wall clock, [`ServerConfig::speed`]
-//! times as fast. Each port has an accept thread, and each connection a
+//! One modem thread owns the [`Air`] (a [`SimNet`], or a radio) and
+//! every station, and runs the stations' clock against the wall clock,
+//! [`ServerConfig::speed`] times as fast. A radio runs in real time and
+//! wakes the modem thread whenever it hears an over or finishes
+//! sending one. Each port has an accept thread, and each connection a
 //! reader thread, which parses what the client sends and hands it to
 //! the modem thread over a bounded channel, and a writer thread, which
 //! the modem thread feeds through a bounded queue. A client that lets
@@ -38,6 +40,7 @@ use std::time::{Duration, Instant};
 use thalweg_link::Callsign;
 use thalweg_sim::ChannelConfig;
 
+use crate::air::Air;
 use crate::command::{self, Command, LineReader};
 use crate::engine::{Addressee, Engine, EngineConfig, EngineError, HostEvent, LinkState, Tag};
 use crate::json::Value;
@@ -167,6 +170,8 @@ enum Input {
         client: ClientId,
         frame: kiss::Frame,
     },
+    /// The air has something for the modem thread.
+    Wake,
     Stop,
 }
 
@@ -213,33 +218,46 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
-/// Start serving.
+/// Start serving stations on the simulated channel.
 ///
 /// # Errors
 ///
 /// If a setting is invalid, two stations share a callsign, or a port
 /// cannot be bound.
 pub fn start(config: ServerConfig) -> io::Result<Server> {
+    let mut net = SimNet::new(config.channel.clone(), config.seed, config.decode_workers)
+        .map_err(|e| invalid(e.to_string()))?;
+    for setup in &config.stations {
+        net.add(Engine::new(setup.engine).map_err(|e| invalid(e.to_string()))?);
+    }
+    start_on(config, Box::new(net))
+}
+
+/// Start serving the stations of `air`, such as a radio. Station `i` of
+/// `air` gets the ports of `config.stations[i]`; the channel, seed and
+/// decoder settings of `config` are not used.
+///
+/// # Errors
+///
+/// If a setting is invalid, the stations do not match, two stations
+/// share a callsign, or a port cannot be bound.
+pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Server> {
     if config.stations.is_empty() {
         return Err(invalid("no stations"));
+    }
+    if air.len() != config.stations.len() {
+        return Err(invalid("each station needs its own ports"));
     }
     if !(config.speed.is_finite() && config.speed > 0.0) {
         return Err(invalid("the speed must be above zero"));
     }
-    let mut net = SimNet::new(config.channel.clone(), config.seed, config.decode_workers)
-        .map_err(|e| invalid(e.to_string()))?;
     let mut listeners = Vec::new();
     let mut ports = Vec::new();
     for (i, setup) in config.stations.iter().enumerate() {
-        let call = setup.engine.station.call;
-        if config.stations[..i]
-            .iter()
-            .any(|s| s.engine.station.call == call)
-        {
+        let call = air.engine(i).call();
+        if (0..i).any(|j| air.engine(j).call() == call) {
             return Err(invalid(format!("{} is listed twice", call.as_str())));
         }
-        let engine = Engine::new(setup.engine).map_err(|e| invalid(e.to_string()))?;
-        net.add(engine);
         let mut addrs = Vec::new();
         for (k, kind) in PortKind::ALL.into_iter().enumerate() {
             let port = if setup.base_port == 0 {
@@ -279,8 +297,13 @@ pub fn start(config: ServerConfig) -> io::Result<Server> {
                 })?,
         );
     }
+    let waker = input.clone();
+    air.set_waker(Box::new(move || {
+        // A wake already waiting is enough.
+        let _ = waker.try_send(Input::Wake);
+    }));
     let hub = Hub {
-        net,
+        net: air,
         clients: BTreeMap::new(),
         stations: (0..config.stations.len())
             .map(|_| StationIo::default())
@@ -456,7 +479,7 @@ struct StationIo {
 }
 
 struct Hub {
-    net: SimNet,
+    net: Box<dyn Air>,
     clients: BTreeMap<ClientId, Client>,
     stations: Vec<StationIo>,
     next_tag: Tag,
@@ -471,6 +494,11 @@ impl Hub {
         while !stop.load(Ordering::SeqCst) {
             let now = sim_now(self.speed);
             self.net.advance(now);
+            for (important, line) in self.net.take_log() {
+                if important || self.log {
+                    eprintln!("{line}");
+                }
+            }
             self.dispatch();
             let received = match self.net.next_due() {
                 Some(due) if due <= now => continue,
@@ -606,7 +634,7 @@ impl Hub {
                 let n = self.buffer_len(station);
                 self.notify(station, &format!("BUFFER {n}"));
             }
-            Input::Stop => {}
+            Input::Stop | Input::Wake => {}
             Input::Kiss { client, frame } => {
                 let Some(station) = self.clients.get(&client).map(|c| c.station) else {
                     return;
