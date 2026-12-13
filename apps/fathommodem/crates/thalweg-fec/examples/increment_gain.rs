@@ -12,14 +12,17 @@
 //!   increment of extra parity, and the receiver decodes the longer,
 //!   lower-rate code.
 //!
-//! The channel is BPSK in white Gaussian noise, or with `fading`, in
-//! white Gaussian noise with a Rayleigh gain drawn afresh for each
-//! transmission and held across it, as when a retry goes out seconds
-//! later on a fading path. Both ways send the same number of bits, so
+//! The channel is BPSK in white Gaussian noise, or with `fading F`, in
+//! white Gaussian noise with `F` Rayleigh gains drawn afresh for each
+//! transmission, the codeword's bits taking them in turn. `F = 1` holds
+//! one gain across the whole transmission: a slow fade, with a retry
+//! seconds later on a different one. A larger `F` stands for a fade that
+//! changes within the frame and an interleaver that spreads each
+//! codeword across it, as on a typical HF path. Both ways send the same number of bits, so
 //! the difference between the two columns is the gain from extra parity.
 //!
 //! ```text
-//! cargo run --release -p thalweg-fec --example increment_gain [words] [fading]
+//! cargo run --release -p thalweg-fec --example increment_gain [words] [fading F]
 //! ```
 
 use thalweg_fec::{BlockSize, Decoder, LdpcCode, Rate, MAX_INCREMENTS};
@@ -62,7 +65,8 @@ enum Method {
 }
 
 struct Trial {
-    fading: bool,
+    /// Independent Rayleigh gains per transmission; 0 for none.
+    fades: usize,
     words: usize,
 }
 
@@ -91,13 +95,24 @@ impl Trial {
             code.encode(&info, &mut word).expect("encode");
             llrs.fill(0.0);
             for send in 0..sends {
-                let gain = if self.fading { noise.rayleigh() } else { 1.0 };
+                let gains: Vec<f64> = (0..self.fades.max(1))
+                    .map(|_| {
+                        if self.fades > 0 {
+                            noise.rayleigh()
+                        } else {
+                            1.0
+                        }
+                    })
+                    .collect();
                 let base = if method == Method::Increments {
                     send * n
                 } else {
                     0
                 };
                 for (i, llr) in llrs.iter_mut().enumerate().skip(base).take(n) {
+                    // The interleaver spreads each codeword over the
+                    // frame, so neighbouring bits see different fades.
+                    let gain = gains[i % gains.len()];
                     let x = if bit(&word, i) == 0 { gain } else { -gain };
                     let y = x + sigma * noise.gaussian();
                     *llr += (2.0 * gain * y / (sigma * sigma)) as f32;
@@ -119,7 +134,7 @@ impl Trial {
         let overall = rate.value() / sends as f64;
         let start = 10.0 * ((2f64.powf(2.0 * overall) - 1.0) / 2.0).log10() - 1.0;
         let mut start = (start / STEP_DB).floor() * STEP_DB;
-        if self.fading {
+        if self.fades > 0 {
             start += 1.0;
         }
         let mut previous: (f64, f64) = (start - STEP_DB, 1.0);
@@ -145,16 +160,17 @@ impl Trial {
 fn main() {
     let mut args = std::env::args().skip(1);
     let words: usize = args.next().and_then(|a| a.parse().ok()).unwrap_or(400);
-    let fading = args.next().is_some_and(|a| a == "fading");
-    let trial = Trial { fading, words };
-    println!(
-        "BPSK, {}, {words} words per point, at most 20 iterations",
-        if fading {
-            "Rayleigh gain per transmission"
-        } else {
-            "white Gaussian noise"
-        }
-    );
+    let fades: usize = match args.next().as_deref() {
+        Some("fading") => args.next().and_then(|a| a.parse().ok()).unwrap_or(1),
+        _ => 0,
+    };
+    let trial = Trial { fades, words };
+    let channel = match fades {
+        0 => "white Gaussian noise".to_string(),
+        1 => "one Rayleigh gain per transmission".to_string(),
+        f => format!("{f} Rayleigh gains per transmission, interleaved"),
+    };
+    println!("BPSK, {channel}, {words} words per point, at most 20 iterations");
     println!("Es/N0 per channel bit, dB, where 1 codeword in 10 fails");
     println!(
         "{:<5} {:>5} {:>5} {:>8} {:>8} {:>8} {:>8}",
