@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use thalweg_fec::BlockSize;
 use thalweg_phy::{
-    FrameHeader, Modulation, PaprControl, Profile, ProfileId, Receiver, Transmitter,
+    FrameHeader, FrameType, Modulation, PaprControl, Profile, ProfileId, Receiver, Transmitter,
 };
 
 const SECONDS: f64 = 60.0;
@@ -62,12 +62,14 @@ fn frames(modulation: Modulation, papr: PaprControl) -> (Vec<f32>, usize) {
     let mut bit = 1u32;
     while audio.len() < 8000 * SECONDS as usize {
         let header = FrameHeader {
+            frame_type: FrameType::ArqData,
             profile: ProfileId::Wide2300,
             modulation,
             rate: None,
             block_size: BlockSize::Long,
             blocks: 4,
             sequence: count as u8,
+            redundancy: 0,
         };
         let payload: Vec<bool> = (0..header.payload_bits())
             .map(|_| {

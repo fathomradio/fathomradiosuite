@@ -221,10 +221,9 @@ mod tests {
         let (b_out, a_in) = cable(rate, latency, 12);
         let mut nets = Vec::new();
         let mut ptts = Vec::new();
-        for (i, (c, (input, output))) in ["N0CALL", "K1AMXT"]
+        for (c, (input, output)) in ["N0CALL", "K1AMXT"]
             .into_iter()
             .zip([(a_in, a_out), (b_in, b_out)])
-            .enumerate()
         {
             let ptt = FakePtt::new();
             let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(30)).unwrap();
@@ -232,7 +231,6 @@ mod tests {
             radio.ptt_lead = Duration::from_millis(40);
             let io = RadioIo::start(radio).unwrap();
             let mut config = EngineConfig::new(call(c));
-            config.id_seed = 77 + i as u32;
             config.station.turnaround_ms = 600;
             nets.push(RadioNet::new(Engine::new(config).unwrap(), io, 0));
             ptts.push(ptt);
@@ -273,7 +271,7 @@ mod tests {
     fn a_datagram_crosses_from_one_radio_to_another() {
         let ([mut a, b], [pa, pb]) = pair();
         a.engine_mut(0)
-            .datagram(Addressee::Station(call("K1AMXT")), b"e2e4", Some(5))
+            .datagram(Addressee::Station(call("K1AMXT")), 0, b"e2e4", Some(5))
             .unwrap();
         let mut nets = [a, b];
         let events = run(&mut nets, Duration::from_secs(15), |e| {
@@ -283,11 +281,11 @@ mod tests {
         let got: Vec<_> = events[1]
             .iter()
             .filter_map(|e| match e {
-                HostEvent::Datagram { from, data, .. } => Some((from.clone(), data.clone())),
+                HostEvent::Datagram { from, data, .. } => Some((*from, data.clone())),
                 _ => None,
             })
             .collect();
-        assert_eq!(got, [("N0CALL".to_string(), b"e2e4".to_vec())]);
+        assert_eq!(got, [(call("N0CALL"), b"e2e4".to_vec())]);
         // Only the sender keyed, and it is unkeyed now.
         assert!(pa.log().iter().any(|e| e.0));
         assert!(!pa.is_keyed());

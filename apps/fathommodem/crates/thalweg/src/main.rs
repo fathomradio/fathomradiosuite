@@ -30,7 +30,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use thalweg_broadcast::{BuildOptions, SignatureStatus, SigningKey, HEADER_LEN};
+use thalweg_broadcast::{BuildOptions, SignatureStatus, SigningKey, DATA_OVERHEAD};
 use thalweg_fec::{BlockSize, LdpcCode, Rate};
 use thalweg_phy::{Modulation, PaprControl};
 use thalweg_rt::broadcast::{measure_broadcast, packet_stream, BroadcastResult};
@@ -335,11 +335,6 @@ struct BroadcastArgs {
     /// the file once.
     #[arg(long, value_name = "PERCENT", default_value_t = 50)]
     repair: u32,
-    /// Codewords per broadcast packet. A packet is lost when any of its
-    /// codewords fails to decode, so longer packets save header bytes
-    /// on good channels and lose more on poor ones.
-    #[arg(long, value_name = "N", default_value_t = 1)]
-    packet_codewords: usize,
     /// Callsign of the sending station, sent in plain text with the file.
     #[arg(long, value_name = "CALL", default_value = "N0CALL")]
     station: String,
@@ -731,6 +726,7 @@ struct BroadcastPlan {
     blocks: usize,
     symbols: usize,
     symbol_size: usize,
+    meta_packets: usize,
     packets: u64,
     stream: Vec<u8>,
 }
@@ -746,14 +742,7 @@ impl BroadcastPlan {
             .and_then(|n| n.to_str())
             .ok_or("the file name is not valid UTF-8")?
             .to_string();
-        if b.packet_codewords == 0 {
-            return Err("--packet-codewords must be at least 1".into());
-        }
-        let packet_len = b.packet_codewords * info_bytes;
-        if packet_len <= HEADER_LEN || packet_len - HEADER_LEN > usize::from(u16::MAX) {
-            return Err("--packet-codewords gives no room for a packet".into());
-        }
-        let symbol_size = packet_len - HEADER_LEN;
+        let symbol_size = info_bytes.saturating_sub(DATA_OVERHEAD);
         // A test key, the same for every run with this seed.
         let mut seed = [0u8; 32];
         for (i, chunk) in seed.chunks_mut(8).enumerate() {
@@ -763,24 +752,24 @@ impl BroadcastPlan {
         let options = BuildOptions {
             compress: !b.no_compress,
             signing_key: b.sign.then_some(&key),
+            type_hint: "",
         };
-        let (data, flags) = thalweg_broadcast::build(&contents, &name, &b.station, options)
+        let prepared = thalweg_broadcast::build(&contents, &name, &b.station, options)
             .map_err(|e| e.to_string())?;
-        let transfer_id = (args.seed as u32) ^ 0x7417_0001;
-        let mut sender = thalweg_broadcast::Sender::new(transfer_id, &data, flags, symbol_size)
+        let mut sender = thalweg_broadcast::Sender::new(&prepared, info_bytes)
             .map_err(|e| format!("cannot send this file: {e:?}"))?;
-        let packets = sender.packets_for(b.repair);
+        let packets = sender.units_for(sender.packets_for(b.repair));
         let blocks = sender.layout().blocks();
-        let rounds = packets / blocks as u64;
-        let stream = packet_stream(&mut [&mut sender], rounds, info_bytes);
+        let stream = packet_stream(&mut [&mut sender], packets);
         Ok(Self {
             name,
-            data_len: data.len(),
-            compressed: flags.bits() & thalweg_broadcast::HeaderFlags::COMPRESSED != 0,
+            data_len: prepared.content.len(),
+            compressed: prepared.compressed(),
             public_key: b.sign.then(|| key.public_key()),
             blocks,
             symbols: sender.layout().symbols(),
             symbol_size,
+            meta_packets: sender.meta_packets(),
             packets,
             stream,
             contents,
@@ -834,7 +823,7 @@ fn run_broadcast(
     };
     let fading = config.fading;
     if args.csv {
-        println!("snr_db,packets_sent,packets_received,packets_lost,symbols_used,recovered,time_s,airtime_s,goodput_bps,signature");
+        println!("snr_db,packets_sent,packets_received,codewords_damaged,symbols_used,recovered,time_s,airtime_s,goodput_bps,signature");
     } else {
         println!("channel: {}", args.describe_channel(fading));
         println!("modem: {}", modem.describe(args.sample_rate));
@@ -857,19 +846,20 @@ fn run_broadcast(
             args.broadcast.station,
         );
         println!(
-            "fountain: {} symbols of {} bytes in {} block(s), {} packets ({}% repair) of {} codeword(s), {} decoder thread(s)",
+            "fountain: {} symbols of {} bytes in {} block(s), {} packets of one codeword ({}% repair, metadata in {} packet(s) repeated every {} data packets), {} decoder thread(s)",
             plan.symbols,
             plan.symbol_size,
             plan.blocks,
             plan.packets,
             args.broadcast.repair,
-            args.broadcast.packet_codewords,
+            plan.meta_packets,
+            thalweg_broadcast::META_INTERVAL,
             fountain_workers.max(1),
         );
         println!();
         println!(
-            "{:>7} {:>7} {:>7} {:>6} {:>6} {:>11} {:>9} {:>9}  result",
-            "SNR dB", "sent", "rcvd", "lost", "used", "recovered s", "air s", "file b/s"
+            "{:>7} {:>7} {:>7} {:>7} {:>6} {:>11} {:>9} {:>9}  result",
+            "SNR dB", "sent", "rcvd", "damaged", "used", "recovered s", "air s", "file b/s"
         );
     }
     let runtime = RuntimeConfig {
@@ -1259,8 +1249,8 @@ fn print_broadcast_row(snr_db: f64, plan: &BroadcastPlan, result: &BroadcastResu
         println!(
             "{snr_db},{},{},{},{},{},{},{:.1},{goodput:.1},{signature}",
             result.packets_sent,
-            stats.deframe.packets,
-            stats.deframe.lost_packets,
+            stats.packets,
+            stats.damaged,
             stats.useful,
             outcome,
             time.map_or("-".to_string(), |t| format!("{t:.2}")),
@@ -1273,10 +1263,10 @@ fn print_broadcast_row(snr_db: f64, plan: &BroadcastPlan, result: &BroadcastResu
             format!("{outcome}, signature {signature}")
         };
         println!(
-            "{snr_db:>7.1} {:>7} {:>7} {:>6} {:>6} {time_text:>11} {:>9.1} {goodput:>9.1}  {outcome}",
+            "{snr_db:>7.1} {:>7} {:>7} {:>7} {:>6} {time_text:>11} {:>9.1} {goodput:>9.1}  {outcome}",
             result.packets_sent,
-            stats.deframe.packets,
-            stats.deframe.lost_packets,
+            stats.packets,
+            stats.damaged,
             stats.useful,
             result.airtime_s,
         );

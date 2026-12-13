@@ -1,30 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Broadcast transfers on the air.
+//! Broadcasts and datagrams on the air.
 //!
-//! A broadcast goes out as fountain-coded packets, one packet in the
-//! information bytes of each LDPC codeword, in PHY frames of a
-//! [`BroadcastFormat`]. Each format uses a modulation, code rate and
-//! codeword length that no connected-session frame uses, so a receiver
-//! tells broadcast frames from session frames by their header alone and
-//! never decodes a frame twice.
+//! A broadcast goes out as packets, one in the information bytes of
+//! each LDPC codeword, in broadcast frames of a [`BroadcastFormat`]. A
+//! datagram goes out as one datagram frame of the same format, sent
+//! more than once. The frame type in the header tells these frames
+//! from session frames.
 //!
 //! A long broadcast is cut into overs of at most [`MAX_OVER_FRAMES`]
 //! frames, so other stations get the channel between them. Every over
-//! after the first starts again with the transfer's first source
-//! packets, which carry the sending station's callsign as plain ASCII,
-//! so each over identifies the station.
+//! starts with the metadata packets, which carry the sending station's
+//! callsign as plain ASCII, so each over identifies the station and a
+//! station that tunes in late learns what the file is.
 
 use std::collections::BTreeMap;
 
-use thalweg_broadcast::fountain::LayoutError;
-use thalweg_broadcast::units::{self, Deframer};
 use thalweg_broadcast::{
-    build, BuildOptions, Completed, DataError, Receiver, Sender, SigningKey, HEADER_LEN,
+    build, BuildOptions, Completed, DataError, Receiver, SendError, Sender, SigningKey,
+    META_INTERVAL,
 };
 use thalweg_fec::{BlockSize, Interleaver, LdpcCode, Rate};
-use thalweg_link::{CodewordDecoder, TxFrame};
-use thalweg_phy::{FrameHeader, Modulation, Profile, RxFrame};
+use thalweg_link::{CodewordDecoder, Datagram, TxFrame, DATAGRAM_OVERHEAD};
+use thalweg_phy::{FrameHeader, FrameType, Modulation, Profile, RxFrame};
 
 /// Codewords in each broadcast frame, at most.
 pub const BLOCKS_PER_FRAME: usize = 4;
@@ -32,7 +30,11 @@ pub const BLOCKS_PER_FRAME: usize = 4;
 /// Frames in one broadcast over, at most.
 pub const MAX_OVER_FRAMES: usize = 8;
 
-/// Frame format of broadcast packets.
+/// Largest datagram, in bytes: what one frame of four codewords holds
+/// in the format with the shorter codewords.
+pub const MAX_DATAGRAM: usize = BLOCKS_PER_FRAME * 96 - DATAGRAM_OVERHEAD;
+
+/// Frame format of broadcast packets and datagrams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BroadcastFormat {
     /// BPSK, rate 1/2, 2304-bit codewords: 144-byte packets.
@@ -76,15 +78,12 @@ impl BroadcastFormat {
         self.block_size().codeword_bits() * num as usize / den as usize / 8
     }
 
-    /// Fountain symbol bytes in each packet.
-    #[must_use]
-    pub fn symbol_size(self) -> usize {
-        self.info_bytes() - HEADER_LEN
-    }
-
-    /// The format of a frame with `header`, if it is a broadcast frame.
+    /// The format of a broadcast or datagram frame with `header`.
     #[must_use]
     pub fn of(header: &FrameHeader) -> Option<Self> {
+        if header.redundancy != 0 {
+            return None;
+        }
         Self::ALL.into_iter().find(|f| {
             header.modulation == f.modulation()
                 && header.rate == Some(f.rate())
@@ -126,12 +125,13 @@ impl FrameCodes {
             .or_insert_with(|| Interleaver::new(n, depth).expect("nonzero sizes"))
     }
 
-    /// One frame of `format` holding `units`, each [`BroadcastFormat::info_bytes`]
-    /// long, one per codeword.
+    /// One frame of `format` and `frame_type` holding `units`, each
+    /// [`BroadcastFormat::info_bytes`] long, one per codeword.
     fn encode_frame(
         &mut self,
         profile: &Profile,
         format: BroadcastFormat,
+        frame_type: FrameType,
         sequence: u8,
         units: &[u8],
     ) -> TxFrame {
@@ -153,31 +153,61 @@ impl FrameCodes {
             .interleave(&coded, &mut bits)
             .expect("frame length");
         let header = FrameHeader {
+            frame_type,
             profile: profile.id,
             modulation: format.modulation(),
             rate: Some(format.rate()),
             block_size: format.block_size(),
             blocks: blocks as u8,
             sequence,
+            redundancy: 0,
         };
         TxFrame { header, bits }
     }
+
+    /// Decode every codeword of `frame` through `decoder`. Returns the
+    /// information bytes, one codeword after another, and whether each
+    /// codeword decoded, or `None` if the frame is not of a format.
+    fn decode_frame(
+        &mut self,
+        frame: &RxFrame,
+        decoder: &mut dyn CodewordDecoder,
+    ) -> Option<(Vec<u8>, Vec<bool>)> {
+        let format = BroadcastFormat::of(&frame.header)?;
+        let code = self.code(format).clone();
+        let n = code.codeword_bits();
+        let blocks = usize::from(frame.header.blocks);
+        if frame.llrs.len() != n * blocks {
+            return None;
+        }
+        let mut llrs = vec![0.0f32; frame.llrs.len()];
+        self.interleaver(n, blocks)
+            .deinterleave(&frame.llrs, &mut llrs)
+            .ok()?;
+        let mut info = vec![0u8; blocks * code.info_bytes()];
+        let mut ok = vec![false; blocks];
+        decoder.decode(&code, &llrs, &mut info, &mut ok);
+        Some((info, ok))
+    }
 }
 
-/// Why a broadcast could not be prepared.
+/// Why a broadcast or datagram could not be prepared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BroadcastError {
     /// The name, station or contents are not valid.
     Data(DataError),
-    /// The transfer does not fit the fountain code.
-    Layout(LayoutError),
+    /// The file does not fit the fountain code.
+    Send(SendError),
+    /// The datagram does not fit one frame.
+    TooLong,
 }
 
 impl std::fmt::Display for BroadcastError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Data(e) => e.fmt(f),
-            Self::Layout(e) => write!(f, "{e:?}"),
+            Self::Send(e) => write!(f, "{e:?}"),
+            Self::TooLong => f.write_str("datagram too long"),
         }
     }
 }
@@ -187,15 +217,14 @@ impl std::error::Error for BroadcastError {}
 /// What to send and how.
 #[derive(Clone, Copy, Debug)]
 pub struct BroadcastRequest<'a> {
-    /// Transfer identifier, unique among the transfers receivers may
-    /// still remember.
-    pub transfer_id: u32,
     /// The file.
     pub contents: &'a [u8],
     /// Its name.
     pub name: &'a str,
     /// Sending station's callsign.
     pub station: &'a str,
+    /// Type hint, such as a MIME type. May be empty.
+    pub type_hint: &'a str,
     /// Compress with zstd when that makes it smaller.
     pub compress: bool,
     /// Sign with this key.
@@ -213,9 +242,6 @@ pub struct OutgoingBroadcast {
     format: BroadcastFormat,
     next: u64,
     total: u64,
-    /// Leading packets of block 0 that hold the station's callsign.
-    id_symbols: u64,
-    overs: u64,
     sequence: u8,
 }
 
@@ -226,46 +252,39 @@ impl OutgoingBroadcast {
     ///
     /// If the name, station or contents are not valid, or too large.
     pub fn new(request: &BroadcastRequest<'_>) -> Result<Self, BroadcastError> {
-        let (data, flags) = build(
+        let prepared = build(
             request.contents,
             request.name,
             request.station,
             BuildOptions {
                 compress: request.compress,
                 signing_key: request.signing_key,
+                type_hint: request.type_hint,
             },
         )
         .map_err(BroadcastError::Data)?;
-        let t = request.format.symbol_size();
         let sender =
-            Sender::new(request.transfer_id, &data, flags, t).map_err(BroadcastError::Layout)?;
-        // The transfer data starts with 14 bytes of fixed fields, then
-        // the name and the station, each after a length byte.
-        let id_end = 14 + 1 + request.name.len() + 1 + request.station.len();
-        let id_symbols = id_end.div_ceil(t).min(sender.layout().block_symbols(0)) as u64;
+            Sender::new(&prepared, request.format.info_bytes()).map_err(BroadcastError::Send)?;
         let total = sender.packets_for(request.repair_percent);
         Ok(Self {
             sender,
             format: request.format,
             next: 0,
             total,
-            id_symbols,
-            overs: 0,
             sequence: 0,
         })
     }
 
-    /// Packets the whole broadcast sends, apart from the repeated
-    /// identification packets.
+    /// Data packets the whole broadcast sends, apart from the metadata.
     #[must_use]
     pub fn packets(&self) -> u64 {
         self.total
     }
 
-    /// The transfer's identifier.
+    /// The file ID.
     #[must_use]
-    pub fn transfer_id(&self) -> u32 {
-        self.sender.transfer_id()
+    pub fn file_id(&self) -> u32 {
+        self.sender.file_id()
     }
 
     /// Whether every over has been taken.
@@ -274,37 +293,75 @@ impl OutgoingBroadcast {
         self.next >= self.total
     }
 
-    /// The frames of the next over.
+    /// The frames of the next over: the metadata, then data packets,
+    /// with the metadata again after every [`META_INTERVAL`] of them.
     pub fn next_over(&mut self, profile: &Profile, codes: &mut FrameCodes) -> Vec<TxFrame> {
         let unit = self.format.info_bytes();
-        let per_packet = units::units_for(self.sender.packet_len(), unit);
         let budget = MAX_OVER_FRAMES * BLOCKS_PER_FRAME;
-        let mut stream = Vec::new();
-        let mut packet = Vec::new();
-        if self.overs > 0 {
-            let blocks = self.sender.layout().blocks() as u64;
-            for esi in 0..self.id_symbols {
-                packet.clear();
-                self.sender.packet(esi * blocks, &mut packet);
-                units::push_packet(&packet, unit, &mut stream);
+        let segments = self.sender.meta_packets();
+        let mut stream = Vec::with_capacity(budget * unit);
+        let mut since_meta = META_INTERVAL;
+        while self.next < self.total {
+            let need = if since_meta == META_INTERVAL {
+                segments + 1
+            } else {
+                1
+            };
+            if stream.len() / unit + need > budget {
+                break;
             }
-        }
-        while self.next < self.total && stream.len() / unit + per_packet <= budget {
-            packet.clear();
-            self.sender.packet(self.next, &mut packet);
-            units::push_packet(&packet, unit, &mut stream);
+            if since_meta == META_INTERVAL {
+                for i in 0..segments {
+                    self.sender.meta_packet(i, &mut stream);
+                }
+                since_meta = 0;
+            }
+            self.sender.data_packet(self.next, &mut stream);
             self.next += 1;
+            since_meta += 1;
         }
-        self.overs += 1;
         stream
             .chunks(unit * BLOCKS_PER_FRAME)
             .map(|chunk| {
-                let frame = codes.encode_frame(profile, self.format, self.sequence, chunk);
+                let frame = codes.encode_frame(
+                    profile,
+                    self.format,
+                    FrameType::Broadcast,
+                    self.sequence,
+                    chunk,
+                );
                 self.sequence = self.sequence.wrapping_add(1);
                 frame
             })
             .collect()
     }
+}
+
+/// The frames of an over that sends `datagram` `copies` times, in
+/// `format`.
+///
+/// # Errors
+///
+/// [`BroadcastError::TooLong`] if the datagram does not fit one frame
+/// of [`BLOCKS_PER_FRAME`] codewords.
+pub fn datagram_over(
+    datagram: &Datagram,
+    format: BroadcastFormat,
+    copies: usize,
+    profile: &Profile,
+    codes: &mut FrameCodes,
+) -> Result<Vec<TxFrame>, BroadcastError> {
+    let unit = format.info_bytes();
+    let blocks = datagram.encoded_len().div_ceil(unit);
+    if blocks > BLOCKS_PER_FRAME {
+        return Err(BroadcastError::TooLong);
+    }
+    let mut bytes = vec![0u8; blocks * unit];
+    if !datagram.encode(&mut bytes) {
+        return Err(BroadcastError::TooLong);
+    }
+    let frame = codes.encode_frame(profile, format, FrameType::Datagram, 0, &bytes);
+    Ok(vec![frame; copies.max(1)])
 }
 
 /// Counts from a [`BroadcastReceiver`].
@@ -318,35 +375,27 @@ pub struct BroadcastRxStats {
     pub failed: u64,
     /// Packets passed to the fountain decoder.
     pub packets: u64,
-    /// Transfers finished, readable or not.
+    /// Files finished, readable or not.
     pub transfers: u64,
+    /// Datagram frames taken in.
+    pub datagram_frames: u64,
+    /// Datagrams read whole.
+    pub datagrams: u64,
 }
 
-/// Receives broadcasts from PHY frames.
-#[derive(Clone, Debug)]
+/// Receives broadcasts and datagrams from PHY frames.
+#[derive(Clone, Debug, Default)]
 pub struct BroadcastReceiver {
     codes: FrameCodes,
-    deframers: [Deframer; 2],
     receiver: Receiver,
     stats: BroadcastRxStats,
 }
 
-impl Default for BroadcastReceiver {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl BroadcastReceiver {
-    /// A receiver with no transfers under way.
+    /// A receiver with no files under way.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            codes: FrameCodes::new(),
-            deframers: BroadcastFormat::ALL.map(|f| Deframer::new(f.info_bytes())),
-            receiver: Receiver::new(),
-            stats: BroadcastRxStats::default(),
-        }
+        Self::default()
     }
 
     /// Counts so far.
@@ -356,64 +405,70 @@ impl BroadcastReceiver {
     }
 
     /// Take in `frame` if it is a broadcast frame, decoding it through
-    /// `decoder`, and append the transfers it finishes to `out`.
-    /// Returns whether it was a broadcast frame.
+    /// `decoder`, and append the files it finishes to `out`. Returns
+    /// whether it was a broadcast frame.
     pub fn push(
         &mut self,
         frame: &RxFrame,
         decoder: &mut dyn CodewordDecoder,
         out: &mut Vec<Completed>,
     ) -> bool {
-        let Some(format) = BroadcastFormat::of(&frame.header) else {
+        if frame.header.frame_type != FrameType::Broadcast {
             return false;
-        };
+        }
         self.stats.frames += 1;
-        let code = self.codes.code(format).clone();
-        let n = code.codeword_bits();
-        let k = code.info_bytes();
-        let blocks = usize::from(frame.header.blocks);
-        if frame.llrs.len() != n * blocks {
+        let Some((info, ok)) = self.codes.decode_frame(frame, decoder) else {
             return true;
-        }
-        let mut llrs = vec![0.0f32; frame.llrs.len()];
-        if self
-            .codes
-            .interleaver(n, blocks)
-            .deinterleave(&frame.llrs, &mut llrs)
-            .is_err()
-        {
-            return true;
-        }
-        let mut info = vec![0u8; blocks * k];
-        let mut ok = vec![false; blocks];
-        decoder.decode(&code, &llrs, &mut info, &mut ok);
-        let mut packet = Vec::new();
+        };
+        let k = info.len() / ok.len();
         for (unit, &good) in info.chunks_exact(k).zip(&ok) {
             self.stats.codewords += 1;
             if !good {
                 self.stats.failed += 1;
+                continue;
             }
-            packet.clear();
-            if self.deframers[format.index()].push(unit, good, &mut packet) {
-                self.stats.packets += 1;
-                if let Ok(Some(done)) = self.receiver.push(&packet) {
-                    self.stats.transfers += 1;
-                    out.push(done);
-                }
+            self.stats.packets += 1;
+            if let Ok(Some(done)) = self.receiver.push(unit) {
+                self.stats.transfers += 1;
+                out.push(done);
             }
         }
         true
+    }
+
+    /// Read the datagram in `frame` if it is a datagram frame, decoding
+    /// it through `decoder`. Returns `None` for other frames, and
+    /// `Some(None)` for a datagram frame that did not decode.
+    pub fn datagram(
+        &mut self,
+        frame: &RxFrame,
+        decoder: &mut dyn CodewordDecoder,
+    ) -> Option<Option<Datagram>> {
+        if frame.header.frame_type != FrameType::Datagram {
+            return None;
+        }
+        self.stats.datagram_frames += 1;
+        let Some((info, ok)) = self.codes.decode_frame(frame, decoder) else {
+            return Some(None);
+        };
+        let datagram = ok
+            .iter()
+            .all(|&good| good)
+            .then(|| Datagram::decode(&info))
+            .flatten();
+        self.stats.datagrams += u64::from(datagram.is_some());
+        Some(datagram)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes, OutgoingBroadcast,
-        BLOCKS_PER_FRAME, MAX_OVER_FRAMES,
+        datagram_over, BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes,
+        OutgoingBroadcast, BLOCKS_PER_FRAME, MAX_DATAGRAM, MAX_OVER_FRAMES,
     };
-    use thalweg_link::LocalDecoder;
-    use thalweg_phy::{Profile, RxFrame};
+    use thalweg_link::{Callsign, Datagram, LocalDecoder};
+    use thalweg_phy::{FrameType, Profile, RxFrame};
 
     /// What a perfect receiver would hand on for `frame`.
     fn perfect(frame: &thalweg_link::TxFrame) -> RxFrame {
@@ -435,12 +490,21 @@ mod tests {
         (0..len).map(|i| (i * 37 % 251) as u8).collect()
     }
 
-    #[test]
-    fn formats_are_not_session_formats() {
-        let profile = Profile::WIDE_2300;
-        for mode in thalweg_link::MODES.iter().chain([&thalweg_link::CONTROL]) {
-            assert_eq!(BroadcastFormat::of(&mode.header(&profile, 0)), None);
+    fn request(file: &[u8], format: BroadcastFormat) -> BroadcastRequest<'_> {
+        BroadcastRequest {
+            contents: file,
+            name: "notes.bin",
+            station: "N0CALL",
+            type_hint: "",
+            compress: false,
+            signing_key: None,
+            format,
+            repair_percent: 30,
         }
+    }
+
+    #[test]
+    fn formats_hold_whole_packets() {
         assert_eq!(BroadcastFormat::Robust.info_bytes(), 144);
         assert_eq!(BroadcastFormat::Fast.info_bytes(), 96);
     }
@@ -450,17 +514,7 @@ mod tests {
         let profile = Profile::WIDE_2300;
         for format in BroadcastFormat::ALL {
             let file = contents(9000);
-            let mut tx = OutgoingBroadcast::new(&BroadcastRequest {
-                transfer_id: 77,
-                contents: &file,
-                name: "notes.bin",
-                station: "N0CALL",
-                compress: false,
-                signing_key: None,
-                format,
-                repair_percent: 30,
-            })
-            .unwrap();
+            let mut tx = OutgoingBroadcast::new(&request(&file, format)).unwrap();
             let mut codes = FrameCodes::new();
             let mut rx = BroadcastReceiver::new();
             let mut decoder = LocalDecoder::new(20);
@@ -471,11 +525,12 @@ mod tests {
                 let frames = tx.next_over(&profile, &mut codes);
                 assert!(frames.len() <= MAX_OVER_FRAMES);
                 overs += 1;
-                for (i, frame) in frames.iter().enumerate() {
+                for frame in &frames {
+                    assert_eq!(frame.header.frame_type, FrameType::Broadcast);
                     assert!(usize::from(frame.header.blocks) <= BLOCKS_PER_FRAME);
-                    // Lose one frame in five.
+                    // Lose one frame in five, the first of an over too.
                     lost += 1;
-                    if lost % 5 == 0 && i > 0 {
+                    if lost % 5 == 0 {
                         continue;
                     }
                     assert!(rx.push(&perfect(frame), &mut decoder, &mut done));
@@ -483,6 +538,7 @@ mod tests {
             }
             assert!(overs > 1);
             assert_eq!(done.len(), 1, "{format:?}");
+            assert_eq!(done[0].file_id, tx.file_id());
             let got = done[0].result.as_ref().unwrap();
             assert_eq!(got.contents, file);
             assert_eq!(got.station, "N0CALL");
@@ -491,24 +547,13 @@ mod tests {
     }
 
     #[test]
-    fn later_overs_start_with_the_callsign() {
+    fn every_over_starts_with_the_callsign() {
         let profile = Profile::WIDE_2300;
         let file = contents(20_000);
-        let mut tx = OutgoingBroadcast::new(&BroadcastRequest {
-            transfer_id: 5,
-            contents: &file,
-            name: "a.bin",
-            station: "K1AMXT",
-            compress: false,
-            signing_key: None,
-            format: BroadcastFormat::Robust,
-            repair_percent: 10,
-        })
-        .unwrap();
+        let mut tx = OutgoingBroadcast::new(&request(&file, BroadcastFormat::Robust)).unwrap();
         let mut codes = FrameCodes::new();
         let first = tx.next_over(&profile, &mut codes);
         let second = tx.next_over(&profile, &mut codes);
-        // The first codeword of each over is the same packet.
         let n = 2304;
         let lead = |frames: &[thalweg_link::TxFrame]| {
             let blocks = usize::from(frames[0].header.blocks);
@@ -517,6 +562,38 @@ mod tests {
             il.deinterleave(&frames[0].bits, &mut words).unwrap();
             words[..n].to_vec()
         };
+        // The first codeword of each over is the same metadata packet.
         assert_eq!(lead(&first), lead(&second));
+    }
+
+    #[test]
+    fn a_datagram_fits_one_frame_of_either_format() {
+        let profile = Profile::WIDE_2300;
+        let mut codes = FrameCodes::new();
+        let mut rx = BroadcastReceiver::new();
+        let mut decoder = LocalDecoder::new(20);
+        for format in BroadcastFormat::ALL {
+            let d = Datagram {
+                from: Callsign::new("N0CALL").unwrap(),
+                to: None,
+                port: 3,
+                data: vec![0x41; MAX_DATAGRAM],
+            };
+            let frames = datagram_over(&d, format, 2, &profile, &mut codes).unwrap();
+            assert_eq!(frames.len(), 2);
+            for frame in &frames {
+                assert_eq!(frame.header.frame_type, FrameType::Datagram);
+                let got = rx.datagram(&perfect(frame), &mut decoder);
+                assert_eq!(got, Some(Some(d.clone())));
+                let mut done = Vec::new();
+                assert!(!rx.push(&perfect(frame), &mut decoder, &mut done));
+            }
+            let long = Datagram {
+                data: vec![0; MAX_DATAGRAM + 1],
+                ..d
+            };
+            let fits = datagram_over(&long, format, 1, &profile, &mut codes).is_ok();
+            assert_eq!(fits, format == BroadcastFormat::Robust);
+        }
     }
 }

@@ -11,8 +11,8 @@
 //! | kind | message           | fields after the kind byte                          |
 //! |------|-------------------|-----------------------------------------------------|
 //! | 0    | fill              | none, and no CRC: the all-zero codeword             |
-//! | 1    | connect request   | version, session, from call, to call, top mode      |
-//! | 2    | connect accept    | version, session, from call, to call, first mode    |
+//! | 1    | connect request   | session, from call, to call, top mode               |
+//! | 2    | connect accept    | session, from call, to call, first mode             |
 //! | 3    | data              | session, flags, offset (4), length, bytes           |
 //! | 4    | acknowledgement   | session, burst, decoded map (8), prefix (4), mode, SNR, flags |
 //! | 5    | disconnect        | session, from call, to call                          |
@@ -40,8 +40,6 @@ use alloc::vec::Vec;
 use crate::callsign::Callsign;
 use crate::crc::crc16;
 
-/// Protocol version sent in the handshake.
-pub const VERSION: u8 = 2;
 /// Bytes of a data message that are not stream data: kind, session,
 /// flags, offset, length and CRC.
 pub const DATA_OVERHEAD: usize = 10;
@@ -85,8 +83,6 @@ pub enum Message {
     Fill,
     /// Asks a station for a session.
     Connect {
-        /// Protocol version.
-        version: u8,
         /// Session number chosen by the caller.
         session: u8,
         /// Calling station.
@@ -98,8 +94,6 @@ pub enum Message {
     },
     /// Accepts a session.
     Accept {
-        /// Protocol version.
-        version: u8,
         /// Session number.
         session: u8,
         /// Called station.
@@ -177,33 +171,23 @@ impl Message {
         let ok = match self {
             Self::Fill => return true,
             Self::Connect {
-                version,
                 session,
                 from,
                 to,
                 top_mode,
             } => {
                 w.byte(CONNECT)
-                    && w.byte(*version)
                     && w.byte(*session)
                     && w.call(from)
                     && w.call(to)
                     && w.byte(*top_mode)
             }
             Self::Accept {
-                version,
                 session,
                 from,
                 to,
                 mode,
-            } => {
-                w.byte(ACCEPT)
-                    && w.byte(*version)
-                    && w.byte(*session)
-                    && w.call(from)
-                    && w.call(to)
-                    && w.byte(*mode)
-            }
+            } => w.byte(ACCEPT) && w.byte(*session) && w.call(from) && w.call(to) && w.byte(*mode),
             Self::Data {
                 session,
                 offset,
@@ -270,14 +254,12 @@ impl Message {
         let mut r = Reader { buf: body, pos: 0 };
         let message = match r.byte()? {
             CONNECT => Self::Connect {
-                version: r.byte()?,
                 session: r.byte()?,
                 from: r.call()?,
                 to: r.call()?,
                 top_mode: r.byte()?,
             },
             ACCEPT => Self::Accept {
-                version: r.byte()?,
                 session: r.byte()?,
                 from: r.call()?,
                 to: r.call()?,
@@ -397,7 +379,7 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ack, Message, DATA_OVERHEAD, VERSION};
+    use super::{Ack, Message, DATA_OVERHEAD};
     use crate::callsign::Callsign;
 
     fn calls() -> (Callsign, Callsign) {
@@ -412,14 +394,12 @@ mod tests {
         vec![
             Message::Fill,
             Message::Connect {
-                version: VERSION,
                 session: 7,
                 from: a,
                 to: b,
                 top_mode: 9,
             },
             Message::Accept {
-                version: VERSION,
                 session: 7,
                 from: b,
                 to: a,
@@ -502,6 +482,81 @@ mod tests {
             bytes: vec![1; info_len - DATA_OVERHEAD + 1],
         };
         assert!(!too_long.encode(&mut info));
+    }
+
+    fn hex(lines: &[&str]) -> Vec<u8> {
+        lines
+            .iter()
+            .flat_map(|l| l.split_whitespace())
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    }
+
+    /// Test vectors from `docs/on-air-format.md`.
+    #[test]
+    fn matches_the_documented_vectors() {
+        let (a, b) = calls();
+        let vectors = [
+            (
+                Message::Connect {
+                    session: 7,
+                    from: a,
+                    to: b,
+                    top_mode: 9,
+                },
+                hex(&[
+                    "01 07 4E 30 43 41 4C 4C 00 00 00 00 4B 31 41 4D",
+                    "58 54 00 00 00 00 09 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 AB 80",
+                ]),
+            ),
+            (
+                Message::Ack(Ack {
+                    session: 7,
+                    burst: 3,
+                    decoded: 0x0F,
+                    prefix: 1200,
+                    mode: 4,
+                    snr_half_db: -9,
+                    wants_turn: true,
+                    has_data: false,
+                }),
+                hex(&[
+                    "04 07 03 00 00 00 00 00 00 00 0F 00 00 04 B0 04",
+                    "F7 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 1A 30",
+                ]),
+            ),
+            (
+                Message::Ident { from: b },
+                hex(&[
+                    "07 4B 31 41 4D 58 54 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 0C F9",
+                ]),
+            ),
+            (
+                Message::Data {
+                    session: 7,
+                    offset: 1200,
+                    bytes: b"QTC 1 FN31".to_vec(),
+                },
+                hex(&[
+                    "03 07 00 00 00 04 B0 0A 51 54 43 20 31 20 46 4E",
+                    "33 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+                    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 60 E0",
+                ]),
+            ),
+        ];
+        for (message, bytes) in vectors {
+            let mut info = vec![0u8; bytes.len()];
+            assert!(message.encode(&mut info));
+            assert_eq!(info, bytes, "{message:?}");
+            assert_eq!(Message::decode(&bytes), Some(message));
+        }
     }
 
     #[test]

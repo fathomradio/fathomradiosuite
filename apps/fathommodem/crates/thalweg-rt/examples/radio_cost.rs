@@ -47,12 +47,14 @@ fn frames(seconds: f64) -> Vec<f32> {
     let mut seq = 0u8;
     while (audio.len() as f64) < seconds * f64::from(AUDIO_RATE) {
         let header = FrameHeader {
+            frame_type: thalweg_phy::FrameType::ArqData,
             profile: ProfileId::Wide2300,
             modulation: Modulation::Qpsk,
             rate: Some(Rate::R1_2),
             block_size: BlockSize::Long,
             blocks: 4,
             sequence: seq,
+            redundancy: 0,
         };
         let bits: Vec<bool> = (0..header.payload_bits()).map(|i| i % 3 == 0).collect();
         tx.modulate(&header, &bits, &mut audio).unwrap();

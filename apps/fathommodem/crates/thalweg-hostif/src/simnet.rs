@@ -306,10 +306,8 @@ mod tests {
         let mut channel = ChannelConfig::clean(thalweg_phy::AUDIO_RATE);
         channel.snr_db = Some(snr_db);
         let mut net = SimNet::new(channel, 3, 0).unwrap();
-        for (i, c) in calls.iter().enumerate() {
-            let mut config = EngineConfig::new(call(c));
-            config.id_seed = 1000 * (i as u32 + 1);
-            net.add(Engine::new(config).unwrap());
+        for c in calls {
+            net.add(Engine::new(EngineConfig::new(call(c))).unwrap());
         }
         net
     }
@@ -443,25 +441,28 @@ mod tests {
     fn datagrams_reach_the_station_they_are_for() {
         let mut net = net(15.0, &["N0CALL", "K1AMXT", "DL1AMXT"]);
         net.engine_mut(0)
-            .datagram(Addressee::Station(call("K1AMXT")), b"e2e4", Some(1))
+            .datagram(Addressee::Station(call("K1AMXT")), 3, b"e2e4", Some(1))
             .unwrap();
         net.engine_mut(1)
-            .datagram(Addressee::All, b"hello all", None)
+            .datagram(Addressee::All, 0, b"hello all", None)
             .unwrap();
         let events = run(&mut net, 120_000);
         assert!(events[0].contains(&HostEvent::Sent { tag: Some(1) }));
-        let got = |i: usize| -> Vec<(String, Vec<u8>)> {
+        let got = |i: usize| -> Vec<(Callsign, u8, Vec<u8>)> {
             events[i]
                 .iter()
                 .filter_map(|e| match e {
-                    HostEvent::Datagram { from, data, .. } => Some((from.clone(), data.clone())),
+                    HostEvent::Datagram {
+                        from, port, data, ..
+                    } => Some((*from, *port, data.clone())),
                     _ => None,
                 })
                 .collect()
         };
-        assert_eq!(got(1), [("N0CALL".to_string(), b"e2e4".to_vec())]);
-        assert_eq!(got(0), [("K1AMXT".to_string(), b"hello all".to_vec())]);
-        assert_eq!(got(2), [("K1AMXT".to_string(), b"hello all".to_vec())]);
+        // Each arrives once, though each was sent twice.
+        assert_eq!(got(1), [(call("N0CALL"), 3, b"e2e4".to_vec())]);
+        assert_eq!(got(0), [(call("K1AMXT"), 0, b"hello all".to_vec())]);
+        assert_eq!(got(2), [(call("K1AMXT"), 0, b"hello all".to_vec())]);
         assert_eq!(net.engine(2).datagrams_for_others, 1);
         // Only two overs were needed, one per datagram.
         assert_eq!(net.log().len(), 2);
@@ -490,7 +491,7 @@ mod tests {
         e.send(call("K1AMXT"), vec![1; 500], Some(1)).unwrap();
         e.broadcast_file("list.txt", b"one two three", false, Some(2))
             .unwrap();
-        assert!(e.broadcast_file("@x", b"", false, None).is_err());
+        assert!(e.broadcast_file("a/x", b"", false, None).is_err());
         let events = run(&mut net, 600_000);
         let delivered = events[0]
             .iter()

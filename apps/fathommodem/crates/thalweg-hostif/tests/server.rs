@@ -16,16 +16,12 @@ use thalweg_sim::ChannelConfig;
 fn server() -> Server {
     let mut channel = ChannelConfig::clean(thalweg_phy::AUDIO_RATE);
     channel.snr_db = Some(20.0);
-    let station = |call: &str, seed: u32| {
-        let mut engine = EngineConfig::new(Callsign::new(call).unwrap());
-        engine.id_seed = seed;
-        StationSetup {
-            engine,
-            base_port: 0,
-        }
+    let station = |call: &str| StationSetup {
+        engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        base_port: 0,
     };
-    let mut config = ServerConfig::new(station("N0CALL", 10).engine, 0, channel);
-    config.stations = vec![station("N0CALL", 10), station("K1AMXT", 20)];
+    let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
+    config.stations = vec![station("N0CALL"), station("K1AMXT")];
     config.speed = 40.0;
     start(config).unwrap()
 }
@@ -92,7 +88,7 @@ fn native_clients_exchange_datagrams() {
     a.until_text("{\"event\":\"sent\",\"id\":\"m1\"}");
     let text = b.until_text("\"event\":\"datagram\"");
     assert!(
-        text.contains(r#""from":"N0CALL","to":"K1AMXT","text":"e2e4""#),
+        text.contains(r#""from":"N0CALL","to":"K1AMXT","port":0,"text":"e2e4""#),
         "{text}"
     );
     a.send(b"{\"op\":\"fly\",\"id\":2}\n");

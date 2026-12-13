@@ -100,7 +100,7 @@ impl Profile {
         center_hz: 1500,
         sync_period: 64,
         sync_repeats: 6,
-        header_symbols: 2,
+        header_symbols: 3,
         guard_len: 64,
     };
 

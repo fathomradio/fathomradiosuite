@@ -92,13 +92,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
-use thalweg_fec::BlockSize;
-use thalweg_phy::{Profile, RxFrame};
+use thalweg_phy::{FrameType, Profile, RxFrame};
 
 use crate::callsign::Callsign;
 use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKind, Transmission};
 use crate::error::LinkError;
-use crate::message::{Ack, Message, VERSION};
+use crate::message::{Ack, Message};
 use crate::mode::{
     next_mode, snr_ceiling, BurstQuality, CodeId, Mode, BURST_TARGET_MS, CONTROL, MODES, TOP_MODE,
 };
@@ -795,7 +794,6 @@ impl Station {
         }
         c.tries += 1;
         let message = Message::Connect {
-            version: VERSION,
             session: c.session,
             from: self.config.call,
             to: c.remote,
@@ -1202,8 +1200,12 @@ impl Station {
         }
         let (control, data): (Vec<&RxFrame>, Vec<&RxFrame>) = frames
             .iter()
-            .filter(|f| f.header.rate.is_some())
-            .partition(|f| f.header.block_size == BlockSize::Short);
+            .filter(|f| {
+                f.header.rate.is_some()
+                    && f.header.redundancy == 0
+                    && matches!(f.header.frame_type, FrameType::ArqData | FrameType::Control)
+            })
+            .partition(|f| f.header.frame_type == FrameType::Control);
         if let State::Connected(s) = &mut self.state {
             s.last_activity = now;
             if let Some(f) = control.iter().chain(&data).next() {
@@ -1270,12 +1272,11 @@ impl Station {
         let reply_due = now + self.config.turnaround_ms;
         match message {
             Message::Connect {
-                version,
                 session,
                 from,
                 to,
                 top_mode,
-            } if to == me && version == VERSION => {
+            } if to == me => {
                 let fresh = match &self.state {
                     State::Idle => true,
                     State::Connected(s) => {
@@ -1315,7 +1316,6 @@ impl Station {
                     due: reply_due,
                     kind: OverKind::Accept,
                     messages: vec![Message::Accept {
-                        version: VERSION,
                         session,
                         from: me,
                         to: from,

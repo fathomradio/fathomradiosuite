@@ -614,12 +614,14 @@ mod tests {
         let mut audio = Vec::new();
         for seq in 0..n {
             let header = FrameHeader {
+                frame_type: thalweg_phy::FrameType::ArqData,
                 profile: ProfileId::Wide2300,
                 modulation: Modulation::Qpsk,
                 rate: Some(Rate::R1_2),
                 block_size: BlockSize::Short,
                 blocks: 1,
                 sequence: seq as u8,
+                redundancy: 0,
             };
             let bits: Vec<bool> = (0..header.payload_bits()).map(|i| i % 3 == 0).collect();
             tx.modulate(&header, &bits, &mut audio).unwrap();

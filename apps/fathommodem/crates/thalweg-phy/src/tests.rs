@@ -8,7 +8,9 @@ use thalweg_dsp::{Complex32, Fft, Window};
 use thalweg_fec::{BlockSize, Rate};
 
 use crate::tx::{frame_len, PaprControl};
-use crate::{FrameHeader, Modulation, Profile, ProfileId, Receiver, RxFrame, Transmitter};
+use crate::{
+    FrameHeader, FrameType, Modulation, Profile, ProfileId, Receiver, RxFrame, Transmitter,
+};
 
 /// Small deterministic generator for test bits and noise.
 struct Rng(u64);
@@ -37,12 +39,14 @@ impl Rng {
 
 fn header(modulation: Modulation, blocks: u8, sequence: u8) -> FrameHeader {
     FrameHeader {
+        frame_type: FrameType::ArqData,
         profile: ProfileId::Wide2300,
         modulation,
         rate: Some(Rate::R1_2),
         block_size: BlockSize::Short,
         blocks,
         sequence,
+        redundancy: 0,
     }
 }
 
@@ -223,7 +227,8 @@ fn clipping_limits_the_peaks() {
     audio.clear();
     tx.modulate(&h, &bits, &mut audio).unwrap();
     let clipped = tx.last_papr().papr_db();
-    assert!(unclipped > 9.0, "{unclipped}");
+    assert!(unclipped > 8.5, "{unclipped}");
+    assert!(unclipped - clipped > 1.0, "{unclipped} {clipped}");
     assert!(clipped < 8.0, "{clipped}");
     // The audio peak stays well inside full scale.
     let peak = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));

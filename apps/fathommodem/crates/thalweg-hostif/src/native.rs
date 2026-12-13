@@ -14,7 +14,7 @@
 //! | `status`    |                                            | session state, queue, listen setting  |
 //! | `mycall`    | `call`                                     | sets the callsign while idle          |
 //! | `listen`    | `on`                                       | whether to answer connect requests    |
-//! | `datagram`  | `to` (`*` or a call), `text` or `base64`   | one unacknowledged message            |
+//! | `datagram`  | `to` (`*` or a call), `text` or `base64`, optional `port` (0-255) | one unacknowledged message |
 //! | `send`      | `to`, `text` or `base64`                   | acknowledged data, in its own session or the one up with `to` |
 //! | `connect`   | `to`, optional `text` or `base64`          | opens a session that stays up         |
 //! | `write`     | `text` or `base64`                         | adds data to the session that is up   |
@@ -57,6 +57,8 @@ pub enum Request {
     Datagram {
         /// Who it is for.
         to: Addressee,
+        /// Which program or message type it is for.
+        port: u8,
         /// The message.
         data: Vec<u8>,
     },
@@ -175,6 +177,14 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
             to: field(&value, "to")
                 .and_then(|t| Addressee::parse(t).ok_or_else(|| "bad address".to_string()))
                 .map_err(fail)?,
+            port: match value.get("port") {
+                None => 0,
+                Some(v) => v
+                    .as_f64()
+                    .filter(|p| p.fract() == 0.0 && (0.0..=255.0).contains(p))
+                    .map(|p| p as u8)
+                    .ok_or_else(|| fail("bad port".to_string()))?,
+            },
             data: payload(&value).map_err(fail)?,
         },
         "send" => Request::Send {
@@ -317,18 +327,19 @@ pub fn event(event: &HostEvent, id: Option<&Value>) -> String {
         HostEvent::Datagram {
             from,
             to,
+            port,
             data,
-            signature: s,
         } => {
             f.push(("from".into(), from.as_str().into()));
             f.push(("to".into(), to.as_str().into()));
+            f.push(("port".into(), u64::from(*port).into()));
             bytes_fields(data, &mut f);
-            f.push(("signature".into(), signature(s)));
             "datagram"
         }
         HostEvent::File(file) => {
             f.push(("from".into(), file.station.as_str().into()));
             f.push(("name".into(), file.name.as_str().into()));
+            f.push(("type".into(), file.type_hint.as_str().into()));
             f.push(("compressed".into(), file.compressed.into()));
             f.push(("signature".into(), signature(&file.signature)));
             bytes_fields(&file.contents, &mut f);
@@ -354,7 +365,6 @@ mod tests {
     use super::{error, event, parse_request, reply, Request};
     use crate::engine::{Addressee, HostEvent};
     use crate::json::Value;
-    use thalweg_broadcast::SignatureStatus;
     use thalweg_link::Callsign;
 
     #[test]
@@ -366,6 +376,7 @@ mod tests {
             r,
             Request::Datagram {
                 to: Addressee::Station(Callsign::new("K1AMXT").unwrap()),
+                port: 0,
                 data: b"e2e4".to_vec()
             }
         );
@@ -378,11 +389,12 @@ mod tests {
                 data: vec![0, 1, 2]
             }
         );
-        let (r, _) = parse_request(r#"{"op":"datagram","to":"*","text":""}"#).unwrap();
+        let (r, _) = parse_request(r#"{"op":"datagram","to":"*","port":9,"text":""}"#).unwrap();
         assert_eq!(
             r,
             Request::Datagram {
                 to: Addressee::All,
+                port: 9,
                 data: vec![]
             }
         );
@@ -420,6 +432,8 @@ mod tests {
             r#"{"op":"send","to":"??","text":"x"}"#,
             r#"{"op":"datagram","to":"K1AMXT","text":"x","base64":"eA=="}"#,
             r#"{"op":"datagram","to":"K1AMXT","base64":"!"}"#,
+            r#"{"op":"datagram","to":"K1AMXT","port":256,"text":"x"}"#,
+            r#"{"op":"datagram","to":"K1AMXT","port":1.5,"text":"x"}"#,
             r#"{"op":"listen"}"#,
             r#"{"op":"write"}"#,
             r#"{"op":"connect","text":"x"}"#,
@@ -437,14 +451,14 @@ mod tests {
         );
         assert_eq!(error(None, "busy"), r#"{"reply":"error","error":"busy"}"#);
         let e = HostEvent::Datagram {
-            from: "N0CALL".into(),
+            from: Callsign::new("N0CALL").unwrap(),
             to: Addressee::All,
+            port: 4,
             data: b"hi".to_vec(),
-            signature: SignatureStatus::Unsigned,
         };
         assert_eq!(
             event(&e, None),
-            r#"{"event":"datagram","from":"N0CALL","to":"*","text":"hi","base64":"aGk=","signature":"unsigned"}"#
+            r#"{"event":"datagram","from":"N0CALL","to":"*","port":4,"text":"hi","base64":"aGk="}"#
         );
         assert_eq!(
             event(&HostEvent::Sent { tag: Some(1) }, Some(&id)),

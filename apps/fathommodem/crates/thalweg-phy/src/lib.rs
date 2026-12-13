@@ -17,7 +17,7 @@
 //!    detection, coarse timing and the fractional frequency offset;
 //! 2. a reference symbol of known QPSK on every carrier, for timing,
 //!    the whole frequency offset and the first channel estimate;
-//! 3. two header symbols carrying the [`FrameHeader`] in BPSK, protected
+//! 3. three header symbols carrying the [`FrameHeader`] in BPSK, protected
 //!    by a rate 1/2 convolutional code;
 //! 4. the payload symbols, with a pilot on every fourth carrier and the
 //!    band edges;
@@ -45,7 +45,7 @@ mod symbols;
 pub mod tx;
 
 pub use error::PhyError;
-pub use header::FrameHeader;
+pub use header::{FrameHeader, FrameType};
 pub use modulation::Modulation;
 pub use profile::{Profile, ProfileId, AUDIO_RATE};
 pub use rx::{Receiver, RxFrame};
