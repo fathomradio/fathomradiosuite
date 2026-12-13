@@ -25,10 +25,12 @@
 //!
 //! Control messages go out in the [`CONTROL`] format, on the robust
 //! low-SNR profile. Once the session is up and the other station is
-//! heard at [`FAST_CONTROL_MIN_SNR_DB`] or better, acknowledgements,
-//! turn, break and identification messages go out in the shorter
-//! [`FAST_CONTROL`] format instead, each one twice in the same frame
-//! (see [`CONTROL_COPIES`]).
+//! heard at [`FAST_CONTROL_MIN_SNR_DB`] or better, or at
+//! [`FAST_CONTROL_CLEAN_SNR_DB`] or better after clean data bursts,
+//! acknowledgements, turn, break and identification messages go out in
+//! the shorter [`FAST_CONTROL`] format instead, each one twice in the
+//! same frame (see [`CONTROL_COPIES`]). A control message that goes
+//! unanswered puts the rest of the session back on [`CONTROL`].
 //!
 //! 1. The caller sends a connect request with both callsigns, in the
 //!    control format, and repeats it until accepted or out of tries.
@@ -103,8 +105,8 @@ use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKi
 use crate::error::LinkError;
 use crate::message::{Ack, Message};
 use crate::mode::{
-    next_mode, snr_ceiling, BurstQuality, CodeId, Mode, BURST_TARGET_MS, CONTROL, FAST_CONTROL,
-    FAST_CONTROL_MIN_SNR_DB, MODES, TOP_MODE,
+    snr_ceiling, BurstQuality, CodeId, Mode, RateControl, BURST_TARGET_MS, CONTROL, FAST_CONTROL,
+    FAST_CONTROL_CLEAN_BURSTS, FAST_CONTROL_CLEAN_SNR_DB, FAST_CONTROL_MIN_SNR_DB, MODES, TOP_MODE,
 };
 use crate::ranges::RangeSet;
 
@@ -272,6 +274,9 @@ pub struct LinkStats {
     pub breaks: u64,
     /// Data bursts sent in each mode.
     pub bursts_per_mode: [u64; MODES.len()],
+    /// Probes asked for: bursts this station asked the other one to
+    /// send one mode above the SNR ceiling.
+    pub probes: u64,
 }
 
 /// A codeword of stream data, kept until it is acknowledged.
@@ -372,11 +377,13 @@ struct Inbound {
     last_burst: Option<u8>,
     slots: Vec<SlotState>,
     slots_code: Option<CodeId>,
+    rate: RateControl,
 }
 
 impl Inbound {
     fn new(top_mode: u8) -> Self {
         Self {
+            rate: RateControl::new(),
             top_mode,
             base: 0,
             buffer: Vec::new(),
@@ -527,6 +534,9 @@ pub struct Station {
     /// or the other station repeated what it answered. Every control
     /// frame until the session ends is in [`CONTROL`].
     control_lost: bool,
+    /// Data bursts received in a row in this session in which every
+    /// codeword decoded the first time it was sent.
+    clean_bursts: u32,
     events: Vec<Event>,
     stats: LinkStats,
 }
@@ -557,6 +567,7 @@ impl Station {
             next_session: 1,
             heard_snr: None,
             control_lost: false,
+            clean_bursts: 0,
             events: Vec::new(),
             stats: LinkStats::default(),
         })
@@ -651,6 +662,7 @@ impl Station {
         self.next_session = self.next_session.wrapping_add(1);
         self.heard_snr = None;
         self.control_lost = false;
+        self.clean_bursts = 0;
         self.state = State::Calling(Calling {
             remote,
             session,
@@ -954,10 +966,11 @@ impl Station {
     }
 
     /// Mode of the other station's first burst after a turn, from the
-    /// SNR of the last over heard from it.
+    /// SNR of the last over heard from it and what probing has shown of
+    /// that direction.
     fn turn_mode(&self, s: &Session) -> u8 {
         s.last_snr
-            .map_or(0, |snr| snr_ceiling(snr, 0))
+            .map_or(0, |snr| s.inbound.rate.first_mode(snr))
             .min(s.inbound.top_mode)
     }
 
@@ -1154,13 +1167,15 @@ impl Station {
 
     /// The control format for an over of `kind`: [`FAST_CONTROL`] once
     /// the other station is heard at [`FAST_CONTROL_MIN_SNR_DB`] or
-    /// better, unless the over is a connect request or a control
-    /// message of this session has gone unanswered; [`CONTROL`]
-    /// otherwise.
+    /// better, or at [`FAST_CONTROL_CLEAN_SNR_DB`] or better after
+    /// [`FAST_CONTROL_CLEAN_BURSTS`] clean data bursts in a row, unless
+    /// the over is a connect request or a control message of this
+    /// session has gone unanswered; [`CONTROL`] otherwise.
     fn control_mode(&self, kind: OverKind) -> Mode {
-        let good = self
-            .heard_snr
-            .is_some_and(|snr| snr >= FAST_CONTROL_MIN_SNR_DB);
+        let clean = self.clean_bursts >= FAST_CONTROL_CLEAN_BURSTS;
+        let good = self.heard_snr.is_some_and(|snr| {
+            snr >= FAST_CONTROL_MIN_SNR_DB || (clean && snr >= FAST_CONTROL_CLEAN_SNR_DB)
+        });
         if kind != OverKind::Connect && good && !self.control_lost {
             FAST_CONTROL
         } else {
@@ -1325,6 +1340,7 @@ impl Station {
                 };
                 if fresh {
                     self.control_lost = false;
+                    self.clean_bursts = 0;
                 }
                 let top = top_mode.min(self.config.top_mode).min(TOP_MODE);
                 let mode = snr_ceiling(snr_db, 0).min(top);
@@ -1716,7 +1732,16 @@ impl Station {
             slots: slots.len(),
             failed,
         };
-        let next = next_mode(mode_index as u8, &quality, r.top_mode);
+        let next = r.rate.next(mode_index as u8, &quality, r.top_mode);
+        if r.rate.probing().is_some() {
+            self.stats.probes += 1;
+        }
+        let first_try = !repeat && combined.iter().all(|&c| !c);
+        if failed == 0 && first_try {
+            self.clean_bursts = self.clean_bursts.saturating_add(1);
+        } else {
+            self.clean_bursts = 0;
+        }
         let mut decoded = 0u64;
         for (i, s) in slots.iter().enumerate().take(64) {
             if matches!(s, SlotState::Decoded) {
