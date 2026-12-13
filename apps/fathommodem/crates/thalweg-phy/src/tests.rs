@@ -497,3 +497,85 @@ fn block_size_does_not_change_the_result_with_a_clock_offset() {
     assert_eq!(whole.len(), 2);
     assert_eq!(whole, parts);
 }
+
+/// Two 64-QAM frames after `lead_in` samples of noise, at 30 dB SNR,
+/// under a carrier at `freq` hertz, `level_db` above the signal, keyed
+/// on and off every 60 ms when `keyed`. Returns the audio, the headers
+/// and the bits sent.
+fn under_a_carrier(
+    lead_in: usize,
+    freq: f64,
+    level_db: f64,
+    keyed: bool,
+) -> (Vec<f32>, Vec<(FrameHeader, Vec<bool>)>) {
+    let mut rng = Rng(4242);
+    let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+    let mut audio = vec![0.0; lead_in];
+    let mut sent = Vec::new();
+    for seq in 0..2u8 {
+        let h = header(Modulation::Qam64, 4, seq);
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+        sent.push((h, bits));
+    }
+    audio.extend(std::iter::repeat_n(0.0, 2000));
+    let power = mean_power(&audio[lead_in..audio.len() - 2000]);
+    add_noise(&mut audio, power, 30.0, &mut rng);
+    let amplitude = (2.0 * power * 10f64.powf(level_db / 10.0)).sqrt();
+    let element = 480;
+    let mut on = true;
+    for (t, x) in audio.iter_mut().enumerate() {
+        if keyed && t % element == 0 {
+            on = rng.bit();
+        }
+        if on {
+            *x += (amplitude * (TAU * freq * t as f64 / 8000.0).cos()) as f32;
+        }
+    }
+    (audio, sent)
+}
+
+#[test]
+fn notches_remove_a_strong_carrier_between_the_ofdm_carriers() {
+    // 20 dB above the whole signal, half way between two OFDM carriers,
+    // so without the notch it spreads over the band.
+    let (audio, sent) = under_a_carrier(16_000, 1515.0, 20.0, false);
+    let frames = receive(&audio);
+    assert_eq!(frames.len(), 2);
+    for (frame, (h, bits)) in frames.iter().zip(&sent) {
+        assert_eq!(frame.header, *h);
+        let e = errors(frame, bits);
+        assert!(e * 100 < bits.len(), "{e} errors");
+    }
+    let mut rx = Receiver::new(Profile::WIDE_2300);
+    rx.set_notch(false);
+    assert!(!rx.notch_enabled());
+    let mut without = Vec::new();
+    rx.push(&audio, &mut without);
+    assert!(without.is_empty(), "{} frames", without.len());
+}
+
+#[test]
+fn notches_keep_a_keyed_carrier_to_a_few_ofdm_carriers() {
+    let (audio, sent) = under_a_carrier(16_000, 1210.0, 10.0, true);
+    let frames = receive(&audio);
+    assert_eq!(frames.len(), 2);
+    for (frame, (h, bits)) in frames.iter().zip(&sent) {
+        assert_eq!(frame.header, *h);
+        let e = errors(frame, bits);
+        assert!(e * 10 < bits.len(), "{e} errors");
+    }
+}
+
+#[test]
+fn block_size_does_not_change_the_result_with_notches() {
+    let (audio, _) = under_a_carrier(9_000, 2071.0, 20.0, false);
+    let whole = receive(&audio);
+    let mut rx = Receiver::new(Profile::WIDE_2300);
+    let mut parts = Vec::new();
+    for chunk in audio.chunks(131) {
+        rx.push(chunk, &mut parts);
+    }
+    assert_eq!(whole.len(), 2);
+    assert_eq!(whole, parts);
+}

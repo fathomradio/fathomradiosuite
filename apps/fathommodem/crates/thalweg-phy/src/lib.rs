@@ -46,6 +46,7 @@ pub mod error;
 mod frontend;
 pub mod header;
 pub mod modulation;
+mod notch;
 pub mod pn;
 pub mod profile;
 pub mod rx;

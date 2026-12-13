@@ -247,6 +247,10 @@ struct SimArgs {
     /// Element length of keyed carriers, in milliseconds.
     #[arg(long, value_name = "MS", default_value_t = 60.0)]
     keyed_element_ms: f64,
+    /// Turn off the OFDM receiver's notch filters for strong carriers in
+    /// the band, to measure what they do.
+    #[arg(long)]
+    no_notch: bool,
     /// Bits sent at each SNR point.
     #[arg(long, default_value_t = 20_000)]
     bits: usize,
@@ -505,6 +509,7 @@ impl SimModem {
                     clip_db: args.papr_clip_db.0,
                     ..PaprControl::default()
                 };
+                settings.notch = !args.no_notch;
                 match args.fec.0 {
                     Some(rate) => Self::CodedOfdm(Box::new(
                         CodedOfdm::new(settings, rate, args.ldpc_iterations)
@@ -548,8 +553,9 @@ impl SimModem {
             let clip = s.papr.clip_db.map_or("no PAPR clipping".to_string(), |db| {
                 format!("PAPR clipped at {db} dB")
             });
+            let notch = if s.notch { "" } else { ", notch off" };
             format!(
-                "OFDM {:.0} Hz, {}, {:.0} bit/s raw, {} blocks of {} bits per frame ({:.2} s), {clip}",
+                "OFDM {:.0} Hz, {}, {:.0} bit/s raw, {} blocks of {} bits per frame ({:.2} s), {clip}{notch}",
                 s.profile.occupied_bandwidth_hz(),
                 s.modulation.name(),
                 s.raw_bit_rate(),
@@ -1068,6 +1074,7 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
             clip_db: args.papr_clip_db.0,
             ..PaprControl::default()
         };
+        session.notch = !args.no_notch;
         for station in [&mut session.caller, &mut session.called] {
             station.turnaround_ms = args.session.turnaround_ms;
             station.top_mode = args.session.top_mode;

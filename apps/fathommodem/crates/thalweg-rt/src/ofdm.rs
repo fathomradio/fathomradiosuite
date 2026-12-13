@@ -38,6 +38,8 @@ pub struct OfdmSettings {
     pub blocks: u8,
     /// Peak-to-average power control.
     pub papr: PaprControl,
+    /// Whether the receiver notches strong carriers out of the band.
+    pub notch: bool,
 }
 
 impl OfdmSettings {
@@ -50,6 +52,7 @@ impl OfdmSettings {
             block_size,
             blocks,
             papr: PaprControl::default(),
+            notch: true,
         }
     }
 
@@ -131,6 +134,17 @@ impl OfdmSoftReceiver {
             audio: Vec::new(),
             stats: FrameStats::default(),
         }
+    }
+
+    /// Turn the receiver's notch filters for strong carriers on or off.
+    pub fn set_notch(&mut self, enabled: bool) {
+        self.receiver.set_notch(enabled);
+    }
+
+    fn for_settings(settings: &OfdmSettings) -> Self {
+        let mut receiver = Self::new(settings.profile);
+        receiver.set_notch(settings.notch);
+        receiver
     }
 
     /// Frame counts so far.
@@ -227,7 +241,7 @@ impl StreamingModem for OfdmModem {
 
     fn receiver(&self) -> OfdmHardReceiver {
         OfdmHardReceiver {
-            inner: OfdmSoftReceiver::new(self.settings.profile),
+            inner: OfdmSoftReceiver::for_settings(&self.settings),
             llrs: Vec::new(),
         }
     }
@@ -315,7 +329,7 @@ impl CodedModem for CodedOfdm {
     }
 
     fn soft_receiver(&self) -> OfdmSoftReceiver {
-        OfdmSoftReceiver::new(self.settings.profile)
+        OfdmSoftReceiver::for_settings(&self.settings)
     }
 
     fn air_bits(&self, bit_count: usize) -> usize {
