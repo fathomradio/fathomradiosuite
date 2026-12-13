@@ -7,7 +7,8 @@
 //!
 //! - [`ldpc`]: quasi-cyclic LDPC codes at rates 1/2, 2/3, 3/4 and 5/6,
 //!   in three block lengths, with a linear-time encoder and a layered
-//!   min-sum decoder.
+//!   min-sum decoder. Each code can add up to three increments of extra
+//!   parity for a codeword that failed to decode.
 //! - [`interleave`]: spreads coded bits over several codewords and
 //!   scrambles their order within each one, so a fade or a burst of
 //!   interference does not wipe out a run of bits of one codeword.
@@ -31,7 +32,7 @@ pub mod ldpc;
 
 pub use error::FecError;
 pub use interleave::Interleaver;
-pub use ldpc::{BlockSize, DecodeResult, Decoder, LdpcCode, Rate};
+pub use ldpc::{BlockSize, DecodeResult, Decoder, LdpcCode, Rate, MAX_INCREMENTS};
 
 #[cfg(test)]
 mod tests {

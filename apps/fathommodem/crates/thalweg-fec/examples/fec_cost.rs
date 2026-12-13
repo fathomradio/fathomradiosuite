@@ -13,7 +13,7 @@
 
 use std::time::Instant;
 
-use thalweg_fec::{BlockSize, Decoder, LdpcCode, Rate};
+use thalweg_fec::{BlockSize, Decoder, LdpcCode, Rate, MAX_INCREMENTS};
 
 struct Noise(u64);
 
@@ -45,7 +45,9 @@ struct Point {
 }
 
 fn run_point(code: &LdpcCode, eb_n0_db: f64, words: usize, noise: &mut Noise) -> Point {
-    let es_n0 = 10f64.powf(eb_n0_db / 10.0) * code.rate().value();
+    // Information bits per channel bit, counting every increment.
+    let overall = code.info_bits() as f64 / code.codeword_bits() as f64;
+    let es_n0 = 10f64.powf(eb_n0_db / 10.0) * overall;
     let sigma = (1.0 / (2.0 * es_n0)).sqrt();
     let mut decoder = Decoder::new(code);
     let mut info = vec![0u8; code.info_bytes()];
@@ -155,6 +157,38 @@ fn main() {
                 encode_mbps,
                 per_iter,
                 decode_mbps,
+                eb_n0
+            );
+        }
+    }
+
+    println!();
+    println!("Decoding with every increment of extra parity, n = 2304, one core");
+    println!(
+        "{:<5} {:>5} {:>14} {:>14} {:>8} {:>14}",
+        "rate", "incr", "us/iter/word", "us/word", "iter", "at Eb/N0 dB"
+    );
+    // Near where a tenth of the words fail, from `increment_gain`.
+    let thresholds: [(Rate, [f64; 4]); 4] = [
+        (Rate::R1_2, [1.6, 0.8, 0.5, 0.4]),
+        (Rate::R2_3, [2.1, 1.0, 0.6, 0.4]),
+        (Rate::R3_4, [2.6, 1.1, 0.6, 0.3]),
+        (Rate::R5_6, [3.3, 1.2, 0.6, 0.3]),
+    ];
+    for (rate, points) in thresholds {
+        let (num, den) = rate.fraction();
+        for increments in 0..=MAX_INCREMENTS {
+            let code = LdpcCode::with_increments(rate, BlockSize::Long, increments).expect("code");
+            let eb_n0 = points[increments];
+            let n_words = words.max(200);
+            let p = run_point(&code, eb_n0, n_words, &mut noise);
+            println!(
+                "{:<5} {:>5} {:>14.2} {:>14.1} {:>8.2} {:>14.1}",
+                format!("{num}/{den}"),
+                increments,
+                p.decode_s / p.iterations.max(1) as f64 * 1e6,
+                p.decode_s / n_words as f64 * 1e6,
+                p.iterations as f64 / n_words as f64,
                 eb_n0
             );
         }

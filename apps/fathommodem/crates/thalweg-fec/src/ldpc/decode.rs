@@ -342,6 +342,69 @@ mod tests {
         }
     }
 
+    /// BPSK LLRs for `word` at `es_n0_db` per channel bit, with bits
+    /// from `skip` onward erased.
+    fn channel_es(
+        word: &[u8],
+        bits: usize,
+        es_n0_db: f64,
+        skip: usize,
+        noise: &mut Noise,
+    ) -> Vec<f32> {
+        let sigma = (1.0 / (2.0 * 10f64.powf(es_n0_db / 10.0))).sqrt();
+        (0..bits)
+            .map(|i| {
+                if i >= skip {
+                    return 0.0;
+                }
+                let x = if (word[i / 8] >> (7 - i % 8)) & 1 == 0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let y = x + sigma * noise.gaussian();
+                (2.0 * y / (sigma * sigma)) as f32
+            })
+            .collect()
+    }
+
+    /// Where the first transmission alone fails, one increment of extra
+    /// parity is enough, and an increment that never arrived (all zero)
+    /// does no harm.
+    #[test]
+    fn extra_parity_rescues_a_failed_word() {
+        let mut noise = Noise(0x5151_2026_0007_0003);
+        for rate in Rate::ALL {
+            let first = LdpcCode::new(rate, BlockSize::Medium);
+            let code = LdpcCode::with_increments(rate, BlockSize::Medium, 2).expect("code");
+            let n = code.increment_bits();
+            let mut alone = Decoder::new(&first);
+            let mut extended = Decoder::new(&code);
+            let mut out = vec![0; code.info_bytes()];
+            for seed in 0..3 {
+                let data = info(&code, seed);
+                let mut word = vec![0; code.codeword_bytes()];
+                code.encode(&data, &mut word).expect("encode");
+                // Well below where the first transmission alone decodes.
+                let snr = 10.0 * (2f64.powf(2.0 * rate.value()) - 1.0).log10() - 4.0;
+                let llrs = channel_es(&word, 2 * n, snr, 2 * n, &mut noise);
+                let result = alone.decode(&llrs[..n], &mut out).expect("decode");
+                assert!(!result.converged || out != data, "{rate:?} seed {seed}");
+                let mut with_extra = llrs.clone();
+                with_extra.resize(code.codeword_bits(), 0.0);
+                let result = extended.decode(&with_extra, &mut out).expect("decode");
+                assert!(result.converged, "{rate:?} seed {seed}");
+                assert_eq!(out, data, "{rate:?} seed {seed}");
+                // Increment 1 lost, increment 2 received.
+                let mut gap = channel_es(&word, code.codeword_bits(), snr + 3.0, 3 * n, &mut noise);
+                gap[n..2 * n].fill(0.0);
+                let result = extended.decode(&gap, &mut out).expect("decode");
+                assert!(result.converged, "{rate:?} seed {seed} gap");
+                assert_eq!(out, data, "{rate:?} seed {seed} gap");
+            }
+        }
+    }
+
     #[test]
     fn hopeless_input_reports_failure() {
         let code = LdpcCode::new(Rate::R5_6, BlockSize::Short);
