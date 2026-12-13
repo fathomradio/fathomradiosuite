@@ -809,10 +809,24 @@ fn control_frames_use_the_robust_profile_unless_the_link_is_good() {
         assert_eq!(profile, expect, "{kind:?}");
     }
     // On a poor one every control frame does.
-    let poor = control_profiles(2.0, &[]);
+    let poor = control_profiles(1.0, &[]);
     for &(_, kind, profile) in poor.iter().filter(|o| control(o.1)) {
         assert_eq!(profile, ProfileId::Robust2300, "{kind:?}");
     }
+    // Below the usual SNR, acknowledgements switch to the short format
+    // once two bursts in a row have decoded in full.
+    let clean = control_profiles(4.0, &[]);
+    let acks: Vec<_> = clean
+        .iter()
+        .filter(|o| o.1 == OverKind::Ack)
+        .map(|o| o.2)
+        .collect();
+    assert!(acks.len() > 3, "{acks:?}");
+    assert_eq!(acks[0], ProfileId::Robust2300);
+    assert!(
+        acks[2..].iter().all(|&p| p == ProfileId::Wide2300),
+        "{acks:?}"
+    );
     // Once an acknowledgement is lost, the rest of the session's control
     // frames from that station are robust.
     let lost = control_profiles(30.0, &[1]);

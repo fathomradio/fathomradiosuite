@@ -91,7 +91,7 @@ The sequence number's meaning depends on the frame type:
 These frames belong to a connected session between two stations. Each codeword's information bytes hold one link message. Control frames come in two formats, both BPSK with rate 1/2 short codewords:
 
 - Robust: on the robust profile, each message once, with its extra parity. Connect, connect accept, disconnect and disconnect accept messages always use it, and so does every other control frame unless the link is good.
-- Fast: on the 2300 Hz profile, each message twice in a row, so a receiver adds up both copies' soft values before decoding. A station in a session may use it for acknowledgement, turn, break and identification messages when it hears the other station well (the reference implementation's rule: a reported SNR of 8 dB or more on the last frame heard, and no control message of the session lost so far).
+- Fast: on the 2300 Hz profile, each message twice in a row, so a receiver adds up both copies' soft values before decoding. A station in a session may use it for acknowledgement, turn, break and identification messages when it hears the other station well (the reference implementation's rule: no control message of the session lost so far, and a reported SNR on the last frame heard of 8 dB or more, or of 2 dB or more once its last two data bursts received each decoded in full the first time).
 
 A receiver tells the two apart by the header's profile field. ARQ data frames use a mode from the ladder below and carry data messages.
 
