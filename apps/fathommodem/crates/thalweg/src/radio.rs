@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! Radio settings on the command line: the sound card, push-to-talk
+//! through rigctld, and the `audio-devices` and `rig-status` commands.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use clap::{Args, ValueEnum};
+use thalweg_audio::DeviceConfig;
+use thalweg_rig::ptt::{NoPtt, Ptt, PttSwitch, RigctldPtt};
+use thalweg_rig::rigctld::{Client, Managed, PttSource, RigctldConfig};
+use thalweg_rt::radio::RadioConfig;
+use thalweg_rt::{RuntimeConfig, Threading};
+
+/// How the transmitter is keyed.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PttKind {
+    /// Through rigctld: one already running (--rigctld), or one Thalweg
+    /// starts for the radio (--rig-model).
+    Rigctld,
+    /// Not keyed by Thalweg: the radio keys itself from the audio.
+    Vox,
+}
+
+/// Sound card settings.
+#[derive(Args, Clone)]
+pub struct AudioArgs {
+    /// Sound card for both directions: an ALSA name such as `default`
+    /// (the desktop's sound server), `pipewire`, `pulse`, or
+    /// `plughw:CARD=Device,DEV=0`. See `thalweg audio-devices`.
+    #[arg(long, value_name = "DEVICE")]
+    pub audio: Option<String>,
+    /// Sound card input from the radio, if not --audio.
+    #[arg(long, value_name = "DEVICE")]
+    pub audio_in: Option<String>,
+    /// Sound card output to the radio, if not --audio.
+    #[arg(long, value_name = "DEVICE")]
+    pub audio_out: Option<String>,
+    /// Sound card sample rate; the modem converts to its own.
+    #[arg(long, value_name = "HZ", default_value_t = 48_000)]
+    pub audio_rate: u32,
+    /// Sound card buffering, in milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 100)]
+    pub audio_latency_ms: u64,
+}
+
+impl AudioArgs {
+    /// Whether any sound card was named.
+    pub fn any(&self) -> bool {
+        self.audio.is_some() || self.audio_in.is_some() || self.audio_out.is_some()
+    }
+
+    fn device(&self, name: Option<&String>, what: &str) -> Result<DeviceConfig, String> {
+        let name = name.or(self.audio.as_ref()).ok_or_else(|| {
+            format!("choose the sound card {what} with --audio or --audio-{what}")
+        })?;
+        let mut config = DeviceConfig::new(name);
+        config.rate = self.audio_rate;
+        config.latency = Duration::from_millis(self.audio_latency_ms);
+        Ok(config)
+    }
+}
+
+/// Radio control settings.
+#[derive(Args, Clone)]
+pub struct RigArgs {
+    /// rigctld already running, as host:port.
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:4532")]
+    pub rigctld: SocketAddr,
+    /// Start rigctld for this Hamlib radio model (see `rigctl -l`), and
+    /// stop it on exit. It listens on 127.0.0.1 at the --rigctld port.
+    #[arg(long, value_name = "N")]
+    pub rig_model: Option<u32>,
+    /// Serial port of the radio, or host:port of a radio on the network,
+    /// for --rig-model.
+    #[arg(long, value_name = "PORT")]
+    pub rig_device: Option<String>,
+    /// Serial speed for --rig-model; the model's default if not given.
+    #[arg(long, value_name = "BAUD")]
+    pub rig_baud: Option<u32>,
+    /// CI-V address for --rig-model, such as 0x94.
+    #[arg(long, value_name = "ADDR")]
+    pub rig_civaddr: Option<String>,
+    /// How rigctld keys the radio, for --rig-model: RIG (a CAT command),
+    /// DTR, RTS, CM108, GPIO, GPION, PARALLEL or NONE.
+    #[arg(long, value_name = "TYPE")]
+    pub rig_ptt_type: Option<String>,
+    /// Device whose line keys the radio, for a PTT type other than RIG.
+    #[arg(long, value_name = "PORT")]
+    pub rig_ptt_device: Option<String>,
+    /// Other Hamlib settings for --rig-model, as name=value,name=value.
+    #[arg(long, value_name = "SETTINGS")]
+    pub rig_conf: Option<String>,
+    /// The rigctld program, if it is not on PATH.
+    #[arg(long, value_name = "PATH")]
+    pub rigctld_path: Option<String>,
+}
+
+impl RigArgs {
+    /// Start rigctld if a model was given. `None` when using one that
+    /// is already running.
+    fn managed(&self) -> Result<Option<Managed>, String> {
+        let Some(model) = self.rig_model else {
+            if self.rig_device.is_some()
+                || self.rig_baud.is_some()
+                || self.rig_civaddr.is_some()
+                || self.rig_ptt_type.is_some()
+                || self.rig_ptt_device.is_some()
+                || self.rig_conf.is_some()
+            {
+                return Err("the --rig-* settings need --rig-model".to_string());
+            }
+            return Ok(None);
+        };
+        if !self.rigctld.ip().is_loopback() {
+            return Err(
+                "a rigctld Thalweg starts listens on 127.0.0.1; give --rigctld 127.0.0.1:PORT"
+                    .to_string(),
+            );
+        }
+        let config = RigctldConfig {
+            model,
+            device: self.rig_device.clone().unwrap_or_default(),
+            baud: self.rig_baud.unwrap_or(0),
+            civaddr: self.rig_civaddr.clone().unwrap_or_default(),
+            ptt_type: self.rig_ptt_type.clone().unwrap_or_default(),
+            ptt_device: self.rig_ptt_device.clone().unwrap_or_default(),
+            extra: self.rig_conf.clone().unwrap_or_default(),
+            port: self.rigctld.port(),
+            program: self.rigctld_path.clone().unwrap_or_default(),
+        };
+        let managed = Managed::start(&config, Duration::from_secs(15))?;
+        if !managed.started_here() {
+            eprintln!(
+                "a rigctld already answers on {}; using it as it is",
+                managed.addr()
+            );
+        }
+        Ok(Some(managed))
+    }
+}
+
+/// Everything about the radio for `serve`.
+#[derive(Args, Clone)]
+pub struct RadioArgs {
+    #[command(flatten)]
+    pub audio: AudioArgs,
+    /// How to key the transmitter. Needed for a radio: Thalweg only
+    /// transmits when told how.
+    #[arg(long, value_enum)]
+    pub ptt: Option<PttKind>,
+    #[command(flatten)]
+    pub rig: RigArgs,
+    /// Key with the radio's data (rear) audio input selected, on radios
+    /// that tell it apart (Hamlib's `T 3`).
+    #[arg(long)]
+    pub ptt_data: bool,
+    /// Time from keying to the start of the audio, in milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 100)]
+    pub ptt_lead_ms: u64,
+    /// Time from the end of the audio to unkeying, in milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 20)]
+    pub ptt_tail_ms: u64,
+    /// Longest time the transmitter may stay keyed, in seconds; a
+    /// watchdog unkeys it after that, whatever else happens.
+    #[arg(long, value_name = "S", default_value_t = 45)]
+    pub max_tx_s: u64,
+    /// Transmit audio level, 0 to 1. Set the radio's input level so its
+    /// ALC barely moves at 1.
+    #[arg(long, value_name = "LEVEL", default_value_t = 1.0)]
+    pub tx_level: f32,
+    /// Time from the end of an over heard to the start of the answer, in
+    /// milliseconds; covers both radios switching between receive and
+    /// transmit.
+    #[arg(long, value_name = "MS", default_value_t = 600)]
+    pub turnaround_ms: u64,
+}
+
+/// A radio ready to start, and the rigctld it may need.
+pub struct Radio {
+    pub config: RadioConfig,
+    pub rigctld: Option<Managed>,
+    pub summary: String,
+}
+
+impl RadioArgs {
+    /// Open the sound card and set up push-to-talk.
+    pub fn open(&self, single_thread: bool) -> Result<Radio, String> {
+        let ptt_kind = self
+            .ptt
+            .ok_or("choose how to key the radio with --ptt rigctld or --ptt vox (or use --sim)")?;
+        if !(0.0..=1.0).contains(&self.tx_level) {
+            return Err("--tx-level must be from 0 to 1".to_string());
+        }
+        if self.max_tx_s == 0 {
+            return Err("--max-tx-s must be above zero".to_string());
+        }
+        let input = self.audio.device(self.audio.audio_in.as_ref(), "in")?;
+        let output = self.audio.device(self.audio.audio_out.as_ref(), "out")?;
+        let capture =
+            thalweg_audio::open_capture(&input).map_err(|e| format!("sound card input: {e}"))?;
+        let playback =
+            thalweg_audio::open_playback(&output).map_err(|e| format!("sound card output: {e}"))?;
+        let (ptt, rigctld): (Box<dyn Ptt>, Option<Managed>) = match ptt_kind {
+            PttKind::Vox => {
+                if self.rig.rig_model.is_some() {
+                    return Err("--rig-model needs --ptt rigctld".to_string());
+                }
+                (Box::new(NoPtt), None)
+            }
+            PttKind::Rigctld => {
+                let managed = self.rig.managed()?;
+                let addr = managed.as_ref().map_or(self.rig.rigctld, Managed::addr);
+                let source = if self.ptt_data {
+                    PttSource::Data
+                } else {
+                    PttSource::Default
+                };
+                let ptt = RigctldPtt::connect(addr, source).map_err(|e| {
+                    format!("{e}; start rigctld for the radio, or give --rig-model")
+                })?;
+                (Box::new(ptt), managed)
+            }
+        };
+        let max_key = Duration::from_secs(self.max_tx_s);
+        let switch = PttSwitch::new(ptt, max_key)
+            .map_err(|e| format!("cannot make sure the radio is unkeyed: {e}"))?;
+        let summary = format!(
+            "radio: input {} and output {} at {} Hz; PTT: {}; keyed for at most {} s",
+            input.name,
+            output.name,
+            self.audio.audio_rate,
+            switch.describe(),
+            self.max_tx_s
+        );
+        let mut config = RadioConfig::new(capture, playback, switch);
+        config.ptt_lead = Duration::from_millis(self.ptt_lead_ms);
+        config.ptt_tail = Duration::from_millis(self.ptt_tail_ms);
+        config.tx_gain = self.tx_level;
+        config.runtime = RuntimeConfig {
+            threading: if single_thread {
+                Threading::Single
+            } else {
+                Threading::Threaded
+            },
+            ..RuntimeConfig::default()
+        };
+        Ok(Radio {
+            config,
+            rigctld,
+            summary,
+        })
+    }
+}
+
+/// `audio-devices`: list sound cards.
+pub fn list_devices() -> Result<(), String> {
+    let devices = thalweg_audio::devices().map_err(|e| e.to_string())?;
+    if devices.is_empty() {
+        println!("no sound devices found");
+        return Ok(());
+    }
+    for d in devices {
+        let dir = match (d.input, d.output) {
+            (true, true) => "in/out",
+            (true, false) => "in",
+            (false, true) => "out",
+            (false, false) => "-",
+        };
+        if d.description.is_empty() {
+            println!("{:<7} {}", dir, d.name);
+        } else {
+            println!("{:<7} {}  ({})", dir, d.name, d.description);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Args)]
+pub struct RigStatusArgs {
+    #[command(flatten)]
+    pub rig: RigArgs,
+}
+
+/// `rig-status`: ask the radio for its frequency, mode and PTT state,
+/// without keying it.
+pub fn rig_status(args: &RigStatusArgs) -> Result<(), String> {
+    let managed = args.rig.managed()?;
+    let addr = managed.as_ref().map_or(args.rig.rigctld, Managed::addr);
+    let mut client = Client::connect(addr).map_err(|e| e.to_string())?;
+    let freq = client.frequency().map_err(|e| e.to_string())?;
+    println!("rigctld at {addr}");
+    println!("frequency {:.0} Hz", freq);
+    match client.mode() {
+        Ok((mode, width)) => println!("mode {mode}, passband {width} Hz"),
+        Err(e) => println!("mode: {e}"),
+    }
+    match client.ptt() {
+        Ok(on) => println!("transmitting: {}", if on { "yes" } else { "no" }),
+        Err(e) => println!("PTT state: {e}"),
+    }
+    drop(managed);
+    Ok(())
+}
+
+/// Let go of the transmitter and stop rigctld on Ctrl-C, termination
+/// and panics.
+pub fn install_safety() {
+    thalweg_rig::release_on_panic();
+    let _ = ctrlc::set_handler(|| {
+        thalweg_rig::shutdown();
+        eprintln!("stopped; the radio is unkeyed");
+        std::process::exit(130);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct T {
+        #[command(flatten)]
+        radio: RadioArgs,
+    }
+
+    fn parse(args: &[&str]) -> RadioArgs {
+        T::try_parse_from(std::iter::once("t").chain(args.iter().copied()))
+            .unwrap()
+            .radio
+    }
+
+    #[test]
+    fn a_radio_needs_a_ptt_choice_and_a_sound_card() {
+        let e = parse(&["--audio", "null"]).open(false).err().unwrap();
+        assert!(e.contains("--ptt"), "{e}");
+        let e = parse(&["--ptt", "vox"]).open(false).err().unwrap();
+        assert!(e.contains("--audio"), "{e}");
+    }
+
+    #[test]
+    fn rig_settings_need_a_model() {
+        let e = parse(&["--ptt", "rigctld", "--rig-device", "/dev/ttyUSB0"])
+            .rig
+            .managed()
+            .err()
+            .unwrap();
+        assert!(e.contains("--rig-model"), "{e}");
+    }
+
+    #[test]
+    fn levels_are_checked() {
+        let e = parse(&["--audio", "null", "--ptt", "vox", "--tx-level", "2"])
+            .open(false)
+            .err()
+            .unwrap();
+        assert!(e.contains("--tx-level"), "{e}");
+    }
+
+    #[test]
+    fn rigctld_must_answer() {
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let addr = format!("127.0.0.1:{port}");
+        let args = parse(&["--audio", "null", "--ptt", "rigctld", "--rigctld", &addr]);
+        if let Err(e) = args.open(false) {
+            assert!(e.contains("rigctld") || e.contains("sound card"), "{e}");
+        } else {
+            panic!("opened a radio with no rigctld");
+        }
+    }
+
+    #[test]
+    fn a_fake_rigctld_keys_nothing_and_reports_status() {
+        let fake = thalweg_rig::rigctld::fake::FakeRigctld::start();
+        let args = RigStatusArgs {
+            rig: parse(&["--rigctld", &fake.addr().to_string()]).rig,
+        };
+        rig_status(&args).unwrap();
+        assert!(fake.state().commands.iter().all(|c| !c.starts_with('T')));
+    }
+}

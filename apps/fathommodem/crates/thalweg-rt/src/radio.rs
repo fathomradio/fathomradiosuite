@@ -1,0 +1,754 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! A radio: sound card capture and playback, and push-to-talk.
+//!
+//! [`RadioIo`] runs the receive chain as a live pipeline (see
+//! [`crate::run`]): capture, conversion to the modem's rate, the OFDM
+//! receiver, and hand-off. Capture never waits for the rest, so a slow
+//! decode never loses audio; overruns are reported as
+//! [`RadioEvent::Overrun`]. The frames of each over heard are handed on
+//! together once the over has ended.
+//!
+//! Transmitting runs on a thread of its own, which owns the playback
+//! device and the [`PttSwitch`]: it keys, waits for the radio to switch
+//! over, plays the over, waits for the sound card to empty, and unkeys.
+//! The switch's watchdog ends any key that runs past its limit, and the
+//! audio stops with it. While transmitting, and briefly after, the
+//! receiver hears silence instead of the radio, so it does not decode
+//! the station's own signal.
+//!
+//! The device rate is converted to and from [`AUDIO_RATE`] here, so any
+//! rate the card supports works.
+
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use thalweg_audio::{Capture, Playback};
+use thalweg_dsp::Resampler;
+use thalweg_phy::tx::frame_len;
+use thalweg_phy::{Profile, Receiver as OfdmReceiver, RxFrame, AUDIO_RATE};
+use thalweg_rig::ptt::PttSwitch;
+
+use crate::cpu::thread_cpu_time;
+use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig};
+use crate::stage::{Source, Stage};
+
+/// Audio after the last frame of an over, with no new frame starting,
+/// before the over counts as ended, in milliseconds. Longer than the
+/// receiver takes to notice the next frame's preamble.
+const OVER_GAP_MS: u64 = 250;
+/// Overs waiting to be played.
+const TX_QUEUE: usize = 4;
+/// Playback is written in pieces this long, so a watchdog trip or a stop
+/// cuts the audio short.
+const TX_CHUNK: Duration = Duration::from_millis(50);
+
+/// Calls the station's modem thread when there is something for it.
+pub type Waker = Box<dyn Fn() + Send + Sync>;
+
+/// Radio settings.
+pub struct RadioConfig {
+    /// Sound card input from the radio.
+    pub capture: Box<dyn Capture>,
+    /// Sound card output to the radio.
+    pub playback: Box<dyn Playback>,
+    /// Push-to-talk.
+    pub ptt: PttSwitch,
+    /// Time from keying to the start of the audio, for the radio to
+    /// switch to transmit.
+    pub ptt_lead: Duration,
+    /// Time from the end of the audio to unkeying.
+    pub ptt_tail: Duration,
+    /// Time after unkeying that the receiver still hears silence, while
+    /// the radio switches back to receive.
+    pub rx_holdoff: Duration,
+    /// Capture block length.
+    pub block: Duration,
+    /// Gain applied to the transmitted audio, 0 to 1.
+    pub tx_gain: f32,
+    /// Threads of the receive chain.
+    pub runtime: RuntimeConfig,
+}
+
+impl RadioConfig {
+    /// Settings with the usual timings: 100 ms lead, 20 ms tail, 150 ms
+    /// receive holdoff, 20 ms capture blocks, full transmit level.
+    #[must_use]
+    pub fn new(capture: Box<dyn Capture>, playback: Box<dyn Playback>, ptt: PttSwitch) -> Self {
+        Self {
+            capture,
+            playback,
+            ptt,
+            ptt_lead: Duration::from_millis(100),
+            ptt_tail: Duration::from_millis(20),
+            rx_holdoff: Duration::from_millis(150),
+            block: Duration::from_millis(20),
+            tx_gain: 1.0,
+            runtime: RuntimeConfig::default(),
+        }
+    }
+}
+
+/// Something worth logging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RadioEvent {
+    /// The capture queue filled, or drained again; no audio was lost.
+    Overrun(OverrunEvent),
+    /// The sound card lost input samples before they could be read.
+    CaptureLost(String),
+    /// Capture failed and receiving stopped.
+    CaptureFailed(String),
+    /// The radio could not be keyed or unkeyed, or playback failed.
+    TxFailed(String),
+    /// The watchdog ended a transmission that ran too long.
+    Watchdog,
+}
+
+/// The frames of one over heard on the air.
+#[derive(Clone, Debug)]
+pub struct HeardOver {
+    /// The frames, in order.
+    pub frames: Vec<RxFrame>,
+}
+
+/// State shared by the threads.
+struct Shared {
+    stop: AtomicBool,
+    /// The receiver should hear silence.
+    muted: AtomicBool,
+    /// The receiver is reading a frame or holds frames of an over.
+    receiving: AtomicBool,
+    /// Overs queued or on the air.
+    queued: AtomicUsize,
+    overs_sent: AtomicU64,
+    events: Mutex<Vec<RadioEvent>>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Shared {
+    fn event(&self, e: RadioEvent) {
+        self.events.lock().expect("events lock").push(e);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(w) = self.waker.lock().expect("waker lock").as_ref() {
+            w();
+        }
+    }
+}
+
+/// What a radio run measured.
+#[derive(Clone, Debug)]
+pub struct RadioReport {
+    /// The receive pipeline: per-thread CPU, overruns.
+    pub rx: PipelineReport,
+    /// CPU time of the transmit thread, where the OS reports it.
+    pub tx_cpu: Option<Duration>,
+    /// Overs played.
+    pub overs_sent: u64,
+    /// Transmissions the watchdog ended.
+    pub watchdog_trips: u64,
+}
+
+/// A running radio.
+pub struct RadioIo {
+    shared: Arc<Shared>,
+    heard: Receiver<HeardOver>,
+    tx: Option<SyncSender<Vec<f32>>>,
+    rx_thread: Option<JoinHandle<PipelineReport>>,
+    tx_thread: Option<JoinHandle<(Option<Duration>, u64)>>,
+}
+
+impl RadioIo {
+    /// Start receiving, and be ready to transmit.
+    ///
+    /// # Errors
+    ///
+    /// If a rate cannot be converted, or a thread cannot start.
+    pub fn start(config: RadioConfig) -> io::Result<Self> {
+        let RadioConfig {
+            capture,
+            playback,
+            ptt,
+            ptt_lead,
+            ptt_tail,
+            rx_holdoff,
+            block,
+            tx_gain,
+            runtime,
+        } = config;
+        let bad_rate = |e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}"));
+        let to_modem = Resampler::<f32>::new(capture.rate(), AUDIO_RATE).map_err(bad_rate)?;
+        let to_card = Resampler::<f32>::new(AUDIO_RATE, playback.rate()).map_err(bad_rate)?;
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            muted: AtomicBool::new(false),
+            receiving: AtomicBool::new(false),
+            queued: AtomicUsize::new(0),
+            overs_sent: AtomicU64::new(0),
+            events: Mutex::new(Vec::new()),
+            waker: Mutex::new(None),
+        });
+        let (heard_tx, heard) = mpsc::channel();
+        let block_len = ((f64::from(capture.rate()) * block.as_secs_f64()) as usize).max(16);
+        let source = CaptureSource {
+            device: capture,
+            block: block_len,
+            shared: Arc::clone(&shared),
+        };
+        let convert = ToModemRate {
+            resampler: to_modem,
+            out: Vec::new(),
+        };
+        let profile = Profile::WIDE_2300;
+        let demod = Demod {
+            receiver: OfdmReceiver::new(profile),
+            profile,
+            pushed: 0,
+            held: Vec::new(),
+            last_end: 0,
+            gap: OVER_GAP_MS * u64::from(AUDIO_RATE) / 1000,
+            shared: Arc::clone(&shared),
+        };
+        let deliver = Deliver {
+            out: heard_tx,
+            shared: Arc::clone(&shared),
+        };
+        let rx_shared = Arc::clone(&shared);
+        let rx_thread = thread::Builder::new()
+            .name("radio-rx".to_string())
+            .spawn(move || {
+                let on_overrun = move |e| rx_shared.event(RadioEvent::Overrun(e));
+                run(source, convert, demod, deliver, &runtime, &on_overrun).1
+            })?;
+        let (tx, jobs) = mpsc::sync_channel(TX_QUEUE);
+        let mut sender = Sender {
+            playback,
+            ptt,
+            resampler: to_card,
+            lead: ptt_lead,
+            tail: ptt_tail,
+            holdoff: rx_holdoff,
+            gain: tx_gain.clamp(0.0, 1.0),
+            shared: Arc::clone(&shared),
+        };
+        let tx_thread = thread::Builder::new()
+            .name("radio-tx".to_string())
+            .spawn(move || sender.run(&jobs))?;
+        Ok(Self {
+            shared,
+            heard,
+            tx: Some(tx),
+            rx_thread: Some(rx_thread),
+            tx_thread: Some(tx_thread),
+        })
+    }
+
+    /// Call `waker` whenever an over is heard, a transmission ends, or
+    /// there is an event.
+    pub fn set_waker(&self, waker: Waker) {
+        *self.shared.waker.lock().expect("waker lock") = Some(waker);
+    }
+
+    /// The next over heard, if any.
+    #[must_use]
+    pub fn try_heard(&self) -> Option<HeardOver> {
+        self.heard.try_recv().ok()
+    }
+
+    /// Whether a signal is being received, so the channel is busy.
+    #[must_use]
+    pub fn is_receiving(&self) -> bool {
+        self.shared.receiving.load(Ordering::SeqCst)
+    }
+
+    /// Whether an over is queued or on the air.
+    #[must_use]
+    pub fn is_sending(&self) -> bool {
+        self.shared.queued.load(Ordering::SeqCst) > 0
+    }
+
+    /// Overs played so far.
+    #[must_use]
+    pub fn overs_sent(&self) -> u64 {
+        self.shared.overs_sent.load(Ordering::SeqCst)
+    }
+
+    /// Events since the last call.
+    #[must_use]
+    pub fn take_events(&self) -> Vec<RadioEvent> {
+        std::mem::take(&mut *self.shared.events.lock().expect("events lock"))
+    }
+
+    /// Key, play `audio` (at [`AUDIO_RATE`]), and unkey, on the transmit
+    /// thread.
+    ///
+    /// # Errors
+    ///
+    /// If too many overs are already waiting, or the radio has stopped.
+    pub fn transmit(&self, audio: Vec<f32>) -> io::Result<()> {
+        let tx = self
+            .tx
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the radio has stopped"))?;
+        self.shared.queued.fetch_add(1, Ordering::SeqCst);
+        tx.try_send(audio).map_err(|e| {
+            self.shared.queued.fetch_sub(1, Ordering::SeqCst);
+            match e {
+                TrySendError::Full(_) => {
+                    io::Error::new(io::ErrorKind::WouldBlock, "transmit queue full")
+                }
+                TrySendError::Disconnected(_) => io::Error::other("the radio has stopped"),
+            }
+        })
+    }
+
+    /// Stop both directions, unkey, and report.
+    #[must_use]
+    pub fn stop(mut self) -> RadioReport {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.tx = None;
+        let (tx_cpu, watchdog_trips) = self
+            .tx_thread
+            .take()
+            .and_then(|t| t.join().ok())
+            .unwrap_or((None, 0));
+        let rx = self
+            .rx_thread
+            .take()
+            .and_then(|t| t.join().ok())
+            .unwrap_or_else(|| PipelineReport {
+                threading: crate::Threading::Single,
+                threads: Vec::new(),
+                overruns: crate::OverrunStats::default(),
+                wall: Duration::ZERO,
+            });
+        RadioReport {
+            rx,
+            tx_cpu,
+            overs_sent: self.shared.overs_sent.load(Ordering::SeqCst),
+            watchdog_trips,
+        }
+    }
+}
+
+impl Drop for RadioIo {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.tx = None;
+        if let Some(t) = self.tx_thread.take() {
+            let _ = t.join();
+        }
+        if let Some(t) = self.rx_thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// A block of captured audio at the device rate.
+struct Block {
+    samples: Vec<f32>,
+    muted: bool,
+}
+
+struct CaptureSource {
+    device: Box<dyn Capture>,
+    block: usize,
+    shared: Arc<Shared>,
+}
+
+impl Source for CaptureSource {
+    type Item = Block;
+
+    fn name(&self) -> &'static str {
+        "capture"
+    }
+
+    fn next_item(&mut self) -> Option<Block> {
+        let mut samples = vec![0.0; self.block];
+        let mut got = 0;
+        while got < samples.len() {
+            if self.shared.stop.load(Ordering::SeqCst) {
+                return None;
+            }
+            match self.device.read(&mut samples[got..]) {
+                Ok(n) => got += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    self.shared.event(RadioEvent::CaptureLost(e.to_string()));
+                }
+                Err(e) => {
+                    self.shared.event(RadioEvent::CaptureFailed(e.to_string()));
+                    return None;
+                }
+            }
+        }
+        Some(Block {
+            samples,
+            muted: self.shared.muted.load(Ordering::SeqCst),
+        })
+    }
+
+    fn is_live(&self) -> bool {
+        true
+    }
+}
+
+struct ToModemRate {
+    resampler: Resampler<f32>,
+    out: Vec<f32>,
+}
+
+impl Stage for ToModemRate {
+    type In = Block;
+    type Out = Vec<f32>;
+
+    fn name(&self) -> &'static str {
+        "resample"
+    }
+
+    fn process(&mut self, mut block: Block, out: &mut Vec<Vec<f32>>) {
+        if block.muted {
+            block.samples.fill(0.0);
+        }
+        self.out
+            .resize(self.resampler.max_output_len(block.samples.len()), 0.0);
+        let mut input = block.samples.as_slice();
+        let mut produced = Vec::with_capacity(self.out.len());
+        while !input.is_empty() {
+            let (used, made) = self.resampler.process(input, &mut self.out);
+            produced.extend_from_slice(&self.out[..made]);
+            input = &input[used..];
+            if used == 0 {
+                break;
+            }
+        }
+        out.push(produced);
+    }
+}
+
+struct Demod {
+    receiver: OfdmReceiver,
+    profile: Profile,
+    /// Samples pushed so far.
+    pushed: u64,
+    /// Frames of the over being heard.
+    held: Vec<RxFrame>,
+    /// Sample after the last held frame.
+    last_end: u64,
+    gap: u64,
+    shared: Arc<Shared>,
+}
+
+impl Stage for Demod {
+    type In = Vec<f32>;
+    type Out = HeardOver;
+
+    fn name(&self) -> &'static str {
+        "demod"
+    }
+
+    fn process(&mut self, audio: Vec<f32>, out: &mut Vec<HeardOver>) {
+        let before = self.held.len();
+        self.receiver.push(&audio, &mut self.held);
+        self.pushed += audio.len() as u64;
+        for f in &self.held[before..] {
+            self.last_end = self
+                .last_end
+                .max(f.position + frame_len(&self.profile, &f.header) as u64);
+        }
+        let searching = self.receiver.is_searching();
+        if !self.held.is_empty() && searching && self.pushed >= self.last_end + self.gap {
+            out.push(HeardOver {
+                frames: std::mem::take(&mut self.held),
+            });
+        }
+        self.shared
+            .receiving
+            .store(!searching || !self.held.is_empty(), Ordering::SeqCst);
+    }
+
+    fn finish(&mut self, out: &mut Vec<HeardOver>) {
+        if !self.held.is_empty() {
+            out.push(HeardOver {
+                frames: std::mem::take(&mut self.held),
+            });
+        }
+    }
+}
+
+struct Deliver {
+    out: mpsc::Sender<HeardOver>,
+    shared: Arc<Shared>,
+}
+
+impl Stage for Deliver {
+    type In = HeardOver;
+    type Out = ();
+
+    fn name(&self) -> &'static str {
+        "deliver"
+    }
+
+    fn process(&mut self, over: HeardOver, _out: &mut Vec<()>) {
+        let _ = self.out.send(over);
+        self.shared.wake();
+    }
+}
+
+struct Sender {
+    playback: Box<dyn Playback>,
+    ptt: PttSwitch,
+    resampler: Resampler<f32>,
+    lead: Duration,
+    tail: Duration,
+    holdoff: Duration,
+    gain: f32,
+    shared: Arc<Shared>,
+}
+
+impl Sender {
+    fn run(&mut self, jobs: &Receiver<Vec<f32>>) -> (Option<Duration>, u64) {
+        let cpu_start = thread_cpu_time();
+        loop {
+            if self.shared.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            match jobs.recv_timeout(Duration::from_millis(200)) {
+                Ok(audio) => {
+                    self.send(&audio);
+                    self.shared.queued.fetch_sub(1, Ordering::SeqCst);
+                    self.shared.wake();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let _ = self.ptt.release();
+        let cpu = match (cpu_start, thread_cpu_time()) {
+            (Some(a), Some(b)) => Some(b.saturating_sub(a)),
+            _ => None,
+        };
+        (cpu, self.ptt.watchdog_trips())
+    }
+
+    fn resample_for_card(&mut self, audio: &[f32]) -> Vec<f32> {
+        self.resampler.reset();
+        // Pad with silence so the filter's delay is played out too.
+        let pad = (self.resampler.delay().ceil() as usize + 2) * 2;
+        let mut input: Vec<f32> = audio.iter().map(|&x| x * self.gain).collect();
+        input.resize(input.len() + pad, 0.0);
+        let mut out = vec![0.0; self.resampler.max_output_len(input.len())];
+        let mut produced = Vec::with_capacity(out.len());
+        let mut rest = input.as_slice();
+        while !rest.is_empty() {
+            let (used, made) = self.resampler.process(rest, &mut out);
+            produced.extend_from_slice(&out[..made]);
+            rest = &rest[used..];
+            if used == 0 {
+                break;
+            }
+        }
+        produced
+    }
+
+    fn send(&mut self, audio: &[f32]) {
+        let samples = self.resample_for_card(audio);
+        self.shared.muted.store(true, Ordering::SeqCst);
+        let shared = Arc::clone(&self.shared);
+        let result = (|| -> io::Result<bool> {
+            let guard = self.ptt.key()?;
+            thread::sleep(self.lead);
+            let chunk =
+                ((f64::from(self.playback.rate()) * TX_CHUNK.as_secs_f64()) as usize).max(1);
+            let mut cut = false;
+            for piece in samples.chunks(chunk) {
+                if !guard.holds() || shared.stop.load(Ordering::SeqCst) {
+                    cut = true;
+                    break;
+                }
+                self.playback.write(piece)?;
+            }
+            if !cut {
+                self.playback.drain()?;
+                thread::sleep(self.tail);
+            }
+            let tripped = !guard.holds();
+            guard.release()?;
+            Ok(tripped)
+        })();
+        match result {
+            Ok(true) => self.shared.event(RadioEvent::Watchdog),
+            Ok(false) => {
+                self.shared.overs_sent.fetch_add(1, Ordering::SeqCst);
+            }
+            Err(e) => {
+                // Unkey whatever happened; the guard has already tried.
+                let _ = self.ptt.release();
+                self.shared.event(RadioEvent::TxFailed(e.to_string()));
+            }
+        }
+        let until = Instant::now() + self.holdoff;
+        while Instant::now() < until && !self.shared.stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        self.shared.muted.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thalweg_audio::fake::{cable, Recorder, Silence};
+    use thalweg_phy::{PaprControl, Transmitter};
+    use thalweg_rig::ptt::FakePtt;
+
+    fn frames_audio(n: usize) -> Vec<f32> {
+        use thalweg_fec::{BlockSize, Rate};
+        use thalweg_phy::{FrameHeader, Modulation, ProfileId};
+        let mut tx = Transmitter::new(Profile::WIDE_2300, PaprControl::default());
+        let mut audio = Vec::new();
+        for seq in 0..n {
+            let header = FrameHeader {
+                profile: ProfileId::Wide2300,
+                modulation: Modulation::Qpsk,
+                rate: Some(Rate::R1_2),
+                block_size: BlockSize::Short,
+                blocks: 1,
+                sequence: seq as u8,
+            };
+            let bits: Vec<bool> = (0..header.payload_bits()).map(|i| i % 3 == 0).collect();
+            tx.modulate(&header, &bits, &mut audio).unwrap();
+        }
+        audio
+    }
+
+    #[test]
+    fn an_over_goes_out_keyed_and_comes_back_whole_through_a_cable() {
+        let rate = 48_000;
+        let (out, input) = cable(rate, Duration::from_millis(40), 7);
+        let ptt = FakePtt::new();
+        let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(20)).unwrap();
+        // One station plays into the cable; another listens.
+        let mut sender_config =
+            RadioConfig::new(Box::new(Silence::new(rate, 1)), Box::new(out), switch);
+        sender_config.ptt_lead = Duration::from_millis(30);
+        let sender = RadioIo::start(sender_config).unwrap();
+        let listener_ptt =
+            PttSwitch::new(Box::new(FakePtt::new()), Duration::from_secs(20)).unwrap();
+        let listener = RadioIo::start(RadioConfig::new(
+            Box::new(input),
+            Box::new(Recorder::new(rate)),
+            listener_ptt,
+        ))
+        .unwrap();
+        let audio = frames_audio(3);
+        let seconds = audio.len() as f64 / f64::from(AUDIO_RATE);
+        let start = Instant::now();
+        sender.transmit(audio).unwrap();
+        let mut heard = None;
+        while start.elapsed() < Duration::from_secs_f64(seconds + 3.0) {
+            if let Some(h) = listener.try_heard() {
+                heard = Some(h);
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let heard = heard.expect("the over was heard");
+        assert_eq!(heard.frames.len(), 3);
+        let seqs: Vec<u8> = heard.frames.iter().map(|f| f.header.sequence).collect();
+        assert_eq!(seqs, [0, 1, 2]);
+        let snrs: Vec<f32> = heard.frames.iter().map(|f| f.snr_db).collect();
+        assert!(snrs.iter().all(|&s| s > 20.0), "{snrs:?}");
+        // Keyed once, then let go.
+        while sender.is_sending() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let log = ptt.log();
+        assert_eq!(log.iter().filter(|e| e.0).count(), 1);
+        assert!(!ptt.is_keyed());
+        let keyed_for = log[2].1 - log[1].1;
+        assert!(keyed_for.as_secs_f64() >= seconds, "{keyed_for:?}");
+        let report = sender.stop();
+        assert_eq!(report.overs_sent, 1);
+        assert_eq!(report.watchdog_trips, 0);
+        let report = listener.stop();
+        assert_eq!(report.rx.overruns.held, 0);
+        assert!(report.rx.threads.len() >= 4);
+    }
+
+    #[test]
+    fn the_watchdog_cuts_a_long_over_short() {
+        let rate = 8000;
+        let (out, _input) = cable(rate, Duration::from_millis(20), 3);
+        let ptt = FakePtt::new();
+        let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_millis(300)).unwrap();
+        let mut config = RadioConfig::new(Box::new(Silence::new(rate, 2)), Box::new(out), switch);
+        config.ptt_lead = Duration::from_millis(10);
+        let radio = RadioIo::start(config).unwrap();
+        let start = Instant::now();
+        radio.transmit(vec![0.1; 8000 * 5]).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        while radio.is_sending() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(!ptt.is_keyed());
+        assert!(radio.take_events().contains(&RadioEvent::Watchdog));
+        let report = radio.stop();
+        assert_eq!(report.watchdog_trips, 1);
+        assert_eq!(report.overs_sent, 0);
+    }
+
+    #[test]
+    fn a_radio_that_will_not_key_sends_nothing() {
+        let rate = 8000;
+        let rec = Recorder::new(rate);
+        let ptt = FakePtt::new();
+        let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(5)).unwrap();
+        ptt.fail_keying(true);
+        let radio = RadioIo::start(RadioConfig::new(
+            Box::new(Silence::new(rate, 4)),
+            Box::new(rec.clone()),
+            switch,
+        ))
+        .unwrap();
+        radio.transmit(vec![0.1; 800]).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        while radio.is_sending() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(rec.samples().is_empty());
+        assert!(matches!(radio.take_events()[..], [RadioEvent::TxFailed(_)]));
+        assert!(!ptt.is_keyed());
+    }
+
+    #[test]
+    fn stopping_unkeys_mid_over() {
+        let rate = 8000;
+        let (out, _input) = cable(rate, Duration::from_millis(20), 5);
+        let ptt = FakePtt::new();
+        let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(30)).unwrap();
+        let radio = RadioIo::start(RadioConfig::new(
+            Box::new(Silence::new(rate, 6)),
+            Box::new(out),
+            switch,
+        ))
+        .unwrap();
+        radio.transmit(vec![0.1; 8000 * 10]).unwrap();
+        thread::sleep(Duration::from_millis(400));
+        assert!(ptt.is_keyed());
+        let start = Instant::now();
+        let _ = radio.stop();
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(!ptt.is_keyed());
+    }
+}

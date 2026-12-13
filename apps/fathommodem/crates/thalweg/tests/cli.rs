@@ -76,10 +76,19 @@ fn rx_reports_nothing_in_silence() {
 }
 
 #[test]
-fn serve_needs_the_simulator_and_binds_to_localhost() {
+fn serve_needs_a_radio_or_the_simulator_and_binds_to_localhost() {
     let output = run(&["serve"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8(output.stderr).unwrap().contains("--sim"));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        message.contains("--sim") && message.contains("--ptt"),
+        "{message}"
+    );
+    let output = run(&["serve", "--audio", "default"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8(output.stderr).unwrap().contains("--ptt"));
+    let output = run(&["serve", "--sim", "--ptt", "vox"]);
+    assert_eq!(output.status.code(), Some(2));
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_thalweg"))
         .args(["serve", "--sim", "--port", "0", "--sim-station", "K1AMXT"])

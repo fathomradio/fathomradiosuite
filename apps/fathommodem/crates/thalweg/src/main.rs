@@ -11,14 +11,18 @@
 //! handshake, acknowledgements and rate adaptation of the link layer,
 //! and reports how long the transfer took.
 //!
-//! `serve --sim` serves stations on the channel simulator through the
-//! host interface, `tx-file` writes a broadcast to a WAV file, and `rx`
-//! receives broadcasts from one. There is no sound card support yet,
-//! and nothing here keys a radio.
+//! `serve` serves a station on a radio through the host interface: a
+//! sound card, and push-to-talk through rigctld. It keys the radio only
+//! when given `--ptt`. `serve --sim` serves stations on the channel
+//! simulator instead. `tx-file` writes a broadcast to a WAV file, and
+//! `rx` receives broadcasts from one. `audio-devices` lists sound
+//! cards, and `rig-status` asks the radio for its frequency, mode and
+//! PTT state without keying it.
 
 #![forbid(unsafe_code)]
 
 mod host;
+mod radio;
 mod wav;
 
 use std::path::PathBuf;
@@ -65,7 +69,12 @@ enum Command {
     /// Receive broadcasts from a WAV file.
     Rx(host::RxArgs),
     /// Serve the host interface: command, data, KISS and native API ports.
-    Serve(host::ServeArgs),
+    Serve(Box<host::ServeArgs>),
+    /// List sound cards.
+    AudioDevices,
+    /// Ask the radio for its frequency, mode and PTT state, through
+    /// rigctld. Does not key it.
+    RigStatus(radio::RigStatusArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1428,6 +1437,20 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
                 eprintln!("thalweg serve: {message}");
+                ExitCode::from(2)
+            }
+        },
+        Command::AudioDevices => match radio::list_devices() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("thalweg audio-devices: {message}");
+                ExitCode::from(2)
+            }
+        },
+        Command::RigStatus(args) => match radio::rig_status(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("thalweg rig-status: {message}");
                 ExitCode::from(2)
             }
         },

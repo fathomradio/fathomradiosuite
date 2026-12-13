@@ -16,3 +16,7 @@ thalweg-sim = { path = "../thalweg-sim" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+thalweg-audio = { path = "../thalweg-audio" }
+thalweg-rig = { path = "../thalweg-rig" }

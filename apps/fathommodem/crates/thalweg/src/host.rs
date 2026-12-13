@@ -2,10 +2,10 @@
 
 //! The `serve`, `tx-file` and `rx` subcommands.
 //!
-//! There is no sound card support yet, so these work without one:
-//! `serve --sim` serves stations on the channel simulator, `tx-file`
-//! writes a broadcast to a WAV file, and `rx` reads one back. None of
-//! them keys a radio.
+//! `serve` serves one station on a radio, with a sound card and
+//! push-to-talk through rigctld, or with `--sim` several stations on
+//! the channel simulator. `tx-file` writes a broadcast to a WAV file,
+//! and `rx` reads one back; neither keys a radio.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -18,11 +18,13 @@ use thalweg_hostif::broadcast::{
 };
 use thalweg_hostif::engine::DATAGRAM_PREFIX;
 use thalweg_hostif::server::{self, ServerConfig, StationSetup};
-use thalweg_hostif::EngineConfig;
+use thalweg_hostif::{Engine, EngineConfig, RadioNet};
 use thalweg_link::{Callsign, LocalDecoder};
 use thalweg_phy::{PaprControl, Profile, Receiver, Transmitter, AUDIO_RATE};
+use thalweg_rt::radio::RadioIo;
 use thalweg_sim::{ChannelConfig, Profile as FadingProfile};
 
+use crate::radio::{self, RadioArgs};
 use crate::wav;
 
 /// Frame format of broadcasts, on the command line.
@@ -58,8 +60,7 @@ pub enum SimChannel {
 
 #[derive(Args)]
 pub struct ServeArgs {
-    /// Serve stations on the channel simulator instead of a radio. Required
-    /// until sound card support exists.
+    /// Serve stations on the channel simulator instead of a radio.
     #[arg(long)]
     sim: bool,
     /// This station's callsign.
@@ -107,9 +108,12 @@ pub struct ServeArgs {
     /// --single-thread.
     #[arg(long, value_name = "N")]
     decode_threads: Option<usize>,
-    /// Print client connections on standard error.
+    /// Print client connections, and each over sent and heard, on
+    /// standard error.
     #[arg(long)]
     verbose: bool,
+    #[command(flatten)]
+    radio: RadioArgs,
 }
 
 #[derive(Args)]
@@ -163,11 +167,94 @@ fn fresh_id() -> u32 {
     (t.as_secs() as u32).wrapping_mul(2_654_435_761) ^ t.subsec_nanos()
 }
 
+fn decode_workers(args: &ServeArgs, single_thread: bool) -> usize {
+    if single_thread {
+        0
+    } else {
+        args.decode_threads
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().min(2)))
+    }
+}
+
+fn print_ports(server: &server::Server, bind: IpAddr) {
+    if !bind.is_loopback() {
+        eprintln!(
+            "warning: listening on {bind}, so other machines on the network can use this modem"
+        );
+    }
+    for p in server.ports() {
+        println!(
+            "{}: command {}, data {}, KISS {}, native {}",
+            p.call.as_str(),
+            p.command,
+            p.data.port(),
+            p.kiss.port(),
+            p.native.port()
+        );
+    }
+}
+
+/// Serve one station on a radio.
+fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
+    if !args.radio.audio.any() && args.radio.ptt.is_none() {
+        return Err(
+            "choose a radio with --audio DEVICE and --ptt rigctld|vox, or add --sim to serve stations on the channel simulator"
+                .to_string(),
+        );
+    }
+    if !args.sim_stations.is_empty() {
+        return Err("--sim-station needs --sim".to_string());
+    }
+    if args.speed != 1.0 {
+        return Err("a radio runs in real time; --speed needs --sim".to_string());
+    }
+    radio::install_safety();
+    let mut engine = EngineConfig::new(callsign(&args.call)?);
+    engine.listen = !args.no_listen;
+    engine.format = args.format.format();
+    engine.repair_percent = args.repair;
+    engine.id_seed = fresh_id();
+    engine.station.turnaround_ms = args.radio.turnaround_ms;
+    let station = Engine::new(engine).map_err(|e| e.to_string())?;
+    let radio = args.radio.open(single_thread)?;
+    let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
+    let net = RadioNet::new(station, io, decode_workers(args, single_thread));
+    let config = ServerConfig {
+        bind: args.bind,
+        stations: vec![StationSetup {
+            engine,
+            base_port: args.port,
+        }],
+        channel: ChannelConfig::clean(AUDIO_RATE),
+        seed: 1,
+        speed: 1.0,
+        decode_workers: 0,
+        log: args.verbose,
+    };
+    let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
+    print_ports(&server, args.bind);
+    println!("{}", radio.summary);
+    println!(
+        "the radio transmits when a client asks{}; Ctrl-C stops and unkeys it",
+        if args.no_listen {
+            ""
+        } else {
+            " and to answer stations that call"
+        }
+    );
+    // Keep rigctld running as long as the server.
+    let _rigctld = radio.rigctld;
+    server.wait();
+    Ok(())
+}
+
 pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     if !args.sim {
+        return serve_radio(args, single_thread);
+    }
+    if args.radio.audio.any() || args.radio.ptt.is_some() {
         return Err(
-            "there is no sound card support yet; add --sim to serve stations on the channel simulator"
-                .to_string(),
+            "--sim serves on the channel simulator; leave out --audio and --ptt".to_string(),
         );
     }
     if !(args.speed.is_finite() && args.speed > 0.0) {
@@ -200,12 +287,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         };
         stations.push(StationSetup { engine, base_port });
     }
-    let decode_workers = if single_thread {
-        0
-    } else {
-        args.decode_threads
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().min(2)))
-    };
+    let decode_workers = decode_workers(args, single_thread);
     let config = ServerConfig {
         bind: args.bind,
         stations,
@@ -216,22 +298,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         log: args.verbose,
     };
     let server = server::start(config).map_err(|e| e.to_string())?;
-    if !args.bind.is_loopback() {
-        eprintln!(
-            "warning: listening on {}, so other machines on the network can use this modem",
-            args.bind
-        );
-    }
-    for p in server.ports() {
-        println!(
-            "{}: command {}, data {}, KISS {}, native {}",
-            p.call.as_str(),
-            p.command,
-            p.data.port(),
-            p.kiss.port(),
-            p.native.port()
-        );
-    }
+    print_ports(&server, args.bind);
     println!(
         "simulated channel: {}, SNR {} dB, {}x real time; no radio is keyed",
         args.channel
