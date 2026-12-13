@@ -237,7 +237,7 @@ fn clipping_limits_the_peaks() {
 
 /// Width of the band holding 99 % of the power, from an averaged
 /// periodogram, and the level outside the occupied band.
-fn occupied_bandwidth(audio: &[f32], guard_hz: f64) -> (f64, f64) {
+fn occupied_bandwidth(audio: &[f32], profile: &Profile, guard_hz: f64) -> (f64, f64) {
     let n = 1024;
     let fft = Fft::new(n).unwrap();
     let mut window = vec![0.0f32; n];
@@ -272,10 +272,13 @@ fn occupied_bandwidth(audio: &[f32], guard_hz: f64) -> (f64, f64) {
     let width = (hi - lo + 1) as f64 * bin_hz;
     // Peak level beyond 200 Hz outside the nominal band edges, relative
     // to the mean in-band level per bin.
-    let edge_lo = ((1500.0 - 1140.6 - guard_hz) / bin_hz) as usize;
-    let edge_hi = ((1500.0 + 1140.6 + guard_hz) / bin_hz) as usize;
-    let in_band: f64 =
-        power[edge_lo + 10..edge_hi - 10].iter().sum::<f64>() / (edge_hi - edge_lo - 20) as f64;
+    let centre = f64::from(profile.center_hz);
+    let half = f64::from(profile.occupied_bandwidth_hz()) / 2.0;
+    let edge_lo = ((centre - half - guard_hz) / bin_hz) as usize;
+    let edge_hi = (((centre + half + guard_hz) / bin_hz) as usize).min(n / 2);
+    let inner_lo = ((centre - half) / bin_hz) as usize + 2;
+    let inner_hi = ((centre + half) / bin_hz) as usize - 2;
+    let in_band: f64 = power[inner_lo..inner_hi].iter().sum::<f64>() / (inner_hi - inner_lo) as f64;
     let outside = power[..edge_lo]
         .iter()
         .chain(&power[edge_hi..])
@@ -293,8 +296,8 @@ fn signal_stays_inside_the_occupied_bandwidth() {
         let bits = payload(&mut rng, &h);
         tx.modulate(&h, &bits, &mut audio).unwrap();
     }
-    let (width, near_db) = occupied_bandwidth(&audio, 200.0);
-    let (_, far_db) = occupied_bandwidth(&audio, 500.0);
+    let (width, near_db) = occupied_bandwidth(&audio, &Profile::WIDE_2300, 200.0);
+    let (_, far_db) = occupied_bandwidth(&audio, &Profile::WIDE_2300, 500.0);
     assert!(width <= 2400.0, "99% bandwidth {width} Hz");
     assert!(width <= f64::from(crate::MAX_OCCUPIED_BANDWIDTH_HZ));
     assert!(
@@ -578,4 +581,110 @@ fn block_size_does_not_change_the_result_with_notches() {
     }
     assert_eq!(whole.len(), 2);
     assert_eq!(whole, parts);
+}
+
+fn on(profile: ProfileId, modulation: Modulation, blocks: u8, sequence: u8) -> FrameHeader {
+    FrameHeader {
+        profile,
+        ..header(modulation, blocks, sequence)
+    }
+}
+
+#[test]
+fn narrow_and_2800_profiles_loop_back_with_noise_and_offset() {
+    let mut rng = Rng(5_005);
+    for (profile, offset) in [
+        (Profile::NARROW_500, -97.0),
+        (Profile::NARROW_500, 140.0),
+        (Profile::WIDE_2800, -140.0),
+        (Profile::WIDE_2800, 61.0),
+    ] {
+        let mut tx = Transmitter::new(profile, PaprControl::default());
+        let mut audio = vec![0.0; 2100];
+        let mut sent = Vec::new();
+        for (seq, modulation) in Modulation::ALL.into_iter().enumerate() {
+            let h = on(profile.id, modulation, 2, seq as u8);
+            let bits = payload(&mut rng, &h);
+            tx.modulate(&h, &bits, &mut audio).unwrap();
+            sent.push((h, bits));
+        }
+        audio.extend(std::iter::repeat_n(0.0, 2000));
+        let power = mean_power(&audio[2100..audio.len() - 2000]);
+        let mut shifted = shift(&audio, offset);
+        add_noise(&mut shifted, power, 30.0, &mut rng);
+        let mut rx = Receiver::new(profile);
+        let mut frames = Vec::new();
+        rx.push(&shifted, &mut frames);
+        assert_eq!(frames.len(), sent.len(), "{:?} {offset}", profile.id);
+        for (frame, (h, bits)) in frames.iter().zip(&sent) {
+            assert_eq!(frame.header, *h);
+            assert!(
+                (f64::from(frame.end_offset_hz) - offset).abs() < 0.2,
+                "{:?} {offset} {}",
+                profile.id,
+                frame.end_offset_hz
+            );
+            let e = errors(frame, bits);
+            assert!(e * 1000 < bits.len(), "{h:?} {offset}: {e} errors");
+        }
+    }
+}
+
+#[test]
+fn each_receiver_finds_only_its_own_carriers_frames() {
+    // Frames of every profile, one after another. Each receiver reads
+    // the frames of the profiles that share its carriers and no others.
+    let mut rng = Rng(6_006);
+    let mut audio = vec![0.0; 1500];
+    let mut sent = Vec::new();
+    for (seq, id) in ProfileId::ALL.into_iter().enumerate() {
+        let mut tx = Transmitter::new(id.profile(), PaprControl::default());
+        let h = on(id, Modulation::Qpsk, 1, seq as u8);
+        let bits = payload(&mut rng, &h);
+        tx.modulate(&h, &bits, &mut audio).unwrap();
+        audio.extend(std::iter::repeat_n(0.0, 900));
+        sent.push(h);
+    }
+    let power = mean_power(&audio);
+    add_noise(&mut audio, power, 20.0, &mut rng);
+    for id in [
+        ProfileId::Wide2300,
+        ProfileId::Narrow500,
+        ProfileId::Wide2800,
+    ] {
+        let mut rx = Receiver::new(id.profile());
+        let mut frames = Vec::new();
+        for chunk in audio.chunks(800) {
+            rx.push(chunk, &mut frames);
+        }
+        let expected: Vec<FrameHeader> = sent
+            .iter()
+            .filter(|h| rx.receives(h.profile))
+            .copied()
+            .collect();
+        let got: Vec<FrameHeader> = frames.iter().map(|f| f.header).collect();
+        assert_eq!(got, expected, "{id:?}");
+    }
+}
+
+#[test]
+fn every_profile_stays_inside_its_band() {
+    let mut rng = Rng(7_007);
+    for id in [ProfileId::Narrow500, ProfileId::Wide2800] {
+        let profile = id.profile();
+        let mut tx = Transmitter::new(profile, PaprControl::default());
+        let mut audio = Vec::new();
+        for seq in 0..3 {
+            let h = on(id, Modulation::Qam64, 3, seq);
+            let bits = payload(&mut rng, &h);
+            tx.modulate(&h, &bits, &mut audio).unwrap();
+        }
+        let (width, near_db) = occupied_bandwidth(&audio, &profile, 200.0);
+        assert!(
+            width <= f64::from(profile.occupied_bandwidth_hz()) + 100.0,
+            "{id:?} 99% bandwidth {width} Hz"
+        );
+        assert!(width <= f64::from(crate::MAX_OCCUPIED_BANDWIDTH_HZ));
+        assert!(near_db < -24.0, "{id:?} {near_db} dB 200 Hz outside");
+    }
 }

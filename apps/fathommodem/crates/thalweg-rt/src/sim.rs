@@ -22,7 +22,7 @@ use thalweg_sim::{
 };
 
 use crate::fec::{DecodePool, DecodedFrame, FecDecodeStage};
-use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig};
+use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig, ThreadReport};
 use crate::stage::{Paced, Source, Stage};
 
 /// Length of one audio block, in milliseconds.
@@ -341,6 +341,12 @@ pub trait SoftReceiver: Send {
     /// Take the next block of samples and append log-likelihood ratios,
     /// positive for a 0 bit, to `llrs`.
     fn push(&mut self, samples: &[f64], llrs: &mut Vec<f32>);
+
+    /// Reports for threads the receiver runs itself. Called once, after
+    /// the stream has ended.
+    fn worker_reports(&mut self) -> Vec<ThreadReport> {
+        Vec::new()
+    }
 }
 
 impl SoftReceiver for FskSoftReceiver {
@@ -463,6 +469,10 @@ impl<R: SoftReceiver> Stage for SoftDemodStage<R> {
         if !llrs.is_empty() {
             out.push(llrs);
         }
+    }
+
+    fn worker_reports(&mut self) -> Vec<ThreadReport> {
+        self.receiver.worker_reports()
     }
 }
 

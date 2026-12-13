@@ -4,7 +4,7 @@
 //!
 //! [`RadioIo`] runs the receive chain as a live pipeline (see
 //! [`crate::run`]): capture, conversion to the modem's rate, the OFDM
-//! receiver, and hand-off. Capture never waits for the rest, so a slow
+//! receivers for every profile (see [`crate::detect`]), and hand-off. Capture never waits for the rest, so a slow
 //! decode never loses audio; overruns are reported as
 //! [`RadioEvent::Overrun`]. The frames of each over heard are handed on
 //! together once the over has ended.
@@ -30,11 +30,12 @@ use std::time::{Duration, Instant};
 use thalweg_audio::{Capture, Playback};
 use thalweg_dsp::Resampler;
 use thalweg_phy::tx::frame_len;
-use thalweg_phy::{Profile, Receiver as OfdmReceiver, RxFrame, AUDIO_RATE};
+use thalweg_phy::{RxFrame, AUDIO_RATE};
 use thalweg_rig::ptt::PttSwitch;
 
 use crate::cpu::thread_cpu_time;
-use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig};
+use crate::detect::ModeDetector;
+use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig, ThreadReport, Threading};
 use crate::stage::{Source, Stage};
 
 /// Audio after the last frame of an over, with no new frame starting,
@@ -206,7 +207,7 @@ impl RadioIo {
             out: Vec::new(),
         };
         let demod = Demod {
-            receiver: OfdmReceiver::new(Profile::WIDE_2300),
+            receiver: ModeDetector::all(true, runtime.threading == Threading::Threaded),
             pushed: 0,
             held: Vec::new(),
             last_end: 0,
@@ -430,7 +431,7 @@ impl Stage for ToModemRate {
 }
 
 struct Demod {
-    receiver: OfdmReceiver,
+    receiver: ModeDetector,
     /// Samples pushed so far.
     pushed: u64,
     /// Frames of the over being heard.
@@ -473,6 +474,10 @@ impl Stage for Demod {
                 frames: std::mem::take(&mut self.held),
             });
         }
+    }
+
+    fn worker_reports(&mut self) -> Vec<ThreadReport> {
+        self.receiver.shutdown()
     }
 }
 
@@ -599,7 +604,7 @@ impl Sender {
 mod tests {
     use super::*;
     use thalweg_audio::fake::{cable, Recorder, Silence};
-    use thalweg_phy::{PaprControl, Transmitter};
+    use thalweg_phy::{PaprControl, Profile, Transmitter};
     use thalweg_rig::ptt::FakePtt;
 
     fn frames_audio(n: usize) -> Vec<f32> {

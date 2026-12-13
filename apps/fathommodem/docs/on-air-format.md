@@ -1,12 +1,12 @@
-# Thalweg on-air format, version 2
+# Thalweg on-air format, version 3
 
 This document defines what Thalweg sends on the air above the OFDM waveform: the frame header that every frame starts with, and what the codewords of each frame type carry. The test vectors at the end are checked by the round-trip tests in `thalweg-phy`, `thalweg-fec`, `thalweg-link` and `thalweg-broadcast`.
 
-The format is frozen at version 2. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
+The format is frozen at version 3. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
 
-Version 2 added the robust profile, control frames on it, and two data modes on it at the bottom of the mode ladder. Everything else is as in version 1, apart from the version number.
+Version 2 added the robust profile, control frames on it, and two data modes on it at the bottom of the mode ladder. Version 3 added the 500 Hz and 2800 Hz profiles, profile values 2 and 3. Everything else is as in version 2, apart from the version number: the link protocol and its mode ladder still use only the 2300 Hz and robust profiles, and broadcast and datagram frames may use any profile.
 
-Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. Both profiles use the same carriers, 2281 Hz of occupied bandwidth.
+Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. The widest profile occupies 2719 Hz, inside the 2.8 kHz limit.
 
 ## Conventions
 
@@ -19,20 +19,26 @@ Nothing in this format is encrypted or obscured. Every frame type carries the se
 
 ## Frame on the air
 
-A frame is, in order: a synchronisation preamble, a reference symbol, the header symbols, the payload symbols and a short silence. The waveform (carriers, pilots, preamble, whitening sequence, PAPR control) is defined by `thalweg-phy`. There are two profiles, both 73 carriers 31.25 Hz apart around 1500 Hz with 32 ms symbols and a 5 ms cyclic prefix:
+A frame is, in order: a synchronisation preamble, a reference symbol, the header symbols, the payload symbols and a short silence. The waveform (carriers, pilots, preamble, whitening sequence, PAPR control) is defined by `thalweg-phy`. There are four profiles. The 2300 Hz and robust profiles share their carriers; the 500 Hz and 2800 Hz profiles each have their own:
 
-| | 2300 Hz profile | Robust profile |
-|---|---|---|
-| Profile field | 0 | 1 |
-| Preamble | 6 periods of 16 ms | 12 periods of 16 ms |
-| Reference symbol | QPSK from bit 37 of the pseudo-random sequence | QPSK from bit 263 |
-| Header symbols | 3 | 8 |
-| Header rotation | 0 | 27 |
-| Extra parity with each codeword | none | increments 1 to 3 |
+| | 2300 Hz profile | Robust profile | 500 Hz profile | 2800 Hz profile |
+|---|---|---|---|---|
+| Profile field | 0 | 1 | 2 | 3 |
+| Carriers | 73, 31.25 Hz apart | as 2300 Hz | 31, 15.625 Hz apart | 87, 31.25 Hz apart |
+| Centre | 1500 Hz | 1500 Hz | 1500 Hz | 1625 Hz |
+| Occupied bandwidth | 2281 Hz (360 to 2641 Hz) | as 2300 Hz | 484 Hz (1258 to 1742 Hz) | 2719 Hz (266 to 2984 Hz) |
+| Symbol, of which cyclic prefix | 37 ms, 5 ms | as 2300 Hz | 69 ms, 5 ms | as 2300 Hz |
+| Pilots | every 4th carrier and the last | as 2300 Hz | every 6th carrier and the last | every 4th carrier and the last |
+| Data carriers | 54 | 54 | 25 | 64 |
+| Preamble | 6 periods of 16 ms | 12 periods of 16 ms | 6 periods of 32 ms | 6 periods of 16 ms |
+| Reference symbol | QPSK from bit 37 of the pseudo-random sequence | QPSK from bit 263 | QPSK from bit 396 | QPSK from bit 229 |
+| Header symbols | 3 | 8 | 5 | 3 |
+| Header rotation | 0 | 27 | 0 | 0 |
+| Extra parity with each codeword | none | increments 1 to 3 | none | none |
 
-The two reference symbols differ so that a receiver tells the profiles apart before it reads the header. The robust profile spends its longer preamble and header on finding frames and reading headers at lower SNR, and its extra parity on decoding them.
+Carrier `i` of a profile sits at the centre plus `(i - (carriers - 1) / 2)` carrier spacings. The 2300 Hz and robust profiles' reference symbols differ so that a receiver tells those two apart before it reads the header; the others differ in their carriers as well. The robust profile spends its longer preamble and header on finding frames and reading headers at lower SNR, and its extra parity on decoding them.
 
-The 48-bit frame header is coded with a rate 1/2 convolutional code, constraint length 7, generators 171 and 133 (octal), started in the zero state and flushed with 6 zero bits: 108 coded bits. The header symbols' data carriers (162 in the 2300 Hz profile, 432 in the robust profile) carry the coded bits: slot `j` carries coded bit `(j + r * floor(j / 108)) mod 108`, where `r` is the profile's header rotation. In the 2300 Hz profile that is the coded bits in order, starting again from the first, so 54 coded bits go out twice. In the robust profile every coded bit goes out four times, in four different symbols and on carriers about 850 Hz apart. Each slot is whitened and sent in BPSK.
+The 48-bit frame header is coded with a rate 1/2 convolutional code, constraint length 7, generators 171 and 133 (octal), started in the zero state and flushed with 6 zero bits: 108 coded bits. The header symbols' data carriers (162 in the 2300 Hz profile, 432 in the robust profile, 125 in the 500 Hz profile, 192 in the 2800 Hz profile) carry the coded bits: slot `j` carries coded bit `(j + r * floor(j / 108)) mod 108`, where `r` is the profile's header rotation. In the 2300 Hz, 500 Hz and 2800 Hz profiles that is the coded bits in order, starting again from the first, so 54, 17 and 84 coded bits go out twice. In the robust profile every coded bit goes out four times, in four different symbols and on carriers about 850 Hz apart. Each slot is whitened and sent in BPSK.
 
 The payload is the frame's `blocks` codeword slots. In a frame with redundancy version 0, each slot holds one LDPC codeword: its information bits followed by its parity bits, information bytes most significant bit first. In the robust profile the slot goes on with increments 1, 2 and 3 of the codeword's extra parity (see [Extra parity](#extra-parity)), so it is four times as long and the code rate is a quarter of the one named in the header. In a frame with redundancy version 1 to 3, each slot instead holds that increment of extra parity for a codeword already sent (see [Extra parity](#extra-parity)); an increment is as long as the codeword. The slots are interleaved together by `thalweg-fec`'s interleaver for `blocks` codewords of that length, then whitened and mapped onto the payload carriers.
 
@@ -53,12 +59,12 @@ The payload is the frame's `blocks` codeword slots. In a frame with redundancy v
 | 4 | 1-0 | Reserved for retransmission fields, zero |
 | 5 | 7-0 | CRC-8 of bytes 0 to 4 |
 
-A receiver drops the frame if the CRC fails, the version is not 2, a field holds a value not listed below, a reserved bit is set, or the frame has no codewords.
+A receiver drops the frame if the CRC fails, the version is not 3, a field holds a value not listed below, a reserved bit is set, or the frame has no codewords.
 
 | Field | Values |
 |---|---|
 | Frame type | 0 ARQ data, 1 control, 2 broadcast, 3 datagram |
-| Profile | 0 the 2300 Hz profile, 1 the robust profile |
+| Profile | 0 the 2300 Hz profile, 1 the robust profile, 2 the 500 Hz profile, 3 the 2800 Hz profile |
 | Modulation | 0 BPSK, 1 QPSK, 2 16-QAM, 3 64-QAM |
 | Codeword length | 0 short (768 bits), 1 medium (1536 bits), 2 long (2304 bits) |
 | Code | 0 none (raw bits), 1 LDPC rate 1/2, 2 rate 2/3, 3 rate 3/4, 4 rate 5/6 |
@@ -233,14 +239,16 @@ Bytes are in hexadecimal.
 
 | Frame | Header bytes |
 |---|---|
-| ARQ data, 16-QAM, rate 3/4, long, 4 codewords, sequence 201 | `20 0A 64 C9 00 C6` |
-| Control, fast format, BPSK, rate 1/2, short, 2 codewords, sequence 0 | `21 00 22 00 00 93` |
-| Broadcast, BPSK, rate 1/2, long, 4 codewords, sequence 7 | `22 02 24 07 00 0F` |
-| Datagram, QPSK, rate 1/2, medium, 1 codeword, sequence 0, redundancy version 2 | `23 05 21 00 08 9C` |
-| Control, robust profile, BPSK, rate 1/2, short, 1 codeword, sequence 0 | `21 20 21 00 00 E0` |
-| ARQ data, robust profile, QPSK, rate 1/2, medium, 2 codewords, sequence 0x13 (mode 1) | `20 25 22 13 00 19` |
+| ARQ data, 16-QAM, rate 3/4, long, 4 codewords, sequence 201 | `30 0A 64 C9 00 F4` |
+| Control, fast format, BPSK, rate 1/2, short, 2 codewords, sequence 0 | `31 00 22 00 00 A1` |
+| Broadcast, BPSK, rate 1/2, long, 4 codewords, sequence 7 | `32 02 24 07 00 3D` |
+| Datagram, QPSK, rate 1/2, medium, 1 codeword, sequence 0, redundancy version 2 | `33 05 21 00 08 AE` |
+| Control, robust profile, BPSK, rate 1/2, short, 1 codeword, sequence 0 | `31 20 21 00 00 D2` |
+| ARQ data, robust profile, QPSK, rate 1/2, medium, 2 codewords, sequence 0x13 (mode 1) | `30 25 22 13 00 2B` |
+| Broadcast, 500 Hz profile, BPSK, rate 1/2, long, 1 codeword, sequence 5 | `32 42 21 05 00 4C` |
+| ARQ data, 2800 Hz profile, 16-QAM, rate 3/4, long, 4 codewords, sequence 0x21 | `30 6A 64 21 00 4A` |
 
-All except the fourth are on the 2300 Hz profile unless they say otherwise. The fourth is a valid header but not a frame a version 2 sender makes; it pins down where the redundancy version goes.
+All are on the 2300 Hz profile unless they say otherwise. The fourth is a valid header but not a frame a version 3 sender makes; it pins down where the redundancy version goes. So is the last: the link protocol does not use the 2800 Hz profile in this version.
 
 ### Link messages
 

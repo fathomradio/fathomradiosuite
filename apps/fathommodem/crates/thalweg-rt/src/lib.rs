@@ -27,6 +27,9 @@
 //! [`broadcast::FountainPool`], several blocks and transfers side by
 //! side, in [`broadcast::BroadcastStage`].
 //!
+//! Automatic mode detection runs every profile's receiver on the same
+//! audio, one thread per set of carriers, in [`detect::ModeDetector`].
+//!
 //! Connected sessions between two stations run over the simulated
 //! channel in [`link::run_session`], which decodes each over's codewords
 //! across cores through [`link::ParallelDecoder`].
@@ -37,6 +40,7 @@
 
 pub mod broadcast;
 pub mod cpu;
+pub mod detect;
 pub mod fec;
 pub mod link;
 pub mod ofdm;

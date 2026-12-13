@@ -10,7 +10,10 @@
 //! station, listening for the 2300 Hz profile and the robust profile
 //! together, and listening for one profile alone, and with its notch
 //! filters off. Frames under four strong carriers keep four notches
-//! busy.
+//! busy. The 500 Hz and 2800 Hz receivers are timed on their own frames
+//! and on noise; `cargo run --release -p thalweg-rt --example
+//! detect_cost` times all receivers together, as automatic mode
+//! detection runs them.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -67,7 +70,7 @@ fn frames(modulation: Modulation, papr: PaprControl) -> (Vec<f32>, usize) {
 }
 
 fn frames_of(profile: ProfileId, modulation: Modulation, papr: PaprControl) -> (Vec<f32>, usize) {
-    let mut tx = Transmitter::new(Profile::WIDE_2300, papr);
+    let mut tx = Transmitter::new(profile.profile(), papr);
     let mut audio = Vec::new();
     let mut count = 0;
     let mut bit = 1u32;
@@ -118,7 +121,7 @@ fn main() {
             );
         }
     }
-    let receivers: [(&str, MakeReceiver); 4] = [
+    let receivers: [(&str, MakeReceiver); 6] = [
         ("both profiles", || Receiver::new(Profile::WIDE_2300)),
         ("both profiles, notches off", || {
             let mut rx = Receiver::new(Profile::WIDE_2300);
@@ -127,8 +130,10 @@ fn main() {
         }),
         ("2300 Hz only", || Receiver::single(Profile::WIDE_2300)),
         ("robust only", || Receiver::single(Profile::ROBUST_2300)),
+        ("500 Hz", || Receiver::new(Profile::NARROW_500)),
+        ("2800 Hz", || Receiver::new(Profile::WIDE_2800)),
     ];
-    let cases: [(&str, ProfileId, Modulation, &[f32]); 4] = [
+    let cases: [(&str, ProfileId, Modulation, &[f32]); 7] = [
         ("QPSK frames", ProfileId::Wide2300, Modulation::Qpsk, &[]),
         ("64-QAM frames", ProfileId::Wide2300, Modulation::Qam64, &[]),
         (
@@ -142,6 +147,24 @@ fn main() {
             ProfileId::Wide2300,
             Modulation::Qpsk,
             &[611.0, 1210.0, 1515.0, 2333.0],
+        ),
+        (
+            "500 Hz QPSK frames",
+            ProfileId::Narrow500,
+            Modulation::Qpsk,
+            &[],
+        ),
+        (
+            "500 Hz 64-QAM frames",
+            ProfileId::Narrow500,
+            Modulation::Qam64,
+            &[],
+        ),
+        (
+            "2800 Hz 64-QAM frames",
+            ProfileId::Wide2800,
+            Modulation::Qam64,
+            &[],
         ),
     ];
     for (name, profile, modulation, carriers) in cases {
