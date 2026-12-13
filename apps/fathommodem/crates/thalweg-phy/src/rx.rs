@@ -8,7 +8,10 @@
 //! demodulator's steps are:
 //!
 //! 1. **Front end.** Mix the audio to complex baseband, filter and
-//!    decimate.
+//!    decimate, then notch out strong carriers in the band (see the
+//!    notch module). The demodulators undo the notches' effect on the
+//!    OFDM carriers near them, or leave out the carriers a notch takes
+//!    down.
 //! 2. **Detection.** The synchronisation preamble repeats every
 //!    [`Profile::sync_period`] samples. The receiver correlates the
 //!    baseband with itself one period later, over all but two periods
@@ -57,6 +60,7 @@ use crate::clock::{self, ClockEstimate, DriftFit};
 use crate::conv;
 use crate::frontend::Downconverter;
 use crate::header::{FrameHeader, HEADER_BITS};
+use crate::notch::{self, NotchBank, NotchChange, Shape};
 use crate::profile::{Profile, ProfileId};
 use crate::symbols::Known;
 use crate::tx::{header_bit, header_slots, payload_symbols, HEADER_CODED_BITS};
@@ -193,6 +197,8 @@ struct Detector {
 pub struct Receiver {
     profile: Profile,
     front: Downconverter,
+    notches: NotchBank,
+    changes: Vec<NotchChange>,
     demodulators: Vec<Demodulator>,
     block: Vec<Complex32>,
     /// Clock offset learned by the demodulator that read the last frame.
@@ -229,9 +235,12 @@ impl Receiver {
     fn with_profiles(profile: Profile, profiles: &[Profile]) -> Self {
         let front = Downconverter::new(&profile);
         let delay = front.delay();
+        let notches = NotchBank::new(&profile);
         Self {
             profile,
             front,
+            notches,
+            changes: Vec::new(),
             demodulators: profiles
                 .iter()
                 .map(|p| Demodulator::new(*p, delay))
@@ -253,6 +262,18 @@ impl Receiver {
         self.demodulators.iter().any(|d| d.profile.id == profile)
     }
 
+    /// Turn the notch filters for strong carriers in the band on or off.
+    /// They are on by default.
+    pub fn set_notch(&mut self, enabled: bool) {
+        self.notches.set_enabled(enabled);
+    }
+
+    /// Whether the notch filters are on.
+    #[must_use]
+    pub fn notch_enabled(&self) -> bool {
+        self.notches.is_enabled()
+    }
+
     /// Whether the receiver is only looking for a preamble, rather than
     /// checking one it found or reading a frame. A station uses this to
     /// tell that an over has ended, and that the channel is clear.
@@ -266,10 +287,14 @@ impl Receiver {
     pub fn push(&mut self, audio: &[f32], frames: &mut Vec<RxFrame>) {
         self.block.clear();
         self.front.push(audio, &mut self.block);
+        self.notches.process(&mut self.block);
+        self.notches.drain_changes(&mut self.changes);
         let first = frames.len();
         for d in &mut self.demodulators {
+            d.notches.extend_from_slice(&self.changes);
             d.push(&self.block, frames);
         }
+        self.changes.clear();
         // Frames of different profiles never overlap. Once one
         // demodulator has read a header, the others skip the rest of that
         // frame instead of searching its payload.
@@ -326,6 +351,9 @@ struct Demodulator {
     interference: Vec<f32>,
     /// Pilots clear of strong interference.
     usable: Vec<bool>,
+    /// Notch frequencies in the baseband over time, oldest first; the
+    /// first entry covers `base`.
+    notches: Vec<NotchChange>,
     /// Sample clock offset learned from earlier frames.
     clock: ClockEstimate,
     /// The symbols of the frame being read, so far.
@@ -361,6 +389,10 @@ impl Demodulator {
             pilot_positions,
             interference: vec![0.0; profile.carriers],
             usable: vec![true; profile.pilots()],
+            notches: vec![NotchChange {
+                index: 0,
+                notches: Vec::new(),
+            }],
             clock: ClockEstimate::default(),
             reading: None,
             scratch: vec![Complex32::ZERO; n],
@@ -489,6 +521,10 @@ impl Demodulator {
         if drop >= 4096 {
             self.bb.drain(..drop);
             self.base = keep_from;
+            let active = self.notches.partition_point(|c| c.index <= keep_from);
+            if active > 1 {
+                self.notches.drain(..active - 1);
+            }
         }
     }
 
@@ -779,6 +815,13 @@ impl Demodulator {
     /// nothing but noise and interference; carriers in use take the mean
     /// of their neighbours.
     fn measure_interference(&mut self, window: u64, offset_hz: f64) {
+        self.measure_noise(window, offset_hz);
+        self.erase_notched(window, offset_hz);
+    }
+
+    /// Measure noise and interference per carrier on the preamble; see
+    /// [`Self::measure_interference`].
+    fn measure_noise(&mut self, window: u64, offset_hz: f64) {
         let p = self.profile;
         let n = p.fft_len as u64;
         let period = p.sync_period as u64;
@@ -834,8 +877,43 @@ impl Demodulator {
         }
     }
 
+    /// Notches in effect at baseband index `index`.
+    fn notches_at(&self, index: u64) -> &[Shape] {
+        let active = self.notches.partition_point(|c| c.index <= index);
+        self.notches
+            .get(active.saturating_sub(1))
+            .map_or(&[], |c| &c.notches)
+    }
+
+    /// Baseband frequency of carrier `i` for a frame at `offset_hz`.
+    fn carrier_hz(&self, i: usize, offset_hz: f64) -> f64 {
+        f64::from(self.profile.carrier_offset(i)) * f64::from(self.profile.carrier_spacing_hz())
+            + offset_hz
+    }
+
+    /// Leave out of the frame at `window` the carriers that the notches in
+    /// effect there take down too far: they count as all interference,
+    /// and a pilot on one is not used.
+    fn erase_notched(&mut self, window: u64, offset_hz: f64) {
+        let rate = f64::from(self.profile.baseband_rate());
+        for i in 0..self.profile.carriers {
+            let freq = self.carrier_hz(i, offset_hz);
+            if notch::effect(self.notches_at(window), freq, rate).is_none() {
+                self.interference[i] = f32::INFINITY;
+            }
+        }
+        for (ok, &i) in self.usable.iter_mut().zip(&self.pilot_positions) {
+            if self.interference[i] == f32::INFINITY {
+                *ok = false;
+            }
+        }
+    }
+
     /// FFT of the window at `start`, derotated by `offset_hz` with
-    /// starting phase `phase`, into one value per carrier.
+    /// starting phase `phase`, into one value per carrier. Carriers that
+    /// pass the notches in effect at `start` are divided by the notches'
+    /// response; the others are left as they are, and are left out of
+    /// the frame (see [`Self::erase_notched`]).
     fn transform(&mut self, start: u64, phase: f64, offset_hz: f64, out: &mut [Complex32]) {
         let n = self.profile.fft_len;
         let rate = f64::from(self.profile.baseband_rate());
@@ -859,6 +937,15 @@ impl Demodulator {
             *o = buf[self.profile.carrier_bin(i, n)].scale(scale);
         }
         self.scratch = buf;
+        if self.notches_at(start).is_empty() {
+            return;
+        }
+        for (i, o) in out.iter_mut().enumerate() {
+            let freq = self.carrier_hz(i, offset_hz);
+            if let Some(h) = notch::effect(self.notches_at(start), freq, rate) {
+                *o *= notch::inverse(h);
+            }
+        }
     }
 
     /// Least-squares channel at the pilots of symbol `s`.

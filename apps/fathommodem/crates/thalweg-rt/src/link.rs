@@ -149,6 +149,8 @@ pub struct SessionConfig {
     pub max_iterations: u32,
     /// Peak-to-average power control of both transmitters.
     pub papr: PaprControl,
+    /// Whether the receivers notch strong carriers out of the band.
+    pub notch: bool,
     /// Give up after this much simulated time, in milliseconds.
     pub limit_ms: u64,
 }
@@ -166,6 +168,7 @@ impl SessionConfig {
             decode_workers: 0,
             max_iterations: 20,
             papr: PaprControl::default(),
+            notch: true,
             limit_ms: 3_600_000,
         }
     }
@@ -279,10 +282,13 @@ impl Path {
         power: f64,
         seed: u64,
         profile: Profile,
+        notch: bool,
     ) -> Result<Self, SimError> {
+        let mut receiver = Receiver::new(profile);
+        receiver.set_notch(notch);
         Ok(Self {
             channel: Channel::new(config, power, seed)?,
-            receiver: Receiver::new(profile),
+            receiver,
             audio: Vec::new(),
             frames: Vec::new(),
         })
@@ -405,10 +411,22 @@ pub fn run_session(
         ..config.channel.clone()
     };
     let paths = [
-        Path::new(&config.channel, power, stream_seed(config.seed, 1), profile)
-            .map_err(SessionError::Sim)?,
-        Path::new(&reverse, power, stream_seed(config.seed, 2), profile)
-            .map_err(SessionError::Sim)?,
+        Path::new(
+            &config.channel,
+            power,
+            stream_seed(config.seed, 1),
+            profile,
+            config.notch,
+        )
+        .map_err(SessionError::Sim)?,
+        Path::new(
+            &reverse,
+            power,
+            stream_seed(config.seed, 2),
+            profile,
+            config.notch,
+        )
+        .map_err(SessionError::Sim)?,
     ];
     let mut a = Station::new(config.caller).map_err(SessionError::Link)?;
     let mut b = Station::new(config.called).map_err(SessionError::Link)?;

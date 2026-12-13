@@ -8,7 +8,9 @@
 //! timed on back-to-back frames with noise, and on noise alone, where it
 //! only runs the preamble detectors. It is timed both as it runs in a
 //! station, listening for the 2300 Hz profile and the robust profile
-//! together, and listening for one profile alone.
+//! together, and listening for one profile alone, and with its notch
+//! filters off. Frames under four strong carriers keep four notches
+//! busy.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -38,7 +40,7 @@ fn time<F: FnMut()>(mut f: F) -> Duration {
 fn report(name: &str, elapsed: Duration, audio_s: f64) {
     let per_minute = elapsed.as_secs_f64() * SECONDS / audio_s;
     println!(
-        "{name:<52} {:>8.1} ms per 60 s  {:>7.3} % of one core",
+        "{name:<62} {:>8.1} ms per 60 s  {:>7.3} % of one core",
         per_minute * 1e3,
         per_minute / SECONDS * 100.0
     );
@@ -116,30 +118,45 @@ fn main() {
             );
         }
     }
-    let receivers: [(&str, MakeReceiver); 3] = [
+    let receivers: [(&str, MakeReceiver); 4] = [
         ("both profiles", || Receiver::new(Profile::WIDE_2300)),
+        ("both profiles, notches off", || {
+            let mut rx = Receiver::new(Profile::WIDE_2300);
+            rx.set_notch(false);
+            rx
+        }),
         ("2300 Hz only", || Receiver::single(Profile::WIDE_2300)),
         ("robust only", || Receiver::single(Profile::ROBUST_2300)),
     ];
-    let cases = [
-        ("QPSK frames", ProfileId::Wide2300, Modulation::Qpsk),
-        ("64-QAM frames", ProfileId::Wide2300, Modulation::Qam64),
+    let cases: [(&str, ProfileId, Modulation, &[f32]); 4] = [
+        ("QPSK frames", ProfileId::Wide2300, Modulation::Qpsk, &[]),
+        ("64-QAM frames", ProfileId::Wide2300, Modulation::Qam64, &[]),
         (
             "robust BPSK frames",
             ProfileId::Robust2300,
             Modulation::Bpsk,
+            &[],
+        ),
+        (
+            "QPSK frames, 4 carriers",
+            ProfileId::Wide2300,
+            Modulation::Qpsk,
+            &[611.0, 1210.0, 1515.0, 2333.0],
         ),
     ];
-    for (name, profile, modulation) in cases {
+    for (name, profile, modulation, carriers) in cases {
         let (mut audio, count) = frames_of(profile, modulation, PaprControl::default());
         let mut noise = Noise(7);
-        for x in &mut audio {
+        for (t, x) in audio.iter_mut().enumerate() {
             *x += noise.next() * 0.3;
+            for &f in carriers {
+                *x += 0.3 * (std::f32::consts::TAU * f * (t % 8000) as f32 / 8000.0).sin();
+            }
         }
         let audio_s = audio.len() as f64 / 8000.0;
         for (label, make) in receivers {
             let mut rx = make();
-            if !rx.receives(profile) {
+            if !rx.receives(profile) || (!carriers.is_empty() && !rx.notch_enabled()) {
                 continue;
             }
             let mut found = 0;
