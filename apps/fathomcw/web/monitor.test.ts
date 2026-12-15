@@ -39,10 +39,12 @@ test("gain is silent when off and squared when on", () => {
 })
 
 test("monitor prefs round-trip and reject junk", () => {
-  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 100, volume: 0.8, agc: true })), { widthHz: 100, volume: 0.8, agc: true })
-  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 0, volume: 0, agc: false })), { widthHz: 0, volume: 0, agc: false })
+  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 100, volume: 0.8, agc: true, sliceWidthHz: 800 })), { widthHz: 100, volume: 0.8, agc: true, sliceWidthHz: 800 })
+  assert.deepEqual(readMonitor(writeMonitor({ widthHz: 0, volume: 0, agc: false, sliceWidthHz: 500 })), { widthHz: 0, volume: 0, agc: false, sliceWidthHz: 500 })
   // Settings saved before the AGC existed turn it on.
-  assert.deepEqual(readMonitor('{"widthHz":100,"volume":0.8}'), { widthHz: 100, volume: 0.8, agc: true })
+  assert.deepEqual(readMonitor('{"widthHz":100,"volume":0.8}'), { widthHz: 100, volume: 0.8, agc: true, sliceWidthHz: 500 })
+  assert.equal(readMonitor('{"sliceWidthHz":9000}').sliceWidthHz, 3000)
+  assert.equal(readMonitor('{"sliceWidthHz":"wide"}').sliceWidthHz, 500)
   assert.deepEqual(readMonitor('{"widthHz":900,"volume":9}'), DEFAULT_MONITOR)
   assert.deepEqual(readMonitor('{"widthHz":5,"volume":0.5}'), DEFAULT_MONITOR)
   // Any width a drag or the wheel can make is kept.

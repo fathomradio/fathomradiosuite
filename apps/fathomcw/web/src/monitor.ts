@@ -1,6 +1,8 @@
 // Listen to one station: the live input through two band-pass stages centred on
 // the station's audio offset, so a crowded band sounds like a single signal.
 
+import { SLICE_DEFAULT_HZ, clampSliceWidth } from "./listen-slice.ts"
+
 /** Filter widths offered in the tuned-station pane. 0 means the whole passband. */
 export const MONITOR_WIDTHS = [100, 250, 500, 0] as const
 
@@ -33,9 +35,10 @@ export function widthFromEdge(centerHz: number, edgeHz: number): number {
 }
 
 /** `agc`: level the station with the listening AGC (see agc-worklet.js). */
-export type MonitorPrefs = { widthHz: number; volume: number; agc: boolean }
+/** `sliceWidthHz` is the I/Q slice's width; `widthHz` the receiver-audio filter's. */
+export type MonitorPrefs = { widthHz: number; volume: number; agc: boolean; sliceWidthHz: number }
 
-export const DEFAULT_MONITOR: MonitorPrefs = { widthHz: 250, volume: 0.5, agc: true }
+export const DEFAULT_MONITOR: MonitorPrefs = { widthHz: 250, volume: 0.5, agc: true, sliceWidthHz: SLICE_DEFAULT_HZ }
 
 export function readMonitor(raw: string | null): MonitorPrefs {
   if (!raw) return { ...DEFAULT_MONITOR }
@@ -47,14 +50,15 @@ export function readMonitor(raw: string | null): MonitorPrefs {
     const volume =
       typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1 ? parsed.volume : DEFAULT_MONITOR.volume
     const agc = typeof parsed.agc === "boolean" ? parsed.agc : DEFAULT_MONITOR.agc
-    return { widthHz, volume, agc }
+    const sliceWidthHz = typeof parsed.sliceWidthHz === "number" ? clampSliceWidth(parsed.sliceWidthHz) : DEFAULT_MONITOR.sliceWidthHz
+    return { widthHz, volume, agc, sliceWidthHz }
   } catch {
     return { ...DEFAULT_MONITOR }
   }
 }
 
 export function writeMonitor(prefs: MonitorPrefs): string {
-  return JSON.stringify({ widthHz: prefs.widthHz, volume: prefs.volume, agc: prefs.agc })
+  return JSON.stringify({ widthHz: prefs.widthHz, volume: prefs.volume, agc: prefs.agc, sliceWidthHz: prefs.sliceWidthHz })
 }
 
 export type MonitorFilter = {
@@ -228,6 +232,11 @@ export class AudioMonitor {
       this.agc?.port.postMessage({ enabled: agc })
     }
     this.level()
+  }
+
+  /** Start levelling afresh, for a new station at the same pitch (the I/Q slice). */
+  restartLevel() {
+    this.agc?.port.postMessage({ reset: true })
   }
 
   /** Whether the AGC is in the chain and on. */

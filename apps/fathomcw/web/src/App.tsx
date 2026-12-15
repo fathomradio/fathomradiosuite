@@ -44,6 +44,7 @@ import {
 import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
+import { ListenSlice, SLICE_MAX_HZ, SLICE_MIN_HZ, clampSliceWidth, stepSliceWidth } from "./listen-slice"
 import {
   Recorder,
   dialFromName,
@@ -340,6 +341,13 @@ export default function App() {
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
   const [listening, setListening] = useState(false)
+  // Live Listen: one slice of the band, kept at an RF frequency so it stays put
+  // when the radio moves. Attached, it rides along with the followed station;
+  // dragging it lets go.
+  const [sliceRf, setSliceRf] = useState<number | null>(null)
+  const [sliceAttached, setSliceAttached] = useState(false)
+  /** Read by the capture callbacks: demodulate only while this is on. */
+  const sliceOnRef = useRef(false)
   /** Why Listen cannot play the running input, when it cannot. */
   const [listenBlocked, setListenBlocked] = useState("")
   // Playback of the recording copied offline.
@@ -879,7 +887,7 @@ export default function App() {
   }, [])
 
   const livePending = useRef<LiveUpdate[]>([])
-  // Peak SNR of the tuned passband, one point a second, for the SNR chart.
+  // Peak SNR of the Listen slice, one point a second, for the SNR chart.
   const [snrHistory] = useState(() => new SnrHistory())
   const [snrVersion, setSnrVersion] = useState(0)
   const snrBandRef = useRef<{ low: number; high: number } | null>(null)
@@ -1198,6 +1206,10 @@ export default function App() {
       current.tap.onmessage = null
       current.tap.close()
     }
+    if (current.sliceTap) {
+      current.sliceTap.onmessage = null
+      current.sliceTap.close()
+    }
     current.node?.disconnect()
     current.monitor?.dispose()
     current.source?.disconnect()
@@ -1341,16 +1353,17 @@ export default function App() {
     const { iq, swap } = inputFormatRef.current
     const ports: MessagePort[] = []
     let native: NativeCapture | null = null
-    /** Listen's copy of the audio. Receiver audio only: I/Q is not played. */
+    /** Listen's player and its slice: the slice's audio is made only while Listen is on. */
     let feed: MessagePort | null = null
+    let slice: ListenSlice | null = null
     const onSamples = (frames: Float32Array) => {
       for (const port of ports) {
         const copy = frames.slice()
         port.postMessage(copy, [copy.buffer])
       }
-      if (feed) {
-        const copy = frames.slice()
-        feed.postMessage(copy, [copy.buffer])
+      if (feed && slice && sliceOnRef.current) {
+        const audio = slice.push(frames)
+        if (audio.length) feed.postMessage(audio, [audio.buffer])
       }
       const recorder = recorderRef.current
       if (recorder && !recorder.push(frames)) {
@@ -1378,7 +1391,8 @@ export default function App() {
     }
     const sampleRate = native.sampleRate
     const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port))
-    const monitorOrError = iq ? null : await nativeMonitor(sampleRate)
+    const slicer = new ListenSlice(sampleRate, iq ? 2 : 1)
+    const monitorOrError = await nativeMonitor(slicer.outputRate)
     const listen = monitorOrError?.ok ? monitorOrError : null
     if (generation !== captureGen.current || !wantLiveRef.current) {
       native.stop()
@@ -1387,12 +1401,15 @@ export default function App() {
       return
     }
     feed = listen?.port ?? null
+    slice = listen ? slicer : null
     captureRef.current = {
       stream: null,
       context: listen?.context ?? null,
       source: null,
       node: listen?.node ?? null,
       monitor: listen?.monitor ?? null,
+      slice,
+      sliceTap: null,
       native,
       sampleRate,
       workers,
@@ -1413,9 +1430,10 @@ export default function App() {
   }
 
   /**
-   * Listen for a card the shell reads: its audio played into an AudioContext
-   * that the band-pass monitor filters. When the webview cannot play it, the
-   * reason instead: the input still decodes, and Listen is not offered.
+   * Listen for a card the shell reads: the slice's audio played into an
+   * AudioContext, where the monitor levels it and sets the volume. When the
+   * webview cannot play it, the reason instead: the input still decodes, and
+   * Listen is not offered.
    */
   async function nativeMonitor(sampleRate: number) {
     let context: AudioContext | null = null
@@ -1455,6 +1473,7 @@ export default function App() {
     const source = context.createMediaStreamSource(stream)
     try {
       await context.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url))
+      await context.audioWorklet.addModule(new URL("./feed-worklet.js", import.meta.url))
     } catch (err) {
       stream.getTracks().forEach((track) => track.stop())
       void context.close()
@@ -1499,13 +1518,30 @@ export default function App() {
     }
     source.connect(node)
     node.connect(context.destination)
-    const monitor = new AudioMonitor(context, source)
+    // Listen plays the slice: frames come here, are demodulated while Listen is on, and play through a feed.
+    const slice = new ListenSlice(context.sampleRate, iq ? 2 : 1)
+    const feed = new AudioWorkletNode(context, "fathom-feed", {
+      numberOfInputs: 0,
+      outputChannelCount: [1],
+      processorOptions: { inputRate: slice.outputRate },
+    })
+    const pipe = new MessageChannel()
+    node.port.postMessage({ kind: "target", port: pipe.port1 }, [pipe.port1])
+    pipe.port2.onmessage = (event: MessageEvent<Float32Array>) => {
+      if (!sliceOnRef.current) return
+      const audio = slice.push(event.data)
+      if (audio.length) feed.port.postMessage(audio, [audio.buffer])
+    }
+    const sliceTap = pipe.port2
+    const monitor = new AudioMonitor(context, feed)
     captureRef.current = {
       stream,
       context,
       source,
       node,
       monitor,
+      slice,
+      sliceTap,
       native: null,
       sampleRate: context.sampleRate,
       workers,
@@ -1701,6 +1737,13 @@ export default function App() {
       return Number.NaN
     }
   }
+  /** The audio offset an RF frequency is heard at. The mapping is a straight line, so two points give it. */
+  function offsetOfRf(rf: number): number | null {
+    const base = channelRfHz(0)
+    const slope = channelRfHz(1) - base
+    if (!Number.isFinite(base) || !Number.isFinite(slope) || slope === 0) return null
+    return (rf - base) / slope
+  }
   function spotRfHz(spot: Spot): number {
     return typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000
   }
@@ -1775,19 +1818,37 @@ export default function App() {
   // Listen where the followed station is in the audio, or at the pitch where a
   // click-to-tune puts it.
   const monitorHz = focus && !iq ? Math.round(focus.offsetHz) : pitchHz
+  // The slice, as an audio offset like the stations on the waterfall.
+  const sliceCenterRf = sliceAttached && followedRf !== null ? followedRf : sliceRf
+  const sliceOffset = live && sliceCenterRf !== null ? offsetOfRf(sliceCenterRf) : null
+  // Receiver audio has nothing below 0 Hz or above half the rate: a slice
+  // moved there by a retune would hear the band's mirror image, so it goes quiet.
+  const sliceRate = captureRef.current?.sampleRate ?? 0
+  const sliceHeard =
+    sliceOffset !== null &&
+    (inputFormat.iq || (sliceOffset > monitorPrefs.sliceWidthHz / 2 && sliceOffset < sliceRate / 2 - monitorPrefs.sliceWidthHz / 2))
+  const sliceOn = listening && sliceHeard
+  sliceOnRef.current = sliceOn
 
   useEffect(() => {
-    // I/Q is not audio: playing it through a band-pass would not sound like the station.
     // A context made after the Start click's await can begin suspended.
     if (listening && live) void captureRef.current?.context?.resume().catch(() => {})
-    captureRef.current?.monitor?.set(
+    const capture = captureRef.current
+    if (capture?.slice) {
+      // The slice is already filtered and at the pitch, so the monitor only levels it and sets the volume.
+      if (sliceOffset !== null) capture.slice.set(sliceOffset, monitorPrefs.sliceWidthHz, pitchHz, inputFormat.swap)
+      capture.monitor?.set(pitchHz, 0, sliceOn, monitorPrefs.volume, monitorPrefs.agc)
+      return
+    }
+    // I/Q without a slice is not audio: playing it through a band-pass would not sound like the station.
+    capture?.monitor?.set(
       monitorHz,
       monitorPrefs.widthHz,
       listening && live && !inputFormat.iq,
       monitorPrefs.volume,
       monitorPrefs.agc,
     )
-  }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq])
+  }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq, inputFormat.swap, sliceOffset, sliceOn, pitchHz])
 
   // A new recording (or none) stops the old one.
   useEffect(() => {
@@ -1831,36 +1892,45 @@ export default function App() {
     player?.setListen(focusOffset, monitorPrefs.widthHz, listening, monitorPrefs.volume, monitorPrefs.agc)
   }, [player, focusOffset, monitorPrefs, listening])
 
-  // The Listen filter, drawn on the waterfall while listening: drag its edges,
-  // or turn the wheel over it, to set the width.
+  // The Listen box on the waterfall, brighter while listening. Drag its edges,
+  // or turn the wheel over it, to set the width. With a recording playing it is
+  // the playback filter on the followed station, and dragging it retunes; live
+  // it is the Listen slice, and dragging it moves only what you hear.
   const listenCenter =
-    mode === "offline" && player ? focusOffset : live && !inputFormat.iq ? monitorHz : null
-  // The tuned passband: where a click-tuned station sits (the CW pitch) or
-  // the station being followed, as wide as the Listen filter. Drawn always;
-  // brighter while listening. Drag it to retune, drag its edges for width.
+    mode === "offline" && player ? focusOffset : null
   const [boxDrag, setBoxDrag] = useState<{ startX: number; grabHz: number; centerHz: number; moved: boolean } | null>(null)
-  const boxCenter = boxDrag?.moved ? boxDrag.centerHz : listenCenter
+  const sliceBox = listenCenter === null && sliceOffset !== null
+  const boxWidthHz = sliceBox ? monitorPrefs.sliceWidthHz : monitorPrefs.widthHz
+  const boxCenter = boxDrag?.moved && !sliceBox ? boxDrag.centerHz : listenCenter ?? sliceOffset
   const passband = (() => {
-    if (!analysis || boxCenter === null || !(monitorPrefs.widthHz > 0)) return null
+    if (!analysis || boxCenter === null || !(boxWidthHz > 0)) return null
     const spec = analysis.spectrogram
     const at = (hz: number) => fractionInView(hz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
-    const lowHz = boxCenter - monitorPrefs.widthHz / 2
-    const highHz = boxCenter + monitorPrefs.widthHz / 2
+    const lowHz = boxCenter - boxWidthHz / 2
+    const highHz = boxCenter + boxWidthHz / 2
     const a = at(lowHz) ?? (at(highHz) !== null ? 0 : null)
     const b = at(highHz) ?? (at(lowHz) !== null ? 1 : null)
     if (a === null || b === null) return null
     const left = Math.min(a, b)
     const right = Math.max(a, b)
     if (right < 0 || left > 1) return null
-    return { centerHz: boxCenter, left, right }
+    return { centerHz: boxCenter, left, right, slice: sliceBox }
   })()
-  // The SNR chart measures the passband the box shows, in audio Hz.
-  // On I/Q there is no Listen passband, so it measures around the followed
-  // station instead, as wide as the Listen filter setting.
-  const snrCenter = listenCenter ?? (live && inputFormat.iq && focus ? focus.offsetHz : null)
-  const snrBand = waterfall.snrChart && snrCenter !== null && monitorPrefs.widthHz > 0 ? { low: snrCenter - monitorPrefs.widthHz / 2, high: snrCenter + monitorPrefs.widthHz / 2 } : null
+  /** Move the slice to an audio offset, letting go of the followed station. */
+  function moveSlice(offsetHz: number) {
+    const rf = channelRfHz(offsetHz)
+    if (!Number.isFinite(rf)) return
+    setSliceRf(Math.round(rf))
+    setSliceAttached(false)
+  }
+  // The SNR chart measures what the box shows, in audio Hz: the Listen slice
+  // live. On I/Q with no slice yet, it measures around the followed station,
+  // as wide as the slice setting.
+  const snrCenter = listenCenter ?? sliceOffset ?? (live && inputFormat.iq && focus ? focus.offsetHz : null)
+  const snrWidth = listenCenter !== null ? monitorPrefs.widthHz : monitorPrefs.sliceWidthHz
+  const snrBand = waterfall.snrChart && snrCenter !== null && snrWidth > 0 ? { low: snrCenter - snrWidth / 2, high: snrCenter + snrWidth / 2 } : null
   const snrMarker = (() => {
-    if (!snrBand || listenCenter !== null || !analysis) return null
+    if (!snrBand || listenCenter !== null || sliceOffset !== null || !analysis) return null
     const spec = analysis.spectrogram
     const a = fractionInView(snrBand.low, spec.freqMinHz, spec.binHz, spec.bins, shownView)
     const b = fractionInView(snrBand.high, spec.freqMinHz, spec.binHz, spec.bins, shownView)
@@ -1900,7 +1970,9 @@ export default function App() {
       const margin = Math.max(12 / (rect.width || 1), (passband.right - passband.left) / 4)
       if (x >= passband.left - margin && x <= passband.right + margin) {
         event.preventDefault()
-        setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.deltaY < 0 ? 1 : -1) }))
+        const direction = event.deltaY < 0 ? 1 : -1
+        if (passband.slice) setMonitorPrefs((p) => ({ ...p, sliceWidthHz: stepSliceWidth(p.sliceWidthHz, direction) }))
+        else setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, direction) }))
         return
       }
     }
@@ -2384,7 +2456,7 @@ export default function App() {
       return
     }
     try {
-      setSelectedRf(khz * 1000)
+      followRf(khz * 1000)
       setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
@@ -2443,9 +2515,11 @@ export default function App() {
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-      // Ctrl+Up widens the Listen filter, Ctrl+Down narrows it.
+      // Ctrl+Up widens the Listen slice (or the playback filter), Ctrl+Down narrows it.
       event.preventDefault()
-      setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, event.key === "ArrowUp" ? 1 : -1) }))
+      const direction = event.key === "ArrowUp" ? 1 : -1
+      if (live) setMonitorPrefs((p) => ({ ...p, sliceWidthHz: stepSliceWidth(p.sliceWidthHz, direction) }))
+      else setMonitorPrefs((p) => ({ ...p, widthHz: stepWidth(p.widthHz, direction) }))
       return
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -2472,7 +2546,7 @@ export default function App() {
       if (listener && !(mode === "offline" && player)) {
         setStatus("Listen plays audio captured on this computer. The listener only sends the waterfall and spots, so there is nothing to play here.")
       } else if (listenBlocked && !(mode === "offline" && player)) setStatus(listenBlocked)
-      else setListening((on) => !on)
+      else toggleListen()
     } else if (key === "c" || key === "C") {
       void copyFocusCall()
     } else if (key === "r" || key === "R") {
@@ -2504,9 +2578,34 @@ export default function App() {
     }
   }
 
+  /** Follow a frequency. Live, the Listen slice goes there too, and Listen starts. */
+  function followRf(rf: number) {
+    setSelectedRf(rf)
+    if (!live || listenBlocked) return
+    // A different station: level it afresh rather than from the last one.
+    if (sliceCenterRf === null || Math.abs(sliceCenterRf - rf) > 50) captureRef.current?.monitor?.restartLevel()
+    setSliceRf(rf)
+    setSliceAttached(true)
+    setListening(true)
+  }
+
+  /** Listen on or off. Live with no slice yet, it starts on the followed station, else mid-view. */
+  function toggleListen() {
+    if (!listening && live && sliceRf === null) {
+      if (followedRf !== null) {
+        setSliceRf(followedRf)
+        setSliceAttached(true)
+      } else if (analysis) {
+        const spec = analysis.spectrogram
+        moveSlice(offsetHzInView(0.5, spec.freqMinHz, spec.binHz, spec.bins, shownView))
+      }
+    }
+    setListening((on) => !on)
+  }
+
   /** Follow a station, and tune the radio to it unless the operator set clicks to only follow. */
   async function pickStation(mark: StationMark, force = false, explicit = false) {
-    setSelectedRf(mark.rfHz)
+    followRf(mark.rfHz)
     tellLogger(mark.call, mark.rfHz / 1000)
     // Without a radio there is nothing to move: following it here is enough.
     if (!catConnected && !listener) return
@@ -2536,14 +2635,14 @@ export default function App() {
   /** Right-click on a station or spot: tune, listen, copy, bookmark. */
   function openMenu(x: number, y: number, rf: number, call: string, tuneIt: () => void) {
     const khz = rf / 1000
-    const canListen = Boolean((live && !inputFormat.iq && !listenBlocked) || (player && mode === "offline"))
+    const canListen = Boolean((live && !listenBlocked) || (player && mode === "offline"))
     const items: MenuItem[] = [{ label: "Tune the radio here", hint: "Enter", onSelect: tuneIt }]
     if (canListen) {
       items.push({
         label: listening ? "Listen here (already on)" : "Listen here",
         hint: "L",
         onSelect: () => {
-          setSelectedRf(rf)
+          followRf(rf)
           setListening(true)
         },
       })
@@ -2614,7 +2713,7 @@ export default function App() {
     try {
       const rf = rfHz(shownDial * 1000, hz, tune)
       const hit = stationAt(marks, rf, 40)
-      setSelectedRf(hit ? hit.rfHz : rf)
+      followRf(hit ? hit.rfHz : rf)
       // A click on a station's trace tunes the station, not the pixel.
       if (hit) {
         void pickStation(hit, force)
@@ -2840,34 +2939,45 @@ export default function App() {
         </div>
         {passband ? (
           <div
-            className={`absolute inset-y-0 z-10 cursor-grab border-x-2 ${
+            className={`absolute inset-y-0 z-10 cursor-grab touch-none select-none border-x-2 ${
               listening ? "border-amber/90 bg-amber/15" : "border-white/55 bg-white/[0.07]"
             } ${boxDrag?.moved ? "cursor-grabbing" : ""}`}
             style={{ left: `${passband.left * 100}%`, width: `${(passband.right - passband.left) * 100}%` }}
             data-testid="listen-passband"
-            data-width={monitorPrefs.widthHz}
+            data-slice={passband.slice ? "" : undefined}
+            data-width={boxWidthHz}
             data-center={Math.round(passband.centerHz)}
-            title="Tuned passband. Drag to retune, drag an edge to set the width, or turn the wheel over it."
+            title={
+              passband.slice
+                ? "Listen slice. Drag it to hear another part of the band (the radio stays put), drag an edge to set the width, or turn the wheel over it."
+                : "Tuned passband. Drag to retune, drag an edge to set the width, or turn the wheel over it."
+            }
             onPointerDown={(event) => {
               if (event.button !== 0) return
               const hz = hzAtClientX(event.clientX)
               if (hz === null) return
+              // Text selected on the page (a double-click selects words) would turn
+              // this press into the browser's own drag, which cancels this one.
+              window.getSelection()?.removeAllRanges()
               event.currentTarget.setPointerCapture(event.pointerId)
               setBoxDrag({ startX: event.clientX, grabHz: hz - passband.centerHz, centerHz: passband.centerHz, moved: false })
             }}
+            onDragStart={(event) => event.preventDefault()}
             onPointerMove={(event) => {
               if (!boxDrag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
               const moved = boxDrag.moved || Math.abs(event.clientX - boxDrag.startX) > 3
               const hz = hzAtClientX(event.clientX)
               if (!moved || hz === null) return
               setBoxDrag({ ...boxDrag, moved: true, centerHz: hz - boxDrag.grabHz })
+              // The slice moves as it is dragged, so you hear where it is going.
+              if (passband.slice) moveSlice(hz - boxDrag.grabHz)
             }}
             onPointerUp={(event) => {
               const drag = boxDrag
               setBoxDrag(null)
               if (!drag) return
               if (drag.moved) {
-                void tuneAtHz(drag.centerHz, true)
+                if (!passband.slice) void tuneAtHz(drag.centerHz, true)
                 return
               }
               // Pointer events carry no click count: the second press of a double-click is ignored here.
@@ -2892,18 +3002,22 @@ export default function App() {
             }}
           >
             <span className={`pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-1 font-mono text-[10px] leading-4 ${listening ? "text-amber" : "text-white/75"}`}>
-              {monitorPrefs.widthHz} Hz
+              {boxWidthHz} Hz
             </span>
             {(["low", "high"] as const).map((side) => (
               <div
                 key={side}
                 className={`pointer-events-auto absolute inset-y-0 w-2 cursor-ew-resize hover:bg-amber/40 ${side === "low" ? "-left-1" : "-right-1"}`}
                 role="slider"
-                aria-label={`Listen filter ${side === "low" ? "lower" : "upper"} edge`}
-                aria-valuemin={20}
-                aria-valuemax={700}
-                aria-valuenow={monitorPrefs.widthHz}
-                title="Drag to set the Listen filter width (20 to 700 Hz). The wheel over the passband steps it."
+                aria-label={`Listen ${passband.slice ? "slice" : "filter"} ${side === "low" ? "lower" : "upper"} edge`}
+                aria-valuemin={passband.slice ? SLICE_MIN_HZ : 20}
+                aria-valuemax={passband.slice ? SLICE_MAX_HZ : 700}
+                aria-valuenow={boxWidthHz}
+                title={
+                  passband.slice
+                    ? `Drag to set the slice width (${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz). The wheel over the slice steps it.`
+                    : "Drag to set the Listen filter width (20 to 700 Hz). The wheel over the passband steps it."
+                }
                 onPointerDown={(event) => {
                   event.stopPropagation()
                   event.currentTarget.setPointerCapture(event.pointerId)
@@ -2913,6 +3027,11 @@ export default function App() {
                   if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
                   const hz = hzAtClientX(event.clientX)
                   if (hz === null) return
+                  if (passband.slice) {
+                    const sliceWidthHz = clampSliceWidth(Math.abs(hz - passband.centerHz) * 2)
+                    setMonitorPrefs((p) => (p.sliceWidthHz === sliceWidthHz ? p : { ...p, sliceWidthHz }))
+                    return
+                  }
                   const widthHz = widthFromEdge(passband.centerHz, hz)
                   setMonitorPrefs((p) => (p.widthHz === widthHz ? p : { ...p, widthHz }))
                 }}
@@ -2948,7 +3067,7 @@ export default function App() {
           <SnrChart
             history={snrHistory}
             version={snrVersion}
-            idle={!live ? (listener && mode === "live" ? "Measures this computer's own input. A listener sends its waterfall without the audio, so there is nothing to measure here." : "Start live input to measure.") : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Tune a station (or click the waterfall) to measure its passband.") : undefined}
+            idle={!live ? (listener && mode === "live" ? "Measures this computer's own input. A listener sends its waterfall without the audio, so there is nothing to measure here." : "Start live input to measure.") : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Follow a station, or press Listen, to measure the Listen slice.") : undefined}
             onMark={() => {
               snrHistory.mark(Date.now())
               setSnrVersion(snrHistory.version)
@@ -3141,20 +3260,47 @@ export default function App() {
               Tune
             </Button>
           ) : null}
-          {(live && !inputFormat.iq && !listenBlocked) || (player && mode === "offline") ? (
+          {(live && !listenBlocked) || (player && mode === "offline") ? (
             <div className="flex items-center gap-2" role="group" aria-label="Listen">
               <Button
                 size="sm"
                 variant={listening ? "default" : "outline"}
                 aria-pressed={listening}
-                title="Hear the followed station through a narrow filter (L)"
-                onClick={() => setListening((on) => !on)}
+                title={
+                  live
+                    ? "Hear the slice of the band under the Listen box, at the CW pitch. Following a station moves the slice there (L)"
+                    : "Hear the followed station through a narrow filter (L)"
+                }
+                onClick={toggleListen}
               >
                 {listening ? "Listening" : "Listen"}
               </Button>
-              <span className="font-mono" data-testid="listen-at">
-                pitch {monitorHz} Hz
-              </span>
+              {live ? (
+                <>
+                  <span className="font-mono" data-testid="listen-at">
+                    {sliceCenterRf !== null ? `slice ${(sliceCenterRf / 1000).toFixed(2)} kHz` : "no slice"}
+                  </span>
+                  <input
+                    type="range"
+                    min={SLICE_MIN_HZ}
+                    max={SLICE_MAX_HZ}
+                    step="10"
+                    className="w-28"
+                    aria-label="Listen slice width"
+                    title={`Slice width, ${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz. Ctrl+Up / Ctrl+Down, the wheel over the slice, or its edges on the waterfall set it too.`}
+                    value={monitorPrefs.sliceWidthHz}
+                    onChange={(event) => setMonitorPrefs((p) => ({ ...p, sliceWidthHz: clampSliceWidth(Number(event.target.value)) }))}
+                  />
+                  <span className="w-14 font-mono" data-testid="slice-width">
+                    {monitorPrefs.sliceWidthHz} Hz
+                  </span>
+                </>
+              ) : (
+                <span className="font-mono" data-testid="listen-at">
+                  pitch {monitorHz} Hz
+                </span>
+              )}
+              {live ? null : (
               <select
                 className={sel}
                 aria-label="Listen filter width"
@@ -3170,6 +3316,7 @@ export default function App() {
                     </option>
                   ))}
               </select>
+              )}
               <label
                 className="flex items-center gap-1"
                 title="Level the station so loud and weak signals sound alike. Holds through the gaps, so the noise does not pump."
@@ -3419,7 +3566,7 @@ export default function App() {
                     } else if (event.key === " ") {
                       event.preventDefault()
                       event.stopPropagation()
-                      if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                      if (typeof spot.rfHz === "number") followRf(spot.rfHz)
                       tellLogger(spot.callsign, spot.frequencyKhz)
                     }
                   }}
@@ -3435,7 +3582,7 @@ export default function App() {
                     const action = clickAction(prefs.click, event.detail, false)
                     if (action === "tune") void clickSpot(spot)
                     else if (action === "follow") {
-                      if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
+                      if (typeof spot.rfHz === "number") followRf(spot.rfHz)
                       tellLogger(spot.callsign, spot.frequencyKhz)
                     }
                   }}
@@ -3504,7 +3651,7 @@ export default function App() {
                   className={`cursor-pointer rounded-md border bg-panel p-3 ${focus?.id === channel.id ? "border-amber" : "border-line"}`}
                   onClick={() => {
                     const mark = marks.find((candidate) => candidate.id === channel.id)
-                    if (mark) setSelectedRf(mark.rfHz)
+                    if (mark) followRf(mark.rfHz)
                   }}
                 >
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
@@ -4622,7 +4769,7 @@ export default function App() {
                 </select>
               </div>
             </Field>
-            <Field label="Peak SNR chart" hint="A small chart of the tuned passband's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only; on I/Q it measures the station you follow.">
+            <Field label="Peak SNR chart" hint="A small chart of the Listen slice's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only: it measures the Listen slice, or on I/Q before there is one, the station you follow.">
               <input type="checkbox" aria-label="Show peak SNR chart" checked={waterfall.snrChart} onChange={(event) => setWaterfall((view) => ({ ...view, snrChart: event.target.checked }))} />
             </Field>
           </Group>
@@ -5041,6 +5188,9 @@ interface LiveCapture {
   source: MediaStreamAudioSourceNode | null
   node: AudioWorkletNode | null
   monitor: AudioMonitor | null
+  /** Listen's slice, demodulated on this thread while Listen is on, and the port its frames arrive on (browser input). */
+  slice: ListenSlice | null
+  sliceTap: MessagePort | null
   /** The shell's own capture (desktop window). `context`/`node`/`monitor` are then Listen's player, if any. */
   native: NativeCapture | null
   sampleRate: number

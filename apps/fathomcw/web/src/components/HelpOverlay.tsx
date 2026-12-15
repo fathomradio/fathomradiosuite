@@ -8,7 +8,7 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop following; close a panel"],
   ["← / →", "Nudge the radio's dial (or the dial label without a radio) 10 Hz; Shift for 50 Hz"],
   ["L", "Listen to the followed station (live, or while a recording plays)"],
-  ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen filter (20 to 700 Hz)"],
+  ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen slice (50 to 3000 Hz; 20 to 700 Hz on a playing recording)"],
   ["C", "Copy the followed call, to paste into your logger"],
   ["R", "Start or stop recording"],
   ["Space", "Play or pause a recording (Recording mode); pause or run the waterfall (Live)"],
