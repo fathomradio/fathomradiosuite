@@ -56,7 +56,7 @@ cargo install tauri-cli --version "^2"
 cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 ```
 
-`scripts/build-desktop.sh` runs those three steps. Use it after every pull, because `cargo tauri build` does not rebuild the WASM package and would ship the old decoder.
+`scripts/build-desktop.sh` runs those three steps (`scripts\build-desktop.ps1` on Windows, which also fetches Hamlib and builds its import library). Use it after every pull, because `cargo tauri build` does not rebuild the WASM package and would ship the old decoder.
 
 ## Testing
 
