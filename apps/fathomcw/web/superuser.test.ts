@@ -53,7 +53,7 @@ test("prefs read back, clamp, and survive junk", () => {
   const odd = readPrefs(JSON.stringify({ theme: "pink", textScale: 9, click: "explode", bandMemory: { "40": "x" }, minSnrDb: -5 }))
   assert.equal(odd.theme, "system", "unknown themes follow the desktop")
   assert.equal(odd.textScale, 1.4)
-  assert.equal(odd.click, "tune")
+  assert.equal(odd.click, "follow")
   assert.equal(odd.minSnrDb, 0)
   assert.deepEqual(odd.bandMemory, {})
 })

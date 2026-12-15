@@ -90,7 +90,7 @@ export const DEFAULT_PREFS: Prefs = {
   maxFpsSet: false,
   waterfallRenderer: "auto",
   liveSquelchDb: DEFAULT_SQUELCH_DB,
-  click: "tune",
+  click: "follow",
   utcSeconds: false,
   startMode: "last",
   autoStart: false,
