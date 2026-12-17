@@ -1,0 +1,15 @@
+[package]
+name = "fathomlogger-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline sync queue with retry, lease recovery, and conflict holds"
+readme = "../../README.md"
+
+[dependencies]
+fathomlogger-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

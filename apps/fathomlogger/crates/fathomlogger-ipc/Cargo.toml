@@ -1,0 +1,16 @@
+[package]
+name = "fathomlogger-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Suite event bus and a WSJT-X UDP codec for third-party loggers"
+readme = "../../README.md"
+
+[dependencies]
+fathomlogger-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

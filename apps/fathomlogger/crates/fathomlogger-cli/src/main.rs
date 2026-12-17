@@ -1,0 +1,207 @@
+//! Small command line for the logbook engine.
+//!
+//! The desktop shell is specified in `docs/shared-ui-spec.md` and is not this binary.
+//! `check-adif`, `cabrillo`, and `validate` exercise the same parsers the shell will call.
+
+#![forbid(unsafe_code)]
+
+use std::env;
+use std::fs;
+use std::process::ExitCode;
+
+use fathomlogger_adif::{write_cabrillo, CabrilloLog};
+use fathomlogger_core::{Band, Callsign, Mode, Qso, UtcDate, UtcTime};
+
+fn main() -> ExitCode {
+    match run(env::args().skip(1).collect()) {
+        Ok(text) => {
+            if !text.is_empty() {
+                println!("{text}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run(args: Vec<String>) -> Result<String, String> {
+    let mut iter = args.into_iter();
+    let command = iter.next();
+    match command.as_deref() {
+        None | Some("help") | Some("--help") | Some("-h") => Ok(help()),
+        Some("version") | Some("--version") => Ok("fathomlogger 0.1.0".into()),
+        Some("check-adif") => {
+            let path = iter.next().ok_or("usage: fathomlogger check-adif FILE")?;
+            let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+            let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
+            let qsos = file.qsos().map_err(|err| err.to_string())?;
+            Ok(format!("records: {}", qsos.len()))
+        }
+        Some("cabrillo") => cabrillo(iter.collect()),
+        Some("validate") => validate(iter.collect()),
+        Some(other) => Err(format!("unknown command `{other}`\n{}", help())),
+    }
+}
+
+fn cabrillo(args: Vec<String>) -> Result<String, String> {
+    let path = args
+        .first()
+        .filter(|arg| !arg.starts_with("--"))
+        .cloned()
+        .ok_or("usage: fathomlogger cabrillo FILE --call CALL --contest CONTEST")?;
+    let call = flag(&args, "--call")?.unwrap_or_else(|| "N0CALL".into());
+    let contest = flag(&args, "--contest")?.unwrap_or_else(|| "TEST".into());
+    let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+    let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
+    let qsos = file.qsos().map_err(|err| err.to_string())?;
+    let mode = qsos
+        .first()
+        .and_then(|qso| qso.mode.as_ref().map(|mode| mode.cabrillo()))
+        .unwrap_or("MIXED");
+    Ok(write_cabrillo(&CabrilloLog {
+        callsign: &call,
+        contest: &contest,
+        category_operator: "SINGLE-OP",
+        category_band: "ALL",
+        category_power: "LOW",
+        category_mode: mode,
+        claimed_score: 0,
+        operators: &call,
+        grid: Some("FN31"),
+        name: None,
+        created_by: "FathomLogger 0.1.0",
+        qsos: &qsos,
+    }))
+}
+
+fn validate(args: Vec<String>) -> Result<String, String> {
+    let call = flag(&args, "--call")?.ok_or("missing --call")?;
+    let date = flag(&args, "--date")?.ok_or("missing --date")?;
+    let time = flag(&args, "--time")?.ok_or("missing --time")?;
+    let mut qso = Qso::new(
+        Callsign::parse(&call).map_err(|err| err.to_string())?,
+        UtcDate::parse_adif(&date).map_err(|err| err.to_string())?,
+        UtcTime::parse_adif(&time).map_err(|err| err.to_string())?,
+    );
+    if let Some(band) = flag(&args, "--band")? {
+        qso.band = Some(Band::parse(&band).map_err(|err| err.to_string())?);
+    }
+    if let Some(mode) = flag(&args, "--mode")? {
+        qso.mode = Some(Mode::parse(&mode));
+    }
+    if let Some(freq) = flag(&args, "--freq")? {
+        qso.freq_hz =
+            Some(fathomlogger_core::parse_mhz_to_hz(&freq).map_err(|err| err.to_string())?);
+    }
+    qso.validate().map_err(|err| err.to_string())?;
+    Ok(format!("ok {}", qso.call))
+}
+
+fn flag(args: &[String], name: &str) -> Result<Option<String>, String> {
+    let mut values = args.windows(2).filter(|pair| pair[0] == name);
+    let Some(pair) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(format!("{name} was given twice"));
+    }
+    Ok(Some(pair[1].clone()))
+}
+
+fn help() -> String {
+    "\
+fathomlogger version
+fathomlogger check-adif FILE
+fathomlogger cabrillo FILE [--call CALL] [--contest CONTEST]
+fathomlogger validate --call CALL --date YYYYMMDD --time HHMMSS [--band 20M] [--mode CW] [--freq 14.025]"
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathomlogger_core::Mode;
+    use fathomlogger_ipc::wsjtx::{decode, encode, WsjtxMessage};
+
+    #[test]
+    fn validate_accepts_a_cw_contact_and_rejects_the_wrong_band() {
+        let ok = run(vec![
+            "validate".into(),
+            "--call".into(),
+            "N0CALL".into(),
+            "--date".into(),
+            "20261217".into(),
+            "--time".into(),
+            "194400".into(),
+            "--band".into(),
+            "20M".into(),
+            "--mode".into(),
+            "CW".into(),
+            "--freq".into(),
+            "14.025".into(),
+        ])
+        .unwrap();
+        assert_eq!(ok, "ok N0CALL");
+        let err = run(vec![
+            "validate".into(),
+            "--call".into(),
+            "N0CALL".into(),
+            "--date".into(),
+            "20261217".into(),
+            "--time".into(),
+            "1944".into(),
+            "--band".into(),
+            "40M".into(),
+            "--freq".into(),
+            "14.025".into(),
+        ]);
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn check_adif_and_cabrillo_share_one_file() {
+        let path =
+            std::env::temp_dir().join(format!("fathomlogger-cli-{}.adi", std::process::id()));
+        fs::write(
+            &path,
+            "<ADIF_VER:5>3.1.4<EOH>\
+             <CALL:6>K1AMXT<QSO_DATE:8>20261217<TIME_ON:6>194400<BAND:3>20M<MODE:2>CW\
+             <FREQ:8>14.02500<RST_SENT:3>599<RST_RCVD:3>599<STX:3>001<SRX:3>002<EOR>\n",
+        )
+        .unwrap();
+        let summary = run(vec!["check-adif".into(), path.display().to_string()]).unwrap();
+        assert_eq!(summary, "records: 1");
+        let cabrillo = run(vec![
+            "cabrillo".into(),
+            path.display().to_string(),
+            "--call".into(),
+            "N0CALL".into(),
+            "--contest".into(),
+            "TEST".into(),
+        ])
+        .unwrap();
+        assert!(cabrillo.contains("QSO: 14025 CW 2026-12-17 1944 N0CALL 599 001 K1AMXT 599 002"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_wsjt_x_logged_adif_datagram_becomes_a_qso() {
+        let adif =
+            "<CALL:6>K1AMXT<QSO_DATE:8>20261217<TIME_ON:6>194500<MODE:3>FT8<FREQ:9>14.074000<EOR>";
+        let bytes = encode(&WsjtxMessage::LoggedAdif {
+            id: "WSJT-X".into(),
+            adif: adif.into(),
+        });
+        let WsjtxMessage::LoggedAdif { adif, .. } = decode(&bytes).unwrap() else {
+            panic!("logged adif");
+        };
+        let file = fathomlogger_adif::parse(&adif).unwrap();
+        let qsos = file.qsos().unwrap();
+        assert_eq!(qsos[0].call.as_str(), "K1AMXT");
+        assert_eq!(qsos[0].mode, Some(Mode::Ft8));
+        assert_eq!(qsos[0].freq_hz, Some(14_074_000));
+    }
+}

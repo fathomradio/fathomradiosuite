@@ -1,0 +1,13 @@
+[package]
+name = "fathomlogger-spots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Spot aggregation, de-duplication, needed-entity marks, and one-click QSY"
+readme = "../../README.md"
+
+[dependencies]
+fathomlogger-core = { workspace = true }
+
+[lints]
+workspace = true

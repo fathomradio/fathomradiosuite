@@ -1,0 +1,16 @@
+[package]
+name = "fathomlogger-db"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SQLite WAL logbook with FTS5 search and schema migrations"
+readme = "../../README.md"
+
+[dependencies]
+fathomlogger-core = { workspace = true }
+fathomlogger-sync = { workspace = true }
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
