@@ -1,0 +1,66 @@
+# FathomDigital
+
+FathomDigital is the digital-modes application in the Fathom amateur-radio suite. [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem. This repository is the keyboard, weak-signal, image, Winlink, and utility terminal that sits between them.
+
+All three are MIT-licensed, Rust-powered, and meant to look and behave like one application: same window chrome, type, color, and waterfall.
+
+The tree you are reading is the architecture and the compiling workspace. It is not yet a desktop app, and it does not yet decode FT8, PSK31, or SSTV. Those codecs are specified in [docs/modes-roadmap.md](docs/modes-roadmap.md) and will land on the traits already in `crates/`.
+
+## Clean-room MIT
+
+Implementation comes from published specifications, papers, and standards. Source from GPL and LGPL programs is not an input: not WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, QSSTV, or their test recordings. `deny.toml` rejects every crate whose license is outside this set:
+
+`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0`.
+
+Closed waveforms are not reimplemented. VARA, PACTOR, CLOVER, and G-TOR are TCP bridges to a TNC the operator already runs. ARDOP, and the open modem that stands in for that class of HF data waveform, live in FathomModem. This repo owns the session.
+
+## Architecture
+
+- **Crates** with a hard edge between audio, DSP, FEC, modes, rig control, and the UI session. See [docs/architecture.md](docs/architecture.md).
+- **Lock-free SPSC rings** between the audio callback and the DSP thread. The callback does not allocate, lock, or decode.
+- **A Rayon worker pool** for simultaneous decoders. One `ModeDecoder` per worker. FFT scratch is allocated when the plan is built, not per column.
+- **A GPU waterfall contract** shared with the rest of the suite: WebGPU first, WebGL2 fallback, a ring texture, a 256-entry palette, overlays drawn above the texture. See [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
+- **CAT, FathomModem, and external TNCs** as typed endpoints. Loopback is the default. PTT changes only when a caller asks.
+
+## Workspace
+
+```text
+crates/fathomdigital-core     traits, registry, waterfall column
+crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
+crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
+crates/fathomdigital-audio    SPSC ring and capture/playback policy
+crates/fathomdigital-rig      CAT, FathomModem origin, TNC bridge
+crates/fathomdigital-modes    catalog and the in-tree channel probe
+crates/fathomdigital-server   loopback session API
+crates/fathomdigital-wasm     catalog and one waterfall column for the browser
+crates/fathomdigital-cli      `fathomdigital version` and `fathomdigital modes`
+```
+
+The only in-tree codec is the channel probe (`probe`). It is an aligned 1 kHz tone used to test the traits. It is not an on-air mode and it is not in the catalog.
+
+## Build and test
+
+The toolchain file pins Rust 1.83.0, which is the minimum this workspace is known to build with.
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p fathomdigital-cli -- modes
+cargo run -p fathomdigital-server -- status
+```
+
+`cargo deny check` enforces `deny.toml` when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed.
+
+Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
+
+## Docs
+
+- [docs/architecture.md](docs/architecture.md) — crate graph, audio path, scheduler, waterfall, rig and modem
+- [docs/modes-roadmap.md](docs/modes-roadmap.md) — mode inventory, specifications, proprietary edges, phases, golden WAVs
+- [docs/shared-ui-spec.md](docs/shared-ui-spec.md) — theme, type, window, waterfall, and the cross-suite parity rule
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contributor and agent rules
+
+## License
+
+MIT. See [LICENSE](LICENSE).

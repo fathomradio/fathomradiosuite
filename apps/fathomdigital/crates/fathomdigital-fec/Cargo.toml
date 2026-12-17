@@ -1,0 +1,11 @@
+[package]
+name = "fathomdigital-fec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Small FEC primitives written from published polynomials"
+readme = "../../README.md"
+
+[dependencies]
+thiserror = { workspace = true }

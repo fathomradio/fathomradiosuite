@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fathomdigital-core",
+    "crates/fathomdigital-dsp",
+    "crates/fathomdigital-fec",
+    "crates/fathomdigital-audio",
+    "crates/fathomdigital-rig",
+    "crates/fathomdigital-modes",
+    "crates/fathomdigital-server",
+    "crates/fathomdigital-wasm",
+    "crates/fathomdigital-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fathomradio/fathomdigital"
+
+[workspace.dependencies]
+fathomdigital-core = { path = "crates/fathomdigital-core" }
+fathomdigital-dsp = { path = "crates/fathomdigital-dsp" }
+fathomdigital-fec = { path = "crates/fathomdigital-fec" }
+fathomdigital-audio = { path = "crates/fathomdigital-audio" }
+fathomdigital-rig = { path = "crates/fathomdigital-rig" }
+fathomdigital-modes = { path = "crates/fathomdigital-modes" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2
