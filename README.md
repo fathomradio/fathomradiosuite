@@ -1,1 +1,75 @@
-# fathom
+# Fathom
+
+Shared foundation for the MIT-licensed Fathom Ham Radio Suite.
+
+This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, and the shared theme, UI, and waterfall. The operating apps stay in their own repositories. `fathom-ipc` and `fathom-stationd` are the next wave; their place in the workspace is reserved and they are not in this tree yet.
+
+## Suite
+
+| Repository | Owns |
+| --- | --- |
+| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared Rust crates, the shared UI, theme, and waterfall, `fathom-stationd` (Wave 3), and these docs. |
+| [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw) | CW only: the multi-channel skimmer and decoder, the local telnet spot server, and the CW desktop shell. |
+| [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem) | The lean HF data modem and TNC transport. Raw TCP `8300` command, `8301` data, `8302` KISS, `8303` native JSON. |
+| [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) | Human-facing digital QSO and messaging modes, on the modem's host interface. |
+| [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) | The system of record: SQLite with WAL and FTS5, lossless ADIF, awards, spots, and the sync queue. |
+
+A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport stays in `fathommodem`. Operator chat and messaging stay in `fathomdigital`. The log stays in `fathomlogger`.
+
+## Crates
+
+| Crate | Role |
+| --- | --- |
+| `fathom-rig` | CAT: rigctld, Kenwood, dynamically loaded Hamlib, and XML-RPC. PTT watchdog, RAII key guard, release on panic and on signal. Managed `rigctld` is off unless the operator turns it on. |
+| `fathom-audio` | `cpal` device I/O and a lock-free `SpscRing`. The audio callback only pushes or pops the ring. |
+| `fathom-dsp` | Windows, a power-of-two FFT and spectrum helper, FIR design, and a resampler. |
+| `fathom-fec` | Soft-decision K=7 Viterbi (rate 1/2, polynomials 171 and 133). |
+| `fathom-callsign` | Callsign normalization, `cty.dat` DXCC / CQ / ITU lookup, and a loader for a `Master.scp` file the operator supplies. |
+| `fathom-adif` | Lossless ADIF 3.1.8. POTA references are written as `SIG` / `SIG_INFO` and as `POTA_REF` / `MY_POTA_REF`. |
+| `fathom-pskreporter` | Spot uploader. Strictly off until the operator turns it on. |
+
+Wave 3, not built here:
+
+| Crate | Role |
+| --- | --- |
+| `fathom-ipc` | The loopback bus the apps use to talk to `fathom-stationd` and to each other. |
+| `fathom-stationd` | One process that owns the rig and PTT for the suite, and stays out of the way when an app runs alone. |
+
+## Packages
+
+React 19, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix, and Lucide.
+
+| Package | Role |
+| --- | --- |
+| `@fathom/theme` | System, Deep (`data-theme="deep"`), Night, and Daylight, and the design tokens. |
+| `@fathom/ui` | Shared controls and layout tokens. |
+| `@fathom/waterfall` | WebGL2 waterfall. WebGPU is an optional probe with the same history layout. |
+
+Themes are System, Deep, Night, and Daylight. The page background token is `--color-abyss`. Deep is the built-in dark palette. Night is red and dim. Daylight is the high-contrast bright-room palette. The GPU waterfall baseline is WebGL2. A software GL renderer is refused. WebGPU is optional and uses the same ring of rows, per-row dB range, and 256-color palette.
+
+## Safety
+
+Listeners and CAT clients use `127.0.0.1` (or another loopback address). One process owns the rig and PTT. A key is held by a guard, ended by the PTT watchdog, and released on panic and on SIGINT or SIGTERM. Managed `rigctld` is off by default; when it is started it binds `127.0.0.1` only. A passive receive path reads the dial and the mode. It does not send PTT and it does not send the rigctl `t` command. If rig control is down, open returns a standalone link and the receiver keeps running. Hamlib stays a shared library loaded at runtime, or a separate `rigctld`. It is not vendored and it is not a Rust crate. The spot uploader sends nothing until it is configured.
+
+## Clean room
+
+The license is MIT. Implement from published specifications. `deny.toml` is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. Copyleft crates are rejected. `cargo deny check` must pass.
+
+## Build
+
+```bash
+cargo test --workspace
+npm ci
+npm run typecheck
+npm run build
+```
+
+The audio crate links the system sound library (`libasound` on Linux). Install `pkg-config` and `libasound2-dev` before building there.
+
+## Verification
+
+GitHub Actions runs on a push to `main`, and when started by hand. A pull request does not run it. Before opening a pull request, run the commands in [CONTRIBUTING.md](CONTRIBUTING.md) and paste the results.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 FathomRadio contributors.

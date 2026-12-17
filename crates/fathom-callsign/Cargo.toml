@@ -1,0 +1,11 @@
+[package]
+name = "fathom-callsign"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Callsign normalization, cty.dat DXCC lookup, and Master.scp loading."
+
+[dependencies]
+thiserror.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "fathom-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared DSP primitives: windows, FFT and spectrum, FIR, and resampling."
+
+[dependencies]
+thiserror.workspace = true

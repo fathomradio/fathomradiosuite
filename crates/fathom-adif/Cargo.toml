@@ -1,0 +1,11 @@
+[package]
+name = "fathom-adif"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Lossless ADIF 3.1.8 codec with dual-written POTA fields."
+
+[dependencies]
+thiserror.workspace = true

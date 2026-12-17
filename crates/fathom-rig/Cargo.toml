@@ -1,0 +1,12 @@
+[package]
+name = "fathom-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "CAT transports and PTT safety. Hamlib is loaded dynamically or left as a separate rigctld."
+
+[dependencies]
+libc.workspace = true
+libloading.workspace = true
