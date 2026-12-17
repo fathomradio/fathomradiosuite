@@ -71,6 +71,7 @@ mod tests {
         assert!(modes.stdout.contains("ft8"));
         assert!(modes.stdout.contains("vara-bridge"));
         assert!(!modes.stdout.contains("probe"));
+        assert!(!modes.stdout.lines().any(|line| line.starts_with("cw\t")));
         let unknown = command(&["transmit".into()]);
         assert_eq!(unknown.code, 2);
         assert!(unknown.stderr.contains("unknown command"));

@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-FathomDigital is the digital-modes application in the Fathom amateur-radio suite, next to [FathomCW](https://github.com/fathomradio/fathomcw) and [FathomModem](https://github.com/fathomradio/fathommodem). All three are MIT-licensed Rust programs and are meant to feel like one application.
+FathomDigital is the digital-modes application in the Fathom amateur-radio suite, next to [FathomCW](https://github.com/fathomradio/fathomcw), [FathomModem](https://github.com/fathomradio/fathommodem), and [FathomLogger](https://github.com/fathomradio/fathomlogger). The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). All four applications are MIT-licensed Rust programs and are meant to feel like one application. CW stays in FathomCW.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for workflow, commit text, tests, and the product rules. These rules are not optional for an agent:
 

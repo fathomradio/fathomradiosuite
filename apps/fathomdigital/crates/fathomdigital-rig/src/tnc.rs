@@ -2,6 +2,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 
 use serde::{Deserialize, Serialize};
 
+use crate::modem::ModemEndpoint;
 use crate::RigError;
 
 /// How an external TNC is spoken to. The waveform stays inside that TNC.
@@ -43,12 +44,15 @@ fn is_loopback(addr: SocketAddr) -> bool {
     }
 }
 
-/// Documented default KISS port on loopback. Nothing binds it in this crate.
+/// FathomModem's KISS port on loopback (`127.0.0.1:8302`).
+///
+/// Port 8300 on that modem is the command port. Nothing binds this socket
+/// in this crate.
 #[must_use]
 pub fn default_kiss() -> TncEndpoint {
     TncEndpoint {
         kind: TncKind::Kiss,
-        addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 8300)),
+        addr: SocketAddr::from((Ipv4Addr::LOCALHOST, ModemEndpoint::KISS_PORT)),
     }
 }
 
@@ -58,8 +62,10 @@ mod tests {
 
     #[test]
     fn tnc_bridge_refuses_a_lan_address_until_asked() {
-        let kiss = TncEndpoint::parse(TncKind::Kiss, "127.0.0.1:8300", false).unwrap();
+        let kiss = TncEndpoint::parse(TncKind::Kiss, "127.0.0.1:8302", false).unwrap();
         assert_eq!(kiss, default_kiss());
+        assert_eq!(kiss.addr, ModemEndpoint::loopback().kiss);
+        assert_eq!(kiss.addr.port(), 8302);
         assert!(TncEndpoint::parse(TncKind::Vara, "10.0.0.8:8300", false).is_err());
         assert!(TncEndpoint::parse(TncKind::Vara, "10.0.0.8:8300", true).is_ok());
         assert!(TncEndpoint::parse(TncKind::Pactor, "not-an-address", false).is_err());
