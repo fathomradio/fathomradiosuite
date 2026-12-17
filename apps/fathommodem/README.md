@@ -50,11 +50,11 @@ The workspace includes a binary, so `Cargo.lock` is part of the tree.
 
 ## Testing
 
-Continuous integration is not running. Before a pull request, run the checks in [CONTRIBUTING.md](CONTRIBUTING.md) and paste the results:
+GitHub Actions CI runs only on a push to `main`, so a pull request does not start it. Before a pull request, run the checks in [CONTRIBUTING.md](CONTRIBUTING.md) and paste the results:
 
 ```bash
-cargo fmt --check
-cargo clippy --workspace -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
 scripts/check-example-calls.sh
