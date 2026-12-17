@@ -2,7 +2,7 @@
 
 FathomLogger keeps the operator's log on disk and treats the network as an optional follower of that file. The desktop shell, when it exists, is a client of a logbook thread. It never opens SQLite itself, never blocks on a sync attempt, and never opens a COM port that another Fathom app already owns.
 
-The four suite programs are FathomLogger, FathomCW, FathomDigital, and FathomModem. They share the UI contract in [shared-ui-spec.md](shared-ui-spec.md) and the bus in `fathomlogger-ipc`.
+The suite is five repositories. [fathomradio/fathom](https://github.com/fathomradio/fathom) is the shared foundation (shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs). [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) is this logbook. [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) are the operating apps. DSP, modems, and decoders stay in those three. This tree shares the UI contract in [shared-ui-spec.md](shared-ui-spec.md) and moves rig state on the bus in `fathomlogger-ipc`.
 
 ## Crate graph
 
@@ -244,7 +244,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 - Sync failures stay on the job. They do not delete or rewrite the QSO.
 - A conflict keeps both payloads until the operator picks one.
 - No target, spot source, or lookup runs unless it has been enabled. The scaffold ships with none of them connected.
-- Bind addresses default to loopback.
+- Bind addresses are `127.0.0.1` only. The logger still runs when the rest of the suite is absent.
 - There is no telemetry.
 - Callsigns in tests and docs are the fictional set in [CONTRIBUTING.md](../CONTRIBUTING.md). The example grid is `FN31`.
 
