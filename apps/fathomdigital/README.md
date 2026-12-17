@@ -23,7 +23,7 @@ Closed waveforms are not reimplemented. VARA, PACTOR, CLOVER, and G-TOR are TCP 
 - **Crates** with a hard edge between audio, DSP, FEC, modes, rig control, and the UI session. See [docs/architecture.md](docs/architecture.md).
 - **Lock-free SPSC rings** between the audio callback and the DSP thread. The callback does not allocate, lock, or decode.
 - **A Rayon worker pool** for simultaneous decoders. One `ModeDecoder` per worker. FFT scratch is allocated when the plan is built, not per column.
-- **A GPU waterfall contract** shared with the rest of the suite: WebGPU first, WebGL2 fallback, a ring texture, a 256-entry palette, overlays drawn above the texture. See [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
+- **A GPU waterfall contract** shared with the rest of the suite: WebGL2 baseline, optional WebGPU, a ring texture, a 256-entry palette, overlays drawn above the texture. See [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
 - **CAT, FathomModem, and external TNCs** as typed endpoints. Loopback is the default. PTT changes only when a caller asks.
 
 ## Workspace
@@ -44,12 +44,13 @@ The only in-tree codec is the channel probe (`probe`). It is an aligned 1 kHz to
 
 ## Build and test
 
-The toolchain file pins Rust 1.83.0, which is the minimum this workspace is known to build with.
+The toolchain file pins Rust 1.83.0, which is the minimum this workspace is known to build with. GitHub Actions runs those checks on a push to `main`. Run them locally before opening a pull request. The full bar is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
-cargo fmt --check
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo deny check
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
 ```

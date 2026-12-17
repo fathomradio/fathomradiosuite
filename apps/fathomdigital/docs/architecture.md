@@ -121,7 +121,7 @@ The column type is `WaterfallFrame`: one `u8` per positive FFT bin, plus `db_min
 
 The GPU contract, shared with FathomCW, FathomModem, and FathomLogger, is in [shared-ui-spec.md](shared-ui-spec.md). Short version:
 
-- WebGPU is the primary renderer. WebGL2 is the fallback. A software GL driver (llvmpipe, swiftshader, and the other well-known software rasterizers) is refused, and the CPU path draws the column instead.
+- WebGL2 is the baseline renderer. WebGPU is optional. A software GL driver (llvmpipe, swiftshader, and the other well-known software rasterizers) is refused, and the CPU path draws the column instead.
 - History is a ring texture. A new spectrum line is one row upload. Scrolling is a head index. Changing the palette uploads 256 texels, not the history.
 - The shader samples with nearest filtering. The canvas backing store is CSS pixels times `devicePixelRatio`, so the column stays crisp.
 - Passbands and decode markers are `PassbandOverlay` data drawn in a vector layer above the texture, not burned into the spectrogram.
