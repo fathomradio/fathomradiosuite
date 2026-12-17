@@ -1,0 +1,13 @@
+[package]
+name = "fathommodem-dsp"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Baseband numeric helpers for the FathomModem modem."
+
+[lints]
+workspace = true
+
+[dependencies]
+libm = "0.2.16"

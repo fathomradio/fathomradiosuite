@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MIT
+
+//! Clients on the TCP ports of two stations that share a simulated
+//! channel. No radio is involved.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+use fathommodem_hostif::kiss;
+use fathommodem_hostif::server::{start, Server, ServerConfig, StationSetup};
+use fathommodem_hostif::EngineConfig;
+use fathommodem_link::Callsign;
+use fathommodem_sim::ChannelConfig;
+
+fn server() -> Server {
+    let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+    channel.snr_db = Some(20.0);
+    let station = |call: &str| StationSetup {
+        engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        base_port: 0,
+    };
+    let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
+    config.stations = vec![station("N0CALL"), station("K1AMXT")];
+    config.speed = 40.0;
+    start(config).unwrap()
+}
+
+struct Client {
+    stream: TcpStream,
+    got: Vec<u8>,
+}
+
+impl Client {
+    fn new(addr: SocketAddr) -> Self {
+        let stream = TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        Self {
+            stream,
+            got: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, bytes: &[u8]) {
+        self.stream.write_all(bytes).unwrap();
+    }
+
+    /// Read until `done` holds for what arrived so far.
+    fn until(&mut self, what: &str, done: impl Fn(&[u8]) -> bool) -> String {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut buf = [0u8; 4096];
+        while !done(&self.got) {
+            assert!(
+                Instant::now() < deadline,
+                "waited for {what}; got {:?}",
+                String::from_utf8_lossy(&self.got)
+            );
+            if let Ok(n) = self.stream.read(&mut buf) {
+                assert!(n > 0, "closed while waiting for {what}");
+                self.got.extend_from_slice(&buf[..n]);
+            }
+        }
+        String::from_utf8_lossy(&self.got).into_owned()
+    }
+
+    fn until_text(&mut self, text: &str) -> String {
+        let needle = text.as_bytes().to_vec();
+        self.until(text, move |got| {
+            got.windows(needle.len()).any(|w| w == needle)
+        })
+    }
+}
+
+#[test]
+fn native_clients_exchange_datagrams() {
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut a = Client::new(ports[0].native);
+    let mut b = Client::new(ports[1].native);
+    a.send(b"{\"op\":\"hello\",\"id\":1}\n");
+    a.until_text("\"call\":\"N0CALL\"");
+    // Make sure the other client is registered before anything is sent.
+    b.send(b"{\"op\":\"status\"}\n");
+    b.until_text("\"reply\":\"status\"");
+    a.send(b"{\"op\":\"datagram\",\"id\":\"m1\",\"to\":\"K1AMXT\",\"text\":\"e2e4\"}\n");
+    a.until_text("{\"event\":\"sent\",\"id\":\"m1\"}");
+    let text = b.until_text("\"event\":\"datagram\"");
+    assert!(
+        text.contains(r#""from":"N0CALL","to":"K1AMXT","port":0,"text":"e2e4""#),
+        "{text}"
+    );
+    a.send(b"{\"op\":\"fly\",\"id\":2}\n");
+    a.until_text("{\"reply\":\"error\",\"id\":2,\"error\":\"unknown op\"}");
+    server.shutdown();
+}
+
+#[test]
+fn command_and_data_ports_carry_a_two_way_session() {
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut a_cmd = Client::new(ports[0].command);
+    let mut a_data = Client::new(ports[0].data);
+    let mut b_cmd = Client::new(ports[1].command);
+    let mut b_data = Client::new(ports[1].data);
+    b_cmd.send(b"MYCALL\r");
+    b_cmd.until_text("MYCALL K1AMXT\r");
+    b_data.send(b"");
+    a_cmd.send(b"VERSION\r");
+    a_cmd.until_text("VERSION ");
+    let message: Vec<u8> = (0..1500u32).map(|i| (i % 251) as u8).collect();
+    a_data.send(&message);
+    a_cmd.until_text("BUFFER 1500\r");
+    a_cmd.send(b"CONNECT K1AMXT\r");
+    a_cmd.until_text("PENDING\r");
+    let expect = message.clone();
+    b_data.until("the data", move |got| got == expect.as_slice());
+    let text = a_cmd.until_text("DELIVERED 1500\r");
+    assert!(text.contains("CONNECTED K1AMXT 2300\r"), "{text}");
+    // The called station answers in the same session, as a mail
+    // client would, and the calling one reads the answer.
+    let answer: Vec<u8> = (0..900u32).map(|i| (i * 7 % 256) as u8).collect();
+    b_data.send(&answer);
+    let expect = answer.clone();
+    a_data.until("the answer", move |got| got == expect.as_slice());
+    let text = b_cmd.until_text("DELIVERED 900\r");
+    assert!(text.contains("CONNECTED N0CALL 2300\r"), "{text}");
+    assert!(text.contains("TURN SEND\r"), "{text}");
+    // A second message from the caller follows on in the same session.
+    a_data.send(b"one more");
+    let expect: Vec<u8> = message.iter().chain(b"one more").copied().collect();
+    b_data.until("the second message", move |got| got == expect.as_slice());
+    a_cmd.send(b"DISCONNECT\r");
+    let text = a_cmd.until_text("DISCONNECTED\r");
+    assert!(text.contains("DISCONNECTING\r"), "{text}");
+    assert!(text.contains("TURN RECEIVE\r"), "{text}");
+    assert!(text.contains("DELIVERED 1508\r"), "{text}");
+    assert!(text.contains("BUFFER 0\r"), "{text}");
+    b_cmd.until_text("DISCONNECTED\r");
+    a_cmd.send(b"STATE\r");
+    a_cmd.until_text("STATE IDLE\r");
+    a_cmd.send(b"WHAT\r");
+    a_cmd.until_text("FAULT unknown command\r");
+    server.shutdown();
+}
+
+#[test]
+fn kiss_frames_cross_as_datagrams() {
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut a = Client::new(ports[0].kiss);
+    let mut b = Client::new(ports[1].kiss);
+    // Make sure both clients are registered.
+    let mut probe = Client::new(ports[1].native);
+    probe.send(b"{\"op\":\"status\"}\n");
+    probe.until_text("\"reply\":\"status\"");
+    let payload = vec![1, kiss::FEND, 2, kiss::FESC, 3];
+    let mut wire = Vec::new();
+    kiss::Frame::data(payload.clone()).encode(&mut wire);
+    a.send(&wire);
+    let expect = wire.clone();
+    b.until("a KISS frame", move |got| got == expect.as_slice());
+    let mut frames = Vec::new();
+    kiss::Decoder::new().push(&b.got, &mut frames);
+    assert_eq!(frames, [kiss::Frame::data(payload)]);
+    server.shutdown();
+}

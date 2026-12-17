@@ -1,0 +1,10 @@
+[package]
+name = "fathommodem-rig"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Radio control and push-to-talk for the FathomModem modem, through rigctld."
+
+[lints]
+workspace = true

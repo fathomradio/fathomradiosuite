@@ -235,6 +235,103 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathommodem"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ctrlc",
+ "fathommodem-audio",
+ "fathommodem-broadcast",
+ "fathommodem-fec",
+ "fathommodem-hostif",
+ "fathommodem-link",
+ "fathommodem-phy",
+ "fathommodem-rig",
+ "fathommodem-rt",
+ "fathommodem-sim",
+]
+
+[[package]]
+name = "fathommodem-audio"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
+name = "fathommodem-broadcast"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "ruzstd",
+ "sha2",
+]
+
+[[package]]
+name = "fathommodem-dsp"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "fathommodem-fec"
+version = "0.1.0"
+
+[[package]]
+name = "fathommodem-hostif"
+version = "0.1.0"
+dependencies = [
+ "fathommodem-audio",
+ "fathommodem-broadcast",
+ "fathommodem-fec",
+ "fathommodem-link",
+ "fathommodem-phy",
+ "fathommodem-rig",
+ "fathommodem-rt",
+ "fathommodem-sim",
+]
+
+[[package]]
+name = "fathommodem-link"
+version = "0.1.0"
+dependencies = [
+ "fathommodem-fec",
+ "fathommodem-phy",
+]
+
+[[package]]
+name = "fathommodem-phy"
+version = "0.1.0"
+dependencies = [
+ "fathommodem-dsp",
+ "fathommodem-fec",
+ "libm",
+]
+
+[[package]]
+name = "fathommodem-rig"
+version = "0.1.0"
+
+[[package]]
+name = "fathommodem-rt"
+version = "0.1.0"
+dependencies = [
+ "fathommodem-audio",
+ "fathommodem-broadcast",
+ "fathommodem-dsp",
+ "fathommodem-fec",
+ "fathommodem-link",
+ "fathommodem-phy",
+ "fathommodem-rig",
+ "fathommodem-sim",
+]
+
+[[package]]
+name = "fathommodem-sim"
+version = "0.1.0"
+
+[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -405,103 +502,6 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
-
-[[package]]
-name = "thalweg"
-version = "0.1.0"
-dependencies = [
- "clap",
- "ctrlc",
- "thalweg-audio",
- "thalweg-broadcast",
- "thalweg-fec",
- "thalweg-hostif",
- "thalweg-link",
- "thalweg-phy",
- "thalweg-rig",
- "thalweg-rt",
- "thalweg-sim",
-]
-
-[[package]]
-name = "thalweg-audio"
-version = "0.1.0"
-dependencies = [
- "libloading",
-]
-
-[[package]]
-name = "thalweg-broadcast"
-version = "0.1.0"
-dependencies = [
- "ed25519-dalek",
- "ruzstd",
- "sha2",
-]
-
-[[package]]
-name = "thalweg-dsp"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
-name = "thalweg-fec"
-version = "0.1.0"
-
-[[package]]
-name = "thalweg-hostif"
-version = "0.1.0"
-dependencies = [
- "thalweg-audio",
- "thalweg-broadcast",
- "thalweg-fec",
- "thalweg-link",
- "thalweg-phy",
- "thalweg-rig",
- "thalweg-rt",
- "thalweg-sim",
-]
-
-[[package]]
-name = "thalweg-link"
-version = "0.1.0"
-dependencies = [
- "thalweg-fec",
- "thalweg-phy",
-]
-
-[[package]]
-name = "thalweg-phy"
-version = "0.1.0"
-dependencies = [
- "libm",
- "thalweg-dsp",
- "thalweg-fec",
-]
-
-[[package]]
-name = "thalweg-rig"
-version = "0.1.0"
-
-[[package]]
-name = "thalweg-rt"
-version = "0.1.0"
-dependencies = [
- "thalweg-audio",
- "thalweg-broadcast",
- "thalweg-dsp",
- "thalweg-fec",
- "thalweg-link",
- "thalweg-phy",
- "thalweg-rig",
- "thalweg-sim",
-]
-
-[[package]]
-name = "thalweg-sim"
-version = "0.1.0"
 
 [[package]]
 name = "typenum"

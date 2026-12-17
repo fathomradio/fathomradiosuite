@@ -1,0 +1,22 @@
+[package]
+name = "fathommodem-hostif"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Host interfaces for the FathomModem modem."
+
+[dependencies]
+fathommodem-broadcast = { path = "../fathommodem-broadcast" }
+fathommodem-fec = { path = "../fathommodem-fec" }
+fathommodem-link = { path = "../fathommodem-link" }
+fathommodem-phy = { path = "../fathommodem-phy" }
+fathommodem-rt = { path = "../fathommodem-rt" }
+fathommodem-sim = { path = "../fathommodem-sim" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+fathommodem-audio = { path = "../fathommodem-audio" }
+fathommodem-rig = { path = "../fathommodem-rig" }

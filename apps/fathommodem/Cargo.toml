@@ -1,25 +1,25 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/thalweg-dsp",
-    "crates/thalweg-fec",
-    "crates/thalweg-phy",
-    "crates/thalweg-link",
-    "crates/thalweg-broadcast",
-    "crates/thalweg-hostif",
-    "crates/thalweg-sim",
-    "crates/thalweg-rt",
-    "crates/thalweg-audio",
-    "crates/thalweg-rig",
-    "crates/thalweg",
+    "crates/fathommodem-dsp",
+    "crates/fathommodem-fec",
+    "crates/fathommodem-phy",
+    "crates/fathommodem-link",
+    "crates/fathommodem-broadcast",
+    "crates/fathommodem-hostif",
+    "crates/fathommodem-sim",
+    "crates/fathommodem-rt",
+    "crates/fathommodem-audio",
+    "crates/fathommodem-rig",
+    "crates/fathommodem",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "GPL-2.0-or-later"
-repository = "https://github.com/fathomradio/Thalweg"
+license = "MIT"
+repository = "https://github.com/fathomradio/fathommodem"
 
-# Each package repeats license = "GPL-2.0-or-later" in its own manifest.
+# Each package repeats license = "MIT" in its own manifest.
 [workspace.lints.cargo]
 unused_workspace_package_fields = "allow"
