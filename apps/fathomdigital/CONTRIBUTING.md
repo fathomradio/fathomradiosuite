@@ -1,6 +1,6 @@
 # Contributing to FathomDigital
 
-FathomDigital is the digital-modes application in the Fathom suite, beside FathomCW and FathomModem. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
+FathomDigital is the digital-modes application in the Fathom suite, beside FathomCW, FathomModem, and FathomLogger. The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
 
 ## Workflow
 
@@ -35,9 +35,9 @@ A mode that exists only as a menu entry in a closed program, with no independent
 
 ## Cross-suite parity
 
-FathomCW, FathomDigital, and FathomModem share one chrome, one type ramp, one color system, and one waterfall contract. The written contract is [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
+FathomCW, FathomDigital, FathomModem, and FathomLogger share one chrome, one type ramp, one color system, and one waterfall contract. The written contract is [docs/shared-ui-spec.md](docs/shared-ui-spec.md). The theme names are System, Deep, Night, and Daylight.
 
-When a change is a better pattern for all three — a DSP primitive, a waterfall shader, a spacing rule, a control — update the spec and name the follow-up in the other repositories. Do not ship a local variant and leave the others behind. FathomCW is the reference for chrome that already exists. FathomDigital is the reference for multi-mode scheduling. FathomModem is the reference for the HF data waveform and its session.
+When a change is a better pattern for all four — a DSP primitive, a waterfall shader, a spacing rule, a control — update the spec and name the follow-up in the other repositories. Do not ship a local variant and leave the others behind. FathomCW is the reference for chrome that already exists. FathomDigital is the reference for multi-mode scheduling. FathomModem is the reference for the HF data waveform and its session. FathomLogger is the reference for the logbook.
 
 ## Tests and benches
 
@@ -59,7 +59,7 @@ Fixtures use `N0CALL` and grid `FN31` only. No real callsigns, names, street add
 ## Product rules
 
 - **Privacy.** Spotting, callsign lookups, Winlink internet, and updates are off until the operator turns them on. No telemetry.
-- **Network.** The session bind and the FathomModem origin are loopback unless the operator explicitly allows a LAN address. `0.0.0.0` is not a default.
+- **Network.** The session bind and the FathomModem TCP address are loopback unless the operator explicitly allows a LAN address. `0.0.0.0` is not a default.
 - **Transmit.** PTT changes only when the operator has started that transmission. Selecting a mode does not key the radio. The channel probe is not an on-air mode.
 - **Audio, when the device backend lands.** Linux is PipeWire first and must still work with PulseAudio, JACK, and ALSA. macOS uses Core Audio. Windows uses WASAPI shared mode.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-FathomDigital turns sound-card audio into digital-mode text, and operator text back into audio, for the Fathom suite. FathomCW keeps the CW skimmer. FathomModem keeps the HF data waveform used in place of a proprietary or legacy data modem. This process keeps the mode catalog, the keyboard and weak-signal codecs, the image modes, the Winlink session, and the shared waterfall.
+FathomDigital turns sound-card audio into digital-mode text, and operator text back into audio, for the Fathom suite. The four applications are [FathomCW](https://github.com/fathomradio/fathomcw), FathomDigital, [FathomModem](https://github.com/fathomradio/fathommodem), and [FathomLogger](https://github.com/fathomradio/fathomlogger). The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). FathomCW keeps keyboard CW and the skimmer. FathomModem keeps the HF data waveform used in place of a proprietary or legacy data modem. FathomLogger keeps the log. This process keeps the mode catalog, the keyboard and weak-signal codecs, the image modes, the Winlink session, and the shared waterfall.
 
 The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. The shell is not in this workspace yet. The crates below are the core it will link.
 
@@ -31,7 +31,7 @@ fathomdigital-server ──► fathomdigital-modes
 fathomdigital-dsp and fathomdigital-fec do not depend on the other crates.
 ```
 
-`fathomdigital-dsp` and `fathomdigital-fec` are leaves so FathomCW and FathomModem can take the same primitives later without pulling in the digital-mode catalog.
+`fathomdigital-dsp` and `fathomdigital-fec` are leaves so another Fathom app can take the same primitives later without pulling in the digital-mode catalog.
 
 | Crate | Job |
 | --- | --- |
@@ -119,7 +119,7 @@ Nothing here is copied from a modem source tree. The polynomials and the CRC par
 
 The column type is `WaterfallFrame`: one `u8` per positive FFT bin, plus `db_min`, `db_max`, the sample rate, and hertz per bin. `quantize_db` maps the dB span onto 0..=255. A flat or invalid span stores zeros so the display stays dark.
 
-The GPU contract, shared with FathomCW and FathomModem, is in [shared-ui-spec.md](shared-ui-spec.md). Short version:
+The GPU contract, shared with FathomCW, FathomModem, and FathomLogger, is in [shared-ui-spec.md](shared-ui-spec.md). Short version:
 
 - WebGPU is the primary renderer. WebGL2 is the fallback. A software GL driver (llvmpipe, swiftshader, and the other well-known software rasterizers) is refused, and the CPU path draws the column instead.
 - History is a ring texture. A new spectrum line is one row upload. Scrolling is a head index. Changing the palette uploads 256 texels, not the history.
@@ -133,9 +133,9 @@ The GPU contract, shared with FathomCW and FathomModem, is in [shared-ui-spec.md
 
 `Cat` reads and sets the dial and the emission, and it is the only PTT surface. `MemoryRig` starts at 14.074 MHz, USB, PTT released. `Session` stores a requested dial and does not call `set_ptt`. A future transmit path keys the radio only after the operator starts that transmission, and it drops PTT when the playback buffer has been sent.
 
-`ModemEndpoint::parse` accepts `http://127.0.0.1:<port>` and `http://localhost:<port>`. The default origin is `http://127.0.0.1:8765`. Any other host is rejected. A LAN modem is an explicit later opt-in, matching the session bind.
+`ModemEndpoint` is raw TCP, not HTTP. FathomModem listens on four consecutive ports from a base. The default base is 8300 on `127.0.0.1`: command `8300`, data `8301`, KISS `8302`, and the native JSON API `8303` (one JSON object per line). `ModemEndpoint::parse` takes `host:port` of that API (`127.0.0.1:8303` or `localhost:8303`) and fills the three ports below it. An `http://` origin is rejected. Any host other than loopback is rejected. A LAN modem is an explicit later opt-in, matching the session bind. This crate does not open the sockets.
 
-`TncEndpoint` is `host:port` plus a `TncKind`: KISS, AGWPE, VARA, PACTOR, CLOVER, or G-TOR. Non-loopback addresses need `allow_lan`. The documented KISS default is `127.0.0.1:8300`. This crate does not open the socket.
+`TncEndpoint` is `host:port` plus a `TncKind`: KISS, AGWPE, VARA, PACTOR, CLOVER, or G-TOR. Non-loopback addresses need `allow_lan`. The documented KISS default is `127.0.0.1:8302`, the same socket as `ModemEndpoint::loopback().kiss`. Port 8300 is FathomModem's command port. This crate does not open the socket.
 
 Dial frequency zero is an error. There is no upper cap in the type: the radio, not this crate, decides which band it can tune.
 
@@ -155,7 +155,7 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 ## Desktop shell
 
-When the shell lands it follows [shared-ui-spec.md](shared-ui-spec.md) and FathomCW's stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117. The window identifier is `radio.fathom.digital`.
+When the shell lands it follows [shared-ui-spec.md](shared-ui-spec.md) and FathomCW's stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117, FathomModem on 43119, and FathomLogger on 43120. The window identifier is `radio.fathom.digital`. Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
 
 The shell is excluded from `cargo test --workspace` the same way FathomCW excludes `src-tauri`, because it links a system webview.
 

@@ -1,8 +1,12 @@
 # FathomDigital
 
-FathomDigital is the digital-modes application in the Fathom amateur-radio suite. [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem. This repository is the keyboard, weak-signal, image, Winlink, and utility terminal that sits between them.
+FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The suite is four MIT-licensed Rust programs, plus a shared core, and they are meant to look and behave like one application: same window chrome, type, color, and waterfall.
 
-All three are MIT-licensed, Rust-powered, and meant to look and behave like one application: same window chrome, type, color, and waterfall.
+- [Fathom](https://github.com/fathomradio/fathom) is the shared core.
+- [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. Morse stays there; this catalog does not grow a second CW mode.
+- [FathomDigital](https://github.com/fathomradio/fathomdigital) is this repository: the keyboard, weak-signal, image, Winlink, and utility terminal.
+- [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
+- [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
 The tree you are reading is the architecture and the compiling workspace. It is not yet a desktop app, and it does not yet decode FT8, PSK31, or SSTV. Those codecs are specified in [docs/modes-roadmap.md](docs/modes-roadmap.md) and will land on the traits already in `crates/`.
 
@@ -29,7 +33,7 @@ crates/fathomdigital-core     traits, registry, waterfall column
 crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
-crates/fathomdigital-rig      CAT, FathomModem origin, TNC bridge
+crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-modes    catalog and the in-tree channel probe
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser

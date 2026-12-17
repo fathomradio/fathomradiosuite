@@ -1,8 +1,8 @@
 # Shared UI specification
 
-FathomCW, FathomDigital, and FathomModem share one visual system. An operator with all three windows open should see one family of applications: same type, same colors, same window chrome, same waterfall language. The window title is the only thing that says which program it is.
+FathomCW, FathomDigital, FathomModem, and FathomLogger share one visual system. An operator with all four windows open should see one family of applications: same type, same colors, same window chrome, same waterfall language. The window title is the only thing that says which program it is. The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). The applications are [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger).
 
-FathomCW is the reference for chrome that already ships. This document is the contract new screens follow, and the contract a change in any of the three has to update.
+FathomCW is the reference for chrome that already ships. This document is the contract new screens follow, and the contract a change in any of the four has to update.
 
 ## Stack
 
@@ -31,8 +31,9 @@ Do not add a second component kit, a second icon set, or a second font.
 | FathomCW | Fathom | `radio.fathom.app` | `127.0.0.1:43117` |
 | FathomDigital | Fathom Digital | `radio.fathom.digital` | `127.0.0.1:43118` |
 | FathomModem | Fathom Modem | `radio.fathom.modem` | `127.0.0.1:43119` |
+| FathomLogger | Fathom Logger | `radio.fathom.logger` | `127.0.0.1:43120` |
 
-FathomModem's port and identifier are reserved here so the three can run together. If that repository already chose different values, this table changes to match it; the rule is that the three ports and the three identifiers stay distinct.
+FathomLogger's identifier is the one that repository already uses. Its dev-server port is not pinned there yet; 43120 is reserved here so the four ports stay distinct. If a repository already chose a different port or identifier, this table changes to match it. The four ports and the four identifiers stay distinct.
 
 Every window opens at 1280×820 and is resizable. The minimum useful size is the size at which the waterfall and the decode column are both still visible: 960×640. Below that, the decode column stacks under the waterfall instead of disappearing.
 
@@ -40,9 +41,18 @@ The title bar is the native title bar. There is no custom traffic-light strip. S
 
 ## Themes
 
-Four themes. The attribute is `data-theme` on the document element. The default, with no attribute, is the dark shack palette.
+Four themes. The attribute is `data-theme` on the document element. System is the default. Deep is the built-in dark shack palette.
 
-| Token | Abyss (default) | Night | Daylight |
+| Theme | `data-theme` | Behavior |
+| --- | --- | --- |
+| System | `system` | Follows the OS light or dark setting and the OS accent. This is the default. |
+| Deep | `deep` | The built-in dark tokens in the table below. FathomCW leaves these as the `@theme` defaults. |
+| Night | `night` | Red, dim, for a dark shack. |
+| Daylight | `daylight` | High contrast for a bright room. |
+
+The page-background token stays `--color-abyss`. The dark theme that uses those defaults is Deep (`data-theme="deep"`).
+
+| Token | Deep | Night | Daylight |
 | --- | --- | --- | --- |
 | `--color-abyss` | `#07090c` | `#070101` | `#eef2f5` |
 | `--color-panel` | `#10161c` | `#120404` | `#ffffff` |
@@ -58,7 +68,7 @@ Night is red only, and dim, so a dark shack does not wipe out the operator's nig
 
 Daylight is the high-contrast palette for a bright room.
 
-`data-theme="system"` follows the OS. The page uses `color-scheme: light dark`, `Canvas` / `CanvasText`, and `AccentColor` shaded so it stays readable (the same mix FathomCW already applies: toward black in light mode, toward white in dark mode). On Linux the desktop shell may replace those with the Qt or GTK palette it already knows how to read. Windows and macOS follow the OS light/dark setting. System theme is allowed to look like the host. Abyss, night, and daylight are not.
+`data-theme="system"` follows the OS. The page uses `color-scheme: light dark`, `Canvas` / `CanvasText`, and `AccentColor` shaded so it stays readable (the same mix FathomCW already applies: toward black in light mode, toward white in dark mode). On Linux the desktop shell may replace those with the Qt or GTK palette it already knows how to read. Windows and macOS follow the OS light/dark setting. System theme is allowed to look like the host. Deep, night, and daylight are not.
 
 `:focus-visible` is a 2 px amber outline, 1 px offset. Buttons and icon buttons use that ring and do not remove it.
 
@@ -168,14 +178,14 @@ The abyss fallback color in that shader is `#07090c`. The WebGL2 fallback uses t
 
 A better pattern discovered in one Fathom app is a suite change.
 
-- **Chrome, type, color, density, focus, drawers.** Update this document and port the change to the other two apps. FathomCW wins when an existing screen already has a rule and this document disagrees. Fix the document, then the other apps.
-- **Waterfall shader, palette file, overlay geometry.** One texture layout, one palette file, one overlay model. A shader improvement lands in the app that found it and is copied to the others against this contract. When two of the three have the same renderer, extract it instead of copying a third time.
+- **Chrome, type, color, density, focus, drawers.** Update this document and port the change to the other apps. FathomCW wins when an existing screen already has a rule and this document disagrees. Fix the document, then the other apps.
+- **Waterfall shader, palette file, overlay geometry.** One texture layout, one palette file, one overlay model. A shader improvement lands in the app that found it and is copied to the others against this contract. When two of the four apps have the same renderer, extract it instead of copying it again.
 - **DSP primitives** (`Spectrum`, the ring, a window, a FEC block). They live in a leaf crate so another Fathom app can depend on them without taking the mode catalog. An improvement to a leaf says so in that app's pull request and names the other repositories that should take the same crate or the same patch.
 - **A local fork** of a token, a shader uniform, or a control variant is a bug, not a shortcut. The pull request either updates the contract or it does not ship the fork.
 
 Checklist for a visual or DSP change that is not private to one mode:
 
-1. Does FathomCW, FathomDigital, or FathomModem already have this pattern?
+1. Does FathomCW, FathomDigital, FathomModem, or FathomLogger already have this pattern?
 2. If yes, use it.
 3. If this change is better, update this spec (or the architecture doc, for a DSP contract) in the same change.
 4. Name the follow-up for each app that does not have the new pattern yet.

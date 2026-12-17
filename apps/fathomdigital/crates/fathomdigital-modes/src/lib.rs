@@ -78,7 +78,6 @@ mod tests {
             "thor",
             "mt63-500",
             "hell",
-            "cw",
             "ifkp",
             "fsq",
             "sstv-martin",
@@ -105,6 +104,7 @@ mod tests {
         for id in required {
             assert!(mode(id).is_some(), "missing {id}");
         }
+        assert!(mode("cw").is_none(), "CW stays in FathomCW");
         let families: Vec<ModeFamily> = catalog().iter().map(|info| info.family).collect();
         for family in [
             ModeFamily::WeakSignal,

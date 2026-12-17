@@ -62,7 +62,9 @@ One decoder instance per slot is the multi-channel case: the scheduler already m
 
 ## Keyboard and chat
 
-Sources are the authors' specifications: Martinez for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, Porcino for MFSK16, Wassilieff for DominoEX, Thor, IFKP, and FSQ, and ITU-R M.1677 for Morse. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
+Sources are the authors' specifications: Martinez for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, Porcino for MFSK16, and Wassilieff for DominoEX, Thor, IFKP, and FSQ. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
+
+CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer both live in FathomCW (`fathomradio/fathomcw`).
 
 | Mode | Notes | Catalog id |
 | --- | --- | --- |
@@ -78,7 +80,6 @@ Sources are the authors' specifications: Martinez for PSK31 and QPSK31, the ITA2
 | Thor | IFK with the stronger FEC from the Thor description. Same variant set | `thor` |
 | MT63 | 64 tones. 500, 1000, and 2000 Hz, long and short interleave | `mt63-500`, `mt63-1000`, `mt63-2000` |
 | Hellschreiber | Feld-Hell timing (122.5 baud). Slow, FM, FSK, Duplo, and PSK Hell are the same family. Original font | `hell` |
-| CW | Keyboard Morse. The multi-channel skimmer stays in FathomCW. Both are MIT, so a shared Morse table can move later without a second decoder living here forever | `cw` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
 
 ## Image
@@ -136,7 +137,7 @@ HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile f
 | 6 | Winlink B2F over packet and over FathomModem. External TNC bridges stay bridges | B2F fixture we write from the format description. No live CMS in CI |
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
 | 8 | HamDRM with an open image codec | OFDM vector from the published parameter set |
-| 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the three apps have the same shader | Bench against phase 2, not a new protocol |
+| 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
 
 A phase can start before the previous one is finished when the traits it needs are already there. It does not skip the golden vector.
 
@@ -146,4 +147,4 @@ A phase can start before the previous one is finished when the traits it needs a
 - Copying decoder source, fonts, or WAVs out of a GPL tree.
 - Unattended transmit, beaconing, or PTT on startup.
 - Telemetry, or any network connection that defaults to on.
-- A second CW skimmer. Keyboard CW can live here. The skimmer is FathomCW.
+- A CW mode in this catalog. Keyboard CW and the multi-channel skimmer both live in FathomCW.

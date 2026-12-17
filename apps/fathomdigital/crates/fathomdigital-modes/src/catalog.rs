@@ -20,8 +20,9 @@ const fn m(
 
 /// Every operator-facing mode this application intends to cover.
 ///
-/// Bandwidth figures are nominal waterfall widths. Exact tone tables arrive
-/// with each codec and its golden vectors. See `docs/modes-roadmap.md`.
+/// CW is not in this list. Morse stays in FathomCW. Bandwidth figures are
+/// nominal waterfall widths. Exact tone tables arrive with each codec and
+/// its golden vectors. See `docs/modes-roadmap.md`.
 #[must_use]
 pub fn catalog() -> &'static [ModeInfo] {
     CATALOG
@@ -323,14 +324,6 @@ const CATALOG: &[ModeInfo] = &[
         ModeStatus::Planned,
         300.0,
         "Feld-Hell timing; font is original",
-    ),
-    m(
-        "cw",
-        ModeFamily::Keyboard,
-        "CW",
-        ModeStatus::Planned,
-        100.0,
-        "ITU-R M.1677; skimmer is FathomCW",
     ),
     m(
         "ifkp",
