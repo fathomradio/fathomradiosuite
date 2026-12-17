@@ -1,0 +1,13 @@
+[package]
+name = "fathomlogger-awards"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DXCC, WAS, VUCC, WAZ, IOTA, and POTA progress from logged QSOs"
+readme = "../../README.md"
+
+[dependencies]
+fathomlogger-core = { workspace = true }
+
+[lints]
+workspace = true

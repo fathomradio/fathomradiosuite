@@ -1,0 +1,266 @@
+# Architecture
+
+FathomLogger keeps the operator's log on disk and treats the network as an optional follower of that file. The desktop shell, when it exists, is a client of a logbook thread. It never opens SQLite itself, never blocks on a sync attempt, and never opens a COM port that another Fathom app already owns.
+
+The four suite programs are FathomLogger, FathomCW, FathomDigital, and FathomModem. They share the UI contract in [shared-ui-spec.md](shared-ui-spec.md) and the bus in `fathomlogger-ipc`.
+
+## Crate graph
+
+```mermaid
+flowchart TD
+  cli[fathomlogger-cli]
+  core[fathomlogger-core]
+  adif[fathomlogger-adif]
+  db[fathomlogger-db]
+  awards[fathomlogger-awards]
+  spots[fathomlogger-spots]
+  sync[fathomlogger-sync]
+  ipc[fathomlogger-ipc]
+  sqlite[(SQLite WAL file)]
+
+  cli --> core
+  cli --> adif
+  adif --> core
+  awards --> core
+  spots --> core
+  sync --> core
+  ipc --> core
+  db --> core
+  db --> sync
+  db --> sqlite
+```
+
+Nothing in this graph depends on the UI. `fathomlogger-core` depends on `serde` and `thiserror` only. SQLite is confined to `fathomlogger-db`. The WSJT-X codec is confined to `fathomlogger-ipc`.
+
+| Crate | Owns |
+| --- | --- |
+| `fathomlogger-core` | `Qso`, `StationProfile`, `AdifField`, band, mode, grid, call, POTA and SOTA classification, contest session, `LogbookStore`, `MemoryLogbook`, `spawn_logbook`, `WorkedSet` |
+| `fathomlogger-adif` | ADIF parse and write, `Qso::from_fields` via the core, Cabrillo 3.0 |
+| `fathomlogger-db` | WAL connection, migrations, FTS5, parks, summits, `sync_jobs` |
+| `fathomlogger-awards` | DXCC, WAS, VUCC, WAZ, IOTA, POTA hunter and activator |
+| `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
+| `fathomlogger-sync` | Queue, backoff, lease, conflict hold |
+| `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `LocalBus`, WSJT-X schema 2 and 3 |
+| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate` |
+
+## Threads
+
+The UI thread, the logbook thread, and the later network workers do not share a SQLite connection.
+
+```mermaid
+flowchart LR
+  ui[UI thread]
+  log[Logbook thread]
+  spot[Spot thread]
+  syncw[Sync worker]
+  bus[Suite bus]
+  ui -->|commands| log
+  log -->|rows| ui
+  spot -->|spots and QSY| ui
+  spot -->|needed set| awards[AwardTracker snapshot]
+  syncw -->|due jobs| queue[SyncQueue]
+  log -->|enqueue| queue
+  bus -->|rig state| ui
+  bus -->|QSO ingest| log
+```
+
+`spawn_logbook` is the pattern the shell will use. It moves a `LogbookStore` onto a thread and answers `insert`, `get`, and `search` on a channel. Dropping the handle sends shutdown and joins the thread. A test covers that the caller never touches the store.
+
+The spot aggregator and the sync queue are plain values. Phase 4 and Phase 5 put each on its own thread. They are not started in the scaffold, and they do not take the logbook connection. The sync worker reads and writes `sync_jobs` by sending those commands to the logbook thread, the same as any other write.
+
+FTS5 maintenance is synchronous with the insert, inside the logbook thread, via SQL triggers. A keystroke waits for one row and its index update on that thread, not on the UI thread. A full `rebuild` of the FTS table, if one is ever required, also runs there.
+
+## Domain model
+
+A `Qso` is the contact the logger queries: call, station call, operator, UTC date and time, band, mode, frequency in hertz, reports, grid, DXCC entity, state, CQ and ITU zones, IOTA, SIG and MY_SIG, comment, contest exchange, and the original ADIF fields in order.
+
+`Qso::validate` rejects a frequency outside the selected band, a malformed report, an out-of-range entity or zone, a bad IOTA reference, a bad state token, and a POTA or SOTA reference that does not match the shape. Band ranges are the union of the usual regional allocations so a QSO that was legal somewhere else still imports. They are not a license to transmit.
+
+`Callsign` is uppercase and allows a portable designator (`K1AMXT/P`). `Grid` is a 4- or 6-character Maidenhead locator. `UtcDate` and `UtcTime` speak ADIF (`YYYYMMDD`, `HHMM` or `HHMMSS`). Frequency conversion is decimal, so `14.025` and `14.02500` are both `14_025_000` hertz.
+
+`StationProfile` is the operator's side of the contact: call, operator, grid, entity, power, antenna, rig, and the default MY_SIG. One profile is the default.
+
+### Activities
+
+`Qso::activity` reads SIG and MY_SIG.
+
+| SIG / MY_SIG | Result |
+| --- | --- |
+| MY_SIG `POTA` only | Activator. `MY_SIG_INFO` is a comma-separated park list. More than one park is a two-fer or N-fer. |
+| SIG `POTA` only | Hunter. |
+| Both | Park-to-park. |
+| MY_SIG `SOTA` only | Activator, one summit reference. |
+| SIG `SOTA` only | Chaser. |
+| Both | Summit-to-summit. |
+| `CONTEST_ID` set | The contest id is set alongside any of the above. |
+
+A general DX contact is the case where all three are empty.
+
+## Lossless ADIF
+
+ADIF 3.1.x is the interchange format. The parser in `fathomlogger-adif` scans bytes, not characters. The length after the field name is a byte count, which is what the specification says for both ASCII fields and `I` (IntlString) fields. A test round-trips `café` as a 5-byte `I` value.
+
+`<EOH>` ends the header. `<EOR>` ends a record. Text between fields, including a leading comment, is ignored. Field names are stored uppercase. The type indicator (`D`, `T`, `N`, `S`, `I`, `M`, `E`, `L`, `B`, or whatever the file wrote) is kept.
+
+Two representations sit on the QSO:
+
+1. Columns, for queries and validation.
+2. `adif_fields`, the original ordered list, including `APP_*` fields and any user-defined name that is not in the standard set.
+
+`Qso::to_fields` writes that list back. A field whose value did not change keeps its original text and its original type indicator, so `FREQ` `14.02500` and `TIME_ON` `1944` survive a round trip. A value the operator edited is rewritten. A known field the operator cleared is dropped. A known field they set that was not in the file is appended. Unknown names stay in their original order.
+
+The database stores `adif_fields` as `adif_json` on the row. Export reads it back. The column values are a cache of the same record, not a second source of truth for fields the cache does not understand.
+
+Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` emits the header and one `QSO:` line per contact. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`. Frequency is kilohertz. The exchange columns are `STX` and `SRX`.
+
+## SQLite
+
+`SqliteLogbook::open` sets, in order:
+
+- `busy_timeout` of 5 seconds
+- `foreign_keys = ON`
+- `journal_mode = WAL`
+- `synchronous = NORMAL`
+
+WAL is set outside a transaction. `synchronous = NORMAL` is the companion setting: a commit is durable across an application crash, and the WAL recovers it. The test asserts `journal_mode` is `wal` on a real file. An in-memory connection cannot honor WAL; the durable log is a file.
+
+### Migrations
+
+`schema_migrations(version, applied_at)` records applied scripts. `sql/001_init.sql` is version 1. Opening a database applies any missing version inside a transaction and records it. Opening twice is a no-op the second time. A later schema change is a new file, never an edit to a shipped script.
+
+### Tables
+
+`station_profiles` holds the operator's profiles. `qsos` holds one row per contact plus `adif_json` and `inserted_at`. Indexes cover call, and date plus time.
+
+`qsos_fts` is an FTS5 external-content table on callsign, comment, `sig_info`, `my_sig_info`, and grid. The tokenizer is `unicode61` with `-` and `/` kept inside tokens, so a park reference and a summit reference stay one token, and diacritics are stripped. Insert, update, and delete triggers keep the index aligned with `qsos`. Search builds an FTS query from the same tokenizer `search_tokens` uses: each token is a quoted prefix (`"N0C"*`), combined with `AND`. An empty query returns the newest rows. `MemoryLogbook` implements the same token split as a substring match so tests do not need SQLite; the file is the production index.
+
+`parks` and `summits` are the offline catalogs. The operator loads them. Lookup is by reference, search is `LIKE` with `%`, `_`, and `\` escaped. A miss does not block the QSO.
+
+`sync_jobs` is the durable copy of `SyncQueue`. The queue assigns ids. The table uses those ids (`INSERT … ON CONFLICT DO UPDATE`) so a restart rebuilds the queue with `SyncQueue::load`.
+
+## Contest entry
+
+`ContestSession` lives in memory next to the entry line. Scoring does not read the database.
+
+The dupe key is call, band, and mode. The same call on another band is a new QSO. A repeat on the same band and mode is a dupe, scores nothing, and is still stored so the log shows it.
+
+Multipliers are none, DXCC entity, state, or 4-character grid. Points are `points_per_qso` for each non-dupe. With a multiplier rule the total is points times the number of distinct multipliers. `check` answers before the row is logged, which is what the entry line paints as the operator types. `log` records the contact, dupe or not.
+
+This is a general engine. A named contest in a later phase is a `ContestRules` value (serial versus state versus grid), not a new scoring crate.
+
+## Awards
+
+`AwardTracker::observe` folds a QSO into slot maps. The boolean is "confirmed". A later unconfirmed copy does not clear a confirmation.
+
+| Award | Slot | Total shown |
+| --- | --- | --- |
+| DXCC | ADIF entity number | none (the entity list is data, not a hard-coded count) |
+| WAS | US state, only when the entity is empty or 291 | 50 |
+| VUCC | 4-character grid | 100, the basic VHF award |
+| WAZ | CQ zone 1–40 | 40 |
+| IOTA | `AA-000` reference | none |
+| POTA hunter | the other station's parks | none |
+| POTA activator | the operator's parks | none |
+
+`worked_set` is the unconfirmed-or-confirmed key set the spot list uses. Hunter parks are in that set. Activator parks are not, because a spot of a park means "this station is there", which is a hunter credit.
+
+## Spots
+
+`Aggregator` merges feeds that do not know about each other.
+
+A new spot matches an existing row when the call is the same, the frequencies are within the tolerance (default 1 kHz), and the times are within the window (default 10 minutes). The row keeps every `SpotSource` (`TelnetDxCluster`, `Rbn`, `Pota`, `Sota`, `PskReporter`), increments a count, and keeps the newest payload. A spot outside the window or more than the tolerance away is a new row.
+
+`needs_for` compares the spot's entity, state, grid, zone, IOTA, and park with a `WorkedSet`. A missing slot is a `NeedKind`. The entry line turns that into the amber highlight. `AggregatedSpot::qsy` is the one-click request: frequency, mode, and call. Delivering it is a `SuiteEvent::Qsy`, not a serial write from the spot thread.
+
+## Sync queue
+
+Targets: `Lotw`, `Qrz`, `ClubLog`, `Eqsl`, `Pota`, `CallsignLookup`. Each will have its own switch. The scaffold has no sockets and no default that turns one on.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Pending: enqueue
+  Pending --> InFlight: begin
+  RetryWait --> InFlight: begin
+  InFlight --> Succeeded: succeed
+  InFlight --> RetryWait: transient failure
+  InFlight --> Failed: attempts exhausted
+  InFlight --> Conflict: remote disagrees
+  InFlight --> RetryWait: lease expired
+```
+
+Time is a millisecond clock the caller passes in. Tests do not sleep.
+
+- `due` returns `Pending` and `RetryWait` whose `next_attempt_ms` has arrived. It does not return in-flight, succeeded, failed, or conflict jobs.
+- `fail_transient` increments the attempt and waits `base * 2^(attempt-1)`. At `max_attempts` the job is `Failed`.
+- `conflict` stores both sides (`ConflictNote`: summary, remote, local) and stops. The operator resolves it. The queue will not retry it.
+- `reap` returns an `InFlight` job whose worker did not report before `started_at + lease`. The attempt counter stays put, because the try did not finish.
+
+`SqliteLogbook::save_sync_job` and `sync_jobs` persist that state. The payload is the ADIF (or the call, for a lookup) the worker will send. The log row is not edited by a failed upload.
+
+## Suite bus and the radio
+
+One process on the machine owns the radio's COM port. `RigHub::claim` grants that ownership. A second claim, from another `SuitePeer`, fails with `RadioBusy`. `update` rejects a snapshot whose owner is not the current owner. `release` drops the claim. FathomCW, FathomDigital, or FathomModem can be the owner. FathomLogger then displays their frequency and mode and sends QSY as a request.
+
+`LocalBus` is the in-process stand-in. The shell's WebSocket endpoint will carry the same `SuiteEvent` JSON, produced by `to_json` / `from_json`, on `127.0.0.1`. Events:
+
+| Event | Meaning |
+| --- | --- |
+| `hello` | A peer is up, with its version |
+| `rig_state` | Frequency, mode, and radio name from the owner |
+| `qsy` | A request that the owner tune |
+| `qso_logged` | A contact to ingest. The QSO is boxed so the event stays small |
+
+`Qso` is serialized with ADIF tokens (`"20M"`, `"CW"`, `"20261217"`, `"194400"`), so the JSON is the same vocabulary as the file.
+
+### WSJT-X UDP
+
+Third-party programs that speak the WSJT-X datagram protocol are a second ingress. The codec follows the layout documented in that program's network message header:
+
+- Big endian.
+- Magic `0xadbccbda`, then a schema number, then a message type.
+- Schema 2 and later are accepted. Schema 1 is rejected. This crate writes schema 3.
+- `utf8` is a `QByteArray`: a `u32` byte length, then the bytes. A length of `0xffffffff` is a null and becomes an empty string.
+- `QDateTime` is a Julian day (`i64`), milliseconds since midnight (`u32`), and a timespec byte (`0` local, `1` UTC, `2` offset plus an `i32` second offset). A time-zone id (timespec 3) is rejected rather than parsed wrongly.
+- Unknown message types are returned as `Unknown` and not parsed, which is the compatibility rule: new types are ignored.
+- Extra fields at the end of a known message are ignored. A short Status or Heartbeat still yields the fields that were present. A schema 2 heartbeat with no maximum-schema field is treated as maximum schema 2.
+
+Decoded messages:
+
+| Type | Code | Use |
+| --- | --- | --- |
+| Heartbeat | 0 | Presence and schema |
+| Status | 1 | Dial frequency and mode for the rig hint |
+| Decode | 2 | A decode the spot list can show |
+| QSO Logged | 5 | A contact, with UTC clock fields recovered from the Julian day |
+| Close | 6 | The program is going away |
+| Logged ADIF | 12 | An ADIF record the `fathomlogger-adif` parser turns into a `Qso` |
+
+The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. That is the ingestion seam: the codec does not know about QSOs, and the ADIF crate does not know about UDP. The shell, or the test, joins them.
+
+## Failure and privacy
+
+- Validation failures never reach the database. `insert_qso` calls `validate` first.
+- A storage error is a string on `StoreError::Storage`. The UI shows it and keeps the uncommitted entry.
+- Sync failures stay on the job. They do not delete or rewrite the QSO.
+- A conflict keeps both payloads until the operator picks one.
+- No target, spot source, or lookup runs unless it has been enabled. The scaffold ships with none of them connected.
+- Bind addresses default to loopback.
+- There is no telemetry.
+- Callsigns in tests and docs are the fictional set in [CONTRIBUTING.md](../CONTRIBUTING.md). The example grid is `FN31`.
+
+## What the shell is allowed to do
+
+When Phase 2 builds the Tauri window, it may:
+
+- Send `Qso` values and search strings to `LogbookHandle`.
+- Hold a `ContestSession` and an `AwardTracker` fed by the rows the handle returns.
+- Hold an `Aggregator` fed by the spot thread.
+- Publish and subscribe to `SuiteEvent`.
+- Claim the radio only when the operator says this app is the owner, and only when `claim` succeeds.
+
+It may not:
+
+- Open `Connection` on the UI thread.
+- Open a serial port while `RigHub` reports another owner.
+- Turn on a sync target or a spot source by default.
+- Drop `adif_fields` on import or export.

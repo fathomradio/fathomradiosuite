@@ -1,0 +1,43 @@
+//! Domain types for FathomLogger.
+//!
+//! This crate has no SQLite, no sockets, and no UI. The logbook thread in
+//! [`spawn_logbook`] is the boundary the desktop shell will use so a keystroke
+//! never waits on a write.
+
+#![forbid(unsafe_code)]
+
+mod activity;
+mod adif_field;
+mod band;
+mod callsign;
+mod contest;
+mod error;
+mod freq;
+mod grid;
+mod mode;
+mod qso;
+mod refs;
+mod search;
+mod station;
+mod store;
+mod time;
+mod was;
+mod worked;
+
+pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
+pub use adif_field::{app_field, AdifField};
+pub use band::Band;
+pub use callsign::Callsign;
+pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
+pub use error::{DomainError, StoreError};
+pub use freq::{mhz_string, parse_mhz_to_hz};
+pub use grid::Grid;
+pub use mode::Mode;
+pub use qso::{Qso, QsoId};
+pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
+pub use search::search_tokens;
+pub use station::StationProfile;
+pub use store::{spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
+pub use time::{UtcDate, UtcTime};
+pub use was::{is_us_state, USA_DXCC, US_STATES};
+pub use worked::WorkedSet;

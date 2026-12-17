@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fathomlogger-core",
+    "crates/fathomlogger-adif",
+    "crates/fathomlogger-db",
+    "crates/fathomlogger-awards",
+    "crates/fathomlogger-spots",
+    "crates/fathomlogger-sync",
+    "crates/fathomlogger-ipc",
+    "crates/fathomlogger-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fathomradio/fathomlogger"
+readme = "README.md"
+
+[workspace.dependencies]
+fathomlogger-core = { path = "crates/fathomlogger-core" }
+fathomlogger-adif = { path = "crates/fathomlogger-adif" }
+fathomlogger-db = { path = "crates/fathomlogger-db" }
+fathomlogger-awards = { path = "crates/fathomlogger-awards" }
+fathomlogger-spots = { path = "crates/fathomlogger-spots" }
+fathomlogger-sync = { path = "crates/fathomlogger-sync" }
+fathomlogger-ipc = { path = "crates/fathomlogger-ipc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2

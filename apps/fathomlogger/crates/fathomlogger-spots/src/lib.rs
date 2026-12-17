@@ -1,0 +1,229 @@
+//! In-memory spot list shared by the cluster, RBN, park, summit, and PSK Reporter feeds.
+//!
+//! Network clients are not in this crate. They decode a line or a datagram and call
+//! [`Aggregator::ingest`]. Two spots of the same call inside the frequency and time
+//! window collapse into one row that remembers every source.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeSet;
+
+use fathomlogger_core::{is_us_state, Callsign, Grid, Mode, WorkedSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SpotSource {
+    TelnetDxCluster,
+    Rbn,
+    Pota,
+    Sota,
+    PskReporter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NeedKind {
+    Dxcc,
+    Was,
+    Vucc,
+    Waz,
+    Iota,
+    Pota,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub source: SpotSource,
+    pub spotter: String,
+    pub call: Callsign,
+    pub freq_hz: u64,
+    pub mode: Option<Mode>,
+    pub comment: String,
+    pub spotted_at_ms: i64,
+    pub dxcc: Option<u16>,
+    pub state: Option<String>,
+    pub grid: Option<Grid>,
+    pub cqz: Option<u8>,
+    pub iota: Option<String>,
+    pub park: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QsyRequest {
+    pub freq_hz: u64,
+    pub mode: Option<Mode>,
+    pub call: Callsign,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AggregatedSpot {
+    pub spot: Spot,
+    pub sources: BTreeSet<SpotSource>,
+    pub count: u32,
+    pub needs: Vec<NeedKind>,
+}
+
+impl AggregatedSpot {
+    pub fn qsy(&self) -> QsyRequest {
+        QsyRequest {
+            freq_hz: self.spot.freq_hz,
+            mode: self.spot.mode.clone(),
+            call: self.spot.call.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Aggregator {
+    window_ms: i64,
+    tolerance_hz: u64,
+    spots: Vec<AggregatedSpot>,
+}
+
+impl Default for Aggregator {
+    fn default() -> Self {
+        Self::new(600_000, 1_000)
+    }
+}
+
+impl Aggregator {
+    pub fn new(window_ms: i64, tolerance_hz: u64) -> Self {
+        Self {
+            window_ms,
+            tolerance_hz,
+            spots: Vec::new(),
+        }
+    }
+
+    pub fn spots(&self) -> &[AggregatedSpot] {
+        &self.spots
+    }
+
+    pub fn ingest(&mut self, spot: Spot, worked: &WorkedSet) -> usize {
+        if let Some(index) = self.find_match(&spot) {
+            let row = &mut self.spots[index];
+            row.sources.insert(spot.source);
+            row.count = row.count.saturating_add(1);
+            if spot.spotted_at_ms >= row.spot.spotted_at_ms {
+                let sources = std::mem::take(&mut row.sources);
+                let count = row.count;
+                row.spot = spot;
+                row.sources = sources;
+                row.count = count;
+            }
+            row.needs = needs_for(&row.spot, worked);
+            index
+        } else {
+            let needs = needs_for(&spot, worked);
+            let source = spot.source;
+            self.spots.push(AggregatedSpot {
+                spot,
+                sources: BTreeSet::from([source]),
+                count: 1,
+                needs,
+            });
+            self.spots.len() - 1
+        }
+    }
+
+    fn find_match(&self, spot: &Spot) -> Option<usize> {
+        self.spots.iter().position(|row| {
+            row.spot.call == spot.call
+                && freq_close(row.spot.freq_hz, spot.freq_hz, self.tolerance_hz)
+                && (spot.spotted_at_ms - row.spot.spotted_at_ms).abs() <= self.window_ms
+        })
+    }
+}
+
+pub fn needs_for(spot: &Spot, worked: &WorkedSet) -> Vec<NeedKind> {
+    let mut needs = Vec::new();
+    if let Some(entity) = spot.dxcc {
+        if !worked.dxcc.contains(&entity) {
+            needs.push(NeedKind::Dxcc);
+        }
+    }
+    if let Some(state) = spot.state.as_deref() {
+        let state = state.to_ascii_uppercase();
+        if is_us_state(&state) && !worked.states.contains(&state) {
+            needs.push(NeedKind::Was);
+        }
+    }
+    if let Some(grid) = &spot.grid {
+        if !worked.grids.contains(grid.square()) {
+            needs.push(NeedKind::Vucc);
+        }
+    }
+    if let Some(zone) = spot.cqz {
+        if (1..=40).contains(&zone) && !worked.zones.contains(&zone) {
+            needs.push(NeedKind::Waz);
+        }
+    }
+    if let Some(iota) = spot.iota.as_deref() {
+        let iota = iota.to_ascii_uppercase();
+        if !worked.iota.contains(&iota) {
+            needs.push(NeedKind::Iota);
+        }
+    }
+    if let Some(park) = spot.park.as_deref() {
+        if !worked.parks.contains(park) {
+            needs.push(NeedKind::Pota);
+        }
+    }
+    needs
+}
+
+fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
+    left.abs_diff(right) <= tolerance
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot(source: SpotSource, freq: u64, at: i64) -> Spot {
+        Spot {
+            source,
+            spotter: "K1ABC".into(),
+            call: Callsign::parse("N0CALL").unwrap(),
+            freq_hz: freq,
+            mode: Some(Mode::Cw),
+            comment: "CQ".into(),
+            spotted_at_ms: at,
+            dxcc: Some(291),
+            state: Some("MA".into()),
+            grid: Some(Grid::parse("FN31").unwrap()),
+            cqz: Some(5),
+            iota: None,
+            park: Some("US-9998".into()),
+        }
+    }
+
+    #[test]
+    fn duplicates_collapse_and_a_new_entity_is_marked() {
+        let mut agg = Aggregator::default();
+        let worked = WorkedSet::default();
+        agg.ingest(spot(SpotSource::TelnetDxCluster, 14_025_000, 0), &worked);
+        let index = agg.ingest(spot(SpotSource::Rbn, 14_025_400, 1_000), &worked);
+        assert_eq!(agg.spots().len(), 1);
+        assert_eq!(agg.spots()[index].count, 2);
+        assert!(agg.spots()[index].sources.contains(&SpotSource::Rbn));
+        assert!(agg.spots()[index].needs.contains(&NeedKind::Dxcc));
+        assert!(agg.spots()[index].needs.contains(&NeedKind::Pota));
+        let qsy = agg.spots()[index].qsy();
+        assert_eq!(qsy.freq_hz, 14_025_400);
+        assert_eq!(qsy.call.as_str(), "N0CALL");
+
+        agg.ingest(spot(SpotSource::Pota, 14_040_000, 2_000), &worked);
+        assert_eq!(agg.spots().len(), 2);
+    }
+
+    #[test]
+    fn a_worked_entity_is_not_needed() {
+        let mut worked = WorkedSet::default();
+        worked.dxcc.insert(291);
+        worked.states.insert("MA".into());
+        worked.grids.insert("FN31".into());
+        worked.zones.insert(5);
+        worked.parks.insert("US-9998".into());
+        let needs = needs_for(&spot(SpotSource::PskReporter, 14_025_000, 0), &worked);
+        assert!(needs.is_empty());
+    }
+}

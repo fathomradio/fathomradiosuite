@@ -1,0 +1,789 @@
+//! SQLite logbook. One connection lives on the logbook thread from
+//! [`fathomlogger_core::spawn_logbook`]. The file is WAL mode so a reader can
+//! be added later without blocking a write, and FTS5 indexes callsign, comment,
+//! park references, and grid.
+
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+use std::time::Duration;
+
+use fathomlogger_core::{
+    search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode, ParkRef, Qso,
+    QsoId, StationProfile, StoreError, SummitRef, UtcDate, UtcTime,
+};
+use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
+use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
+
+const MIGRATIONS: &[&str] = &[include_str!("../sql/001_init.sql")];
+
+const QSO_COLUMNS: &str = "\
+id, callsign, station_callsign, operator, qso_date, time_on, time_off, band, mode, submode, \
+freq_hz, rst_sent, rst_rcvd, grid, dxcc, state, cqz, ituz, iota, sig, sig_info, my_sig, \
+my_sig_info, comment, name, contest_id, stx, srx, tx_pwr, adif_json";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogPlace {
+    pub reference: String,
+    pub name: String,
+    pub detail: String,
+}
+
+pub struct SqliteLogbook {
+    conn: Connection,
+}
+
+impl SqliteLogbook {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let mut conn = Connection::open(path).map_err(sql)?;
+        init(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn open_in_memory() -> Result<Self, StoreError> {
+        let mut conn = Connection::open_in_memory().map_err(sql)?;
+        init(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn journal_mode(&self) -> Result<String, StoreError> {
+        self.conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .map_err(sql)
+    }
+
+    pub fn upsert_park(
+        &self,
+        park: &ParkRef,
+        name: &str,
+        location: &str,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .execute(
+                "INSERT INTO parks (reference, name, location) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(reference) DO UPDATE SET name = excluded.name, location = excluded.location",
+                params![park.as_str(), name, location],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub fn park(&self, reference: &ParkRef) -> Result<Option<CatalogPlace>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT reference, name, location FROM parks WHERE reference = ?1",
+                params![reference.as_str()],
+                read_place,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub fn search_parks(&self, query: &str, limit: usize) -> Result<Vec<CatalogPlace>, StoreError> {
+        self.search_catalog(
+            "SELECT reference, name, location FROM parks
+             WHERE reference LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\'
+                OR location LIKE ?1 ESCAPE '\\'
+             ORDER BY reference LIMIT ?2",
+            query,
+            limit,
+        )
+    }
+
+    pub fn upsert_summit(
+        &self,
+        summit: &SummitRef,
+        name: &str,
+        region: &str,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .execute(
+                "INSERT INTO summits (reference, name, region) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(reference) DO UPDATE SET name = excluded.name, region = excluded.region",
+                params![summit.as_str(), name, region],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub fn summit(&self, reference: &SummitRef) -> Result<Option<CatalogPlace>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT reference, name, region FROM summits WHERE reference = ?1",
+                params![reference.as_str()],
+                read_place,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub fn save_sync_job(&self, job: &SyncJob) -> Result<(), StoreError> {
+        let (qso_id, callsign) = match &job.subject {
+            SyncSubject::Qso(id) => (Some(id.0), None),
+            SyncSubject::Call(call) => (None, Some(call.as_str().to_string())),
+        };
+        let conflict = match &job.conflict {
+            Some(note) => Some(serde_json::to_string(note).map_err(json)?),
+            None => None,
+        };
+        self.conn
+            .execute(
+                "INSERT INTO sync_jobs (
+                    id, target, qso_id, callsign, state, attempts, max_attempts,
+                    next_attempt_ms, started_at_ms, last_error, payload, conflict_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT(id) DO UPDATE SET
+                    target = excluded.target,
+                    qso_id = excluded.qso_id,
+                    callsign = excluded.callsign,
+                    state = excluded.state,
+                    attempts = excluded.attempts,
+                    max_attempts = excluded.max_attempts,
+                    next_attempt_ms = excluded.next_attempt_ms,
+                    started_at_ms = excluded.started_at_ms,
+                    last_error = excluded.last_error,
+                    payload = excluded.payload,
+                    conflict_json = excluded.conflict_json",
+                params![
+                    job.id,
+                    job.target.as_str(),
+                    qso_id,
+                    callsign,
+                    job.state.as_str(),
+                    job.attempts,
+                    job.max_attempts,
+                    job.next_attempt_ms,
+                    job.started_at_ms,
+                    job.last_error,
+                    job.payload,
+                    conflict,
+                ],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, target, qso_id, callsign, state, attempts, max_attempts,
+                        next_attempt_ms, started_at_ms, last_error, payload, conflict_json
+                 FROM sync_jobs ORDER BY id",
+            )
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map([], |row| Ok(read_job_parts(row)))
+            .map_err(sql)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            let parts = row.map_err(sql)?;
+            jobs.push(parts?);
+        }
+        Ok(jobs)
+    }
+
+    fn search_catalog(
+        &self,
+        sql_text: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<CatalogPlace>, StoreError> {
+        let pattern = like_pattern(query);
+        let mut stmt = self.conn.prepare(sql_text).map_err(sql)?;
+        let rows = stmt
+            .query_map(params![pattern, limit as i64], read_place)
+            .map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    }
+}
+
+impl LogbookStore for SqliteLogbook {
+    fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
+        qso.validate()
+            .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
+        let adif = serde_json::to_string(&qso.adif_fields).map_err(json)?;
+        let stamp = format!("{}{}", qso.qso_date.to_adif(), qso.time_on.to_adif());
+        self.conn
+            .execute(
+                "INSERT INTO qsos (
+                    callsign, station_callsign, operator, qso_date, time_on, time_off, band, mode,
+                    submode, freq_hz, rst_sent, rst_rcvd, grid, dxcc, state, cqz, ituz, iota, sig,
+                    sig_info, my_sig, my_sig_info, comment, name, contest_id, stx, srx, tx_pwr,
+                    adif_json, inserted_at
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                    ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+                 )",
+                params![
+                    qso.call.as_str(),
+                    qso.station_call.as_ref().map(Callsign::as_str),
+                    qso.operator.as_ref().map(Callsign::as_str),
+                    qso.qso_date.to_adif(),
+                    qso.time_on.to_adif(),
+                    qso.time_off.map(|time| time.to_adif()),
+                    qso.band.map(|band| band.as_adif()),
+                    qso.mode.as_ref().map(Mode::as_adif),
+                    qso.submode.as_deref(),
+                    qso.freq_hz.map(|hz| hz as i64),
+                    qso.rst_sent.as_deref(),
+                    qso.rst_rcvd.as_deref(),
+                    qso.grid.as_ref().map(Grid::as_str),
+                    qso.dxcc.map(i64::from),
+                    qso.state.as_deref(),
+                    qso.cqz.map(i64::from),
+                    qso.ituz.map(i64::from),
+                    qso.iota.as_deref(),
+                    qso.sig.as_deref(),
+                    qso.sig_info.as_deref(),
+                    qso.my_sig.as_deref(),
+                    qso.my_sig_info.as_deref(),
+                    qso.comment.as_deref(),
+                    qso.name.as_deref(),
+                    qso.contest_id.as_deref(),
+                    qso.stx.as_deref(),
+                    qso.srx.as_deref(),
+                    qso.tx_pwr.as_deref(),
+                    adif,
+                    stamp,
+                ],
+            )
+            .map_err(sql)?;
+        Ok(QsoId(self.conn.last_insert_rowid()))
+    }
+
+    fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1"),
+                params![id.0],
+                qso_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError> {
+        let limit = limit as i64;
+        match fts_query(query) {
+            None => {
+                let mut stmt = self
+                    .conn
+                    .prepare(&format!(
+                        "SELECT {QSO_COLUMNS} FROM qsos
+                         ORDER BY qso_date DESC, time_on DESC, id DESC LIMIT ?1"
+                    ))
+                    .map_err(sql)?;
+                map_qsos(&mut stmt, params![limit])
+            }
+            Some(match_query) => {
+                let sql_text = format!(
+                    "SELECT {} FROM qsos_fts
+                     JOIN qsos AS q ON q.id = qsos_fts.rowid
+                     WHERE qsos_fts MATCH ?1
+                     ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC
+                     LIMIT ?2",
+                    prefixed_columns()
+                );
+                let mut stmt = self.conn.prepare(&sql_text).map_err(sql)?;
+                map_qsos(&mut stmt, params![match_query, limit])
+            }
+        }
+    }
+
+    fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError> {
+        if profile.is_default {
+            self.conn
+                .execute("UPDATE station_profiles SET is_default = 0", [])
+                .map_err(sql)?;
+        }
+        let values = profile_values(profile);
+        if let Some(id) = profile.id {
+            let changed = self
+                .conn
+                .execute(
+                    "UPDATE station_profiles SET
+                        callsign = ?1, operator = ?2, grid = ?3, dxcc = ?4, power_w = ?5,
+                        antenna = ?6, rig = ?7, my_sig = ?8, my_sig_info = ?9, is_default = ?10
+                     WHERE id = ?11",
+                    params![
+                        values.call,
+                        values.operator,
+                        values.grid,
+                        values.dxcc,
+                        values.power_w,
+                        values.antenna,
+                        values.rig,
+                        values.my_sig,
+                        values.my_sig_info,
+                        values.is_default,
+                        id,
+                    ],
+                )
+                .map_err(sql)?;
+            if changed == 0 {
+                return Err(StoreError::Storage(format!("unknown profile {id}")));
+            }
+            return Ok(id);
+        }
+        self.conn
+            .execute(
+                "INSERT INTO station_profiles (
+                    callsign, operator, grid, dxcc, power_w, antenna, rig, my_sig, my_sig_info, is_default
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    values.call,
+                    values.operator,
+                    values.grid,
+                    values.dxcc,
+                    values.power_w,
+                    values.antenna,
+                    values.rig,
+                    values.my_sig,
+                    values.my_sig_info,
+                    values.is_default,
+                ],
+            )
+            .map_err(sql)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    fn default_profile(&self) -> Result<Option<StationProfile>, StoreError> {
+        let profile = self
+            .conn
+            .query_row(
+                "SELECT id, callsign, operator, grid, dxcc, power_w, antenna, rig, my_sig,
+                        my_sig_info, is_default
+                 FROM station_profiles WHERE is_default = 1 ORDER BY id LIMIT 1",
+                [],
+                profile_from_row,
+            )
+            .optional()
+            .map_err(sql)?;
+        if profile.is_some() {
+            return Ok(profile);
+        }
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM station_profiles", [], |row| {
+                row.get(0)
+            })
+            .map_err(sql)?;
+        if count != 1 {
+            return Ok(None);
+        }
+        self.conn
+            .query_row(
+                "SELECT id, callsign, operator, grid, dxcc, power_w, antenna, rig, my_sig,
+                        my_sig_info, is_default
+                 FROM station_profiles LIMIT 1",
+                [],
+                profile_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+}
+
+struct ProfileValues {
+    call: String,
+    operator: Option<String>,
+    grid: Option<String>,
+    dxcc: Option<i64>,
+    power_w: Option<f64>,
+    antenna: Option<String>,
+    rig: Option<String>,
+    my_sig: Option<String>,
+    my_sig_info: Option<String>,
+    is_default: i64,
+}
+
+fn profile_values(profile: &StationProfile) -> ProfileValues {
+    ProfileValues {
+        call: profile.call.as_str().to_string(),
+        operator: profile
+            .operator
+            .as_ref()
+            .map(|call| call.as_str().to_string()),
+        grid: profile.grid.as_ref().map(|grid| grid.as_str().to_string()),
+        dxcc: profile.dxcc.map(i64::from),
+        power_w: profile.power_w,
+        antenna: profile.antenna.clone(),
+        rig: profile.rig.clone(),
+        my_sig: profile.my_sig.clone(),
+        my_sig_info: profile.my_sig_info.clone(),
+        is_default: if profile.is_default { 1 } else { 0 },
+    }
+}
+
+fn init(conn: &mut Connection) -> Result<(), StoreError> {
+    conn.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .map_err(sql)?;
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(sql)?;
+    conn.pragma_update(None, "synchronous", "NORMAL")
+        .map_err(sql)?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TEXT NOT NULL
+        )",
+    )
+    .map_err(sql)?;
+    let current: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql)?;
+    for (index, script) in MIGRATIONS.iter().enumerate() {
+        let version = index as i64 + 1;
+        if version <= current {
+            continue;
+        }
+        let tx = conn.transaction().map_err(sql)?;
+        tx.execute_batch(script).map_err(sql)?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 'applied')",
+            params![version],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
+    }
+    Ok(())
+}
+
+fn map_qsos(
+    stmt: &mut Statement<'_>,
+    values: impl rusqlite::Params,
+) -> Result<Vec<Qso>, StoreError> {
+    stmt.query_map(values, qso_from_row)
+        .map_err(sql)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql)
+}
+
+fn fts_query(query: &str) -> Option<String> {
+    let tokens = search_tokens(query);
+    if tokens.is_empty() {
+        return None;
+    }
+    Some(
+        tokens
+            .into_iter()
+            .map(|token| format!("\"{token}\"*"))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+    )
+}
+
+fn prefixed_columns() -> String {
+    QSO_COLUMNS
+        .split(", ")
+        .map(|column| format!("q.{column}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn qso_from_row(row: &Row<'_>) -> rusqlite::Result<Qso> {
+    let id: i64 = row.get(0)?;
+    let call: String = row.get(1)?;
+    let date: String = row.get(4)?;
+    let time_on: String = row.get(5)?;
+    let mut qso = Qso::new(
+        parse_call(&call)?,
+        UtcDate::parse_adif(&date).map_err(to_sql)?,
+        UtcTime::parse_adif(&time_on).map_err(to_sql)?,
+    );
+    qso.id = Some(QsoId(id));
+    qso.station_call = optional_call(row, 2)?;
+    qso.operator = optional_call(row, 3)?;
+    qso.time_off = optional_time(row, 6)?;
+    qso.band = optional_band(row, 7)?;
+    qso.mode = optional_string(row, 8)?.map(|mode| Mode::parse(&mode));
+    qso.submode = optional_string(row, 9)?;
+    qso.freq_hz = optional_u64(row, 10)?;
+    qso.rst_sent = optional_string(row, 11)?;
+    qso.rst_rcvd = optional_string(row, 12)?;
+    qso.grid = match optional_string(row, 13)? {
+        Some(value) => Some(Grid::parse(&value).map_err(to_sql)?),
+        None => None,
+    };
+    qso.dxcc = optional_u16(row, 14)?;
+    qso.state = optional_string(row, 15)?;
+    qso.cqz = optional_u8(row, 16)?;
+    qso.ituz = optional_u8(row, 17)?;
+    qso.iota = optional_string(row, 18)?;
+    qso.sig = optional_string(row, 19)?;
+    qso.sig_info = optional_string(row, 20)?;
+    qso.my_sig = optional_string(row, 21)?;
+    qso.my_sig_info = optional_string(row, 22)?;
+    qso.comment = optional_string(row, 23)?;
+    qso.name = optional_string(row, 24)?;
+    qso.contest_id = optional_string(row, 25)?;
+    qso.stx = optional_string(row, 26)?;
+    qso.srx = optional_string(row, 27)?;
+    qso.tx_pwr = optional_string(row, 28)?;
+    let adif: String = row.get(29)?;
+    qso.adif_fields = serde_json::from_str::<Vec<AdifField>>(&adif).map_err(to_sql)?;
+    Ok(qso)
+}
+
+fn profile_from_row(row: &Row<'_>) -> rusqlite::Result<StationProfile> {
+    let call: String = row.get(1)?;
+    let mut profile = StationProfile::new(parse_call(&call)?);
+    profile.id = Some(row.get(0)?);
+    profile.operator = optional_call(row, 2)?;
+    profile.grid = match optional_string(row, 3)? {
+        Some(value) => Some(Grid::parse(&value).map_err(to_sql)?),
+        None => None,
+    };
+    profile.dxcc = optional_u16(row, 4)?;
+    profile.power_w = row.get(5)?;
+    profile.antenna = optional_string(row, 6)?;
+    profile.rig = optional_string(row, 7)?;
+    profile.my_sig = optional_string(row, 8)?;
+    profile.my_sig_info = optional_string(row, 9)?;
+    let flag: i64 = row.get(10)?;
+    profile.is_default = flag != 0;
+    Ok(profile)
+}
+
+fn read_place(row: &Row<'_>) -> rusqlite::Result<CatalogPlace> {
+    Ok(CatalogPlace {
+        reference: row.get(0)?,
+        name: row.get(1)?,
+        detail: row.get(2)?,
+    })
+}
+
+fn read_job_parts(row: &Row<'_>) -> Result<SyncJob, StoreError> {
+    let id: i64 = row.get(0).map_err(sql)?;
+    let target: String = row.get(1).map_err(sql)?;
+    let qso_id: Option<i64> = row.get(2).map_err(sql)?;
+    let callsign: Option<String> = row.get(3).map_err(sql)?;
+    let state: String = row.get(4).map_err(sql)?;
+    let attempts: i64 = row.get(5).map_err(sql)?;
+    let max_attempts: i64 = row.get(6).map_err(sql)?;
+    let next_attempt_ms: i64 = row.get(7).map_err(sql)?;
+    let started_at_ms: Option<i64> = row.get(8).map_err(sql)?;
+    let last_error: Option<String> = row.get(9).map_err(sql)?;
+    let payload: String = row.get(10).map_err(sql)?;
+    let conflict_json: Option<String> = row.get(11).map_err(sql)?;
+    let target = SyncTarget::parse(&target)
+        .ok_or_else(|| StoreError::Storage(format!("unknown sync target {target}")))?;
+    let state = SyncState::parse(&state)
+        .ok_or_else(|| StoreError::Storage(format!("unknown sync state {state}")))?;
+    let subject = match (qso_id, callsign) {
+        (Some(id), _) => SyncSubject::Qso(QsoId(id)),
+        (None, Some(call)) => SyncSubject::Call(
+            Callsign::parse(&call).map_err(|err| StoreError::Invalid(err.to_string()))?,
+        ),
+        (None, None) => return Err(StoreError::Storage(format!("sync job {id} has no subject"))),
+    };
+    let conflict = match conflict_json {
+        Some(text) => Some(serde_json::from_str::<ConflictNote>(&text).map_err(json)?),
+        None => None,
+    };
+    Ok(SyncJob {
+        id,
+        target,
+        subject,
+        state,
+        attempts: attempts as u32,
+        max_attempts: max_attempts as u32,
+        next_attempt_ms,
+        started_at_ms,
+        last_error,
+        payload,
+        conflict,
+    })
+}
+
+fn optional_string(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
+    row.get(index)
+}
+
+fn optional_call(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Callsign>> {
+    match optional_string(row, index)? {
+        Some(value) => Ok(Some(parse_call(&value)?)),
+        None => Ok(None),
+    }
+}
+
+fn optional_time(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<UtcTime>> {
+    match optional_string(row, index)? {
+        Some(value) => Ok(Some(UtcTime::parse_adif(&value).map_err(to_sql)?)),
+        None => Ok(None),
+    }
+}
+
+fn optional_band(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Band>> {
+    match optional_string(row, index)? {
+        Some(value) => Ok(Some(Band::parse(&value).map_err(to_sql)?)),
+        None => Ok(None),
+    }
+}
+
+fn optional_u64(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u64>> {
+    let value: Option<i64> = row.get(index)?;
+    Ok(value.map(|hz| hz as u64))
+}
+
+fn optional_u16(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u16>> {
+    let value: Option<i64> = row.get(index)?;
+    Ok(value.map(|n| n as u16))
+}
+
+fn optional_u8(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u8>> {
+    let value: Option<i64> = row.get(index)?;
+    Ok(value.map(|n| n as u8))
+}
+
+fn parse_call(value: &str) -> rusqlite::Result<Callsign> {
+    Callsign::parse(value).map_err(to_sql)
+}
+
+fn to_sql(err: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(err))
+}
+
+fn sql(err: rusqlite::Error) -> StoreError {
+    StoreError::Storage(err.to_string())
+}
+
+fn json(err: serde_json::Error) -> StoreError {
+    StoreError::Storage(err.to_string())
+}
+
+fn like_pattern(query: &str) -> String {
+    let mut escaped = String::new();
+    for ch in query.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    format!("%{escaped}%")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathomlogger_core::app_field;
+    use fathomlogger_sync::SyncQueue;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn sample() -> Qso {
+        let mut qso = Qso::new(
+            Callsign::parse("N0CALL").unwrap(),
+            UtcDate::parse_adif("20261217").unwrap(),
+            UtcTime::parse_adif("194400").unwrap(),
+        );
+        qso.station_call = Some(Callsign::parse("K1AMXT").unwrap());
+        qso.band = Some(Band::M20);
+        qso.mode = Some(Mode::Cw);
+        qso.freq_hz = Some(14_025_000);
+        qso.grid = Some(Grid::parse("FN31").unwrap());
+        qso.comment = Some("ridge trail".into());
+        qso.sig = Some("POTA".into());
+        qso.sig_info = Some("US-9998".into());
+        qso.adif_fields = vec![
+            AdifField::new("CALL", "N0CALL"),
+            AdifField::new(app_field("rig"), "home"),
+        ];
+        qso
+    }
+
+    struct TempDb {
+        path: PathBuf,
+    }
+
+    impl TempDb {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("fathomlogger-{}-{n}.sqlite", std::process::id()));
+            Self { path }
+        }
+
+        fn open(&self) -> SqliteLogbook {
+            SqliteLogbook::open(&self.path).unwrap()
+        }
+    }
+
+    impl Drop for TempDb {
+        fn drop(&mut self) {
+            let text = self.path.display().to_string();
+            let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(format!("{text}-wal"));
+            let _ = std::fs::remove_file(format!("{text}-shm"));
+        }
+    }
+
+    #[test]
+    fn wal_fts_and_a_reopen_keep_the_application_field() {
+        let file = TempDb::new();
+        let id = {
+            let mut db = file.open();
+            assert_eq!(db.journal_mode().unwrap(), "wal");
+            let id = db.insert_qso(&sample()).unwrap();
+            let found = db.search("ridge", 10).unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(db.search("N0C", 10).unwrap()[0].id, Some(id));
+            assert_eq!(db.search("US-9998", 10).unwrap().len(), 1);
+            let mut off = sample();
+            off.band = Some(Band::M40);
+            assert!(db.insert_qso(&off).is_err());
+            db.upsert_park(&ParkRef::parse("US-9998").unwrap(), "Example Ridge", "FN31")
+                .unwrap();
+            assert_eq!(
+                db.park(&ParkRef::parse("US-9998").unwrap())
+                    .unwrap()
+                    .unwrap()
+                    .name,
+                "Example Ridge"
+            );
+            db.upsert_summit(&SummitRef::parse("W1/XX-001").unwrap(), "Example", "XX")
+                .unwrap();
+            assert!(db
+                .summit(&SummitRef::parse("W1/XX-001").unwrap())
+                .unwrap()
+                .is_some());
+            id
+        };
+        let db = file.open();
+        let stored = db.get_qso(id).unwrap().unwrap();
+        assert!(stored
+            .adif_fields
+            .iter()
+            .any(|field| field.name == "APP_FATHOMLOGGER_RIG" && field.value == "home"));
+        assert_eq!(db.search("US-9998", 5).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_sync_job_survives_a_reload_of_the_queue() {
+        let file = TempDb::new();
+        let db = file.open();
+        let mut queue = SyncQueue::with_policy(1_000, 3, 5_000);
+        let id = queue.enqueue(
+            SyncTarget::Lotw,
+            SyncSubject::Qso(QsoId(4)),
+            "<CALL:6>N0CALL<EOR>",
+            0,
+        );
+        queue.begin(id, 0).unwrap();
+        queue.fail_transient(id, 10, "timeout").unwrap();
+        for job in queue.jobs() {
+            db.save_sync_job(job).unwrap();
+        }
+        let loaded = SyncQueue::load(db.sync_jobs().unwrap());
+        assert_eq!(loaded.jobs()[0].state, SyncState::RetryWait);
+        assert_eq!(loaded.jobs()[0].attempts, 1);
+        assert_eq!(loaded.due(1_010), vec![id]);
+    }
+}
