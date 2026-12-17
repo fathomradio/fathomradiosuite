@@ -1,6 +1,6 @@
 # Roadmap
 
-FathomLogger is delivered as a logbook that works with the radio off and the network off, then grows contesting, awards, uploads, and the suite bus around that file. Each phase keeps the ADIF record lossless and keeps the UI thread off the database.
+FathomLogger ([fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger)) is delivered as a logbook that works with the radio off and the network off, then grows contesting, awards, uploads, and the suite bus around that file. Each phase keeps the ADIF record lossless and keeps the UI thread off the database. Shared crates and `fathom-stationd` live in [fathomradio/fathom](https://github.com/fathomradio/fathom). DSP, modems, and decoders stay in [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital).
 
 The desktop shell is specified in [shared-ui-spec.md](shared-ui-spec.md) and is not in the tree yet. The engine in this repository is what that shell will call.
 
@@ -95,4 +95,4 @@ Acceptance: a decoded WSJT-X Logged ADIF datagram becomes a QSO in the log, and 
 
 ## Cross-suite rule
 
-A better interaction, token, or shortcut found in any of the four apps is adopted by the other three. The change updates [shared-ui-spec.md](shared-ui-spec.md) in the same pull request and names the follow-up for the apps that are not in this repository.
+A better interaction, token, or shortcut found in any of the four apps is adopted by the other three. The change updates [shared-ui-spec.md](shared-ui-spec.md) in the same pull request and names the follow-up for [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), and [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem). Themes stay System, Deep (`data-theme="deep"`), Night, and Daylight. The logger dev server stays `127.0.0.1:43120`.

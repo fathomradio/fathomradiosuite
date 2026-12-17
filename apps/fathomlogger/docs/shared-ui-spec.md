@@ -1,6 +1,6 @@
 # Shared UI specification
 
-FathomLogger, FathomCW, FathomDigital, and FathomModem are one product family. A person who learned one window should already know the others: the same type, the same chrome, the same themes, the same focus ring, and the same way settings open.
+FathomLogger, FathomCW, FathomDigital, and FathomModem are one product family. A person who learned one window should already know the others: the same type, the same chrome, the same themes, the same focus ring, and the same way settings open. The shared kit lives in [fathomradio/fathom](https://github.com/fathomradio/fathom). The apps are [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger).
 
 FathomCW is the reference implementation of this contract today (`web/src/index.css`, `web/package.json`, `src-tauri/tauri.conf.json`). FathomLogger's shell, when it is built, copies that stack and those tokens. It does not invent a second theme.
 
@@ -28,11 +28,11 @@ The window does not load fonts from the network. The packages are bundled, the s
 | Default size | 1280 × 820 |
 | Resizable | yes |
 | Chrome | the platform window, not a custom title bar |
-| Dev server | `http://127.0.0.1` on a dedicated port, bound to loopback |
+| Dev server | `http://127.0.0.1:43120`, bound to loopback |
 
-The shell restores size and position on the next launch. The page is not served on a LAN port. A helper socket, including the suite bus, binds to `127.0.0.1` unless the operator explicitly chooses another address.
+The shell restores size and position on the next launch. The page is not served on a LAN port. A helper socket, including the suite bus, binds to `127.0.0.1` only.
 
-FathomCW's identifier is `radio.fathom.app` and its dev server is `127.0.0.1:43117`. FathomLogger uses its own identifier and its own port so both can run together.
+FathomCW's identifier is `radio.fathom.app` and its dev server is `127.0.0.1:43117`. FathomDigital is `127.0.0.1:43118`. FathomModem is `127.0.0.1:43119`. FathomLogger is `127.0.0.1:43120`. The four ports stay distinct so the apps can run together.
 
 ## Typography
 
@@ -78,7 +78,7 @@ The attribute is `data-theme` on `:root`.
 | Theme | `data-theme` | Behavior |
 | --- | --- | --- |
 | System | `system` | Follows the OS light or dark setting and the OS accent. This is the default. |
-| Deep | `deep` | The built-in dark tokens in the table. FathomCW leaves these as the `@theme` defaults. |
+| Deep | `deep` | The built-in dark tokens in the table (`data-theme="deep"`). FathomCW leaves these as the `@theme` defaults. |
 | Night | `night` | Red, dim, for a dark shack. |
 | Daylight | `daylight` | High contrast for a bright room. |
 
