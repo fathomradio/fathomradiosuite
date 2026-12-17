@@ -1,6 +1,16 @@
 # Contributing to Fathom
 
-Fathom is a multi-channel CW decoder with a Rust core (native and WASM), a web UI, a Tauri desktop app and a Linux server. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding assistant.
+Fathom is the CW application in the fathomradio suite (`fathomradio/fathomcw`): a multi-channel CW decoder with a Rust core (native and WASM), a web UI, a Tauri desktop app, and a Linux listener. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding assistant.
+
+## Suite
+
+Five repositories. Keep the boundary: a change that belongs in another repository goes there.
+
+- `fathomradio/fathom` — shared foundation. Shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs.
+- `fathomradio/fathomcw` — this repository. CW only: the multi-channel skimmer and decoder, the local telnet spot server, and the desktop shell. No non-CW digital modes here. CW stays out of `fathomradio/fathomdigital`.
+- `fathomradio/fathommodem` — the lean HF data modem and TNC transport. Raw TCP on `8300` (command), `8301` (data), `8302` (KISS), and `8303` (native JSON). ARQ, HARQ, and fountain broadcast. No operator chat or email UI.
+- `fathomradio/fathomdigital` — human-facing digital QSO and messaging modes: weak-signal, keyboard modes, SSTV, and FreeDV, plus the operator chat and email UI, over `fathommodem`'s `hostif`.
+- `fathomradio/fathomlogger` — the system of record. SQLite with WAL and FTS5, lossless ADIF 3.1.x, awards, the spot aggregator, the sync queue, and a real-time worked-before and needed index.
 
 ## Workflow
 
@@ -18,21 +28,58 @@ Fathom is a multi-channel CW decoder with a Rust core (native and WASM), a web U
 ## Public-release style
 
 - Comments describe what the code does. No internal notes, review-report codes, issue shorthand, or "this used to..." history.
-- Don't name other software, products, people or teams in code, docs, UI text, tests, commits or pull requests, and don't compare Fathom with other products.
-  Allowed names: Hamlib, rigctld, flrig, PSK Reporter, cty.dat and Master.scp (as file formats), radio model names, the `SKIMMER/...` telnet commands, OS audio and system names (PipeWire, PulseAudio, JACK, ALSA, Core Audio, WASAPI, WebKitGTK), and the languages, libraries and tools Fathom is built with.
+- Public wording stays generic. Don't name other software, products, people or teams in code, docs, UI text, tests, commits or pull requests, and don't compare Fathom with other products.
+  Allowed names: the fathomradio repositories in [Suite](#suite), Hamlib, rigctld, flrig, PSK Reporter, cty.dat and Master.scp (as file formats), radio model names, the `SKIMMER/...` telnet commands, OS audio and system names (PipeWire, PulseAudio, JACK, ALSA, Core Audio, WASAPI, WebKitGTK), and the languages, libraries and tools Fathom is built with.
 - Callsigns: use only the fictional set in [`scripts/example-calls.txt`](scripts/example-calls.txt). N0CALL is in that set, and K1ABC is the only approved short call. A new example call, whatever its prefix, must have a four-letter suffix (for example K1AMXT or DL1AMXT); add it to the list. Test fixtures for a particular call shape go under "Call shapes the call checker must accept" instead. The example grid is FN31. Never use real calls (your own or the maintainer's included), and put no names, locations or other personal information anywhere in the repository. `scripts/check-example-calls.sh` enforces the call rules. It runs `scripts/check-example-calls.py`, so it needs `python3`. Run it before you open a pull request. No shape rule can guarantee a call is unissued, so if you have a Master.scp file, also run `scripts/check-example-calls.sh --master /path/to/MASTER.SCP`, which fails on any listed call found in it. Never add that file to the repository.
+
+## Clean-room license
+
+Fathom is MIT. Implement from published specifications and papers. Never copy GPL, LGPL, or proprietary source, including a line-by-line translation of it.
+
+New Rust crates must be permissive. [`deny.toml`](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. `cargo deny check` enforces it. Do not add a copyleft crate. The MPL-2.0 exceptions already named in `deny.toml` cover Symphonia (offline MP3, FLAC, and Ogg) and `serialport` (CAT serial ports) only. A new MPL, LGPL, or GPL crate fails the check.
+
+Hamlib is LGPL-2.1-or-later and is not a Rust crate. Link it dynamically. `rigctld` runs as a separate program. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
+
+## Shared UI
+
+The desktop shell and the web UI use Tauri v2, React 19, Vite 8, Tailwind v4, IBM Plex Sans, IBM Plex Mono, Radix, and Lucide.
+
+Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
+
+The waterfall's baseline GPU path is WebGL2. WebGPU is an optional extra path. The picture must still draw on WebGL2.
+
+An improvement the other suite applications should share — a crate, a theme token, the waterfall, a station client — goes into `fathomradio/fathom`. Do not leave a divergent copy in this repository.
 
 ## Product rules
 
-- **Privacy:** anything that talks to the internet (PSK Reporter, lookups, updates) is off by default and turned on by the user. No telemetry.
-- **Network:** the telnet port and any server bind to 127.0.0.1 by default. The desktop browser page stays an opt-in toggle. Sharing on the LAN must be an explicit user choice.
+- **Privacy:** `fathom-pskreporter` is strictly off by default. Anything else that talks to the internet (lookups, updates) is off until the operator turns it on. No telemetry.
+- **Network:** the telnet spot port, the listener, and a managed `rigctld` bind to `127.0.0.1` only. The desktop app opens no web port. Browser access on the listener stays off until the operator turns it on, and that port is loopback too.
 - **Master.scp** is load-your-own. Never bundle or auto-download one.
-- **Receive only:** never key or transmit the radio.
+- **Passive receive:** never send PTT, and never send `rigctl t`, while Fathom is only listening. A transmission the operator started must have a PTT watchdog that drops the key if the session does not end it.
+- **Managed rigctld** is off until the operator turns it on.
+- **Standalone:** decoding, the waterfall, and the local telnet spot port keep working when `fathom-stationd` or `fathomlogger` is not running. A missing suite peer is a quiet fallback.
 - **Radio and serial settings** (DTR, RTS, handshake, baud, CI-V address and so on) default to the Hamlib or driver default. Only pass a value the user explicitly chose. Forcing RTS off has broken CAT on a real radio.
 - **Audio:** Linux is PipeWire-first but must keep working with PulseAudio, JACK and direct ALSA. macOS uses Core Audio. Windows is WASAPI only (no ASIO).
-- **License:** Fathom is MIT. New dependencies must be MIT, Apache-2.0 or BSD-compatible. Hamlib is LGPL and linked dynamically; rigctld runs as a separate program. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
+- **Raspberry Pi 5:** the listener's small-board target. A long unattended run has to stay usable on a Pi 5. When a change affects decoder or display cost, report the CPU use.
+
+## Crate layout
+
+```
+crates/fathom-core          decoder, fists, offline file loader, WAV, cluster lines
+crates/fathom-rig           CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
+crates/fathom-wasm          the decoder built for the browser
+crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
+crates/fathom-telnet        the local telnet spot port, shared by the listener and the desktop app
+crates/fathom-pskreporter   optional PSK Reporter uploads, off unless the operator turns them on
+web/                        the waterfall UI (React, Vite, Tailwind)
+src-tauri/                  the desktop shell; excluded from the Cargo workspace
+```
+
+`cargo test --workspace` does not build `src-tauri`. The desktop shell is built with `cargo tauri`.
 
 ## Building
+
+`rust-toolchain.toml` selects the stable toolchain, including rustfmt and clippy.
 
 System libraries:
 
@@ -60,17 +107,33 @@ cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 
 ## Testing
 
-CI is not running right now, so run these locally and paste the results in the pull request:
+GitHub Actions CI runs only on a push to `main`, and when someone starts the workflow by hand (`workflow_dispatch`). It does not run on a pull request. The release workflow that attaches Hamlib source archives to a published release is unchanged.
+
+Before you open a pull request, run these and paste the results:
 
 ```bash
 cargo test --workspace
-(cd src-tauri && cargo test)
-(cd web && node --experimental-strip-types --test *.test.ts)
-(cd web && npx tsc --noEmit -p tsconfig.app.json)   # needs web/src/pkg from ./scripts/build-wasm.sh and npm ci
+cargo clippy
+cargo deny check
 scripts/check-example-calls.sh
 ```
 
-`npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json` as above.
+`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](deny.toml).
+
+When the change touches the desktop shell, the web UI, or the decoder, also run the checks for that area.
+
+- **Desktop shell:**
+
+  ```bash
+  (cd src-tauri && cargo test)
+  ```
+
+- **Web UI.** `npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json`:
+
+  ```bash
+  (cd web && node --experimental-strip-types --test *.test.ts)
+  (cd web && npx tsc --noEmit -p tsconfig.app.json)   # needs web/src/pkg from ./scripts/build-wasm.sh and npm ci
+  ```
 
 - **Decoder changes:** run the bench before and after, and include both results:
 

@@ -1,8 +1,11 @@
 name: CI
 
+# Checks run on a push to main, or when started by hand. Pull requests do not
+# run this workflow; contributors run the same checks locally (CONTRIBUTING.md).
 on:
   push:
-  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   example-calls:
