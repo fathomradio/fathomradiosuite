@@ -1,6 +1,6 @@
-# Thalweg
+# FathomModem
 
-Thalweg is an open-source HF data modem and a one-to-many broadcast file transfer program, written in Rust.
+FathomModem is an open-source HF data modem and a one-to-many broadcast file transfer program, written in Rust.
 
 It sends keyboard and message traffic on HF. A two-port TCP command and data interface works with existing HF mail clients. In broadcast mode, many receivers can collect one file from any packets they hear, without asking the sender for a missing block.
 
@@ -15,7 +15,7 @@ It sends keyboard and message traffic on HF. A two-port TCP command and data int
 
 ## Status
 
-Early development. The workspace, license checks, and crate boundaries are in place. The OFDM physical layer has all four profiles: 2300 Hz, the robust low-SNR profile on the same carriers, 500 Hz (31 carriers 15.625 Hz apart, 484 Hz occupied) and 2800 Hz (87 carriers 31.25 Hz apart around 1625 Hz, 2719 Hz occupied). For automatic mode detection a station runs one receiver per set of carriers on the same audio, each on a thread of its own, and hears frames of every profile; `thalweg sim --profile 500|2300|2800` picks the profile and `--detect-all` measures the cost of listening for all of them. `thalweg-dsp` has filtering, resampling, and FFT helpers. `thalweg-phy` builds and receives OFDM frames: 73 carriers 31.25 Hz apart around 1500 Hz (2281 Hz occupied), BPSK to 64-QAM, a preamble for detection, timing and frequency offset (up to 150 Hz), pilots for channel estimation and drift tracking, a convolutionally coded header, and PAPR control by clipping and filtering. The receiver finds strong carriers in the band, steady or keyed, and notches them out before demodulation, up to four at once; it corrects the OFDM carriers next to a notch for the notch's response and leaves out the few that the notch takes down. The robust profile uses the same carriers with a preamble twice as long, a header sent four times over eight symbols, and three increments of extra parity with every codeword, so its frames are found and decoded at about 6 dB lower SNR on fading channels; one receiver listens for both profiles. `thalweg-fec` has LDPC codes at rates 1/2, 2/3, 3/4, and 5/6 in 768-, 1536-, and 2304-bit codewords, each extendable by up to three increments of extra parity (the robust profile sends all three with every codeword; the link layer does not yet send them on request for a codeword that failed), and an interleaver across codewords; the decode stage in `thalweg-rt` spreads codewords over a pool of decoder threads. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `thalweg sim`; `--fec` adds the LDPC code and `--interleave` the interleaver to the reference modem. The harness runs the receiver through the threaded pipeline in `thalweg-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. `thalweg-broadcast` sends a file as a systematic random linear fountain code over GF(256), in blocks of up to 1024 symbols, zstd-compressed when that helps, with a metadata record (file name, sending station's callsign, type hint, optional ed25519 signature) repeated among the data packets so a station that tunes in late still gets it. A receiver recovers each block from any set of independent symbols about as large as the block, from any number of files at once; each packet rides in one LDPC codeword, and a codeword that fails to decode loses only its own packet. The broadcast stage in `thalweg-rt` runs the block decoders on a pool of threads. `thalweg sim --fec RATE --broadcast FILE` sends a file through the modem and the simulated channel and reports when it was recovered; `--sign` adds a signature made with a test key, and `--repair` sets the share of repair packets. `thalweg-link` runs connected sessions that carry data both ways: a handshake that carries both callsigns as ASCII, one byte stream from each station to the other for the whole session, with the channel handed over when the other station has data waiting (at once when the holder has nothing left, or after a hold time when both have plenty), data bursts of up to eight frames acknowledged with a map of the codewords that decoded, soft combining of codewords sent again, a ladder of twelve data modes from robust BPSK at rate 1/8 to 64-QAM rate 5/6 chosen by the receiving station from the SNR and the codeword failures it sees, control messages on the robust profile (or, on a good link, in a shorter format on the 2300 Hz profile), and an identification message at least every ten minutes. `thalweg sim --modem ofdm --session FILE` (or `--session-bytes N`) sends a file between two simulated stations over the channel model in both directions and reports how long it took; `--reply FILE` (or `--reply-bytes N`) has the called station send data back in the same session, and `--session-log` prints every over. `thalweg-hostif` is the host interface: each station has a command port and a data port in the two-port layout used by existing HF mail clients, a KISS port, and a native API of one JSON object per line, meant for programs that exchange short messages, such as a game between two operators. A session stays up until either host ends it, and data written to either station's data port reaches the other one's, whichever station called. Besides sessions it sends datagrams: short unacknowledged messages for one station or for everyone, with a port number, each in one datagram frame sent twice. `thalweg serve` serves a station on a radio (see [Radio](#radio)), and `thalweg serve --sim` serves one or more stations (`--sim-station CALL`) on the channel simulator, both on 127.0.0.1 unless `--bind` says otherwise; `thalweg tx-file` writes a broadcast to a WAV file and `thalweg rx` receives broadcasts from one. `thalweg-audio` records and plays through the sound card, and `thalweg-rig` controls the radio and its push-to-talk through rigctld.
+Early development. The workspace, license checks, and crate boundaries are in place. The OFDM physical layer has all four profiles: 2300 Hz, the robust low-SNR profile on the same carriers, 500 Hz (31 carriers 15.625 Hz apart, 484 Hz occupied) and 2800 Hz (87 carriers 31.25 Hz apart around 1625 Hz, 2719 Hz occupied). For automatic mode detection a station runs one receiver per set of carriers on the same audio, each on a thread of its own, and hears frames of every profile; `fathommodem sim --profile 500|2300|2800` picks the profile and `--detect-all` measures the cost of listening for all of them. `fathommodem-dsp` has filtering, resampling, and FFT helpers. `fathommodem-phy` builds and receives OFDM frames: 73 carriers 31.25 Hz apart around 1500 Hz (2281 Hz occupied), BPSK to 64-QAM, a preamble for detection, timing and frequency offset (up to 150 Hz), pilots for channel estimation and drift tracking, a convolutionally coded header, and PAPR control by clipping and filtering. The receiver finds strong carriers in the band, steady or keyed, and notches them out before demodulation, up to four at once; it corrects the OFDM carriers next to a notch for the notch's response and leaves out the few that the notch takes down. The robust profile uses the same carriers with a preamble twice as long, a header sent four times over eight symbols, and three increments of extra parity with every codeword, so its frames are found and decoded at about 6 dB lower SNR on fading channels; one receiver listens for both profiles. `fathommodem-fec` has LDPC codes at rates 1/2, 2/3, 3/4, and 5/6 in 768-, 1536-, and 2304-bit codewords, each extendable by up to three increments of extra parity (the robust profile sends all three with every codeword; the link layer does not yet send them on request for a codeword that failed), and an interleaver across codewords; the decode stage in `fathommodem-rt` spreads codewords over a pool of decoder threads. The simulator has AWGN, two-path fading, frequency offset and drift, QRM, and a bit-error-rate and throughput harness, run with `fathommodem sim`; `--fec` adds the LDPC code and `--interleave` the interleaver to the reference modem. The harness runs the receiver through the threaded pipeline in `fathommodem-rt`; `--cpu` prints CPU time per thread, `--pace` feeds audio in real time to check for capture overruns, and `--single-thread` runs everything on one thread. `fathommodem-broadcast` sends a file as a systematic random linear fountain code over GF(256), in blocks of up to 1024 symbols, zstd-compressed when that helps, with a metadata record (file name, sending station's callsign, type hint, optional ed25519 signature) repeated among the data packets so a station that tunes in late still gets it. A receiver recovers each block from any set of independent symbols about as large as the block, from any number of files at once; each packet rides in one LDPC codeword, and a codeword that fails to decode loses only its own packet. The broadcast stage in `fathommodem-rt` runs the block decoders on a pool of threads. `fathommodem sim --fec RATE --broadcast FILE` sends a file through the modem and the simulated channel and reports when it was recovered; `--sign` adds a signature made with a test key, and `--repair` sets the share of repair packets. `fathommodem-link` runs connected sessions that carry data both ways: a handshake that carries both callsigns as ASCII, one byte stream from each station to the other for the whole session, with the channel handed over when the other station has data waiting (at once when the holder has nothing left, or after a hold time when both have plenty), data bursts of up to eight frames acknowledged with a map of the codewords that decoded, soft combining of codewords sent again, a ladder of twelve data modes from robust BPSK at rate 1/8 to 64-QAM rate 5/6 chosen by the receiving station from the SNR and the codeword failures it sees, control messages on the robust profile (or, on a good link, in a shorter format on the 2300 Hz profile), and an identification message at least every ten minutes. `fathommodem sim --modem ofdm --session FILE` (or `--session-bytes N`) sends a file between two simulated stations over the channel model in both directions and reports how long it took; `--reply FILE` (or `--reply-bytes N`) has the called station send data back in the same session, and `--session-log` prints every over. `fathommodem-hostif` is the host interface: each station has a command port and a data port in the two-port layout used by existing HF mail clients, a KISS port, and a native API of one JSON object per line, meant for programs that exchange short messages, such as a game between two operators. A session stays up until either host ends it, and data written to either station's data port reaches the other one's, whichever station called. Besides sessions it sends datagrams: short unacknowledged messages for one station or for everyone, with a port number, each in one datagram frame sent twice. `fathommodem serve` serves a station on a radio (see [Radio](#radio)), and `fathommodem serve --sim` serves one or more stations (`--sim-station CALL`) on the channel simulator, both on 127.0.0.1 unless `--bind` says otherwise; `fathommodem tx-file` writes a broadcast to a WAV file and `fathommodem rx` receives broadcasts from one. `fathommodem-audio` records and plays through the sound card, and `fathommodem-rig` controls the radio and its push-to-talk through rigctld.
 
 The on-air format is version 1 and is described, with test vectors, in [docs/on-air-format.md](docs/on-air-format.md). Any change to it takes a new version number.
 
@@ -25,17 +25,17 @@ Crates live under `crates/`.
 
 | Crate | Role |
 | --- | --- |
-| `thalweg-dsp` | Filtering, resampling, and other baseband helpers. |
-| `thalweg-fec` | Forward error correction and interleaving. |
-| `thalweg-phy` | OFDM physical layer: framing, pilots, channel estimation, synchronisation, PAPR control. |
-| `thalweg-link` | Sessions, ARQ with soft combining, rate adaptation, and station identification. |
-| `thalweg-broadcast` | Fountain-code broadcast file transfer. |
-| `thalweg-hostif` | TCP host interface, KISS, and the native API. |
-| `thalweg-sim` | Channel simulator and measurement harness. |
-| `thalweg-rt` | Threaded receive and transmit pipeline, with a single-thread mode, overrun accounting, and per-thread CPU reports; the radio's receive chain and transmit thread. |
-| `thalweg-audio` | Sound card capture and playback (ALSA, loaded at run time), and fake devices for tests. |
-| `thalweg-rig` | rigctld client, a rigctld started for the operator, and push-to-talk with its safety rules. |
-| `thalweg` | Command-line tool. `sim` runs the simulator, `serve` the host interface on a radio or the simulator, `tx-file` and `rx` write and read broadcasts as WAV files, `audio-devices` lists sound cards, and `rig-status` asks the radio how it is set. |
+| `fathommodem-dsp` | Filtering, resampling, and other baseband helpers. |
+| `fathommodem-fec` | Forward error correction and interleaving. |
+| `fathommodem-phy` | OFDM physical layer: framing, pilots, channel estimation, synchronisation, PAPR control. |
+| `fathommodem-link` | Sessions, ARQ with soft combining, rate adaptation, and station identification. |
+| `fathommodem-broadcast` | Fountain-code broadcast file transfer. |
+| `fathommodem-hostif` | TCP host interface, KISS, and the native API. |
+| `fathommodem-sim` | Channel simulator and measurement harness. |
+| `fathommodem-rt` | Threaded receive and transmit pipeline, with a single-thread mode, overrun accounting, and per-thread CPU reports; the radio's receive chain and transmit thread. |
+| `fathommodem-audio` | Sound card capture and playback (ALSA, loaded at run time), and fake devices for tests. |
+| `fathommodem-rig` | rigctld client, a rigctld started for the operator, and push-to-talk with its safety rules. |
+| `fathommodem` | Command-line tool. `sim` runs the simulator, `serve` the host interface on a radio or the simulator, `tx-file` and `rx` write and read broadcasts as WAV files, `audio-devices` lists sound cards, and `rig-status` asks the radio how it is set. |
 
 ## Building
 
@@ -64,7 +64,7 @@ scripts/check-example-calls.sh
 
 ## Simulator
 
-`thalweg sim` sends random bits through a channel at a list of SNR points and prints the bit-error rate, frame-error rate, and throughput. `--modem ofdm` runs the OFDM modem; the default is a reference 100-baud two-tone FSK modem whose error rates have closed forms, which checks the channel and the SNR bookkeeping. The SNR is measured in 3000 Hz unless `--noise-bandwidth-hz` says otherwise. Throughput counts the whole air time, preamble and header included.
+`fathommodem sim` sends random bits through a channel at a list of SNR points and prints the bit-error rate, frame-error rate, and throughput. `--modem ofdm` runs the OFDM modem; the default is a reference 100-baud two-tone FSK modem whose error rates have closed forms, which checks the channel and the SNR bookkeeping. The SNR is measured in 3000 Hz unless `--noise-bandwidth-hz` says otherwise. Throughput counts the whole air time, preamble and header included.
 
 ```bash
 # Poor two-path fading (2 ms, 1 Hz), 20 Hz off frequency, a heterodyne 10 dB down
@@ -77,42 +77,42 @@ cargo run --release -- sim --channel moderate --csv
 cargo run --release -- sim --modem ofdm --modulation 16qam --fec 3/4 --interleave 4 --channel moderate --snr-db 15,20,25
 ```
 
-With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `--interleave` sets the codewords per frame (default 4), and `--papr-clip-db` sets the clip level above the mean envelope power (default 6.5, or `none`). The receiver finds every frame on its own from the audio. `cargo run --release -p thalweg-phy --example phy_cost` measures the transmitter's and receiver's CPU cost.
+With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `--interleave` sets the codewords per frame (default 4), and `--papr-clip-db` sets the clip level above the mean envelope power (default 6.5, or `none`). The receiver finds every frame on its own from the audio. `cargo run --release -p fathommodem-phy --example phy_cost` measures the transmitter's and receiver's CPU cost.
 
-`--channel` takes `awgn`, `good` (0.5 ms, 0.1 Hz), `moderate` (1 ms, 0.5 Hz), or `poor` (2 ms, 1 Hz). `--delay-ms` and `--spread-hz` override the fading profile. `--qrm-keyed` adds a randomly keyed carrier. `--no-notch` turns off the OFDM receiver's notch filters, to compare. `--seed` fixes every random process, so runs repeat exactly. `cargo run --release -p thalweg-sim --example channel_cost` measures the simulator's CPU cost.
+`--channel` takes `awgn`, `good` (0.5 ms, 0.1 Hz), `moderate` (1 ms, 0.5 Hz), or `poor` (2 ms, 1 Hz). `--delay-ms` and `--spread-hz` override the fading profile. `--qrm-keyed` adds a randomly keyed carrier. `--no-notch` turns off the OFDM receiver's notch filters, to compare. `--seed` fixes every random process, so runs repeat exactly. `cargo run --release -p fathommodem-sim --example channel_cost` measures the simulator's CPU cost.
 
 ## Radio
 
-`thalweg serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld. It transmits only when given `--ptt`.
+`fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld. It transmits only when given `--ptt`.
 
 ```bash
 # List sound cards
-thalweg audio-devices
+fathommodem audio-devices
 
 # Check the radio through a rigctld that is already running; nothing is keyed
-thalweg rig-status --rigctld 127.0.0.1:4532
+fathommodem rig-status --rigctld 127.0.0.1:4532
 
-# A radio on a USB sound card, with Thalweg starting rigctld for Hamlib model 3073
-thalweg serve --call N0CALL --audio plughw:CARD=CODEC,DEV=0 \
+# A radio on a USB sound card, with FathomModem starting rigctld for Hamlib model 3073
+fathommodem serve --call N0CALL --audio plughw:CARD=CODEC,DEV=0 \
     --ptt rigctld --rig-model 3073 --rig-device /dev/ttyUSB0
 
 # The desktop's sound server, an existing rigctld, keyed with the data input selected
-thalweg serve --call N0CALL --audio default --ptt rigctld --rigctld 127.0.0.1:4532 --ptt-data
+fathommodem serve --call N0CALL --audio default --ptt rigctld --rigctld 127.0.0.1:4532 --ptt-data
 
 # A radio keyed by VOX
-thalweg serve --call N0CALL --audio default --ptt vox
+fathommodem serve --call N0CALL --audio default --ptt vox
 ```
 
 Sound cards are ALSA devices on Linux. `default` is the desktop's sound server: PipeWire on current systems, through its ALSA plugin, or PulseAudio; `pipewire`, `pulse` and `jack` name a server where its ALSA plugin is installed, and `plughw:CARD=...,DEV=...` reaches a card directly. `--audio-in` and `--audio-out` pick different devices for each direction. The card runs at `--audio-rate` (48000 Hz by default) and the modem converts to its own 8000 Hz. Sound card support on macOS and Windows is not built yet.
 
-With `--rig-model`, Thalweg starts rigctld on 127.0.0.1 at the `--rigctld` port and stops it on exit; `--rig-device`, `--rig-baud`, `--rig-civaddr`, `--rig-ptt-type` and `--rig-ptt-device` (for keying with a serial line or a CM108 GPIO), and `--rig-conf` pass only what is given, so everything else keeps Hamlib's default for the radio.
+With `--rig-model`, FathomModem starts rigctld on 127.0.0.1 at the `--rigctld` port and stops it on exit; `--rig-device`, `--rig-baud`, `--rig-civaddr`, `--rig-ptt-type` and `--rig-ptt-device` (for keying with a serial line or a CM108 GPIO), and `--rig-conf` pass only what is given, so everything else keeps Hamlib's default for the radio.
 
 Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, when each over ends, on Ctrl-C or termination, and when the program panics. A watchdog unkeys it after `--max-tx-s` (45 s by default) whatever else happens, and the audio stops with it. While it transmits, and for a moment after, the receiver hears silence, so it does not decode its own signal. A station sends only while it hears no other signal. `--ptt-lead-ms` and `--ptt-tail-ms` set the time from keying to the audio and from the audio to unkeying; `--turnaround-ms` (600 ms on a radio) the pause before answering. `--verbose` logs each over sent and heard. Capture overruns are logged; no audio is ever dropped.
 
-`cargo run --release -p thalweg-rt --example radio_cost` measures the CPU cost of the audio path.
+`cargo run --release -p fathommodem-rt --example radio_cost` measures the CPU cost of the audio path.
 
 ## License
 
-GPL-2.0-or-later. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
-New dependencies must pass `cargo deny check`. Apache-2.0-only and GPL-3.0-only crates are not accepted. Hamlib is LGPL and is linked dynamically or used through rigctld.
+New dependencies must pass `cargo deny check`. The allow list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, and Unicode-3.0. Hamlib is linked dynamically or used through rigctld.

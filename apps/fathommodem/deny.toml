@@ -1,39 +1,24 @@
-# License policy for Thalweg.
+# License policy for FathomModem.
 #
-# The project is GPL-2.0-or-later. A dependency is accepted only when its
+# The project is MIT. A dependency is accepted only when its
 # SPDX expression can be satisfied entirely from the allow list below.
-#
-# Apache-2.0 is not on the list. Apache-2.0 is incompatible with GPL-2.0,
-# so an Apache-2.0-only crate cannot be combined with this program. A crate
-# licensed "MIT OR Apache-2.0" still passes: MIT is allowed, and that is
-# the grant we use.
-#
-# GPL-3.0-only is not on the list. Combining it with this project would
-# require the whole work to be GPL-3.0-only and would drop the GPL-2.0
-# alternative. Thalweg stays GPL-2.0-or-later so it can be distributed
-# with LGPL-2.1 code such as Hamlib, linked dynamically or used through
-# rigctld.
 
 [advisories]
 ignore = []
 
 [licenses]
-# LGPL-2.1 and GPL-2.0-only are allowed for future linking even when no
-# current crate uses them. Unused entries must not fail the check.
+# An allow-list entry may be unused. That does not fail the check.
 unused-allowed-license = "allow"
 confidence-threshold = 0.8
 allow = [
     "MIT",
+    "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
     "Zlib",
     # Unicode data license used by crates such as unicode-ident.
     "Unicode-3.0",
-    "LGPL-2.1-only",
-    "LGPL-2.1-or-later",
-    "GPL-2.0-only",
-    "GPL-2.0-or-later",
 ]
 exceptions = []
 

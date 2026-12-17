@@ -1,0 +1,20 @@
+[package]
+name = "fathommodem-rt"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Threaded receive and transmit runtime for FathomModem."
+
+[dependencies]
+fathommodem-audio = { path = "../fathommodem-audio" }
+fathommodem-dsp = { path = "../fathommodem-dsp" }
+fathommodem-broadcast = { path = "../fathommodem-broadcast" }
+fathommodem-fec = { path = "../fathommodem-fec" }
+fathommodem-link = { path = "../fathommodem-link" }
+fathommodem-phy = { path = "../fathommodem-phy" }
+fathommodem-rig = { path = "../fathommodem-rig" }
+fathommodem-sim = { path = "../fathommodem-sim" }
+
+[lints]
+workspace = true

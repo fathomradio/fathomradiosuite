@@ -1,0 +1,15 @@
+[package]
+name = "fathommodem-audio"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Sound card capture and playback for the FathomModem modem."
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# ALSA is loaded when a device is opened, so building needs no system
+# audio library.
+libloading = "0.9"
+
+[lints]
+workspace = true

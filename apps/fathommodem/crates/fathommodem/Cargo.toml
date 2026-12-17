@@ -1,0 +1,24 @@
+[package]
+name = "fathommodem"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "Command-line tool for the FathomModem HF modem."
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+# Ctrl-C and termination signals, to unkey the radio before exiting.
+ctrlc = { version = "3.4", features = ["termination"] }
+fathommodem-audio = { path = "../fathommodem-audio" }
+fathommodem-broadcast = { path = "../fathommodem-broadcast" }
+fathommodem-fec = { path = "../fathommodem-fec" }
+fathommodem-hostif = { path = "../fathommodem-hostif" }
+fathommodem-link = { path = "../fathommodem-link" }
+fathommodem-phy = { path = "../fathommodem-phy" }
+fathommodem-rig = { path = "../fathommodem-rig" }
+fathommodem-rt = { path = "../fathommodem-rt" }
+fathommodem-sim = { path = "../fathommodem-sim" }
+
+[lints]
+workspace = true
