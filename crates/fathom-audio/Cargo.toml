@@ -1,0 +1,12 @@
+[package]
+name = "fathom-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Cross-platform audio devices and a lock-free single-producer ring."
+
+[dependencies]
+cpal.workspace = true
+thiserror.workspace = true

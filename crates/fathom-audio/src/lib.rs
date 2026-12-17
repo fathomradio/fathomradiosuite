@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MIT
+
+#![deny(unsafe_code)]
+
+//! Audio capture and playback for the Fathom suite.
+//!
+//! [`SpscRing`] is the only structure the audio callback touches. That
+//! callback pushes or pops samples. It does not take a lock, allocate, or
+//! decode. [`device`] opens a `cpal` stream around the ring.
+
+pub mod device;
+mod ring;
+
+pub use device::{capture_into, render_from, AudioDevice, AudioError, AudioStream, Direction};
+pub use ring::SpscRing;

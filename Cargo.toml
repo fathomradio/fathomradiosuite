@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fathom-rig",
+    "crates/fathom-audio",
+    "crates/fathom-dsp",
+    "crates/fathom-fec",
+    "crates/fathom-callsign",
+    "crates/fathom-adif",
+    "crates/fathom-pskreporter",
+]
+# Wave 3 adds crates/fathom-ipc and crates/fathom-stationd. They are not
+# members of this workspace yet.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fathomradio/fathom"
+publish = false
+
+[workspace.dependencies]
+fathom-callsign = { path = "crates/fathom-callsign" }
+cpal = "0.15"
+libc = "0.2"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+thiserror = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2
