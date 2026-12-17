@@ -1,0 +1,12 @@
+[package]
+name = "fathomdigital-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command line for the FathomDigital catalog"
+readme = "../../README.md"
+
+[dependencies]
+fathomdigital-core = { workspace = true }
+fathomdigital-modes = { workspace = true }

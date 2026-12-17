@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+.DS_Store
+node_modules
+dist
+web/src/pkg
+src-tauri/target
+src-tauri/gen
+*.wav
+!crates/**/tests/vectors/*.wav

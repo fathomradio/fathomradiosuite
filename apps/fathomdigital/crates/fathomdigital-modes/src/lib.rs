@@ -1,0 +1,140 @@
+//! Operator-facing mode catalog, plus the in-tree channel probe.
+//!
+//! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] returns an
+//! error that says why a catalog mode has no codec yet. [`probe`] is an
+//! aligned tone used to exercise the traits; it is not transmitted on the air.
+//!
+//! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
+//! that is fully specified and small enough to ship with the scaffold.
+
+#![forbid(unsafe_code)]
+
+mod catalog;
+mod probe;
+
+pub use catalog::{catalog, open_decoder};
+pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
+
+use fathomdigital_core::{ModeInfo, ModeRegistry};
+use fathomdigital_fec::crc16_iso_hdlc;
+
+/// Registry filled from [`catalog`].
+#[must_use]
+pub fn builtin_registry() -> ModeRegistry {
+    let mut registry = ModeRegistry::new();
+    for info in catalog() {
+        registry
+            .register(*info)
+            .expect("catalog ids are unique and valid");
+    }
+    registry
+}
+
+/// AX.25 frame check sequence for `frame_without_fcs`.
+///
+/// The two FCS bytes on the wire are this value, little-endian.
+#[must_use]
+pub fn ax25_fcs(frame_without_fcs: &[u8]) -> u16 {
+    crc16_iso_hdlc(frame_without_fcs)
+}
+
+/// Look up one catalog entry.
+#[must_use]
+pub fn mode(id: &str) -> Option<ModeInfo> {
+    catalog().iter().copied().find(|info| info.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use fathomdigital_core::{ModeFamily, ModeStatus};
+
+    use super::*;
+
+    #[test]
+    fn catalog_covers_every_family_the_suite_owns() {
+        let required = [
+            "ft8",
+            "ft4",
+            "wspr",
+            "jt65",
+            "jt9",
+            "fst4",
+            "fst4w",
+            "q65",
+            "msk144",
+            "jt4",
+            "echo",
+            "js8",
+            "psk31",
+            "psk63",
+            "psk125",
+            "qpsk31",
+            "8psk500",
+            "rtty-45",
+            "olivia",
+            "contestia",
+            "mfsk16",
+            "dominoex",
+            "thor",
+            "mt63-500",
+            "hell",
+            "cw",
+            "ifkp",
+            "fsq",
+            "sstv-martin",
+            "sstv-scottie",
+            "sstv-robot",
+            "sstv-pd",
+            "sstv-wraase",
+            "hamdrm",
+            "winlink-b2f",
+            "ax25",
+            "packet-1200",
+            "packet-9600",
+            "ardop",
+            "vara-bridge",
+            "pactor-bridge",
+            "clover-bridge",
+            "gtor-bridge",
+            "navtex",
+            "sitor-b",
+            "ale-2g",
+            "wefax",
+            "pocsag",
+        ];
+        for id in required {
+            assert!(mode(id).is_some(), "missing {id}");
+        }
+        let families: Vec<ModeFamily> = catalog().iter().map(|info| info.family).collect();
+        for family in [
+            ModeFamily::WeakSignal,
+            ModeFamily::Keyboard,
+            ModeFamily::Image,
+            ModeFamily::Winlink,
+            ModeFamily::Utility,
+        ] {
+            assert!(families.contains(&family), "missing family {family:?}");
+        }
+    }
+
+    #[test]
+    fn catalog_ids_are_unique_and_nothing_is_in_tree_yet() {
+        let registry = builtin_registry();
+        assert_eq!(registry.list().len(), catalog().len());
+        assert!(catalog()
+            .iter()
+            .all(|info| info.status != ModeStatus::InTree));
+        assert!(mode("probe").is_none());
+        assert_eq!(mode("ardop").unwrap().status, ModeStatus::FathomModem);
+        assert_eq!(mode("vara-bridge").unwrap().status, ModeStatus::ExternalTnc);
+        assert!(open_decoder("ft8").is_err());
+        assert!(open_decoder("ardop").is_err());
+        assert!(open_decoder("vara-bridge").is_err());
+        assert!(open_decoder("not-a-mode").is_err());
+    }
+
+    #[test]
+    fn ax25_fcs_matches_the_crc() {
+        assert_eq!(ax25_fcs(b"123456789"), 0x906e);
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "fathomdigital-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Browser-facing catalog and waterfall column API"
+readme = "../../README.md"
+
+[dependencies]
+fathomdigital-core = { workspace = true }
+fathomdigital-dsp = { workspace = true }
+fathomdigital-modes = { workspace = true }
+thiserror = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]

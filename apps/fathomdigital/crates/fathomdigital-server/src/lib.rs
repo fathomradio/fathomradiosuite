@@ -1,0 +1,59 @@
+//! Session between the UI and the DSP.
+//!
+//! [`BindAddr`] stays on loopback unless the operator opts into a LAN bind.
+//! [`Session`] selects modes, feeds audio to installed decoders, and encodes
+//! text for an installed in-tree encoder. It does not key a radio. PTT stays
+//! in [`fathomdigital_rig::Cat`] and is called only by a future transmit path
+//! after the operator starts a transmission.
+//!
+//! Nothing in this crate opens a socket yet. `fathomdigital-server status`
+//! prints the bind address and the catalog size, then exits.
+
+#![forbid(unsafe_code)]
+
+mod bind;
+mod messages;
+mod session;
+
+pub use bind::{BindAddr, BindError};
+pub use messages::{ClientMessage, ServerMessage};
+pub use session::Session;
+
+use std::env;
+use std::io::{self, Write};
+
+/// Process entry for the `fathomdigital-server` binary.
+pub fn cli<I>(args: I) -> i32
+where
+    I: IntoIterator<Item = String>,
+{
+    let args: Vec<String> = args.into_iter().collect();
+    match args.first().map(String::as_str) {
+        None | Some("status") => {
+            let bind = BindAddr::loopback(BindAddr::DEFAULT_PORT);
+            let modes = fathomdigital_modes::catalog().len();
+            let _ = writeln!(
+                io::stdout(),
+                "fathomdigital-server {version} bind {bind} modes {modes}",
+                version = fathomdigital_core::version(),
+            );
+            0
+        }
+        Some("serve") => {
+            let _ = writeln!(
+                io::stderr(),
+                "audio runtime is not linked; refusing to bind"
+            );
+            2
+        }
+        Some(other) => {
+            let _ = writeln!(io::stderr(), "unknown command {other}");
+            2
+        }
+    }
+}
+
+/// Binary entry. Reads process arguments and exits with [`cli`]'s status.
+pub fn main_from_env() -> i32 {
+    cli(env::args().skip(1))
+}
