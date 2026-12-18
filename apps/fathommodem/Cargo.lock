@@ -425,7 +425,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3806a63b8e9149170bcbbbf8925a5ef01c347c2d#3806a63b8e9149170bcbbbf8925a5ef01c347c2d"
+source = "git+https://github.com/fathomradio/fathom?rev=5816f9e50f7af980e663b9643602a14020494a20#5816f9e50f7af980e663b9643602a14020494a20"
 dependencies = [
  "cpal",
  "thiserror",
@@ -434,7 +434,7 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3806a63b8e9149170bcbbbf8925a5ef01c347c2d#3806a63b8e9149170bcbbbf8925a5ef01c347c2d"
+source = "git+https://github.com/fathomradio/fathom?rev=5816f9e50f7af980e663b9643602a14020494a20#5816f9e50f7af980e663b9643602a14020494a20"
 dependencies = [
  "fathom-ipc",
  "fathom-rig",
@@ -443,12 +443,12 @@ dependencies = [
 [[package]]
 name = "fathom-fec"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3806a63b8e9149170bcbbbf8925a5ef01c347c2d#3806a63b8e9149170bcbbbf8925a5ef01c347c2d"
+source = "git+https://github.com/fathomradio/fathom?rev=5816f9e50f7af980e663b9643602a14020494a20#5816f9e50f7af980e663b9643602a14020494a20"
 
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3806a63b8e9149170bcbbbf8925a5ef01c347c2d#3806a63b8e9149170bcbbbf8925a5ef01c347c2d"
+source = "git+https://github.com/fathomradio/fathom?rev=5816f9e50f7af980e663b9643602a14020494a20#5816f9e50f7af980e663b9643602a14020494a20"
 dependencies = [
  "serde",
  "serde_json",
@@ -458,7 +458,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3806a63b8e9149170bcbbbf8925a5ef01c347c2d#3806a63b8e9149170bcbbbf8925a5ef01c347c2d"
+source = "git+https://github.com/fathomradio/fathom?rev=5816f9e50f7af980e663b9643602a14020494a20#5816f9e50f7af980e663b9643602a14020494a20"
 dependencies = [
  "libc",
  "libloading 0.8.9",
