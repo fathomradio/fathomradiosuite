@@ -4,7 +4,16 @@ version.workspace = true
 edition.workspace = true
 license = "MIT"
 repository.workspace = true
-description = "Radio control and push-to-talk for the FathomModem modem, through rigctld."
+description = "Radio control and push-to-talk for the FathomModem modem, through the shared fathom-rig and the station lease."
+
+[dependencies]
+fathom-client = { workspace = true }
+fathom-rig = { workspace = true }
+
+[dev-dependencies]
+# A test station on the suite bus. Not fathom-stationd, which would pull a
+# sound library into the build.
+fathom-ipc = { workspace = true }
 
 [lints]
 workspace = true

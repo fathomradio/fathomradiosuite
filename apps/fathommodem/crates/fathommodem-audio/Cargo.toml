@@ -11,5 +11,10 @@ description = "Sound card capture and playback for the FathomModem modem."
 # audio library.
 libloading = "0.9"
 
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Core Audio on macOS and WASAPI on Windows, through the suite's shared
+# audio crate.
+fathom-audio = { workspace = true }
+
 [lints]
 workspace = true

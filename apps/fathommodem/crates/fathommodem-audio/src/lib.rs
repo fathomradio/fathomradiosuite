@@ -21,9 +21,15 @@
 //! - `plughw:CARD=Device,DEV=0`: a card directly, past any sound server.
 //!   ALSA converts the sample format and channel count.
 //!
-//! [`devices`] lists what ALSA knows. Sound card support on macOS (Core
-//! Audio) and Windows (WASAPI) is not built yet; opening a device there
-//! returns [`std::io::ErrorKind::Unsupported`].
+//! [`devices`] lists what ALSA knows.
+//!
+//! On macOS (Core Audio) and Windows (WASAPI), devices come from the
+//! suite's shared `fathom-audio`. `default` is the system default device,
+//! and any other name is a device name as [`devices`] lists it. The device
+//! runs at its own rate, which the opened stream reports, and a
+//! multichannel device is mixed to mono on input and fed the same sample
+//! on every channel on output. The device callback only pushes into or
+//! pops from a lock-free ring.
 //!
 //! [`fake`] holds devices for tests: an audio cable between two stations
 //! that runs against the wall clock, a silent input, and a recorder.
@@ -34,6 +40,8 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 mod alsa;
 pub mod fake;
+#[cfg(not(target_os = "linux"))]
+mod shared;
 
 /// Where audio comes from: a sound card input.
 pub trait Capture: Send {
@@ -123,7 +131,7 @@ pub fn devices() -> io::Result<Vec<DeviceInfo>> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        Ok(Vec::new())
+        shared::devices()
     }
 }
 
@@ -140,7 +148,7 @@ pub fn open_capture(config: &DeviceConfig) -> io::Result<Box<dyn Capture>> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        Err(unsupported(config))
+        Ok(Box::new(shared::SharedCapture::open(config)?))
     }
 }
 
@@ -160,17 +168,6 @@ pub fn open_playback(config: &DeviceConfig) -> io::Result<Box<dyn Playback>> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        Err(unsupported(config))
+        Ok(Box::new(shared::SharedPlayback::open(config)?))
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn unsupported(config: &DeviceConfig) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!(
-            "cannot open {}: sound card support on this system is not built yet",
-            config.name
-        ),
-    )
 }

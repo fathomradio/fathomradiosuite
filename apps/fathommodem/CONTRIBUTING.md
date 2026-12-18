@@ -55,12 +55,26 @@ No copyleft Rust crates. New dependencies must pass `cargo deny check`. The allo
 
 No system libraries are required to build and test the workspace. `rust-toolchain.toml` selects the stable Rust toolchain, including rustfmt and clippy.
 
-Sound card support loads ALSA (`libasound.so.2`) at run time, so it is not needed to build; tests that use ALSA's `null` device are skipped where ALSA is missing. Radio control talks to Hamlib's `rigctld` as a separate program. Install the Hamlib utilities from the OS when you work on CAT or PTT: one test starts `rigctld` with Hamlib's dummy radio, which controls no hardware, and is skipped where `rigctld` is missing. Every other radio test uses a fake rigctld and fake audio devices.
+Sound card support loads ALSA (`libasound.so.2`) at run time, so it is not needed to build; tests that use ALSA's `null` device are skipped where ALSA is missing. Radio control talks to Hamlib's `rigctld` as a separate program. The rigctld client and the push-to-talk rules are the shared `fathom-rig`, and their tests run in `fathomradio/fathom`. Install the Hamlib utilities from the OS when you work on CAT or PTT there: one test starts `rigctld` with Hamlib's dummy radio, which controls no hardware, and is skipped where `rigctld` is missing. The radio tests here use fake rigctld, fake audio devices, and a test station on the suite bus.
 
 ```bash
 cargo build --workspace
 cargo test --workspace
 ```
+
+## Shared foundation
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
+
+`fathom-audio` is a dependency only on macOS and Windows. The Linux build and its tests do not pull a sound library; keep it that way (`cargo tree -i cpal -e normal,dev` prints nothing on Linux).
+
+To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
+
+```bash
+cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-rig.path="../fathom/crates/fathom-rig"'
+```
+
+Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
 
 ## Testing
 
