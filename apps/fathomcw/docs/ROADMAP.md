@@ -18,6 +18,12 @@ Track [foundation adoption](https://github.com/fathomradio/fathomcw/issues/114) 
 | [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Respect transmit leases and band interlocks for CW contest messages. Stop keying on revoked ownership. |
 | [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Expose receive status to authorized clients and test headless Pi installation and rollback. |
 
+### Field and remote access
+
+Follow the [suite gateway plan](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md#field-networks-and-remote-stations). Field events use a local network without internet or VPN. Remote operators supply their own private network, such as NetBird or Tailscale. Require explicit device and user permissions in both modes.
+
+Offer authorized read-only CW spots, waterfall and receive audio through the gateway. Keep decoding and key timing at the station. Test loss of the remote session during a simulated message. Stop remote keying locally and never resume the message on reconnect.
+
 ## Decoder
 
 - **Upload slices.** Long files are decoded in overlapping 90 second slices. Stitching slices on word boundaries would remove the remaining errors at slice edges on very slow (Farnsworth) recordings.
