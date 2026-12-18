@@ -3689,7 +3689,8 @@ export default function App() {
       }}
     >
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
-        <h1 className="m-0 text-base font-semibold tracking-[0.18em]" title="FathomCW: every carrier, its own speed">
+        <h1 className="m-0 flex items-center gap-2 text-base font-semibold tracking-[0.18em]" title="FathomCW: every carrier, its own speed">
+          <img src="/favicon.svg" width="24" height="24" alt="" />
           FATHOMCW
         </h1>
         <div

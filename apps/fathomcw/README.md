@@ -1,4 +1,4 @@
-# FathomCW
+<h1><img src="brand/wordmark.svg" alt="FathomCW" height="56"></h1>
 
 FathomCW is a multi-channel CW (Morse) decoder and skimmer. It copies every Morse signal in a receiver passband at the same time, and each carrier keeps its own speed, whether it is sent by machine, paddle, or straight key, from about 12 to 48 WPM.
 
