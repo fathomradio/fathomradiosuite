@@ -83,7 +83,7 @@ cargo test --workspace
 cargo deny check
 ```
 
-Rust 1.83 or newer, as pinned in [rust-toolchain.toml](rust-toolchain.toml). The SQLite crate builds its own library, so a C compiler is required. No system SQLite and no network services are required to test. On this toolchain, install cargo-deny with `cargo install cargo-deny --version 0.17.0 --locked` when it is not already on the machine. Newer cargo-deny releases need a newer Rust than [rust-toolchain.toml](rust-toolchain.toml) pins.
+Rust 1.89 or newer, as pinned in [rust-toolchain.toml](rust-toolchain.toml). The SQLite crate builds its own library, so a C compiler is required. No system SQLite and no network services are required to test. On this toolchain, install cargo-deny with `cargo install cargo-deny --version 0.17.0 --locked` when it is not already on the machine. Newer cargo-deny releases need a newer Rust than [rust-toolchain.toml](rust-toolchain.toml) pins.
 
 The `fathomlogger` binary checks ADIF, writes Cabrillo, and validates a QSO:
 

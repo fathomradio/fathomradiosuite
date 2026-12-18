@@ -41,7 +41,7 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 
 ## Building
 
-Rust 1.83, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
+Rust 1.89, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
 CI runs format, Clippy, and tests on a push to `main`. Run the same commands locally before a pull request, plus the license gate:
 
