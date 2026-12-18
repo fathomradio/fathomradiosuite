@@ -111,7 +111,7 @@ Two representations sit on the QSO:
 
 The database stores `adif_fields` as `adif_json` on the row. Export reads it back. The column values are a cache of the same record, not a second source of truth for fields the cache does not understand.
 
-Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` emits the header and one `QSO:` line per contact. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`. Frequency is kilohertz. The exchange columns are `STX` and `SRX`.
+Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or either signal report. Otherwise it emits the header and one `QSO:` line per contact. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`. Frequency is kilohertz. The exchange columns are `STX` and `SRX`.
 
 ## SQLite
 

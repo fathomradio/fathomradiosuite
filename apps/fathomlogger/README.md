@@ -84,7 +84,7 @@ Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are o
 cargo run -p fathomlogger-cli -- version
 cargo run -p fathomlogger-cli -- validate --call N0CALL --date 20261217 --time 194400 --band 20M --mode CW --freq 14.025
 cargo run -p fathomlogger-cli -- check-adif log.adi
-cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST
+cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST --operator SINGLE-OP --band ALL --power LOW
 ```
 
 `cargo deny check` enforces the license list in [deny.toml](deny.toml) when cargo-deny is installed. New dependencies must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, or the Unicode data licenses named there.
