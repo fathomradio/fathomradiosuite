@@ -1,4 +1,4 @@
-# FathomSatellite
+<h1><img src="brand/wordmark.svg" alt="FathomSatellite" height="56"></h1>
 
 Check the visibility interval and received frequency of a supplied satellite pass. This offline CLI uses times and a radial speed that you provide. Orbit propagation, live tracking and radio control are planned.
 
