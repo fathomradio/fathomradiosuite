@@ -16,6 +16,11 @@
 //! apply on top of the station's watchdog. Dropping a [`LeasePtt`] gives
 //! the lease back, and the station unkeys when the session closes.
 //!
+//! Every session announces [`ApiVersion::CURRENT`]. A station with another
+//! major version is [`StationLink::Standalone`], with a reason that names
+//! both versions. [`Session::peer_api`] is the station's version, and
+//! [`Session::report`] asks a 1.1 station for its [`StationReport`].
+//!
 //! A station that runs in passive receive denies every lease, so
 //! [`LeasePtt::request`] fails there and nothing is keyed. Each key renews
 //! the lease, so a long-running app that keys now and then keeps working
@@ -25,7 +30,10 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-pub use fathom_ipc::{Session, StationLink, SuiteEvent, SuitePeer};
+pub use fathom_ipc::{
+    ApiVersion, CatHealth, ClientReport, LeaseReport, Session, StationLink, StationReport,
+    SuiteEvent, SuitePeer,
+};
 use fathom_rig::Ptt;
 
 /// How long to wait for the station to answer one lease message.

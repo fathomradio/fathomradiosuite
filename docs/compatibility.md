@@ -9,6 +9,7 @@ Foundation commit `545e5613579bda47d9974db209f182098718f0b4`. It differs from `5
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
+| Station API (`ApiVersion::CURRENT`), after the next pin | `1.1`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 

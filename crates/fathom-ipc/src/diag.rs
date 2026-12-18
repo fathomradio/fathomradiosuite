@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MIT
+
+//! The station API version, and what the station reports about itself.
+//!
+//! [`ApiVersion`] is carried in hello and welcome. Peers with the same major
+//! version talk; a minor version adds events and fields that an older peer
+//! of the same major does not need. A peer that sends no version speaks
+//! [`ApiVersion::ORIGINAL`].
+//!
+//! [`StationReport`] answers [`SuiteEvent::DiagnosticsRequest`](crate::SuiteEvent::DiagnosticsRequest).
+//! [`StationReport::redacted`] is the form for a support bundle.
+
+use std::collections::HashMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{AudioMeta, RigSnapshot, SuitePeer};
+
+/// Version of the station API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ApiVersion {
+    /// Changes when an older peer could misread the protocol.
+    pub major: u16,
+    /// Changes when events or fields are added.
+    pub minor: u16,
+}
+
+impl ApiVersion {
+    /// What this crate speaks.
+    ///
+    /// 1.1 adds [`SuiteEvent::CatHealth`](crate::SuiteEvent::CatHealth),
+    /// [`SuiteEvent::DiagnosticsRequest`](crate::SuiteEvent::DiagnosticsRequest)
+    /// and [`SuiteEvent::Diagnostics`](crate::SuiteEvent::Diagnostics).
+    pub const CURRENT: Self = Self { major: 1, minor: 1 };
+
+    /// What a peer speaks when its hello or welcome carries no version.
+    pub const ORIGINAL: Self = Self { major: 1, minor: 0 };
+
+    /// The first version with CAT health and diagnostics.
+    pub const DIAGNOSTICS: Self = Self { major: 1, minor: 1 };
+
+    /// `major.minor`.
+    #[must_use]
+    pub const fn new(major: u16, minor: u16) -> Self {
+        Self { major, minor }
+    }
+
+    /// Whether a peer speaking `other` can talk to one speaking `self`.
+    #[must_use]
+    pub fn compatible_with(self, other: Self) -> bool {
+        self.major == other.major
+    }
+
+    /// Whether a peer speaking `self` understands what `feature` added.
+    #[must_use]
+    pub fn supports(self, feature: Self) -> bool {
+        self.major == feature.major && self.minor >= feature.minor
+    }
+}
+
+impl fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+/// Whether the station hears from the radio.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatHealth {
+    /// Short radio name, such as `rigctld` or `none`.
+    pub radio: String,
+    /// The last poll was answered.
+    pub answering: bool,
+    /// Milliseconds since the radio last answered a poll. None if it never has.
+    pub last_answer_ms: Option<u64>,
+    /// The dial and mode are older than the station trusts. A logger should
+    /// not fill a new contact from them.
+    pub stale: bool,
+}
+
+impl Default for CatHealth {
+    fn default() -> Self {
+        Self {
+            radio: "none".into(),
+            answering: false,
+            last_answer_ms: None,
+            stale: true,
+        }
+    }
+}
+
+/// The transmit lease, when one is held.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseReport {
+    /// Client id that holds it.
+    pub client: String,
+    /// Lease number.
+    pub lease: u64,
+    /// The transmitter is keyed.
+    pub keyed: bool,
+}
+
+/// One connected client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientReport {
+    /// Client id from its hello.
+    pub client: String,
+    /// Which application.
+    pub peer: SuitePeer,
+    /// Its version string.
+    pub version: String,
+    /// The API it speaks.
+    pub api: ApiVersion,
+}
+
+/// What the station knows about itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StationReport {
+    /// API the station speaks.
+    pub api: ApiVersion,
+    /// Station version string.
+    pub version: String,
+    /// Milliseconds since the station started.
+    pub uptime_ms: u64,
+    /// The station may key the radio. False in passive receive.
+    pub armed: bool,
+    /// Longest key before the watchdog unkeys, in milliseconds.
+    pub max_key_ms: u64,
+    /// Keys the watchdog has ended.
+    pub watchdog_trips: u64,
+    /// Why the radio is or is not open.
+    pub radio_reason: String,
+    /// The CAT link.
+    pub cat: CatHealth,
+    /// Last dial and mode read or set.
+    pub rig: RigSnapshot,
+    /// The transmit lease.
+    pub lease: Option<LeaseReport>,
+    /// Connected clients, the asking one included.
+    pub clients: Vec<ClientReport>,
+    /// Open audio streams.
+    pub audio: Vec<AudioMeta>,
+    /// Why audio is not open, when it was asked for.
+    pub audio_fault: Option<String>,
+}
+
+impl StationReport {
+    /// The report with what could identify the machine or the operator
+    /// taken out: client ids become `{peer}-{n}`, audio device names and
+    /// the radio's open reason (which can carry an address or a device
+    /// path) are dropped. Versions, timings and states stay.
+    #[must_use]
+    pub fn redacted(&self) -> Self {
+        let mut names: HashMap<String, String> = HashMap::new();
+        let mut counts: HashMap<SuitePeer, usize> = HashMap::new();
+        let mut name_for = |client: &str, peer: Option<SuitePeer>| -> String {
+            if let Some(name) = names.get(client) {
+                return name.clone();
+            }
+            let name = match peer {
+                Some(peer) => {
+                    let n = counts.entry(peer).or_insert(0);
+                    *n += 1;
+                    format!("{}-{n}", peer.as_str())
+                }
+                None => format!("client-{}", names.len() + 1),
+            };
+            names.insert(client.to_string(), name.clone());
+            name
+        };
+        let clients: Vec<ClientReport> = self
+            .clients
+            .iter()
+            .map(|c| ClientReport {
+                client: name_for(&c.client, Some(c.peer)),
+                ..c.clone()
+            })
+            .collect();
+        let lease = self.lease.as_ref().map(|l| LeaseReport {
+            client: name_for(&l.client, None),
+            ..l.clone()
+        });
+        let audio = self
+            .audio
+            .iter()
+            .map(|a| AudioMeta {
+                device: "(redacted)".into(),
+                ..a.clone()
+            })
+            .collect();
+        Self {
+            radio_reason: self.cat.radio.clone(),
+            audio_fault: self.audio_fault.as_ref().map(|_| "(redacted)".into()),
+            clients,
+            lease,
+            audio,
+            ..self.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AudioDirection;
+
+    fn report() -> StationReport {
+        StationReport {
+            api: ApiVersion::CURRENT,
+            version: "0.1.0".into(),
+            uptime_ms: 5_000,
+            armed: true,
+            max_key_ms: 120_000,
+            watchdog_trips: 0,
+            radio_reason: "rigctld at 127.0.0.1:4532".into(),
+            cat: CatHealth {
+                radio: "rigctld".into(),
+                answering: true,
+                last_answer_ms: Some(120),
+                stale: false,
+            },
+            rig: RigSnapshot::default(),
+            lease: Some(LeaseReport {
+                client: "shack-pc-modem-tx".into(),
+                lease: 3,
+                keyed: false,
+            }),
+            clients: vec![
+                ClientReport {
+                    client: "shack-pc-logger".into(),
+                    peer: SuitePeer::FathomLogger,
+                    version: "0.1.0".into(),
+                    api: ApiVersion::ORIGINAL,
+                },
+                ClientReport {
+                    client: "shack-pc-modem-tx".into(),
+                    peer: SuitePeer::FathomModem,
+                    version: "0.2.0".into(),
+                    api: ApiVersion::CURRENT,
+                },
+            ],
+            audio: vec![AudioMeta {
+                device: "USB Audio CODEC serial 0042".into(),
+                direction: AudioDirection::Capture,
+                sample_rate_hz: 48_000,
+                channels: 1,
+                sample_format: "f32".into(),
+            }],
+            audio_fault: None,
+        }
+    }
+
+    #[test]
+    fn versions_with_one_major_are_compatible() {
+        let current = ApiVersion::CURRENT;
+        assert!(current.compatible_with(ApiVersion::ORIGINAL));
+        assert!(!current.compatible_with(ApiVersion::new(2, 0)));
+        assert!(current.supports(ApiVersion::DIAGNOSTICS));
+        assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
+        assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
+        assert_eq!(current.to_string(), "1.1");
+    }
+
+    #[test]
+    fn a_redacted_report_keeps_states_and_drops_names() {
+        let full = report();
+        let red = full.redacted();
+        let json = serde_json::to_string(&red).unwrap();
+        for secret in ["shack-pc", "127.0.0.1", "4532", "serial 0042", "USB Audio"] {
+            assert!(!json.contains(secret), "{secret} in {json}");
+        }
+        assert_eq!(red.clients[0].client, "fathomlogger-1");
+        assert_eq!(red.clients[1].client, "fathommodem-1");
+        // The lease holder keeps the same label as its client entry.
+        assert_eq!(red.lease.as_ref().unwrap().client, "fathommodem-1");
+        assert_eq!(red.radio_reason, "rigctld");
+        assert_eq!(red.cat, full.cat);
+        assert_eq!(red.clients[1].version, "0.2.0");
+        assert_eq!(red.audio[0].sample_rate_hz, 48_000);
+    }
+}

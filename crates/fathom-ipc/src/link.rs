@@ -14,7 +14,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use crate::wsjtx::require_loopback;
-use crate::{encode_frame, Decoder, SuiteEvent, SuitePeer, VERSION};
+use crate::{encode_frame, ApiVersion, Decoder, StationReport, SuiteEvent, SuitePeer, VERSION};
 
 /// How to open a station.
 #[derive(Clone, Debug)]
@@ -91,6 +91,7 @@ pub fn open(options: &ConnectOptions) -> io::Result<StationLink> {
         peer: options.peer,
         version: options.version.clone(),
         client: options.client.clone(),
+        api: Some(ApiVersion::CURRENT),
     };
     if let Err(err) = session.send(&hello) {
         session.silence();
@@ -109,7 +110,18 @@ pub fn open(options: &ConnectOptions) -> io::Result<StationLink> {
         }
         let remain = deadline.saturating_duration_since(Instant::now());
         match session.recv_timeout(remain.min(Duration::from_millis(200))) {
-            Ok(Some(SuiteEvent::Welcome { .. })) => {
+            Ok(Some(SuiteEvent::Welcome { api, .. })) => {
+                let api = api.unwrap_or(ApiVersion::ORIGINAL);
+                if !ApiVersion::CURRENT.compatible_with(api) {
+                    session.silence();
+                    return Ok(StationLink::Standalone {
+                        reason: format!(
+                            "the station speaks API {api}; this program speaks {}",
+                            ApiVersion::CURRENT
+                        ),
+                    });
+                }
+                session.peer_api = api;
                 session.prepend(early);
                 return Ok(StationLink::Live(session));
             }
@@ -194,6 +206,7 @@ pub struct Session {
     pending: VecDeque<SuiteEvent>,
     client: String,
     notify_close: bool,
+    peer_api: ApiVersion,
 }
 
 impl Session {
@@ -204,7 +217,21 @@ impl Session {
             pending: VecDeque::new(),
             client,
             notify_close: true,
+            peer_api: ApiVersion::ORIGINAL,
         }
+    }
+
+    /// API the other end speaks: the station's from its welcome on a
+    /// client session, the client's from its hello once the station has
+    /// recorded it.
+    #[must_use]
+    pub fn peer_api(&self) -> ApiVersion {
+        self.peer_api
+    }
+
+    /// Record the API the other end announced.
+    pub fn set_peer_api(&mut self, api: ApiVersion) {
+        self.peer_api = api;
     }
 
     /// Client id carried in [`SuiteEvent::Bye`](crate::SuiteEvent::Bye).
@@ -265,6 +292,51 @@ impl Session {
         self.stream.set_read_timeout(Some(timeout))?;
         self.read_available()?;
         Ok(self.pending.pop_front())
+    }
+
+    /// Ask the station for its [`StationReport`], waiting up to `timeout`.
+    /// Other events that arrive meanwhile stay queued for the next read.
+    ///
+    /// # Errors
+    ///
+    /// The station speaks an API without diagnostics
+    /// ([`io::ErrorKind::Unsupported`]), it did not answer in time
+    /// ([`io::ErrorKind::TimedOut`]), or the session failed.
+    pub fn report(&mut self, timeout: Duration) -> io::Result<StationReport> {
+        if !self.peer_api.supports(ApiVersion::DIAGNOSTICS) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "the station speaks API {}; diagnostics need {}",
+                    self.peer_api,
+                    ApiVersion::DIAGNOSTICS
+                ),
+            ));
+        }
+        self.send(&SuiteEvent::DiagnosticsRequest {
+            client: self.client.clone(),
+        })?;
+        let deadline = Instant::now() + timeout;
+        let mut other = Vec::new();
+        let found = loop {
+            let remain = deadline.saturating_duration_since(Instant::now());
+            if remain.is_zero() {
+                break None;
+            }
+            match self.recv_timeout(remain.min(Duration::from_millis(100))) {
+                Ok(Some(SuiteEvent::Diagnostics { report })) => break Some(Ok(*report)),
+                Ok(Some(event)) => other.push(event),
+                Ok(None) => {}
+                Err(err) => break Some(Err(err)),
+            }
+        };
+        self.prepend(other);
+        found.unwrap_or_else(|| {
+            Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the station did not answer the diagnostics request",
+            ))
+        })
     }
 
     /// Read every event already buffered, without waiting.
@@ -404,6 +476,7 @@ mod tests {
             session
                 .send(&SuiteEvent::Welcome {
                     version: VERSION.into(),
+                    api: None,
                 })
                 .unwrap();
             let _ = session.recv_timeout(Duration::from_secs(2));
@@ -445,6 +518,7 @@ mod tests {
             let _ = session.recv_timeout(Duration::from_secs(2));
             let _ = session.send(&SuiteEvent::Welcome {
                 version: VERSION.into(),
+                api: None,
             });
             let _ = session.recv_timeout(Duration::from_secs(2));
         });

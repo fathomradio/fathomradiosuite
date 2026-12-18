@@ -17,11 +17,13 @@
 //! WSJT-X UDP port is [`wsjtx::DEFAULT_UDP_PORT`], also on `127.0.0.1`.
 //! `fathom-stationd` is the process that listens.
 
+pub mod diag;
 pub mod frame;
 pub mod hub;
 pub mod link;
 pub mod wsjtx;
 
+pub use diag::{ApiVersion, CatHealth, ClientReport, LeaseReport, StationReport};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
     AudioDirection, AudioMeta, Bus, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
@@ -42,7 +44,7 @@ pub const DEFAULT_PORT: u16 = 7311;
 pub const MAX_FRAME: usize = 256 * 1024;
 
 /// A program on the suite bus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SuitePeer {
     /// CW app.
@@ -91,8 +93,13 @@ pub enum ReleaseReason {
 }
 
 /// One JSON message on the suite bus.
+///
+/// New events arrive in later minor versions of [`ApiVersion`], so a match
+/// on this enum needs a wildcard arm. A frame whose `type` this crate does
+/// not know is skipped by [`Decoder`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum SuiteEvent {
     /// A client is up.
     Hello {
@@ -102,11 +109,17 @@ pub enum SuiteEvent {
         version: String,
         /// Id used for the PTT lease. Unique on this connection.
         client: String,
+        /// API the client speaks. Absent from a 1.0 client.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api: Option<ApiVersion>,
     },
     /// The station accepted the connection.
     Welcome {
         /// Station protocol version.
         version: String,
+        /// API the station speaks. Absent from a 1.0 station.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api: Option<ApiVersion>,
     },
     /// The peer is leaving.
     Bye {
@@ -269,6 +282,26 @@ pub enum SuiteEvent {
         /// Text safe to show the operator.
         text: String,
     },
+    /// Whether the radio is answering CAT. Sent on a change, and after the
+    /// welcome. API 1.1.
+    CatHealth {
+        /// The CAT link.
+        health: CatHealth,
+    },
+    /// Ask the station for a [`StationReport`]. API 1.1.
+    DiagnosticsRequest {
+        /// Client id from hello.
+        client: String,
+    },
+    /// The station's answer to [`SuiteEvent::DiagnosticsRequest`], sent to
+    /// the asking client only. API 1.1.
+    Diagnostics {
+        /// What the station knows about itself.
+        report: Box<StationReport>,
+    },
+    /// An event from a later API this crate does not know. Never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A frame, a hub rule, or a JSON value this crate would not accept.

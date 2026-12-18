@@ -13,3 +13,4 @@ fathom-rig = { workspace = true }
 
 [dev-dependencies]
 fathom-stationd = { path = "../fathom-stationd" }
+serde_json = { workspace = true }

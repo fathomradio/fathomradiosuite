@@ -231,6 +231,7 @@ dependencies = [
  "fathom-ipc",
  "fathom-rig",
  "fathom-stationd",
+ "serde_json",
 ]
 
 [[package]]

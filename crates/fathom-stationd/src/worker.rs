@@ -43,6 +43,8 @@ pub enum Job {
 pub enum Done {
     /// A poll read the dial.
     Polled(RigSnapshot),
+    /// The radio did not answer a poll.
+    PollFailed,
     /// A tuning request finished.
     Tuned(Result<RigSnapshot, String>),
 }
@@ -121,10 +123,12 @@ fn run(
         }
         if Instant::now() >= next_poll {
             let polled = radio.lock().unwrap_or_else(PoisonError::into_inner).poll();
-            if let Some(snap) = polled {
-                if done.send(Done::Polled(snap)).is_err() {
-                    return;
-                }
+            let sent = match polled {
+                Some(snap) => done.send(Done::Polled(snap)),
+                None => done.send(Done::PollFailed),
+            };
+            if sent.is_err() {
+                return;
             }
             next_poll = Instant::now() + every;
         }
