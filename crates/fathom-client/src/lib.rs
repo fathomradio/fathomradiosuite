@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+
+#![forbid(unsafe_code)]
+
+//! The application side of `fathom-stationd`.
+//!
+//! [`connect`] opens a session to the station on loopback. When nothing
+//! answers it returns [`StationLink::Standalone`], and the application
+//! keeps receiving with its own radio path.
+//!
+//! [`LeasePtt`] is a [`Ptt`] that keys through the station's transmit
+//! lease. It holds its own session, so a lease is never shared with the
+//! session that carries rig state. Wrap it in a
+//! [`PttSwitch`](fathom_rig::PttSwitch) so the application's own watchdog,
+//! release on drop, and [`release_all`](fathom_rig::release_all) still
+//! apply on top of the station's watchdog. Dropping a [`LeasePtt`] gives
+//! the lease back, and the station unkeys when the session closes.
+//!
+//! A station that runs in passive receive denies every lease, so
+//! [`LeasePtt::request`] fails there and nothing is keyed.
+
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::time::{Duration, Instant};
+
+pub use fathom_ipc::{Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_rig::Ptt;
+
+/// How long to wait for the station to answer one lease message.
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The station's default loopback address, `127.0.0.1:7311`.
+#[must_use]
+pub fn default_addr() -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, fathom_ipc::DEFAULT_PORT))
+}
+
+/// Who is connecting to the station.
+#[derive(Clone, Debug)]
+pub struct Identity {
+    /// Which application.
+    pub peer: SuitePeer,
+    /// Client id. A transmit lease uses `"{client}-tx"`.
+    pub client: String,
+    /// Application version, sent in hello.
+    pub version: String,
+}
+
+impl Identity {
+    /// `peer` with `client` as its id and `version` in hello.
+    #[must_use]
+    pub fn new(peer: SuitePeer, client: impl Into<String>, version: impl Into<String>) -> Self {
+        Self {
+            peer,
+            client: client.into(),
+            version: version.into(),
+        }
+    }
+
+    fn options(&self, addr: SocketAddr, client: String) -> fathom_ipc::ConnectOptions {
+        fathom_ipc::ConnectOptions {
+            addr,
+            peer: self.peer,
+            version: self.version.clone(),
+            client,
+            ..fathom_ipc::ConnectOptions::default()
+        }
+    }
+}
+
+/// Open a session to the station at `addr`.
+///
+/// # Errors
+///
+/// `addr` is not loopback. A station that is not running is
+/// [`StationLink::Standalone`], not an error.
+pub fn connect(addr: SocketAddr, who: &Identity) -> io::Result<StationLink> {
+    fathom_ipc::open(&who.options(addr, who.client.clone()))
+}
+
+/// A transmit lease held from the station.
+#[derive(Debug)]
+pub struct LeasePtt {
+    session: Session,
+    client: String,
+    lease: u64,
+    hold: Duration,
+}
+
+impl LeasePtt {
+    /// Ask the station at `addr` for the transmit lease, for at most `hold`.
+    ///
+    /// # Errors
+    ///
+    /// `addr` is not loopback, the station is not running, it is in
+    /// passive receive, another client holds the lease, or it did not answer.
+    pub fn request(addr: SocketAddr, who: &Identity, hold: Duration) -> io::Result<Self> {
+        let client = format!("{}-tx", who.client);
+        let mut session = match fathom_ipc::open(&who.options(addr, client.clone()))? {
+            StationLink::Live(session) => session,
+            StationLink::Standalone { reason } => {
+                return Err(io::Error::new(io::ErrorKind::NotConnected, reason));
+            }
+        };
+        let hold_ms = u64::try_from(hold.as_millis()).unwrap_or(u64::MAX).max(1);
+        session.send(&SuiteEvent::PttRequest {
+            client: client.clone(),
+            hold_ms,
+        })?;
+        let answer = wait(&mut session, |event| match event {
+            SuiteEvent::PttGrant {
+                client: who,
+                lease,
+                hold_ms,
+            } if *who == client => Some(Ok((*lease, *hold_ms))),
+            SuiteEvent::PttDeny {
+                client: who,
+                holder,
+            } if *who == client => Some(Err(denied(holder))),
+            SuiteEvent::Fault { text } => Some(Err(io::Error::other(text.clone()))),
+            _ => None,
+        })?;
+        let (lease, granted_ms) = answer?;
+        Ok(Self {
+            session,
+            client,
+            lease,
+            hold: Duration::from_millis(granted_ms),
+        })
+    }
+
+    /// Lease number from the grant.
+    #[must_use]
+    pub fn lease(&self) -> u64 {
+        self.lease
+    }
+
+    /// Hold the station granted, after its cap.
+    #[must_use]
+    pub fn hold(&self) -> Duration {
+        self.hold
+    }
+
+    /// Client id the lease is held under.
+    #[must_use]
+    pub fn client(&self) -> &str {
+        &self.client
+    }
+}
+
+impl Ptt for LeasePtt {
+    fn set(&mut self, on: bool) -> io::Result<()> {
+        let client = self.client.clone();
+        let lease = self.lease;
+        let request = if on {
+            SuiteEvent::PttKey {
+                client: client.clone(),
+                lease,
+            }
+        } else {
+            SuiteEvent::PttUnkey {
+                client: client.clone(),
+                lease,
+            }
+        };
+        self.session.send(&request)?;
+        wait(&mut self.session, |event| match event {
+            SuiteEvent::PttState {
+                client: who,
+                lease: id,
+                keyed,
+            } if *who == client && *id == lease && *keyed == on => Some(Ok(())),
+            // A lease that already ended has unkeyed the transmitter.
+            SuiteEvent::PttReleased {
+                client: who,
+                lease: id,
+                ..
+            } if *who == client && *id == lease => {
+                if on {
+                    Some(Err(io::Error::other("the transmit lease has ended")))
+                } else {
+                    Some(Ok(()))
+                }
+            }
+            SuiteEvent::PttDeny {
+                client: who,
+                holder,
+            } if *who == client => Some(Err(denied(holder))),
+            SuiteEvent::Fault { text } => Some(Err(io::Error::other(text.clone()))),
+            _ => None,
+        })?
+    }
+
+    fn describe(&self) -> String {
+        format!("station lease {} for {}", self.lease, self.client)
+    }
+}
+
+impl Drop for LeasePtt {
+    fn drop(&mut self) {
+        let _ = self.session.send(&SuiteEvent::PttRelease {
+            client: self.client.clone(),
+            lease: self.lease,
+        });
+    }
+}
+
+fn denied(holder: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("the station did not grant transmit: {holder}"),
+    )
+}
+
+fn wait<T>(
+    session: &mut Session,
+    mut answer: impl FnMut(&SuiteEvent) -> Option<T>,
+) -> io::Result<T> {
+    let deadline = Instant::now() + ANSWER_TIMEOUT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the station did not answer",
+            ));
+        }
+        if let Some(event) = session.recv_timeout(left.min(Duration::from_millis(100)))? {
+            if let Some(found) = answer(&event) {
+                return Ok(found);
+            }
+        }
+    }
+}

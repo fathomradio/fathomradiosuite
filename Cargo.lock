@@ -225,6 +225,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-client"
+version = "0.1.0"
+dependencies = [
+ "fathom-ipc",
+ "fathom-rig",
+ "fathom-stationd",
+]
+
+[[package]]
 name = "fathom-dsp"
 version = "0.1.0"
 dependencies = [

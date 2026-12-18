@@ -10,6 +10,7 @@ members = [
     "crates/fathom-pskreporter",
     "crates/fathom-ipc",
     "crates/fathom-stationd",
+    "crates/fathom-client",
 ]
 
 [workspace.package]
@@ -22,6 +23,7 @@ publish = false
 [workspace.dependencies]
 fathom-audio = { path = "crates/fathom-audio" }
 fathom-callsign = { path = "crates/fathom-callsign" }
+fathom-client = { path = "crates/fathom-client" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-rig = { path = "crates/fathom-rig" }
 cpal = "0.15"
