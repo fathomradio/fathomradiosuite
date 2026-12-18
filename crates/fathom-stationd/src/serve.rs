@@ -273,7 +273,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             );
         }
         let keyed_now = world.view.is_keyed();
-        if was_keyed && !keyed_now {
+        // Only a watchdog trip ends the lease here. A client's own unkey keeps it.
+        if was_keyed && !keyed_now && world.view.trips() > world.trips_at_key {
             if let Some((client, lease)) = world.arbiter.take() {
                 unkey(&world);
                 broadcast(
@@ -567,20 +568,30 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 );
                 return;
             }
-            if world
-                .arbiter
-                .authorize(&client, lease, Instant::now())
-                .is_ok()
-            {
-                unkey(world);
-                broadcast(
+            match world.arbiter.authorize(&client, lease, Instant::now()) {
+                Ok(()) => {
+                    unkey(world);
+                    broadcast(
+                        clients,
+                        &SuiteEvent::PttState {
+                            client,
+                            lease,
+                            keyed: false,
+                        },
+                    );
+                }
+                // The lease has ended, so this client is not keyed. Say so.
+                Err(AuthError::Busy(holder)) => {
+                    send_one(clients, index, &SuiteEvent::PttDeny { client, holder });
+                }
+                Err(AuthError::None | AuthError::Expired) => send_one(
                     clients,
-                    &SuiteEvent::PttState {
+                    index,
+                    &SuiteEvent::PttDeny {
                         client,
-                        lease,
-                        keyed: false,
+                        holder: "none".into(),
                     },
-                );
+                ),
             }
         }
         SuiteEvent::PttRelease { client, lease } => {

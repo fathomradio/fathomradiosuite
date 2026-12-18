@@ -1,3 +1,13 @@
+// WebGL2 drawing for the waterfall body.
+//
+// The history lives on the GPU in a ring of rows: one byte per screen column,
+// the same bytes the spectrum rows carry, plus each row's dBFS range. A new
+// spectrum line is one texSubImage2D of one row. The fragment shader turns a
+// byte into dBFS, places it in the level window and looks the color up in the
+// palette, and it reads the ring from the newest row, so scrolling, the
+// palette and the levels are all uniforms or a 256-texel upload: changing them
+// never uploads the history again.
+
 const VERTEX = `#version 300 es
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -35,19 +45,17 @@ void main() {
 }
 `
 
-export type RendererStatus = {
-  setting: "auto" | "gpu" | "cpu"
-  active: "gpu" | "cpu"
-  detail: string
-  measuring: boolean
-}
+/** What draws the waterfall body: the setting, what is drawing now, and the GPU's name or why the CPU draws. */
+export type RendererStatus = { setting: "auto" | "gpu" | "cpu"; active: "gpu" | "cpu"; detail: string; measuring: boolean }
 
+/** One line for Settings and Diagnostics. */
 export function rendererLine(status: RendererStatus | null): string {
   if (!status) return "Now: not drawn yet."
   if (status.measuring) return `Now: comparing the GPU (${status.detail}) with the CPU.`
   return status.active === "gpu" ? `Now: GPU, ${status.detail}.` : `Now: CPU, ${status.detail}.`
 }
 
+/** Renderer names that mean the "GPU" is drawn by the CPU. */
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render|mesa offscreen|gdi generic/i
 
 export function isSoftwareRenderer(name: string) {
@@ -56,29 +64,32 @@ export function isSoftwareRenderer(name: string) {
 
 let probed: { renderer: string } | { error: string } | null = null
 
-/** The GPU WebGL2 would use, from a throwaway context that is then released. */
+/**
+ * The GPU WebGL2 would use, read once from a throwaway context that is then
+ * given back, so a page that ends up drawing on the CPU holds no GPU context.
+ * Refuses a context the browser itself says would be slow.
+ */
 export function probeGpu(): { renderer: string } | { error: string } {
   if (probed) return probed
-  let gl: WebGL2RenderingContext | null = null
   try {
-    gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true })
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true })
+    if (!gl) probed = { error: "no fast WebGL2" }
+    else {
+      try {
+        const debug = gl.getExtension("WEBGL_debug_renderer_info")
+        const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+        probed = { renderer: typeof name === "string" && name ? name : "unknown GPU" }
+      } finally {
+        gl.getExtension("WEBGL_lose_context")?.loseContext()
+      }
+    }
   } catch (error) {
     probed = { error: `WebGL2 failed: ${error instanceof Error ? error.message : String(error)}` }
-    return probed
-  }
-  if (!gl) probed = { error: "no fast WebGL2" }
-  else {
-    const debug = gl.getExtension("WEBGL_debug_renderer_info")
-    const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
-    probed = { renderer: typeof name === "string" && name ? name : "unknown GPU" }
-    gl.getExtension("WEBGL_lose_context")?.loseContext()
   }
   return probed
 }
 
 export type GlOpen = { body: GlBody } | { error: string }
-
-type Locations = Record<"rowCount" | "head" | "height" | "lo" | "hi", WebGLUniformLocation | null>
 
 export class GlBody {
   readonly gl: WebGL2RenderingContext
@@ -89,13 +100,17 @@ export class GlBody {
   private rangesTex: WebGLTexture
   private paletteTex: WebGLTexture
   private vao: WebGLVertexArrayObject
-  private loc: Locations
+  private loc: Record<"rowCount" | "head" | "height" | "lo" | "hi", WebGLUniformLocation | null>
   private range = new Float32Array(2)
   width = 0
   rows = 0
   paletteId = ""
   lost = false
 
+  /**
+   * A context on `canvas`, or why there is none. `strict` refuses a context
+   * the browser itself says would be slow (a software fallback).
+   */
   static open(canvas: HTMLCanvasElement, strict: boolean): GlOpen {
     let gl: WebGL2RenderingContext | null = null
     try {
@@ -160,10 +175,12 @@ export class GlBody {
     if (error !== gl.NO_ERROR && !gl.isContextLost()) throw new Error(`WebGL2 setup error ${error}`)
   }
 
+  /** Whether a ring this size fits in one texture. */
   fits(width: number, rows: number) {
     return width <= this.maxTexture && rows <= this.maxTexture
   }
 
+  /** A new, black ring of `rows` lines, `width` columns each. */
   resize(width: number, rows: number) {
     const gl = this.gl
     this.width = width
@@ -176,6 +193,7 @@ export class GlBody {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, rows, 1, 0, gl.RG, gl.FLOAT, null)
   }
 
+  /** Replace the whole ring: `width` bytes per row and two floats (dBFS low, high) per row. Rows with no range draw black. */
   putAll(bytes: Uint8Array, ranges: Float32Array) {
     const gl = this.gl
     gl.activeTexture(gl.TEXTURE0)
@@ -196,6 +214,7 @@ export class GlBody {
     this.paletteId = id
   }
 
+  /** Store one line (`width` bytes) and its dBFS range at ring row `y`. */
   putRow(y: number, bytes: Uint8Array, range: [number, number]) {
     const gl = this.gl
     gl.activeTexture(gl.TEXTURE0)
@@ -208,6 +227,7 @@ export class GlBody {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, y, 0, 1, 1, gl.RG, gl.FLOAT, this.range)
   }
 
+  /** Draw the ring starting at row `head` at the top, with the given level window. */
   draw(head: number, lo: number, hi: number) {
     const gl = this.gl
     const canvas = gl.canvas as HTMLCanvasElement
@@ -227,6 +247,7 @@ export class GlBody {
     gl.bindVertexArray(null)
   }
 
+  /** Wait for the GPU, to time a frame honestly. */
   finish() {
     this.gl.finish()
   }

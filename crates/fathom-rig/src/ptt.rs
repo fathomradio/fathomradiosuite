@@ -283,6 +283,12 @@ impl PttSwitch {
     pub fn describe(&self) -> String {
         lock(&self.inner.ptt).describe()
     }
+
+    /// Longest a single key may last before the watchdog unkeys.
+    #[must_use]
+    pub fn max_key(&self) -> Duration {
+        self.inner.max_key
+    }
 }
 
 impl KeyGuard<'_> {
@@ -464,5 +470,34 @@ mod tests {
         drop(guard);
         assert!(!rig.state().ptt);
         assert_eq!(rig.state().commands, ["t", "T 0", "T 1", "T 0"]);
+    }
+
+    #[test]
+    fn the_switch_reports_its_longest_key() {
+        let _serial = serial();
+        let (switched, _fake) = switch(Duration::from_millis(1500));
+        assert_eq!(switched.max_key(), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn a_refused_key_through_rigctld_is_an_error() {
+        let _serial = serial();
+        let rig = FakeRigctld::start();
+        let ptt = RigctldPtt::connect(rig.addr(), PttSource::Default).unwrap();
+        let switched = PttSwitch::new(Box::new(ptt), Duration::from_secs(5)).unwrap();
+        rig.state().refuse_ptt = Some(-11);
+        assert!(switched.key().is_err());
+        assert!(!switched.is_keyed());
+    }
+
+    #[test]
+    fn dropping_the_switch_unkeys() {
+        let _serial = serial();
+        let (switched, fake) = switch(Duration::from_secs(5));
+        let guard = switched.key().unwrap();
+        std::mem::forget(guard);
+        assert!(fake.is_keyed());
+        drop(switched);
+        assert!(!fake.is_keyed());
     }
 }

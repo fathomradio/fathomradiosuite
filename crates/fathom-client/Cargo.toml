@@ -1,0 +1,15 @@
+[package]
+name = "fathom-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Application side of fathom-stationd: a station session with standalone fallback, and a transmit lease as a PTT."
+
+[dependencies]
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }
+
+[dev-dependencies]
+fathom-stationd = { path = "../fathom-stationd" }

@@ -49,12 +49,18 @@ function slug(name: string) {
 
 const USER_ID = /^user-[a-z0-9-]{1,60}$/
 
+/** `id`, or `id-2`, `id-3`... whichever is not in `taken`. */
 function freeId(id: string, taken: Set<string>) {
   if (!taken.has(id)) return id
   for (let n = 2; ; n += 1) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`
 }
 
-/** Read a palette file. Good palettes are kept. `error` names the first one left out. */
+/**
+ * Read a palette file: a list of hex stops, or `{ "name": ..., "colors": [...] }`,
+ * or a list of those. Each palette is checked on its own: the good ones are
+ * kept, and `error` says why the first bad one was left out. Every palette
+ * gets an id of its own, even when two names spell the same.
+ */
 export function parsePalettes(
   text: string,
   fallbackName = "My palette",
@@ -97,6 +103,7 @@ export function parsePalettes(
   return error ? { palettes, error, skipped } : { palettes, skipped }
 }
 
+/** Why an entry is not a palette, or null when it is one. */
 function paletteProblem(item: unknown): string | null {
   if (!item || typeof item !== "object") return "Each palette needs a list of colors."
   const { colors } = item as { colors?: unknown }
@@ -107,9 +114,45 @@ function paletteProblem(item: unknown): string | null {
   return null
 }
 
+/**
+ * Add loaded palettes to the saved ones. A palette with the same name as a
+ * saved one replaces it (a file loaded again after an edit); a different name
+ * whose id happens to match gets an id of its own. Returns the new list and
+ * the ids the added palettes ended up with.
+ */
+export function mergePalettes(current: Palette[], added: Palette[]): { palettes: Palette[]; ids: string[] } {
+  let list = current.slice()
+  const ids: string[] = []
+  for (const palette of added) {
+    const same = list.findIndex((old) => old.name === palette.name)
+    if (same >= 0) {
+      const id = list[same].id
+      list[same] = { ...palette, id }
+      ids.push(id)
+      continue
+    }
+    const taken = new Set([...list.map((old) => old.id), ...BUILT_IN_PALETTES.map((built) => built.id)])
+    const id = freeId(palette.id, taken)
+    list = [...list, { ...palette, id }]
+    ids.push(id)
+  }
+  return { palettes: list, ids }
+}
+
 function normalHex(color: string) {
   const rgb = parseHex(color) ?? [0, 0, 0]
   return "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("")
+}
+
+/** Saved user palettes. A bad entry is dropped; the rest are kept. */
+export function readUserPalettes(raw: string | null): Palette[] {
+  if (!raw) return []
+  const { palettes } = parsePalettes(raw)
+  return palettes.filter((palette) => !BUILT_IN_PALETTES.some((built) => built.id === palette.id))
+}
+
+export function writeUserPalettes(palettes: Palette[]): string {
+  return JSON.stringify(palettes.map(({ id, name, colors }) => ({ id, name, colors })))
 }
 
 export function findPalette(id: string, user: Palette[]): Palette {

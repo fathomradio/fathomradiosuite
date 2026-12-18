@@ -685,6 +685,49 @@ mod tests {
     }
 
     #[test]
+    fn a_full_queue_goes_out_early_in_pieces() {
+        let start = 1_765_000_000;
+        let mut batcher = Batcher::new(start, 7);
+        for n in 0..200 {
+            batcher.offer(
+                report(
+                    &format!("K{}AA", n % 10)
+                        .replace("AA", &format!("A{}", (b'A' + (n / 10) as u8) as char)),
+                    14_000_000 + n * 100,
+                ),
+                start,
+            );
+        }
+        let queued = batcher.pending();
+        assert!(queued > 50);
+        let packet = batcher
+            .take(&station(), start + 1)
+            .expect("full datagram goes out at once");
+        assert!(packet.len() <= MAX_DATAGRAM);
+        assert!(batcher.pending() < queued);
+        assert_eq!(decode_reports(&packet).len() + batcher.pending(), queued);
+    }
+
+    #[test]
+    fn templates_repeat_three_times_then_hourly() {
+        let start = 1_765_000_000;
+        let mut batcher = Batcher::new(start, 9);
+        let mut lens = Vec::new();
+        let mut now = start;
+        for n in 0..5 {
+            now += 400;
+            batcher.offer(report(&format!("K{n}ZT"), 14_025_000), now);
+            lens.push(batcher.take(&station(), now + 100).unwrap().len());
+            now += 100;
+        }
+        assert!(lens[0] == lens[1] && lens[1] == lens[2]);
+        assert!(lens[3] < lens[2], "{lens:?}");
+        now = start + TEMPLATE_EVERY_SECS + 2000;
+        batcher.offer(report("9A1X", 14_025_000), now);
+        assert_eq!(batcher.take(&station(), now + 400).unwrap().len(), lens[0]);
+    }
+
+    #[test]
     fn off_by_default_and_sends_when_configured() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         server
