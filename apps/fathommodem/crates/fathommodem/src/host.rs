@@ -63,9 +63,9 @@ pub struct ServeArgs {
     /// Serve stations on the channel simulator instead of a radio.
     #[arg(long)]
     sim: bool,
-    /// This station's callsign.
-    #[arg(long, value_name = "CALL", default_value = "N0CALL")]
-    call: String,
+    /// Your station callsign. Only --sim may omit it or use N0CALL.
+    #[arg(long, value_name = "CALL")]
+    call: Option<String>,
     /// First port: command, then data, KISS and native API on the next
     /// three. 0 lets the OS pick.
     #[arg(long, default_value_t = 8300)]
@@ -217,6 +217,14 @@ fn print_ports(server: &server::Server, bind: IpAddr) {
     }
 }
 
+fn radio_callsign(value: Option<&str>) -> Result<Callsign, String> {
+    let call = callsign(value.ok_or("radio operation requires --call")?)?;
+    if call.as_str().split('/').any(|part| part == "N0CALL") {
+        return Err("use your own --call for radio operation; N0CALL is for --sim".into());
+    }
+    Ok(call)
+}
+
 /// Serve one station on a radio.
 fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     if !args.radio.audio.any() && args.radio.ptt.is_none() {
@@ -231,8 +239,9 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     if args.speed != 1.0 {
         return Err("a radio runs in real time; --speed needs --sim".to_string());
     }
+    let call = radio_callsign(args.call.as_deref())?;
     radio::install_safety();
-    let mut engine = EngineConfig::new(callsign(&args.call)?);
+    let mut engine = EngineConfig::new(call);
     engine.listen = !args.no_listen;
     engine.format = args.format.format();
     engine.repair_percent = args.repair;
@@ -291,8 +300,8 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         SimChannel::Poor => Some(FadingProfile::Poor.params()),
     };
     let mut stations = Vec::new();
-    for (i, call) in std::iter::once(&args.call)
-        .chain(&args.sim_stations)
+    for (i, call) in std::iter::once(args.call.as_deref().unwrap_or("N0CALL"))
+        .chain(args.sim_stations.iter().map(String::as_str))
         .enumerate()
     {
         let mut engine = EngineConfig::new(callsign(call)?);
@@ -486,4 +495,23 @@ pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
         println!("nothing received");
     }
     Ok(any)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::radio_callsign;
+
+    #[test]
+    fn radio_requires_an_operator_call() {
+        for value in [
+            None,
+            Some(""),
+            Some(" n0call "),
+            Some("N0CALL/P"),
+            Some("bad"),
+        ] {
+            assert!(radio_callsign(value).is_err());
+        }
+        assert_eq!(radio_callsign(Some("k1amxt")).unwrap().as_str(), "K1AMXT");
+    }
 }
