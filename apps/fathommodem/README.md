@@ -87,7 +87,7 @@ With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `-
 
 ## Radio
 
-`fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld or through `fathom-stationd`. It transmits only when given `--ptt`.
+`fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld or through `fathom-stationd`. It transmits only when given `--ptt`. Set `MY_CALL` to your station callsign before using the radio examples. Only `serve --sim` defaults to `N0CALL`.
 
 ```bash
 # List sound cards
@@ -98,17 +98,17 @@ fathommodem audio-devices
 fathommodem rig-status --rigctld 127.0.0.1:4532
 
 # A radio on a USB sound card, with FathomModem starting rigctld for Hamlib model 3073
-fathommodem serve --call N0CALL --audio plughw:CARD=CODEC,DEV=0 \
+fathommodem serve --call "$MY_CALL" --audio plughw:CARD=CODEC,DEV=0 \
     --ptt rigctld --rig-model 3073 --rig-device /dev/ttyUSB0
 
 # The desktop's sound server, an existing rigctld, keyed with the data input selected
-fathommodem serve --call N0CALL --audio default --ptt rigctld --rigctld 127.0.0.1:4532 --ptt-data
+fathommodem serve --call "$MY_CALL" --audio default --ptt rigctld --rigctld 127.0.0.1:4532 --ptt-data
 
 # A radio keyed by VOX
-fathommodem serve --call N0CALL --audio default --ptt vox
+fathommodem serve --call "$MY_CALL" --audio default --ptt vox
 
 # A radio owned by a running fathom-stationd, keyed through its transmit lease
-fathommodem serve --call N0CALL --audio default --ptt station --station 127.0.0.1:7311
+fathommodem serve --call "$MY_CALL" --audio default --ptt station --station 127.0.0.1:7311
 ```
 
 Sound cards are ALSA devices on Linux. `default` is the desktop's sound server: PipeWire on current systems, through its ALSA plugin, or PulseAudio; `pipewire`, `pulse` and `jack` name a server where its ALSA plugin is installed, and `plughw:CARD=...,DEV=...` reaches a card directly. `--audio-in` and `--audio-out` pick different devices for each direction. The card runs at `--audio-rate` (48000 Hz by default) and the modem converts to its own 8000 Hz. On macOS and Windows, `default` is the system's default device and other names are as `fathommodem audio-devices` lists them; the card runs at its own default rate and is mixed to mono. There, capture samples that do not fit the buffer are dropped and not counted.
