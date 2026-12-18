@@ -1,4 +1,4 @@
-# FathomSDR
+<h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
 Plan multiple virtual receivers inside one complex I/Q capture. This offline CLI checks channel placement and reports signed frequency offsets. Device capture, demodulation and a desktop UI are planned.
 
