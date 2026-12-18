@@ -36,6 +36,38 @@ Run on Linux x86_64 (Ubuntu 24.04.5, Hamlib 4.5.5) on 2026-12-18. The radio was 
 
 The station ran passive (no `--arm-tx`) for the CW run, and armed with a 20 s watchdog and the dummy rigctld for the Logger and Modem runs.
 
+## Suite check
+
+`fathom-suitecheck` repeats the checks above without Hamlib. It runs `fathom-stationd` in its own process over a fake rigctld that records every command it receives, and it prints a Markdown report. It does not open a serial port or a sound card, and it never keys a real transmitter.
+
+```bash
+cargo run -p fathom-suitecheck -- \
+  --logger ../fathomlogger/target/debug/fathomlogger \
+  --cw ../fathomcw/target/release/fathom \
+  --modem ../fathommodem/target/debug/fathommodem
+```
+
+Leave out an app path to skip that app. FathomLogger and FathomCW find the station only at `127.0.0.1:7311`, so their checks are skipped while that port is in use. Build the FathomCW listener in release mode, because it is fed its test passband at twice real time. `cargo test -p fathom-suitecheck` runs the scenarios that need no app binary.
+
+| Scenario | What it checks |
+| --- | --- |
+| Passive station sends no PTT | A passive station refuses a lease, publishes the dial, and sends only `f` and `m` |
+| Lease keys and unkeys through CAT | `T 1` and then `T 0` reach the radio for a lease holder |
+| Watchdog unkeys a long key | The station unkeys at its limit and publishes `ptt_released` with reason `watchdog` |
+| Owner crash unkeys | A lease holder killed with SIGKILL while keyed is unkeyed, with reason `disconnect` |
+| Stalled CAT recovers | While the radio does not answer, a new client still gets its welcome within 1 s. Once the radio answers again, it ends up unkeyed |
+| CAT disconnect reconnects | When rigctld drops the connection, the station reconnects and reads the dial again |
+| Logger station status | `fathomlogger station` prints `connected`, then `standalone` once the station stops |
+| CW spots on the bus | `fathom serve --raw-s16` puts confirmed spots on the bus and sends no PTT command |
+| Modem `rig-status` is passive | Only `f` and `m` reach the radio |
+| Modem keys through the station lease | A KISS frame keys and then unkeys the radio through `--ptt station` |
+| Modem `--ptt rigctld` refused | It is refused while a station runs, and sends no PTT command |
+| Modem `--ptt station` with no station | It stops with an error |
+
+Run on Linux x86_64 on 2026-12-18 against the station from this branch, with FathomLogger `b6c6d4e`, FathomCW `07657a7`, and FathomModem `d978c98`. Those apps pin `fathom` at `545e561`. All twelve scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 141 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.3 s after it answered again.
+
+A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
+
 ## Not yet covered
 
 - Hosted CI. Jobs on every repository stop before they start because of billing, so the private checkout with `FATHOM_READ_TOKEN` is not verified in CI ([#8](https://github.com/fathomradio/fathom/issues/8)).

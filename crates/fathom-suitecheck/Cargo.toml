@@ -1,0 +1,14 @@
+[package]
+name = "fathom-suitecheck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Runs the suite checks against a fake radio"
+publish = false
+
+[dependencies]
+fathom-client = { workspace = true }
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }
+fathom-stationd = { path = "../fathom-stationd" }

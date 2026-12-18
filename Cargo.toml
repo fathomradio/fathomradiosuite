@@ -11,6 +11,7 @@ members = [
     "crates/fathom-ipc",
     "crates/fathom-stationd",
     "crates/fathom-client",
+    "crates/fathom-suitecheck",
 ]
 
 [workspace.package]
