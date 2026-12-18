@@ -19,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev
@@ -35,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 2
       - name: Identify documentation-only pushes
         id: changes
@@ -50,6 +56,9 @@ jobs:
                ':(exclude)AGENTS.md' ':(exclude,glob)docs/**/*.md'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -107,6 +116,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:

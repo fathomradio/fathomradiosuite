@@ -294,6 +294,8 @@ Fathom never reports to PSK Reporter unless you turn it on. In the desktop app i
 
 ## Building from source
 
+Cargo needs read access to the private fathomradio/fathom repository for the pinned callsign library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+
 Requires Rust (stable) and Node 22.
 
 ### Browser UI

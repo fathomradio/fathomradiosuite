@@ -7,7 +7,7 @@
 //! one-character miss at the same frequency is folded into the likelier call
 //! instead of being spotted on its own.
 
-use std::collections::HashSet;
+use fathom_callsign::MasterScp;
 use std::path::Path;
 
 use crate::callsign::{
@@ -66,13 +66,13 @@ impl Default for ConfirmConfig {
 /// Callsigns from a Super Check Partial `MASTER.SCP` file.
 #[derive(Clone, Debug, Default)]
 pub struct MasterList {
-    calls: HashSet<String>,
+    calls: MasterScp,
 }
 
 impl MasterList {
     #[must_use]
     pub fn parse(text: &str) -> Self {
-        let mut calls = HashSet::new();
+        let mut calls = String::new();
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with(['!', '#', ';', '/']) {
@@ -81,10 +81,13 @@ impl MasterList {
             let token = line.split_whitespace().next().unwrap_or("");
             let call = base_call(&token.to_ascii_uppercase()).to_string();
             if is_plausible_callsign(&call) {
-                calls.insert(call);
+                calls.push_str(&call);
+                calls.push('\n');
             }
         }
-        Self { calls }
+        Self {
+            calls: MasterScp::parse(&calls),
+        }
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -993,8 +996,12 @@ mod tests {
 
     #[test]
     fn master_scp_confirms_on_one_copy_and_unknown_calls_need_two() {
-        let master = MasterList::parse("! sample\nW1AMXY\n# comment\nN0CALL/P\n");
+        let master = MasterList::parse(
+            "! sample\nW1AMXY\n# comment\nN0CALL/P\n; ignore\n/K8AXLR\nkh6/w1amxy note\n",
+        );
         assert!(master.contains("W1AMXY"));
+        assert_eq!(master.len(), 2);
+        assert!(master.contains("kh6/w1amxy"));
         assert!(master.contains("N0CALL"));
         assert!(!master.contains("K8AXLR"));
         let mut ledger = CopyLedger::default();

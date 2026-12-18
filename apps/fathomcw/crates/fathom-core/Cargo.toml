@@ -12,6 +12,7 @@ serde = ["dep:serde"]
 codecs = ["dep:symphonia"]
 
 [dependencies]
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "37243f4a837bb03f19d94dd090576d89e86a4ff0" }
 serde = { version = "1", features = ["derive"], optional = true }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "ogg", "vorbis", "wav", "pcm"], optional = true }
 

@@ -528,9 +528,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 
 [[package]]
+name = "fathom-callsign"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=37243f4a837bb03f19d94dd090576d89e86a4ff0#37243f4a837bb03f19d94dd090576d89e86a4ff0"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "fathom-core"
 version = "0.1.0"
 dependencies = [
+ "fathom-callsign",
  "rayon",
  "serde",
  "serde_json",
