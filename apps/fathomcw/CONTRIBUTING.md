@@ -107,6 +107,38 @@ cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 
 ## Testing
 
+### Windows x64 tests with Hamlib
+
+The rig tests link to Hamlib even when they use a simulated radio. A missing
+`hamlib.lib` causes LNK1181 at link time. The DLLs must also be on `PATH`
+when the tests start. Use an x64 Developer PowerShell for Visual Studio
+with the C++ build tools. From a fresh checkout, run the following once.
+
+```powershell
+$archive = "hamlib-w64-4.7.2.zip"
+$zip = Join-Path $env:TEMP $archive
+Invoke-WebRequest "https://github.com/Hamlib/Hamlib/releases/download/4.7.2/$archive" -OutFile $zip
+$expected = (Select-String -Path packaging/hamlib/sources.sha256 -SimpleMatch $archive).Line.Split(" ")[0]
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw "Hamlib checksum mismatch" }
+Expand-Archive $zip -DestinationPath hamlib
+$libDir = "hamlib/hamlib-w64-4.7.2/lib/msvc"
+"LIBRARY libhamlib-4" | Set-Content "$libDir/hamlib.def" -Encoding ascii
+Get-Content "$libDir/libhamlib-4.def" | Add-Content "$libDir/hamlib.def" -Encoding ascii
+lib.exe /nologo /machine:x64 "/def:$libDir/hamlib.def" "/out:$libDir/hamlib.lib"
+if ($LASTEXITCODE) { throw "Hamlib import library build failed" }
+```
+
+In each new PowerShell session, set the search paths before running Cargo.
+Keep the generated library and the unpacked binaries out of Git.
+
+```powershell
+$hamlib = (Resolve-Path "hamlib/hamlib-w64-4.7.2").Path
+$env:LIB = "$hamlib\lib\msvc;$env:LIB"
+$env:PATH = "$hamlib\bin;$env:PATH"
+cargo test --workspace
+```
+
+
 GitHub Actions CI runs only on a push to `main`, and when someone starts the workflow by hand (`workflow_dispatch`). It does not run on a pull request. The release workflow that attaches Hamlib source archives to a published release is unchanged.
 
 Before you open a pull request, run these and paste the results:
