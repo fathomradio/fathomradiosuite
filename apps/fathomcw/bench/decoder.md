@@ -6,6 +6,21 @@ Results from `cargo run --release -p fathom-server -- bench`, `--practice`, and 
 - **Word accuracy** counts a missing or extra word as an error.
 - **SNR** is measured in a 500 Hz bandwidth. The generator's noise is full-band, and the bench converts.
 
+## Streaming monitor at 8 kHz
+
+Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignored --nocapture` to exercise the audio monitor with 100 ms blocks. Each case uses four seeds, ten seconds of audio per seed, a 750 Hz carrier and a repeated fictional call at 26 WPM. Score the last available copy within 25 Hz of that carrier against the whole message, ignoring spaces. Missing copy counts as a full message of errors.
+
+| Case | SNR in 500 Hz | Windows reference CER |
+| --- | ---: | ---: |
+| Machine | 18 dB | 5.88% |
+| Straight key | 3 dB | 14.71% |
+| Straight key | 10 dB | 14.71% |
+| Straight key | 20 dB | 14.71% |
+| Machine with 0.6 Hz fading at 95% depth | 10 dB | 66.18% |
+| Machine with eight static crashes per second | 10 dB | 5.88% |
+
+The straight key uses the built-in variable spacing model. These fixtures differ from the compressed-gap cases described in #124. Wall time divided by audio duration measures throughput. Measure process CPU separately on the target hardware.
+
 ## Code-practice recordings
 
 Public code-practice recordings, decoded as whole files at their native sample rate (8 kHz MP3, tone at 750 Hz). Speeds of 15 WPM and below use Farnsworth timing with 15 WPM characters; 18 WPM and above use standard timing. `scripts/fetch-practice.sh` downloads the set listed in `bench/practice/manifest.json`.

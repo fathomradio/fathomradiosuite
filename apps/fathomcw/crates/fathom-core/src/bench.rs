@@ -605,6 +605,69 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "release benchmark for 8 kHz streaming copy"]
+    fn live_monitor_accuracy() {
+        use crate::{Monitor, MonitorConfig};
+        const RATE: u32 = 8000;
+        const SECONDS: f32 = 10.0;
+        let message = "CQ DE W1AMXY W1AMXY K";
+        let expected = message.replace(' ', "");
+        for (name, snr, fist) in [
+            ("clean", 18.0, Fist::Machine),
+            ("straight", 3.0, Fist::Straight),
+            ("rough10", 10.0, Fist::Straight),
+            ("rough20", 20.0, Fist::Straight),
+            ("deep", 10.0, Fist::Machine),
+            ("static", 10.0, Fist::Machine),
+        ] {
+            let mut errors = 0;
+            let mut elapsed = 0.0;
+            for seed in 1..=4 {
+                let mut station = Station::new(message, 750.0, 26.0, snr_500(snr, RATE));
+                station.seed = seed;
+                station.fist = fist;
+                if name == "deep" {
+                    station.qsb_depth = 0.95;
+                    station.qsb_hz = 0.6;
+                    station.qsb_phase = seed as f32 * std::f32::consts::FRAC_PI_2;
+                }
+                let mut audio = render_audio(&[station], RATE, SECONDS, 0.02, seed + 80);
+                if name == "static" {
+                    add_qrn(&mut audio, RATE, 8.0, seed + 40);
+                }
+                let mut monitor = Monitor::new(MonitorConfig::audio(RATE));
+                let mut copy = String::new();
+                let start = Instant::now();
+                for block in audio.chunks(800) {
+                    let update = monitor.push_real(block);
+                    if let Some(channel) = update
+                        .channels
+                        .iter()
+                        .filter(|ch| (ch.frequency_hz - 750.0).abs() < 25.0)
+                        .min_by(|a, b| {
+                            (a.frequency_hz - 750.0)
+                                .abs()
+                                .total_cmp(&(b.frequency_hz - 750.0).abs())
+                        })
+                    {
+                        copy.clone_from(&channel.text);
+                    }
+                }
+                elapsed += start.elapsed().as_secs_f32();
+                errors += levenshtein(&expected, &copy.replace(' ', ""));
+            }
+            let cer = 100.0 * errors as f32 / (4 * expected.len()) as f32;
+            println!(
+                "{name} CER {cer:.2}% wall/audio {:.2}%",
+                elapsed * 100.0 / (4.0 * SECONDS)
+            );
+            if name == "clean" {
+                assert!(cer < 15.0);
+            }
+        }
+    }
+
+    #[test]
     fn clean_machine_copy_is_perfect() {
         let row = bench_rows()
             .into_iter()
