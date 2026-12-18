@@ -25,8 +25,16 @@ test('public assets are local and release links point to versioned GitHub pages'
   assert.doesNotMatch(home, /localhost|vite\.svg|react\.svg|<!--app-->/)
 })
 
-test('Pages security headers and static error page are included', () => {
+test('Static security headers and static error page are included', () => {
   assert.match(read('_headers'), /Content-Security-Policy: .*script-src 'self'/)
   assert.match(read('404.html'), /noindex/)
   assert.deepEqual(readdirSync('dist', { recursive: true }).filter(name => /\.map$|\.env/.test(name)), [])
+})
+
+test('Workers targets the production build and serves the custom 404', () => {
+  const config = JSON.parse(readFileSync('wrangler.json', 'utf8'))
+  assert.equal(config.name, 'fathomradio-com')
+  assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/)
+  assert.equal(config.assets.directory, './dist')
+  assert.equal(config.assets.not_found_handling, '404-page')
 })
