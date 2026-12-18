@@ -7,13 +7,19 @@
 //! The handler only writes one byte to a pipe. A normal thread reads that
 //! byte and calls [`crate::shutdown`]. The handler does not take a lock.
 
+#[cfg(unix)]
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+#[cfg(unix)]
+use std::sync::atomic::AtomicI32;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::thread;
 
+#[cfg(unix)]
 static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn handle_signal(_signal: i32) {
     let fd = WRITE_FD.load(Ordering::Relaxed);
     if fd < 0 {
@@ -82,7 +88,7 @@ fn register(signal: i32) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
