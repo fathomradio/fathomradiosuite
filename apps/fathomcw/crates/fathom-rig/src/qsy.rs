@@ -6,7 +6,7 @@
 //! after it, and when it changed the dial is checked and set again for the
 //! new mode. Over a network CAT link the new band's mode can take longer
 //! than one settle to show, so a move to another band keeps reading the
-//! mode for up to about a second.
+//! mode for up to about two seconds.
 
 use std::time::Duration;
 
@@ -18,8 +18,8 @@ pub const BAND_MEMORY_SETTLE: Duration = Duration::from_millis(150);
 /// own mode.
 const FAR_MOVE_HZ: f64 = 50_000.0;
 
-/// Mode reads after a far move: one per settle, so about a second in all.
-const FAR_MOVE_READS: usize = 6;
+/// Mode reads after a far move: one per settle, so about two seconds in all.
+const FAR_MOVE_READS: usize = 14;
 
 /// A dial this close to the one wanted is on it, in hertz.
 const ON_DIAL_HZ: f64 = 0.5;
@@ -59,7 +59,7 @@ impl QsyDone {
 ///
 /// After the move the mode is read again. A move to another band reads it
 /// once per `settle` until it changes and the next read agrees, for up to
-/// about a second. If it changed, the dial for the new mode is set when it
+/// about two seconds. If it changed, the dial for the new mode is set when it
 /// differs from the first one, or when the radio reports a dial other than
 /// the one wanted.
 pub fn qsy_radio(
@@ -251,7 +251,20 @@ mod tests {
     }
 
     #[test]
-    fn a_band_change_with_no_mode_change_reads_for_about_a_second() {
+    fn a_late_band_memory_shift_is_corrected_once() {
+        // The first entry is the pre-move mode. Read ten is 1.5 s after QSY.
+        for first_cw in [8, 10] {
+            let mut modes = vec![Some("USB"); first_cw];
+            modes.extend([Some("CW"), Some("CW")]);
+            let radio = FakeRadio::new(&modes, &[Some(14_052_915.0)]).polled_at(7_025_000.0);
+            let done = qsy_radio(&radio, |_| Ok(14_053_615.0), Duration::ZERO).unwrap();
+            assert_eq!(done.mode.as_deref(), Some("CW"));
+            assert_eq!(*radio.dials.borrow(), [14_053_615.0, 14_053_615.0]);
+        }
+    }
+
+    #[test]
+    fn a_band_change_with_no_mode_change_uses_the_full_window() {
         let modes = [Some("CW"); 1 + FAR_MOVE_READS + 2];
         let radio = FakeRadio::new(&modes, &[]).polled_at(7_025_000.0);
         let done = qsy_radio(&radio, dial_for(14_053_615.0), Duration::ZERO).unwrap();
