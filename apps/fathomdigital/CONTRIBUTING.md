@@ -1,12 +1,21 @@
 # Contributing to FathomDigital
 
-FathomDigital is the human-facing digital QSO and messaging application in the [fathomradio](https://github.com/fathomradio) suite. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
+FathomDigital is the human-facing digital QSO and messaging application in the [fathomradio](https://github.com/fathomradio) suite.
 
-GitHub Actions runs the Rust checks on a push to `main`, and when a maintainer starts the workflow by hand. A pull request does not run CI. Run the [local verification](#local-verification) commands and paste the results before you open the pull request.
+## Workflow
+
+Find or open a tracking issue before starting. Cross-link related issues across repositories. Work on a topic branch from `main`. Keep each pull request focused and leave merging to the maintainer.
+
+For a bug, reproduce the failure and add a regression test where practical. During development, run the smallest check that exercises the change. Review the diff and run the [pre-PR checks](#local-verification) before opening a pull request against `main`.
+
+Use `Closes #N` for a completed issue or `Refs #N` for partial work. Describe the change and why it matters. List the OS, hardware, commands, results and anything untested. Update the issue as work changes and before handoff with decisions and reasons, the PR link, verification, blockers and remaining tasks.
+
+Never push directly to `main`, force-push or rewrite history.
+
+- The workspace is rustfmt-clean. Run the format check in [Local verification](#local-verification). Leave files you did not otherwise change alone.
+- Name the pull request for the mode, the audio path, or the UI contract you touched.
 
 ## Suite boundaries
-
-Five repositories. Each one has a hard edge.
 
 | Repository | Owns |
 | --- | --- |
@@ -22,18 +31,10 @@ Chat and HF email in this repository sit on FathomModem's raw TCP host interface
 
 **No local QSO database or ADIF system of record.** Completed contacts belong in `fathomradio/fathomlogger`. This app still runs when that service is down. It does not grow a second log to fill the gap.
 
-## Workflow
-
-- Work on a branch and open a pull request. Do not push to `main`, force-push, or rewrite history.
-- One topic per pull request.
-- The workspace is rustfmt-clean. Format with the command in [Local verification](#local-verification). Leave files you did not otherwise change alone.
-- Name the pull request for the mode, the audio path, or the UI contract you touched.
-
 ## Commits and pull request text
 
 - Plain tone: what changed and why.
 - No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions.
-- The pull request says what changed, why, how it was tested (commands and results), which OS it ran on, and what was not tested. Hardware that was not on the bench is "not tested", not implied.
 
 ## Clean-room MIT and `deny.toml`
 
@@ -118,7 +119,7 @@ Add one `--config` per crate you are changing. A local override is for developme
 
 ## Local verification
 
-CI on GitHub runs only for a push to `main`, so these four commands pass on your machine before you open a pull request. Paste the commands and the results in the pull request.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run these checks locally before opening a PR.
 
 ```bash
 cargo fmt --all -- --check
@@ -133,13 +134,3 @@ cargo deny check
 - A second check, when you have one, is audio you recorded yourself or audio from an independent generator. The expected text is the message you sent.
 - DSP changes that can get slower run the `fathomdigital-dsp` bench (`cargo bench -p fathomdigital-dsp`) and paste before and after in the pull request. Report Pi 5 CPU cost when that machine is on the bench. Otherwise mark it "not tested".
 - `nominal_bandwidth_hz` in the catalog is a waterfall width. Replace it when the tone table lands and a test locks the number.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.

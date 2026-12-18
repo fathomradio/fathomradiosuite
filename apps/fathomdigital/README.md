@@ -2,7 +2,7 @@
 
 [FathomDigital roadmap](docs/roadmap.md)
 
-FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The suite is four MIT-licensed Rust programs, plus a shared core, and they are meant to look and behave like one application: same window chrome, type, color, and waterfall.
+FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The desktop apps share window chrome, typography, colors and waterfall controls.
 
 - [Fathom](https://github.com/fathomradio/fathom) is the shared core.
 - [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. Morse stays there; this catalog does not grow a second CW mode.
