@@ -260,10 +260,16 @@ mod tests {
 
     #[test]
     fn managed_rigctld_is_not_the_default_path() {
+        // A free port, so a rigctld already running on 4532 is not adopted.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
         let options = RigOptions {
             passive_rx: true,
             backend: Backend::ManagedRigctld(RigctldConfig {
                 program: "/bin/sh".into(),
+                port,
                 ..RigctldConfig::default()
             }),
         };
