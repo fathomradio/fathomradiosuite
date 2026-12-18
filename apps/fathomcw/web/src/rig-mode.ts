@@ -47,7 +47,7 @@ export function autoTune(mode: string | null | undefined): { sideband: string; d
 export function rigModeNote(mode: string | null | undefined): string | null {
   const name = (mode ?? "").trim()
   if (!name || sidebandFromRig(name)) return null
-  return `Radio mode ${name} has no sideband rule in Fathom; spots treat it as USB.`
+  return `Radio mode ${name} has no sideband rule in FathomCW; spots treat it as USB.`
 }
 
 /**

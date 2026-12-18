@@ -33,7 +33,7 @@ export function setListenerLink(link: ListenerLink) {
   listenerLink = link
 }
 
-export const LISTENER_OFFLINE = "The listener is offline, so the radio did not move. Fathom is reconnecting."
+export const LISTENER_OFFLINE = "The listener is offline, so the radio did not move. FathomCW is reconnecting."
 const LISTENER_UNREACHABLE = "Could not reach the listener, so the radio did not move."
 
 const qsys = new Coalescer<string>()

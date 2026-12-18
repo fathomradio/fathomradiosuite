@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Fathom listens to this Mac's audio input to decode CW.</string>
+	<string>FathomCW listens to this Mac's audio input to decode CW.</string>
 </dict>
 </plist>

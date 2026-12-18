@@ -38,7 +38,7 @@ export type Prefs = {
   click: ClickAction
   utcSeconds: boolean
   startMode: StartMode
-  /** Start the input as soon as Fathom opens in Live. */
+  /** Start the input as soon as FathomCW opens in Live. */
   autoStart: boolean
   lastMode: "live" | "offline" | null
   watchList: string
@@ -219,11 +219,11 @@ export function readBackup(text: string): Record<string, string> {
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error("That file is not a Fathom settings backup (not JSON).")
+    throw new Error("That file is not a FathomCW settings backup (not JSON).")
   }
   const backup = parsed as Partial<Backup>
   if (!backup || backup.app !== "fathom" || typeof backup.settings !== "object" || backup.settings === null) {
-    throw new Error("That file is not a Fathom settings backup.")
+    throw new Error("That file is not a FathomCW settings backup.")
   }
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(backup.settings)) {

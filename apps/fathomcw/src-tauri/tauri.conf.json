@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Fathom",
+  "productName": "FathomCW",
   "version": "0.1.0",
   "identifier": "radio.fathom.app",
   "build": {
@@ -19,7 +19,7 @@
   "app": {
     "windows": [
       {
-        "title": "Fathom",
+        "title": "FathomCW",
         "width": 1280,
         "height": 820,
         "resizable": true
@@ -27,7 +27,8 @@
     ],
     "withGlobalTauri": true,
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob:",
+      "devCsp": "default-src 'self' ipc: http://ipc.localhost https://ipc.localhost ws://127.0.0.1:43117 blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

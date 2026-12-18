@@ -174,7 +174,7 @@ async fn cat_apply(
     cat: String,
 ) -> Result<CatStatus, String> {
     let cat = cat.trim().to_string();
-    // Another radio, or none: a rigctld Fathom started is no longer needed.
+    // Another radio, or none: a rigctld FathomCW started is no longer needed.
     let manager = rig.inner().clone();
     let link = cat.clone();
     tauri::async_runtime::spawn_blocking(move || manager.release_unless(&link))
@@ -281,7 +281,11 @@ fn spot_status(desk: State<'_, SpotDesk>) -> SpotStatus {
 }
 
 #[tauri::command]
-fn spot_set_port(desk: State<'_, SpotDesk>, address: String, password: Option<String>) -> Result<SpotStatus, String> {
+fn spot_set_port(
+    desk: State<'_, SpotDesk>,
+    address: String,
+    password: Option<String>,
+) -> Result<SpotStatus, String> {
     desk.set_port(&address, password.as_deref())
 }
 
@@ -306,7 +310,10 @@ struct TuneRequest {
 /// on its transverter offset and calibration.
 #[tauri::command]
 fn spot_set_tune(desk: State<'_, SpotDesk>, tune: TuneRequest) -> Result<(), String> {
-    let map = spots::DialMap { transverter_khz: tune.transverter_khz, ppm: tune.ppm };
+    let map = spots::DialMap {
+        transverter_khz: tune.transverter_khz,
+        ppm: tune.ppm,
+    };
     desk.set_tune(
         spots::TuneChoice {
             pitch_hz: tune.pitch_hz,
@@ -329,9 +336,13 @@ struct PskRequest {
 
 /// PSK Reporter on or off. It reports as the spot port's callsign.
 #[tauri::command]
-fn psk_configure(desk: State<'_, SpotDesk>, request: PskRequest) -> Result<fathomcw_pskreporter::PskStatus, String> {
+fn psk_configure(
+    desk: State<'_, SpotDesk>,
+    request: PskRequest,
+) -> Result<fathomcw_pskreporter::PskStatus, String> {
     let call = desk.status().call;
-    desk.psk.configure(request.enabled, &call, &request.grid, &request.antenna)
+    desk.psk
+        .configure(request.enabled, &call, &request.grid, &request.antenna)
 }
 
 #[tauri::command]
@@ -395,15 +406,22 @@ fn log_cat_changes(watch: CatWatch) {
             let mut last: Option<CatLogKey> = None;
             loop {
                 let snap = watch.snapshot();
-                let now = (snap.state.clone(), snap.mode.clone(), snap.error.clone(), snap.cw_pitch_hz);
+                let now = (
+                    snap.state.clone(),
+                    snap.mode.clone(),
+                    snap.error.clone(),
+                    snap.cw_pitch_hz,
+                );
                 if last.as_ref() != Some(&now) {
                     match snap.state.as_str() {
                         "connected" => log::info!(
                             "CAT connected ({}): {} Hz, mode {}, CW pitch {}",
                             snap.detail.as_deref().unwrap_or("radio"),
-                            snap.frequency_hz.map_or("?".into(), |hz| format!("{hz:.0}")),
+                            snap.frequency_hz
+                                .map_or("?".into(), |hz| format!("{hz:.0}")),
                             snap.mode.as_deref().unwrap_or("?"),
-                            snap.cw_pitch_hz.map_or("not read".into(), |hz| format!("{hz:.0} Hz"))
+                            snap.cw_pitch_hz
+                                .map_or("not read".into(), |hz| format!("{hz:.0} Hz"))
                         ),
                         "off" => log::info!("CAT off"),
                         other => log::warn!(
@@ -427,7 +445,10 @@ fn spot_click(desk: State<'_, SpotDesk>, call: String, khz: f64) -> usize {
 
 /// Listen for a logger's UDP contact broadcasts on `address`, or stop with none.
 #[tauri::command]
-fn log_listen(log: State<'_, contact_log::ContactLog>, address: Option<String>) -> contact_log::LogStatus {
+fn log_listen(
+    log: State<'_, contact_log::ContactLog>,
+    address: Option<String>,
+) -> contact_log::LogStatus {
     log.listen(address.as_deref())
 }
 
@@ -566,10 +587,10 @@ fn is_app_origin(uri: &str) -> bool {
 }
 
 /// The window's application name on Linux. Wayland desktops look up the
-/// installed `Fathom.desktop` (and its icon) by this name, and X11 desktops
+/// installed `FathomCW.desktop` (and its icon) by this name, and X11 desktops
 /// match it against `StartupWMClass` in that file.
 #[cfg(target_os = "linux")]
-const LINUX_APP_NAME: &str = "Fathom";
+const LINUX_APP_NAME: &str = "FathomCW";
 
 fn main() {
     // Before GTK starts, which would otherwise name the window after the
@@ -578,7 +599,7 @@ fn main() {
     glib::set_prgname(Some(LINUX_APP_NAME));
     applog::init(applog::log_dir());
     log::info!(
-        "Fathom {} starting on {} ({})",
+        "FathomCW {} starting on {} ({})",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
@@ -647,11 +668,11 @@ fn main() {
             managed_rig::rigctld_stop
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Fathom");
+        .expect("error while building FathomCW");
     app.run(move |_, event| {
-        // A rigctld Fathom started goes when Fathom does; one it found running stays.
+        // A rigctld FathomCW started goes when FathomCW does; one it found running stays.
         if let tauri::RunEvent::Exit = event {
-            log::info!("Fathom closing");
+            log::info!("FathomCW closing");
             managed.stop();
         }
     });
@@ -675,7 +696,11 @@ mod tests {
     #[test]
     fn auto_follows_the_radio_mode_including_data_modes() {
         use fathom_core::{Sideband, Tune};
-        let side = |mode: Option<&str>| Tune::for_radio(600.0, "auto", "auto", mode).unwrap().sideband;
+        let side = |mode: Option<&str>| {
+            Tune::for_radio(600.0, "auto", "auto", mode)
+                .unwrap()
+                .sideband
+        };
         assert_eq!(side(Some("CW")), Sideband::Cw);
         assert_eq!(side(Some("CWR")), Sideband::CwR);
         assert_eq!(side(Some("USB")), Sideband::Usb);

@@ -1,8 +1,13 @@
+import { beep } from "./watch-tone"
+import { ActivityTag, SpotHead } from "./SpotTable"
+import { DbRange } from "./DbRange"
+import { foldSpectrum, EMPTY_COLUMNS, binLabel, displayOf } from "./live-spectrum"
+import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, savedPrefs, savedText, savedMonitor, BAND_KEY, readBand } from "./receiver-settings"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
-import type { LiveDisplay, LiveError, LiveIn, LiveUpdate } from "./live.worker"
+import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
@@ -23,7 +28,7 @@ import {
   type NativeInput,
 } from "./native-capture"
 import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
-import { ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring"
+import { ColumnRing } from "./column-ring"
 import { clearCopy, copyPieces, followChannels, toggleLock, unsureCalls, type CopyEntry } from "./copy-pane"
 import {
   DEFAULT_SPOT_QUERY,
@@ -35,14 +40,13 @@ import {
   spotsToAdif,
   spotsToCsv,
   limitSpots,
-  spotActivity,
   type SpotQuery,
   type SpotSort,
   type TrackedSpot,
 } from "./spots-view"
-import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, readWaterfall, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
+import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
 import { looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
-import { AudioMonitor, MONITOR_WIDTHS, readMonitor, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
+import { AudioMonitor, MONITOR_WIDTHS, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import { ListenSlice, SLICE_MAX_HZ, SLICE_MIN_HZ, clampSliceWidth, stepSliceWidth } from "./listen-slice"
 import {
   Recorder,
@@ -64,7 +68,7 @@ import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
 import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
-import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, readPrefs, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
+import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
 import {
@@ -126,42 +130,6 @@ import {
   type SpotStatus,
 } from "./contest"
 
-function savedSettings() {
-  try {
-    return readSettings(localStorage.getItem(SETTINGS_KEY))
-  } catch {
-    return readSettings(null)
-  }
-}
-
-function savedWaterfall() {
-  try {
-    return readWaterfall(localStorage.getItem(WATERFALL_KEY))
-  } catch {
-    return readWaterfall(null)
-  }
-}
-
-const INPUT_FORMAT_KEY = "fathom.inputFormat"
-
-/** Receiver audio, or stereo I/Q from an SDR sound card, and whether I and Q are swapped. */
-function savedInputFormat(): { iq: boolean; swap: boolean } {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(INPUT_FORMAT_KEY) ?? "{}") as { iq?: unknown; swap?: unknown }
-    return { iq: parsed.iq === true, swap: parsed.swap === true }
-  } catch {
-    return { iq: false, swap: false }
-  }
-}
-
-function savedPrefs(): Prefs {
-  try {
-    return readPrefs(localStorage.getItem(PREFS_KEY), hasTauri())
-  } catch {
-    return readPrefs(null, hasTauri())
-  }
-}
-
 const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
 /** Shown on a call-shaped word that nothing backs up yet. */
@@ -181,14 +149,6 @@ function masterCallCount(text: string) {
   return count
 }
 
-function savedText(key: string) {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
 /** Colours for a contest spot: dupes fade and strike out, new multipliers stand out. */
 const STATUS_CLASS: Record<SpotStatus, string> = {
   dupe: "line-through opacity-50",
@@ -196,14 +156,6 @@ const STATUS_CLASS: Record<SpotStatus, string> = {
   unconfirmed: "text-sky-400",
   new: "",
   unknown: "",
-}
-
-function savedMonitor() {
-  try {
-    return readMonitor(localStorage.getItem(MONITOR_KEY))
-  } catch {
-    return readMonitor(null)
-  }
 }
 
 export default function App() {
@@ -215,7 +167,7 @@ export default function App() {
   const [contestLog, setContestLog] = useState<Contact[]>(() => readSavedLog(savedText(LOG_KEY)))
   const contest = useMemo(() => buildContest(contestLog, prefs.contestMults, cty), [contestLog, prefs.contestMults, cty])
   const contestOn = contestLog.length > 0 || prefs.contestMults !== "none"
-  // Colors a logger sent over the spot port (SKIMMER/STATUS) win over Fathom's own guess.
+  // Colors a logger sent over the spot port (SKIMMER/STATUS) win over FathomCW's own guess.
   const [loggerMarks, setLoggerMarks] = useState<LoggerMark[]>([])
   const statusOf = (callsign: string, frequencyKhz: number): SpotStatus =>
     loggerStatus({ callsign, frequencyKhz }, loggerMarks) ??
@@ -2256,7 +2208,7 @@ export default function App() {
     ])
     if (prefs.alertSound) beep()
     if (prefs.alertNotify && typeof Notification !== "undefined" && Notification.permission === "granted") {
-      for (const spot of fresh) new Notification(`${spot.callsign} on ${spot.frequencyKhz.toFixed(1)} kHz`, { body: "Fathom watch list" })
+      for (const spot of fresh) new Notification(`${spot.callsign} on ${spot.frequencyKhz.toFixed(1)} kHz`, { body: "FathomCW watch list" })
     }
   }, [analysis, watchRules, prefs.alertSound, prefs.alertNotify])
   useEffect(() => {
@@ -3708,7 +3660,7 @@ export default function App() {
   }
 
   function resetSettings() {
-    if (!window.confirm("Reset every Fathom setting on this computer to its default? Your radio link and call stay.")) return
+    if (!window.confirm("Reset every FathomCW setting on this computer to its default? Your radio link and call stay.")) return
     for (const key of Object.keys(localStorage)) if (key.startsWith("fathom.") && key !== "fathom.apiToken") localStorage.removeItem(key)
     window.location.reload()
   }
@@ -3737,8 +3689,8 @@ export default function App() {
       }}
     >
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
-        <h1 className="m-0 text-base font-semibold tracking-[0.18em]" title="Fathom: every carrier, its own speed">
-          FATHOM
+        <h1 className="m-0 text-base font-semibold tracking-[0.18em]" title="FathomCW: every carrier, its own speed">
+          FATHOMCW
         </h1>
         <div
           className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-panel px-2 py-1"
@@ -3803,7 +3755,7 @@ export default function App() {
           </span>
           <label
             className="ml-1 flex items-center gap-1 text-[11px] text-muted"
-            title="Type your radio's RIT (clarifier) offset when it is on, so the waterfall scale matches what you hear. Fathom does not set RIT on the radio, and spot frequencies and clicks always use the station's own frequency. -9999 to 9999 Hz."
+            title="Type your radio's RIT (clarifier) offset when it is on, so the waterfall scale matches what you hear. FathomCW does not set RIT on the radio, and spot frequencies and clicks always use the station's own frequency. -9999 to 9999 Hz."
           >
             RIT
             <input
@@ -4145,7 +4097,7 @@ export default function App() {
       ) : null}
       {inputLost ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber">
-          Input lost ({inputLost}). Fathom will listen again when that device comes back.
+          Input lost ({inputLost}). FathomCW will listen again when that device comes back.
         </div>
       ) : null}
       {error ? (
@@ -4307,7 +4259,7 @@ export default function App() {
               {shell || listener ? (
                 <div role="group" aria-label="PSK Reporter">
                   <p className="mb-2 text-xs text-muted">
-                    Off unless you turn it on. When on, {listener ? "the listener" : "Fathom"} sends pskreporter.info your call, grid and antenna, and every
+                    Off unless you turn it on. When on, {listener ? "the listener" : "FathomCW"} sends pskreporter.info your call, grid and antenna, and every
                     confirmed station it copies (call, frequency, SNR, time), at most every five minutes. Busted calls are never sent.
                   </p>
                   <Field label="Grid square" hint="Your Maidenhead locator, 4 or 6 characters.">
@@ -4373,7 +4325,7 @@ export default function App() {
                   Test
                 </Button>
               </Field>
-              <Field label="Desktop notification" hint="Shows even when Fathom is behind your logger.">
+              <Field label="Desktop notification" hint="Shows even when FathomCW is behind your logger.">
                 <input
                   type="checkbox"
                   aria-label="Desktop notification"
@@ -4401,7 +4353,7 @@ export default function App() {
             <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
             <Group title="Frequency">
               <p className="text-xs text-muted">
-                These change what the dial read over CAT means on the air, and are undone when Fathom tunes the radio. A listener on a Pi reads its own radio and does not use them.
+                These change what the dial read over CAT means on the air, and are undone when FathomCW tunes the radio. A listener on a Pi reads its own radio and does not use them.
               </p>
               <Field label="Transverter offset kHz" hint="Added to the radio's dial. A 2 m transverter on a 28 MHz IF is 116000. 0 without one.">
                 <NumberInput
@@ -4467,7 +4419,7 @@ export default function App() {
               <Field
                 label="CW pitch (Hz)"
                 hint={`Where your radio puts a zero-beat CW signal. Click-to-tune lands stations here.${
-                  shell ? " With the radio's pitch ticked, Fathom uses the pitch the radio reports over CAT (Hamlib radios that report it); typing a pitch unticks it." : ""
+                  shell ? " With the radio's pitch ticked, FathomCW uses the pitch the radio reports over CAT (Hamlib radios that report it); typing a pitch unticks it." : ""
                 }`}
               >
                 <NumberInput
@@ -4581,7 +4533,7 @@ export default function App() {
               >
                 <NumberInput className="w-16" label="Copies" min={1} max={COPIES_MAX} disabled={listener} value={copies} onCommit={setCopies} />
               </Field>
-              <Field label="Master.scp" hint="The MASTER.SCP list of active contest calls. It makes busted calls much rarer. Load your own copy from disk once and it is kept; Fathom never downloads it.">
+              <Field label="Master.scp" hint="The MASTER.SCP list of active contest calls. It makes busted calls much rarer. Load your own copy from disk once and it is kept; FathomCW never downloads it.">
                 {listener ? <span className="text-xs text-muted">Set on the listener with --master-scp.</span> : null}
                 <Button size="sm" variant="outline" disabled={listener} onClick={() => masterRef.current?.click()}>
                   {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Load Master.scp"}
@@ -4860,7 +4812,7 @@ export default function App() {
                   <option value="contest">Once per contest</option>
                 </select>
               </Field>
-              <Field label="cty.dat" hint="A cty.dat country file. Load it from disk; Fathom never downloads it.">
+              <Field label="cty.dat" hint="A cty.dat country file. Load it from disk; FathomCW never downloads it.">
                 <Button size="sm" variant="outline" onClick={() => ctyRef.current?.click()}>
                   {cty ? `${cty.entities} countries loaded` : "Load cty.dat"}
                 </Button>
@@ -5060,7 +5012,7 @@ export default function App() {
                   <option value="offline">Recording</option>
                 </select>
               </Field>
-              <Field label="Start listening at launch" hint="Listen as soon as Fathom opens in Live.">
+              <Field label="Start listening at launch" hint="Listen as soon as FathomCW opens in Live.">
                 <input type="checkbox" aria-label="Start the input at launch" checked={prefs.autoStart} onChange={(event) => setPref("autoStart", event.target.checked)} />
               </Field>
             </Group>
@@ -5135,51 +5087,7 @@ export default function App() {
   )
 }
 
-/** Two short tones for a watch-list call. Quiet enough not to drown the band. */
-let beepContext: AudioContext | null = null
-function beep() {
-  try {
-    beepContext ??= new AudioContext()
-    const context = beepContext
-    void context.resume()
-    const gain = context.createGain()
-    gain.connect(context.destination)
-    gain.gain.value = 0.0001
-    const start = context.currentTime + 0.01
-    for (const [at, hz] of [[0, 880], [0.16, 1175]] as const) {
-      const tone = context.createOscillator()
-      tone.frequency.value = hz
-      tone.connect(gain)
-      tone.start(start + at)
-      tone.stop(start + at + 0.12)
-    }
-    gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(0.15, start + 0.02)
-    gain.gain.setValueAtTime(0.15, start + 0.26)
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3)
-  } catch {
-    // No audio output: the banner still shows.
-  }
-}
-
 const RIG_POLL_MS = 250
-// Versioned so an earlier saved default (300–1200 Hz) is not carried over: the
-// decoder should copy the whole passband unless told otherwise.
-const BAND_KEY = "fathom.decodeBand.v2"
-/** Default decode band: everything the receiver passes. */
-const DEFAULT_BAND = { low: 0, high: 0 }
-
-function readBand(): { low: number; high: number } {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(BAND_KEY) ?? "null") as { low?: unknown; high?: unknown } | null
-    const low = typeof parsed?.low === "number" && parsed.low >= 0 ? parsed.low : DEFAULT_BAND.low
-    const high = typeof parsed?.high === "number" && parsed.high >= 0 ? parsed.high : DEFAULT_BAND.high
-    return { low, high }
-  } catch {
-    return { ...DEFAULT_BAND }
-  }
-}
-
 interface LiveCapture {
   /** The browser input's graph. With the shell's capture, `context`, `node` and `monitor` are Listen's player instead (or null). */
   stream: MediaStream | null
@@ -5219,106 +5127,6 @@ type LiveMessage = {
   }
 }
 
-function foldSpectrum(
-  ring: ColumnRing,
-  current: Analysis | null,
-  flat: ArrayLike<number>,
-  bins: number,
-  binHz: number,
-  freqMinHz: number,
-  sampleRate: number,
-  dial: number,
-  hop: number,
-  channels: Analysis["channels"],
-  spots: Analysis["spots"],
-  view: WaterfallView,
-  replace: boolean,
-  rfSign: number,
-  followsRadio: boolean,
-  range?: [number, number],
-  noiseBiasDb = 0,
-): Analysis {
-  // The radio moved. Slide the history so old traces stay under their stations
-  // instead of showing every station twice.
-  const moved =
-    followsRadio && current && !replace && ring.bins === bins ? retuneShiftBins(current.dialKhz, dial, binHz, rfSign) : 0
-  if (moved !== 0) ring.shift(moved)
-  if (!(view.paused && current && !replace)) {
-    absorbColumns(ring, bins, view.history, flat, 1, replace, range && range[1] > range[0] ? range : undefined)
-  }
-  // The painter reads the ring itself; nothing is copied per frame.
-  return {
-    sampleRate,
-    dialKhz: dial,
-    spectrogram: {
-      sampleRate,
-      hop,
-      bins,
-      binHz,
-      freqMinHz,
-      columns: EMPTY_COLUMNS,
-      columnCount: ring.length,
-      ring,
-      noiseBiasDb,
-    },
-    channels,
-    spots,
-  }
-}
-
-const EMPTY_COLUMNS = new Uint8Array(0)
-
-/** Bin width of an FFT size at this rate, for the size picker. */
-function binLabel(sampleRate: number, size: number) {
-  const hz = sampleRate / size
-  const seconds = size / sampleRate
-  return `${hz < 1 ? hz.toFixed(2) : hz.toFixed(1)} Hz, ${seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`}`
-}
-
-/** Low and high dB of a scale, as two sliders. Relative to the noise when `auto`. */
-function DbRange({ label, auto, low, high, onChange }: { label: string; auto: boolean; low: number; high: number; onChange: (low: number, high: number) => void }) {
-  const [min, max] = auto ? [-30, 110] : [-180, 10]
-  const unit = auto ? "dB over noise" : "dBFS"
-  return (
-    <Field label={label} hint={`Bottom and top of the scale, ${unit}.`}>
-      <div className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-x-2 gap-y-1 text-xs">
-        <span className="text-muted">Bottom</span>
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step="1"
-          aria-label={`${label} bottom`}
-          value={low}
-          onChange={(event) => {
-            const next = Number(event.target.value)
-            onChange(Math.min(next, high - 3), high)
-          }}
-        />
-        <span className="font-mono">{low > 0 && auto ? `+${low}` : low}</span>
-        <span className="text-muted">Top</span>
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step="1"
-          aria-label={`${label} top`}
-          value={high}
-          onChange={(event) => {
-            const next = Number(event.target.value)
-            onChange(low, Math.max(next, low + 3))
-          }}
-        />
-        <span className="font-mono">{high > 0 && auto ? `+${high}` : high}</span>
-      </div>
-    </Field>
-  )
-}
-
-function displayOf(view: WaterfallView): LiveDisplay {
-  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate, nr: view.displayNr }
-}
-
 function downloadText(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }))
   const link = document.createElement("a")
@@ -5330,61 +5138,6 @@ function downloadText(name: string, text: string, type: string) {
 
 function utcDate() {
   return new Date().toISOString().slice(0, 10).replace(/-/g, "")
-}
-
-/** What the station is doing: calling CQ, answering someone, a beacon. */
-function ActivityTag({ spot }: { spot: { text: string; callsign: string } }) {
-  const activity = spotActivity(spot)
-  if (!activity.tag) return null
-  if (activity.tag === "QSO") {
-    return (
-      <span className="ml-1.5 text-[9px] text-muted" title={`Working ${activity.to}`}>
-        {/* A separate word, so the call and the tag do not run together when read or copied. */}
-        <span className="sr-only"> working </span>
-        <span aria-hidden="true"> → </span>
-        {activity.to}
-      </span>
-    )
-  }
-  const label = activity.tag === "BEACON" ? "BCN" : activity.tag
-  const spoken = activity.tag === "BEACON" ? "beacon" : activity.tag === "CQ" ? "calling CQ" : activity.tag
-  return (
-    <span className="ml-1.5 text-[9px] text-muted">
-      <span className="sr-only"> {spoken}</span>
-      <span aria-hidden="true"> {label}</span>
-    </span>
-  )
-}
-
-function SpotHead({
-  label,
-  hint,
-  sort,
-  query,
-  onSort,
-}: {
-  label: string
-  hint?: string
-  sort: SpotSort
-  query: SpotQuery
-  onSort: (sort: SpotSort) => void
-}) {
-  const active = query.sort === sort
-  const mark = active ? (query.descending ? " ↓" : " ↑") : ""
-  const order = sort === "utc" ? (query.descending ? "newest first" : "oldest first") : sort === "call" ? (query.descending ? "Z to A" : "A to Z") : query.descending ? "high to low" : "low to high"
-  return (
-    <th className="px-3 py-2 font-medium" aria-sort={active ? (query.descending ? "descending" : "ascending") : "none"}>
-      <button
-        className="-mx-1 min-h-8 whitespace-nowrap px-1 tracking-wide"
-        type="button"
-        title={`${hint ? `${hint}. ` : ""}${active ? `Sorted ${order}. Click to reverse.` : `Click to sort by ${label}.`}`}
-        onClick={() => onSort(sort)}
-      >
-        {label}
-        {mark}
-      </button>
-    </th>
-  )
 }
 
 function postListener(body: object) {

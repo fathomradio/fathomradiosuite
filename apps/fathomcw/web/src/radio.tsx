@@ -196,7 +196,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
           }}
         >
           <option value="none">None</option>
-          {shell ? <option value="managed">Any Hamlib radio (Fathom runs rigctld)</option> : null}
+          {shell ? <option value="managed">Any Hamlib radio (FathomCW runs rigctld)</option> : null}
           {presets.map((preset) => (
             <option key={preset.example} value={inferKind(preset)}>
               {preset.name}

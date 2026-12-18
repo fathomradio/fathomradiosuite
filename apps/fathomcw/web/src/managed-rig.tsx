@@ -6,7 +6,7 @@ import { useRigModels } from "./use-rig-models"
 import { lineChoice } from "./serial-lines"
 
 // The desktop app's managed rigctld: pick any radio the installed Hamlib
-// supports, say how it is connected, and Fathom starts and watches rigctld.
+// supports, say how it is connected, and FathomCW starts and watches rigctld.
 
 export type RigctldConfig = {
   model: number
@@ -383,7 +383,7 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
           </div>
           {found ? <p className="font-mono text-[11px] text-muted">{found}</p> : null}
           <p className="text-[11px] text-muted">
-            If something already answers on the listen address, Fathom uses it and starts nothing. Fathom only stops a rigctld it started.
+            If something already answers on the listen address, FathomCW uses it and starts nothing. FathomCW only stops a rigctld it started.
           </p>
         </div>
       </details>

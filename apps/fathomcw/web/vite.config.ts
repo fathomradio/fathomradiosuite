@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 export default defineConfig({
+  build: { assetsInlineLimit: 0 },
   plugins: [react(), tailwindcss()],
-  server: { host: "0.0.0.0", port: 43117, strictPort: true },
-  preview: { host: "0.0.0.0", port: 43117, strictPort: true },
+  server: { host: "127.0.0.1", port: 43117, strictPort: true },
+  preview: { host: "127.0.0.1", port: 43117, strictPort: true },
 })

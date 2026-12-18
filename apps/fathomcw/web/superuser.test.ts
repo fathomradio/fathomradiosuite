@@ -72,7 +72,7 @@ test("settings backup round-trips and keeps the API token out", () => {
   const backup = exportSettings(storage, new Date(0))
   assert.deepEqual(Object.keys(backup.settings).sort(), ["fathom.prefs", "fathom.settings"])
   assert.deepEqual(readBackup(JSON.stringify(backup)), backup.settings)
-  assert.throws(() => readBackup("{}"), /not a Fathom settings backup/)
+  assert.throws(() => readBackup("{}"), /not a FathomCW settings backup/)
   assert.throws(() => readBackup("garbage"), /not JSON/)
   assert.throws(() => readBackup(JSON.stringify({ app: "fathom", settings: { "fathom.apiToken": "x" } })), /no settings/)
 })

@@ -1,6 +1,6 @@
-# Fathom
+# FathomCW
 
-Fathom is a multi-channel CW (Morse) decoder and skimmer. It copies every Morse signal in a receiver passband at the same time, and each carrier keeps its own speed, whether it is sent by machine, paddle, or straight key, from about 12 to 48 WPM.
+FathomCW is a multi-channel CW (Morse) decoder and skimmer. It copies every Morse signal in a receiver passband at the same time, and each carrier keeps its own speed, whether it is sent by machine, paddle, or straight key, from about 12 to 48 WPM.
 
 The decoder is a single Rust crate. The browser runs it as WebAssembly, and the macOS, Windows and Linux apps are a native window around that same page. A Raspberry Pi or any other Linux machine without a screen can run the headless listener, which serves a telnet spot port and, when you turn on browser access, the page.
 
@@ -60,7 +60,7 @@ The copy pane can pause, clear, and lock one channel so it stops following. The 
 
 ## Offline files
 
-Offline mode does not need a radio. Open a recording and Fathom copies it in the browser.
+Offline mode does not need a radio. Open a recording and FathomCW copies it in the browser.
 
 | File | How it is read |
 | --- | --- |
@@ -88,13 +88,13 @@ The desktop app is the web UI in a native window. The decoder still runs as WebA
 
 **Radio.** The **Radio** button picks a rig from the presets (rigctld, Kenwood over TCP or serial, Hamlib including Flex model 2036, flrig, or none), tests the link, and saves it to `~/.config/fathom/cat.toml`. `FATHOM_CAT` overrides the saved link. With no link, a click copies the frequency instead.
 
-**Any Hamlib radio, without running rigctld yourself.** Pick **Any Hamlib radio (Fathom runs rigctld)** in the Radio panel. The model list comes from the installed Hamlib (`rigctld -l`, or the library when no rigctld is found), so every radio that Hamlib version supports is there; search it by maker, model or number, and each model shows Hamlib's own rating (Stable, Beta, Alpha). Choose **Serial or USB** (a radio with a USB cable shows up as a serial port: `COM3`, `/dev/ttyUSB0`, `/dev/cu.usbserial…`) or **Network (LAN)** for a radio at `host:port`. Baud rate, data and stop bits, handshake, DTR and RTS, the Icom CI-V address, and free-form extra Hamlib settings (`name=value`, passed as `--set-conf`) are passed to rigctld as they are. DTR and RTS follow the radio's Hamlib driver unless you set them: some radios ignore CAT while RTS is off, and some cables key the transmitter while DTR or RTS is on, so choose **Off** for such a cable, **On** for an interface powered from DTR or RTS, or **Unset** to leave them as the port opens them. **Start rigctld and connect** first checks the listen address (default `127.0.0.1:4532`): if a rigctld already answers there, Fathom uses it and starts nothing. Otherwise it starts rigctld, shows its state and last messages, restarts it with backoff if it stops, and says plainly when rigctld is not installed, the serial port is busy or in use by another program, or the radio is not responding. Fathom stops only a rigctld it started: on exit, on **Stop**, or when another radio (or none) is applied. It is off until you choose it, and the settings are saved in `~/.config/fathom/rigctld.json`. The page can start no other program: the shell only runs an executable named `rigctld`.
+**Any Hamlib radio, without running rigctld yourself.** Pick **Any Hamlib radio (FathomCW runs rigctld)** in the Radio panel. The model list comes from the installed Hamlib (`rigctld -l`, or the library when no rigctld is found), so every radio that Hamlib version supports is there; search it by maker, model or number, and each model shows Hamlib's own rating (Stable, Beta, Alpha). Choose **Serial or USB** (a radio with a USB cable shows up as a serial port: `COM3`, `/dev/ttyUSB0`, `/dev/cu.usbserial…`) or **Network (LAN)** for a radio at `host:port`. Baud rate, data and stop bits, handshake, DTR and RTS, the Icom CI-V address, and free-form extra Hamlib settings (`name=value`, passed as `--set-conf`) are passed to rigctld as they are. DTR and RTS follow the radio's Hamlib driver unless you set them: some radios ignore CAT while RTS is off, and some cables key the transmitter while DTR or RTS is on, so choose **Off** for such a cable, **On** for an interface powered from DTR or RTS, or **Unset** to leave them as the port opens them. **Start rigctld and connect** first checks the listen address (default `127.0.0.1:4532`): if a rigctld already answers there, FathomCW uses it and starts nothing. Otherwise it starts rigctld, shows its state and last messages, restarts it with backoff if it stops, and says plainly when rigctld is not installed, the serial port is busy or in use by another program, or the radio is not responding. FathomCW stops only a rigctld it started: on exit, on **Stop**, or when another radio (or none) is applied. It is off until you choose it, and the settings are saved in `~/.config/fathom/rigctld.json`. The page can start no other program: the shell only runs an executable named `rigctld`.
 
-Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian and Ubuntu, `hamlib` elsewhere; the `.deb` recommends it). On Windows, the installer ships the official Hamlib 4.7.2 `rigctld.exe` beside `Fathom.exe`, with Hamlib's license files and source pointer in `licenses/hamlib`. On macOS, install Hamlib (`brew install hamlib`). In every case the **rigctld program** field (or `FATHOM_RIGCTLD`) picks another copy.
+Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian and Ubuntu, `hamlib` elsewhere; the `.deb` recommends it). On Windows, the installer ships the official Hamlib 4.7.2 `rigctld.exe` beside `FathomCW.exe`, with Hamlib's license files and source pointer in `licenses/hamlib`. On macOS, install Hamlib (`brew install hamlib`). In every case the **rigctld program** field (or `FATHOM_RIGCTLD`) picks another copy.
 
-**Radio mode.** Spots and click-to-tune follow the radio's mode: CW and CWR use the carrier dial; USB, LSB and their data modes (PKTUSB, PKTLSB) the suppressed carrier; RTTY counts as LSB and RTTYR as USB; AM and FM as USB. A mode Fathom has no rule for is treated as USB, and the header and the Radio panel say so.
+**Radio mode.** Spots and click-to-tune follow the radio's mode: CW and CWR use the carrier dial; USB, LSB and their data modes (PKTUSB, PKTLSB) the suppressed carrier; RTTY counts as LSB and RTTYR as USB; AM and FM as USB. A mode FathomCW has no rule for is treated as USB, and the header and the Radio panel say so.
 
-**Audio input.** The desktop app reads the sound card itself instead of through the web page, so I/Q stays true stereo and the card runs at the rate you pick: WASAPI on Windows, Core Audio on macOS. On Linux it goes PipeWire first: when PipeWire runs, its sources are listed (every source the desktop routes, virtual cables and SDR program outputs included), and they also cover PulseAudio and JACK programs. Without PipeWire, a PulseAudio server's sources (monitors included) and a running JACK server's input are listed instead; Fathom's JACK input joins the system capture ports and can be patched to any other port. Each card is also listed directly through ALSA, marked "(direct)", for when no sound server runs. Every input says which of these it uses, and the system default follows the preferred server. The Rate menu lists only the rates the card or the system allows. On Windows that is the rate set in Sound settings for the device (its Properties, Advanced, Default Format); PipeWire offers the rates in its `default.clock.allowed-rates`, PulseAudio resamples to any rate, and JACK runs at the server's rate. If the system lists no inputs, the app falls back to the page's own input.
+**Audio input.** The desktop app reads the sound card itself instead of through the web page, so I/Q stays true stereo and the card runs at the rate you pick: WASAPI on Windows, Core Audio on macOS. On Linux it goes PipeWire first: when PipeWire runs, its sources are listed (every source the desktop routes, virtual cables and SDR program outputs included), and they also cover PulseAudio and JACK programs. Without PipeWire, a PulseAudio server's sources (monitors included) and a running JACK server's input are listed instead; FathomCW's JACK input joins the system capture ports and can be patched to any other port. Each card is also listed directly through ALSA, marked "(direct)", for when no sound server runs. Every input says which of these it uses, and the system default follows the preferred server. The Rate menu lists only the rates the card or the system allows. On Windows that is the rate set in Sound settings for the device (its Properties, Advanced, Default Format); PipeWire offers the rates in its `default.clock.allowed-rates`, PulseAudio resamples to any rate, and JACK runs at the server's rate. If the system lists no inputs, the app falls back to the page's own input.
 
 **Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q.
 
@@ -122,7 +122,7 @@ On a Linux machine with a screen, use the [desktop app](#desktop-app-macos-windo
 
 `fathom serve` with no flags also reads `/etc/fathom.toml` when that file exists. Every command-line flag overrides the same key in the file. The keys match the flags (`dial_khz`, `audio`, `cat`, `api_token`, and kebab-case aliases such as `dial-khz`).
 
-**Browser access is off by default.** The listener then opens only the telnet spot port (7300) and no HTTP port. To use the page from a web browser, turn it on with `--browser` or `browser = true` in the config file (`--browser false` overrides the file). Fathom then serves the page, `/ws` and the HTTP API on `http` (default `127.0.0.1:8787`).
+**Browser access is off by default.** The listener then opens only the telnet spot port (7300) and no HTTP port. To use the page from a web browser, turn it on with `--browser` or `browser = true` in the config file (`--browser false` overrides the file). FathomCW then serves the page, `/ws` and the HTTP API on `http` (default `127.0.0.1:8787`).
 
 With browser access on, open `http://<host>:8787`. The page follows `/ws`, so `--audio` and `--rtl-tcp` paint a live waterfall, the carriers, and the spots. Spots are also served on telnet port 7300.
 
@@ -146,7 +146,7 @@ arecord -q -f S16_LE -c 1 -r 8000 | fathom serve --raw-s16 --sample-rate 8000 --
 
 ### CAT
 
-A receiver is a CAT address plus an audio device. Fathom is not tied to any one radio program; it speaks these dialects:
+A receiver is a CAT address plus an audio device. FathomCW is not tied to any one radio program; it speaks these dialects:
 
 | Link | Use it for |
 | --- | --- |
@@ -182,7 +182,7 @@ civaddr = "0x94"          # Icom only
 
 **Test connection** reads the frequency and mode. **Apply** switches CAT without a restart and writes `cat` in the config file. The dial box follows the VFO while CAT is connected, and the dial and mode are read about once a second. A click, a spot, `POST /api/rig/qsy`, and `SKIMMER/QSY` set the VFO with the configured pitch offset. While CAT is connected, the RIT box is a local offset and does not move the VFO.
 
-If the rig is off at startup, or the connection drops, Fathom keeps running and reconnects with backoff. Connection attempts run on a background thread with a short timeout, so a closed port cannot freeze the window, the audio, or the waterfall. `GET /api/health` reports the source, the sound card, CAT (`off`, `reconnecting`, or `connected`), telnet, and how long ago the last sample arrived. `GET /api/rig` is the same CAT snapshot, and `POST /api/rig/frequency` with `{"frequencyHz": 14025000}` moves the VFO.
+If the rig is off at startup, or the connection drops, FathomCW keeps running and reconnects with backoff. Connection attempts run on a background thread with a short timeout, so a closed port cannot freeze the window, the audio, or the waterfall. `GET /api/health` reports the source, the sound card, CAT (`off`, `reconnecting`, or `connected`), telnet, and how long ago the last sample arrived. `GET /api/rig` is the same CAT snapshot, and `POST /api/rig/frequency` with `{"frequencyHz": 14025000}` moves the VFO.
 
 **Decoder threads.** The listener decodes on a pool of worker threads, one per core less one by default (three on a Raspberry Pi 5), so audio input and the rest of the program keep a core. `--decode-workers N` (or `decode_workers = N`) sets the count; `0` is the default. The spectrogram, the detector, the loud-carrier take-out and every channel's reads are spread over the pool, and the results are put back in order, so the copy and spots are the same for any count. `GET /api/health` reports the decoder under `decoder`: `workers`, `channels`, `blockMs`, `blockMsAvg` and `blockMsPeak` (time to decode the last block of queued audio, its recent average, and the slowest block in about the last ten seconds, which is a rescan), `blockSec` (audio in that block), `load` (decode time over audio time; above 1.0 the decoder cannot keep up), `behindSec` and `droppedSec`. On Linux, `memory` gives the listener's resident memory now and at its peak (`rssMb`, `peakRssMb`). Each worker decodes its own channel at the same moment, so the peak grows with the worker count: about 9 MB per worker on an 8 kHz passband, around 50 MB at 3 workers and 90 MB at 7. Between rescans the listener sits near 20 MB. The desktop app and the browser page decode in WebAssembly on one thread.
 
@@ -197,7 +197,7 @@ rtl_tcp -a 127.0.0.1 -p 1234
 fathom serve --rtl-tcp 127.0.0.1:1234 --center-hz 14025000 --rtl-rate 240000 --browser --web web/dist
 ```
 
-The default centre is 14.025 MHz, in the 20 m CW segment. `--rtl-gain`, `--rtl-agc`, `--rtl-direct` (0 off, 1 I, 2 Q), and `--rtl-ppm` set the tuner; direct sampling defaults to the Q branch. The same controls are on the Live bar and in the config file. The 240 kHz stream is low-pass filtered and decimated to the centre 24 kHz, so tune the signals you want near the centre. If the connection drops, Fathom reconnects with the same backoff as CAT.
+The default centre is 14.025 MHz, in the 20 m CW segment. `--rtl-gain`, `--rtl-agc`, `--rtl-direct` (0 off, 1 I, 2 Q), and `--rtl-ppm` set the tuner; direct sampling defaults to the Q branch. The same controls are on the Live bar and in the config file. The 240 kHz stream is low-pass filtered and decimated to the centre 24 kHz, so tune the signals you want near the centre. If the connection drops, FathomCW reconnects with the same backoff as CAT.
 
 ### Start at boot
 
@@ -214,13 +214,13 @@ Edit `/etc/fathom.toml` for the callsign, `browser = true` if you want the page,
 
 ### API access
 
-The HTTP API does not send `Access-Control-Allow-Origin`, so a page on another site cannot call it. The browser UI is served by Fathom itself and is same-origin.
+The HTTP API does not send `Access-Control-Allow-Origin`, so a page on another site cannot call it. The browser UI is served by FathomCW itself and is same-origin.
 
 The API exists only with browser access on. Bind `127.0.0.1` and nothing off the machine can connect. Bind `0.0.0.0` (as the sample config does) and a mutating request from another host must send the token from `api_token` or `--api-token`, in the `x-api-token` header or as `Authorization: Bearer`. Clients on the same machine do not need the token. In a browser on another machine, set `localStorage.fathom.apiToken` to that value before using click-to-tune. `GET` routes, including `/api/health` and `/ws`, stay open so the waterfall still loads.
 
 ## Telnet spot port
 
-Both the listener and the desktop app serve a local telnet spot port on 7300 in the standard `DX de` skimmer format. Port 7300 stays on your network: Fathom does not connect to any public spotting network or cluster, and it does not forward spots.
+Both the listener and the desktop app serve a local telnet spot port on 7300 in the standard `DX de` skimmer format. Port 7300 stays on your network: FathomCW does not connect to any public spotting network or cluster, and it does not forward spots.
 
 ```
 DX de N0CALL-#:   7000.4  W1AMXY          24 dB  18 WPM CQ        VALID 1730Z
@@ -263,12 +263,12 @@ The comment carries SNR, WPM, an activity tag, and a quality tag. The activity t
 | `SET/FILTER CQ` | Only spots tagged `CQ`. `SET/FILTER ALL` clears it |
 | `SKIMMER/SETT` | Callsign, grid, QTH, version, dial, and band |
 | `SKIMMER/QSY 14025.0` | Tunes the radio to that station through the app's CAT link |
-| `SKIMMER/STATUS W1AMXY 14017.0 DUPE` | Colours that call on that band in the waterfall and spot list: `DUPE` (grey, struck out), `NEWCTY` or `BNDCTY` (new country, red), `NOTCFM` (worked, not confirmed, blue); any other code clears it. A logger's colour takes precedence over Fathom's own contest marking |
+| `SKIMMER/STATUS W1AMXY 14017.0 DUPE` | Colours that call on that band in the waterfall and spot list: `DUPE` (grey, struck out), `NEWCTY` or `BNDCTY` (new country, red), `NOTCFM` (worked, not confirmed, blue); any other code clears it. A logger's colour takes precedence over FathomCW's own contest marking |
 | `SKIMMER/STOP`, `SKIMMER/START` | Hold spots back from every client, then release them. Decoding keeps running |
 | `SKIMMER/AUDIOIF`, `SKIMMER/LO_FREQ` | Acknowledged and ignored |
 | `BYE` | Closes the session |
 
-Clicking a call in Fathom sends the skimmer `Clicked on` line to connected loggers, so a logger that supports it can put the call in its entry window.
+Clicking a call in FathomCW sends the skimmer `Clicked on` line to connected loggers, so a logger that supports it can put the call in its entry window.
 
 ### Local logger interoperability check
 
@@ -307,7 +307,7 @@ Settings → Contest → **Logger contacts** listens for the UDP contact broadca
 
 ### Master.scp
 
-A Super Check Partial `MASTER.SCP` file is optional, and Fathom never downloads one. Calls in the file confirm after `--master-copies` (default 1). Calls that are not in it still need `--copies`.
+A Super Check Partial `MASTER.SCP` file is optional, and FathomCW never downloads one. Calls in the file confirm after `--master-copies` (default 1). Calls that are not in it still need `--copies`.
 
 Put the file at `data/MASTER.SCP` to have the listener pick it up on startup, or pass the path:
 
@@ -321,7 +321,7 @@ A call that is only one letter repeated (`E1EEEE`) is dropped. A one-character m
 
 ### PSK Reporter (off by default)
 
-Fathom never reports to PSK Reporter unless you turn it on. In the desktop app it is Settings → Station → PSK Reporter (your spot-port call plus a grid square). On the listener, pass `--psk-reporter --grid FN31` with a real `--call`, set `psk_reporter = true` in the config file, or turn it on from the page. When on, confirmed calls are sent as mode CW with frequency, SNR and time, in one datagram at most every five minutes; each call at most once per five minutes and once an hour on the same band. Busted calls are never sent. A settings backup does not carry this switch, so a restored computer starts with it off.
+FathomCW never reports to PSK Reporter unless you turn it on. In the desktop app it is Settings → Station → PSK Reporter (your spot-port call plus a grid square). On the listener, pass `--psk-reporter --grid FN31` with a real `--call`, set `psk_reporter = true` in the config file, or turn it on from the page. When on, confirmed calls are sent as mode CW with frequency, SNR and time, in one datagram at most every five minutes; each call at most once per five minutes and once an hour on the same band. Busted calls are never sent. A settings backup does not carry this switch, so a restored computer starts with it off.
 
 ## Building from source
 
@@ -347,7 +347,7 @@ The desktop shell links libhamlib.
 
 - **macOS:** `brew install hamlib pkg-config`.
 - **Linux:** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libclang-dev`.
-- **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder and `rigctld.exe` next to `Fathom.exe`, and Hamlib's license files into `licenses/hamlib`. `rigctld.exe` is GPL-2.0-or-later and runs as a separate program; a release that includes the installer must also carry the Hamlib 4.7.2 source archive (the Windows CI job uploads it as `hamlib-4.7.2-source`).
+- **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder and `rigctld.exe` next to `FathomCW.exe`, and Hamlib's license files into `licenses/hamlib`. `rigctld.exe` is GPL-2.0-or-later and runs as a separate program; a release that includes the installer must also carry the Hamlib 4.7.2 source archive (the Windows CI job uploads it as `hamlib-4.7.2-source`).
 
 Then install the Tauri CLI and build:
 
@@ -425,4 +425,4 @@ The roadmap is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## License
 
-Fathom is released under the [MIT License](LICENSE). Hamlib is LGPL-2.1-or-later and is linked dynamically.
+FathomCW is released under the [MIT License](LICENSE). Hamlib is LGPL-2.1-or-later and is linked dynamically.
