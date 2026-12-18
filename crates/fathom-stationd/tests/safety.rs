@@ -283,6 +283,72 @@ fn one_client_holds_the_lease_and_disconnect_unkeys() {
 }
 
 #[test]
+fn same_name_sessions_cannot_share_a_transmit_lease() {
+    let fake = FakePtt::new();
+    let station = start_with(
+        Config {
+            passive_rx: false,
+            ..idle()
+        },
+        Some(Box::new(fake.clone())),
+    )
+    .unwrap();
+    let mut owner = connect(station.addr(), SuitePeer::FathomCw, "cw");
+    let mut observer = connect(station.addr(), SuitePeer::FathomCw, "cw");
+    let request = SuiteEvent::PttRequest {
+        client: "cw".into(),
+        hold_ms: 10_000,
+    };
+    owner.send(&request).unwrap();
+    let grant = |s: &mut Session| match wait_for(s, |e| matches!(e, SuiteEvent::PttGrant { .. })) {
+        SuiteEvent::PttGrant { lease, .. } => lease,
+        _ => unreachable!(),
+    };
+    let lease = grant(&mut owner);
+    assert_eq!(grant(&mut observer), lease);
+    let key = SuiteEvent::PttKey {
+        client: "cw".into(),
+        lease,
+    };
+    observer.send(&key).unwrap();
+    let response = wait_for(&mut observer, |e| {
+        matches!(
+            e,
+            SuiteEvent::PttState { .. } | SuiteEvent::Fault { .. } | SuiteEvent::PttDeny { .. }
+        )
+    });
+    assert!(!matches!(
+        response,
+        SuiteEvent::PttState { keyed: true, .. }
+    ));
+    assert!(!fake.is_keyed());
+    owner.send(&key).unwrap();
+    wait_until(|| fake.is_keyed());
+    for event in [
+        request.clone(),
+        SuiteEvent::PttUnkey {
+            client: "cw".into(),
+            lease,
+        },
+        SuiteEvent::PttRelease {
+            client: "cw".into(),
+            lease,
+        },
+    ] {
+        observer.send(&event).unwrap();
+        wait_for(&mut observer, |e| {
+            matches!(e, SuiteEvent::PttDeny { .. } | SuiteEvent::Fault { .. })
+        });
+    }
+    drop(observer);
+    owner.send(&request).unwrap();
+    assert_eq!(grant(&mut owner), lease);
+    assert!(fake.is_keyed());
+    drop(owner);
+    wait_until(|| !fake.is_keyed());
+}
+
+#[test]
 fn the_watchdog_unkeys_a_lease_that_outruns_it() {
     let fake = FakePtt::new();
     let config = Config {

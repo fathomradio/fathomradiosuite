@@ -211,6 +211,8 @@ struct World {
 struct Client {
     session: Session,
     id: String,
+    // Grants are broadcast. Only the requesting connection owns the grant.
+    last_grant: Option<u64>,
     dead: bool,
 }
 
@@ -332,6 +334,7 @@ fn accept(server: &Server, clients: &mut Vec<Client>) {
                 clients.push(Client {
                     session,
                     id: String::new(),
+                    last_grant: None,
                     dead: false,
                 });
             }
@@ -343,6 +346,15 @@ fn accept(server: &Server, clients: &mut Vec<Client>) {
 
 fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut World) {
     match event {
+        SuiteEvent::Hello { .. } if !clients[index].id.is_empty() => {
+            send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: "already connected".into(),
+                },
+            );
+        }
         SuiteEvent::Hello { client, .. } => {
             let client = if client.is_empty() {
                 format!("client-{index}")
@@ -447,18 +459,47 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 );
                 return;
             }
+            if world.arbiter.holder() == Some(client.as_str())
+                && clients[index].last_grant != world.arbiter.current_id()
+            {
+                send_one(
+                    clients,
+                    index,
+                    &SuiteEvent::PttDeny {
+                        holder: client.clone(),
+                        client,
+                    },
+                );
+                return;
+            }
             let hold = Duration::from_millis(hold_ms.min(3_600_000));
             match world.arbiter.request(&client, Instant::now(), hold) {
-                Ok(grant) => broadcast(
-                    clients,
-                    &SuiteEvent::PttGrant {
-                        client,
-                        lease: grant.id,
-                        hold_ms: grant.hold_ms,
-                    },
-                ),
+                Ok(grant) => {
+                    clients[index].last_grant = Some(grant.id);
+                    broadcast(
+                        clients,
+                        &SuiteEvent::PttGrant {
+                            client,
+                            lease: grant.id,
+                            hold_ms: grant.hold_ms,
+                        },
+                    );
+                }
                 Err(holder) => send_one(clients, index, &SuiteEvent::PttDeny { client, holder }),
             }
+        }
+        SuiteEvent::PttKey { ref client, lease }
+        | SuiteEvent::PttUnkey { ref client, lease }
+        | SuiteEvent::PttRelease { ref client, lease }
+            if client != &clients[index].id || clients[index].last_grant != Some(lease) =>
+        {
+            send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: "lease belongs to another session".into(),
+                },
+            );
         }
         SuiteEvent::PttKey { client, lease } => {
             if world.passive || world.tx.is_none() {
@@ -468,16 +509,6 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                     &SuiteEvent::PttDeny {
                         client,
                         holder: "passive receive".into(),
-                    },
-                );
-                return;
-            }
-            if client != clients[index].id {
-                send_one(
-                    clients,
-                    index,
-                    &SuiteEvent::Fault {
-                        text: "hello required".into(),
                     },
                 );
                 return;
@@ -616,7 +647,10 @@ fn release_dead(clients: &mut Vec<Client>, world: &mut World) {
     let mut released = Vec::new();
     clients.retain(|client| {
         if client.dead {
-            if let Some(lease) = world.arbiter.take_client(&client.id) {
+            if let Some(lease) = client
+                .last_grant
+                .and_then(|id| world.arbiter.release(&client.id, id))
+            {
                 released.push(lease);
             }
             false

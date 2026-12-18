@@ -2,7 +2,7 @@
 
 //! One transmit lease at a time.
 //!
-//! A second client is refused while the holder's deadline is still ahead.
+//! A second client waits until the station has processed release or expiry.
 //! The same client may refresh the deadline and keeps the same lease number.
 //! Disconnect and expiry clear the holder. This type does not touch a radio.
 
@@ -75,9 +75,8 @@ impl Arbiter {
                     hold_ms: millis(hold),
                 });
             }
-            if current.deadline > now {
-                return Err(current.client.clone());
-            }
+            // The station loop must unkey and publish expiry before a new grant.
+            return Err(current.client.clone());
         }
         self.next = self.next.saturating_add(1);
         let id = self.next;
@@ -119,19 +118,6 @@ impl Arbiter {
         }
     }
 
-    /// Drop whatever lease `client` holds.
-    pub fn take_client(&mut self, client: &str) -> Option<(String, u64)> {
-        if self
-            .holder
-            .as_ref()
-            .is_some_and(|hold| hold.client == client)
-        {
-            self.holder.take().map(|hold| (hold.client, hold.id))
-        } else {
-            None
-        }
-    }
-
     /// Drop the lease when its deadline has passed.
     pub fn expire(&mut self, now: Instant) -> Option<(String, u64)> {
         if self
@@ -148,6 +134,10 @@ impl Arbiter {
     /// Drop the lease unconditionally.
     pub fn take(&mut self) -> Option<(String, u64)> {
         self.holder.take().map(|hold| (hold.client, hold.id))
+    }
+
+    pub(crate) fn current_id(&self) -> Option<u64> {
+        self.holder.as_ref().map(|hold| hold.id)
     }
 
     /// Who holds it, when someone does.
@@ -204,13 +194,19 @@ mod tests {
         arbiter
             .request("cw", t0, Duration::from_millis(20))
             .unwrap();
+        let deadline = t0 + Duration::from_millis(20);
+        for name in ["cw", "modem"] {
+            assert!(arbiter
+                .request(name, deadline, Duration::from_secs(1))
+                .is_err());
+        }
         let (client, id) = arbiter.expire(t0 + Duration::from_millis(21)).unwrap();
         assert_eq!((client.as_str(), id), ("cw", 1));
         assert!(arbiter.holder().is_none());
-        arbiter
+        let logger = arbiter
             .request("logger", t0, Duration::from_secs(5))
             .unwrap();
-        assert!(arbiter.take_client("logger").is_some());
+        assert!(arbiter.release("logger", logger.id).is_some());
         assert!(arbiter
             .request("digital", t0, Duration::from_secs(5))
             .is_ok());
