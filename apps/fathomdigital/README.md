@@ -1,4 +1,4 @@
-# FathomDigital
+<h1><img src="brand/wordmark.svg" alt="FathomDigital" height="56"></h1>
 
 [FathomDigital roadmap](docs/roadmap.md)
 
