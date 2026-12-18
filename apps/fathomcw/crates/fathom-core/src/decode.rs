@@ -453,7 +453,10 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<T
         .filter(|gap| *gap < best_dit * 1.7 && *gap > 1.0)
         .collect();
     short_gaps.sort_unstable_by(f32::total_cmp);
-    let element_max = if short_gaps.len() >= 3 {
+    let clusters = gap_clusters(&spaces, best_dit);
+    let element_max = if let Some(split) = clusters.map(|c| c.element_max) {
+        split
+    } else if short_gaps.len() >= 3 {
         let p90 = short_gaps[(short_gaps.len() * 9) / 10];
         (p90 * 1.12).clamp(best_dit * 1.15, best_dit * 2.05)
     } else {
@@ -462,7 +465,10 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<T
     // Farnsworth practice keeps the dit at 15 WPM and stretches the pauses
     // between letters to a second or more. A fixed multiple of the dit calls
     // every one of those pauses a word space.
-    let letter_max = letter_gap_limit(&spaces, best_dit, element_max);
+    let letter_max = match clusters.and_then(|c| c.letter_max) {
+        Some(split) => split,
+        None => letter_gap_limit(&spaces, best_dit, element_max),
+    };
     let confidence = 1.0 / (1.0 + best_cost / marks.len() as f32);
     Some(Timing {
         dit: best_dit,
@@ -470,6 +476,92 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<T
         element_max,
         letter_max,
         confidence,
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+struct GapSplit {
+    /// Between the gaps inside a letter and the gaps between letters.
+    element_max: f32,
+    /// Between the gaps between letters and word spaces, when the sender's
+    /// word spaces are short enough to need it.
+    letter_max: Option<f32>,
+}
+
+/// Splits taken from the sender's own gaps, for a fist that runs letters
+/// and words closer together than the 1, 3 and 7 dits of the standard.
+///
+/// The gaps under a long pause are sorted into three groups on a log scale,
+/// starting from 1, 3 and 7 dits. The split between two groups is the
+/// widest hole between them. A split is only used when that hole is clear
+/// and each side has a few gaps, so a standard fist is read as before. None
+/// when the letter gaps are not compressed.
+fn gap_clusters(spaces: &[f32], dit: f32) -> Option<GapSplit> {
+    if dit <= 0.0 {
+        return None;
+    }
+    let mut gaps: Vec<f32> = spaces
+        .iter()
+        .map(|g| g / dit)
+        .filter(|g| *g > 0.3 && *g < 10.0)
+        .collect();
+    if gaps.len() < 8 {
+        return None;
+    }
+    gaps.sort_unstable_by(f32::total_cmp);
+    let logs: Vec<f32> = gaps.iter().map(|g| g.ln()).collect();
+    let mut centers = [0.0f32, 3.0f32.ln(), 7.0f32.ln()];
+    let mut groups = vec![0usize; logs.len()];
+    for _ in 0..12 {
+        for (g, x) in groups.iter_mut().zip(&logs) {
+            *g = (0..3)
+                .min_by(|a, b| (x - centers[*a]).abs().total_cmp(&(x - centers[*b]).abs()))
+                .unwrap_or(0);
+        }
+        for (k, center) in centers.iter_mut().enumerate() {
+            let members: Vec<f32> = logs
+                .iter()
+                .zip(&groups)
+                .filter(|(_, g)| **g == k)
+                .map(|(x, _)| *x)
+                .collect();
+            if !members.is_empty() {
+                *center = members.iter().sum::<f32>() / members.len() as f32;
+            }
+        }
+    }
+    let count = |k: usize| groups.iter().filter(|g| **g == k).count();
+    // The widest hole between the largest gap of group `k` and the smallest of `k + 1`.
+    let split = |k: usize| -> Option<(f32, f32)> {
+        let below = gaps
+            .iter()
+            .zip(&groups)
+            .filter(|(_, g)| **g == k)
+            .map(|(x, _)| *x)
+            .fold(f32::MIN, f32::max);
+        let above = gaps
+            .iter()
+            .zip(&groups)
+            .filter(|(_, g)| **g == k + 1)
+            .map(|(x, _)| *x)
+            .fold(f32::MAX, f32::min);
+        (below > 0.0 && above < f32::MAX && above / below >= 1.2).then_some((below, above))
+    };
+    let letter_center = centers[1].exp();
+    // Standard and loose spacing keep the old splits.
+    if count(0) < 3 || count(1) < 3 || letter_center > 2.6 {
+        return None;
+    }
+    let (below, above) = split(0)?;
+    let element_max = (below * above).sqrt() * dit;
+    let letter_max = if count(2) >= 2 && centers[2].exp() < 5.2 {
+        split(1).map(|(below, above)| (below * above).sqrt() * dit)
+    } else {
+        None
+    };
+    Some(GapSplit {
+        element_max,
+        letter_max,
     })
 }
 

@@ -609,16 +609,19 @@ mod tests {
     fn live_monitor_accuracy() {
         use crate::{Monitor, MonitorConfig};
         const RATE: u32 = 8000;
-        const SECONDS: f32 = 10.0;
+        const SECONDS: f32 = 14.0;
         let message = "CQ DE W1AMXY W1AMXY K";
         let expected = message.replace(' ', "");
-        for (name, snr, fist) in [
-            ("clean", 18.0, Fist::Machine),
-            ("straight", 3.0, Fist::Straight),
-            ("rough10", 10.0, Fist::Straight),
-            ("rough20", 20.0, Fist::Straight),
-            ("deep", 10.0, Fist::Machine),
-            ("static", 10.0, Fist::Machine),
+        for (name, snr, fist, spacing) in [
+            ("clean", 18.0, Fist::Machine, 1.0),
+            ("straight", 3.0, Fist::Straight, 1.0),
+            ("rough10", 10.0, Fist::Straight, 1.0),
+            ("rough20", 20.0, Fist::Straight, 1.0),
+            ("tight10", 10.0, Fist::Straight, 0.6),
+            ("tight20", 20.0, Fist::Straight, 0.6),
+            ("qsb", 10.0, Fist::Machine, 1.0),
+            ("deep", 10.0, Fist::Machine, 1.0),
+            ("static", 10.0, Fist::Machine, 1.0),
         ] {
             let mut errors = 0;
             let mut elapsed = 0.0;
@@ -626,8 +629,9 @@ mod tests {
                 let mut station = Station::new(message, 750.0, 26.0, snr_500(snr, RATE));
                 station.seed = seed;
                 station.fist = fist;
-                if name == "deep" {
-                    station.qsb_depth = 0.95;
+                station.spacing = spacing;
+                if name == "qsb" || name == "deep" {
+                    station.qsb_depth = if name == "deep" { 0.95 } else { 0.75 };
                     station.qsb_hz = 0.6;
                     station.qsb_phase = seed as f32 * std::f32::consts::FRAC_PI_2;
                 }
@@ -655,6 +659,9 @@ mod tests {
                 }
                 elapsed += start.elapsed().as_secs_f32();
                 errors += levenshtein(&expected, &copy.replace(' ', ""));
+                if std::env::var_os("FATHOM_BENCH_COPY").is_some() {
+                    println!("  {name} seed {seed}: {copy:?}");
+                }
             }
             let cer = 100.0 * errors as f32 / (4 * expected.len()) as f32;
             println!(
@@ -665,6 +672,37 @@ mod tests {
                 assert!(cer < 15.0);
             }
         }
+    }
+
+    #[test]
+    fn a_hurried_fist_keeps_its_letters_apart() {
+        const RATE: u32 = 8000;
+        let mut copied = 0;
+        for seed in 1..=12 {
+            let mut station =
+                Station::new("CQ DE W1AMXY W1AMXY K", 750.0, 26.0, snr_500(20.0, RATE));
+            station.seed = seed;
+            station.fist = Fist::Straight;
+            station.spacing = 0.6;
+            let audio = render_audio(&[station], RATE, 14.0, 0.02, seed + 80);
+            let opts = AnalyzeOptions {
+                time_utc: Some("1200".into()),
+                ..AnalyzeOptions::default()
+            };
+            let analysis = analyze_audio(&audio, RATE, &opts);
+            let text = analysis
+                .channels
+                .iter()
+                .find(|ch| (ch.frequency_hz - 750.0).abs() < 25.0)
+                .map(|ch| ch.text.clone())
+                .unwrap_or_default();
+            let words: Vec<&str> = text.split_whitespace().collect();
+            if words.contains(&"W1AMXY") {
+                copied += 1;
+            }
+        }
+        // Without the sender's own gap splits, 4 of these 12 copy the call.
+        assert!(copied >= 6, "{copied} of 12 calls copied");
     }
 
     #[test]

@@ -8,18 +8,21 @@ Results from `cargo run --release -p fathom-server -- bench`, `--practice`, and 
 
 ## Streaming monitor at 8 kHz
 
-Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignored --nocapture` to exercise the audio monitor with 100 ms blocks. Each case uses four seeds, ten seconds of audio per seed, a 750 Hz carrier and a repeated fictional call at 26 WPM. Score the last available copy within 25 Hz of that carrier against the whole message, ignoring spaces. Missing copy counts as a full message of errors.
+Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignored --nocapture` to exercise the audio monitor with 100 ms blocks. Each case uses four seeds and 14 seconds of audio per seed, long enough for the whole message and a pause after it. The signal is a 750 Hz carrier sending a fictional call at 26 WPM. Each run is scored on the last copy within 25 Hz of that carrier, against the whole message with spaces ignored. A missing copy counts as the whole message wrong. Set `FATHOM_BENCH_COPY=1` to print each copy.
 
-| Case | SNR in 500 Hz | Windows reference CER |
+| Case | SNR in 500 Hz | CER |
 | --- | ---: | ---: |
-| Machine | 18 dB | 5.88% |
-| Straight key | 3 dB | 14.71% |
-| Straight key | 10 dB | 14.71% |
-| Straight key | 20 dB | 14.71% |
-| Machine with 0.6 Hz fading at 95% depth | 10 dB | 66.18% |
-| Machine with eight static crashes per second | 10 dB | 5.88% |
+| Machine | 18 dB | 0.00% |
+| Straight key | 3 dB | 0.00% |
+| Straight key | 10 dB | 0.00% |
+| Straight key | 20 dB | 0.00% |
+| Straight key, letters and words at 0.6 of their spacing | 10 dB | 4.41% |
+| Straight key, letters and words at 0.6 of their spacing | 20 dB | 5.88% |
+| Machine with 0.6 Hz fading at 75% depth | 10 dB | 14.71% |
+| Machine with 0.6 Hz fading at 95% depth | 10 dB | 63.24% |
+| Machine with eight static crashes per second | 10 dB | 0.00% |
 
-The straight key uses the built-in variable spacing model. These fixtures differ from the compressed-gap cases described in #124. Wall time divided by audio duration measures throughput. Measure process CPU separately on the target hardware.
+The straight key uses the generator's variable spacing model, and `Station::spacing` scales its letter and word gaps. Where the letter gaps are compressed, the reader splits element, letter and word gaps from the sender's own gaps instead of fixed multiples of the dit. Before that, the 0.6 spacing cases measured 17.65% and 20.59%, and 4 of 12 seeds copied the call in one batch read against 7 now. At 95% fading depth the carrier spends about a quarter of each cycle more than 14 dB down, and the letters sent then are mostly lost. Wall time divided by audio duration measures throughput, about 2 to 5% of one core here. Measure process CPU separately on the target hardware.
 
 ## Code-practice recordings
 
@@ -60,7 +63,7 @@ One station per run unless stated. Each row is run once per call for four calls 
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
-| pileup | six contest exchanges, -4 to +10 dB | 5% | 4–7% | 83% | 0% | 0% | 17% | 7.05 s |
+| pileup | six contest exchanges, -4 to +10 dB | 5% | 4–7% | 83% | 0% | 0% | 13% | 7.04 s |
 | weak-6 | -6 dB, no call list | 35% | 27–45% | 50% | 0% | 0% | 0% | 7.05 s |
 | weak-6-master | -6 dB, the call in the prior | 32% | 20–45% | 75% | 0% | 0% | 0% | 6.84 s |
 | ghosts | one carrier plus nine key-click images | 41% | 40–41% | 100% | 0% | 0% | 0% | 7.56 s |

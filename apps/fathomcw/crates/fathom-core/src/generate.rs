@@ -40,6 +40,9 @@ pub struct Station {
     pub qsb_phase: f32,
     pub seed: u64,
     pub fist: Fist,
+    /// Scale on the gaps between letters and words. 1 is the fist's own
+    /// spacing; 0.6 runs letters and words together, as a hurried sender does.
+    pub spacing: f32,
     /// Frequency change from the start of the buffer to the end, in hertz.
     pub chirp_hz: f32,
     /// Broadband burst on each key edge.
@@ -64,6 +67,7 @@ impl Station {
             qsb_phase: 0.0,
             seed: 1,
             fist: Fist::Machine,
+            spacing: 1.0,
             chirp_hz: 0.0,
             clicks: false,
             hard: false,
@@ -286,11 +290,14 @@ fn keying_envelope(n: usize, sr: u32, station: &Station) -> Vec<f32> {
             }
         }
         let next_word = tokens.get(i + 1).copied() == Some("/");
-        if next_word {
-            t += gap_seconds(station, t, GapKind::Word, &mut rng);
+        let kind = if next_word {
+            GapKind::Word
         } else {
-            t += gap_seconds(station, t, GapKind::Letter, &mut rng);
-        }
+            GapKind::Letter
+        };
+        // Never closer than an element gap, or two letters would merge.
+        let dit = clock(station, t);
+        t += (gap_seconds(station, t, kind, &mut rng) * station.spacing).max(dit);
     }
 
     if station.qsb_hz > 0.0 && station.qsb_depth > 0.0 {
@@ -544,6 +551,7 @@ fn station(
         qsb_phase: 0.0,
         seed,
         fist,
+        spacing: 1.0,
         chirp_hz: 0.0,
         clicks: false,
         hard: false,
