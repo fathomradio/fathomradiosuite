@@ -284,7 +284,6 @@ pub(crate) fn decode_runs(
     (text, chars, wpm.clamp(0.0, 80.0), timing.confidence)
 }
 
-
 #[derive(Clone)]
 struct Timing {
     dit: f32,

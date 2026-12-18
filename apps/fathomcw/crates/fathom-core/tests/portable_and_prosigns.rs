@@ -25,7 +25,10 @@ fn offline_copy_keeps_the_suffix_and_the_prosign() {
     let analysis = analyze_audio(&audio, rate, &opts);
     let texts: Vec<&str> = analysis.channels.iter().map(|c| c.text.as_str()).collect();
     assert!(
-        analysis.spots.iter().any(|spot| spot.callsign == "K1AMXT/4"),
+        analysis
+            .spots
+            .iter()
+            .any(|spot| spot.callsign == "K1AMXT/4"),
         "spots {:?}\ncopy {texts:?}",
         analysis
             .spots

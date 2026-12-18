@@ -403,7 +403,8 @@ mod tests {
     #[test]
     fn accepts_common_calls() {
         for call in [
-            "W1AMXY", "K1AMXT", "N7AXZR", "N7AMQX", "K8AXLR", "N0CALL", "K6ABCD", "AA1X", "5B4XG", "9A1X",
+            "W1AMXY", "K1AMXT", "N7AXZR", "N7AMQX", "K8AXLR", "N0CALL", "K6ABCD", "AA1X", "5B4XG",
+            "9A1X",
         ] {
             assert!(is_callsign(call), "{call}");
         }
@@ -426,7 +427,10 @@ mod tests {
             extract_sending_calls("K1AMXT DE N7AMQX 599 14 K"),
             vec!["N7AMQX".to_string()]
         );
-        assert_eq!(extract_sending_calls("W1AMXY/P"), vec!["W1AMXY/P".to_string()]);
+        assert_eq!(
+            extract_sending_calls("W1AMXY/P"),
+            vec!["W1AMXY/P".to_string()]
+        );
     }
 
     #[test]
@@ -435,8 +439,14 @@ mod tests {
             extract_sending_calls("CQ DE K1AMXT/4 K1AMXT/4 K"),
             vec!["K1AMXT/4"]
         );
-        assert_eq!(extract_sending_calls("CQ DE DL/W1AMXY K"), vec!["DL/W1AMXY"]);
-        assert_eq!(extract_sending_calls("CQ DE VE3/W1AMXY K"), vec!["VE3/W1AMXY"]);
+        assert_eq!(
+            extract_sending_calls("CQ DE DL/W1AMXY K"),
+            vec!["DL/W1AMXY"]
+        );
+        assert_eq!(
+            extract_sending_calls("CQ DE VE3/W1AMXY K"),
+            vec!["VE3/W1AMXY"]
+        );
         assert_eq!(extract_sending_calls("DE W1AMXY/QRP K"), vec!["W1AMXY/QRP"]);
         assert_eq!(extract_sending_calls("DE W1AMXY/MM"), vec!["W1AMXY/MM"]);
         assert_eq!(extract_sending_calls("DE W1AMXY/KH6"), vec!["W1AMXY/KH6"]);
@@ -444,7 +454,10 @@ mod tests {
         assert_eq!(extract_sending_calls("DE W1AMXY/EEE K"), vec!["W1AMXY"]);
         assert_eq!(extract_sending_calls("DE W1AMXY/E K"), vec!["W1AMXY"]);
         // The first copy was bare, the second carried the /4.
-        assert_eq!(extract_sending_calls("DE W1AMXY DE W1AMXY/4"), vec!["W1AMXY/4"]);
+        assert_eq!(
+            extract_sending_calls("DE W1AMXY DE W1AMXY/4"),
+            vec!["W1AMXY/4"]
+        );
         assert_eq!(base_call("DL/W1AMXY"), "W1AMXY");
         assert_eq!(base_call("KH6/W1AMXY"), "W1AMXY");
         assert_eq!(base_call("W1AMXY/4"), "W1AMXY");

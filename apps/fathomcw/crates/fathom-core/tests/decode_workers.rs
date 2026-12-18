@@ -55,12 +55,20 @@ fn a_busy_band_decodes_the_same_on_one_thread_and_on_several() {
     let audio = render_audio(&busy_band(0.0), RATE, 10.0, 0.02, 11);
     let opts = options();
     let one = Workers::new(1).run(|| analyze_audio(&audio, RATE, &opts));
-    assert!(one.channels.len() >= 6, "only {} channels", one.channels.len());
+    assert!(
+        one.channels.len() >= 6,
+        "only {} channels",
+        one.channels.len()
+    );
     assert!(!one.spots.is_empty());
     let want = fingerprint(&one.channels, &one.spots);
     for threads in [2, 3, 4] {
         let many = Workers::new(threads).run(|| analyze_audio(&audio, RATE, &opts));
-        assert_eq!(fingerprint(&many.channels, &many.spots), want, "{threads} workers");
+        assert_eq!(
+            fingerprint(&many.channels, &many.spots),
+            want,
+            "{threads} workers"
+        );
     }
 }
 
@@ -93,13 +101,19 @@ fn a_live_monitor_publishes_the_same_on_one_thread_and_on_several() {
         for (block, chunk) in audio.chunks(RATE as usize / 10).enumerate() {
             let update = monitor.push_real(chunk);
             if !update.spots.is_empty() || block % 10 == 9 {
-                log.push(format!("{block} {}", fingerprint(&update.channels, &update.spots)));
+                log.push(format!(
+                    "{block} {}",
+                    fingerprint(&update.channels, &update.spots)
+                ));
             }
         }
         log
     };
     let one = run(1);
-    assert!(one.iter().any(|line| line.contains("callsign")), "no spots at all");
+    assert!(
+        one.iter().any(|line| line.contains("callsign")),
+        "no spots at all"
+    );
     for threads in [2, 4] {
         assert_eq!(run(threads), one, "{threads} workers");
     }

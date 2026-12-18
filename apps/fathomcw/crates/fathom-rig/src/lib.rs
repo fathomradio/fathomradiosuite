@@ -1101,7 +1101,11 @@ mod tests {
                 });
             }
         });
-        let mut radio = Radio::open(RadioLink::Rigctld { host: "127.0.0.1".into(), port }).unwrap();
+        let mut radio = Radio::open(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
         assert_eq!(radio.mode().unwrap(), "CW");
         // The slow answer times out, the link is reopened, and the retry is
         // answered; the late line never becomes the next answer.
@@ -1528,7 +1532,6 @@ mod tests {
             assert_eq!(mode_name(raw), want, "{raw:?}");
         }
     }
-
 
     #[test]
     fn impossible_dials_are_not_dials() {

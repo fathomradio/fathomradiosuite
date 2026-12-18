@@ -502,7 +502,9 @@ fn sett_reply(identity: &TelnetIdentity) -> String {
     );
     for (key, value) in identity.stats.lock().iter() {
         let clean = |text: &str| -> String {
-            text.chars().filter(|ch| !ch.is_control() && *ch != '=').collect()
+            text.chars()
+                .filter(|ch| !ch.is_control() && *ch != '=')
+                .collect()
         };
         reply.push_str(&format!("{}={}\r\n", clean(key), clean(value)));
     }
@@ -1414,9 +1416,11 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let history = Arc::new(Mutex::new(SpotHistory::new()));
         for n in 0..25 {
-            history
-                .lock()
-                .push(spot("W1AMXY", &format!("CQ DE W1AMXY {n}"), SkimQuality::Valid));
+            history.lock().push(spot(
+                "W1AMXY",
+                &format!("CQ DE W1AMXY {n}"),
+                SkimQuality::Valid,
+            ));
         }
         let past = Arc::clone(&history);
         let who = identity();
@@ -1499,7 +1503,10 @@ mod tests {
             ..heard("K1AMXT", 28051.0, true)
         };
         assert!(!gate.admit(&old, t0 + Duration::from_secs(601)));
-        assert!(gate.admit(&heard("K1AMXT", 28051.0, true), t0 + Duration::from_secs(602)));
+        assert!(gate.admit(
+            &heard("K1AMXT", 28051.0, true),
+            t0 + Duration::from_secs(602)
+        ));
     }
 
     #[test]
@@ -1517,7 +1524,13 @@ mod tests {
     #[test]
     fn logins_with_a_cluster_ssid_are_accepted() {
         for call in [
-            "W1AMXY", "W1AMXY-1", "W1AMXY-2", "W1AMXY-15", "W4/W1AMXY", "W1AMXY/P", "W1AMXY/P-1",
+            "W1AMXY",
+            "W1AMXY-1",
+            "W1AMXY-2",
+            "W1AMXY-15",
+            "W4/W1AMXY",
+            "W1AMXY/P",
+            "W1AMXY/P-1",
         ] {
             assert!(login_call_ok(call), "{call}");
         }

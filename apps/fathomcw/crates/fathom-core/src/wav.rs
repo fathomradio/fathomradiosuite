@@ -40,7 +40,11 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<WavData, WavError> {
     parse_wav(&bytes)
 }
 
-pub fn write_wav(path: impl AsRef<Path>, sample_rate: u32, samples: &[f32]) -> Result<(), WavError> {
+pub fn write_wav(
+    path: impl AsRef<Path>,
+    sample_rate: u32,
+    samples: &[f32],
+) -> Result<(), WavError> {
     let mut file = File::create(path)?;
     file.write_all(&encode_wav(sample_rate, samples))?;
     Ok(())
@@ -73,7 +77,10 @@ pub fn encode_wav(sample_rate: u32, samples: &[f32]) -> Vec<u8> {
 
 pub fn parse_wav(bytes: &[u8]) -> Result<WavData, WavError> {
     let (sample_rate, _, samples) = decode_wav(bytes, false)?;
-    Ok(WavData { sample_rate, samples })
+    Ok(WavData {
+        sample_rate,
+        samples,
+    })
 }
 
 /// A two-channel WAV as interleaved I/Q (left I, right Q), as SDR programs and
@@ -125,15 +132,21 @@ fn decode_wav(bytes: &[u8], interleaved: bool) -> Result<(u32, u16, Vec<f32>), W
         (1, 24) | (0xFFFE, 24) => decode_i24(data, lanes)?,
         (3, 32) => decode_f32(data, lanes)?,
         (1, 32) => decode_i32(data, lanes)?,
-        _ => return Err(WavError::Format("need 8, 16, or 24-bit PCM, or 32-bit float WAV")),
+        _ => {
+            return Err(WavError::Format(
+                "need 8, 16, or 24-bit PCM, or 32-bit float WAV",
+            ))
+        }
     };
     Ok((sample_rate, channels, samples))
 }
 
-
 fn decode_u8(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
     mix(data, channels as usize, 1, |frame| {
-        frame.iter().map(|b| (f32::from(*b) - 128.0) / 128.0).sum::<f32>()
+        frame
+            .iter()
+            .map(|b| (f32::from(*b) - 128.0) / 128.0)
+            .sum::<f32>()
     })
 }
 
@@ -150,7 +163,12 @@ fn decode_i24(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
     })
 }
 
-fn mix(data: &[u8], channels: usize, width: usize, frame_sum: impl Fn(&[u8]) -> f32) -> Result<Vec<f32>, WavError> {
+fn mix(
+    data: &[u8],
+    channels: usize,
+    width: usize,
+    frame_sum: impl Fn(&[u8]) -> f32,
+) -> Result<Vec<f32>, WavError> {
     if channels == 0 || width == 0 {
         return Err(WavError::Format("empty wav"));
     }

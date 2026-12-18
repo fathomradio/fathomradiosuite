@@ -7,13 +7,13 @@
 use std::collections::VecDeque;
 
 use crate::analyze::{analyze_audio, analyze_iq, AnalyzeOptions, ChannelResult, HeldSpeed};
+use crate::blanker::{BlankerLevel, NoiseBlanker};
 use crate::callsign::call_occurrences;
+use crate::dc::DcBlocker;
 use crate::detect::{
     aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
 };
 use crate::fft::{fft, hann};
-use crate::blanker::{BlankerLevel, NoiseBlanker};
-use crate::dc::DcBlocker;
 use crate::spot::Spot;
 use crate::tune::Tune;
 use crate::workers::Workers;
@@ -285,8 +285,10 @@ impl Monitor {
         let keep = self.preroll_i.len() - n;
         self.preroll_i.truncate(keep);
         self.preroll_q.truncate(keep.min(self.preroll_q.len()));
-        self.pending_i.truncate(self.pending_i.len().saturating_sub(n));
-        self.pending_q.truncate(self.pending_q.len().saturating_sub(n));
+        self.pending_i
+            .truncate(self.pending_i.len().saturating_sub(n));
+        self.pending_q
+            .truncate(self.pending_q.len().saturating_sub(n));
         // Times count decoded audio, so the forgotten span never happened.
         self.total = self.total.saturating_sub(n as u64);
         self.since_scan = self.since_scan.saturating_sub(n);
@@ -1041,9 +1043,24 @@ mod tests {
         };
         render_audio(
             &[
-                station("CQ CQ DE W1AMXY W1AMXY K CQ CQ DE W1AMXY W1AMXY K", 500.0, 25.0, 1),
-                station("CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K", 800.0, 28.0, 2),
-                station("CQ CQ DE N7AXZR N7AXZR K CQ CQ DE N7AXZR N7AXZR K", 1100.0, 18.0, 3),
+                station(
+                    "CQ CQ DE W1AMXY W1AMXY K CQ CQ DE W1AMXY W1AMXY K",
+                    500.0,
+                    25.0,
+                    1,
+                ),
+                station(
+                    "CQ CQ DE K8AXLR K8AXLR K CQ CQ DE K8AXLR K8AXLR K",
+                    800.0,
+                    28.0,
+                    2,
+                ),
+                station(
+                    "CQ CQ DE N7AXZR N7AXZR K CQ CQ DE N7AXZR N7AXZR K",
+                    1100.0,
+                    18.0,
+                    3,
+                ),
             ],
             RATE,
             seconds,
@@ -1397,7 +1414,11 @@ mod tests {
         let mut shown = Vec::new();
         for block in audio.chunks(RATE as usize / 10) {
             let update = m.push_real(block);
-            if let Some(ch) = update.channels.iter().find(|c| (c.frequency_hz - 700.0).abs() < 30.0) {
+            if let Some(ch) = update
+                .channels
+                .iter()
+                .find(|c| (c.frequency_hz - 700.0).abs() < 30.0)
+            {
                 shown.push(ch.wpm);
             }
         }

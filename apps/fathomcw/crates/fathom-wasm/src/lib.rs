@@ -1,11 +1,11 @@
 //! Browser entry points. The sample math is `fathom-core`; this crate only
 //! crosses the JavaScript boundary.
 
-use fathom_core::{
-    analyze_audio, analyze_iq, load_offline, BlankerLevel, AnalyzeOptions, ConfirmConfig, CopyLedger, MasterList,
-    Monitor, MonitorConfig, SampleLayout, Spot, Tune,
-};
 use fathom_core::display::{DisplayConfig, DisplayFft, DisplayNr, DisplayWindow};
+use fathom_core::{
+    analyze_audio, analyze_iq, load_offline, AnalyzeOptions, BlankerLevel, ConfirmConfig,
+    CopyLedger, MasterList, Monitor, MonitorConfig, SampleLayout, Spot, Tune,
+};
 use wasm_bindgen::prelude::*;
 
 fn browser_hhmm() -> String {
@@ -181,7 +181,11 @@ impl LiveDecoder {
         let mut i = Vec::with_capacity(n);
         let mut q = Vec::with_capacity(n);
         for pair in frames.chunks_exact(2) {
-            let (a, b) = if swap { (pair[1], pair[0]) } else { (pair[0], pair[1]) };
+            let (a, b) = if swap {
+                (pair[1], pair[0])
+            } else {
+                (pair[0], pair[1])
+            };
             i.push(a);
             q.push(b);
         }
@@ -262,7 +266,13 @@ impl SpectrumEngine {
     /// `fft_size` 0 picks one for the rate. `window` is rectangular, hann,
     /// blackman or nuttall.
     #[wasm_bindgen(constructor)]
-    pub fn new(sample_rate: u32, iq: bool, fft_size: usize, window: &str, rows_per_sec: f32) -> SpectrumEngine {
+    pub fn new(
+        sample_rate: u32,
+        iq: bool,
+        fft_size: usize,
+        window: &str,
+        rows_per_sec: f32,
+    ) -> SpectrumEngine {
         let cfg = DisplayConfig {
             sample_rate: sample_rate.max(1),
             complex: iq,
@@ -293,7 +303,11 @@ impl SpectrumEngine {
         let mut i = Vec::with_capacity(n);
         let mut q = Vec::with_capacity(n);
         for pair in frames.chunks_exact(2) {
-            let (a, b) = if swap { (pair[1], pair[0]) } else { (pair[0], pair[1]) };
+            let (a, b) = if swap {
+                (pair[1], pair[0])
+            } else {
+                (pair[0], pair[1])
+            };
             i.push(a);
             q.push(b);
         }
@@ -440,4 +454,3 @@ impl SpotQuality {
         to_json(&update.spots)
     }
 }
-

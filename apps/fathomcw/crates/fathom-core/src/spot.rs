@@ -414,8 +414,14 @@ mod tests {
         assert_eq!(activity_tag("TEST K1AMXT/4", "K1AMXT/4"), "CQ");
         assert_eq!(activity_tag("K1AMXT DE N7AMQX 5NN", "N7AMQX"), "DE");
         assert_eq!(activity_tag("CQ DX DE VP8AXDX VP8AXDX K", "VP8AXDX"), "CQ");
-        assert_eq!(activity_tag("CQ CQ DE N7AXZR K1AMXT DE N7AXZR", "N7AXZR"), "DE");
-        assert_eq!(activity_tag("K1AMXT DE N7AXZR TU CQ N7AXZR", "N7AXZR"), "CQ");
+        assert_eq!(
+            activity_tag("CQ CQ DE N7AXZR K1AMXT DE N7AXZR", "N7AXZR"),
+            "DE"
+        );
+        assert_eq!(
+            activity_tag("K1AMXT DE N7AXZR TU CQ N7AXZR", "N7AXZR"),
+            "CQ"
+        );
         assert_eq!(activity_tag("K1AMXT DE N7AXZR/4", "N7AXZR"), "DE");
         assert_eq!(activity_tag("N7AXZR N7AXZR", "N7AXZR"), "");
         spot.text = "K1AMXT DE W1AMXY 5NN".into();
@@ -521,5 +527,4 @@ mod tests {
         assert!(time == before || time == after, "{line}");
         assert!(line.ends_with('Z'));
     }
-
 }

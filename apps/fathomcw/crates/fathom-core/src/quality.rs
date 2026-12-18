@@ -413,7 +413,11 @@ impl CopyLedger {
         // out beside one of these.
         let mut live_confirmed: Vec<f64> = Vec::new();
         for (group, variants) in readings_of_one_signal(groups, master, cfg) {
-            let rival = variants.iter().map(|variant| variant.copies).max().unwrap_or(0);
+            let rival = variants
+                .iter()
+                .map(|variant| variant.copies)
+                .max()
+                .unwrap_or(0);
             let in_master = master.contains(&group.call);
             let needed = if in_master {
                 cfg.master_copies
@@ -454,9 +458,7 @@ impl CopyLedger {
             if confirmed {
                 // The other readings go out as BUSTED once, beside it.
                 for variant in &variants {
-                    if !master.contains(&variant.call)
-                        && self.heard_now(variant, at_secs, cfg)
-                    {
+                    if !master.contains(&variant.call) && self.heard_now(variant, at_secs, cfg) {
                         self.note_bust(&variant.spot, at_secs);
                     }
                 }
@@ -740,7 +742,12 @@ mod tests {
         let master = MasterList::default();
         // First window heard the call before the /4, the next caught it.
         let mut ledger = CopyLedger::default();
-        let first = ledger.observe(&[spot("K1AMXT", 7030.0, 15.0, "CQ DE K1AMXT K")], 100, &master, &cfg());
+        let first = ledger.observe(
+            &[spot("K1AMXT", 7030.0, 15.0, "CQ DE K1AMXT K")],
+            100,
+            &master,
+            &cfg(),
+        );
         assert!(first.publish.is_empty());
         let second = ledger.observe(
             &[spot("K1AMXT/4", 7030.0, 16.0, "CQ DE K1AMXT/4 K")],
@@ -754,13 +761,26 @@ mod tests {
         assert_eq!(second.publish.len(), 1);
         // And the other way round: once /4 is known, a bare copy counts toward it.
         let mut ledger = CopyLedger::default();
-        ledger.observe(&[spot("K1AMXT/4", 7030.0, 15.0, "CQ DE K1AMXT/4 K")], 100, &master, &cfg());
-        let later = ledger.observe(&[spot("K1AMXT", 7030.0, 15.0, "CQ DE K1AMXT K")], 140, &master, &cfg());
+        ledger.observe(
+            &[spot("K1AMXT/4", 7030.0, 15.0, "CQ DE K1AMXT/4 K")],
+            100,
+            &master,
+            &cfg(),
+        );
+        let later = ledger.observe(
+            &[spot("K1AMXT", 7030.0, 15.0, "CQ DE K1AMXT K")],
+            140,
+            &master,
+            &cfg(),
+        );
         assert_eq!(later.spots.len(), 1);
         assert_eq!(later.spots[0].callsign, "K1AMXT/4");
         assert!(later.spots[0].confirmed);
         // A busted spot is never filed for the bare call.
-        assert!(later.publish.iter().all(|s| s.quality != SkimQuality::Busted));
+        assert!(later
+            .publish
+            .iter()
+            .all(|s| s.quality != SkimQuality::Busted));
     }
 
     #[test]
@@ -838,13 +858,19 @@ mod tests {
         let text = "CQ TEST K1AMXT";
         let mut sent = Vec::new();
         for at in [1_000, 1_040, 1_100, 1_200, 1_300] {
-            let update = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
+            let update =
+                ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
             sent.extend(update.publish.into_iter().map(|s| (at, s.callsign)));
         }
         assert_eq!(sent, vec![(1_040, "K1AMXT".to_string())]);
         // Tuned away: only other stations are heard from here on.
         for at in (1_310..=1_900).step_by(10) {
-            let update = ledger.observe(&[spot("W1AMXY", 28076.0, 18.0, "CQ TEST W1AMXY W1AMXY")], at, &master, &cfg());
+            let update = ledger.observe(
+                &[spot("W1AMXY", 28076.0, 18.0, "CQ TEST W1AMXY W1AMXY")],
+                at,
+                &master,
+                &cfg(),
+            );
             assert!(
                 update.publish.iter().all(|s| s.callsign != "K1AMXT"),
                 "K1AMXT published again at {at} s with no new copy"
@@ -859,7 +885,8 @@ mod tests {
         let text = "CQ TEST K1AMXT";
         let mut sent = Vec::new();
         for at in (1_000..=1_700).step_by(50) {
-            let update = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
+            let update =
+                ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, text)], at, &master, &cfg());
             sent.extend(update.publish.into_iter().map(|_| at));
         }
         assert_eq!(sent, vec![1_050, 1_700]);
@@ -882,7 +909,12 @@ mod tests {
         let calls: Vec<&str> = update.publish.iter().map(|s| s.callsign.as_str()).collect();
         assert_eq!(calls, vec!["W1AMXY"]);
         ledger.set_heard_span(None);
-        let later = ledger.observe(&[spot("K1AMXT", 28051.0, 18.0, "CQ TEST K1AMXT")], 1_005, &master, &cfg());
+        let later = ledger.observe(
+            &[spot("K1AMXT", 28051.0, 18.0, "CQ TEST K1AMXT")],
+            1_005,
+            &master,
+            &cfg(),
+        );
         assert_eq!(later.publish.len(), 1);
     }
 
@@ -1138,7 +1170,12 @@ mod tests {
             sent.extend(ledger.observe(&batch, at, &master, &cfg()).publish);
         }
         assert!(sent.is_empty(), "two copies against two: {sent:?}");
-        let update = ledger.observe(&[spot("K1AMXT", 28019.7, 25.0, "CQ K1AMXT")], 1_090, &master, &cfg());
+        let update = ledger.observe(
+            &[spot("K1AMXT", 28019.7, 25.0, "CQ K1AMXT")],
+            1_090,
+            &master,
+            &cfg(),
+        );
         let valid: Vec<_> = update
             .publish
             .iter()
@@ -1238,14 +1275,24 @@ mod tests {
         let mut ledger = CopyLedger::default();
         let master = MasterList::default();
         let text = "CQ TEST W1AMXY W1AMXY";
-        ledger.observe(&[spot("W1AMXY", 28019.7, 20.0, text)], 1_000, &master, &cfg());
+        ledger.observe(
+            &[spot("W1AMXY", 28019.7, 20.0, text)],
+            1_000,
+            &master,
+            &cfg(),
+        );
         for (at, khz) in [(1_100, 7021.7), (1_200, 28030.7)] {
             let update = ledger.observe(&[spot("W1AMXY", khz, 20.0, text)], at, &master, &cfg());
             assert_eq!(update.publish.len(), 1, "{khz}");
             assert_eq!(update.publish[0].quality, SkimQuality::Valid, "{khz}");
         }
         // The 10 m home is now 28030.7, and a small move from there is a QSY.
-        let back = ledger.observe(&[spot("W1AMXY", 28031.5, 20.0, text)], 1_300, &master, &cfg());
+        let back = ledger.observe(
+            &[spot("W1AMXY", 28031.5, 20.0, text)],
+            1_300,
+            &master,
+            &cfg(),
+        );
         assert_eq!(back.publish.len(), 1);
         assert_eq!(back.publish[0].quality, SkimQuality::Qsy);
     }

@@ -410,7 +410,11 @@ impl DisplayFft {
             im: vec![0.0; plan.n],
             plan,
             power: vec![0.0; out_bins],
-            raw: if group > 1 { vec![0.0; fft_bins] } else { Vec::new() },
+            raw: if group > 1 {
+                vec![0.0; fft_bins]
+            } else {
+                Vec::new()
+            },
             group_bias_db: None,
             out_bins,
             group,
@@ -704,7 +708,10 @@ impl DisplayFft {
         }
         let peak = power[b0..b1].iter().copied().fold(0.0f32, f32::max);
         let reach = (hi - lo).max(1500.0);
-        let (n0, n1) = (at(lo - reach), at(hi + reach).max(at(lo - reach) + 1).min(bins));
+        let (n0, n1) = (
+            at(lo - reach),
+            at(hi + reach).max(at(lo - reach) + 1).min(bins),
+        );
         self.scratch.clear();
         self.scratch.extend_from_slice(&power[n0..n1]);
         let mid = self.scratch.len() / 2;
@@ -913,7 +920,10 @@ mod tests {
         let rate = 8000;
         let secs = 10.0;
         let mut audio = tone(rate, 1000.3, 0.05, secs);
-        for (a, n) in audio.iter_mut().zip(noise((rate as f32 * secs) as usize, 0.02)) {
+        for (a, n) in audio
+            .iter_mut()
+            .zip(noise((rate as f32 * secs) as usize, 0.02))
+        {
             *a += n;
         }
         let measure = |level| {
@@ -1001,7 +1011,14 @@ mod tests {
             d.set_noise_reduction(level);
             d.set_snr_band(band);
             let rows = d.push_real(&audio);
-            assert_eq!(d.snr_rows().len(), if band.is_some() { rows.len() / d.bins() } else { 0 });
+            assert_eq!(
+                d.snr_rows().len(),
+                if band.is_some() {
+                    rows.len() / d.bins()
+                } else {
+                    0
+                }
+            );
             d.snr_rows().last().copied()
         };
         let on = measure(Some((600.0, 800.0)), DisplayNr::Off).unwrap();
@@ -1027,7 +1044,10 @@ mod tests {
         let rate = 8000;
         let secs = 12.0;
         let mut audio = tone(rate, 700.3, 0.01, secs);
-        for (a, n) in audio.iter_mut().zip(noise((rate as f32 * secs) as usize, 0.02)) {
+        for (a, n) in audio
+            .iter_mut()
+            .zip(noise((rate as f32 * secs) as usize, 0.02))
+        {
             *a += n;
         }
         let run = |fft_size| {
@@ -1037,7 +1057,12 @@ mod tests {
             });
             d.set_snr_band(Some((600.0, 800.0)));
             d.push_real(&audio);
-            let snr = d.snr_rows().iter().copied().filter(|v| v.is_finite()).collect::<Vec<_>>();
+            let snr = d
+                .snr_rows()
+                .iter()
+                .copied()
+                .filter(|v| v.is_finite())
+                .collect::<Vec<_>>();
             let mean = snr.iter().sum::<f32>() / snr.len() as f32;
             (d.bins(), mean, d.noise_bias_db())
         };

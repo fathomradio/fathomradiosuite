@@ -32,11 +32,11 @@ mod workers;
 pub use analyze::{analyze_audio, analyze_iq, Analysis, AnalyzeOptions, ChannelResult, HeldSpeed};
 pub use bench::{bench_cpu, bench_table, BenchRow};
 pub use blanker::{BlankerLevel, NoiseBlanker};
-pub use dc::DcBlocker;
 pub use callsign::{
     answering, base_call, call_occurrences, extract_sending_calls, full_call, is_callsign,
     is_event_shape, is_one_by_one, is_plausible_callsign,
 };
+pub use dc::DcBlocker;
 pub use decode::{char_accuracy, levenshtein};
 pub use generate::{
     demo_recording, render_audio, render_iq, ExpectedStation, Fist, Station, MIX_PEAK,
@@ -50,12 +50,14 @@ pub use practice::{
 };
 pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
 pub use spot::{
-    activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix, parse_skimmer_spot, spotter_id, ParsedSpot,
-    SkimQuality, Spot,
+    activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix,
+    parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality, Spot,
 };
-pub use tune::{rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune};
-pub use workers::Workers;
+pub use tune::{
+    rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune,
+};
 pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
+pub use workers::Workers;
 
 /// Audio frequency of a display-spectrogram bin center, in hertz.
 #[must_use]

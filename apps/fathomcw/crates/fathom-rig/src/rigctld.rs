@@ -1329,7 +1329,10 @@ fn ask_model(host: &str, port: u16) -> Option<u32> {
     stream.set_read_timeout(Some(crate::IO_TIMEOUT)).ok();
     stream.write_all(b"\\dump_caps\n").ok()?;
     let line = read_line(&mut stream)?;
-    line.strip_prefix("Caps dump for model:")?.trim().parse().ok()
+    line.strip_prefix("Caps dump for model:")?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Another program that has `device` open (Linux, where serial ports are
@@ -1523,7 +1526,9 @@ mod leftover {
         };
         let port = port.to_string();
         super::is_rigctld(Path::new(program))
-            && args.windows(2).any(|pair| pair[0] == "-t" && pair[1] == port)
+            && args
+                .windows(2)
+                .any(|pair| pair[0] == "-t" && pair[1] == port)
     }
 
     /// Stop a leftover rigctld of ours.
@@ -1635,8 +1640,14 @@ mod leftover {
         #[test]
         fn only_a_rigctld_on_the_same_port_is_ours() {
             let args = |text: &str| text.split(' ').map(str::to_string).collect::<Vec<_>>();
-            assert!(matches_rigctld(&args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4570 -vv"), 4570));
-            assert!(!matches_rigctld(&args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4571 -vv"), 4570));
+            assert!(matches_rigctld(
+                &args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4570 -vv"),
+                4570
+            ));
+            assert!(!matches_rigctld(
+                &args("/usr/bin/rigctld -m 1 -T 127.0.0.1 -t 4571 -vv"),
+                4570
+            ));
             assert!(!matches_rigctld(&args("/usr/bin/sleep -t 4570"), 4570));
             assert!(!matches_rigctld(&[], 4570));
         }
@@ -1910,8 +1921,12 @@ mod tests {
 
     #[test]
     fn only_hamlib_version_lines_count() {
-        assert!(is_hamlib_version_line("rigctld Hamlib 4.6.2 2025-01-01T00:00:00Z SHA=abc"));
-        assert!(is_hamlib_version_line("rigctl Hamlib 4.5.5 Apr 05 11:43:08Z 2023"));
+        assert!(is_hamlib_version_line(
+            "rigctld Hamlib 4.6.2 2025-01-01T00:00:00Z SHA=abc"
+        ));
+        assert!(is_hamlib_version_line(
+            "rigctl Hamlib 4.5.5 Apr 05 11:43:08Z 2023"
+        ));
         assert!(!is_hamlib_version_line("sleep (GNU coreutils) 9.4"));
         assert!(!is_hamlib_version_line("rigctld 1.0"));
     }

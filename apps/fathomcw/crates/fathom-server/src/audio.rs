@@ -172,7 +172,10 @@ mod tests {
             match_input(&names, "usb audio codec").unwrap(),
             "USB Audio CODEC"
         );
-        assert_eq!(match_input(&names, "Virtual").unwrap(), "Virtual SDR Audio RX 1");
+        assert_eq!(
+            match_input(&names, "Virtual").unwrap(),
+            "Virtual SDR Audio RX 1"
+        );
     }
 
     #[test]

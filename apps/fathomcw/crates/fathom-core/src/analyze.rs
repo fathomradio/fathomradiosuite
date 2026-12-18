@@ -83,8 +83,14 @@ impl AnalyzeOptions {
         self.held_speeds
             .iter()
             .filter(|held| (held.freq_hz - freq_hz).abs() <= HOLD_MATCH_HZ)
-            .min_by(|a, b| (a.freq_hz - freq_hz).abs().total_cmp(&(b.freq_hz - freq_hz).abs()))
-            .map_or(SpeedRange::ANY, |held| SpeedRange::around(held.wpm, HOLD_SPREAD))
+            .min_by(|a, b| {
+                (a.freq_hz - freq_hz)
+                    .abs()
+                    .total_cmp(&(b.freq_hz - freq_hz).abs())
+            })
+            .map_or(SpeedRange::ANY, |held| {
+                SpeedRange::around(held.wpm, HOLD_SPREAD)
+            })
     }
 
     /// Whether a carrier at `freq_hz` is read this pass: inside the decode
@@ -157,7 +163,14 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
         let look = carriers.look(idx);
         let audio = beside_loud.map_or(samples, |c| &c.audio[..]);
         let speed = opts.speed_at(det.frequency_hz);
-        let read = best_real(audio, sample_rate, det.frequency_hz, look, &opts.prior, speed);
+        let read = best_real(
+            audio,
+            sample_rate,
+            det.frequency_hz,
+            look,
+            &opts.prior,
+            speed,
+        );
         (read, look.sharp || beside_loud.is_some())
     });
     let mut channels = Vec::new();
@@ -204,7 +217,15 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
         let det = &dets[idx];
         let look = carriers.look(idx);
         let speed = opts.speed_at(det.frequency_hz);
-        let read = best_iq(i, q, sample_rate, det.frequency_hz, look, &opts.prior, speed);
+        let read = best_iq(
+            i,
+            q,
+            sample_rate,
+            det.frequency_hz,
+            look,
+            &opts.prior,
+            speed,
+        );
         (read, look.sharp)
     });
     let mut channels = Vec::new();
@@ -898,7 +919,8 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
                             j != k && d.text.split_whitespace().any(|w| near_in_word(w, call))
                         }))
             };
-            let alone = !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2 && !twice(call));
+            let alone =
+                !calls[k].is_empty() && calls[k].iter().all(|call| votes(call) < 2 && !twice(call));
             let rival = calls
                 .iter()
                 .enumerate()
@@ -1395,8 +1417,7 @@ fn near_in_word(word: &str, call: &str) -> bool {
 /// Words of a copy that spell `call` another way: a plausible call a letter
 /// or two off it, not the call run into a K.
 fn spelled_other_ways(text: &str, call: &str) -> usize {
-    text
-        .split_whitespace()
+    text.split_whitespace()
         .filter(|word| {
             base_call(word) != base_call(call)
                 // `W8IXAAK` is the call run into a K, not another spelling.
@@ -1615,7 +1636,11 @@ mod tests {
         let noise = accept_channel(1, 900.0, read("E E EIT?M0E4 T E5I TEIE"), 1.0).unwrap();
         assert!(noise.callsigns.is_empty(), "{:?}", noise.callsigns);
         let unallocated = accept_channel(1, 900.0, read("CQ DE D1ADC D1ADC K"), 1.0).unwrap();
-        assert!(unallocated.callsigns.is_empty(), "{:?}", unallocated.callsigns);
+        assert!(
+            unallocated.callsigns.is_empty(),
+            "{:?}",
+            unallocated.callsigns
+        );
         let cq = accept_channel(1, 900.0, read("CQ TEST K1ABC K1ABC TEST"), 1.0).unwrap();
         assert_eq!(cq.callsigns, ["K1ABC"]);
     }
@@ -1703,7 +1728,11 @@ mod tests {
     fn a_loud_stations_splatter_copy_is_dropped() {
         let mut channels = vec![
             heard(600.0, 21.0, "CQ DE W1AMXY W1AMXY K"),
-            heard(800.0, 17.0, "CQ TEST DE K6AXSS K6AXSS CQ TEST DE K6AXSSK6AXSS"),
+            heard(
+                800.0,
+                17.0,
+                "CQ TEST DE K6AXSS K6AXSS CQ TEST DE K6AXSSK6AXSS",
+            ),
             heard(
                 995.0,
                 9.0,

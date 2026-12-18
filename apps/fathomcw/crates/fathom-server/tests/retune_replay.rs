@@ -303,13 +303,22 @@ fn a_station_tuned_away_from_is_not_published_again() {
     let late: Vec<String> = published
         .iter()
         .filter(|(t, spot)| *t > settled && band_of(spot.frequency_khz) == 40)
-        .map(|(t, spot)| format!("{t:5.1} s: {} at {:.1} kHz", spot.callsign, spot.frequency_khz))
+        .map(|(t, spot)| {
+            format!(
+                "{t:5.1} s: {} at {:.1} kHz",
+                spot.callsign, spot.frequency_khz
+            )
+        })
         .collect();
     let early = published
         .iter()
         .filter(|(t, spot)| *t <= AWAY_AT && band_of(spot.frequency_khz) == 40)
         .count();
-    assert!(early >= 2, "40 m was never copied:\n{}", listing(&published));
+    assert!(
+        early >= 2,
+        "40 m was never copied:\n{}",
+        listing(&published)
+    );
     assert!(
         late.is_empty(),
         "published after tuning away:\n{}\npublished:\n{}\n",

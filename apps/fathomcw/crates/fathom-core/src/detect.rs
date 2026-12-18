@@ -508,7 +508,10 @@ pub(crate) fn noise_floor(mut vals: Vec<f32>) -> f32 {
     // Split the bins into an empty and an occupied group on a log scale
     // (Otsu's method). Only a wide gap between the two means the audio was
     // filtered; plain noise across the whole band has no such gap.
-    let logs: Vec<f64> = vals.iter().map(|v| f64::from(v.max(1e-12)).log10()).collect();
+    let logs: Vec<f64> = vals
+        .iter()
+        .map(|v| f64::from(v.max(1e-12)).log10())
+        .collect();
     let n = logs.len();
     let total: f64 = logs.iter().sum();
     let mut below = 0.0;
@@ -866,7 +869,11 @@ mod tests {
         let mut audio = render_audio(&[], 8_000, 12.0, 0.05, 9);
         receiver_filter(&mut audio, 8_000.0, 200.0, 2_300.0);
         let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
-        assert!(found.len() <= 1, "{} noise carriers: {found:?}", found.len());
+        assert!(
+            found.len() <= 1,
+            "{} noise carriers: {found:?}",
+            found.len()
+        );
     }
 
     #[test]
@@ -877,7 +884,9 @@ mod tests {
         receiver_filter(&mut audio, 8_000.0, 200.0, 2_300.0);
         let found = detect_signals(&stft_real(&audio, 8_000), 1.0);
         assert!(
-            found.iter().any(|d| (d.frequency_hz - 1_100.0).abs() < 15.0),
+            found
+                .iter()
+                .any(|d| (d.frequency_hz - 1_100.0).abs() < 15.0),
             "{found:?}"
         );
     }
@@ -939,9 +948,19 @@ mod tests {
         // A loud, hard-keyed 36 WPM machine next to a 30 WPM paddle. On a
         // 48 kHz sound card the machine's keying sidebands, about 200 Hz either
         // side, must not come out as extra copies of the same station.
-        let mut fast = Station::new("CQ DE K6AXSS K6AXSS K CQ DE K6AXSS K6AXSS K", 2720.0, 36.0, 16.0);
+        let mut fast = Station::new(
+            "CQ DE K6AXSS K6AXSS K CQ DE K6AXSS K6AXSS K",
+            2720.0,
+            36.0,
+            16.0,
+        );
         fast.seed = 25;
-        let mut other = Station::new("CQ TEST DE K8AXLR K8AXLR CQ TEST DE K8AXLR", 2240.0, 30.0, 16.0);
+        let mut other = Station::new(
+            "CQ TEST DE K8AXLR K8AXLR CQ TEST DE K8AXLR",
+            2240.0,
+            30.0,
+            16.0,
+        );
         other.seed = 24;
         other.fist = crate::generate::Fist::Paddle;
         let mut stations = vec![fast, other];
@@ -950,7 +969,10 @@ mod tests {
     }
 
     fn freqs(found: &[Detection]) -> Vec<String> {
-        found.iter().map(|d| format!("{:.0} Hz", d.frequency_hz)).collect()
+        found
+            .iter()
+            .map(|d| format!("{:.0} Hz", d.frequency_hz))
+            .collect()
     }
 
     #[test]

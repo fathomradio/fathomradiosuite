@@ -297,7 +297,11 @@ impl LiveQueue {
     pub fn stats(&self) -> LagStats {
         let inner = self.inner.lock();
         let decoded = self.decoded.lock();
-        let peak = decoded.recent.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
+        let peak = decoded
+            .recent
+            .iter()
+            .map(|(_, ms)| *ms)
+            .fold(0.0f32, f32::max);
         LagStats {
             behind_sec: inner.queued as f32 / self.rate as f32,
             dropped_sec: inner.dropped_total as f32 / self.rate as f32,

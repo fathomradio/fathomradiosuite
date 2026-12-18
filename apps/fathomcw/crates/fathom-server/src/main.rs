@@ -16,9 +16,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
 use fathom_core::{
-    analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline, write_wav, Analysis,
-    AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger, DialChoice, DialReference, MasterList,
-    Monitor, MonitorConfig, QualityUpdate, SampleLayout, Sideband, Spot, Tune,
+    analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline,
+    write_wav, Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger,
+    DialChoice, DialReference, MasterList, Monitor, MonitorConfig, QualityUpdate, SampleLayout,
+    Sideband, Spot, Tune,
 };
 use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use fathom_server::audio::CaptureEvent;
@@ -598,11 +599,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             return serve(settings).await;
         }
-        Command::RigModels { search, rigctld_path } => {
+        Command::RigModels {
+            search,
+            rigctld_path,
+        } => {
             let (models, source) = fathom_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
             println!("# {} models from {source}", models.len());
             for row in fathom_rig::search_models(&models, search.as_deref().unwrap_or("")) {
-                println!("{:>6}  {:<24} {:<26} {}", row.id, row.maker, row.model, row.status);
+                println!(
+                    "{:>6}  {:<24} {:<26} {}",
+                    row.id, row.maker, row.model, row.status
+                );
             }
         }
     }
@@ -786,8 +793,14 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         rigctld_config: args.rigctld.clone(),
     });
     if args.psk_reporter {
-        match state.psk.configure(true, &args.call, &args.grid, &args.antenna) {
-            Ok(_) => println!("PSK Reporter on: reporting as {} in {}", args.call, args.grid),
+        match state
+            .psk
+            .configure(true, &args.call, &args.grid, &args.antenna)
+        {
+            Ok(_) => println!(
+                "PSK Reporter on: reporting as {} in {}",
+                args.call, args.grid
+            ),
             Err(err) => eprintln!("PSK Reporter stays off: {err}"),
         }
     }
@@ -1028,7 +1041,9 @@ fn decode_live(
         publish_live(state, update);
     }
     queue.note_decode(samples, started.elapsed(), channels);
-    state.decoder_threads.store(monitor.workers(), Ordering::Relaxed);
+    state
+        .decoder_threads
+        .store(monitor.workers(), Ordering::Relaxed);
 }
 
 /// The dial and tune audio arriving now is heard on.
@@ -1332,7 +1347,11 @@ fn service_cat_unlocked(state: &AppState) -> CatTick {
     if cat.link.as_ref() != Some(&link) {
         return CatTick::Retry;
     }
-    let ours = |cat: &CatSession| cat.radio.as_ref().map_or(true, |current| Arc::ptr_eq(current, &radio));
+    let ours = |cat: &CatSession| {
+        cat.radio
+            .as_ref()
+            .map_or(true, |current| Arc::ptr_eq(current, &radio))
+    };
     let hz = match hz {
         Ok(hz) => hz,
         Err(err) => {
@@ -1390,7 +1409,9 @@ fn next_delay(current: Duration) -> Duration {
 fn set_input(state: &AppState, kind: &str, status: &str, error: Option<String>) {
     let mut input = state.input.lock();
     if status == "running" && input.state != "running" {
-        state.running_since_ms.store(unix_now_ms(), Ordering::Relaxed);
+        state
+            .running_since_ms
+            .store(unix_now_ms(), Ordering::Relaxed);
     }
     input.kind = kind.into();
     input.state = status.into();
@@ -1457,7 +1478,9 @@ fn check_stall(state: &AppState) -> Option<Value> {
     if stalled.is_some() == was {
         return None;
     }
-    state.stall_reported.store(stalled.is_some(), Ordering::Relaxed);
+    state
+        .stall_reported
+        .store(stalled.is_some(), Ordering::Relaxed);
     let kind = state.input.lock().kind.clone();
     match stalled {
         Some(age) => tracing::warn!(
@@ -2170,8 +2193,8 @@ async fn set_frequency(
     let hz = body.frequency_hz;
     let state = Arc::clone(&state);
     tokio::task::spawn_blocking(move || tune_radio_hz(&state, hz))
-    .await
-    .map_err(|err| err.to_string())??;
+        .await
+        .map_err(|err| err.to_string())??;
     Ok(Json(json!({"ok": true, "frequencyHz": hz})))
 }
 
@@ -2227,7 +2250,10 @@ struct ClickBody {
 
 /// The operator clicked a call in the page. Loggers on the telnet port get
 /// the standard skimmer "Clicked on" line so they can fill their entry window.
-async fn click_call(State(state): State<Arc<AppState>>, Json(body): Json<ClickBody>) -> Json<Value> {
+async fn click_call(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ClickBody>,
+) -> Json<Value> {
     let sent = state
         .spots
         .send(fathom_telnet::click_line(&body.call, body.khz))
@@ -2455,7 +2481,9 @@ fn print_judged(spotter: &str, judged: &QualityUpdate) {
 fn report_rigctld(status: &fathom_rig::RigctldStatus) {
     let listen = status.listen.as_deref().unwrap_or("");
     match status.state.as_str() {
-        "external" => println!("rigctld already answers on {listen}; using it and starting nothing"),
+        "external" => {
+            println!("rigctld already answers on {listen}; using it and starting nothing")
+        }
         "running" => println!(
             "rigctld started on {listen} (pid {}, {})",
             status.pid.unwrap_or(0),
@@ -2637,7 +2665,12 @@ fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyD
         let cat = state.cat.lock();
         match cat.radio.clone() {
             Some(radio) => (radio, cat.frequency_hz),
-            None => return Err(cat.error.clone().unwrap_or_else(|| "No radio connected".into())),
+            None => {
+                return Err(cat
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "No radio connected".into()))
+            }
         }
     };
     let prefs = state.tune_prefs.lock().clone();
@@ -2646,8 +2679,7 @@ fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyD
         match target {
             QsyTarget::Dial(hz) => Ok(hz),
             QsyTarget::Station(station_hz) => {
-                let tune =
-                    tune_from_flags(pitch, &prefs.sideband, &prefs.dial_reference, mode)?;
+                let tune = tune_from_flags(pitch, &prefs.sideband, &prefs.dial_reference, mode)?;
                 Ok(tune.qsy_hz(station_hz))
             }
         }
@@ -2659,7 +2691,11 @@ fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyD
     )?;
     {
         let mut cat = state.cat.lock();
-        if cat.radio.as_ref().is_some_and(|current| Arc::ptr_eq(current, &radio)) {
+        if cat
+            .radio
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &radio))
+        {
             cat.frequency_hz = Some(done.dial_hz);
             if done.mode.is_some() {
                 cat.mode.clone_from(&done.mode);
@@ -2679,13 +2715,22 @@ fn tune_radio_hz(state: &AppState, hz: f64) -> Result<(), String> {
         let cat = state.cat.lock();
         match cat.radio.clone() {
             Some(radio) => radio,
-            None => return Err(cat.error.clone().unwrap_or_else(|| "No radio connected".into())),
+            None => {
+                return Err(cat
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "No radio connected".into()))
+            }
         }
     };
     radio.lock().set_frequency_hz(hz)?;
     {
         let mut cat = state.cat.lock();
-        if cat.radio.as_ref().is_some_and(|current| Arc::ptr_eq(current, &radio)) {
+        if cat
+            .radio
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &radio))
+        {
             cat.frequency_hz = Some(hz);
             cat.state = "connected".into();
         }
@@ -2978,7 +3023,10 @@ mod tests {
     fn qsy_waits_for_the_poller_instead_of_losing_the_radio() {
         let (port, sets) = slow_rigctld();
         let state = test_state();
-        state.cat.lock().link = Some(RadioLink::Rigctld { host: "127.0.0.1".into(), port });
+        state.cat.lock().link = Some(RadioLink::Rigctld {
+            host: "127.0.0.1".into(),
+            port,
+        });
         assert!(matches!(service_cat(&state), CatTick::Connected));
         let stop = Arc::new(AtomicBool::new(false));
         let poller = {
@@ -3135,7 +3183,7 @@ mod tests {
             last_sample_ms: AtomicU64::new(0),
             running_since_ms: AtomicU64::new(0),
             stall_reported: AtomicBool::new(false),
-        live_queue: Mutex::new(None),
+            live_queue: Mutex::new(None),
             psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
             psk_grid: Mutex::new(String::new()),
             psk_antenna: Mutex::new(String::new()),
@@ -3719,7 +3767,11 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), 14_024_400, "600 Hz below on CW");
         *state.tune.lock() = tune_from_flags(700.0, "lsb", "suppressed", None).unwrap();
         apply_skimmer_qsy(&state, 7_025_000.0).unwrap();
-        assert_eq!(rx.try_recv().unwrap(), 7_025_700, "LSB puts the center above");
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            7_025_700,
+            "LSB puts the center above"
+        );
     }
 
     /// With no radio and no rtl_tcp stream, a logger's QSY is refused, so the

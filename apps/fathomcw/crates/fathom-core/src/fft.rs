@@ -75,7 +75,11 @@ mod tests {
         fft(&mut re, &mut im);
         let mag = |i: usize| (re[i] * re[i] + im[i] * im[i]).sqrt();
         let peak = mag(k);
-        assert!(peak > mag(k + 2) * 20.0, "peak {peak} neighbor {}", mag(k + 2));
+        assert!(
+            peak > mag(k + 2) * 20.0,
+            "peak {peak} neighbor {}",
+            mag(k + 2)
+        );
         assert!(peak > mag(1) * 20.0);
     }
 }

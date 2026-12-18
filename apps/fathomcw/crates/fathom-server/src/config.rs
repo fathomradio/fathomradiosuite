@@ -324,11 +324,14 @@ pub fn resolve(
             .sensitivity
             .or(file.sensitivity)
             .unwrap_or(base.sensitivity),
-        noise_blanker: match cli.noise_blanker.as_deref().or(file.noise_blanker.as_deref()) {
+        noise_blanker: match cli
+            .noise_blanker
+            .as_deref()
+            .or(file.noise_blanker.as_deref())
+        {
             None => base.noise_blanker,
-            Some(text) => fathom_core::BlankerLevel::parse(text).ok_or_else(|| {
-                format!("noise_blanker {text:?}: use off, low, medium, or high")
-            })?,
+            Some(text) => fathom_core::BlankerLevel::parse(text)
+                .ok_or_else(|| format!("noise_blanker {text:?}: use off, low, medium, or high"))?,
         },
         squelch_db: cli.squelch_db.or(file.squelch_db).or(base.squelch_db),
         decode_workers: cli
@@ -405,7 +408,10 @@ pub fn resolve(
 
 /// The `[rigctld]` table with any `--rigctld-*` flags on top, when
 /// `start_rigctld` / `--start-rigctld` is on.
-fn managed_rigctld(cli: &ServeOverrides, file: &FileConfig) -> Result<Option<fathom_rig::RigctldConfig>, String> {
+fn managed_rigctld(
+    cli: &ServeOverrides,
+    file: &FileConfig,
+) -> Result<Option<fathom_rig::RigctldConfig>, String> {
     if !cli.start_rigctld.or(file.start_rigctld).unwrap_or(false) {
         return Ok(None);
     }
@@ -477,7 +483,10 @@ pub fn write_cat(path: &std::path::Path, cat: Option<&str>) -> Result<(), String
         .iter()
         .position(|line| line.trim_start().starts_with('['))
         .unwrap_or(lines.len());
-    if let Some(slot) = lines[..first_table].iter_mut().find(|line| is_cat_assignment(line)) {
+    if let Some(slot) = lines[..first_table]
+        .iter_mut()
+        .find(|line| is_cat_assignment(line))
+    {
         *slot = rendered;
     } else if first_table < lines.len() {
         // A new top-level key has to go before the first table.
@@ -620,7 +629,11 @@ mod tests {
         assert!(off.rigctld.is_none());
         assert!(off.cat.is_none());
 
-        let flag = ServeOverrides { start_rigctld: Some(true), rigctld_baud: Some(19200), ..ServeOverrides::default() };
+        let flag = ServeOverrides {
+            start_rigctld: Some(true),
+            rigctld_baud: Some(19200),
+            ..ServeOverrides::default()
+        };
         let on = resolve(&flag, &file, None).unwrap();
         let rig = on.rigctld.unwrap();
         assert_eq!(rig.model, 3073);
@@ -630,18 +643,30 @@ mod tests {
         assert_eq!(on.cat.as_deref(), Some("rigctld:127.0.0.1:4540"));
 
         // An explicit CAT link is kept.
-        let with_cat = ServeOverrides { cat: Some("rigctld:127.0.0.1:4540".into()), start_rigctld: Some(true), ..ServeOverrides::default() };
-        assert_eq!(resolve(&with_cat, &file, None).unwrap().cat.as_deref(), Some("rigctld:127.0.0.1:4540"));
+        let with_cat = ServeOverrides {
+            cat: Some("rigctld:127.0.0.1:4540".into()),
+            start_rigctld: Some(true),
+            ..ServeOverrides::default()
+        };
+        assert_eq!(
+            resolve(&with_cat, &file, None).unwrap().cat.as_deref(),
+            Some("rigctld:127.0.0.1:4540")
+        );
 
         // File switch, CLI model only.
         let file: FileConfig = toml::from_str("start-rigctld = true").unwrap();
-        let cli = ServeOverrides { rigctld_model: Some(1), ..ServeOverrides::default() };
+        let cli = ServeOverrides {
+            rigctld_model: Some(1),
+            ..ServeOverrides::default()
+        };
         let dummy = resolve(&cli, &file, None).unwrap();
         assert_eq!(dummy.rigctld.unwrap().model, 1);
         assert_eq!(dummy.cat.as_deref(), Some("rigctld:127.0.0.1:4532"));
 
         // Bad settings stop start-up with a reason.
-        let file: FileConfig = toml::from_str("start_rigctld = true\n[rigctld]\nmodel = 3073\ncivaddr = \"zz\"").unwrap();
+        let file: FileConfig =
+            toml::from_str("start_rigctld = true\n[rigctld]\nmodel = 3073\ncivaddr = \"zz\"")
+                .unwrap();
         let err = resolve(&ServeOverrides::default(), &file, None).unwrap_err();
         assert!(err.contains("CI-V"), "{err}");
     }
@@ -651,7 +676,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fathom-cat-table-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fathom.toml");
-        fs::write(&path, "audio = true\nstart_rigctld = true\n\n[rigctld]\nmodel = 1\n").unwrap();
+        fs::write(
+            &path,
+            "audio = true\nstart_rigctld = true\n\n[rigctld]\nmodel = 1\n",
+        )
+        .unwrap();
         write_cat(&path, Some("rigctld:127.0.0.1:4532")).unwrap();
         let file: FileConfig = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(file.cat.as_deref(), Some("rigctld:127.0.0.1:4532"));

@@ -146,7 +146,10 @@ impl CatWatch {
             return None;
         }
         let (reply_tx, reply_rx) = mpsc::channel();
-        self.inner.jobs.send(Job::Frequency { reply: reply_tx }).ok()?;
+        self.inner
+            .jobs
+            .send(Job::Frequency { reply: reply_tx })
+            .ok()?;
         reply_rx.recv_timeout(crate::IO_TIMEOUT * 2).ok().flatten()
     }
 

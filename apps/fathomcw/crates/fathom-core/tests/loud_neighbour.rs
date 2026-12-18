@@ -21,7 +21,12 @@ fn a_weak_station_beside_a_loud_one_is_copied() {
         );
         loud.seed = seed;
         loud.clicks = seed % 2 == 0;
-        let mut weak = Station::new("CQ W9AXYZ W9AXYZ TEST CQ W9AXYZ W9AXYZ TEST", 690.0, 20.0, 10.0);
+        let mut weak = Station::new(
+            "CQ W9AXYZ W9AXYZ TEST CQ W9AXYZ W9AXYZ TEST",
+            690.0,
+            20.0,
+            10.0,
+        );
         weak.seed = seed + 50;
         weak.start_sec = 0.6;
         let audio = render_audio(&[loud, weak], rate, 12.0, 0.02, 300 + seed);

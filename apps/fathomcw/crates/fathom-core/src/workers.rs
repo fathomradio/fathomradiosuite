@@ -37,7 +37,9 @@ impl Workers {
                 .thread_name(|k| format!("fathom-decode-{k}"))
                 .build()
                 .ok();
-            let count = pool.as_ref().map_or(1, rayon::ThreadPool::current_num_threads);
+            let count = pool
+                .as_ref()
+                .map_or(1, rayon::ThreadPool::current_num_threads);
             Self { count, pool }
         }
         #[cfg(target_arch = "wasm32")]
@@ -89,7 +91,9 @@ impl Default for Workers {
 
 impl std::fmt::Debug for Workers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Workers").field("count", &self.count).finish()
+        f.debug_struct("Workers")
+            .field("count", &self.count)
+            .finish()
     }
 }
 
@@ -132,7 +136,10 @@ where
     {
         use rayon::prelude::*;
         if count > 1 && rayon::current_num_threads() > 1 {
-            return (0..count).into_par_iter().map_init(&init, |s, k| work(s, k)).collect();
+            return (0..count)
+                .into_par_iter()
+                .map_init(&init, |s, k| work(s, k))
+                .collect();
         }
     }
     let mut scratch = init();

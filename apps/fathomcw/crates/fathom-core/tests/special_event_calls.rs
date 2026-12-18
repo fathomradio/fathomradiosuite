@@ -83,13 +83,18 @@ fn every_shape_is_a_plausible_call() {
 fn shapes_close_to_these_stay_noise() {
     for noise in [
         // Two digits after a letter that is no country block.
-        "K12ABC", "W10X", "N55AA",
+        "K12ABC",
+        "W10X",
+        "N55AA",
         // A report run into letters.
-        "K599K", "TU599K",
+        "K599K",
+        "TU599K",
         // A long word without a Canadian prefix, or without a digit.
-        "DL1AMXTEST", "VXAMXTEST",
+        "DL1AMXTEST",
+        "VXAMXTEST",
         // Too many digits, or a run of one letter.
-        "W10000AMX", "VX3EEEEEE",
+        "W10000AMX",
+        "VX3EEEEEE",
     ] {
         assert!(!is_plausible_callsign(noise), "{noise}");
     }
@@ -154,6 +159,9 @@ fn long_event_calls_are_copied_from_audio() {
         station.start_sec = 0.5;
         let audio = render_audio(&[station], 8_000, 14.0, 0.02, 7);
         let spots = analyze_audio(&audio, 8_000, &AnalyzeOptions::default()).spots;
-        assert!(spots.iter().any(|spot| spot.callsign == call), "{call}: {spots:?}");
+        assert!(
+            spots.iter().any(|spot| spot.callsign == call),
+            "{call}: {spots:?}"
+        );
     }
 }
