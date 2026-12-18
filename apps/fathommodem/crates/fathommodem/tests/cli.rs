@@ -76,6 +76,24 @@ fn rx_reports_nothing_in_silence() {
 }
 
 #[test]
+fn radio_rejects_missing_and_placeholder_calls_before_opening_audio() {
+    let args = ["serve", "--audio", "missing-device", "--ptt", "vox"];
+    let missing = run(&args);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8(missing.stderr)
+        .unwrap()
+        .contains("requires --call"));
+
+    let mut placeholder = args.to_vec();
+    placeholder.extend(["--call", "n0call/P"]);
+    let output = run(&placeholder);
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr)
+        .unwrap()
+        .contains("N0CALL is for --sim"));
+}
+
+#[test]
 fn serve_needs_a_radio_or_the_simulator_and_binds_to_localhost() {
     let output = run(&["serve"]);
     assert_eq!(output.status.code(), Some(2));
@@ -84,7 +102,7 @@ fn serve_needs_a_radio_or_the_simulator_and_binds_to_localhost() {
         message.contains("--sim") && message.contains("--ptt"),
         "{message}"
     );
-    let output = run(&["serve", "--audio", "default"]);
+    let output = run(&["serve", "--audio", "default", "--call", "K1AMXT"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8(output.stderr).unwrap().contains("--ptt"));
     let output = run(&["serve", "--sim", "--ptt", "vox"]);
@@ -455,7 +473,7 @@ fn serve_stops_on_sigterm_with_a_closed_stderr() {
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_fathommodem"))
         .args([
-            "serve", "--audio", "null", "--ptt", "vox", "--port", "0", "--call", "N0CALL",
+            "serve", "--audio", "null", "--ptt", "vox", "--port", "0", "--call", "K1AMXT",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
