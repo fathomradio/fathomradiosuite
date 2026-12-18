@@ -1,7 +1,7 @@
-# Contribution workflow
+# FathomSDR
 
-Read the architecture and roadmap in docs before changing behavior. Open or find a tracking issue before coding. Cross-link work in other suite repositories. Update the issue with decisions, test results and outstanding work before handoff.
+Keep receiver planning in `crates/fathomsdr-core` and argument handling in `crates/fathomsdr-cli`. Test capture edges, channel overlap and signed offsets with synthetic inputs.
 
-Work on a topic branch. Run the checks in README.md, test the CLI example and review the diff. Open a ready-for-review pull request against main after verification. Link the issue, describe behavior and list tests, operating system and untested hardware. Leave merging to the maintainer.
+Keep the CLI usable offline. Tests and previews never access hardware. The station owner controls radio access, motion and transmission.
 
-Use original MIT-compatible implementations from documented specifications. Keep fixtures synthetic or redistributable. Reuse the shared station API, UI, map and DSP contracts when available. Keep local use independent of network services. Never access hardware from a preview or test. Keep radio, motion and transmit authority with the station owner.
+Follow [the workflow](CONTRIBUTING.md#workflow) starting with the tracking issue. Follow the repository’s licensing and fixture rules. Use the closest existing test to check the change, then run the [pre-PR checks](CONTRIBUTING.md#local-verification). Report what changed, what passed and what remains unverified.

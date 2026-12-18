@@ -2,7 +2,7 @@
 
 Plan multiple virtual receivers inside one complex I/Q capture. This offline CLI checks channel placement and reports signed frequency offsets. Device capture, demodulation and a desktop UI are planned.
 
-Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](AGENTS.md).
+Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
 ## Try it
 
