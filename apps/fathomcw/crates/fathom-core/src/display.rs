@@ -137,8 +137,8 @@ impl Plan {
 
     fn run(&self, re: &mut [f32], im: &mut [f32]) {
         let n = self.n;
-        for i in 0..n {
-            let j = self.rev[i] as usize;
+        for (i, &reverse) in self.rev.iter().take(n).enumerate() {
+            let j = reverse as usize;
             if i < j {
                 re.swap(i, j);
                 im.swap(i, j);
@@ -652,7 +652,7 @@ impl DisplayFft {
             let snr = self.band_snr(band);
             self.snr.push(snr);
         }
-        if self.group > 1 && self.rows % 4 == 0 {
+        if self.group > 1 && self.rows.is_multiple_of(4) {
             self.measure_group_bias();
         }
         self.nr.run(&mut self.power);

@@ -108,7 +108,7 @@ fn fsk(x: &mut [f32], base_hz: f32, amp: f32, seed: u64) {
     let mut phase = 0.0f32;
     let mut tone = 0usize;
     for (i, v) in x.iter_mut().enumerate().skip(start) {
-        if (i - start) % symbol == 0 {
+        if (i - start).is_multiple_of(symbol) {
             tone = (rng.uniform() * 8.0) as usize % 8;
         }
         let f = base_hz + 6.25 * tone as f32;

@@ -57,6 +57,150 @@ struct Cli {
     command: Command,
 }
 
+#[derive(clap::Args)]
+struct ServeArgs {
+    /// TOML file. When omitted, `/etc/fathom.toml` is used if it exists.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Open the HTTP port: the web page, `/ws`, and the API. Off by default.
+    /// `--browser false` turns off a config-file `browser = true`.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    browser: Option<bool>,
+    /// Default 127.0.0.1:8787.
+    #[arg(long)]
+    http: Option<SocketAddr>,
+    /// Default 127.0.0.1:7300.
+    #[arg(long)]
+    telnet: Option<SocketAddr>,
+    /// Default web/dist.
+    #[arg(long)]
+    web: Option<PathBuf>,
+    #[arg(long)]
+    wav: Option<PathBuf>,
+    /// Default 7000.
+    #[arg(long)]
+    dial_khz: Option<f64>,
+    /// Default N0CALL.
+    #[arg(long)]
+    call: Option<String>,
+    /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port.
+    /// With --start-rigctld it defaults to that rigctld's address.
+    #[arg(long)]
+    cat: Option<String>,
+    /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    audio: Option<bool>,
+    /// Optional substring, e.g. "USB Audio CODEC".
+    #[arg(long)]
+    audio_device: Option<String>,
+    /// Read signed 16-bit little-endian mono PCM from stdin.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    raw_s16: Option<bool>,
+    /// Default 8000.
+    #[arg(long)]
+    sample_rate: Option<u32>,
+    /// rtl_tcp host:port. IQ is decimated to 24 kHz around the center.
+    #[arg(long)]
+    rtl_tcp: Option<String>,
+    /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
+    #[arg(long)]
+    center_hz: Option<u64>,
+    /// Default 240000.
+    #[arg(long)]
+    rtl_rate: Option<u32>,
+    /// Tuner gain in dB. Omit for automatic gain.
+    #[arg(long)]
+    rtl_gain: Option<f32>,
+    /// RTL2832 AGC. `--rtl-agc false` turns it off.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    rtl_agc: Option<bool>,
+    /// Direct sampling: 0 off, 1 I, 2 Q. Default 2.
+    #[arg(long)]
+    rtl_direct: Option<u8>,
+    /// Frequency correction in ppm.
+    #[arg(long)]
+    rtl_ppm: Option<i32>,
+    /// Detector openness. 1.0 is normal.
+    #[arg(long)]
+    sensitivity: Option<f32>,
+    /// Impulse noise blanker: off, low, medium, high. Default off.
+    #[arg(long)]
+    noise_blanker: Option<String>,
+    /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
+    #[arg(long)]
+    squelch_db: Option<f32>,
+    /// Decoder threads. Default 0: one per core less one.
+    #[arg(long)]
+    decode_workers: Option<usize>,
+    /// Sound-card sample rate. Omit for the device default.
+    #[arg(long)]
+    audio_rate: Option<u32>,
+    /// tracing level: error, warn, info, debug, trace. Default info.
+    #[arg(long)]
+    log_level: Option<String>,
+    /// Append structured logs to this file as well as stderr.
+    #[arg(long)]
+    log_file: Option<PathBuf>,
+    /// Sidetone, hertz. Default 600.
+    #[arg(long)]
+    pitch_hz: Option<f64>,
+    /// cw, cw-r, usb, lsb, or auto (follow the radio mode, otherwise CW). Default auto.
+    #[arg(long)]
+    sideband: Option<String>,
+    /// auto, carrier, or suppressed. Default auto.
+    #[arg(long)]
+    dial_reference: Option<String>,
+    /// Default 2.
+    #[arg(long)]
+    copies: Option<u32>,
+    /// Default 1.
+    #[arg(long)]
+    master_copies: Option<u32>,
+    /// Default 600.
+    #[arg(long)]
+    confirm_secs: Option<u64>,
+    /// Default 0.2.
+    #[arg(long)]
+    confirm_khz: Option<f64>,
+    #[arg(long)]
+    master_scp: Option<PathBuf>,
+    #[arg(long)]
+    telnet_password: Option<String>,
+    #[arg(long)]
+    grid: Option<String>,
+    #[arg(long)]
+    qth: Option<String>,
+    /// Upload confirmed spots to PSK Reporter (needs --call and --grid). Off by default.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    psk_reporter: Option<bool>,
+    /// Antenna description PSK Reporter shows, e.g. "Inverted V".
+    #[arg(long)]
+    antenna: Option<String>,
+    /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
+    #[arg(long)]
+    api_token: Option<String>,
+    /// Start and supervise a rigctld for the radio (settings from the
+    /// config file's [rigctld] table and the --rigctld-* flags). If a
+    /// rigctld already answers on its listen address, that one is used.
+    /// Off by default.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    start_rigctld: Option<bool>,
+    /// Hamlib model number for the managed rigctld (`fathom rig-models` lists them).
+    #[arg(long)]
+    rigctld_model: Option<u32>,
+    /// Radio port for the managed rigctld: a serial port (/dev/ttyUSB0,
+    /// COM3) or host:port of a radio on the network.
+    #[arg(long)]
+    rigctld_device: Option<String>,
+    /// Serial speed for the managed rigctld, in bits per second. Omit for
+    /// the model's default.
+    #[arg(long)]
+    rigctld_baud: Option<u32>,
+    /// The rigctld program. Omit to look in PATH and the usual install folders.
+    #[arg(long)]
+    rigctld_path: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Write the built-in mixed-fist passband to a WAV file.
@@ -96,148 +240,7 @@ enum Command {
     /// Serve a telnet spot port, an optional live source, and (with `--browser`) the web UI.
     ///
     /// Omitted flags come from `--config` or `/etc/fathom.toml`, then from the built-in defaults.
-    Serve {
-        /// TOML file. When omitted, `/etc/fathom.toml` is used if it exists.
-        #[arg(long)]
-        config: Option<PathBuf>,
-        /// Open the HTTP port: the web page, `/ws`, and the API. Off by default.
-        /// `--browser false` turns off a config-file `browser = true`.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        browser: Option<bool>,
-        /// Default 127.0.0.1:8787.
-        #[arg(long)]
-        http: Option<SocketAddr>,
-        /// Default 127.0.0.1:7300.
-        #[arg(long)]
-        telnet: Option<SocketAddr>,
-        /// Default web/dist.
-        #[arg(long)]
-        web: Option<PathBuf>,
-        #[arg(long)]
-        wav: Option<PathBuf>,
-        /// Default 7000.
-        #[arg(long)]
-        dial_khz: Option<f64>,
-        /// Default N0CALL.
-        #[arg(long)]
-        call: Option<String>,
-        /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port.
-        /// With --start-rigctld it defaults to that rigctld's address.
-        #[arg(long)]
-        cat: Option<String>,
-        /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        audio: Option<bool>,
-        /// Optional substring, e.g. "USB Audio CODEC".
-        #[arg(long)]
-        audio_device: Option<String>,
-        /// Read signed 16-bit little-endian mono PCM from stdin.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        raw_s16: Option<bool>,
-        /// Default 8000.
-        #[arg(long)]
-        sample_rate: Option<u32>,
-        /// rtl_tcp host:port. IQ is decimated to 24 kHz around the center.
-        #[arg(long)]
-        rtl_tcp: Option<String>,
-        /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
-        #[arg(long)]
-        center_hz: Option<u64>,
-        /// Default 240000.
-        #[arg(long)]
-        rtl_rate: Option<u32>,
-        /// Tuner gain in dB. Omit for automatic gain.
-        #[arg(long)]
-        rtl_gain: Option<f32>,
-        /// RTL2832 AGC. `--rtl-agc false` turns it off.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        rtl_agc: Option<bool>,
-        /// Direct sampling: 0 off, 1 I, 2 Q. Default 2.
-        #[arg(long)]
-        rtl_direct: Option<u8>,
-        /// Frequency correction in ppm.
-        #[arg(long)]
-        rtl_ppm: Option<i32>,
-        /// Detector openness. 1.0 is normal.
-        #[arg(long)]
-        sensitivity: Option<f32>,
-        /// Impulse noise blanker: off, low, medium, high. Default off.
-        #[arg(long)]
-        noise_blanker: Option<String>,
-        /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
-        #[arg(long)]
-        squelch_db: Option<f32>,
-        /// Decoder threads. Default 0: one per core less one.
-        #[arg(long)]
-        decode_workers: Option<usize>,
-        /// Sound-card sample rate. Omit for the device default.
-        #[arg(long)]
-        audio_rate: Option<u32>,
-        /// tracing level: error, warn, info, debug, trace. Default info.
-        #[arg(long)]
-        log_level: Option<String>,
-        /// Append structured logs to this file as well as stderr.
-        #[arg(long)]
-        log_file: Option<PathBuf>,
-        /// Sidetone, hertz. Default 600.
-        #[arg(long)]
-        pitch_hz: Option<f64>,
-        /// cw, cw-r, usb, lsb, or auto (follow the radio mode, otherwise CW). Default auto.
-        #[arg(long)]
-        sideband: Option<String>,
-        /// auto, carrier, or suppressed. Default auto.
-        #[arg(long)]
-        dial_reference: Option<String>,
-        /// Default 2.
-        #[arg(long)]
-        copies: Option<u32>,
-        /// Default 1.
-        #[arg(long)]
-        master_copies: Option<u32>,
-        /// Default 600.
-        #[arg(long)]
-        confirm_secs: Option<u64>,
-        /// Default 0.2.
-        #[arg(long)]
-        confirm_khz: Option<f64>,
-        #[arg(long)]
-        master_scp: Option<PathBuf>,
-        #[arg(long)]
-        telnet_password: Option<String>,
-        #[arg(long)]
-        grid: Option<String>,
-        #[arg(long)]
-        qth: Option<String>,
-        /// Upload confirmed spots to PSK Reporter (needs --call and --grid). Off by default.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        psk_reporter: Option<bool>,
-        /// Antenna description PSK Reporter shows, e.g. "Inverted V".
-        #[arg(long)]
-        antenna: Option<String>,
-        /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
-        #[arg(long)]
-        api_token: Option<String>,
-        /// Start and supervise a rigctld for the radio (settings from the
-        /// config file's [rigctld] table and the --rigctld-* flags). If a
-        /// rigctld already answers on its listen address, that one is used.
-        /// Off by default.
-        #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
-        start_rigctld: Option<bool>,
-        /// Hamlib model number for the managed rigctld (`fathom rig-models` lists them).
-        #[arg(long)]
-        rigctld_model: Option<u32>,
-        /// Radio port for the managed rigctld: a serial port (/dev/ttyUSB0,
-        /// COM3) or host:port of a radio on the network.
-        #[arg(long)]
-        rigctld_device: Option<String>,
-        /// Serial speed for the managed rigctld, in bits per second. Omit for
-        /// the model's default.
-        #[arg(long)]
-        rigctld_baud: Option<u32>,
-        /// The rigctld program. Omit to look in PATH and the usual install folders.
-        #[arg(long)]
-        rigctld_path: Option<String>,
-    },
+    Serve(Box<ServeArgs>),
     /// List the radio models the installed Hamlib supports.
     RigModels {
         /// Only rows whose maker or model contains this text.
@@ -497,54 +500,55 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 CopyLedger::default().observe(&analysis.spots, unix_now(), &master, &confirm);
             print_judged(&call, &judged);
         }
-        Command::Serve {
-            config,
-            browser,
-            http,
-            telnet,
-            web,
-            wav,
-            dial_khz,
-            call,
-            cat,
-            audio,
-            audio_device,
-            raw_s16,
-            sample_rate,
-            rtl_tcp,
-            center_hz,
-            rtl_rate,
-            rtl_gain,
-            rtl_agc,
-            rtl_direct,
-            rtl_ppm,
-            sensitivity,
-            noise_blanker,
-            squelch_db,
-            decode_workers,
-            audio_rate,
-            log_level,
-            log_file,
-            pitch_hz,
-            sideband,
-            dial_reference,
-            copies,
-            master_copies,
-            confirm_secs,
-            confirm_khz,
-            master_scp,
-            telnet_password,
-            grid,
-            qth,
-            api_token,
-            psk_reporter,
-            antenna,
-            start_rigctld,
-            rigctld_model,
-            rigctld_device,
-            rigctld_baud,
-            rigctld_path,
-        } => {
+        Command::Serve(args) => {
+            let ServeArgs {
+                config,
+                browser,
+                http,
+                telnet,
+                web,
+                wav,
+                dial_khz,
+                call,
+                cat,
+                audio,
+                audio_device,
+                raw_s16,
+                sample_rate,
+                rtl_tcp,
+                center_hz,
+                rtl_rate,
+                rtl_gain,
+                rtl_agc,
+                rtl_direct,
+                rtl_ppm,
+                sensitivity,
+                noise_blanker,
+                squelch_db,
+                decode_workers,
+                audio_rate,
+                log_level,
+                log_file,
+                pitch_hz,
+                sideband,
+                dial_reference,
+                copies,
+                master_copies,
+                confirm_secs,
+                confirm_khz,
+                master_scp,
+                telnet_password,
+                grid,
+                qth,
+                api_token,
+                psk_reporter,
+                antenna,
+                start_rigctld,
+                rigctld_model,
+                rigctld_device,
+                rigctld_baud,
+                rigctld_path,
+            } = *args;
             let (file, config_path) = config::load_config(config)?;
             let settings = config::resolve(
                 &ServeOverrides {
@@ -961,7 +965,7 @@ fn router(state: Arc<AppState>, web: PathBuf) -> Router {
 }
 
 fn current_tune(state: &AppState, complex: bool) -> Tune {
-    let mut tune = state.tune.lock().clone();
+    let mut tune = *state.tune.lock();
     tune.source = if complex {
         BandSource::Iq
     } else {
@@ -1350,7 +1354,7 @@ fn service_cat_unlocked(state: &AppState) -> CatTick {
     let ours = |cat: &CatSession| {
         cat.radio
             .as_ref()
-            .map_or(true, |current| Arc::ptr_eq(current, &radio))
+            .is_none_or(|current| Arc::ptr_eq(current, &radio))
     };
     let hz = match hz {
         Ok(hz) => hz,
@@ -1970,11 +1974,7 @@ fn note_audio(
             audio.sample_rate = Some(rate);
         }
     }
-    let kind = if device.is_empty() {
-        "audio input"
-    } else {
-        "audio input"
-    };
+    let kind = "audio input";
     set_input(
         state,
         kind,
@@ -3289,7 +3289,7 @@ mod tests {
             .filter_map(|spot| spot["callsign"].as_str())
             .collect();
         assert!(
-            calls.iter().any(|call| *call == "K8AXLR"),
+            calls.contains(&"K8AXLR"),
             "expected the upload to decode K8AXLR, got {value}"
         );
         assert!(

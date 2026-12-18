@@ -1075,8 +1075,7 @@ mod tests {
                 thread::spawn(move || {
                     let mut buf = [0_u8; 64];
                     let mut asked = 0;
-                    loop {
-                        let Ok(got) = sock.read(&mut buf) else { break };
+                    while let Ok(got) = sock.read(&mut buf) {
                         if got == 0 {
                             break;
                         }

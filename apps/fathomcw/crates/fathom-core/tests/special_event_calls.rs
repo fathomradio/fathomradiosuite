@@ -155,7 +155,7 @@ fn the_cluster_line_carries_each_call_whole() {
 #[test]
 fn long_event_calls_are_copied_from_audio() {
     for call in ["VX3AMXTEST", "CF150AMX"] {
-        let mut station = Station::new(&format!("CQ TEST {call} {call} TEST"), 700.0, 24.0, 20.0);
+        let mut station = Station::new(format!("CQ TEST {call} {call} TEST"), 700.0, 24.0, 20.0);
         station.start_sec = 0.5;
         let audio = render_audio(&[station], 8_000, 14.0, 0.02, 7);
         let spots = analyze_audio(&audio, 8_000, &AnalyzeOptions::default()).spots;

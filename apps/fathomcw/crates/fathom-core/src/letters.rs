@@ -338,7 +338,7 @@ fn read_bins(n: usize, mark: impl Fn(usize, usize) -> f64, tree: &Tree) -> Read 
             let (lo, hi, nominal) = if tree.dah[node] { dah } else { dit };
             let parent = tree.parent[node];
             let mut best = (none, 0u32);
-            for len in lo..=hi.min(t) {
+            for (len, &score) in scored.iter().enumerate().take(hi.min(t) + 1).skip(lo) {
                 let s = t - len;
                 let from = if parent == 0 {
                     root[s]
@@ -348,7 +348,7 @@ fn read_bins(n: usize, mark: impl Fn(usize, usize) -> f64, tree: &Tree) -> Read 
                 if from == none {
                     continue;
                 }
-                let v = from + scored[len] - cost(len, nominal, LENGTH_COST);
+                let v = from + score - cost(len, nominal, LENGTH_COST);
                 if v > best.0 {
                     best = (v, s as u32);
                 }
@@ -626,8 +626,8 @@ fn line_up(mine: &[Letter], theirs: &[Letter]) -> Option<(usize, i64)> {
     for (i, row) in cost.iter_mut().enumerate() {
         row[0] = i;
     }
-    for j in 0..=t {
-        cost[0][j] = j;
+    for (j, cell) in cost[0].iter_mut().enumerate().take(t + 1) {
+        *cell = j;
     }
     for i in 1..=m {
         for j in 1..=t {
@@ -754,7 +754,7 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
                 }
             }
         }
-        found.sort_by(|x, y| y.0.cmp(&x.0));
+        found.sort_by_key(|x| std::cmp::Reverse(x.0));
         // The reference read may have missed a letter at either end, or
         // split one off: read a letter's room either side, and keep the
         // word that sits on the reference.
@@ -799,8 +799,8 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
             let mut moved = false;
             if rounds < REPEAT_SHIFT_ROUNDS {
                 rounds += 1;
-                for k in 1..members.len() {
-                    let at = members[k];
+                for member in members.iter_mut().skip(1) {
+                    let at = *member;
                     let mut best = (on(at, &read.marks), at);
                     for cand in at.saturating_sub(REPEAT_SHIFT_BINS)..=at + REPEAT_SHIFT_BINS {
                         if cand + span > n {
@@ -812,7 +812,7 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
                         }
                     }
                     if best.1 != at {
-                        members[k] = best.1;
+                        *member = best.1;
                         moved = true;
                     }
                 }

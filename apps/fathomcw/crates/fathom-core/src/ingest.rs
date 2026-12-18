@@ -27,7 +27,7 @@ impl Recording {
             SampleLayout::Iq => {
                 let mut i = Vec::with_capacity(self.samples.len() / 2);
                 let mut q = Vec::with_capacity(self.samples.len() / 2);
-                for frame in self.samples.chunks_exact(2) {
+                for frame in self.samples.as_chunks::<2>().0 {
                     i.push(frame[0]);
                     q.push(frame[1]);
                 }
@@ -90,7 +90,7 @@ fn load_auto(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
     #[cfg(feature = "codecs")]
     {
         let _ = sample_rate;
-        return decode_symphonia(bytes);
+        decode_symphonia(bytes)
     }
     #[cfg(not(feature = "codecs"))]
     {
@@ -124,7 +124,9 @@ fn require_rate(sample_rate: u32) -> Result<u32, String> {
 fn raw_s16(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
     let rate = require_rate(sample_rate)?;
     let samples = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
         .collect();
     Ok(Recording {
@@ -138,8 +140,10 @@ fn raw_s16(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
 fn raw_f32(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
     let rate = require_rate(sample_rate)?;
     let samples = bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
         .collect();
     Ok(Recording {
         sample_rate: rate,
@@ -166,8 +170,10 @@ fn raw_u8(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
 fn iq_f32(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
     let rate = require_rate(sample_rate)?;
     let samples = bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
         .collect();
     Ok(Recording {
         sample_rate: rate,
@@ -180,7 +186,9 @@ fn iq_f32(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
 fn iq_s16(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
     let rate = require_rate(sample_rate)?;
     let samples = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
         .collect();
     Ok(Recording {

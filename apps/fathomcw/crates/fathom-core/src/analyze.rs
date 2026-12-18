@@ -900,7 +900,7 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
         let total = score
             .saturating_add(AGREE_BONUS * agree)
             .saturating_add(text_agree);
-        if best.map_or(true, |(b, _)| total > b) {
+        if best.is_none_or(|(b, _)| total > b) {
             best = Some((total, k));
         }
     }

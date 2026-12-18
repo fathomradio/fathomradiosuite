@@ -69,8 +69,8 @@ mod tests {
         let k = 40usize;
         let mut re = vec![0.0; n];
         let mut im = vec![0.0; n];
-        for i in 0..n {
-            re[i] = (2.0 * PI * k as f32 * i as f32 / n as f32).cos();
+        for (i, value) in re.iter_mut().enumerate() {
+            *value = (2.0 * PI * k as f32 * i as f32 / n as f32).cos();
         }
         fft(&mut re, &mut im);
         let mag = |i: usize| (re[i] * re[i] + im[i] * im[i]).sqrt();

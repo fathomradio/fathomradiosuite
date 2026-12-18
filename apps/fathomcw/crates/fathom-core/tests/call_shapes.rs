@@ -6,7 +6,7 @@ use fathom_core::{analyze_audio, render_audio, AnalyzeOptions, Station};
 #[test]
 fn letter_digit_digit_calls_are_spotted() {
     for call in ["S50X", "T88XB", "E77XA"] {
-        let mut station = Station::new(&format!("CQ DE {call} {call} K"), 700.0, 22.0, 20.0);
+        let mut station = Station::new(format!("CQ DE {call} {call} K"), 700.0, 22.0, 20.0);
         station.start_sec = 0.5;
         let audio = render_audio(&[station], 8_000, 12.0, 0.02, 11);
         let spots = analyze_audio(&audio, 8_000, &AnalyzeOptions::default()).spots;

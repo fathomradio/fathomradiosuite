@@ -1133,9 +1133,8 @@ fn viterbi_once(env: &[f32], rate_hz: f32, dit_sec: f32) -> Option<SoftRead> {
     for kind in 0..2 {
         prev[at(kind, 0)] = emit_cost(bins[0], kind == 1, on, off);
     }
-    for t in 1..n {
+    for (t, &sample) in bins.iter().enumerate().take(n).skip(1) {
         cur.fill(f32::MAX);
-        let sample = bins[t];
         for kind in 0..2 {
             let emission = emit_cost(sample, kind == 1, on, off);
             for d in 1..MAX_BINS {
@@ -1535,290 +1534,6 @@ fn active_bounds(env: &[f32], rate_hz: f32) -> (usize, usize) {
     (first.saturating_sub(pad), (last + 1 + pad).min(env.len()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn perfect_square_envelope_roundtrips() {
-        // Build a square envelope for "CQ DE W1AMXY" at 20 WPM, 1000 Hz envelope rate.
-        let rate = 1000.0f32;
-        let unit = (1.2 / 20.0 * rate).round() as usize; // 60 samples
-        let morse = crate::morse::encode_morse("CQ DE W1AMXY");
-        let mut env = Vec::new();
-        // Leading silence so the first element is not glued to t=0.
-        env.extend(std::iter::repeat(0.0).take(unit * 4));
-        for token in morse.split(' ') {
-            if token == "/" {
-                env.extend(std::iter::repeat(0.0).take(unit * 4));
-                continue;
-            }
-            let symbols: Vec<char> = token.chars().collect();
-            for (i, sym) in symbols.iter().enumerate() {
-                let n = if *sym == '-' { unit * 3 } else { unit };
-                env.extend(std::iter::repeat(1.0).take(n));
-                if i + 1 != symbols.len() {
-                    env.extend(std::iter::repeat(0.0).take(unit));
-                }
-            }
-            env.extend(std::iter::repeat(0.0).take(unit * 3));
-        }
-        env.extend(std::iter::repeat(0.0).take(unit * 8));
-        let decoded = decode_envelope_window(&env, rate, 1.2);
-        assert_eq!(decoded.text, "CQ DE W1AMXY", "wpm {}", decoded.wpm);
-        assert!((decoded.wpm - 20.0).abs() < 2.0, "wpm {}", decoded.wpm);
-    }
-
-    #[test]
-    fn farnsworth_letter_gaps_stay_inside_the_word() {
-        // 15 WPM characters, with the pauses stretched the way a 5 WPM
-        // Farnsworth tape does: about 1.5 s between letters and 3.5 s between words.
-        let rate = 1000.0f32;
-        let dit = 80usize;
-        let mut env = vec![0.0; dit * 4];
-        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
-            let symbols: Vec<char> = pattern.chars().collect();
-            for (i, sym) in symbols.iter().enumerate() {
-                let n = if *sym == '-' { dit * 3 } else { dit };
-                env.extend(std::iter::repeat(1.0).take(n));
-                if i + 1 != symbols.len() {
-                    env.extend(std::iter::repeat(0.0).take(dit));
-                }
-            }
-            env.extend(std::iter::repeat(0.0).take(gap));
-        };
-        // N O W, then a word gap, then 5.
-        paint(&mut env, "-.", dit * 19);
-        paint(&mut env, "---", dit * 19);
-        paint(&mut env, ".--", dit * 44);
-        paint(&mut env, ".....", dit * 8);
-        let decoded = decode_envelope_window(&env, rate, 1.2);
-        assert_eq!(decoded.text, "NOW 5", "{}", decoded.text);
-    }
-
-    #[test]
-    fn farnsworth_single_dit_stays_an_e() {
-        // A long threshold window can miss an 80 ms dit, turning "TEXT" into
-        // "T XT" and gluing the two dits of "I" into "T".
-        let rate = 1000.0f32;
-        let dit = 80usize;
-        let mut env = vec![0.0; dit * 4];
-        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
-            let symbols: Vec<char> = pattern.chars().collect();
-            for (i, sym) in symbols.iter().enumerate() {
-                let n = if *sym == '-' { dit * 3 } else { dit };
-                env.extend(std::iter::repeat(1.0).take(n));
-                if i + 1 != symbols.len() {
-                    env.extend(std::iter::repeat(0.0).take(dit));
-                }
-            }
-            env.extend(std::iter::repeat(0.0).take(gap));
-        };
-        let letter = dit * 19;
-        paint(&mut env, "-", letter);
-        paint(&mut env, ".", letter);
-        paint(&mut env, "-..-", letter);
-        paint(&mut env, "-", dit * 44);
-        paint(&mut env, "..", letter);
-        paint(&mut env, "...", dit * 8);
-        let decoded = decode_envelope_window(&env, rate, 1.2);
-        assert_eq!(decoded.text, "TEXT IS", "{}", decoded.text);
-    }
-
-    #[test]
-    fn mend_joins_a_split_dah_but_not_two_elements() {
-        // A fade nicked a dah: 150 + 10 + 140 ms is one 300 ms element.
-        let split = vec![
-            (false, 400.0),
-            (true, 150.0),
-            (false, 10.0),
-            (true, 140.0),
-            (false, 400.0),
-        ];
-        let mended = mend_runs(&split, 35.0, 380.0);
-        assert_eq!(mended, vec![(false, 400.0), (true, 300.0), (false, 400.0)]);
-        // A dah, a short gap, and a dit would be longer than any element.
-        let two = vec![
-            (false, 400.0),
-            (true, 300.0),
-            (false, 30.0),
-            (true, 100.0),
-            (false, 400.0),
-        ];
-        assert_eq!(mend_runs(&two, 35.0, 380.0), two);
-        // A speck of mark in a space is noise.
-        let speck = vec![
-            (true, 100.0),
-            (false, 100.0),
-            (true, 8.0),
-            (false, 200.0),
-            (true, 100.0),
-        ];
-        assert_eq!(
-            mend_runs(&speck, 35.0, 380.0),
-            vec![(true, 100.0), (false, 308.0), (true, 100.0)]
-        );
-    }
-
-    #[test]
-    fn leveling_follows_a_fade_but_not_into_the_noise() {
-        // Keying at full level, then at a quarter level, then silence.
-        let rate = 1000.0f32;
-        let mut env = Vec::new();
-        for level in [1.0f32, 0.25] {
-            for _ in 0..10 {
-                env.extend(std::iter::repeat(level).take(60));
-                env.extend(std::iter::repeat(0.01).take(60));
-            }
-        }
-        env.extend(std::iter::repeat(0.01).take(1500));
-        let level = level_by_local_peak(&env, rate);
-        // A faded mark comes back up to near full scale.
-        let faded_mark = level[1200 + 600 + 30];
-        assert!(faded_mark > 0.9, "{faded_mark}");
-        // The noise after the last mark stays well below a mark.
-        let tail = level[level.len() - 10];
-        assert!(tail < 0.2, "{tail}");
-    }
-
-    #[test]
-    fn order_stats_match_a_full_sort() {
-        let mut seed = 7u64;
-        for len in [1usize, 2, 3, 9, 40, 257] {
-            let mut v: Vec<f32> = (0..len)
-                .map(|_| {
-                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                    // Repeats on purpose: ties must come out the same too.
-                    ((seed >> 40) % 23) as f32 * 0.5
-                })
-                .collect();
-            let mut sorted = v.clone();
-            sorted.sort_by(f32::total_cmp);
-            let last = len - 1;
-            let ranks = [
-                0,
-                last / 10,
-                last / 10 + 1,
-                last / 4,
-                last / 2,
-                last / 2,
-                last * 98 / 100,
-                last,
-            ];
-            let mut ranks = ranks.map(|r| r.min(last));
-            ranks.sort_unstable();
-            let got = order_stats(&mut v, &ranks);
-            assert_eq!(got, ranks.map(|r| sorted[r]), "len {len}");
-        }
-    }
-
-    #[test]
-    fn fade_swing_tells_a_fade_from_a_steady_carrier() {
-        let rate = 1000.0f32;
-        let keyed = |level: &dyn Fn(usize) -> f32| -> Vec<f32> {
-            (0..6000)
-                .map(|i| if (i / 60) % 2 == 0 { level(i) } else { 0.02 })
-                .collect()
-        };
-        let steady = keyed(&|_| 1.0);
-        assert!(fade_swing(&steady, rate) < 1.2);
-        // 0.4 Hz, 0.75 deep, like the bench's qsb row.
-        let faded =
-            keyed(&|i| 1.0 - 0.375 * (1.0 - (std::f32::consts::TAU * 0.4 * i as f32 / rate).sin()));
-        assert!(fade_swing(&faded, rate) > FADE_SWING);
-    }
-
-    #[test]
-    fn segment_reader_copies_keying_buried_in_noise() {
-        // "CQ DE <call>" at 22 WPM, one sample per 5 ms, noise at half the
-        // keyed level per sample: the hard slicer breaks it up. Scored over
-        // several calls and noise seeds, so it does not hang on one call's
-        // letters.
-        let rate = 200.0f32;
-        let dit = 11usize;
-        let read_call = |call: &str, mut seed: u64| -> bool {
-            let morse = crate::morse::encode_morse(&format!("CQ DE {call}"));
-            let mut key = vec![false; dit * 10];
-            for (wi, word) in morse.split(" / ").enumerate() {
-                if wi > 0 {
-                    key.extend(std::iter::repeat(false).take(dit * 7));
-                }
-                for (li, letter) in word.split(' ').enumerate() {
-                    if li > 0 {
-                        key.extend(std::iter::repeat(false).take(dit * 3));
-                    }
-                    for (ei, e) in letter.chars().enumerate() {
-                        if ei > 0 {
-                            key.extend(std::iter::repeat(false).take(dit));
-                        }
-                        let n = if e == '-' { 3 * dit } else { dit };
-                        key.extend(std::iter::repeat(true).take(n));
-                    }
-                }
-            }
-            key.extend(std::iter::repeat(false).take(dit * 10));
-            let mut gauss = || {
-                let mut sum = 0.0f32;
-                for _ in 0..12 {
-                    seed = seed
-                        .wrapping_mul(6364136223846793005)
-                        .wrapping_add(1442695040888963407);
-                    sum += (seed >> 40) as f32 / (1u64 << 24) as f32;
-                }
-                sum - 6.0
-            };
-            let env: Vec<f32> = key
-                .iter()
-                .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
-                .collect();
-            segment_read(&env, rate, 1.2 / 22.0).is_some_and(|(read, _)| read.text.contains(call))
-        };
-        let mut copied = 0;
-        let mut runs = 0;
-        for call in ["W1AMXY", "K8AXLR", "N7AXZR", "K1ABC"] {
-            for seed in [12345, 1, 2, 3, 4, 5] {
-                runs += 1;
-                copied += usize::from(read_call(call, seed));
-            }
-        }
-        assert!(copied * 4 >= runs * 3, "copied {copied}/{runs}");
-    }
-
-    #[test]
-    fn noise_words_outside_the_keyed_core_are_dropped() {
-        let at = |text: &str, times: &[f32]| -> Vec<TimedChar> {
-            text.chars()
-                .zip(times)
-                .map(|(ch, &time_sec)| TimedChar { ch, time_sec })
-                .collect()
-        };
-        // "E" before, "CQ DE" in the core, then "E E" in the noise after it.
-        let chars = at(
-            "E CQ DE E E",
-            &[0.1, 0.9, 0.9, 1.4, 1.6, 1.8, 2.0, 2.4, 2.4, 3.0, 3.0],
-        );
-        let (text, kept) = trim_noise_words(chars, 0.85, 2.3);
-        assert_eq!(text, "CQ DE");
-        assert_eq!(kept.len(), 5);
-        // Nothing is dropped when every word touches the core.
-        let chars = at("CQ DE", &[0.9, 1.4, 1.6, 1.8, 2.0]);
-        assert_eq!(trim_noise_words(chars, 0.9, 2.2).0, "CQ DE");
-    }
-
-    #[test]
-    fn keyed_core_ignores_short_noise_spikes() {
-        let rate = 1000.0f32;
-        let mut env = vec![0.05f32; 3000];
-        // Two 10 ms spikes of noise, and keying from 1.0 s to 2.0 s.
-        env[200..210].fill(1.0);
-        env[2600..2610].fill(1.0);
-        env[1000..2000].fill(1.0);
-        let (start, end) = keyed_core(&env, rate).unwrap();
-        assert!((start - 1.0).abs() < 0.01, "{start}");
-        assert!((end - 2.0).abs() < 0.01, "{end}");
-    }
-}
-
 /// Speeds the segment reader tries on a shaky copy.
 const SEGMENT_WPM: [f32; 9] = [14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 28.0, 32.0, 36.0];
 /// Neighbouring bins share noise through the matched filter, so each bin's
@@ -2012,4 +1727,288 @@ fn fit_levels(bins: &[f32]) -> Option<((f32, f32), (f32, f32))> {
         return None;
     }
     Some(((m0, s0), (m1, s1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn perfect_square_envelope_roundtrips() {
+        // Build a square envelope for "CQ DE W1AMXY" at 20 WPM, 1000 Hz envelope rate.
+        let rate = 1000.0f32;
+        let unit = (1.2 / 20.0 * rate).round() as usize; // 60 samples
+        let morse = crate::morse::encode_morse("CQ DE W1AMXY");
+        let mut env = Vec::new();
+        // Leading silence so the first element is not glued to t=0.
+        env.extend(std::iter::repeat_n(0.0, unit * 4));
+        for token in morse.split(' ') {
+            if token == "/" {
+                env.extend(std::iter::repeat_n(0.0, unit * 4));
+                continue;
+            }
+            let symbols: Vec<char> = token.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { unit * 3 } else { unit };
+                env.extend(std::iter::repeat_n(1.0, n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat_n(0.0, unit));
+                }
+            }
+            env.extend(std::iter::repeat_n(0.0, unit * 3));
+        }
+        env.extend(std::iter::repeat_n(0.0, unit * 8));
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "CQ DE W1AMXY", "wpm {}", decoded.wpm);
+        assert!((decoded.wpm - 20.0).abs() < 2.0, "wpm {}", decoded.wpm);
+    }
+
+    #[test]
+    fn farnsworth_letter_gaps_stay_inside_the_word() {
+        // 15 WPM characters, with the pauses stretched the way a 5 WPM
+        // Farnsworth tape does: about 1.5 s between letters and 3.5 s between words.
+        let rate = 1000.0f32;
+        let dit = 80usize;
+        let mut env = vec![0.0; dit * 4];
+        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
+            let symbols: Vec<char> = pattern.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { dit * 3 } else { dit };
+                env.extend(std::iter::repeat_n(1.0, n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat_n(0.0, dit));
+                }
+            }
+            env.extend(std::iter::repeat_n(0.0, gap));
+        };
+        // N O W, then a word gap, then 5.
+        paint(&mut env, "-.", dit * 19);
+        paint(&mut env, "---", dit * 19);
+        paint(&mut env, ".--", dit * 44);
+        paint(&mut env, ".....", dit * 8);
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "NOW 5", "{}", decoded.text);
+    }
+
+    #[test]
+    fn farnsworth_single_dit_stays_an_e() {
+        // A long threshold window can miss an 80 ms dit, turning "TEXT" into
+        // "T XT" and gluing the two dits of "I" into "T".
+        let rate = 1000.0f32;
+        let dit = 80usize;
+        let mut env = vec![0.0; dit * 4];
+        let paint = |env: &mut Vec<f32>, pattern: &str, gap: usize| {
+            let symbols: Vec<char> = pattern.chars().collect();
+            for (i, sym) in symbols.iter().enumerate() {
+                let n = if *sym == '-' { dit * 3 } else { dit };
+                env.extend(std::iter::repeat_n(1.0, n));
+                if i + 1 != symbols.len() {
+                    env.extend(std::iter::repeat_n(0.0, dit));
+                }
+            }
+            env.extend(std::iter::repeat_n(0.0, gap));
+        };
+        let letter = dit * 19;
+        paint(&mut env, "-", letter);
+        paint(&mut env, ".", letter);
+        paint(&mut env, "-..-", letter);
+        paint(&mut env, "-", dit * 44);
+        paint(&mut env, "..", letter);
+        paint(&mut env, "...", dit * 8);
+        let decoded = decode_envelope_window(&env, rate, 1.2);
+        assert_eq!(decoded.text, "TEXT IS", "{}", decoded.text);
+    }
+
+    #[test]
+    fn mend_joins_a_split_dah_but_not_two_elements() {
+        // A fade nicked a dah: 150 + 10 + 140 ms is one 300 ms element.
+        let split = vec![
+            (false, 400.0),
+            (true, 150.0),
+            (false, 10.0),
+            (true, 140.0),
+            (false, 400.0),
+        ];
+        let mended = mend_runs(&split, 35.0, 380.0);
+        assert_eq!(mended, vec![(false, 400.0), (true, 300.0), (false, 400.0)]);
+        // A dah, a short gap, and a dit would be longer than any element.
+        let two = vec![
+            (false, 400.0),
+            (true, 300.0),
+            (false, 30.0),
+            (true, 100.0),
+            (false, 400.0),
+        ];
+        assert_eq!(mend_runs(&two, 35.0, 380.0), two);
+        // A speck of mark in a space is noise.
+        let speck = vec![
+            (true, 100.0),
+            (false, 100.0),
+            (true, 8.0),
+            (false, 200.0),
+            (true, 100.0),
+        ];
+        assert_eq!(
+            mend_runs(&speck, 35.0, 380.0),
+            vec![(true, 100.0), (false, 308.0), (true, 100.0)]
+        );
+    }
+
+    #[test]
+    fn leveling_follows_a_fade_but_not_into_the_noise() {
+        // Keying at full level, then at a quarter level, then silence.
+        let rate = 1000.0f32;
+        let mut env = Vec::new();
+        for level in [1.0f32, 0.25] {
+            for _ in 0..10 {
+                env.extend(std::iter::repeat_n(level, 60));
+                env.extend(std::iter::repeat_n(0.01, 60));
+            }
+        }
+        env.extend(std::iter::repeat_n(0.01, 1500));
+        let level = level_by_local_peak(&env, rate);
+        // A faded mark comes back up to near full scale.
+        let faded_mark = level[1200 + 600 + 30];
+        assert!(faded_mark > 0.9, "{faded_mark}");
+        // The noise after the last mark stays well below a mark.
+        let tail = level[level.len() - 10];
+        assert!(tail < 0.2, "{tail}");
+    }
+
+    #[test]
+    fn order_stats_match_a_full_sort() {
+        let mut seed = 7u64;
+        for len in [1usize, 2, 3, 9, 40, 257] {
+            let mut v: Vec<f32> = (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    // Repeats on purpose: ties must come out the same too.
+                    ((seed >> 40) % 23) as f32 * 0.5
+                })
+                .collect();
+            let mut sorted = v.clone();
+            sorted.sort_by(f32::total_cmp);
+            let last = len - 1;
+            let ranks = [
+                0,
+                last / 10,
+                last / 10 + 1,
+                last / 4,
+                last / 2,
+                last / 2,
+                last * 98 / 100,
+                last,
+            ];
+            let mut ranks = ranks.map(|r| r.min(last));
+            ranks.sort_unstable();
+            let got = order_stats(&mut v, &ranks);
+            assert_eq!(got, ranks.map(|r| sorted[r]), "len {len}");
+        }
+    }
+
+    #[test]
+    fn fade_swing_tells_a_fade_from_a_steady_carrier() {
+        let rate = 1000.0f32;
+        let keyed = |level: &dyn Fn(usize) -> f32| -> Vec<f32> {
+            (0..6000)
+                .map(|i| if (i / 60) % 2 == 0 { level(i) } else { 0.02 })
+                .collect()
+        };
+        let steady = keyed(&|_| 1.0);
+        assert!(fade_swing(&steady, rate) < 1.2);
+        // 0.4 Hz, 0.75 deep, like the bench's qsb row.
+        let faded =
+            keyed(&|i| 1.0 - 0.375 * (1.0 - (std::f32::consts::TAU * 0.4 * i as f32 / rate).sin()));
+        assert!(fade_swing(&faded, rate) > FADE_SWING);
+    }
+
+    #[test]
+    fn segment_reader_copies_keying_buried_in_noise() {
+        // "CQ DE <call>" at 22 WPM, one sample per 5 ms, noise at half the
+        // keyed level per sample: the hard slicer breaks it up. Scored over
+        // several calls and noise seeds, so it does not hang on one call's
+        // letters.
+        let rate = 200.0f32;
+        let dit = 11usize;
+        let read_call = |call: &str, mut seed: u64| -> bool {
+            let morse = crate::morse::encode_morse(&format!("CQ DE {call}"));
+            let mut key = vec![false; dit * 10];
+            for (wi, word) in morse.split(" / ").enumerate() {
+                if wi > 0 {
+                    key.extend(std::iter::repeat_n(false, dit * 7));
+                }
+                for (li, letter) in word.split(' ').enumerate() {
+                    if li > 0 {
+                        key.extend(std::iter::repeat_n(false, dit * 3));
+                    }
+                    for (ei, e) in letter.chars().enumerate() {
+                        if ei > 0 {
+                            key.extend(std::iter::repeat_n(false, dit));
+                        }
+                        let n = if e == '-' { 3 * dit } else { dit };
+                        key.extend(std::iter::repeat_n(true, n));
+                    }
+                }
+            }
+            key.extend(std::iter::repeat_n(false, dit * 10));
+            let mut gauss = || {
+                let mut sum = 0.0f32;
+                for _ in 0..12 {
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    sum += (seed >> 40) as f32 / (1u64 << 24) as f32;
+                }
+                sum - 6.0
+            };
+            let env: Vec<f32> = key
+                .iter()
+                .map(|&k| if k { 1.0 } else { 0.0 } + 0.5 * gauss())
+                .collect();
+            segment_read(&env, rate, 1.2 / 22.0).is_some_and(|(read, _)| read.text.contains(call))
+        };
+        let mut copied = 0;
+        let mut runs = 0;
+        for call in ["W1AMXY", "K8AXLR", "N7AXZR", "K1ABC"] {
+            for seed in [12345, 1, 2, 3, 4, 5] {
+                runs += 1;
+                copied += usize::from(read_call(call, seed));
+            }
+        }
+        assert!(copied * 4 >= runs * 3, "copied {copied}/{runs}");
+    }
+
+    #[test]
+    fn noise_words_outside_the_keyed_core_are_dropped() {
+        let at = |text: &str, times: &[f32]| -> Vec<TimedChar> {
+            text.chars()
+                .zip(times)
+                .map(|(ch, &time_sec)| TimedChar { ch, time_sec })
+                .collect()
+        };
+        // "E" before, "CQ DE" in the core, then "E E" in the noise after it.
+        let chars = at(
+            "E CQ DE E E",
+            &[0.1, 0.9, 0.9, 1.4, 1.6, 1.8, 2.0, 2.4, 2.4, 3.0, 3.0],
+        );
+        let (text, kept) = trim_noise_words(chars, 0.85, 2.3);
+        assert_eq!(text, "CQ DE");
+        assert_eq!(kept.len(), 5);
+        // Nothing is dropped when every word touches the core.
+        let chars = at("CQ DE", &[0.9, 1.4, 1.6, 1.8, 2.0]);
+        assert_eq!(trim_noise_words(chars, 0.9, 2.2).0, "CQ DE");
+    }
+
+    #[test]
+    fn keyed_core_ignores_short_noise_spikes() {
+        let rate = 1000.0f32;
+        let mut env = vec![0.05f32; 3000];
+        // Two 10 ms spikes of noise, and keying from 1.0 s to 2.0 s.
+        env[200..210].fill(1.0);
+        env[2600..2610].fill(1.0);
+        env[1000..2000].fill(1.0);
+        let (start, end) = keyed_core(&env, rate).unwrap();
+        assert!((start - 1.0).abs() < 0.01, "{start}");
+        assert!((end - 2.0).abs() < 0.01, "{end}");
+    }
 }

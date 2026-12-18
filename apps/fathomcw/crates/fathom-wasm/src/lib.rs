@@ -122,7 +122,7 @@ pub fn analyze_iq_pcm(
     }
     let mut i = Vec::with_capacity(interleaved.len() / 2);
     let mut q = Vec::with_capacity(interleaved.len() / 2);
-    for frame in interleaved.chunks_exact(2) {
+    for frame in interleaved.as_chunks::<2>().0 {
         i.push(frame[0]);
         q.push(frame[1]);
     }
@@ -180,7 +180,7 @@ impl LiveDecoder {
         let n = frames.len() / 2;
         let mut i = Vec::with_capacity(n);
         let mut q = Vec::with_capacity(n);
-        for pair in frames.chunks_exact(2) {
+        for pair in frames.as_chunks::<2>().0 {
             let (a, b) = if swap {
                 (pair[1], pair[0])
             } else {
@@ -302,7 +302,7 @@ impl SpectrumEngine {
         let n = frames.len() / 2;
         let mut i = Vec::with_capacity(n);
         let mut q = Vec::with_capacity(n);
-        for pair in frames.chunks_exact(2) {
+        for pair in frames.as_chunks::<2>().0 {
             let (a, b) = if swap {
                 (pair[1], pair[0])
             } else {

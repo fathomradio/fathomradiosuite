@@ -821,7 +821,7 @@ async fn next_line<R: AsyncReadExt + Unpin>(read: &mut R) -> io::Result<Option<S
                         prev = byte[0];
                     }
                 }
-                251 | 252 | 253 | 254 => {
+                251..=254 => {
                     let _ = read.read(&mut byte).await?;
                 }
                 _ => {}
@@ -1321,11 +1321,13 @@ mod tests {
 
     #[test]
     fn a_client_can_keep_one_band_one_call_and_a_speed_range() {
-        let mut filter = ClientFilter::default();
-        filter.band = Some("40".into());
-        filter.call_pattern = Some("W1*".into());
-        filter.wpm_min = Some(15);
-        filter.wpm_max = Some(25);
+        let mut filter = ClientFilter {
+            band: Some("40".into()),
+            call_pattern: Some("W1*".into()),
+            wpm_min: Some(15),
+            wpm_max: Some(25),
+            ..ClientFilter::default()
+        };
         let line = spot("W1AMXY", "CQ DE W1AMXY", SkimQuality::Valid);
         assert!(filter.allows(&line), "{line}");
         filter.call_pattern = Some("K*".into());

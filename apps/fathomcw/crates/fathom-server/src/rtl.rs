@@ -99,7 +99,7 @@ pub fn iq_from_u8(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
     let pairs = bytes.len() / 2;
     let mut i = Vec::with_capacity(pairs);
     let mut q = Vec::with_capacity(pairs);
-    for chunk in bytes.chunks_exact(2) {
+    for chunk in bytes.as_chunks::<2>().0 {
         i.push((f32::from(chunk[0]) - 127.5) / 128.0);
         q.push((f32::from(chunk[1]) - 127.5) / 128.0);
     }

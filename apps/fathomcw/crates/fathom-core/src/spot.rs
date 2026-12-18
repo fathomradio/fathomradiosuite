@@ -183,7 +183,7 @@ pub fn activity_tag(text: &str, call: &str) -> &'static str {
     match (last_cq, last_answer) {
         (cq, Some(answer)) if cq.is_none_or(|cq| answer > cq) => "DE",
         (Some(_), _) => "CQ",
-        _ if tokens.iter().any(|token| *token == "DX") => "DX",
+        _ if tokens.contains(&"DX") => "DX",
         _ => "",
     }
 }

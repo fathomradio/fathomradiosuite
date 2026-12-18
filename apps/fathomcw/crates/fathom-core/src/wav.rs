@@ -153,7 +153,9 @@ fn decode_u8(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
 fn decode_i24(data: &[u8], channels: u16) -> Result<Vec<f32>, WavError> {
     mix(data, channels as usize, 3, |frame| {
         frame
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|b| {
                 let mut value = i32::from_le_bytes([b[0], b[1], b[2], 0]);
                 value = (value << 8) >> 8;

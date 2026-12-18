@@ -97,7 +97,7 @@ impl Report {
         } else {
             spot.frequency_khz * 1000.0
         };
-        if !(hz > 0.0) || !is_plausible_callsign(&spot.callsign) {
+        if hz.is_nan() || hz <= 0.0 || !is_plausible_callsign(&spot.callsign) {
             return None;
         }
         Some(Self {
@@ -261,7 +261,7 @@ pub fn sender_template() -> Vec<u8> {
 
 /// Pads a set to four bytes and writes its length.
 fn finish_set(mut out: Vec<u8>) -> Vec<u8> {
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
     let len = out.len() as u16;
@@ -759,7 +759,7 @@ mod tests {
             stale: false,
             quality: Default::default(),
         };
-        reporter.offer(&[spot.clone()]);
+        reporter.offer(std::slice::from_ref(&spot));
         assert!(!reporter.status().enabled);
         assert_eq!(reporter.status().queued, 0, "nothing is kept while off");
         assert!(reporter.configure(true, "N0CALL", "FN31", "").is_err());

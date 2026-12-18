@@ -562,9 +562,9 @@ fn track_activity(stft: &Stft, freq_hz: f32) -> Vec<f32> {
         let hi = (center + reach).min(frame.len().saturating_sub(2));
         let mut best_k = center.clamp(lo, hi);
         let mut best = 0.0f32;
-        for k in lo..=hi {
-            if frame[k] > best {
-                best = frame[k];
+        for (k, &value) in frame.iter().enumerate().take(hi + 1).skip(lo) {
+            if value > best {
+                best = value;
                 best_k = k;
             }
         }
