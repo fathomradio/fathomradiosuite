@@ -20,43 +20,68 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev
       - name: Test
         run: cargo test --workspace
       - name: Server binary
         run: cargo build -p fathom-server --release
+
+  # The browser decoder targets wasm32 on every desktop OS.
+  wasm:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Identify documentation-only pushes
+        id: changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Missing history, a multi-commit push outside the checkout or a
+          # comparison error must never suppress a desktop build.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BEFORE" HEAD -- . \
+               ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+               ':(exclude)AGENTS.md' ':(exclude,glob)docs/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: WASM decoder
         run: |
           cargo install wasm-bindgen-cli --version 0.2.100 --locked
           cargo build -p fathom-wasm --target wasm32-unknown-unknown --release
           wasm-bindgen --target web --out-dir web/src/pkg \
             target/wasm32-unknown-unknown/release/fathom_wasm.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   web:
     runs-on: ubuntu-latest
-    needs: rust
+    needs: wasm
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Test the UI
         working-directory: web
         run: node --experimental-strip-types --test *.test.ts
-      - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev
-      - name: WASM package
-        run: |
-          cargo install wasm-bindgen-cli --version 0.2.100 --locked
-          cargo build -p fathom-wasm --target wasm32-unknown-unknown --release
-          wasm-bindgen --target web --out-dir web/src/pkg \
-            target/wasm32-unknown-unknown/release/fathom_wasm.wasm
+      - uses: actions/download-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg
       - name: Build the UI
         working-directory: web
         run: npm ci && npm run build
@@ -64,15 +89,14 @@ jobs:
   # Unsigned desktop bundles. These jobs upload build artifacts only; they do
   # not create a GitHub release, sign, or notarize.
   desktop:
+    needs: wasm
+    if: needs.wasm.outputs.docs_only != 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             artifact: macos-arm64
-            bundles: app
-          - os: macos-15-intel
-            artifact: macos-x64
             bundles: app
           - os: windows-latest
             artifact: windows-x64
@@ -84,8 +108,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -122,13 +144,10 @@ jobs:
           cmd /c "call `"$vcvars`" && lib.exe /nologo /DEF:`"$def`" /OUT:`"$libOut`" /MACHINE:X64"
           $lib = ((Resolve-Path "$root/lib/msvc").Path) -replace '\\','/'
           Add-Content -Path $env:GITHUB_ENV -Value "RUSTFLAGS=-L native=$lib" -Encoding ascii
-      - name: WASM package
-        shell: bash
-        run: |
-          cargo install wasm-bindgen-cli --version 0.2.100 --locked
-          cargo build -p fathom-wasm --target wasm32-unknown-unknown --release
-          wasm-bindgen --target web --out-dir web/src/pkg \
-            target/wasm32-unknown-unknown/release/fathom_wasm.wasm
+      - uses: actions/download-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg
       - name: Web dependencies
         working-directory: web
         run: npm ci

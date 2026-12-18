@@ -107,6 +107,14 @@ cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 
 ## Testing
 
+CI builds the browser decoder once on Linux and shares it with the web
+build and desktop jobs. Rust workspace tests, the release server build,
+UI tests, the web build and callsign validation run on every push to main.
+Changes limited to README.md, CONTRIBUTING.md, AGENTS.md and Markdown under
+docs/ skip desktop packaging. When the previous revision is unavailable,
+CI builds the packages. Use **Actions → CI → Run workflow** for a full build
+including Apple Silicon, Windows x64 and Linux x64 regardless of changed files.
+
 ### Windows x64 tests with Hamlib
 
 The rig tests link to Hamlib even when they use a simulated radio. A missing
