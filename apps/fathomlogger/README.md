@@ -1,4 +1,4 @@
-# FathomLogger
+<h1><img src="brand/wordmark.svg" alt="FathomLogger" height="56"></h1>
 
 FathomLogger is the local-first ham radio logbook and shack command center in the [Fathom Ham Radio Suite](https://github.com/fathomradio/fathom). The log lives in a SQLite file on the machine. Search, dupe checking, award progress, and contest scoring run without a network. LoTW, QRZ Logbook, ClubLog, eQSL, POTA, spot feeds, and callsign lookup are designed as optional sync targets that stay off until the operator turns one on.
 
