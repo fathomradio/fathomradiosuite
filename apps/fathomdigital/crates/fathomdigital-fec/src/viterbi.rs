@@ -50,10 +50,11 @@ pub fn conv_decode(coded: &[u8]) -> Result<Vec<u8>, FecError> {
     if coded.iter().any(|bit| *bit > 1) {
         return Err(FecError::NotBinary);
     }
-    if coded.len() % 2 != 0 {
+    let pairs = coded.chunks_exact(2);
+    if !pairs.remainder().is_empty() {
         return Err(FecError::OddLength);
     }
-    let steps = coded.len() / 2;
+    let steps = pairs.len();
     if steps < TAIL {
         return Err(FecError::TooShort);
     }
@@ -63,7 +64,7 @@ pub fn conv_decode(coded: &[u8]) -> Result<Vec<u8>, FecError> {
     metric[0] = 0;
     let mut prev = vec![(0_u8, 0_u8); steps * STATES];
 
-    for (t, pair) in coded.chunks_exact(2).enumerate() {
+    for (t, pair) in pairs.enumerate() {
         let mut next_metric = vec![INF; STATES];
         for (state, &cost) in metric.iter().enumerate() {
             if cost >= INF {
