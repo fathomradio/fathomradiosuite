@@ -464,7 +464,7 @@ fn xor_rotated(sum: &mut [u8], column: &[u8], shift: usize) {
 
 /// One bit per byte from packed bytes, most significant bit first.
 pub(crate) fn unpack(bytes: &[u8], bits: &mut [u8]) {
-    for (chunk, byte) in bits.chunks_exact_mut(8).zip(bytes) {
+    for (chunk, byte) in bits.as_chunks_mut::<8>().0.iter_mut().zip(bytes) {
         for (i, bit) in chunk.iter_mut().enumerate() {
             *bit = (byte >> (7 - i)) & 1;
         }
@@ -473,7 +473,7 @@ pub(crate) fn unpack(bytes: &[u8], bits: &mut [u8]) {
 
 /// Packed bytes from one bit per byte, most significant bit first.
 pub(crate) fn pack(bits: &[u8], bytes: &mut [u8]) {
-    for (byte, chunk) in bytes.iter_mut().zip(bits.chunks_exact(8)) {
+    for (byte, chunk) in bytes.iter_mut().zip(bits.as_chunks::<8>().0) {
         *byte = chunk.iter().fold(0, |acc, &bit| (acc << 1) | (bit & 1));
     }
 }

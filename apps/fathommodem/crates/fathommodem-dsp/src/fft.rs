@@ -119,7 +119,7 @@ impl Fft {
             buf.swap(i as usize, j as usize);
         }
         // First stage: butterflies on adjacent pairs need no twiddle.
-        for pair in buf.chunks_exact_mut(2) {
+        for pair in buf.as_chunks_mut::<2>().0 {
             let (a, b) = (pair[0], pair[1]);
             pair[0] = a + b;
             pair[1] = a - b;
@@ -198,7 +198,7 @@ impl RealFft {
         let h = self.len / 2;
         assert_eq!(input.len(), self.len, "input length must match the plan");
         assert_eq!(spectrum.len(), h + 1, "spectrum length must be N/2 + 1");
-        for (z, pair) in spectrum.iter_mut().zip(input.chunks_exact(2)) {
+        for (z, pair) in spectrum.iter_mut().zip(input.as_chunks::<2>().0) {
             *z = Complex32::new(pair[0], pair[1]);
         }
         self.half.forward(&mut spectrum[..h]);
@@ -246,7 +246,7 @@ impl RealFft {
             *z = even + odd.mul_j();
         }
         self.half.inverse(scratch);
-        for (pair, z) in output.chunks_exact_mut(2).zip(scratch.iter()) {
+        for (pair, z) in output.as_chunks_mut::<2>().0.iter_mut().zip(scratch.iter()) {
             pair[0] = z.re;
             pair[1] = z.im;
         }

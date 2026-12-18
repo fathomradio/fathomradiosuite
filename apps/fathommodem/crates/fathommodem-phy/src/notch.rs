@@ -370,7 +370,7 @@ impl NotchBank {
         }
         self.low.copy_from_slice(&self.recent[..MONITOR_LEN]);
         self.high.copy_from_slice(&self.recent[..MONITOR_LEN]);
-        for spectrum in self.recent.chunks_exact(MONITOR_LEN).skip(1) {
+        for spectrum in self.recent.as_chunks::<MONITOR_LEN>().0.iter().skip(1) {
             for ((l, h), p) in self.low.iter_mut().zip(&mut self.high).zip(spectrum) {
                 *l = l.min(*p);
                 *h = h.max(*p);
