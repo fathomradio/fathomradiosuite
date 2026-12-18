@@ -4,7 +4,7 @@ Each app pins the shared foundation at one reviewed commit of `fathomradio/fatho
 
 ## Current pin
 
-Foundation commit `5816f9e50f7af980e663b9643602a14020494a20`.
+Foundation commit `545e5613579bda47d9974db209f182098718f0b4`. It differs from `5816f9e`, where the runs below were made, only in the web packages.
 
 | Item | Version |
 | --- | --- |
@@ -14,8 +14,8 @@ Foundation commit `5816f9e50f7af980e663b9643602a14020494a20`.
 
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
-| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign` | 1.89.0 | Probes the station. Logs with or without it. |
-| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc` | stable | Publishes confirmed spots when the station answers. Never asks for a PTT lease. |
+| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.89.0 | Probes the station. Logs with or without it. |
+| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`; web: `@fathom/theme`, `@fathom/waterfall` | stable | Publishes confirmed spots when the station answers. Never asks for a PTT lease. |
 | FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client` | 1.83.0 | Transmit keys through the station lease when it answers, otherwise through a loopback rigctld. No transmit path is wired yet. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 
