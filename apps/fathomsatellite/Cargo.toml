@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/fathomsatellite-core", "crates/fathomsatellite-cli"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fathomradio/fathomsatellite"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
