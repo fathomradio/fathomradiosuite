@@ -1,5 +1,7 @@
 # FathomModem
 
+[FathomModem roadmap](docs/roadmap.md)
+
 FathomModem is a lean, open-source HF data modem and TNC transport, and a one-to-many broadcast file transfer program, written in Rust.
 
 Connected sessions use selective-repeat ARQ and soft-combining HARQ. In broadcast mode, a fountain code lets many receivers collect one file from any packets they hear, without asking the sender for a missing block. The host interface listens on 127.0.0.1 unless the operator chooses another address: raw TCP command and data on 8300 and 8301, KISS on 8302, and a native JSON API, one object per line, on 8303. Keyboard-to-keyboard chat, HF email clients, and the shared waterfall UI live in [FathomDigital](https://github.com/fathomradio/fathomdigital), which sits on this host interface.
