@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod field;
 use std::env;
 use std::fs;
 use std::process::ExitCode;
@@ -33,6 +34,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
     match command.as_deref() {
         None | Some("help") | Some("--help") | Some("-h") => Ok(help()),
         Some("version") | Some("--version") => Ok("fathomlogger 0.1.0".into()),
+        Some("field") => field::run(iter.collect()),
         Some("station") => Ok(
             match fathomlogger_ipc::station().map_err(|e| e.to_string())? {
                 fathomlogger_ipc::StationLink::Live(_) => "connected".into(),
@@ -121,6 +123,11 @@ fn help() -> String {
     "\
 fathomlogger version
 fathomlogger station
+fathomlogger field key KEY
+fathomlogger field id
+fathomlogger field save DB KEY EVENT_ID CONTACT.adi
+fathomlogger field sync DB KEY DIRECTORY
+fathomlogger field export|import|verify DB KEY SNAPSHOT
 fathomlogger check-adif FILE
 fathomlogger cabrillo FILE [--call CALL] [--contest CONTEST]
 fathomlogger validate --call CALL --date YYYYMMDD --time HHMMSS [--band 20M] [--mode CW] [--freq 14.025]"

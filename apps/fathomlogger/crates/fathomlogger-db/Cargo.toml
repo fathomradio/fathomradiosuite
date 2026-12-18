@@ -7,6 +7,9 @@ description = "SQLite WAL logbook with FTS5 search and schema migrations"
 readme = "../../README.md"
 
 [dependencies]
+serde.workspace = true
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
 fathomlogger-core = { workspace = true }
 fathomlogger-sync = { workspace = true }
 rusqlite = { workspace = true }
