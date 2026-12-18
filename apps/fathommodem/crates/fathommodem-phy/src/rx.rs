@@ -795,7 +795,7 @@ impl Demodulator {
             }
         }
         debug_assert_eq!(slot, header_slots(&p));
-        let decoded = conv::decode(&sums, HEADER_BITS);
+        let decoded = conv::decode(&sums, HEADER_BITS).ok()?;
         let mut bits = [false; HEADER_BITS];
         bits.copy_from_slice(&decoded);
         let header = FrameHeader::from_bits(&bits)?;

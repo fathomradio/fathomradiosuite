@@ -41,6 +41,8 @@ Crates live under `crates/`.
 
 ## Building
 
+Cargo needs read access to the private fathomradio/fathom repository for the pinned FEC library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+
 Install a stable Rust toolchain. `rust-toolchain.toml` selects stable, including rustfmt and clippy. No system libraries are required to build this tree. At run time a radio needs ALSA (`libasound.so.2`, present on nearly every Linux system) and Hamlib's `rigctld` (the Hamlib utilities package of the OS).
 
 ```bash

@@ -13,3 +13,4 @@ workspace = true
 libm = "0.2.16"
 fathommodem-dsp = { path = "../fathommodem-dsp" }
 fathommodem-fec = { path = "../fathommodem-fec" }
+fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "c9a07b7ae4b53eeefbd51373685b7b7248d9763b" }
