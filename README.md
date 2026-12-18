@@ -1,4 +1,6 @@
-# Fathom
+# <img src="brand/mark.svg" width="34" alt=""> Fathom
+
+[Suite branding](brand/README.md)
 
 [Suite roadmap](docs/roadmap.md)
 
