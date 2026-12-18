@@ -235,6 +235,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-fec"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=c9a07b7ae4b53eeefbd51373685b7b7248d9763b#c9a07b7ae4b53eeefbd51373685b7b7248d9763b"
+
+[[package]]
 name = "fathommodem"
 version = "0.1.0"
 dependencies = [
@@ -304,6 +309,7 @@ dependencies = [
 name = "fathommodem-phy"
 version = "0.1.0"
 dependencies = [
+ "fathom-fec",
  "fathommodem-dsp",
  "fathommodem-fec",
  "libm",

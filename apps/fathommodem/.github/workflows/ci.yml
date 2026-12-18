@@ -18,6 +18,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: fathomradio/fathom
+          ref: c9a07b7ae4b53eeefbd51373685b7b7248d9763b
+          fetch-depth: 0
+          path: .foundation
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+          persist-credentials: false
+      - name: Use the checked-out foundation for Cargo
+        run: |
+          git config --global url."file://$GITHUB_WORKSPACE/.foundation".insteadOf https://github.com/fathomradio/fathom
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
