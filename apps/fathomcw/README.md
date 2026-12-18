@@ -270,6 +270,37 @@ The comment carries SNR, WPM, an activity tag, and a quality tag. The activity t
 
 Clicking a call in Fathom sends the skimmer `Clicked on` line to connected loggers, so a logger that supports it can put the call in its entry window.
 
+### Local logger interoperability check
+
+Use a disposable log with external uploads, rig control and transmit disabled.
+Close any existing listener on port 7300 before starting the simulator. It uses
+the same cluster server as CW with a simulated dial and no radio or audio input.
+
+1. Run `cargo run -p fathom-telnet --example local_cluster` and wait for the ready line.
+2. Connect a logger to `127.0.0.1:7300` with the fictional login `K1AMXT` and no password.
+   For FathomLogger run `cargo run -p fathomlogger-cli -- telnet K1AMXT --practice` from its checkout.
+3. Type `spot` in the simulator. Check W1AMXY, 7000.4 kHz and the current UTC minute.
+   Type `spot` again to check duplicate handling. Use `status` to count connections.
+4. Type `click` to send a skimmer click. Verify the entry fields. Logger practice
+   verifies one in-memory record and exits. Reconnect to check that the recent
+   spots replay and the previous click does not. The simulator sends nothing on a timer.
+5. For a logger supporting skimmer tuning, send `SKIMMER/QSY 7000.4` only to this
+   simulator. Check that its console reports 7000400 Hz. Type `quit` to stop.
+
+For an automated run, build both binaries first. The example assumes sibling
+checkouts with default Cargo target directories. On Windows append `.exe` to
+both binary paths. The script starts and stops its own simulator.
+
+```sh
+cargo build -p fathom-telnet --example local_cluster
+cargo build --manifest-path ../fathomlogger/Cargo.toml -p fathomlogger-cli
+python3 scripts/check-local-telnet.py target/debug/examples/local_cluster ../fathomlogger/target/debug/fathomlogger
+```
+
+The script uses a separate socket for the simulated tuning check. The Logger
+client is receive-only. For other clients record the application version, OS,
+spot fields, click result and simulated dial response on issue #125.
+
 ### Logger contacts (desktop app)
 
 Settings → Contest → **Logger contacts** listens for the UDP contact broadcasts (`<contactinfo>` packets) that many contest loggers send as they log, so spots are marked as dupes and new multipliers as you work stations. Point the logger's contact broadcast at the address shown (12060 is the usual port). It is off until you turn it on, and it only listens; nothing is sent.
