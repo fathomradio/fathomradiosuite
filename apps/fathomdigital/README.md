@@ -46,6 +46,8 @@ The only in-tree codec is the channel probe (`probe`). It is an aligned 1 kHz to
 
 ## Build and test
 
+Cargo needs read access to the private fathomradio/fathom repository for the pinned FEC library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+
 The toolchain file pins Rust 1.83.0, which is the minimum this workspace is known to build with. GitHub Actions runs those checks on a push to `main`. Run them locally before opening a pull request. The full bar is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash

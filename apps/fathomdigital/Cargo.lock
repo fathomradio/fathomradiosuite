@@ -40,6 +40,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "fathom-fec"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=37243f4a837bb03f19d94dd090576d89e86a4ff0#37243f4a837bb03f19d94dd090576d89e86a4ff0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "fathomdigital-audio"
 version = "0.1.0"
 dependencies = [
@@ -75,6 +83,7 @@ dependencies = [
 name = "fathomdigital-fec"
 version = "0.1.0"
 dependencies = [
+ "fathom-fec",
  "thiserror",
 ]
 
