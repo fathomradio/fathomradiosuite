@@ -82,3 +82,18 @@ Own signed packages, remote access policy, plugin API and satellite tracking ser
 - Publish a versioned plugin SDK and sample integration. Validate satellite tracking, rotor limits and Doppler correction against recorded passes. Run a disconnected upgrade and recovery drill.
 
 Begin with read-only mobile status. Preserve local authority on loss of the remote link. Offer one installer with selectable station services and apps, shared configuration and a compatibility check before changes. Exercise a plugin against two API versions and restore a pre-upgrade log before approving rollback.
+
+### Field networks and remote stations
+
+**Field Network (Waves 7–8).** Pair laptops on a local Wi-Fi or Ethernet network at a park or contest. No internet, VPN or account service is required. Scope replication to the activation. A lost coordinator must leave local logging available. On reconnect, reconcile stored records before declaring the log verified. Joining the log confers no radio privileges.
+
+**Remote Station (Wave 10).** The operator provides connectivity to the shack. Document NetBird and Tailscale as examples, alongside WireGuard, ZeroTier or an existing private routed network. Fathom does not configure the VPN or require a specific provider, public port forwarding, Fathom relay, subscription or cloud account. Support a saved private address or hostname without relying on broadcast discovery.
+
+Both modes use the Wave 6 device registry, authenticated encrypted sessions and versioned application messages. Keep network access off by default. Only the optional gateway may listen on an explicitly selected private interface and address after design review. If that interface disappears, stop serving it and never fall back to a wildcard address. Keep stationd, raw CAT and PTT, rigctld, modem host ports and internal IPC local.
+
+1. **Pair.** The local operator approves an expiring invitation, verifies the device fingerprint and grants a named user access to specific stations. Network membership alone grants nothing. Audit grants, commands and revocation. Reject revoked devices even after reconnect.
+2. **Observe.** Start with a read-only browser and mobile dashboard. Show station health, latency, audio freshness and connection state. Authorize receive audio, spectrum and waterfall streams separately from log access.
+3. **Control.** After review, add mediated tuning and low-latency bidirectional audio. Require separate permission for station control, microphone audio and transmit. Keep remote transmit disabled by default. The local station owner enforces exclusive leases, hardware interlocks, a watchdog and immediate local override.
+4. **Recover.** On link loss, revoke remote control, release transmit locally and discard queued commands, keying and microphone buffers. Reauthenticate before restoring permitted status streams. Require a new grant to control and a fresh explicit action to transmit. Never replay a transmit request.
+
+**Release checks.** Run a field activation without internet or VPN. Separately exercise two operator-managed network providers, an unauthorized peer, interface removal, a revoked device and simulated link loss while keyed into a dummy load. Verify local release without a remote acknowledgement, continued local logging and zero automatic retransmissions of control commands.
