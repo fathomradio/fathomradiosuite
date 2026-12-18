@@ -32,6 +32,7 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-ipc` | Loopback frames for rig state, PTT leases, dial and split, spots, QSOs, and audio metadata. WSJT-X UDP codec. A missing station opens a standalone link. |
 | `fathom-stationd` | The process that owns CAT, PTT, and audio. One transmit lease. Managed `rigctld` is off unless the operator asks. |
 | `fathom-client` | The application side of `fathom-stationd`: a session that falls back to standalone, and the transmit lease as a `Ptt` to wrap in a `PttSwitch`. |
+| `fathom-suitecheck` | Runs `fathom-stationd` and the suite apps against a fake rigctld and reports what reached the radio. See [docs/compatibility.md](docs/compatibility.md#suite-check). |
 
 ## Packages
 

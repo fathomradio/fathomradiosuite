@@ -636,6 +636,13 @@ pub mod fake {
         pub frequency: u64,
         /// Answer every PTT command with this Hamlib error.
         pub refuse_ptt: Option<i32>,
+        /// Mode name. Empty reads as `USB`.
+        pub mode: String,
+        /// Passband in hertz. Zero reads as 2400.
+        pub passband: u32,
+        /// Read and record commands but send no reply, like a radio whose
+        /// serial line has stopped answering.
+        pub stall: bool,
     }
 
     /// Serves until dropped.
@@ -643,6 +650,7 @@ pub mod fake {
         addr: SocketAddr,
         state: Arc<Mutex<State>>,
         stop: Arc<AtomicBool>,
+        open: Arc<Mutex<Vec<std::net::TcpStream>>>,
     }
 
     impl FakeRigctld {
@@ -656,18 +664,36 @@ pub mod fake {
                 ..State::default()
             }));
             let stop = Arc::new(AtomicBool::new(false));
-            let (shared, stopped) = (Arc::clone(&state), Arc::clone(&stop));
+            let open = Arc::new(Mutex::new(Vec::new()));
+            let (shared, stopped, streams) =
+                (Arc::clone(&state), Arc::clone(&stop), Arc::clone(&open));
             thread::spawn(move || {
                 for stream in listener.incoming() {
                     if stopped.load(Ordering::SeqCst) {
                         break;
                     }
                     let Ok(stream) = stream else { continue };
+                    if let Ok(copy) = stream.try_clone() {
+                        streams.lock().expect("fake lock").push(copy);
+                    }
                     let shared = Arc::clone(&shared);
                     thread::spawn(move || serve(stream, &shared));
                 }
             });
-            Self { addr, state, stop }
+            Self {
+                addr,
+                state,
+                stop,
+                open,
+            }
+        }
+
+        /// Close every connection, as a rigctld that restarted would. New
+        /// connections are still accepted.
+        pub fn disconnect_all(&self) {
+            for stream in self.open.lock().expect("fake lock").drain(..) {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
         }
 
         /// Where it listens.
@@ -698,6 +724,9 @@ pub mod fake {
             let reply = {
                 let mut state = state.lock().expect("fake lock");
                 state.commands.push(line.clone());
+                if state.stall {
+                    continue;
+                }
                 let mut words = line.split_whitespace();
                 match (words.next(), words.next()) {
                     (Some("T"), Some(value)) => match state.refuse_ptt {
@@ -716,7 +745,28 @@ pub mod fake {
                         }
                         Err(_) => "RPRT -1\n".to_string(),
                     },
-                    (Some("m"), None) => "USB\n2400\n".to_string(),
+                    (Some("m"), None) => {
+                        let mode = if state.mode.is_empty() {
+                            "USB"
+                        } else {
+                            state.mode.as_str()
+                        };
+                        let passband = if state.passband == 0 {
+                            2400
+                        } else {
+                            state.passband
+                        };
+                        format!("{mode}\n{passband}\n")
+                    }
+                    (Some("M"), Some(mode)) => {
+                        state.mode = mode.to_string();
+                        if let Some(Ok(passband)) = words.next().map(str::parse::<i64>) {
+                            if passband > 0 {
+                                state.passband = u32::try_from(passband).unwrap_or(2400);
+                            }
+                        }
+                        "RPRT 0\n".to_string()
+                    }
                     (Some("q"), None) => break,
                     _ => "RPRT -11\n".to_string(),
                 }

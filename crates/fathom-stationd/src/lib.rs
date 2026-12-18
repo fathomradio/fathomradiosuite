@@ -20,6 +20,7 @@ mod radio;
 mod serve;
 mod signal;
 mod tx;
+mod worker;
 
 pub use serve::{start, start_with, Running};
 
