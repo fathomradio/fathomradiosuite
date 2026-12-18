@@ -9,15 +9,18 @@ pub struct CabrilloLog<'a> {
     pub category_band: &'a str,
     pub category_power: &'a str,
     pub category_mode: &'a str,
-    pub claimed_score: u64,
-    pub operators: &'a str,
+    pub claimed_score: Option<u64>,
+    pub operators: Option<&'a str>,
     pub grid: Option<&'a str>,
     pub name: Option<&'a str>,
     pub created_by: &'a str,
     pub qsos: &'a [Qso],
 }
 
-pub fn write_cabrillo(log: &CabrilloLog<'_>) -> String {
+pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
+    if log.qsos.is_empty() {
+        return Err("no contacts to export".into());
+    }
     let mut out = String::new();
     push(&mut out, "START-OF-LOG", "3.0");
     push(&mut out, "CREATED-BY", log.created_by);
@@ -27,20 +30,26 @@ pub fn write_cabrillo(log: &CabrilloLog<'_>) -> String {
     push(&mut out, "CATEGORY-BAND", log.category_band);
     push(&mut out, "CATEGORY-POWER", log.category_power);
     push(&mut out, "CATEGORY-MODE", log.category_mode);
-    push(&mut out, "CLAIMED-SCORE", &log.claimed_score.to_string());
-    push(&mut out, "OPERATORS", log.operators);
+    if let Some(score) = log.claimed_score {
+        push(&mut out, "CLAIMED-SCORE", &score.to_string());
+    }
+    if let Some(operators) = log.operators {
+        push(&mut out, "OPERATORS", operators);
+    }
     if let Some(grid) = log.grid {
         push(&mut out, "GRID-LOCATOR", grid);
     }
     if let Some(name) = log.name {
         push(&mut out, "NAME", name);
     }
-    for qso in log.qsos {
-        out.push_str(&qso_line(log.callsign, qso));
+    for (index, qso) in log.qsos.iter().enumerate() {
+        let line = qso_line(log.callsign, qso)
+            .map_err(|e| format!("contact {} ({}): {e}", index + 1, qso.call))?;
+        out.push_str(&line);
         out.push('\n');
     }
     out.push_str("END-OF-LOG:\n");
-    out
+    Ok(out)
 }
 
 fn push(out: &mut String, key: &str, value: &str) {
@@ -50,27 +59,40 @@ fn push(out: &mut String, key: &str, value: &str) {
     out.push('\n');
 }
 
-fn qso_line(entrant: &str, qso: &Qso) -> String {
+fn qso_line(entrant: &str, qso: &Qso) -> Result<String, String> {
+    qso.validate().map_err(|e| e.to_string())?;
     let khz = qso
         .freq_hz
         .map(|hz| hz.saturating_add(500) / 1000)
         .or_else(|| qso.band.map(|band| band.cabrillo_khz()))
-        .unwrap_or(0);
-    let mode = qso
-        .mode
-        .as_ref()
-        .map(|mode| mode.cabrillo())
-        .unwrap_or("DG");
-    let sent = qso.rst_sent.as_deref().unwrap_or("599");
-    let rcvd = qso.rst_rcvd.as_deref().unwrap_or("599");
+        .filter(|khz| *khz > 0)
+        .ok_or("missing frequency or band")?;
+    let mode = match &qso.mode {
+        None => return Err("missing MODE".into()),
+        Some(fathomlogger_core::Mode::Other(_)) => return Err("unknown MODE".into()),
+        Some(mode) => mode.cabrillo(),
+    };
+    let sent = qso
+        .rst_sent
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or("missing RST_SENT")?;
+    let rcvd = qso
+        .rst_rcvd
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or("missing RST_RCVD")?;
     let stx = qso.stx.as_deref().unwrap_or("-");
     let srx = qso.srx.as_deref().unwrap_or("-");
-    format!(
+    if stx.contains(['\r', '\n']) || srx.contains(['\r', '\n']) {
+        return Err("line break in exchange".into());
+    }
+    Ok(format!(
         "QSO: {khz} {mode} {} {} {entrant} {sent} {stx} {} {rcvd} {srx}",
         qso.qso_date.to_cabrillo(),
         qso.time_on.to_cabrillo(),
         qso.call.as_str()
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -85,10 +107,14 @@ mod tests {
             UtcDate::parse_adif("20261217").unwrap(),
             UtcTime::parse_adif("194400").unwrap(),
         );
+        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("frequency"));
         qso.band = Some(Band::M20);
+        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("MODE"));
         qso.mode = Some(Mode::Cw);
         qso.freq_hz = Some(14_025_000);
+        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("RST_SENT"));
         qso.rst_sent = Some("599".into());
+        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("RST_RCVD"));
         qso.rst_rcvd = Some("599".into());
         qso.stx = Some("001".into());
         qso.srx = Some("002".into());
@@ -99,13 +125,14 @@ mod tests {
             category_band: "ALL",
             category_power: "LOW",
             category_mode: "CW",
-            claimed_score: 2,
-            operators: "N0CALL",
+            claimed_score: Some(2),
+            operators: Some("N0CALL"),
             grid: Some("FN31"),
             name: None,
             created_by: "FathomLogger 0.1.0",
             qsos: &[qso],
-        });
+        })
+        .unwrap();
         assert!(text.contains("START-OF-LOG: 3.0"));
         assert!(text.contains("QSO: 14025 CW 2026-12-17 1944 N0CALL 599 001 K1AMXT 599 002"));
         assert!(text.ends_with("END-OF-LOG:\n"));
