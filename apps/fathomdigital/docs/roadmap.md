@@ -1,5 +1,16 @@
 # FathomDigital roadmap
 
+## FathomPacket and digital operation
+
+Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/issues/16), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
+
+1. **Finish a complete contact.** Follow the [mode plan](modes-roadmap.md) for FT8, FT4, PSK31, RTTY, keyboard messaging and SSTV. Start receive-only with recorded signals. Show clock quality and require approval for scheduled exchanges. Cancel stale sends after a retune or reconnect. Send a completed exchange to Logger with a stable ID and retain it locally until acknowledged.
+2. **Build FathomPacket inside Digital.** Start with receive-only AX.25 frames from a compatible KISS TNC. Decode APRS positions, messages and status. Render reports on FathomMap with source, precision and age. Keep unknown positions in the station list. Add an offline inbox and outbox with separate queued, sent, acknowledged, expired and failed states.
+3. **Add optional paths separately.** Require explicit setup for RF transmission, APRS-IS access, position sharing, gating and digipeating. Default all forwarding off. Respect path limits and duplicate suppression. Evaluate Winlink-compatible clients through documented interfaces and verify interoperability before claiming support. KISS framing alone does not establish over-the-air compatibility.
+4. **Own the file transfer window.** Use [Modem transfer events](https://github.com/fathomradio/fathommodem/issues/37) for peer history, link quality, progress, pause, resume, cancellation and verified delivery. Show unsupported actions as unavailable. Keep received files local until the operator chooses where to save them.
+
+**Acceptance.** Replay a packet capture offline with duplicate, delayed and malformed reports. Show one current marker and no network or radio output. Disconnect the TNC mid-message and preserve the pending item without replaying a transmit command. Recover an interrupted file and compare its contents. Deliver a completed digital contact to Logger twice and verify one stored contact.
+
 ## Suite milestones
 
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
