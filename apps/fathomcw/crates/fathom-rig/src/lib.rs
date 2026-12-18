@@ -761,6 +761,8 @@ pub fn link_is_dead(err: &str) -> bool {
         "os error 32",
         "os error 104",
         "os error 107",
+        "(os error 10053)", // WSAECONNABORTED
+        "(os error 10054)", // WSAECONNRESET
     ]
     .iter()
     .any(|needle| err.contains(needle))
@@ -1196,6 +1198,13 @@ mod tests {
         .unwrap();
         assert!((radio.frequency_hz().unwrap() - 14_025_000.0).abs() < 1.0);
         assert_eq!(kenwood_mode_name("MD3;"), "CW");
+    }
+
+    #[test]
+    fn winsock_disconnects_are_retryable_in_any_locale() {
+        assert!(link_is_dead("socket (os error 10053)"));
+        assert!(link_is_dead("socket (os error 10054)"));
+        assert!(!link_is_dead("socket (os error 100530)"));
     }
 
     #[test]
