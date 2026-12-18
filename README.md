@@ -2,7 +2,7 @@
 
 Shared foundation for the MIT-licensed Fathom Ham Radio Suite.
 
-This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, and the shared theme, UI, and waterfall. The operating apps stay in their own repositories. `fathom-ipc` and `fathom-stationd` are the next wave; their place in the workspace is reserved and they are not in this tree yet.
+This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, the loopback bus, the station daemon, and the shared theme, UI, and waterfall. The operating apps stay in their own repositories.
 
 ## Suite
 
@@ -27,13 +27,8 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-callsign` | Callsign normalization, `cty.dat` DXCC / CQ / ITU lookup, and a loader for a `Master.scp` file the operator supplies. |
 | `fathom-adif` | Lossless ADIF 3.1.8. POTA references are written as `SIG` / `SIG_INFO` and as `POTA_REF` / `MY_POTA_REF`. |
 | `fathom-pskreporter` | Spot uploader. Strictly off until the operator turns it on. |
-
-Wave 3, not built here:
-
-| Crate | Role |
-| --- | --- |
-| `fathom-ipc` | The loopback bus the apps use to talk to `fathom-stationd` and to each other. |
-| `fathom-stationd` | One process that owns the rig and PTT for the suite, and stays out of the way when an app runs alone. |
+| `fathom-ipc` | Loopback frames for rig state, PTT leases, dial and split, spots, QSOs, and audio metadata. WSJT-X UDP codec. A missing station opens a standalone link. |
+| `fathom-stationd` | The process that owns CAT, PTT, and audio. One transmit lease. Managed `rigctld` is off unless the operator asks. |
 
 ## Packages
 
@@ -49,7 +44,7 @@ Themes are System, Deep, Night, and Daylight. The page background token is `--co
 
 ## Safety
 
-Listeners and CAT clients use `127.0.0.1` (or another loopback address). One process owns the rig and PTT. A key is held by a guard, ended by the PTT watchdog, and released on panic and on SIGINT or SIGTERM. Managed `rigctld` is off by default; when it is started it binds `127.0.0.1` only. A passive receive path reads the dial and the mode. It does not send PTT and it does not send the rigctl `t` command. If rig control is down, open returns a standalone link and the receiver keeps running. Hamlib stays a shared library loaded at runtime, or a separate `rigctld`. It is not vendored and it is not a Rust crate. The spot uploader sends nothing until it is configured.
+Listeners and CAT clients use `127.0.0.1` (or another loopback address). `fathom-stationd` binds `127.0.0.1:7311` unless told another loopback port. The WSJT-X UDP socket, when opened, binds `127.0.0.1` only (port 2237 unless told otherwise) and a datagram never keys the radio. One process owns the rig and PTT. A key is held by a guard, ended by the PTT watchdog, and released on panic and on SIGINT or SIGTERM. A disconnect or an expired lease unkeys as well. Managed `rigctld` is off by default; when it is started it binds `127.0.0.1` only. A passive receive path reads the dial and the mode. It does not send PTT and it does not send the rigctl `t` command. If the station or the radio is down, open returns a standalone link and the receiver keeps running. Hamlib stays a shared library loaded at runtime, or a separate `rigctld`. It is not vendored and it is not a Rust crate. The spot uploader sends nothing until it is configured.
 
 ## Clean room
 

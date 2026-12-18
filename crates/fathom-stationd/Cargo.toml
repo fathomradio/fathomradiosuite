@@ -1,0 +1,18 @@
+[package]
+name = "fathom-stationd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Local station daemon. One owner for CAT, PTT, and audio."
+
+[dependencies]
+fathom-audio = { workspace = true }
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }
+libc = { workspace = true }
+
+[dev-dependencies]
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }

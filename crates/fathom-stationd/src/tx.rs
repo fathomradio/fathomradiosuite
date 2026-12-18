@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: MIT
+
+//! Holds the RAII key guard on a thread that owns the [`PttSwitch`].
+//!
+//! The guard stays on that thread for the whole key. Unkey, disconnect, and
+//! drop set a flag and join, which drops the guard. The watchdog inside
+//! [`PttSwitch`](fathom_rig::ptt::PttSwitch) unkeys on its own if this thread
+//! is late. Callers read [`KeyView`] and do not touch the switch.
+
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use fathom_rig::ptt::{Ptt, PttSwitch};
+
+/// Shared view of the key. The PTT thread writes it. Callers only load it.
+#[derive(Clone, Debug)]
+pub struct KeyView {
+    keyed: Arc<AtomicBool>,
+    trips: Arc<AtomicU64>,
+}
+
+impl KeyView {
+    pub(crate) fn detached() -> Self {
+        Self::new()
+    }
+
+    fn new() -> Self {
+        Self {
+            keyed: Arc::new(AtomicBool::new(false)),
+            trips: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// Whether the transmitter is keyed.
+    #[must_use]
+    pub fn is_keyed(&self) -> bool {
+        self.keyed.load(Ordering::SeqCst)
+    }
+
+    /// Keys the watchdog has ended.
+    #[must_use]
+    pub fn trips(&self) -> u64 {
+        self.trips.load(Ordering::SeqCst)
+    }
+}
+
+enum Cmd {
+    Key(Sender<io::Result<()>>),
+    Unkey(Sender<()>),
+    Stop,
+}
+
+struct Live {
+    flag: Arc<AtomicBool>,
+    back: Receiver<PttSwitch>,
+    handle: JoinHandle<()>,
+}
+
+/// The transmit switch.
+pub struct Tx {
+    commands: Sender<Cmd>,
+    join: Option<JoinHandle<()>>,
+    view: KeyView,
+}
+
+impl Tx {
+    /// Unkey `ptt` immediately, then serve key and unkey commands.
+    ///
+    /// # Errors
+    ///
+    /// The radio refused the opening unkey, or the thread did not start.
+    pub fn start(ptt: Box<dyn Ptt>, max_key: Duration) -> io::Result<Self> {
+        let switch = PttSwitch::new(ptt, max_key)?;
+        let (commands, rx) = mpsc::channel();
+        let view = KeyView::new();
+        let keyed = Arc::clone(&view.keyed);
+        let trips = Arc::clone(&view.trips);
+        let join = thread::Builder::new()
+            .name("ptt-key".into())
+            .spawn(move || owner(switch, rx, keyed, trips))?;
+        Ok(Self {
+            commands,
+            join: Some(join),
+            view,
+        })
+    }
+
+    /// The atomics the server and the tests read.
+    #[must_use]
+    pub fn view(&self) -> KeyView {
+        self.view.clone()
+    }
+
+    /// Key until [`unkey`](Self::unkey), drop, or the watchdog.
+    ///
+    /// # Errors
+    ///
+    /// The radio did not key, or the PTT thread has stopped.
+    pub fn key(&self) -> io::Result<()> {
+        let (tx, rx) = mpsc::channel();
+        self.commands
+            .send(Cmd::Key(tx))
+            .map_err(|_| io::Error::other("PTT stopped"))?;
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(result) => result,
+            Err(_) => Err(io::Error::other("key timed out")),
+        }
+    }
+
+    /// Drop the guard. The transmitter is unkeyed when this returns.
+    pub fn unkey(&self) {
+        let (tx, rx) = mpsc::channel();
+        if self.commands.send(Cmd::Unkey(tx)).is_ok() {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+    }
+}
+
+impl Drop for Tx {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Cmd::Stop);
+        if let Some(handle) = self.join.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn owner(switch: PttSwitch, rx: Receiver<Cmd>, keyed: Arc<AtomicBool>, trips: Arc<AtomicU64>) {
+    let mut held = Some(switch);
+    let mut live: Option<Live> = None;
+    loop {
+        let cmd = rx.recv_timeout(Duration::from_millis(10));
+        reclaim(&mut held, &mut live, &keyed, &trips);
+        match cmd {
+            Ok(Cmd::Key(reply)) => {
+                if live.is_some() {
+                    let _ = reply.send(Ok(()));
+                    continue;
+                }
+                let Some(switch) = held.take() else {
+                    let _ = reply.send(Err(io::Error::other("PTT is not ready")));
+                    continue;
+                };
+                match spawn_key(switch, &keyed, &trips) {
+                    Ok((job, started)) => match started.recv_timeout(Duration::from_secs(2)) {
+                        Ok(Ok(())) => {
+                            live = Some(job);
+                            let _ = reply.send(Ok(()));
+                        }
+                        Ok(Err(err)) => {
+                            live = Some(job);
+                            stop_live(&mut held, &mut live, &keyed, &trips);
+                            let _ = reply.send(Err(err));
+                        }
+                        Err(_) => {
+                            live = Some(job);
+                            stop_live(&mut held, &mut live, &keyed, &trips);
+                            let _ = reply.send(Err(io::Error::other("key timed out")));
+                        }
+                    },
+                    Err(err) => {
+                        let _ = reply.send(Err(err));
+                    }
+                }
+            }
+            Ok(Cmd::Unkey(reply)) => {
+                stop_live(&mut held, &mut live, &keyed, &trips);
+                keyed.store(false, Ordering::SeqCst);
+                let _ = reply.send(());
+            }
+            Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                stop_live(&mut held, &mut live, &keyed, &trips);
+                break;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if live.is_none() {
+                    if let Some(switch) = held.as_ref() {
+                        keyed.store(switch.is_keyed(), Ordering::SeqCst);
+                        trips.store(switch.watchdog_trips(), Ordering::SeqCst);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn spawn_key(
+    switch: PttSwitch,
+    keyed: &Arc<AtomicBool>,
+    trips: &Arc<AtomicU64>,
+) -> io::Result<(Live, Receiver<io::Result<()>>)> {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (back_tx, back_rx) = mpsc::channel();
+    let flag = Arc::new(AtomicBool::new(false));
+    let flag_thread = Arc::clone(&flag);
+    let keyed = Arc::clone(keyed);
+    let trips = Arc::clone(trips);
+    let handle = thread::Builder::new()
+        .name("ptt-guard".into())
+        .spawn(move || {
+            hold(switch, flag_thread, started_tx, back_tx, keyed, trips);
+        })?;
+    Ok((
+        Live {
+            flag,
+            back: back_rx,
+            handle,
+        },
+        started_rx,
+    ))
+}
+
+fn hold(
+    switch: PttSwitch,
+    flag: Arc<AtomicBool>,
+    started: Sender<io::Result<()>>,
+    back: Sender<PttSwitch>,
+    keyed: Arc<AtomicBool>,
+    trips: Arc<AtomicU64>,
+) {
+    if let Err(err) = key_until_released(&switch, &flag, &started, &keyed) {
+        keyed.store(false, Ordering::SeqCst);
+        let _ = started.send(Err(err));
+    } else {
+        keyed.store(switch.is_keyed(), Ordering::SeqCst);
+        trips.store(switch.watchdog_trips(), Ordering::SeqCst);
+    }
+    let _ = back.send(switch);
+}
+
+/// Key and hold the guard until `flag` is set or the watchdog ends the key.
+/// The guard is dropped before this returns, so `switch` can be moved again.
+fn key_until_released(
+    switch: &PttSwitch,
+    flag: &AtomicBool,
+    started: &Sender<io::Result<()>>,
+    keyed: &AtomicBool,
+) -> io::Result<()> {
+    let guard = switch.key()?;
+    keyed.store(true, Ordering::SeqCst);
+    let _ = started.send(Ok(()));
+    while !flag.load(Ordering::SeqCst) && guard.holds() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    drop(guard);
+    Ok(())
+}
+
+fn reclaim(
+    held: &mut Option<PttSwitch>,
+    live: &mut Option<Live>,
+    keyed: &AtomicBool,
+    trips: &AtomicU64,
+) {
+    let Some(returned) = live.as_ref().and_then(|job| job.back.try_recv().ok()) else {
+        return;
+    };
+    if let Some(job) = live.take() {
+        let _ = job.handle.join();
+    }
+    keyed.store(returned.is_keyed(), Ordering::SeqCst);
+    trips.store(returned.watchdog_trips(), Ordering::SeqCst);
+    *held = Some(returned);
+}
+
+fn stop_live(
+    held: &mut Option<PttSwitch>,
+    live: &mut Option<Live>,
+    keyed: &AtomicBool,
+    trips: &AtomicU64,
+) {
+    let Some(job) = live.take() else {
+        return;
+    };
+    job.flag.store(true, Ordering::SeqCst);
+    if let Ok(returned) = job.back.recv_timeout(Duration::from_secs(2)) {
+        keyed.store(returned.is_keyed(), Ordering::SeqCst);
+        trips.store(returned.watchdog_trips(), Ordering::SeqCst);
+        *held = Some(returned);
+    }
+    let _ = job.handle.join();
+    keyed.store(false, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathom_rig::ptt::FakePtt;
+
+    #[test]
+    fn the_watchdog_unkeys_and_a_release_does_too() {
+        let fake = FakePtt::new();
+        let tx = Tx::start(Box::new(fake.clone()), Duration::from_millis(80)).unwrap();
+        tx.key().unwrap();
+        assert!(tx.view().is_keyed());
+        thread::sleep(Duration::from_millis(500));
+        assert!(!tx.view().is_keyed(), "watchdog left the radio keyed");
+        assert!(tx.view().trips() >= 1);
+        assert!(!fake.is_keyed());
+
+        tx.key().unwrap();
+        assert!(fake.is_keyed());
+        tx.unkey();
+        assert!(!tx.view().is_keyed());
+        assert!(!fake.is_keyed());
+    }
+}

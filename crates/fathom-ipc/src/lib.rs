@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: MIT
+
+#![forbid(unsafe_code)]
+
+//! Local IPC for the Fathom suite.
+//!
+//! [`SuiteEvent`] is the JSON vocabulary. [`frame`] puts each event in a
+//! length-prefixed frame on a TCP connection. [`RigHub`] is the in-process
+//! record of who owns the radio. [`StationLink`] is the client: if nothing
+//! answers on loopback, [`open`] returns [`StationLink::Standalone`] and the
+//! caller keeps running.
+//!
+//! [`wsjtx`] encodes the WSJT-X UDP datagram layout (schema 2 and 3). Sockets
+//! opened here bind `127.0.0.1` only.
+//!
+//! The default station port is [`DEFAULT_PORT`] on `127.0.0.1`. The default
+//! WSJT-X UDP port is [`wsjtx::DEFAULT_UDP_PORT`], also on `127.0.0.1`.
+//! `fathom-stationd` is the process that listens.
+
+pub mod frame;
+pub mod hub;
+pub mod link;
+pub mod wsjtx;
+
+pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
+pub use hub::{
+    AudioDirection, AudioMeta, Bus, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
+};
+pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
+pub use wsjtx::WsjtxMessage;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Crate version carried in [`SuiteEvent::Hello`] and [`SuiteEvent::Welcome`].
+pub const VERSION: &str = "0.1.0";
+
+/// TCP port `fathom-stationd` listens on, unless the operator chooses another loopback port.
+pub const DEFAULT_PORT: u16 = 7311;
+
+/// Largest JSON payload a frame may carry.
+pub const MAX_FRAME: usize = 256 * 1024;
+
+/// A program on the suite bus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuitePeer {
+    /// CW app.
+    FathomCw,
+    /// Digital QSO app.
+    FathomDigital,
+    /// HF modem.
+    FathomModem,
+    /// Logbook.
+    FathomLogger,
+    /// The station daemon, when it is running.
+    Station,
+    /// A program speaking the WSJT-X UDP protocol.
+    WsjtX,
+}
+
+impl SuitePeer {
+    /// Short name used in messages.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FathomCw => "fathomcw",
+            Self::FathomDigital => "fathomdigital",
+            Self::FathomModem => "fathommodem",
+            Self::FathomLogger => "fathomlogger",
+            Self::Station => "fathom-stationd",
+            Self::WsjtX => "wsjt-x",
+        }
+    }
+}
+
+/// Why a PTT lease ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseReason {
+    /// The holder released it.
+    Client,
+    /// The holder's connection closed.
+    Disconnect,
+    /// The lease deadline passed.
+    Timeout,
+    /// The PTT watchdog unkeyed the radio.
+    Watchdog,
+    /// The station is stopping.
+    Shutdown,
+}
+
+/// One JSON message on the suite bus.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SuiteEvent {
+    /// A client is up.
+    Hello {
+        /// Which program.
+        peer: SuitePeer,
+        /// Its version string.
+        version: String,
+        /// Id used for the PTT lease. Unique on this connection.
+        client: String,
+    },
+    /// The station accepted the connection.
+    Welcome {
+        /// Station protocol version.
+        version: String,
+    },
+    /// The peer is leaving.
+    Bye {
+        /// Client id from [`SuiteEvent::Hello`].
+        client: String,
+    },
+    /// Dial, mode, and split from the radio owner.
+    RigState {
+        /// Current radio.
+        snapshot: RigSnapshot,
+    },
+    /// Ask to become the radio owner. The station denies this while it is up.
+    Claim {
+        /// Who wants the radio.
+        peer: SuitePeer,
+        /// Client id.
+        client: String,
+    },
+    /// The claim was refused.
+    ClaimDenied {
+        /// Who owns it now.
+        owner: SuitePeer,
+        /// Who asked.
+        peer: SuitePeer,
+    },
+    /// The owner is giving the radio up. The station ignores this from a client.
+    Release {
+        /// Who is releasing.
+        peer: SuitePeer,
+        /// Client id.
+        client: String,
+    },
+    /// Ask the owner to tune, and name the station being worked.
+    Qsy {
+        /// Dial frequency in hertz.
+        freq_hz: u64,
+        /// Mode, when the request includes one.
+        mode: Option<String>,
+        /// Callsign the operator is moving to. May be empty.
+        call: String,
+    },
+    /// Set the dial and, optionally, the mode.
+    SetDial {
+        /// Dial frequency in hertz.
+        freq_hz: u64,
+        /// Mode token such as `USB` or `CW`.
+        mode: Option<String>,
+        /// Passband in hertz. Zero leaves the radio's current passband.
+        passband_hz: Option<i32>,
+    },
+    /// Turn split on or off, and optionally set the transmit frequency.
+    SetSplit {
+        /// Split enabled.
+        enabled: bool,
+        /// Transmit frequency in hertz when split is on.
+        tx_freq_hz: Option<u64>,
+    },
+    /// A frequency observation that does not change who owns the radio.
+    ///
+    /// WSJT-X UDP status datagrams become this event. They do not tune and
+    /// they do not key.
+    Dial {
+        /// Dial frequency in hertz.
+        freq_hz: u64,
+        /// Mode token.
+        mode: String,
+        /// Passband in hertz.
+        passband_hz: i32,
+        /// Split enabled.
+        split: bool,
+        /// Transmit frequency in hertz.
+        tx_freq_hz: u64,
+        /// Where the observation came from.
+        source: SuitePeer,
+    },
+    /// Ask for the transmit lease.
+    PttRequest {
+        /// Client id from hello.
+        client: String,
+        /// How long the lease may be held, in milliseconds. Zero means the station maximum.
+        hold_ms: u64,
+    },
+    /// The lease was granted. Only this client may key.
+    PttGrant {
+        /// Client id.
+        client: String,
+        /// Lease number.
+        lease: u64,
+        /// Granted hold, in milliseconds, after the station cap.
+        hold_ms: u64,
+    },
+    /// The lease was refused.
+    PttDeny {
+        /// Client id that asked.
+        client: String,
+        /// Who holds it, or `passive receive` when the station will not key.
+        holder: String,
+    },
+    /// Key, if this client holds `lease`.
+    PttKey {
+        /// Client id.
+        client: String,
+        /// Lease number from the grant.
+        lease: u64,
+    },
+    /// Unkey without giving up the lease.
+    PttUnkey {
+        /// Client id.
+        client: String,
+        /// Lease number.
+        lease: u64,
+    },
+    /// Give the lease up and unkey.
+    PttRelease {
+        /// Client id.
+        client: String,
+        /// Lease number.
+        lease: u64,
+    },
+    /// The lease is gone and the transmitter is unkeyed.
+    PttReleased {
+        /// Client id that held it.
+        client: String,
+        /// Lease number.
+        lease: u64,
+        /// Why it ended.
+        reason: ReleaseReason,
+    },
+    /// Whether the transmitter is keyed under the current lease.
+    PttState {
+        /// Client id.
+        client: String,
+        /// Lease number.
+        lease: u64,
+        /// Keyed when true.
+        keyed: bool,
+    },
+    /// A spot any app may show.
+    Spot {
+        /// The spot.
+        spot: SpotNotice,
+    },
+    /// A contact to hand to the logbook.
+    QsoLogged {
+        /// The contact.
+        qso: QsoNotice,
+    },
+    /// Capture or playback parameters. Samples stay on the machine that opened the device.
+    Audio {
+        /// The stream.
+        audio: AudioMeta,
+    },
+    /// Drop the current decode list.
+    ClearDecodes {
+        /// Window number from a WSJT-X UDP Clear datagram. Zero is the main window.
+        window: u8,
+    },
+    /// The station could not do what was asked.
+    Fault {
+        /// Text safe to show the operator.
+        text: String,
+    },
+}
+
+/// A frame, a hub rule, or a JSON value this crate would not accept.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum IpcError {
+    /// The bytes are not a frame from this crate.
+    #[error("frame is not a Fathom IPC frame")]
+    BadMagic,
+    /// The version byte is not the one this crate writes.
+    #[error("unsupported IPC version {0}")]
+    Version(u8),
+    /// The length prefix is above [`MAX_FRAME`].
+    #[error("frame is {0} bytes; the limit is {max}", max = MAX_FRAME)]
+    TooLarge(usize),
+    /// The payload was not a [`SuiteEvent`].
+    #[error("IPC JSON: {0}")]
+    Json(String),
+    /// A second peer asked to own the radio.
+    #[error("{peer} cannot claim the radio; {owner} already owns it")]
+    RadioBusy {
+        /// Current owner.
+        owner: String,
+        /// Who asked.
+        peer: String,
+    },
+    /// A snapshot arrived from a peer that does not own the radio.
+    #[error("only the radio owner can publish rig state")]
+    NotOwner,
+}
+
+impl From<IpcError> for std::io::Error {
+    fn from(err: IpcError) -> Self {
+        std::io::Error::other(err.to_string())
+    }
+}

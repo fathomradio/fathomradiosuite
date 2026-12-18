@@ -1,0 +1,13 @@
+[package]
+name = "fathom-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Loopback IPC for the Fathom suite, and a WSJT-X UDP codec."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
