@@ -15,3 +15,9 @@ Track [foundation adoption](https://github.com/fathomradio/fathomdigital/issues/
 | [8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13) | Keep local messaging available offline. Distinguish queued messages from acknowledged delivery. |
 | [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Request transmit leases for timed exchanges. Cancel stale transmissions after a band or operator change. |
 | [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Test permission-scoped remote status, offline installation and compatible modem versions. |
+
+### Field and remote access
+
+Follow the [suite gateway plan](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md#field-networks-and-remote-stations). Field events use a local network without internet or VPN. Remote operators supply their own private network, such as NetBird or Tailscale. Require explicit device and user permissions in both modes.
+
+Keep timing and modulation at the radio. Stream permitted receive audio, waterfall and decoded text through the gateway. Require a fresh lease for remote transmit. Drop stale scheduled exchanges after disconnect while preserving completed contacts for Logger.
