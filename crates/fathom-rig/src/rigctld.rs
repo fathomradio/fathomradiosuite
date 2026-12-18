@@ -822,4 +822,98 @@ mod tests {
         assert!(!managed.started_here());
         assert_eq!(managed.addr(), fake.addr());
     }
+
+    #[test]
+    fn a_fake_answers_like_rigctld() {
+        let fake = FakeRigctld::start();
+        assert!(answers(fake.addr()));
+    }
+
+    #[test]
+    fn nothing_listening_is_an_error() {
+        let addr = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap()
+        };
+        assert!(Client::connect(addr).is_err());
+        assert!(!answers(addr));
+    }
+
+    #[test]
+    fn an_armed_client_keys_tunes_and_asks() {
+        let fake = FakeRigctld::start();
+        let mut client = Client::connect(fake.addr()).unwrap();
+        client.arm_transmit();
+        assert!(!client.ptt().unwrap());
+        client.set_ptt(true, PttSource::Default).unwrap();
+        assert!(client.ptt().unwrap());
+        client.set_ptt(false, PttSource::Default).unwrap();
+        client.set_ptt(true, PttSource::Data).unwrap();
+        client.set_ptt(false, PttSource::Data).unwrap();
+        assert_eq!(client.frequency().unwrap(), 14_100_000.0);
+        client.set_frequency(7_100_000).unwrap();
+        assert_eq!(client.frequency().unwrap(), 7_100_000.0);
+        assert_eq!(client.mode().unwrap(), ("USB".to_string(), 2400));
+        let state = fake.state();
+        assert!(!state.ptt);
+        assert_eq!(state.commands[1..5], ["T 1", "t", "T 0", "T 3"]);
+    }
+
+    #[test]
+    fn a_refused_command_is_reported_and_the_session_survives() {
+        let fake = FakeRigctld::start();
+        fake.state().refuse_ptt = Some(-9);
+        let mut client = Client::connect(fake.addr()).unwrap();
+        client.arm_transmit();
+        let err = client.set_ptt(true, PttSource::Default).unwrap_err();
+        assert!(err.to_string().contains("-9"), "{err}");
+        assert_eq!(client.frequency().unwrap(), 14_100_000.0);
+    }
+
+    #[test]
+    fn network_radios_skip_the_serial_speed() {
+        let config = RigctldConfig {
+            model: 2,
+            device: "192.0.2.10:4532".into(),
+            baud: 9600,
+            ..RigctldConfig::default()
+        };
+        assert!(!config.args().unwrap().contains(&"-s".to_string()));
+        assert!(is_network_device("radio.local:50001"));
+        assert!(!is_network_device("COM3"));
+        assert!(!is_network_device("/dev/ttyACM0"));
+    }
+
+    /// Starts the real rigctld with Hamlib's dummy radio, which controls
+    /// no hardware. Skipped where rigctld is not installed.
+    #[test]
+    fn a_real_rigctld_with_the_dummy_radio_starts_and_stops() {
+        if find_rigctld("").is_err() {
+            return;
+        }
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let config = RigctldConfig {
+            model: 1,
+            ptt_type: "RIG".into(),
+            port,
+            ..RigctldConfig::default()
+        };
+        let managed = Managed::start(&config, Duration::from_secs(10)).unwrap();
+        assert!(managed.started_here());
+        let mut client = Client::connect(managed.addr()).unwrap();
+        client.set_frequency(14_100_000).unwrap();
+        assert_eq!(client.frequency().unwrap(), 14_100_000.0);
+        client.arm_transmit();
+        client.set_ptt(true, PttSource::Default).unwrap();
+        assert!(client.ptt().unwrap());
+        client.set_ptt(false, PttSource::Default).unwrap();
+        assert!(!client.ptt().unwrap());
+        drop(client);
+        let addr = managed.addr();
+        drop(managed);
+        assert!(!answers(addr));
+    }
 }
