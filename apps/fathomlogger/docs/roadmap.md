@@ -4,6 +4,8 @@ FathomLogger ([fathomradio/fathomlogger](https://github.com/fathomradio/fathomlo
 
 The desktop shell is specified in [shared-ui-spec.md](shared-ui-spec.md) and is not in the tree yet. The engine in this repository is what that shell will call.
 
+The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with offline club logging and builds toward live multi-computer activations.
+
 ## Phase 0 — Engine scaffold
 
 This is the current tree.
@@ -92,6 +94,105 @@ FathomLogger, FathomCW, FathomDigital, and FathomModem on one machine.
 - A WSJT-X UDP listener that ignores message types it does not know.
 
 Acceptance: a decoded WSJT-X Logged ADIF datagram becomes a QSO in the log, and a second suite app cannot claim the COM port while the first still owns it.
+
+## Multi-operator POTA and club stations
+
+**Planned.** Two operators should be able to arrive at a park with two laptops and two radios, trade seats, lose connectivity and leave with one reviewed club log. A solo operator can still open a local file and log immediately. No account service, club or network is required for solo use.
+
+Build the identity model in Phase 1 and the handoff in Phase 2. Deliver a complete offline club export before building live collaboration. Phase 5 handles external uploads. Phase 6 supplies local radio state. Phase 7 connects computers.
+
+### Phase 1 — People, clubs and activations
+
+Keep each person signed in as themselves. One person can belong to several clubs. The club owns its logbook and assigns roles to members. Joining a club never shares a personal log, credentials or upload settings.
+
+| Record | What it answers |
+| --- | --- |
+| Person and callsign history | Who was at the microphone or key? Which call did they use that day? |
+| Club and membership | Which club can this person act for, in which role and for what dates? |
+| Activation | Which logbook, on-air call, UTC dates, location, grid and park references apply? |
+| Station and shift | Which radio position, computer, operator and optional logging assistant were active at this time? |
+| Contact and revision | Who made the contact, who entered or amended it, and what was the original exchange? |
+
+Use stable IDs independent of callsigns and device names. Snapshot the station call, operator call, location and park references on each QSO. Changing a roster, profile or shift must never rewrite past contacts. Keep imported fields intact. Migrate existing files into a personal logbook without guessing missing operators.
+
+- Officers invite or remove members and assign activation leads. Leads prepare a field roster, approve corrections and manage the club export.
+- Assigned operators log and correct their own contacts. A designated assistant can enter contacts for a named operator. Record the assistant separately in the audit history. A viewer has read access only.
+- Cache the authorized roster before departure. Scope offline access to the activation and its expiry. On reconnect, quarantine writes with disputed permissions for lead review. Preserve the original entries.
+
+### Phase 2 — Run a shift on one computer
+
+1. Choose **Personal** or a club, then start or resume an activation. Reuse a saved station layout but confirm today's park, state, grid and on-air call.
+2. Pick a radio position and operator. Keep club call, operator, park, radio, band, mode and sync state visible beside the entry field. Personal and club drafts stay separate.
+3. Choose **Change operator** from the keyboard. Finish, park or discard a pending entry before switching. A parked draft retains the original operator. Keep the radio and park selected and return focus to callsign entry.
+4. Show totals by operator, station and activation. Give members a filtered view of their club contacts without silently copying QSOs into personal upload queues.
+
+**First field test.** K1ABC logs under N0CALL at US-9998. W1AMXY takes over with a draft pending. A helper completes the original draft. Reopen the file offline and confirm the first contact credits K1ABC, the next credits W1AMXY and the edit history identifies the helper. Switching back to personal logging must clear the club defaults.
+
+### Phase 5 — Review and submit one club log
+
+Provide offline ADIF export as soon as Phase 1 records are available. Add network submission only when the target supports it and a lead enables it.
+
+- For club QSOs write the club call to `STATION_CALLSIGN`, the actual operator to `OPERATOR` and the worked station to `CALL`. Keep station labels such as R01 out of those fields. Preserve precise modes, UTC, band, own park references and separate park-to-park fields.
+- Preview by club, park and state. Flag missing identity, self-contacts, ambiguous imports, overlapping shifts and likely duplicates. Compare UTC, worked call, band and mode across stations. Keep both observations until reviewed. Never discard a contact solely because another station worked that call.
+- Show outstanding device logs and unresolved revisions. Require a lead to resolve conflicts and account for missing devices before finalizing. Save a dated export manifest with QSO IDs, revisions, target and receipt or manual submission status. A retry must not submit the same batch twice. Flag uncertain delivery for verification.
+- Keep personal and club destinations separate. POTA allocates operator credit from accepted club contacts. Do not automatically submit the same contacts again as personal QSOs.
+
+### Phase 6 — Pair each station with its radio
+
+Run the bridge on the computer attached to the radio. Reuse the local suite owner and `StationLink`. Give each position a stable identity, a friendly label and a test showing the last frequency, mode, source and update time. Remember the pairing across restarts and operator changes.
+
+Start receive-only. Show stale data after missed updates, stop filling new entries from stale values and allow manual entry. Never change a draft silently after reconnect. Route explicit local tuning requests through the owner. No PTT, rig polling by remote clients or second CAT connection. Bind WSJT-X and suite imports to a position and shift at contact time. Hold ambiguous or delayed imports for review.
+
+**Acceptance.** Feed two mock radios different bands. Disconnect one, switch operators and replay a delayed digital QSO. The other position stays live, the old QSO retains its operator and no passive client sends transmit commands.
+
+### Phase 7 — Multiple computers at the park
+
+**7A. Disconnected first.** A lead prepares an activation package with its ID, roster, stations and assignments. Each laptop keeps its own SQLite file behind `spawn_logbook`. Exchange authenticated change bundles by removable media. Never open a shared SQLite file over a network drive. Importing the same bundle twice must produce identical totals.
+
+**7B. Live field network.** Add an optional coordinator on a designated laptop. Pair devices with a short-lived invitation and verify the coordinator fingerprint. Use an authenticated encrypted transport scoped to one activation. Keep Logger, CAT and suite listeners on loopback. A separate, explicitly enabled transport for field networking requires a reviewed suite design before implementation. No internet dependency or automatic discovery on public networks.
+
+Commit each QSO and its outgoing change atomically. Use unique event IDs, per-device sequence numbers, base revisions and durable acknowledgements. Replay missing events after reconnect. Deduplicate retransmissions by ID. Keep competing edits and deletions for review. Never use laptop clock order to choose a winner. Show last contact, pending count and stale totals for each device.
+
+#### A saved contact must survive a broken connection
+
+The local database is the first destination for every entry, including live digital imports. The coordinator distributes copies. It is never required to save a contact.
+
+| Operator sees | Required evidence |
+| --- | --- |
+| Saving | Keep the entry and its stable ID on screen. If storage is full or the transaction fails, retain the draft and show a retry action. |
+| Saved locally | SQLite committed the contact, revision and outgoing event together with durable writes enabled. Only now clear the entry field. Show how many contacts still have just one copy. |
+| Replicated | Another computer committed the contact and receipt together, then acknowledged the exact ID and revision. A socket write, heartbeat or queued message is insufficient. |
+| Verified | Every participating device has reconciled the activation through the displayed checkpoint. Show the time and devices covered. Mark verification stale when a device drops out. |
+
+On startup, periodically, on reconnect and before final export, compare the actual stored contact IDs and revision hashes, including deletion records. Check per-device sequence gaps and compare manifests even when counts and last sequence numbers agree. A checkpoint advances only through contiguous committed events. If a previously acknowledged contact is missing after a restore, rebuild it from a surviving replica or retained history. Keep the source record after acknowledging it. Never infer a deletion from an absent row.
+
+Expose **Verify log** on every laptop. List each missing or divergent QSO by UTC, call and originating station. Offer replay, conflict review and a recovery bundle without requiring SQL or database replacement. Recheck the destination after repair. Block a verified final export while any device is unaccounted for or any gap remains. Allow a clearly marked partial backup at any time.
+
+A single offline copy cannot survive destruction of its only disk. Warn the lead when a station has unreplicated QSOs and offer a second encrypted copy on removable storage before teardown.
+
+#### Required fault-injection tests
+
+Kill the coordinator or cut the link at each point below. Restart both computers, reconnect and inspect the persisted QSO rows after a second restart. A green connection indicator alone cannot pass a test.
+
+| Interruption | Expected result |
+| --- | --- |
+| Local disk full before commit | No success indication. Retry the same draft once storage is available. |
+| Local commit succeeds, app exits before sending | The contact and its pending event survive restart. The receiver stores exactly one QSO. |
+| Coordinator receives the message, then dies before commit | The origin retries without waiting for another contact to trigger sync. |
+| Coordinator commits, then loses its acknowledgement | Replay returns the original receipt without inserting a duplicate. |
+| Event 42 arrives before 41, then the link drops again | Detect the hole, fetch 41 and verify both records before advancing the checkpoint. |
+| Restore an older server backup after the origin cleared its pending queue | Find the missing QSO by comparing stored records, repair it and verify its revision on disk. |
+| Two logs contain equal totals but different contacts | Recover both missing contacts. Keep conflicting edits visible and preserve confirmed deletions. |
+
+**Release test.** Two laptops log 25 distinct contacts each while disconnected. Restart one, reconnect in reverse order and replay both bundles twice. Both show 50 contacts. Edit the same contact on both computers and verify one visible conflict with both versions. Resolve it, disconnect the coordinator and continue logging. Restore the coordinator, compare the final logs and round-trip the club ADIF with correct operator and park attribution.
+
+### Design references
+
+- [N1MM network status](https://n1mmwp.hamdocs.com/manual-windows/network-status-window/) describes disconnected logging and the distinction between synchronizing new contacts and existing edits. [N3FJP networking](https://n3fjp.com/help/networkinghelp.html) discusses multi-PC operation under field conditions. Keep a shared live log and visible station status. Verify both new contacts and later edits after every interruption.
+
+- [Wavelog club stations](https://docs.wavelog.org/admin-guide/administration/clubstations/) document club membership, account switching and member permissions. Keep the membership model and make the active shift explicit so operators can hand over without changing accounts.
+- [WaveLogGate](https://github.com/wavelog/WaveLogGate) demonstrates a named radio bridge and digital logging inputs. Reuse the suite owner and expose connection health at the entry field. Implement from published interfaces under the repository's clean-room rules.
+- [POTA club activation guide](https://docs.pota.app/docs/activator_reference/activator_guide_clubs.html) governs club attribution, spotting and log submission. Recheck the current guide before shipping an exporter.
 
 ## Cross-suite rule
 
