@@ -53,6 +53,8 @@ pub struct SpotDesk {
     map: Arc<Mutex<DialMap>>,
     /// PSK Reporter uploads. Off until the operator turns them on.
     pub psk: fathomcw_pskreporter::PskReporter,
+    /// Confirmed spots for the suite station bus, when a station runs.
+    station: fathomcw_station::StationSpots,
     /// `SKIMMER/STATUS` colors and `SKIMMER/STOP` from a logger.
     logger: Arc<fathom_telnet::LoggerDesk>,
 }
@@ -159,6 +161,7 @@ impl SpotDesk {
             tune: Arc::new(Mutex::new(TuneChoice::default())),
             map: Arc::new(Mutex::new(DialMap::default())),
             psk: fathomcw_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
+            station: fathomcw_station::StationSpots::start(fathomcw_station::default_addr()),
             logger,
         };
         let bridge_tune = Arc::clone(&desk.tune);
@@ -328,6 +331,8 @@ impl SpotDesk {
         }
         // Does nothing unless PSK Reporter is turned on.
         self.psk.offer(&fresh);
+        // Loopback only; dropped when no station is running.
+        self.station.offer(&fresh);
         self.refresh_stats();
         count
     }

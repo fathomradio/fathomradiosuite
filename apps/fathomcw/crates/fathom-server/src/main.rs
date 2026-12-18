@@ -795,7 +795,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
             "Fathom ",
             env!("CARGO_PKG_VERSION")
         )),
-        station: fathom_server::station::StationSpots::start(fathom_client::default_addr()),
+        station: fathom_server::station::StationSpots::start(fathom_server::station::default_addr()),
         psk_grid: Mutex::new(args.grid.clone()),
         psk_antenna: Mutex::new(args.antenna.clone()),
         cat_generation: AtomicU64::new(0),

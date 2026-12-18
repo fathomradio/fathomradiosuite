@@ -15,6 +15,12 @@ use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
 use fathom_ipc::SpotNotice;
 
+/// The station's default loopback address, `127.0.0.1:7311`.
+#[must_use]
+pub fn default_addr() -> SocketAddr {
+    fathom_client::default_addr()
+}
+
 /// How long to wait before trying an absent station again.
 pub const RETRY: Duration = Duration::from_secs(30);
 
@@ -115,15 +121,15 @@ fn run(addr: SocketAddr, rx: &Receiver<SpotNotice>) {
         if session.is_none() && Instant::now() >= retry_at {
             match fathom_client::connect(addr, &who) {
                 Ok(StationLink::Live(live)) => {
-                    tracing::info!("station bus: publishing spots to {addr}");
+                    log::info!("station bus: publishing spots to {addr}");
                     session = Some(live);
                 }
                 Ok(StationLink::Standalone { reason }) => {
-                    tracing::debug!("station bus: {reason}");
+                    log::debug!("station bus: {reason}");
                     retry_at = Instant::now() + RETRY;
                 }
                 Err(err) => {
-                    tracing::warn!("station bus: {err}");
+                    log::warn!("station bus: {err}");
                     retry_at = Instant::now() + RETRY;
                 }
             }

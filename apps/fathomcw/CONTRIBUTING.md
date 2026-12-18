@@ -71,6 +71,7 @@ crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the local telnet spot port, shared by the listener and the desktop app
 crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader, off unless the operator turns it on
+crates/fathomcw-station     confirmed spots on the suite station bus, shared by the listener and the desktop app
 web/                        the waterfall UI (React, Vite, Tailwind)
 src-tauri/                  the desktop shell; excluded from the Cargo workspace
 ```
@@ -93,7 +94,7 @@ cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".f
 
 Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
 
-The listener publishes confirmed spots on the suite station bus when `fathom-stationd` answers on `127.0.0.1:7311`. When it does not, spots are dropped, the listener carries on, and the station is tried again after 30 seconds. The skimmer never keys a radio and never asks the station for a PTT lease.
+The listener and the desktop app publish confirmed spots on the suite station bus (`crates/fathomcw-station`) when `fathom-stationd` answers on `127.0.0.1:7311`. When it does not, spots are dropped, the listener carries on, and the station is tried again after 30 seconds. The skimmer never keys a radio and never asks the station for a PTT lease.
 
 ## Building
 

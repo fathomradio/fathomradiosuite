@@ -14,6 +14,7 @@ fathom-core = { path = "../crates/fathom-core", features = ["serde"] }
 fathom-rig = { path = "../crates/fathom-rig", features = ["serde"] }
 fathom-telnet = { path = "../crates/fathom-telnet" }
 fathomcw-pskreporter = { path = "../crates/fathomcw-pskreporter" }
+fathomcw-station = { path = "../crates/fathomcw-station" }
 log = "0.4"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }

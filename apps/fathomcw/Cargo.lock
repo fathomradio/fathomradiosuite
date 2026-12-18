@@ -602,12 +602,11 @@ dependencies = [
  "axum",
  "clap",
  "cpal",
- "fathom-client",
  "fathom-core",
- "fathom-ipc",
  "fathom-rig 0.1.0",
  "fathom-telnet",
  "fathomcw-pskreporter",
+ "fathomcw-station",
  "futures-util",
  "parking_lot",
  "serde",
@@ -651,6 +650,16 @@ version = "0.1.0"
 dependencies = [
  "fathom-core",
  "fathom-pskreporter",
+]
+
+[[package]]
+name = "fathomcw-station"
+version = "0.1.0"
+dependencies = [
+ "fathom-client",
+ "fathom-core",
+ "fathom-ipc",
+ "log",
 ]
 
 [[package]]

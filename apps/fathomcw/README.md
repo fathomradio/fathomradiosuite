@@ -416,6 +416,7 @@ crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the telnet spot port shared by the listener and the desktop app
 crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader
+crates/fathomcw-station     confirmed spots on the suite station bus, shared by the listener and the desktop app
 web/                        the shared waterfall UI
 src-tauri/                  the macOS and Windows desktop shell
 ```
