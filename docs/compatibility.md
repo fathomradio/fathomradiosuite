@@ -34,7 +34,7 @@ Run on Linux x86_64 (Ubuntu 24.04.5, Hamlib 4.5.5) on 2026-12-18. The radio was 
 | FathomModem `rig-status` against rigctld | A rigctld trace shows `get_freq` and `get_mode` only; no PTT set or query | Same |
 | FathomDigital | No binary opens the station yet. `transmit_switch` is tested against an in-process `fathom-stationd`. | Same tests cover the rigctld fallback and the no-transmitter error |
 
-The station itself started passive (no `--arm-tx`) for the CW and Logger runs, and armed with a 20 s watchdog for the Modem lease run.
+The station ran passive (no `--arm-tx`) for the CW run, and armed with a 20 s watchdog and the dummy rigctld for the Logger and Modem runs.
 
 ## Not yet covered
 
