@@ -1,0 +1,29 @@
+# FathomSDR roadmap
+
+[Suite planning](https://github.com/fathomradio/fathom/issues/26) · [FathomMap](https://github.com/fathomradio/fathom/issues/27) · [Architecture](architecture.md)
+
+## 1. Offline foundation
+
+[Workspace and contracts](https://github.com/fathomradio/fathomsdr/issues/1) provide a pure receiver planner and an offline CLI. Check exact edge fits, guards, signed offsets and rejection of a whole plan when one channel is invalid. Keep these checks independent of hardware and network access.
+
+## 2. Read timestamped I/Q recordings and receive-only hardware streams
+
+[Implementation issue #2](https://github.com/fathomradio/fathomsdr/issues/2)
+
+Start with a documented recording format and RTL-SDR. Specify sample rate, center frequency, UTC, I/Q order, gain and discontinuities. Verify clipping, retunes, backpressure and removal with fixtures before enabling Airspy, SDRplay or HackRF adapters. Do not expose transmit functions.
+
+## 3. Build a multi-receiver workspace with replay and scanning
+
+[Implementation issue #3](https://github.com/fathomradio/fathomsdr/issues/3)
+
+Channelize independent passbands and demodulate AM, FM, SSB and CW audio using shared DSP. Add memories, scan dwell and measured signal detection. Reuse the waterfall and bounded replay. Verify tuning, dropped samples and CPU use with two carriers on desktop and Pi 5.
+
+## 4. Route receiver streams to CW and Digital and publish map observations
+
+[Implementation issue #4](https://github.com/fathomradio/fathomsdr/issues/4)
+
+Negotiate versioned receive streams with the foundation. Verify sample continuity, retune epochs, per-client backpressure and recovery. Pass only known positions to [FathomMap](https://github.com/fathomradio/fathom/issues/27). Demonstrate two clients, a stalled subscriber and zero transmit commands.
+
+## Release evidence
+
+Record the foundation revision, OS, toolchain, fixture provenance, supported device versions and known limitations for each release. Distinguish simulated results from equipment tests. Before packaging, exercise offline startup, missing devices, loss of station services and recovery without automatic control actions. Use the shared installer and signed update policy when available.

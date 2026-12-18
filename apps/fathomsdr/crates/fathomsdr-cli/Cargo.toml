@@ -1,0 +1,17 @@
+[package]
+name = "fathomsdr-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "fathomsdr"
+path = "src/main.rs"
+
+[dependencies]
+fathomsdr-core = { path = "../fathomsdr-core" }
