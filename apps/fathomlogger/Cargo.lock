@@ -170,6 +170,7 @@ dependencies = [
  "fathomlogger-core",
  "fathomlogger-db",
  "fathomlogger-ipc",
+ "fathomlogger-spots",
 ]
 
 [[package]]

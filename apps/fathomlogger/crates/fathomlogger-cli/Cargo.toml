@@ -11,6 +11,7 @@ name = "fathomlogger"
 path = "src/main.rs"
 
 [dependencies]
+fathomlogger-spots.workspace = true
 fathomlogger-db.workspace = true
 fathomlogger-adif = { workspace = true }
 fathomlogger-core = { workspace = true }

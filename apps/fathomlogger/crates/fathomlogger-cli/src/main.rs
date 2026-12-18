@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod field;
+mod telnet;
 use std::env;
 use std::fs;
 use std::process::ExitCode;
@@ -34,6 +35,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
     match command.as_deref() {
         None | Some("help") | Some("--help") | Some("-h") => Ok(help()),
         Some("version") | Some("--version") => Ok("fathomlogger 0.1.0".into()),
+        Some("telnet") => telnet::run(iter.collect()),
         Some("field") => field::run(iter.collect()),
         Some("station") => Ok(
             match fathomlogger_ipc::station().map_err(|e| e.to_string())? {
@@ -123,6 +125,7 @@ fn help() -> String {
     "\
 fathomlogger version
 fathomlogger station
+fathomlogger telnet CALL [--practice]
 fathomlogger field key KEY
 fathomlogger field id
 fathomlogger field save DB KEY EVENT_ID CONTACT.adi
