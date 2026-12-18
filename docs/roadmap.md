@@ -15,7 +15,7 @@ Fathom owns shared infrastructure. Station management extends fathom-stationd. E
 
 ## [Wave 4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10)
 
-Own shared crates, station daemon and UI contracts. Publish a tested revision and compatibility table.
+Own shared crates, station daemon and UI contracts. Publish a tested revision and compatibility table. The current pin and results are in [compatibility.md](compatibility.md).
 
 - Pin and document the reviewed foundation revision and local overrides.
 - Verify the merged Logger migration and finish the three remaining app migrations.
