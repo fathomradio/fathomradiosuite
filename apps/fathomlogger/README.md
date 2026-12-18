@@ -43,7 +43,13 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 
 Rust 1.89, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
-CI runs format, Clippy, and tests on a push to `main`. Run the same commands locally before a pull request, plus the license gate:
+The shared crates require Git read access to `fathomradio/fathom`. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true` with your configured Git credentials. To try local crates, use a Cargo patch in your untracked local configuration. Keep the committed revision unchanged.
+
+Run `cargo run -p fathomlogger-cli -- station` to check station availability. The logger can work standalone when the station daemon is unavailable.
+
+For the shared theme picker, use Node 24 and run `npm run foundation`, `npm ci`, `npm run typecheck` and `npm run build`. The setup script checks that the local `.foundation` checkout matches the Rust revision. Update the CI checkout ref with the Cargo pins.
+
+CI checks the UI, formatting, Clippy and tests on a push to `main`. Run the same commands locally before a pull request, plus the license gate:
 
 ```bash
 cargo fmt --all -- --check

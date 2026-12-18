@@ -7,10 +7,7 @@ description = "Suite event bus and a WSJT-X UDP codec for third-party loggers"
 readme = "../../README.md"
 
 [dependencies]
-fathomlogger-core = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
+fathom-ipc.workspace = true
 
 [lints]
 workspace = true

@@ -7,6 +7,8 @@ description = "Domain model for the FathomLogger logbook: QSOs, stations, contes
 readme = "../../README.md"
 
 [dependencies]
+fathom-callsign.workspace = true
+
 serde = { workspace = true }
 thiserror = { workspace = true }
 
