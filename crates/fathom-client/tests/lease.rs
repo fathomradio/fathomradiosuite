@@ -152,3 +152,50 @@ fn an_unkey_keeps_the_lease_for_the_next_key() {
     assert!(started.elapsed() < Duration::from_millis(500));
     assert_eq!(station.watchdog_trips(), 0);
 }
+
+#[test]
+fn keying_renews_a_lease_that_ran_out() {
+    let fake = FakePtt::new();
+    let station = start_with(
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            passive_rx: false,
+            max_key: Duration::from_secs(30),
+            max_lease: Duration::from_millis(200),
+            ..Config::default()
+        },
+        Some(Box::new(fake.clone()) as Box<dyn Ptt>),
+    )
+    .unwrap();
+    let modem = who(SuitePeer::FathomModem, "modem");
+    let mut lease = LeasePtt::request(station.addr(), &modem, Duration::from_secs(10)).unwrap();
+    assert_eq!(lease.hold(), Duration::from_millis(200));
+    let first = lease.lease();
+    thread::sleep(Duration::from_millis(400));
+    lease.set(true).unwrap();
+    wait_until(|| fake.is_keyed());
+    assert_ne!(
+        lease.lease(),
+        first,
+        "an expired lease is granted again under a new number"
+    );
+    lease.set(false).unwrap();
+    wait_until(|| !fake.is_keyed());
+
+    // While the lease is held, another app cannot renew its way in.
+    lease.set(true).unwrap();
+    let mut cw = LeasePtt::request(
+        station.addr(),
+        &who(SuitePeer::FathomCw, "cw"),
+        Duration::from_secs(1),
+    );
+    assert!(cw.is_err());
+    lease.set(false).unwrap();
+    drop(lease);
+    cw = LeasePtt::request(
+        station.addr(),
+        &who(SuitePeer::FathomCw, "cw"),
+        Duration::from_secs(1),
+    );
+    assert!(cw.is_ok());
+}

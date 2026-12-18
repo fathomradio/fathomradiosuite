@@ -17,7 +17,9 @@
 //! the lease back, and the station unkeys when the session closes.
 //!
 //! A station that runs in passive receive denies every lease, so
-//! [`LeasePtt::request`] fails there and nothing is keyed.
+//! [`LeasePtt::request`] fails there and nothing is keyed. Each key renews
+//! the lease, so a long-running app that keys now and then keeps working
+//! after a hold has run out, as long as no other app took the lease.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -84,6 +86,7 @@ pub struct LeasePtt {
     session: Session,
     client: String,
     lease: u64,
+    requested: Duration,
     hold: Duration,
 }
 
@@ -102,30 +105,13 @@ impl LeasePtt {
                 return Err(io::Error::new(io::ErrorKind::NotConnected, reason));
             }
         };
-        let hold_ms = u64::try_from(hold.as_millis()).unwrap_or(u64::MAX).max(1);
-        session.send(&SuiteEvent::PttRequest {
-            client: client.clone(),
-            hold_ms,
-        })?;
-        let answer = wait(&mut session, |event| match event {
-            SuiteEvent::PttGrant {
-                client: who,
-                lease,
-                hold_ms,
-            } if *who == client => Some(Ok((*lease, *hold_ms))),
-            SuiteEvent::PttDeny {
-                client: who,
-                holder,
-            } if *who == client => Some(Err(denied(holder))),
-            SuiteEvent::Fault { text } => Some(Err(io::Error::other(text.clone()))),
-            _ => None,
-        })?;
-        let (lease, granted_ms) = answer?;
+        let (lease, granted) = grant(&mut session, &client, hold)?;
         Ok(Self {
             session,
             client,
             lease,
-            hold: Duration::from_millis(granted_ms),
+            requested: hold,
+            hold: granted,
         })
     }
 
@@ -149,7 +135,15 @@ impl LeasePtt {
 }
 
 impl Ptt for LeasePtt {
+    /// Keying renews the lease first, so a lease held longer than its hold
+    /// between transmissions still keys. Renewal fails while another client
+    /// holds the lease.
     fn set(&mut self, on: bool) -> io::Result<()> {
+        if on {
+            let (lease, hold) = grant(&mut self.session, &self.client, self.requested)?;
+            self.lease = lease;
+            self.hold = hold;
+        }
         let client = self.client.clone();
         let lease = self.lease;
         let request = if on {
@@ -210,6 +204,29 @@ impl Drop for LeasePtt {
             lease: self.lease,
         });
     }
+}
+
+/// Request or renew the lease for `client`. Returns the lease number and
+/// the granted hold.
+fn grant(session: &mut Session, client: &str, hold: Duration) -> io::Result<(u64, Duration)> {
+    let hold_ms = u64::try_from(hold.as_millis()).unwrap_or(u64::MAX).max(1);
+    session.send(&SuiteEvent::PttRequest {
+        client: client.to_string(),
+        hold_ms,
+    })?;
+    wait(session, |event| match event {
+        SuiteEvent::PttGrant {
+            client: who,
+            lease,
+            hold_ms,
+        } if who == client => Some(Ok((*lease, Duration::from_millis(*hold_ms)))),
+        SuiteEvent::PttDeny {
+            client: who,
+            holder,
+        } if who == client => Some(Err(denied(holder))),
+        SuiteEvent::Fault { text } => Some(Err(io::Error::other(text.clone()))),
+        _ => None,
+    })?
 }
 
 fn denied(holder: &str) -> io::Error {
