@@ -1,4 +1,4 @@
-# FathomModem
+<h1><img src="brand/wordmark.svg" alt="FathomModem" height="56"></h1>
 
 [FathomModem roadmap](docs/roadmap.md)
 
