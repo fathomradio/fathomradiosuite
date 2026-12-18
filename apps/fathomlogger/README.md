@@ -24,6 +24,25 @@ This repository is the engine and the contract for that logger. The desktop wind
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 
+## Local FathomCW spots
+
+Start FathomCW with its default loopback logger feed. From this checkout run
+`cargo run -p fathomlogger-cli -- telnet K1AMXT`, replacing the example with your
+callsign. This client supports the passwordless FathomCW feed on 127.0.0.1 port
+7300 only. Leave authentication enabled on any shared feed.
+
+A spot shows the station, frequency in Hz, CW mode, UTC time and copy count.
+Clicks on calls in CW print draft details. The client never keys or tunes a
+radio and never modifies a saved log. Stop with Ctrl+C. Restart to reconnect.
+Recent spots can replay at login. The feed supplies time to the nearest minute,
+so the client fills seconds with zero and infers the nearest UTC date.
+
+For a disposable check run `cargo run -p fathomlogger-cli -- telnet K1AMXT --practice`
+and click a call in CW. The first valid click writes and verifies one contact
+in memory, then exits and discards the log. Practice times out after 60 seconds
+of inactivity. Use the local_cluster example from FathomCW to try this without
+a receiver.
+
 ## Layout
 
 ```
