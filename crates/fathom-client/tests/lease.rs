@@ -132,3 +132,23 @@ fn the_local_watchdog_unkeys_a_station_lease() {
     assert!(switch.watchdog_trips() >= 1);
     assert!(!guard.holds());
 }
+
+#[test]
+fn an_unkey_keeps_the_lease_for_the_next_key() {
+    let fake = FakePtt::new();
+    let station = transmitting(&fake);
+    let digital = who(SuitePeer::FathomDigital, "digital");
+    let mut lease = LeasePtt::request(station.addr(), &digital, Duration::from_secs(10)).unwrap();
+    for _ in 0..3 {
+        lease.set(true).unwrap();
+        wait_until(|| fake.is_keyed() && station.is_keyed());
+        lease.set(false).unwrap();
+        wait_until(|| !fake.is_keyed() && !station.is_keyed());
+        // Let the station loop see the unkey before keying again.
+        thread::sleep(Duration::from_millis(50));
+    }
+    let started = Instant::now();
+    lease.set(false).unwrap();
+    assert!(started.elapsed() < Duration::from_millis(500));
+    assert_eq!(station.watchdog_trips(), 0);
+}

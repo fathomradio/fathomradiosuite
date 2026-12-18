@@ -182,10 +182,17 @@ impl Ptt for LeasePtt {
                     Some(Ok(()))
                 }
             }
+            // A refused unkey means this lease no longer keys anything.
             SuiteEvent::PttDeny {
                 client: who,
                 holder,
-            } if *who == client => Some(Err(denied(holder))),
+            } if *who == client => {
+                if on {
+                    Some(Err(denied(holder)))
+                } else {
+                    Some(Ok(()))
+                }
+            }
             SuiteEvent::Fault { text } => Some(Err(io::Error::other(text.clone()))),
             _ => None,
         })?
