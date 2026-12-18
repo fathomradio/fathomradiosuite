@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-The tree you are reading is the architecture and the compiling workspace. It is not yet a desktop app, and it does not yet decode FT8, PSK31, or SSTV. Those codecs are specified in [docs/modes-roadmap.md](docs/modes-roadmap.md) and will land on the traits already in `crates/`.
+**Development status.** The CLI prints the version and mode catalog. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
 
 ## Clean-room MIT
 
