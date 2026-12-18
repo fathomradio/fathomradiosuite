@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+#![no_std]
 #![forbid(unsafe_code)]
 
 //! Rate 1/2 convolutional code, constraint length 7.
@@ -10,7 +11,10 @@
 //! soft-decision maximum likelihood over the whole block. A positive
 //! log-likelihood ratio means the coded bit is more likely a 0.
 
-use thiserror::Error;
+extern crate alloc;
+
+use alloc::{vec, vec::Vec};
+use core::fmt;
 
 const K: usize = 7;
 const STATES: usize = 1 << (K - 1);
@@ -20,12 +24,22 @@ const G1: u32 = 0o133;
 pub const TAIL: usize = K - 1;
 
 /// A convolutional block did not match this code.
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FecError {
     /// Soft values were not two per data bit and per tail bit.
-    #[error("soft block length must be twice the data bits plus the {TAIL}-bit tail")]
     Length,
 }
+
+impl fmt::Display for FecError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "soft block length must be twice the data bits plus the {TAIL}-bit tail"
+        )
+    }
+}
+
+impl core::error::Error for FecError {}
 
 fn parity(x: u32) -> bool {
     x.count_ones() % 2 == 1
@@ -73,13 +87,13 @@ pub fn hard_llr(bits: &[bool], confidence: f32) -> Vec<f32> {
 ///
 /// [`FecError::Length`] when `llrs` does not cover `count` bits and the tail.
 pub fn decode(llrs: &[f32], count: usize) -> Result<Vec<bool>, FecError> {
-    let steps = count + TAIL;
-    if llrs.len() != 2 * steps {
+    let steps = count.checked_add(TAIL).ok_or(FecError::Length)?;
+    if Some(llrs.len()) != steps.checked_mul(2) {
         return Err(FecError::Length);
     }
     let mut metric = vec![f32::NEG_INFINITY; STATES];
     metric[0] = 0.0;
-    let mut from = vec![(false, 0u8); steps * STATES];
+    let mut from = vec![(false, 0u8); steps.checked_mul(STATES).ok_or(FecError::Length)?];
     let mut next = vec![f32::NEG_INFINITY; STATES];
     let sign = |bit: bool, llr: f32| if bit { -llr } else { llr };
     for step in 0..steps {
@@ -120,6 +134,7 @@ pub fn decode(llrs: &[f32], count: usize) -> Result<Vec<bool>, FecError> {
 #[cfg(test)]
 mod tests {
     use super::{decode, encode, hard_llr, TAIL};
+    use alloc::vec::Vec;
 
     #[test]
     fn decodes_clean_and_corrects_errors() {
@@ -139,6 +154,13 @@ mod tests {
         let coded = encode(&[]);
         assert_eq!(coded.len(), 2 * TAIL);
         assert_eq!(decode(&hard_llr(&coded, 4.0), 0).unwrap(), []);
+    }
+
+    #[test]
+    fn impossible_lengths_are_rejected() {
+        for count in [usize::MAX, usize::MAX / 2] {
+            assert_eq!(decode(&[], count), Err(super::FecError::Length));
+        }
     }
 
     #[test]
