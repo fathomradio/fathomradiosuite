@@ -72,6 +72,18 @@ The station computer includes a Raspberry Pi 5. The logger has to run there on i
 - **Radio.** Serial line settings follow the radio's driver defaults unless the operator set them.
 - **Log.** SQLite on disk is the source of truth. `spawn_logbook` owns the connection. Import and export keep every ADIF field, including application-defined and user-defined fields.
 
+## Shared foundation
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
+
+To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
+
+```bash
+cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-ipc.path="../fathom/crates/fathom-ipc"'
+```
+
+Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
+
 ## Local verification
 
 CI does not run on pull requests. Before you open a pull request, run all four of these on the machine you changed and paste the results:
