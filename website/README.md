@@ -2,6 +2,8 @@
 
 Public site for https://www.fathomradio.com. React and TypeScript run through Vite. The build renders the homepage to static HTML before hydration. The UTC clock uses the visitor's device. The illustrated dial does not report live activity.
 
+See [Contributing](CONTRIBUTING.md) for review and verification.
+
 ## Local checks
 
 Use Node 24 and npm. Run `npm ci` and `npm run dev` for development. Run `npm run build && npm test` to type-check, render and verify the production output. Use `npm run preview` to inspect it locally. Workers Static Assets applies public/_headers at deployment.
