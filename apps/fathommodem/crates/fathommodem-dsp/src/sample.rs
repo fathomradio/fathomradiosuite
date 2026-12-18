@@ -26,15 +26,10 @@ impl Sample for f32 {
     #[inline(never)]
     fn dot(taps: &[f32], samples: &[f32]) -> f32 {
         let mut acc = [0.0f32; LANES];
-        let tap_chunks = taps.chunks_exact(LANES);
-        let sample_chunks = samples.chunks_exact(LANES);
-        let tail: f32 = tap_chunks
-            .remainder()
-            .iter()
-            .zip(sample_chunks.remainder())
-            .map(|(t, s)| t * s)
-            .sum();
-        for (t, s) in tap_chunks.zip(sample_chunks) {
+        let (tap_chunks, tap_tail) = taps.as_chunks::<LANES>();
+        let (sample_chunks, sample_tail) = samples.as_chunks::<LANES>();
+        let tail: f32 = tap_tail.iter().zip(sample_tail).map(|(t, s)| t * s).sum();
+        for (t, s) in tap_chunks.iter().zip(sample_chunks) {
             for i in 0..LANES {
                 acc[i] += t[i] * s[i];
             }
@@ -48,13 +43,13 @@ impl Sample for Complex32 {
     fn dot(taps: &[f32], samples: &[Complex32]) -> Complex32 {
         let mut re = [0.0f32; LANES];
         let mut im = [0.0f32; LANES];
-        let tap_chunks = taps.chunks_exact(LANES);
-        let sample_chunks = samples.chunks_exact(LANES);
+        let (tap_chunks, tap_tail) = taps.as_chunks::<LANES>();
+        let (sample_chunks, sample_tail) = samples.as_chunks::<LANES>();
         let mut tail = Complex32::ZERO;
-        for (&t, &s) in tap_chunks.remainder().iter().zip(sample_chunks.remainder()) {
+        for (&t, &s) in tap_tail.iter().zip(sample_tail) {
             tail += s.scale(t);
         }
-        for (t, s) in tap_chunks.zip(sample_chunks) {
+        for (t, s) in tap_chunks.iter().zip(sample_chunks) {
             for i in 0..LANES {
                 re[i] += t[i] * s[i].re;
                 im[i] += t[i] * s[i].im;
