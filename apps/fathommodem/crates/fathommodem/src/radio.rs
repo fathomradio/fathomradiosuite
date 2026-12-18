@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Radio settings on the command line: the sound card, push-to-talk
-//! through rigctld, and the `audio-devices` and `rig-status` commands.
+//! through rigctld or the `fathom-stationd` transmit lease, and the
+//! `audio-devices` and `rig-status` commands.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use clap::{Args, ValueEnum};
 use fathommodem_audio::DeviceConfig;
 use fathommodem_rig::ptt::{NoPtt, Ptt, PttSwitch, RigctldPtt};
 use fathommodem_rig::rigctld::{Client, Managed, PttSource, RigctldConfig};
+use fathommodem_rig::station;
 use fathommodem_rt::radio::RadioConfig;
 use fathommodem_rt::{RuntimeConfig, Threading};
 
@@ -19,6 +21,9 @@ pub enum PttKind {
     /// Through rigctld: one already running (--rigctld), or one FathomModem
     /// starts for the radio (--rig-model).
     Rigctld,
+    /// Through the transmit lease of a running fathom-stationd, which
+    /// owns the radio (--station).
+    Station,
     /// Not keyed by FathomModem: the radio keys itself from the audio.
     Vox,
 }
@@ -156,6 +161,10 @@ pub struct RadioArgs {
     /// that tell it apart (Hamlib's `T 3`).
     #[arg(long)]
     pub ptt_data: bool,
+    /// Where fathom-stationd listens, on 127.0.0.1. While a station runs
+    /// it owns the radio: use --ptt station, not --ptt rigctld.
+    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:7311")]
+    pub station: SocketAddr,
     /// Time from keying to the start of the audio, in milliseconds.
     #[arg(long, value_name = "MS", default_value_t = 100)]
     pub ptt_lead_ms: u64,
@@ -209,7 +218,23 @@ impl RadioArgs {
                 }
                 (Box::new(NoPtt), None)
             }
+            PttKind::Station => {
+                if self.rig.rig_model.is_some() {
+                    return Err(
+                        "--rig-model needs --ptt rigctld; the station owns the radio".to_string(),
+                    );
+                }
+                let lease = station::lease(self.station, Duration::from_secs(self.max_tx_s))
+                    .map_err(|e| format!("station at {}: {e}", self.station))?;
+                (Box::new(lease), None)
+            }
             PttKind::Rigctld => {
+                if station::is_running(self.station).map_err(|e| e.to_string())? {
+                    return Err(format!(
+                        "fathom-stationd at {} owns the radio; use --ptt station",
+                        self.station
+                    ));
+                }
                 let managed = self.rig.managed()?;
                 let addr = managed.as_ref().map_or(self.rig.rigctld, Managed::addr);
                 let source = if self.ptt_data {
@@ -283,8 +308,9 @@ pub struct RigStatusArgs {
     pub rig: RigArgs,
 }
 
-/// `rig-status`: ask the radio for its frequency, mode and PTT state,
-/// without keying it.
+/// `rig-status`: ask the radio for its frequency and mode, without
+/// keying it. The client is passive, so it does not send the `t` query
+/// either, and the PTT line reports that.
 pub fn rig_status(args: &RigStatusArgs) -> Result<(), String> {
     let managed = args.rig.managed()?;
     let addr = managed.as_ref().map_or(args.rig.rigctld, Managed::addr);
