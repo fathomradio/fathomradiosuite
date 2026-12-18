@@ -13,3 +13,13 @@ FathomDigital (`fathomradio/fathomdigital`) is the human-facing digital QSO and 
 - **Local verification.** GitHub Actions CI runs on pushes to `main` only. Before opening a pull request, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo deny check` must pass. A mode that can encode gets a golden WAV under `crates/fathomdigital-modes/tests/vectors/`, generated here.
 - **Callsigns in fixtures.** Use `N0CALL` and grid `FN31` only. The tree holds no real callsigns, names, or locations.
 - **Public-release style.** Comments say what the code does. Operator-facing text stays generic: no product comparisons, no review-note history, no chat links, and no `Co-authored-by` trailers.
+
+## GitHub-first workflow
+
+All human contributors and AI agents must follow this workflow.
+
+1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
+2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
+3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
+
+Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.
