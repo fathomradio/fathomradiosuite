@@ -943,7 +943,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=37243f4a837bb03f19d94dd090576d89e86a4ff0#37243f4a837bb03f19d94dd090576d89e86a4ff0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -964,9 +964,9 @@ dependencies = [
  "alsa",
  "cpal",
  "fathom-core",
- "fathom-pskreporter",
  "fathom-rig",
  "fathom-telnet",
+ "fathomcw-pskreporter",
  "glib",
  "log",
  "parking_lot",
@@ -983,11 +983,10 @@ dependencies = [
 [[package]]
 name = "fathom-pskreporter"
 version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
 dependencies = [
- "fathom-core",
- "parking_lot",
+ "fathom-callsign",
  "serde",
- "tracing",
 ]
 
 [[package]]
@@ -1010,6 +1009,14 @@ dependencies = [
  "socket2",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "fathomcw-pskreporter"
+version = "0.1.0"
+dependencies = [
+ "fathom-core",
+ "fathom-pskreporter",
 ]
 
 [[package]]

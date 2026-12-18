@@ -1,4 +1,5 @@
 /target
+/.foundation/
 /hamlib/
 node_modules
 dist

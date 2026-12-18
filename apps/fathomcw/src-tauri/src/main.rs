@@ -329,13 +329,13 @@ struct PskRequest {
 
 /// PSK Reporter on or off. It reports as the spot port's callsign.
 #[tauri::command]
-fn psk_configure(desk: State<'_, SpotDesk>, request: PskRequest) -> Result<fathom_pskreporter::PskStatus, String> {
+fn psk_configure(desk: State<'_, SpotDesk>, request: PskRequest) -> Result<fathomcw_pskreporter::PskStatus, String> {
     let call = desk.status().call;
     desk.psk.configure(request.enabled, &call, &request.grid, &request.antenna)
 }
 
 #[tauri::command]
-fn psk_status(desk: State<'_, SpotDesk>) -> fathom_pskreporter::PskStatus {
+fn psk_status(desk: State<'_, SpotDesk>) -> fathomcw_pskreporter::PskStatus {
     desk.psk.status()
 }
 

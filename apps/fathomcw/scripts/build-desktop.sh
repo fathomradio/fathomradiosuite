@@ -13,7 +13,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 "$root/scripts/build-wasm.sh"
 
 echo "installing web dependencies"
-(cd "$root/web" && npm ci)
+(cd "$root/web" && npm run foundation && npm ci)
 
 echo "building the desktop app"
 cd "$root/src-tauri"

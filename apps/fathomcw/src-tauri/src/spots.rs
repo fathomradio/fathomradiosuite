@@ -52,7 +52,7 @@ pub struct SpotDesk {
     /// Transverter offset and calibration from the page.
     map: Arc<Mutex<DialMap>>,
     /// PSK Reporter uploads. Off until the operator turns them on.
-    pub psk: fathom_pskreporter::PskReporter,
+    pub psk: fathomcw_pskreporter::PskReporter,
     /// `SKIMMER/STATUS` colors and `SKIMMER/STOP` from a logger.
     logger: Arc<fathom_telnet::LoggerDesk>,
 }
@@ -158,7 +158,7 @@ impl SpotDesk {
             file,
             tune: Arc::new(Mutex::new(TuneChoice::default())),
             map: Arc::new(Mutex::new(DialMap::default())),
-            psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
+            psk: fathomcw_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
             logger,
         };
         let bridge_tune = Arc::clone(&desk.tune);

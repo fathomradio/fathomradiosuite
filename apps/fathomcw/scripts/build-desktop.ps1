@@ -124,6 +124,7 @@ try {
 Write-Host "installing web dependencies"
 Push-Location (Join-Path $root "web")
 try {
+    Invoke-Native "npm" @("run", "foundation")
     Invoke-Native "npm" @("ci")
 } finally {
     Pop-Location

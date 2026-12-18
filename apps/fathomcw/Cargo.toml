@@ -6,7 +6,7 @@ members = [
     "crates/fathom-wasm",
     "crates/fathom-server",
     "crates/fathom-telnet",
-    "crates/fathom-pskreporter",
+    "crates/fathomcw-pskreporter",
 ]
 # The desktop shell links a system webview. It is built with `cargo tauri`, not
 # `cargo test --workspace`.
@@ -16,6 +16,15 @@ exclude = ["src-tauri"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+# The shared foundation, pinned at one reviewed commit of fathomradio/fathom.
+# src-tauri is outside this workspace and reaches them through its path
+# dependencies.
+[workspace.dependencies]
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
+fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
 
 [profile.release]
 lto = "thin"

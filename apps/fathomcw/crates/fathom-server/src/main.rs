@@ -370,7 +370,9 @@ struct AppState {
     /// Audio waiting for the live decoder, while one is running.
     live_queue: Mutex<Option<Arc<LiveQueue>>>,
     /// PSK Reporter uploads; off unless turned on.
-    psk: fathom_pskreporter::PskReporter,
+    psk: fathomcw_pskreporter::PskReporter,
+    /// Confirmed spots for the suite station bus, when a station runs.
+    station: fathom_server::station::StationSpots,
     psk_grid: Mutex<String>,
     psk_antenna: Mutex<String>,
     /// Bumped by `/api/rig/connect` so the poller stops waiting out the
@@ -789,7 +791,11 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
         live_queue: Mutex::new(None),
-        psk: fathom_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
+        psk: fathomcw_pskreporter::PskReporter::start(concat!(
+            "Fathom ",
+            env!("CARGO_PKG_VERSION")
+        )),
+        station: fathom_server::station::StationSpots::start(fathom_client::default_addr()),
         psk_grid: Mutex::new(args.grid.clone()),
         psk_antenna: Mutex::new(args.antenna.clone()),
         cat_generation: AtomicU64::new(0),
@@ -2460,6 +2466,8 @@ fn send_cluster(state: &AppState, spots: &[Spot]) {
     }
     // Nothing happens unless PSK Reporter was turned on.
     state.psk.offer(spots);
+    // Loopback only; dropped when no station is running.
+    state.station.offer(spots);
 }
 
 fn print_judged(spotter: &str, judged: &QualityUpdate) {
@@ -3184,7 +3192,8 @@ mod tests {
             running_since_ms: AtomicU64::new(0),
             stall_reported: AtomicBool::new(false),
             live_queue: Mutex::new(None),
-            psk: fathom_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
+            psk: fathomcw_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
+            station: fathom_server::station::StationSpots::start("127.0.0.1:9".parse().unwrap()),
             psk_grid: Mutex::new(String::new()),
             psk_antenna: Mutex::new(String::new()),
             cat_generation: AtomicU64::new(0),

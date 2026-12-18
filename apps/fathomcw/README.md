@@ -111,7 +111,7 @@ Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian an
 ```bash
 sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev
 ./scripts/build-wasm.sh
-cd web && npm ci && npm run build && cd ..
+cd web && npm run foundation && npm ci && npm run build && cd ..
 cargo build -p fathom-server --release
 sudo cp target/release/fathom /usr/local/bin/fathom
 sudo cp packaging/fathom.toml /etc/fathom.toml
@@ -325,7 +325,7 @@ Fathom never reports to PSK Reporter unless you turn it on. In the desktop app i
 
 ## Building from source
 
-Cargo needs read access to the private fathomradio/fathom repository for the pinned callsign library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+Cargo needs read access to the private fathomradio/fathom repository for the pinned shared crates (callsign, PSK Reporter uploader, and station client). With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
 
 Requires Rust (stable) and Node 22.
 
@@ -336,7 +336,7 @@ sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev   # Linux
 cargo install wasm-bindgen-cli --version 0.2.100 --locked
 rustup target add wasm32-unknown-unknown
 ./scripts/build-wasm.sh
-cd web && npm ci && npm run dev
+cd web && npm run foundation && npm ci && npm run dev
 ```
 
 The dev server is at [http://127.0.0.1:43117](http://127.0.0.1:43117). Choose **Offline**, then open or drop a recording.
@@ -354,7 +354,7 @@ Then install the Tauri CLI and build:
 ```bash
 cargo install tauri-cli --version "^2"
 ./scripts/build-wasm.sh
-cd web && npm ci
+cd web && npm run foundation && npm ci
 cd ../src-tauri
 cargo tauri build
 ```
@@ -415,7 +415,7 @@ crates/fathom-rig           CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML
 crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the telnet spot port shared by the listener and the desktop app
-crates/fathom-pskreporter   optional PSK Reporter uploads
+crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader
 web/                        the shared waterfall UI
 src-tauri/                  the macOS and Windows desktop shell
 ```

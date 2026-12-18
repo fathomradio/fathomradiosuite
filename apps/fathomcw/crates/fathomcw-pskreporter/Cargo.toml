@@ -1,0 +1,11 @@
+[package]
+name = "fathomcw-pskreporter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CW spots for the shared PSK Reporter uploader (off unless the operator turns it on)"
+publish = false
+
+[dependencies]
+fathom-core = { path = "../fathom-core", features = ["serde"] }
+fathom-pskreporter = { workspace = true }

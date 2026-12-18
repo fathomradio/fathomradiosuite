@@ -8,8 +8,7 @@ import { RadioSetup } from "./radio"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneDial, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, noiseLevel, paintPassband, rendererStamp, rendererStatus, type RendererStatus } from "./waterfall"
-import { rendererLine } from "./waterfall-gl"
-import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, writeUserPalettes, type Palette } from "./palettes"
+import { BUILT_IN_PALETTES, PALETTES_KEY, findPalette, mergePalettes, paletteGradient, paletteWords, parsePalettes, readUserPalettes, rendererLine, writeUserPalettes, type Palette } from "@fathom/waterfall"
 import { AUDIO_INPUT_KEY, deviceCameBack, deviceLabel, micConstraints, rememberedDevice, type AudioInput } from "./audio-inputs"
 import {
   NATIVE_RATE_KEY,

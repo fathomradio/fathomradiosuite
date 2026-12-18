@@ -70,12 +70,30 @@ crates/fathom-rig           CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML
 crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the local telnet spot port, shared by the listener and the desktop app
-crates/fathom-pskreporter   optional PSK Reporter uploads, off unless the operator turns them on
+crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader, off unless the operator turns it on
 web/                        the waterfall UI (React, Vite, Tailwind)
 src-tauri/                  the desktop shell; excluded from the Cargo workspace
 ```
 
 `cargo test --workspace` does not build `src-tauri`. The desktop shell is built with `cargo tauri`.
+
+## Shared foundation
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins `fathom-callsign`, `fathom-client`, `fathom-ipc`, and `fathom-pskreporter` with `rev = "…"`, and CI checks out the same commit in [.github/actions/foundation/action.yml](.github/actions/foundation/action.yml). When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in that action together, and record the new commit in the tracking issue. `src-tauri` is outside the workspace and reaches the shared crates through its path dependencies.
+
+The web UI uses `@fathom/theme` and `@fathom/waterfall` from the same commit. `npm run foundation` in `web/` checks that commit out into `.foundation/` (it reads the `rev` from `Cargo.toml`), and `web/package.json` links the two packages from there. Run it before `npm ci`. A waterfall or theme change goes into `fathomradio/fathom` first; this repository does not keep its own copy.
+
+`crates/fathom-rig` here is the CW app's own CAT crate (flrig, the band stack, QSY, the Hamlib model list). It is a different crate from the shared `fathom-rig` that `fathom-client` pulls in from git, and the two sit side by side in the dependency graph.
+
+To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
+
+```bash
+cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-pskreporter.path="../fathom/crates/fathom-pskreporter"'
+```
+
+Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
+
+The listener publishes confirmed spots on the suite station bus when `fathom-stationd` answers on `127.0.0.1:7311`. When it does not, spots are dropped, the listener carries on, and the station is tried again after 30 seconds. The skimmer never keys a radio and never asks the station for a PTT lease.
 
 ## Building
 
@@ -99,7 +117,7 @@ Desktop app:
 ```bash
 cargo install tauri-cli --version "^2"
 ./scripts/build-wasm.sh
-(cd web && npm ci)
+(cd web && npm run foundation && npm ci)
 cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
 ```
 

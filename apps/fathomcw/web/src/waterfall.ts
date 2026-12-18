@@ -5,7 +5,7 @@
 // rest of the image is reused, so the cost of a frame does not grow with the
 // history or the screen size.
 //
-// The body is drawn by the GPU (WebGL2, see waterfall-gl.ts) or the CPU. The
+// The body is drawn by the GPU (WebGL2, see `GlBody` in @fathom/waterfall) or the CPU. The
 // GPU keeps the rows as bytes and colors them as it draws, so a palette or
 // level change costs nothing. The CPU colors each new row through a lookup
 // table into an off-screen canvas and draws that in two pieces. Auto uses the
@@ -17,7 +17,7 @@
 import type { Analysis, Channel, Spectrogram } from "./types"
 import { LEGACY_RANGE, type ColumnRing } from "./column-ring"
 import type { WaterfallRenderer } from "./prefs"
-import { GlBody, isSoftwareRenderer, probeGpu, type RendererStatus } from "./waterfall-gl"
+import { GlBody, isSoftwareRenderer, probeGpu, type RendererStatus } from "@fathom/waterfall"
 import { dbWindow, niceTicks, visibleBins, type WaterfallView, DEFAULT_WATERFALL } from "./waterfall-view"
 
 const MAX_PAINT_COLUMNS = 1200

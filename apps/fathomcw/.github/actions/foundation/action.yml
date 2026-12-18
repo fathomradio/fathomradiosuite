@@ -1,4 +1,4 @@
-name: Shared callsign library
+name: Shared foundation
 description: Use a read-only checkout of the pinned suite dependency for Cargo
 inputs:
   token:
@@ -10,7 +10,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: fathomradio/fathom
-        ref: 37243f4a837bb03f19d94dd090576d89e86a4ff0
+        ref: 545e5613579bda47d9974db209f182098718f0b4
         path: .foundation
         fetch-depth: 0
         token: ${{ inputs.token }}

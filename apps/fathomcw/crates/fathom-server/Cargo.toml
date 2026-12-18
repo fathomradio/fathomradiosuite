@@ -17,7 +17,9 @@ cpal = "=0.15.3"
 fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
 fathom-rig = { path = "../fathom-rig", features = ["serde"] }
 fathom-telnet = { path = "../fathom-telnet" }
-fathom-pskreporter = { path = "../fathom-pskreporter" }
+fathomcw-pskreporter = { path = "../fathomcw-pskreporter" }
+fathom-client = { workspace = true }
+fathom-ipc = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6"

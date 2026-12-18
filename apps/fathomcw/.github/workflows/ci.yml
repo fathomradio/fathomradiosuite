@@ -81,19 +81,22 @@ jobs:
     needs: wasm
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Test the UI
         working-directory: web
-        run: node --experimental-strip-types --test *.test.ts
+        run: npm ci && node --experimental-strip-types --test *.test.ts
       - uses: actions/download-artifact@v4
         with:
           name: decoder-${{ github.run_id }}
           path: web/src/pkg
       - name: Build the UI
         working-directory: web
-        run: npm ci && npm run build
+        run: npm run build
 
   # Unsigned desktop bundles. These jobs upload build artifacts only; they do
   # not create a GitHub release, sign, or notarize.

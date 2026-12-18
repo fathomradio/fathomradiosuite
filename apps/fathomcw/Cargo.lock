@@ -530,9 +530,18 @@ checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=37243f4a837bb03f19d94dd090576d89e86a4ff0#37243f4a837bb03f19d94dd090576d89e86a4ff0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
 dependencies = [
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "fathom-client"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+dependencies = [
+ "fathom-ipc",
+ "fathom-rig 0.1.0 (git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4)",
 ]
 
 [[package]]
@@ -547,13 +556,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-ipc"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "fathom-pskreporter"
 version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
 dependencies = [
- "fathom-core",
- "parking_lot",
+ "fathom-callsign",
  "serde",
- "tracing",
 ]
 
 [[package]]
@@ -569,16 +587,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-rig"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+dependencies = [
+ "libc",
+ "libloading",
+]
+
+[[package]]
 name = "fathom-server"
 version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
  "cpal",
+ "fathom-client",
  "fathom-core",
- "fathom-pskreporter",
- "fathom-rig",
+ "fathom-ipc",
+ "fathom-rig 0.1.0",
  "fathom-telnet",
+ "fathomcw-pskreporter",
  "futures-util",
  "parking_lot",
  "serde",
@@ -614,6 +643,14 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "fathomcw-pskreporter"
+version = "0.1.0"
+dependencies = [
+ "fathom-core",
+ "fathom-pskreporter",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 
 import type { LiveCounters } from "./squelch.ts"
 import type { ShellDiagnostics } from "./spot-feed.ts"
-import { rendererLine, type RendererStatus } from "./waterfall-gl.ts"
+import { rendererLine, type RendererStatus } from "@fathom/waterfall"
 import { listenerDiagnostics, type ListenerHealth } from "./listener-health.ts"
 
 export type PageDiagnostics = {
