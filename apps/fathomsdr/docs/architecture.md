@@ -1,0 +1,43 @@
+# FathomSDR architecture
+
+FathomSDR is the receive-only radio workspace. It owns capture adapters, virtual receiver placement, scanning and monitoring. Fathom supplies common DSP, device ownership, stream contracts, the waterfall and FathomMap. CW and Digital remain responsible for decoding their modes. The first milestone computes a receiver plan offline.
+
+## Implemented boundary
+
+```text
+plan arguments -> fathomsdr-cli -> fathomsdr-core -> ordered offsets in Hz
+                                    Capture
+                                    Channel
+                                    Capture::plan
+```
+
+The CLI accepts a center frequency, complex sample rate, guard on each edge and one or more frequency and width pairs. The core uses integer Hz. For each requested channel, its signed offset is channel center minus capture center. A positive offset is above the center frequency. The usable bandwidth is the complex sample rate minus twice the guard.
+
+A plan fits when twice the absolute offset plus channel width is at most the usable bandwidth. The comparison preserves half-Hz edges for odd widths. Overlapping receivers are valid because they can consume the same samples. A failure rejects the entire plan before the CLI prints any offsets. The planner assumes complex, centered I/Q. Real audio, analog filter roll-off and DC rejection need separate constraints before hardware operation.
+
+## Planned receive pipeline
+
+```text
+file or device -> timestamped I/Q blocks -> bounded history -> channel bank
+                                       |                      |-> monitor audio
+                                       |                      |-> CW or Digital
+                                       +-> spectrum and waterfall
+```
+
+| Layer | Contract | Failure behavior |
+| --- | --- | --- |
+| Source | Open a recording or claim a named receiver through the station owner. Supply format, I/Q order, sample rate, RF center, gain and clock quality. | Validate capabilities before opening. Never expose TX functions. Report removal or clipping. |
+| Stream | Tag each block with source ID, tuning epoch, starting sample index, count, UTC anchor and discontinuity flag. Use a monotonic sample clock within the epoch. | Start a new epoch on retune, reconfiguration or reconnect. Flush filter state and discard stale commands. |
+| Channel bank | Validate the entire plan, then translate selected slices, filter and decimate before demodulation. Report effective rate, bandwidth and tuning correction per receiver. | Reject unsupported rates and unsafe filter margins before changing active channels. Preserve the previous plan on failure. |
+| Fan-out | Give audio, waterfall, recorder, CW and Digital independent bounded queues. Keep raw samples off the low-rate station event bus. Negotiate stream formats and versions locally. | A stalled consumer drops its own stale blocks and reports a gap. A recorder marks incomplete segments. Never block device capture on a viewer. |
+| Replay and scanning | Use the shared bounded buffer for replay. Preserve the original epoch and calibration. Support memories, dwell, squelch and confidence-tagged observations. | Isolate replay from live reporting. Require approval for retunes that would displace other receivers. Pause scanning while a shared capture is in use. |
+
+## Equipment and interoperability
+
+Start with deterministic I/Q files, then RTL-SDR. Evaluate Airspy, SDRplay, SoapySDR and receive-only HackRF through independently reviewed adapters. Keep hardware-specific libraries optional. Provide AM, FM, SSB and CW audio monitoring, spectrum recording and signal classification. Show calibrated measurements only with known calibration.
+
+The station panel manages device selection and leases. FathomSDR owns the receiver UI and can run with a recording when station services are absent. Satellite may request an authorized receive slice. Map observations require a known location, source and age. Never infer a transmitter location from the receiver grid. Keep reporting disabled by default.
+
+## Verification strategy
+
+Use two synthetic carriers across the passband to check I/Q direction, filter rejection and tuning error. Test odd bandwidths, edge guards, overload, source removal, a blocked subscriber and replay through a retune. Measure latency, memory, CPU and dropped samples on desktop and Pi 5. Verify passive traces contain no PTT commands or transmitter-state queries.
