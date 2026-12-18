@@ -2,6 +2,17 @@
 
 The suite waves sequence integration work. Decoder and radio improvements can proceed independently.
 
+## Map, replay and CW operation
+
+Follow [the implementation issue](https://github.com/fathomradio/fathomcw/issues/144), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
+
+1. **Follow a signal.** Keep improving weak-signal copy, carrier tracking through drift and fading, and separation during pileups. Consume shared SDR streams from the selected receiver. Retain standalone audio and recording input.
+2. **Review a missed call.** Let the operator select a recent interval in the shared rolling audio or I/Q buffer and re-decode it with another filter while the live waterfall continues. Preserve the original UTC, dial, sideband and frequency calibration through retunes. Clearly mark replay. Exclude it from live spotting, reports and keying.
+3. **Connect to Logger.** Show confirmed spots with known locations on FathomMap. Leave unlocated calls selectable in the list. Display worked and needed status supplied by [Logger](https://github.com/fathomradio/fathomlogger/issues/19). Open a draft on request, keeping tuning and saving separate. With Logger closed, preserve standalone copying and local spots.
+4. **Practice before keying.** Offer adjustable speed, fading, interference and contest practice in the shared simulator. Keep Morse generation and scoring in CW. Add separately armed keyboard and memory keying through the station owner with a local stop and lease expiry. Practice cannot address real radios or production logs.
+
+**Acceptance.** Recover a missed call across a retune while another carrier remains live. Verify one live spot, no replay duplicates and one operator-confirmed contact. Compare CPU, memory and dropped samples on Pi 5 with replay enabled and disabled. During simulated keying, disconnect the client and verify release with no automatic restart.
+
 ## Suite milestones
 
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
