@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{
-    AudioDirection, AudioMeta, QsoNotice, QsyRequest, ReleaseReason, RigHub, RigSnapshot, Server,
-    Session, SpotNotice, SuiteEvent, SuitePeer, VERSION,
+    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, LeaseReport, QsoNotice,
+    QsyRequest, ReleaseReason, RigHub, RigSnapshot, Server, Session, SpotNotice, StationReport,
+    SuiteEvent, SuitePeer, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -26,6 +27,10 @@ use crate::worker::{Done, Job, Worker};
 use crate::Config;
 
 const MAX_CLIENTS: usize = 16;
+
+/// The dial is stale once the radio has not answered for this long: four
+/// missed polls.
+const STALE_AFTER: Duration = Duration::from_secs(2);
 
 /// A running station. Drop stops the accept loop and unkeys.
 #[must_use]
@@ -124,6 +129,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let first_snap = radio.snapshot();
+    let radio_reason = reason.clone();
+    let cat = CatTrack::new(&first_snap.radio);
     let radio = Arc::new(Mutex::new(radio));
     let worker = Worker::start(Arc::clone(&radio), Duration::from_millis(500))?;
     let (tx, view) = if config.passive_rx {
@@ -155,6 +162,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let done_thread = Arc::clone(&done);
     let passive = config.passive_rx;
     let max_lease = config.max_lease;
+    let max_key = config.max_key;
     let view_thread = view.clone();
     let join = thread::Builder::new()
         .name("fathom-stationd".into())
@@ -175,6 +183,10 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 streams,
                 trips_at_key: 0,
                 udp_hz: 0,
+                started: Instant::now(),
+                max_key,
+                radio_reason,
+                cat,
             };
             run(server, stop_thread, world);
         })?;
@@ -213,11 +225,52 @@ struct World {
     streams: Vec<AudioStream>,
     trips_at_key: u64,
     udp_hz: u64,
+    started: Instant,
+    max_key: Duration,
+    radio_reason: String,
+    cat: CatTrack,
+}
+
+/// When the radio last answered a poll.
+struct CatTrack {
+    radio: String,
+    last_ok: Option<Instant>,
+    answering: bool,
+    /// What was last published, so a change is sent once.
+    published: Option<(bool, bool)>,
+}
+
+impl CatTrack {
+    fn new(radio: &str) -> Self {
+        Self {
+            radio: radio.to_string(),
+            last_ok: None,
+            answering: false,
+            published: None,
+        }
+    }
+
+    fn health(&self, now: Instant) -> CatHealth {
+        // With no radio open there is no dial to trust.
+        let live = self.radio != "none";
+        let age = self.last_ok.map(|at| now.saturating_duration_since(at));
+        let stale = !live || age.is_none_or(|a| a > STALE_AFTER);
+        CatHealth {
+            radio: self.radio.clone(),
+            // A poll still waiting on a silent radio is not an answer.
+            answering: live && self.answering && !stale,
+            last_answer_ms: age.map(|a| u64::try_from(a.as_millis()).unwrap_or(u64::MAX)),
+            stale,
+        }
+    }
 }
 
 struct Client {
     session: Session,
     id: String,
+    peer: Option<SuitePeer>,
+    version: String,
+    api: ApiVersion,
     // Grants are broadcast. Only the requesting connection owns the grant.
     last_grant: Option<u64>,
     dead: bool,
@@ -296,7 +349,10 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         was_keyed = world.view.is_keyed();
         for done in world.worker.drain() {
             match done {
+                Done::PollFailed => world.cat.answering = false,
                 Done::Polled(snap) => {
+                    world.cat.answering = true;
+                    world.cat.last_ok = Some(Instant::now());
                     world.snap = snap.clone();
                     if last_snap.as_ref() != Some(&snap) {
                         last_snap = Some(snap.clone());
@@ -307,6 +363,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
             }
         }
+        publish_cat(&mut clients, &mut world);
         read_udp(&mut world, &mut clients);
         let _open_streams = world.streams.len();
         thread::sleep(Duration::from_millis(5));
@@ -344,6 +401,9 @@ fn accept(server: &Server, clients: &mut Vec<Client>) {
                 clients.push(Client {
                     session,
                     id: String::new(),
+                    peer: None,
+                    version: String::new(),
+                    api: ApiVersion::ORIGINAL,
                     last_grant: None,
                     dead: false,
                 });
@@ -365,23 +425,53 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             );
         }
-        SuiteEvent::Hello { client, .. } => {
+        SuiteEvent::Hello {
+            client,
+            peer,
+            version,
+            api,
+        } => {
+            let api = api.unwrap_or(ApiVersion::ORIGINAL);
+            if !ApiVersion::CURRENT.compatible_with(api) {
+                send_one(
+                    clients,
+                    index,
+                    &SuiteEvent::Fault {
+                        text: format!(
+                            "this station speaks API {}; the client speaks {api}",
+                            ApiVersion::CURRENT
+                        ),
+                    },
+                );
+                clients[index].session.silence();
+                clients[index].dead = true;
+                return;
+            }
             let client = if client.is_empty() {
                 format!("client-{index}")
             } else {
                 client
             };
             clients[index].id = client.clone();
+            clients[index].peer = Some(peer);
+            clients[index].version = version;
+            clients[index].api = api;
             clients[index].session.set_client(&client);
+            clients[index].session.set_peer_api(api);
             let snap = world.snap.clone();
             send_one(
                 clients,
                 index,
                 &SuiteEvent::Welcome {
                     version: VERSION.into(),
+                    api: Some(ApiVersion::CURRENT),
                 },
             );
             send_one(clients, index, &SuiteEvent::RigState { snapshot: snap });
+            if api.supports(ApiVersion::DIAGNOSTICS) {
+                let health = world.cat.health(Instant::now());
+                send_one(clients, index, &SuiteEvent::CatHealth { health });
+            }
             for audio in world.audio.clone() {
                 send_one(clients, index, &SuiteEvent::Audio { audio });
             }
@@ -628,13 +718,78 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
         | SuiteEvent::QsoLogged { .. }
         | SuiteEvent::Audio { .. }
         | SuiteEvent::ClearDecodes { .. } => broadcast(clients, &event),
-        SuiteEvent::Welcome { .. }
-        | SuiteEvent::ClaimDenied { .. }
-        | SuiteEvent::PttGrant { .. }
-        | SuiteEvent::PttDeny { .. }
-        | SuiteEvent::PttReleased { .. }
-        | SuiteEvent::PttState { .. }
-        | SuiteEvent::Fault { .. } => {}
+        SuiteEvent::DiagnosticsRequest { .. } => {
+            let report = report(clients, world);
+            send_one(
+                clients,
+                index,
+                &SuiteEvent::Diagnostics {
+                    report: Box::new(report),
+                },
+            );
+        }
+        // Station-to-client events, and events from a later API.
+        _ => {}
+    }
+}
+
+fn report(clients: &[Client], world: &World) -> StationReport {
+    let now = Instant::now();
+    let lease = world.arbiter.holder().map(|client| LeaseReport {
+        client: client.to_string(),
+        lease: world.arbiter.current_id().unwrap_or(0),
+        keyed: world.view.is_keyed(),
+    });
+    StationReport {
+        api: ApiVersion::CURRENT,
+        version: VERSION.into(),
+        uptime_ms: millis(now.saturating_duration_since(world.started)),
+        armed: !world.passive,
+        max_key_ms: millis(world.max_key),
+        watchdog_trips: world.view.trips(),
+        radio_reason: world.radio_reason.clone(),
+        cat: world.cat.health(now),
+        rig: world.snap.clone(),
+        lease,
+        clients: clients
+            .iter()
+            .filter(|c| !c.dead)
+            .filter_map(|c| {
+                Some(ClientReport {
+                    client: c.id.clone(),
+                    peer: c.peer?,
+                    version: c.version.clone(),
+                    api: c.api,
+                })
+            })
+            .collect(),
+        audio: world.audio.clone(),
+        audio_fault: world.audio_fault.clone(),
+    }
+}
+
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Tell 1.1 clients when the radio stops or starts answering, or the dial
+/// goes stale.
+fn publish_cat(clients: &mut [Client], world: &mut World) {
+    let health = world.cat.health(Instant::now());
+    let state = (health.answering, health.stale);
+    if world.cat.published == Some(state) {
+        return;
+    }
+    world.cat.published = Some(state);
+    let event = SuiteEvent::CatHealth { health };
+    for client in clients.iter_mut() {
+        if client.dead || client.id.is_empty() || !client.api.supports(ApiVersion::DIAGNOSTICS) {
+            continue;
+        }
+        if client.session.send(&event).is_err() {
+            client.session.silence();
+            client.dead = true;
+        }
     }
 }
 

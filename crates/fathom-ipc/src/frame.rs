@@ -90,7 +90,10 @@ impl Decoder {
                 None => return Ok(out),
                 Some((event, n)) => {
                     self.buf.drain(..n);
-                    out.push(event);
+                    // An event from a later API is skipped, not an error.
+                    if event != SuiteEvent::Unknown {
+                        out.push(event);
+                    }
                 }
             }
         }
@@ -107,6 +110,7 @@ mod tests {
             peer: SuitePeer::FathomCw,
             version: "0.1.0".into(),
             client: "cw-1".into(),
+            api: Some(crate::ApiVersion::CURRENT),
         }
     }
 
@@ -143,6 +147,37 @@ mod tests {
         ));
     }
 
+    fn raw_frame(json: &str) -> Vec<u8> {
+        let mut bytes = Vec::from(&b"FIPC"[..]);
+        bytes.push(1);
+        bytes.push(0);
+        bytes.extend_from_slice(&(json.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(json.as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn an_event_from_a_later_api_is_skipped() {
+        let mut bytes = raw_frame(r#"{"type":"from_the_future","x":1}"#);
+        bytes.extend(encode_frame(&hello()).unwrap());
+        let got = Decoder::new().push(&bytes).unwrap();
+        assert_eq!(got, vec![hello()]);
+    }
+
+    #[test]
+    fn a_hello_and_welcome_without_a_version_still_parse() {
+        let bytes =
+            raw_frame(r#"{"type":"hello","peer":"fathom_cw","version":"0.1.0","client":"cw-1"}"#);
+        let got = Decoder::new().push(&bytes).unwrap();
+        assert!(matches!(got[0], SuiteEvent::Hello { api: None, .. }));
+        let bytes = raw_frame(r#"{"type":"welcome","version":"0.1.0"}"#);
+        let got = Decoder::new().push(&bytes).unwrap();
+        assert!(matches!(got[0], SuiteEvent::Welcome { api: None, .. }));
+        // An old peer reads a new hello: the extra field is ignored by serde.
+        let json = serde_json::to_string(&hello()).unwrap();
+        assert!(json.contains(r#""api":{"major":1,"minor":1}"#), "{json}");
+    }
+
     #[test]
     fn a_bad_magic_a_new_version_and_a_huge_length_fail() {
         let mut bytes = encode_frame(&hello()).unwrap();
@@ -176,6 +211,13 @@ mod tests {
             hello(),
             SuiteEvent::Welcome {
                 version: "0.1.0".into(),
+                api: Some(crate::ApiVersion::CURRENT),
+            },
+            SuiteEvent::CatHealth {
+                health: crate::CatHealth::default(),
+            },
+            SuiteEvent::DiagnosticsRequest {
+                client: "cw-1".into(),
             },
             SuiteEvent::Bye {
                 client: "cw-1".into(),
