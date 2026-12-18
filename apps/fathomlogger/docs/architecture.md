@@ -120,9 +120,24 @@ Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` emits
 - `busy_timeout` of 5 seconds
 - `foreign_keys = ON`
 - `journal_mode = WAL`
-- `synchronous = NORMAL`
+- `synchronous = FULL`
 
-WAL is set outside a transaction. `synchronous = NORMAL` is the companion setting: a commit is durable across an application crash, and the WAL recovers it. The test asserts `journal_mode` is `wal` on a real file. An in-memory connection cannot honor WAL; the durable log is a file.
+WAL is set outside a transaction. FULL asks SQLite to sync the WAL on
+each commit. This can slow bulk imports. Power-loss durability still
+depends on storage honoring the flush. The process-exit test reopens
+a real file without a clean close. It does not simulate hardware failure.
+
+Version 2 adds a local creation journal. An insert trigger assigns each
+contact a random 128-bit event ID, local sequence and initial revision.
+The contact, full-text index and creation record commit together. The
+migration assigns IDs to older contacts once, in local row order. Before
+distributing copies of a legacy log, migrate the authoritative copy once.
+Independently migrated copies will have different IDs.
+
+A creation record identifies a local row. It is neither a replica nor
+permission to share the row. Sync destinations remain off by default.
+Future edits, tombstones, acknowledgements and activation membership
+need their own rules before enabling replication.
 
 ### Migrations
 

@@ -15,7 +15,10 @@ use fathomlogger_core::{
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 
-const MIGRATIONS: &[&str] = &[include_str!("../sql/001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../sql/001_init.sql"),
+    include_str!("../sql/002_qso_creations.sql"),
+];
 
 const QSO_COLUMNS: &str = "\
 id, callsign, station_callsign, operator, qso_date, time_on, time_off, band, mode, submode, \
@@ -422,7 +425,7 @@ fn init(conn: &mut Connection) -> Result<(), StoreError> {
         .map_err(sql)?;
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(sql)?;
-    conn.pragma_update(None, "synchronous", "NORMAL")
+    conn.pragma_update(None, "synchronous", "FULL")
         .map_err(sql)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -723,6 +726,101 @@ mod tests {
             let _ = std::fs::remove_file(format!("{text}-wal"));
             let _ = std::fs::remove_file(format!("{text}-shm"));
         }
+    }
+
+    fn events(db: &SqliteLogbook) -> Vec<(i64, Vec<u8>, i64, i64)> {
+        db.conn
+            .prepare(
+                "SELECT sequence, event_id, qso_id, revision FROM qso_creations ORDER BY sequence",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn journal_failure_rolls_back_contact_and_search_index() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        db.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_write BEFORE INSERT ON qso_creations
+            BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END;",
+            )
+            .unwrap();
+        assert!(db.insert_qso(&sample()).is_err());
+        assert!(events(&db).is_empty());
+        assert!(db.search("ridge", 10).unwrap().is_empty());
+        assert_eq!(
+            db.conn
+                .query_row("SELECT count(*) FROM qsos", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        db.conn.execute_batch("DROP TRIGGER fail_write").unwrap();
+        db.insert_qso(&sample()).unwrap();
+        assert_eq!(events(&db).len(), 1);
+    }
+
+    #[test]
+    fn migrate_existing_log_once_and_keep_both_contact_identities() {
+        let file = TempDb::new();
+        let original = {
+            let conn = Connection::open(&file.path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+                INSERT INTO schema_migrations VALUES (1, 'applied');").unwrap();
+            SqliteLogbook { conn }.insert_qso(&sample()).unwrap()
+        };
+        let saved = {
+            let mut db = file.open();
+            let second = db.insert_qso(&sample()).unwrap();
+            let rows = events(&db);
+            assert_eq!(rows.len(), 2);
+            assert_eq!((rows[0].2, rows[1].2), (original.0, second.0));
+            assert_ne!(rows[0].1, rows[1].1);
+            assert!(rows[0].0 < rows[1].0);
+            assert!(rows.iter().all(|row| row.1.len() == 16 && row.3 == 1));
+            rows
+        };
+        let db = file.open();
+        assert_eq!(events(&db), saved);
+        assert_eq!(db.search("ridge", 10).unwrap().len(), 2);
+        assert!(db.sync_jobs().unwrap().is_empty());
+    }
+
+    #[test]
+    fn committed_contact_and_event_survive_abrupt_process_exit() {
+        const CHILD: &str = "FATHOMLOGGER_CRASH_TEST_PATH";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let mut db = SqliteLogbook::open(path).unwrap();
+            db.insert_qso(&sample()).unwrap();
+            // Skip connection destructors and the normal close checkpoint.
+            std::process::exit(42);
+        }
+        let file = TempDb::new();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::committed_contact_and_event_survive_abrupt_process_exit",
+            ])
+            .env(CHILD, &file.path)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(42));
+        let db = file.open();
+        let level: i64 = db
+            .conn
+            .pragma_query_value(None, "synchronous", |r| r.get(0))
+            .unwrap();
+        assert_eq!(level, 2);
+        let rows = events(&db);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            db.search("ridge", 10).unwrap()[0].id,
+            Some(QsoId(rows[0].2))
+        );
     }
 
     #[test]
