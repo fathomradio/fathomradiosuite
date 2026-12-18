@@ -8,6 +8,7 @@ This repository is the engine and the contract for that logger. The desktop wind
 
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
+- [Exchange and verify field contacts](docs/field-sync.md)
 - [Shared UI](docs/shared-ui-spec.md)
 - [Contributing](CONTRIBUTING.md)
 

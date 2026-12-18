@@ -15,9 +15,12 @@ use fathomlogger_core::{
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 
+pub mod field;
+
 const MIGRATIONS: &[&str] = &[
     include_str!("../sql/001_init.sql"),
     include_str!("../sql/002_qso_creations.sql"),
+    include_str!("../sql/003_activation.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -201,15 +204,13 @@ impl SqliteLogbook {
     }
 }
 
-impl LogbookStore for SqliteLogbook {
-    fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
-        qso.validate()
-            .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
-        let adif = serde_json::to_string(&qso.adif_fields).map_err(json)?;
-        let stamp = format!("{}{}", qso.qso_date.to_adif(), qso.time_on.to_adif());
-        self.conn
-            .execute(
-                "INSERT INTO qsos (
+fn insert(conn: &Connection, qso: &Qso) -> Result<QsoId, StoreError> {
+    qso.validate()
+        .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
+    let adif = serde_json::to_string(&qso.adif_fields).map_err(json)?;
+    let stamp = format!("{}{}", qso.qso_date.to_adif(), qso.time_on.to_adif());
+    conn.execute(
+        "INSERT INTO qsos (
                     callsign, station_callsign, operator, qso_date, time_on, time_off, band, mode,
                     submode, freq_hz, rst_sent, rst_rcvd, grid, dxcc, state, cqz, ituz, iota, sig,
                     sig_info, my_sig, my_sig_info, comment, name, contest_id, stx, srx, tx_pwr,
@@ -218,41 +219,46 @@ impl LogbookStore for SqliteLogbook {
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
                     ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
                  )",
-                params![
-                    qso.call.as_str(),
-                    qso.station_call.as_ref().map(Callsign::as_str),
-                    qso.operator.as_ref().map(Callsign::as_str),
-                    qso.qso_date.to_adif(),
-                    qso.time_on.to_adif(),
-                    qso.time_off.map(|time| time.to_adif()),
-                    qso.band.map(|band| band.as_adif()),
-                    qso.mode.as_ref().map(Mode::as_adif),
-                    qso.submode.as_deref(),
-                    qso.freq_hz.map(|hz| hz as i64),
-                    qso.rst_sent.as_deref(),
-                    qso.rst_rcvd.as_deref(),
-                    qso.grid.as_ref().map(Grid::as_str),
-                    qso.dxcc.map(i64::from),
-                    qso.state.as_deref(),
-                    qso.cqz.map(i64::from),
-                    qso.ituz.map(i64::from),
-                    qso.iota.as_deref(),
-                    qso.sig.as_deref(),
-                    qso.sig_info.as_deref(),
-                    qso.my_sig.as_deref(),
-                    qso.my_sig_info.as_deref(),
-                    qso.comment.as_deref(),
-                    qso.name.as_deref(),
-                    qso.contest_id.as_deref(),
-                    qso.stx.as_deref(),
-                    qso.srx.as_deref(),
-                    qso.tx_pwr.as_deref(),
-                    adif,
-                    stamp,
-                ],
-            )
-            .map_err(sql)?;
-        Ok(QsoId(self.conn.last_insert_rowid()))
+        params![
+            qso.call.as_str(),
+            qso.station_call.as_ref().map(Callsign::as_str),
+            qso.operator.as_ref().map(Callsign::as_str),
+            qso.qso_date.to_adif(),
+            qso.time_on.to_adif(),
+            qso.time_off.map(|time| time.to_adif()),
+            qso.band.map(|band| band.as_adif()),
+            qso.mode.as_ref().map(Mode::as_adif),
+            qso.submode.as_deref(),
+            qso.freq_hz.map(|hz| hz as i64),
+            qso.rst_sent.as_deref(),
+            qso.rst_rcvd.as_deref(),
+            qso.grid.as_ref().map(Grid::as_str),
+            qso.dxcc.map(i64::from),
+            qso.state.as_deref(),
+            qso.cqz.map(i64::from),
+            qso.ituz.map(i64::from),
+            qso.iota.as_deref(),
+            qso.sig.as_deref(),
+            qso.sig_info.as_deref(),
+            qso.my_sig.as_deref(),
+            qso.my_sig_info.as_deref(),
+            qso.comment.as_deref(),
+            qso.name.as_deref(),
+            qso.contest_id.as_deref(),
+            qso.stx.as_deref(),
+            qso.srx.as_deref(),
+            qso.tx_pwr.as_deref(),
+            adif,
+            stamp,
+        ],
+    )
+    .map_err(sql)?;
+    Ok(QsoId(conn.last_insert_rowid()))
+}
+
+impl LogbookStore for SqliteLogbook {
+    fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
+        insert(&self.conn, qso)
     }
 
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
@@ -821,6 +827,73 @@ mod tests {
             db.search("ridge", 10).unwrap()[0].id,
             Some(QsoId(rows[0].2))
         );
+    }
+
+    #[test]
+    fn field_laptops_converge_after_restarts_and_duplicate_delivery() {
+        let (a, b) = (TempDb::new(), TempDb::new());
+        let key = [5; 32];
+        let mut left = a.open();
+        let mut right = b.open();
+        left.insert_qso(&sample()).unwrap();
+        left.save_field(&[9; 32], [99; 16], sample()).unwrap();
+        for i in 0..50 {
+            let db = if i % 2 == 0 { &mut left } else { &mut right };
+            let mut q = sample();
+            q.comment = Some(format!("ridge {i}"));
+            let id = db.save_field(&key, [i; 16], q.clone()).unwrap();
+            assert_eq!(db.save_field(&key, [i; 16], q).unwrap(), id);
+        }
+        let old = left.export_field(&key).unwrap();
+        let other = right.export_field(&key).unwrap();
+        assert!(left.verify_field(&key, &other).is_err());
+        drop(left);
+        let mut left = a.open();
+        assert_eq!(left.import_field(&key, &other).unwrap(), (25, 0));
+        assert_eq!(right.import_field(&key, &old).unwrap(), (25, 0));
+        drop(right);
+        let mut right = b.open();
+        for _ in 0..2 {
+            assert_eq!(right.import_field(&key, &old).unwrap(), (0, 25));
+            assert_eq!(left.import_field(&key, &other).unwrap(), (0, 25));
+        }
+        let final_log = right.export_field(&key).unwrap();
+        left.verify_field(&key, &final_log).unwrap();
+        right
+            .verify_field(&key, &left.export_field(&key).unwrap())
+            .unwrap();
+        assert_eq!(right.search("ridge", 100).unwrap().len(), 50);
+        assert!(right.sync_jobs().unwrap().is_empty());
+        let spare = TempDb::new();
+        let mut restored = spare.open();
+        restored.import_field(&key, &old).unwrap();
+        assert!(restored.verify_field(&key, &final_log).is_err());
+        assert_eq!(restored.import_field(&key, &final_log).unwrap(), (25, 25));
+        drop(restored);
+        spare.open().verify_field(&key, &final_log).unwrap();
+    }
+
+    #[test]
+    fn damaged_or_conflicting_field_snapshots_leave_no_partial_import() {
+        let key = [4; 32];
+        let mut a = SqliteLogbook::open_in_memory().unwrap();
+        let mut b = SqliteLogbook::open_in_memory().unwrap();
+        a.save_field(&key, [1; 16], sample()).unwrap();
+        a.save_field(&key, [2; 16], sample()).unwrap();
+        let mut changed = sample();
+        changed.comment = Some("different".into());
+        b.save_field(&key, [2; 16], changed).unwrap();
+        assert!(b.save_field(&key, [2; 16], sample()).is_err());
+        let mut data = a.export_field(&key).unwrap();
+        assert!(b.import_field(&key, &data).is_err());
+        assert_eq!(events(&b).len(), 1);
+        assert_eq!(b.search("different", 10).unwrap().len(), 1);
+        let mut fresh = SqliteLogbook::open_in_memory().unwrap();
+        assert!(fresh.import_field(&[8; 32], &data).is_err());
+        assert!(fresh.import_field(&key, &data[..15]).is_err());
+        data[30] ^= 1;
+        assert!(fresh.import_field(&key, &data).is_err());
+        assert!(events(&fresh).is_empty());
     }
 
     #[test]
