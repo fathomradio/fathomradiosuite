@@ -7,6 +7,8 @@ description = "ADIF 3.1.x parser and serializer, plus Cabrillo contest export"
 readme = "../../README.md"
 
 [dependencies]
+fathom-adif.workspace = true
+
 fathomlogger-core = { workspace = true }
 thiserror = { workspace = true }
 

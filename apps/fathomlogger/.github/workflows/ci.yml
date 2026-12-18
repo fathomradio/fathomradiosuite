@@ -13,10 +13,33 @@ permissions:
 
 jobs:
   ci:
-    name: fmt, clippy, test
+    name: UI and Rust checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: fathomradio/fathom
+          ref: 15f255de2bce0e541572a1efb395ffa26eefbd11
+          fetch-depth: 0
+          path: .foundation
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+          persist-credentials: false
+      - name: Use the checked-out foundation for Cargo
+        run: |
+          git config --global url."file://$GITHUB_WORKSPACE/.foundation".insteadOf https://github.com/fathomradio/fathom
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the shared UI
+        run: |
+          npm run foundation
+          npm ci
+          npm run typecheck
+          npm run build
       - uses: dtolnay/rust-toolchain@stable
       - name: Check formatting
         run: cargo fmt --all -- --check

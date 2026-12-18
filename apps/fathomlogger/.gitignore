@@ -10,3 +10,5 @@ web/src/pkg
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+/.foundation/

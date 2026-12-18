@@ -31,9 +31,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
+name = "fathom-adif"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=15f255de2bce0e541572a1efb395ffa26eefbd11#15f255de2bce0e541572a1efb395ffa26eefbd11"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "fathom-callsign"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=15f255de2bce0e541572a1efb395ffa26eefbd11#15f255de2bce0e541572a1efb395ffa26eefbd11"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "fathom-ipc"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=15f255de2bce0e541572a1efb395ffa26eefbd11#15f255de2bce0e541572a1efb395ffa26eefbd11"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "fathomlogger-adif"
 version = "0.1.0"
 dependencies = [
+ "fathom-adif",
  "fathomlogger-core",
  "thiserror 1.0.69",
 ]
@@ -58,6 +85,7 @@ dependencies = [
 name = "fathomlogger-core"
 version = "0.1.0"
 dependencies = [
+ "fathom-callsign",
  "serde",
  "thiserror 1.0.69",
 ]
@@ -76,10 +104,7 @@ dependencies = [
 name = "fathomlogger-ipc"
 version = "0.1.0"
 dependencies = [
- "fathomlogger-core",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
+ "fathom-ipc",
 ]
 
 [[package]]

@@ -1,0 +1,25 @@
+{
+  "name": "fathomlogger-web",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    ".foundation/packages/theme",
+    ".foundation/packages/ui"
+  ],
+  "scripts": {
+    "foundation": "node web/foundation.mjs",
+    "typecheck": "tsc --noEmit -p web",
+    "build": "vite build --config web/vite.config.ts"
+  },
+  "dependencies": {
+    "@fathom/theme": "*",
+    "@fathom/ui": "*",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "vite": "^8.3.6",
+    "typescript": "~7.0.2"
+  }
+}

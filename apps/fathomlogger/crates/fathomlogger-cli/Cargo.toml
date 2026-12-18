@@ -13,8 +13,6 @@ path = "src/main.rs"
 [dependencies]
 fathomlogger-adif = { workspace = true }
 fathomlogger-core = { workspace = true }
-
-[dev-dependencies]
 fathomlogger-ipc = { workspace = true }
 
 [lints]

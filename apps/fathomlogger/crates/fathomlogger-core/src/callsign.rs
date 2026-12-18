@@ -9,7 +9,7 @@ pub struct Callsign(String);
 impl Callsign {
     pub fn parse(raw: &str) -> Result<Self, DomainError> {
         let s = raw.trim().to_ascii_uppercase();
-        if (3..=20).contains(&s.len()) && plausible(&s) {
+        if (3..=20).contains(&s.len()) && fathom_callsign::is_plausible(&s) {
             Ok(Self(s))
         } else {
             Err(DomainError::Callsign(raw.trim().to_string()))
@@ -38,25 +38,6 @@ impl<'de> Deserialize<'de> for Callsign {
         let raw = String::deserialize(deserializer)?;
         Self::parse(&raw).map_err(serde::de::Error::custom)
     }
-}
-
-/// A call is one to three slash-separated parts. At least one part has a digit and a letter.
-fn plausible(call: &str) -> bool {
-    let parts: Vec<&str> = call.split('/').collect();
-    if parts.is_empty() || parts.len() > 3 || parts.iter().any(|part| part.is_empty()) {
-        return false;
-    }
-    if !parts
-        .iter()
-        .all(|part| part.chars().all(|c| c.is_ascii_alphanumeric()))
-    {
-        return false;
-    }
-    parts.iter().any(|part| {
-        (3..=10).contains(&part.len())
-            && part.chars().any(|c| c.is_ascii_digit())
-            && part.chars().any(|c| c.is_ascii_alphabetic())
-    })
 }
 
 #[cfg(test)]

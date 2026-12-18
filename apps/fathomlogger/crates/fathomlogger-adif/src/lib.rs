@@ -15,16 +15,8 @@ pub use cabrillo::{write_cabrillo, CabrilloLog};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdifError {
-    #[error("unterminated ADIF field at byte {0}")]
-    Unterminated(usize),
-    #[error("bad ADIF field name at byte {0}")]
-    Name(usize),
-    #[error("bad ADIF length at byte {0}")]
-    Length(usize),
-    #[error("ADIF field `{name}` is not valid UTF-8")]
-    Utf8 { name: String },
-    #[error("record is missing <EOR>")]
-    MissingEor,
+    #[error(transparent)]
+    Codec(#[from] fathom_adif::AdifError),
     #[error(transparent)]
     Domain(#[from] DomainError),
 }
@@ -46,152 +38,38 @@ impl AdifFile {
 }
 
 pub fn parse(input: &str) -> Result<AdifFile, AdifError> {
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    let mut header = Vec::new();
-    let mut current = Vec::new();
-    let mut records = Vec::new();
-    let mut saw_eoh = false;
-    while let Some(marker) = next_marker(bytes, &mut i)? {
-        match marker {
-            Marker::Field(field) if !saw_eoh => header.push(field),
-            Marker::Field(field) => current.push(field),
-            Marker::Eoh => {
-                if saw_eoh {
-                    return Err(AdifError::Unterminated(i));
-                }
-                saw_eoh = true;
-            }
-            Marker::Eor => {
-                if saw_eoh {
-                    records.push(std::mem::take(&mut current));
-                } else {
-                    records.push(std::mem::take(&mut header));
-                    saw_eoh = true;
-                }
-            }
-        }
-    }
-    if !current.is_empty() || (!saw_eoh && !header.is_empty()) {
-        return Err(AdifError::MissingEor);
-    }
-    Ok(AdifFile { header, records })
+    let file = fathom_adif::parse(input)?;
+    let convert = |fields: Vec<fathom_adif::Field>| {
+        fields
+            .into_iter()
+            .map(|f| AdifField {
+                name: f.name,
+                value: f.value,
+                type_indicator: f.type_indicator,
+            })
+            .collect()
+    };
+    Ok(AdifFile {
+        header: convert(file.header),
+        records: file.records.into_iter().map(convert).collect(),
+    })
 }
 
 pub fn write(file: &AdifFile) -> String {
-    let mut out = String::new();
-    for field in &file.header {
-        push_field(&mut out, field);
-    }
-    out.push_str("<EOH>\n");
-    for record in &file.records {
-        for field in record {
-            push_field(&mut out, field);
-        }
-        out.push_str("<EOR>\n");
-    }
-    out
-}
-
-enum Marker {
-    Field(AdifField),
-    Eoh,
-    Eor,
-}
-
-fn next_marker(bytes: &[u8], i: &mut usize) -> Result<Option<Marker>, AdifError> {
-    while *i < bytes.len() && bytes[*i] != b'<' {
-        *i += 1;
-    }
-    if *i >= bytes.len() {
-        return Ok(None);
-    }
-    let start = *i;
-    *i += 1;
-    let name_at = *i;
-    while *i < bytes.len() && bytes[*i] != b':' && bytes[*i] != b'>' {
-        *i += 1;
-    }
-    if *i >= bytes.len() {
-        return Err(AdifError::Unterminated(start));
-    }
-    let name = std::str::from_utf8(&bytes[name_at..*i])
-        .map_err(|_| AdifError::Name(start))?
-        .trim()
-        .to_ascii_uppercase();
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(AdifError::Name(start));
-    }
-    if bytes[*i] == b'>' {
-        *i += 1;
-        return match name.as_str() {
-            "EOH" => Ok(Some(Marker::Eoh)),
-            "EOR" => Ok(Some(Marker::Eor)),
-            _ => Err(AdifError::Name(start)),
-        };
-    }
-    *i += 1;
-    let len_at = *i;
-    while *i < bytes.len() && bytes[*i].is_ascii_digit() {
-        *i += 1;
-    }
-    if *i == len_at || *i >= bytes.len() {
-        return Err(AdifError::Length(start));
-    }
-    let length: usize = std::str::from_utf8(&bytes[len_at..*i])
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .ok_or(AdifError::Length(start))?;
-    let type_indicator = if bytes[*i] == b':' {
-        *i += 1;
-        let type_at = *i;
-        while *i < bytes.len() && bytes[*i] != b'>' {
-            *i += 1;
-        }
-        if *i >= bytes.len() {
-            return Err(AdifError::Unterminated(start));
-        }
-        let text = std::str::from_utf8(&bytes[type_at..*i])
-            .map_err(|_| AdifError::Name(start))?
-            .trim()
-            .to_string();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
-    } else if bytes[*i] == b'>' {
-        None
-    } else {
-        return Err(AdifError::Length(start));
+    let convert = |fields: &Vec<AdifField>| {
+        fields
+            .iter()
+            .map(|f| fathom_adif::Field {
+                name: f.name.clone(),
+                value: f.value.clone(),
+                type_indicator: f.type_indicator.clone(),
+            })
+            .collect()
     };
-    *i += 1;
-    let end = i.checked_add(length).ok_or(AdifError::Length(start))?;
-    if end > bytes.len() {
-        return Err(AdifError::Unterminated(start));
-    }
-    let value = std::str::from_utf8(&bytes[*i..end])
-        .map_err(|_| AdifError::Utf8 { name: name.clone() })?
-        .to_string();
-    *i = end;
-    Ok(Some(Marker::Field(AdifField {
-        name,
-        type_indicator,
-        value,
-    })))
-}
-
-fn push_field(out: &mut String, field: &AdifField) {
-    out.push('<');
-    out.push_str(&field.name);
-    out.push(':');
-    out.push_str(&field.value.len().to_string());
-    if let Some(kind) = &field.type_indicator {
-        out.push(':');
-        out.push_str(kind);
-    }
-    out.push('>');
-    out.push_str(&field.value);
+    fathom_adif::write(&fathom_adif::AdifFile {
+        header: convert(&file.header),
+        records: file.records.iter().map(convert).collect(),
+    })
 }
 
 #[cfg(test)]
