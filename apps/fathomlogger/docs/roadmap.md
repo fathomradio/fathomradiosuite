@@ -6,6 +6,22 @@ The desktop shell is specified in [shared-ui-spec.md](shared-ui-spec.md) and is 
 
 The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with offline club logging and builds toward live multi-computer activations.
 
+## Suite milestones
+
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
+
+Local phases describe product development. Suite waves describe integration across apps. Start identity work in Phase 1 and handoff in Phase 2. Use the [multi-operator acceptance tests](#multi-operator-pota-and-club-stations) for Waves 7 and 8.
+
+| Wave | FathomLogger deliverable |
+| --- | --- |
+| [4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10) | Maintain shared ADIF, callsign, station IPC and theme integration. Check standalone startup with no daemon. |
+| [5 · Validate station ownership, passive receive and Pi 5 performance](https://github.com/fathomradio/fathom/issues/7) | Verify passive station access, delayed imports, disk-full handling and backup restoration on a spare machine. |
+| [6 · Unify station configuration, discovery and diagnostics](https://github.com/fathomradio/fathom/issues/11) | Show per-position rig, audio, clock and replication health. Keep manual logging available during outages. |
+| [7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12) | Deliver personal and club identities, operator handoffs, durable local saves, offline bundles and verified multi-computer sync. |
+| [8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13) | Own the activation planner, shared dashboard, export review, backup recovery and end-of-day report. |
+| [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Own contest entry, voice profiles, recorded exchanges, band occupancy and SO2R coordination through the station owner. |
+| [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Provide a scoped mobile log view, audit history and explicit permissions for remote edits. Verify recovery after version rollback. |
+
 ## Phase 0 — Engine scaffold
 
 This is the current tree.
