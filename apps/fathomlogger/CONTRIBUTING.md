@@ -2,11 +2,21 @@
 
 FathomLogger is the system of record and the shack command center in the Fathom Ham Radio Suite. The Rust workspace is the logbook engine. The desktop shell will be the same Tauri, React, and Tailwind stack as the rest of the suite, under the contract in [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
 
-The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
+## Workflow
+
+Find or open a tracking issue before starting. Cross-link related issues across repositories. Work on a topic branch from `main`. Keep each pull request focused and leave merging to the maintainer.
+
+For a bug, reproduce the failure and add a regression test where practical. During development, run the smallest check that exercises the change. Review the diff and run the [pre-PR checks](#local-verification) before opening a pull request against `main`.
+
+Use `Closes #N` for a completed issue or `Refs #N` for partial work. Describe the change and why it matters. List the OS, hardware, commands, results and anything untested. Update the issue as work changes and before handoff with decisions and reasons, the PR link, verification, blockers and remaining tasks.
+
+Never push directly to `main`, force-push or rewrite history.
+
+- This repository is rustfmt-clean. Format with `cargo fmt --all` and check with `cargo fmt --all -- --check` before opening a pull request.
+- A change to ADIF, the SQLite schema, contest scoring, sync, or the suite bus should say so in the pull request title.
+- GitHub Actions runs only on a push to `main`, and when someone starts it by hand. A pull request does not run CI. The local commands in [Local verification](#local-verification) are the gate.
 
 ## Suite
-
-The suite is five MIT repositories in the `fathomradio` organization. Stay inside this repository's boundary.
 
 | Repository | Owns |
 | --- | --- |
@@ -20,19 +30,10 @@ FathomLogger owns the SQLite log (WAL and FTS5) behind `spawn_logbook`; lossless
 
 DSP, modems, and decoders do not live here. They belong to [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital). Shared crates, the theme and waterfall kit, `fathom-stationd`, and the canonical suite docs belong to [fathomradio/fathom](https://github.com/fathomradio/fathom). Do not copy those into this tree, and do not start a second implementation of them here.
 
-## Workflow
-
-- Work on a branch and open a pull request. Never push to `main`, force-push, or rewrite history.
-- One topic per pull request. Keep it small enough to review, and split unrelated fixes.
-- This repository is rustfmt-clean. Format with `cargo fmt --all` and check with `cargo fmt --all -- --check` before opening a pull request.
-- A change to ADIF, the SQLite schema, contest scoring, sync, or the suite bus should say so in the pull request title.
-- GitHub Actions runs only on a push to `main`, and when someone starts it by hand. A pull request does not run CI. The local commands in [Local verification](#local-verification) are the gate.
-
 ## Commits and pull request text
 
 - Plain, production tone: what changed and why.
 - No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions, in commits or pull request descriptions.
-- The pull request description says what changed, why, how it was tested (commands and results), what OS it ran on, and what was not tested.
 
 ## Public-release style
 
@@ -74,6 +75,8 @@ The station computer includes a Raspberry Pi 5. The logger has to run there on i
 
 ## Shared foundation
 
+If `npm run foundation` fails to authenticate on first setup, use an authenticated checkout. From the repository root, run `git clone --no-checkout https://github.com/fathomradio/fathom.git .foundation` and then `git -C .foundation checkout --detach REV`. Replace `REV` with the shared revision from `Cargo.toml`. Rerun the foundation step to verify the pin before installing packages. Preserve local edits in any existing checkout.
+
 The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
 
 To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
@@ -86,7 +89,16 @@ Add one `--config` per crate you are changing. A local override is for developme
 
 ## Local verification
 
-CI does not run on pull requests. Before you open a pull request, run all four of these on the machine you changed and paste the results:
+Check the web UI from the repository root with Node 24. The foundation step needs read access to `fathomradio/fathom`.
+
+```bash
+npm run foundation
+npm ci
+npm run typecheck
+npm run build
+```
+
+Run the Rust checks separately.
 
 ```bash
 cargo fmt --all -- --check
@@ -113,13 +125,3 @@ The desktop shell, when it exists, is built with `cargo tauri`, not `cargo test 
 - **Scoring.** Contest dupes and award credits need a fixture QSO, not a hand-waved total.
 - **Sync.** Queue tests drive a fake clock. Do not sleep on wall time.
 - **Calls.** Fixtures use the fictional set above.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.
