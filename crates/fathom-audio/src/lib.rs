@@ -12,7 +12,8 @@ pub mod device;
 mod ring;
 
 pub use device::{
-    capture_frames, capture_into, input_format, output_format, render_frames, render_from,
-    AudioDevice, AudioError, AudioStream, Direction, StreamFormat,
+    capture_frames, capture_into, input_devices, input_format, open_input, open_output,
+    output_devices, output_format, render_frames, render_from, AudioDevice, AudioError,
+    AudioStream, Direction, StreamFormat,
 };
 pub use ring::SpscRing;
