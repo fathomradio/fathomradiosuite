@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+
+#![deny(unsafe_code)]
+
+//! The station process for the Fathom suite.
+//!
+//! One process owns CAT, PTT, and audio. It listens on `127.0.0.1` (or another
+//! loopback address) and refuses any other bind. Managed `rigctld` stays off
+//! unless [`Config::manage_rigctld`] is set. A passive receiver, the default,
+//! reads the dial and the mode and does not send PTT or the rigctl `t` command.
+//!
+//! Clients that cannot connect get [`fathom_ipc::StationLink::Standalone`] from
+//! [`fathom_ipc::open`] and keep running. One client holds the transmit lease.
+//! The lease is dropped when that client disconnects, when it expires, or when
+//! the PTT watchdog unkeys the radio. Panic and SIGINT or SIGTERM release the
+//! transmitter.
+
+mod arbiter;
+mod radio;
+mod serve;
+mod signal;
+mod tx;
+
+pub use serve::{start, start_with, Running};
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+use fathom_ipc::DEFAULT_PORT;
+use fathom_rig::RigOptions;
+
+/// How to run the station. The defaults are passive, with no managed `rigctld`.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Loopback address. Port 0 asks the operating system for a free port.
+    pub listen: SocketAddr,
+    /// CAT transport. [`RigOptions::default`] is no radio.
+    pub rig: RigOptions,
+    /// Start `rigctld` only when this is set. The default is off.
+    pub manage_rigctld: bool,
+    /// Refuse PTT. The default is passive receive.
+    pub passive_rx: bool,
+    /// Longest a single key may last before the watchdog unkeys.
+    pub max_key: Duration,
+    /// Longest a client may hold the lease. Zero uses [`Self::max_key`].
+    pub max_lease: Duration,
+    /// Open the capture and playback devices. Off unless the operator asks.
+    pub open_audio: bool,
+    /// Named capture device. `None` is the host default.
+    pub audio_input: Option<String>,
+    /// Named playback device. `None` is the host default.
+    pub audio_output: Option<String>,
+    /// WSJT-X UDP listen address. `None` does not open a socket.
+    ///
+    /// Datagrams are published on the bus. They do not tune and they do not key.
+    pub wsjtx: Option<SocketAddr>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
+            rig: RigOptions::default(),
+            manage_rigctld: false,
+            passive_rx: true,
+            max_key: Duration::from_secs(120),
+            max_lease: Duration::from_secs(120),
+            open_audio: false,
+            audio_input: None,
+            audio_output: None,
+            wsjtx: None,
+        }
+    }
+}

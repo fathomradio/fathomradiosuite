@@ -51,6 +51,21 @@ pub struct AudioStream {
     stream: Stream,
 }
 
+/// Rate and layout reported by the host for a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamFormat {
+    /// Name reported by the host.
+    pub device: String,
+    /// Capture or playback.
+    pub direction: Direction,
+    /// Frames per second.
+    pub sample_rate_hz: u32,
+    /// Channels in one frame.
+    pub channels: u16,
+    /// Host sample format, such as `f32`.
+    pub sample_format: String,
+}
+
 impl AudioStream {
     /// Pause the callback.
     ///
@@ -193,6 +208,41 @@ pub fn open_output(
         .play()
         .map_err(|err| AudioError::Stream(err.to_string()))?;
     Ok(AudioStream { stream })
+}
+
+/// Format of the default input, or of the named input.
+///
+/// # Errors
+///
+/// Returns [`AudioError`] when the host cannot describe the device.
+pub fn input_format(name: Option<&str>) -> Result<StreamFormat, AudioError> {
+    describe(Direction::Input, name)
+}
+
+/// Format of the default output, or of the named output.
+///
+/// # Errors
+///
+/// Returns [`AudioError`] when the host cannot describe the device.
+pub fn output_format(name: Option<&str>) -> Result<StreamFormat, AudioError> {
+    describe(Direction::Output, name)
+}
+
+fn describe(direction: Direction, name: Option<&str>) -> Result<StreamFormat, AudioError> {
+    let device = find(direction, name)?;
+    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
+    let supported = match direction {
+        Direction::Input => device.default_input_config(),
+        Direction::Output => device.default_output_config(),
+    }
+    .map_err(|err| AudioError::Device(err.to_string()))?;
+    Ok(StreamFormat {
+        device: device_name,
+        direction,
+        sample_rate_hz: supported.sample_rate().0,
+        channels: supported.channels(),
+        sample_format: supported.sample_format().to_string(),
+    })
 }
 
 fn find(direction: Direction, name: Option<&str>) -> Result<cpal::Device, AudioError> {

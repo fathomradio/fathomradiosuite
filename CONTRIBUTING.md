@@ -4,7 +4,7 @@ Fathom is the shared foundation of the Fathom Ham Radio Suite. Changes here land
 
 ## Boundaries
 
-- `fathomradio/fathom` — this repository. Shared Rust crates, the shared UI, theme, and waterfall, and the canonical suite docs. `fathom-ipc` and `fathom-stationd` are reserved for the next wave.
+- `fathomradio/fathom` — this repository. Shared Rust crates, the shared UI, theme, and waterfall, `fathom-ipc`, `fathom-stationd`, and the canonical suite docs.
 - `fathomradio/fathomcw` — CW only. Decoders, skimmers, and Morse tables stay there.
 - `fathomradio/fathommodem` — the lean HF data modem and TNC transport. Raw TCP `8300` command, `8301` data, `8302` KISS, `8303` native JSON. Operator chat screens stay out of that repository and out of this one.
 - `fathomradio/fathomdigital` — human-facing digital QSO and messaging modes.
@@ -21,7 +21,7 @@ Implement from published specifications, standards, and papers. Dependencies mus
 ## Station and safety
 
 - Bind listeners and CAT clients to loopback. `127.0.0.1` is the address the managed daemon uses.
-- One process owns the rig and PTT. `fathom-stationd` will be that process. Until it exists, an app that keys uses `fathom-rig` and does not key a radio another Fathom process already owns.
+- One process owns the rig and PTT. `fathom-stationd` is that process. An app that cannot reach it opens a standalone link and keeps receiving. An app that keys while the station is up asks for the PTT lease.
 - Arm a PTT watchdog on every key. Hold the key in the RAII guard. Install the panic and signal release at startup so a fault or SIGINT or SIGTERM lets the transmitter go.
 - Passive receive reads frequency and mode. It does not send PTT. It does not send the rigctl `t` command.
 - Managed `rigctld` stays off unless the operator turns it on. When the daemon or the library is absent, open the standalone link and keep receiving.

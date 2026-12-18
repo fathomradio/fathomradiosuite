@@ -8,9 +8,9 @@ members = [
     "crates/fathom-callsign",
     "crates/fathom-adif",
     "crates/fathom-pskreporter",
+    "crates/fathom-ipc",
+    "crates/fathom-stationd",
 ]
-# Wave 3 adds crates/fathom-ipc and crates/fathom-stationd. They are not
-# members of this workspace yet.
 
 [workspace.package]
 version = "0.1.0"
@@ -20,11 +20,15 @@ repository = "https://github.com/fathomradio/fathom"
 publish = false
 
 [workspace.dependencies]
+fathom-audio = { path = "crates/fathom-audio" }
 fathom-callsign = { path = "crates/fathom-callsign" }
+fathom-ipc = { path = "crates/fathom-ipc" }
+fathom-rig = { path = "crates/fathom-rig" }
 cpal = "0.15"
 libc = "0.2"
 libloading = "0.8"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "1"
 
 [profile.release]
