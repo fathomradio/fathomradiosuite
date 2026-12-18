@@ -22,6 +22,12 @@ Local phases describe product development. Suite waves describe integration acro
 | [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Own contest entry, voice profiles, recorded exchanges, band occupancy and SO2R coordination through the station owner. |
 | [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Provide a scoped mobile log view, audit history and explicit permissions for remote edits. Verify recovery after version rollback. |
 
+### Field and remote access
+
+Follow the [suite gateway plan](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md#field-networks-and-remote-stations). Field events use a local network without internet or VPN. Remote operators supply their own private network, such as NetBird or Tailscale. Require explicit device and user permissions in both modes.
+
+Keep field replication independent of remote station control. An activation invitation permits only assigned log operations. Offer mobile viewing first and require a separate grant for edits. Test that a VPN outage leaves local saves available, then verify persisted revisions after reconnect without replaying radio commands.
+
 ## Phase 0 — Engine scaffold
 
 This is the current tree.
