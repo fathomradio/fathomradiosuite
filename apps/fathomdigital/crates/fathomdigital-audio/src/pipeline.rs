@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-
-use fathomdigital_core::AudioRingBuffer;
+use std::sync::Arc;
 
 use crate::SpscRing;
 
@@ -13,9 +12,14 @@ use crate::SpscRing;
 /// and counted as an underrun. The DSP thread uses [`capture`](Self::capture)
 /// and [`playback`](Self::playback) directly, where a short pop just means
 /// no new audio yet.
+///
+/// A device stream from [`fathom_audio::open_input`] or
+/// [`fathom_audio::open_output`] takes [`capture_ring`](Self::capture_ring)
+/// or [`playback_ring`](Self::playback_ring). That callback pushes or pops
+/// the ring directly, so it does not add to the counters here.
 pub struct AudioPipeline {
-    capture: SpscRing<f32>,
-    playback: SpscRing<f32>,
+    capture: Arc<SpscRing<f32>>,
+    playback: Arc<SpscRing<f32>>,
     capture_overruns: AtomicU64,
     playback_underruns: AtomicU64,
 }
@@ -25,8 +29,8 @@ impl AudioPipeline {
     #[must_use]
     pub fn new(capture_samples: usize, playback_samples: usize) -> Self {
         Self {
-            capture: SpscRing::new(capture_samples),
-            playback: SpscRing::new(playback_samples),
+            capture: Arc::new(SpscRing::new(capture_samples)),
+            playback: Arc::new(SpscRing::new(playback_samples)),
             capture_overruns: AtomicU64::new(0),
             playback_underruns: AtomicU64::new(0),
         }
@@ -44,10 +48,22 @@ impl AudioPipeline {
         &self.playback
     }
 
+    /// Capture ring for a device stream.
+    #[must_use]
+    pub fn capture_ring(&self) -> Arc<SpscRing<f32>> {
+        Arc::clone(&self.capture)
+    }
+
+    /// Playback ring for a device stream.
+    #[must_use]
+    pub fn playback_ring(&self) -> Arc<SpscRing<f32>> {
+        Arc::clone(&self.playback)
+    }
+
     /// Audio-thread capture push. Returns how many samples were stored.
     #[must_use]
     pub fn push_capture(&self, samples: &[f32]) -> usize {
-        let n = self.capture.push_samples(samples);
+        let n = self.capture.push_slice(samples);
         if n < samples.len() {
             self.capture_overruns.fetch_add(1, Ordering::Relaxed);
         }
@@ -58,7 +74,7 @@ impl AudioPipeline {
     /// Returns how many real samples were available.
     #[must_use]
     pub fn pop_playback(&self, out: &mut [f32]) -> usize {
-        let n = self.playback.pop_samples(out);
+        let n = self.playback.pop_slice(out);
         if n < out.len() {
             out[n..].fill(0.0);
             self.playback_underruns.fetch_add(1, Ordering::Relaxed);
@@ -97,5 +113,23 @@ mod tests {
         assert_eq!(pipe.capture().pop_slice(&mut dsp), 4);
         assert_eq!(dsp, [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(pipe.playback_underruns(), 1);
+    }
+
+    #[test]
+    fn a_device_stream_shares_the_same_rings() {
+        let pipe = AudioPipeline::new(8, 8);
+        let ring = pipe.capture_ring();
+        assert_eq!(fathom_audio::capture_into(&ring, &[0.5, -0.5]), 2);
+        let mut dsp = [0.0; 2];
+        assert_eq!(pipe.capture().pop_slice(&mut dsp), 2);
+        assert_eq!(dsp, [0.5, -0.5]);
+
+        assert_eq!(pipe.playback().push_slice(&[0.25]), 1);
+        let mut out = [1.0; 3];
+        assert_eq!(
+            fathom_audio::render_from(&pipe.playback_ring(), &mut out),
+            1
+        );
+        assert_eq!(out, [0.25, 0.0, 0.0]);
     }
 }

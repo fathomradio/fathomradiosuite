@@ -1,20 +1,9 @@
-use std::f32::consts::PI;
+use fathom_dsp::Window;
 
-/// Fill `out` with a symmetric Hann window. The endpoints are zero when
-/// `out.len() > 1`.
+/// Fill `out` with a symmetric Hann window, from the shared `fathom-dsp`
+/// window. The endpoints are zero when `out.len() > 1`.
 pub fn hann(out: &mut [f32]) {
-    let n = out.len();
-    if n == 0 {
-        return;
-    }
-    if n == 1 {
-        out[0] = 1.0;
-        return;
-    }
-    let scale = 2.0 * PI / (n - 1) as f32;
-    for (i, sample) in out.iter_mut().enumerate() {
-        *sample = 0.5 - 0.5 * (scale * i as f32).cos();
-    }
+    Window::Hann.symmetric(out);
 }
 
 #[cfg(test)]
@@ -31,5 +20,22 @@ mod tests {
             assert!((window[i] - window[15 - i]).abs() < 1.0e-6);
         }
         assert!(window[8] > 0.9);
+    }
+
+    #[test]
+    fn matches_the_symmetric_hann_definition() {
+        for n in [1_usize, 2, 17, 1024] {
+            let mut window = vec![0.0; n];
+            hann(&mut window);
+            for (i, &weight) in window.iter().enumerate() {
+                let expect = if n == 1 {
+                    1.0
+                } else {
+                    let phase = 2.0 * std::f64::consts::PI * i as f64 / (n - 1) as f64;
+                    (0.5 - 0.5 * phase.cos()) as f32
+                };
+                assert!((weight - expect).abs() < 1.0e-6, "n={n} i={i}");
+            }
+        }
     }
 }

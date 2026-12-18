@@ -8,4 +8,5 @@ description = "Lock-free SPSC audio rings for FathomDigital"
 readme = "../../README.md"
 
 [dependencies]
+fathom-audio = { workspace = true }
 fathomdigital-core = { workspace = true }

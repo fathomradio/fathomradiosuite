@@ -1,18 +1,20 @@
 //! Real-time audio boundary.
 //!
+//! The rings are the shared [`fathom_audio::SpscRing`]. Device streams come
+//! from [`fathom_audio`] as well: [`fathom_audio::open_input`] and
+//! [`fathom_audio::open_output`] run a `cpal` callback that only pushes or
+//! pops a ring.
+//!
 //! The capture callback calls [`AudioPipeline::push_capture`] and returns.
 //! The playback callback calls [`AudioPipeline::pop_playback`] and returns.
-//! The DSP thread is the other end of each ring. Device backends (the
-//! sound-server clients) are not linked in this scaffold; they will call
-//! these two methods and nothing else in the callback.
+//! The DSP thread is the other end of each ring.
 
 #![deny(unsafe_code)]
 
 mod pipeline;
-mod ring;
 
+pub use fathom_audio::SpscRing;
 pub use pipeline::AudioPipeline;
-pub use ring::SpscRing;
 
 use fathomdigital_core::SampleRate;
 
