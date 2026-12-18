@@ -4,6 +4,7 @@
 //! through rigctld or the `fathom-stationd` transmit lease, and the
 //! `audio-devices` and `rig-status` commands.
 
+use std::io::Write;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -336,7 +337,9 @@ pub fn install_safety() {
     fathommodem_rig::release_on_panic();
     let _ = ctrlc::set_handler(|| {
         fathommodem_rig::shutdown();
-        eprintln!("stopped; the radio is unkeyed");
+        // stderr may be a pipe nobody reads any more. A failed write must
+        // not stop the process from exiting.
+        let _ = writeln!(std::io::stderr(), "stopped; the radio is unkeyed");
         std::process::exit(130);
     });
 }

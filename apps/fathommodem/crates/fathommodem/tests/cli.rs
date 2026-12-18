@@ -444,3 +444,51 @@ fn sim_session_needs_the_ofdm_modem() {
     let text = String::from_utf8(output.stderr).expect("utf-8");
     assert!(text.contains("--modem ofdm"), "{text}");
 }
+
+/// SIGTERM stops `serve` even when nothing reads its stderr any more.
+#[cfg(target_os = "linux")]
+#[test]
+fn serve_stops_on_sigterm_with_a_closed_stderr() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fathommodem"))
+        .args([
+            "serve", "--audio", "null", "--ptt", "vox", "--port", "0", "--call", "N0CALL",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start serve");
+    drop(child.stderr.take());
+    let mut banner = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut banner)
+        .expect("banner");
+    if !banner.contains("command 127.0.0.1:") {
+        let _ = child.kill();
+        let _ = child.wait();
+        eprintln!("skipped: no ALSA null device ({banner:?})");
+        return;
+    }
+    let status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("send SIGTERM");
+    assert!(status.success());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert_eq!(status.code(), Some(130));
+            return;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("serve did not exit within 10 s of SIGTERM");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
