@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use crate::arbiter::{Arbiter, AuthError};
 use crate::radio::{Radio, RadioPtt};
 use crate::signal;
 use crate::tx::{KeyView, Tx};
+use crate::worker::{Done, Job, Worker};
 use crate::Config;
 
 const MAX_CLIENTS: usize = 16;
@@ -122,7 +123,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let addr = server.local_addr()?;
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
+    let first_snap = radio.snapshot();
     let radio = Arc::new(Mutex::new(radio));
+    let worker = Worker::start(Arc::clone(&radio), Duration::from_millis(500))?;
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
@@ -161,7 +164,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             let world = World {
                 hub: RigHub::new(),
                 arbiter: Arbiter::new(max_lease),
-                radio,
+                worker,
+                snap: first_snap,
                 tx,
                 view: view_thread,
                 passive,
@@ -196,7 +200,10 @@ impl Drop for DoneFlag {
 struct World {
     hub: RigHub,
     arbiter: Arbiter,
-    radio: Arc<Mutex<Radio>>,
+    /// Polls and tunes the radio off this thread.
+    worker: Worker,
+    /// Last dial read or set, for the welcome.
+    snap: RigSnapshot,
     tx: Option<Tx>,
     view: KeyView,
     passive: bool,
@@ -220,7 +227,6 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
     let _ = world.hub.claim(SuitePeer::Station);
     let _ = server.listener().set_nonblocking(true);
     let mut clients = Vec::new();
-    let mut next_poll = Instant::now();
     let mut last_snap = None;
     let mut was_keyed = false;
     while !stop.load(Ordering::SeqCst) && !signal::stop_requested() {
@@ -249,7 +255,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         }
         release_dead(&mut clients, &mut world);
         if let Some((client, lease)) = world.arbiter.expire(Instant::now()) {
-            unkey(&world);
+            release_ptt(&world);
             let reason = if world.view.trips() > world.trips_at_key {
                 ReleaseReason::Watchdog
             } else {
@@ -276,7 +282,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         // Only a watchdog trip ends the lease here. A client's own unkey keeps it.
         if was_keyed && !keyed_now && world.view.trips() > world.trips_at_key {
             if let Some((client, lease)) = world.arbiter.take() {
-                unkey(&world);
+                release_ptt(&world);
                 broadcast(
                     &mut clients,
                     &SuiteEvent::PttReleased {
@@ -288,15 +294,18 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             }
         }
         was_keyed = world.view.is_keyed();
-        if Instant::now() >= next_poll {
-            if let Some(snap) = poll_radio(&world.radio) {
-                if last_snap.as_ref() != Some(&snap) {
-                    last_snap = Some(snap.clone());
-                    let _ = world.hub.update(snap.clone());
-                    broadcast(&mut clients, &SuiteEvent::RigState { snapshot: snap });
+        for done in world.worker.drain() {
+            match done {
+                Done::Polled(snap) => {
+                    world.snap = snap.clone();
+                    if last_snap.as_ref() != Some(&snap) {
+                        last_snap = Some(snap.clone());
+                        let _ = world.hub.update(snap.clone());
+                        broadcast(&mut clients, &SuiteEvent::RigState { snapshot: snap });
+                    }
                 }
+                Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
             }
-            next_poll = Instant::now() + Duration::from_millis(500);
         }
         read_udp(&mut world, &mut clients);
         let _open_streams = world.streams.len();
@@ -364,7 +373,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             };
             clients[index].id = client.clone();
             clients[index].session.set_client(&client);
-            let snap = snapshot(&world.radio);
+            let snap = world.snap.clone();
             send_one(
                 clients,
                 index,
@@ -432,11 +441,10 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             enabled,
             tx_freq_hz,
         } => {
-            let outcome = {
-                let mut radio = world.radio.lock().unwrap_or_else(PoisonError::into_inner);
-                radio.set_split(enabled, tx_freq_hz)
-            };
-            apply_tune(clients, world, outcome);
+            world.worker.send(Job::SetSplit {
+                enabled,
+                tx_freq_hz,
+            });
         }
         SuiteEvent::PttRequest { client, hold_ms } => {
             if client.is_empty() || client != clients[index].id {
@@ -637,16 +645,18 @@ fn tune(
     mode: Option<&str>,
     passband_hz: Option<i32>,
 ) {
-    let outcome = {
-        let mut radio = world.radio.lock().unwrap_or_else(PoisonError::into_inner);
-        radio.set_dial(freq_hz, mode, passband_hz)
-    };
-    apply_tune(clients, world, outcome);
+    let _ = clients;
+    world.worker.send(Job::SetDial {
+        freq_hz,
+        mode: mode.map(str::to_string),
+        passband_hz,
+    });
 }
 
 fn apply_tune(clients: &mut [Client], world: &mut World, outcome: Result<RigSnapshot, String>) {
     match outcome {
         Ok(snap) => {
+            world.snap = snap.clone();
             let _ = world.hub.update(snap.clone());
             broadcast(clients, &SuiteEvent::RigState { snapshot: snap });
         }
@@ -672,7 +682,7 @@ fn release_dead(clients: &mut Vec<Client>, world: &mut World) {
     if released.is_empty() {
         return;
     }
-    unkey(world);
+    release_ptt(world);
     for (client, lease) in released {
         broadcast(
             clients,
@@ -691,16 +701,13 @@ fn unkey(world: &World) {
     }
 }
 
-fn poll_radio(radio: &Mutex<Radio>) -> Option<RigSnapshot> {
-    let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
-    radio.poll()
-}
-
-fn snapshot(radio: &Mutex<Radio>) -> RigSnapshot {
-    radio
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .snapshot()
+/// Unkey without waiting for the transmit thread. Used when a lease ends
+/// for a reason other than the holder asking, so a radio that answers
+/// slowly does not hold up the other clients.
+fn release_ptt(world: &World) {
+    if let Some(tx) = world.tx.as_ref() {
+        tx.release();
+    }
 }
 
 fn read_udp(world: &mut World, clients: &mut [Client]) {

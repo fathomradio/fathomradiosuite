@@ -111,6 +111,12 @@ impl Tx {
         }
     }
 
+    /// Ask the PTT thread to drop the guard, without waiting for it.
+    pub fn release(&self) {
+        let (tx, _rx) = mpsc::channel();
+        let _ = self.commands.send(Cmd::Unkey(tx));
+    }
+
     /// Drop the guard. The transmitter is unkeyed when this returns.
     pub fn unkey(&self) {
         let (tx, rx) = mpsc::channel();
