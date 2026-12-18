@@ -1,5 +1,7 @@
 # FathomDigital
 
+[FathomDigital roadmap](docs/roadmap.md)
+
 FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The suite is four MIT-licensed Rust programs, plus a shared core, and they are meant to look and behave like one application: same window chrome, type, color, and waterfall.
 
 - [Fathom](https://github.com/fathomradio/fathom) is the shared core.
