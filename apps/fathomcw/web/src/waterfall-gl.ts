@@ -71,19 +71,20 @@ let probed: { renderer: string } | { error: string } | null = null
  */
 export function probeGpu(): { renderer: string } | { error: string } {
   if (probed) return probed
-  let gl: WebGL2RenderingContext | null = null
   try {
-    gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true })
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true })
+    if (!gl) probed = { error: "no fast WebGL2" }
+    else {
+      try {
+        const debug = gl.getExtension("WEBGL_debug_renderer_info")
+        const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+        probed = { renderer: typeof name === "string" && name ? name : "unknown GPU" }
+      } finally {
+        gl.getExtension("WEBGL_lose_context")?.loseContext()
+      }
+    }
   } catch (error) {
     probed = { error: `WebGL2 failed: ${error instanceof Error ? error.message : String(error)}` }
-    return probed
-  }
-  if (!gl) probed = { error: "no fast WebGL2" }
-  else {
-    const debug = gl.getExtension("WEBGL_debug_renderer_info")
-    const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
-    probed = { renderer: typeof name === "string" && name ? name : "unknown GPU" }
-    gl.getExtension("WEBGL_lose_context")?.loseContext()
   }
   return probed
 }
