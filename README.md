@@ -1,5 +1,7 @@
 # Fathom
 
+[Suite roadmap](docs/roadmap.md)
+
 Shared foundation for the MIT-licensed Fathom Ham Radio Suite.
 
 This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, the loopback bus, the station daemon, and the shared theme, UI, and waterfall. The operating apps stay in their own repositories.
