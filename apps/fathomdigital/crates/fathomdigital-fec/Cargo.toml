@@ -10,4 +10,4 @@ readme = "../../README.md"
 
 [dependencies]
 thiserror = { workspace = true }
-fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "37243f4a837bb03f19d94dd090576d89e86a4ff0" }
+fathom-fec = { workspace = true }

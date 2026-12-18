@@ -4,7 +4,10 @@
 //! [`Session`] selects modes, feeds audio to installed decoders, and encodes
 //! text for an installed in-tree encoder. It does not key a radio. PTT stays
 //! in [`fathomdigital_rig::Cat`] and is called only by a future transmit path
-//! after the operator starts a transmission.
+//! after the operator starts a transmission. That path arms a
+//! [`fathomdigital_rig::RigLink`] with a switch from
+//! [`fathomdigital_rig::transmit_switch`], which keys through the
+//! `fathom-stationd` lease when the station is running.
 //!
 //! Nothing in this crate opens a socket yet. `fathomdigital-server status`
 //! prints the bind address and the catalog size, then exits.

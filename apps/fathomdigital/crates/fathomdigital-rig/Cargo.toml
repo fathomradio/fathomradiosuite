@@ -8,5 +8,10 @@ description = "CAT, FathomModem, and external-TNC session types"
 readme = "../../README.md"
 
 [dependencies]
+fathom-client = { workspace = true }
+fathom-rig = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+fathom-stationd = { workspace = true }
