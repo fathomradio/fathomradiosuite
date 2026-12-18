@@ -6,12 +6,50 @@ Waves 4–10 are integration milestones following the shared crates, UI and stat
 
 ## Ownership
 
-Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path.
+Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path. The original four apps share the Wave 4 adoption milestone. FathomSDR and FathomSatellite join through separate compatibility checks.
 
 - [FathomCW](https://github.com/fathomradio/fathomcw/blob/main/docs/ROADMAP.md) — CW decoding, skimming and keying.
 - [FathomDigital](https://github.com/fathomradio/fathomdigital/blob/main/docs/roadmap.md) — Digital modes, messaging and exchange completion.
 - [FathomModem](https://github.com/fathomradio/fathommodem/blob/main/docs/roadmap.md) — HF transport and host protocols.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md) — Authoritative logs, clubs, awards and contest workflows.
+- [FathomSDR](https://github.com/fathomradio/fathomsdr/issues/1) — Receive hardware, channelization and the receiver workspace.
+- [FathomSatellite](https://github.com/fathomradio/fathomsatellite/issues/1) — Pass prediction, ground tracks and supervised tracking.
+
+## Shared features and delivery order
+
+[Suite tracker #26](https://github.com/fathomradio/fathom/issues/26) coordinates these plans. Keep the wave acceptance checks below. Each app can upgrade to a tested foundation revision independently.
+
+| Where the operator works | Responsibility | First useful result |
+| --- | --- | --- |
+| [FathomMap](https://github.com/fathomradio/fathom/issues/27) in Fathom | Shared geography, rendering, layer controls and accessible results | Locate a station by grid without internet access |
+| [FathomLogger](https://github.com/fathomradio/fathomlogger/issues/19) | Offline log, band map, history, recommendations and FathomVoice | Review a spot and save a contact locally |
+| [FathomCW](https://github.com/fathomradio/fathomcw/issues/144) | CW signal tracking, practice, replay and keying | Recover a missed callsign while reception continues |
+| [FathomDigital](https://github.com/fathomradio/fathomdigital/issues/16) | Digital exchanges, FathomPacket, messaging and file transfer controls | Show a decoded position and the age of its report |
+| [FathomModem](https://github.com/fathomradio/fathommodem/issues/37) | Transport, progress, resume and link measurements | Recover a transfer after a disconnect |
+| [FathomSDR](https://github.com/fathomradio/fathomsdr/issues/1) | RF capture, channel planning and independent receivers | Validate a pair of channels against one sampled passband |
+| [FathomSatellite](https://github.com/fathomradio/fathomsatellite/issues/1) | Pass prediction, rise and set alerts, Doppler calculations, full duplex and rotator tracking | Preview a supplied pass and downlink correction offline |
+
+### FathomMap
+
+Build one reusable `@fathom/map` package alongside the shared UI and waterfall. Start with a local grid and a synchronized keyboard-accessible station list. Ship an offline base layer only with redistribution rights and attribution. Support operator-supplied regional packs. Opening a map must never initiate a download, transmit coordinates or require an account.
+
+- **Inputs.** Accept a stable source ID, UTC observation time, layer, label, position or Maidenhead locator, precision and optional frequency. Draw a grid as an area. Keep unknown locations in the list. A callsign prefix alone cannot locate a station.
+- **Geometry.** Calculate distance, initial bearing, short and long great-circle paths and the UTC greyline locally. Break tracks at the date line. Handle polar day, coincident points and undefined bearings explicitly.
+- **Layers.** Logger supplies worked and confirmed entities, grids, DX spots, parks and summits. CW supplies confirmed spots. Digital supplies packet positions and digital reports. Modem supplies peer events when a position is available. SDR supplies geolocated observations when available. Satellite supplies ground tracks, footprints and pass times. Label predictions separately from observations, show source and freshness, and allow each layer to be disabled.
+- **Actions.** Selection highlights the same item in the map, band map and list. Tuning requires a separate action and current station state. Opening a log draft does not save it. The package never drives CAT, PTT or rotators. A headless process publishes events and needs no renderer. Include accessible layer controls, an offline location search and explicit attribution in exported views.
+
+**First integration test.** With networking off, show a confirmed CW spot with a known grid in CW and Logger. Verify matching range and bearing. Select the spot, tune explicitly, review and save one contact. Replay the event after reconnect. The log still has one record and the worked layer updates. Repeat with an unknown grid and with CAT disconnected. Manual logging still works, and no stale frequency is inserted.
+
+### Shared station services
+
+1. **Station setup and recovery (Waves 5–6).** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions.
+2. **SDR and replay (Waves 5–6).** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital. Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
+3. **Activity and practice (Waves 6–8).** Extend the [station API](station-api.md) with negotiated events for tuning, spots, decodes, messages, transfers, recordings and equipment state. Include an event ID, source, station, UTC, optional call and contact reference. Logger owns searchable history. Keep private payloads and audio local with explicit retention controls. Extend the suite simulator with synthetic stations, fading, interference, practice contests and file transfers. Use a separate practice log, a persistent simulation indicator and no physical output or external reporting.
+4. **Field, voice and remote access (Waves 7–10).** Prove offline backup and restore before sharing logs. Exercise competing voice, CW, packet and digital requests with simulated loads. Satellite owns predictions and pass automation in FathomSatellite. Fathom owns reusable time, position, map, radio and rotator interfaces, limit enforcement and local overrides. Logger owns satellite QSO records. Existing releases must work without Satellite.
+
+### Release and usability checks
+
+Use the shared UI for remappable shortcuts, keyboard navigation, screen reader labels, localized strings and offline contextual help. Test each theme without relying on color alone. Provide portable settings export without secrets, safe mode after crashes and a redacted support bundle. Exercise installer selection, compatibility checks, signed updates, rollback, log restoration and the hardware matrix below. Require no account for local use. Keep telemetry off by default and online services optional.
 
 ## [Wave 4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10)
 
@@ -27,7 +65,7 @@ Follow the [CW](https://github.com/fathomradio/fathomcw/issues/114), [Digital](h
 
 Maintain the simulator, hardware evidence and per-platform performance budgets.
 
-- Build a repeatable fake station with recorded CAT replies, audio fixtures and disconnects. Test all four apps together.
+- Build a repeatable fake station with recorded CAT replies, audio fixtures and disconnects. Test the four original apps together. Add SDR and Satellite fixtures as their station clients land.
 - Publish a hardware matrix covering IC-7300 and panadapter, FT DX10, RTL-SDR V4 and Pi 5. Capture passive command traces, watchdog release, owner crash and reconnect results.
 - Record CPU, memory and latency by workload and hardware. Agree regression budgets before release. Include automated cross-application regression tests in the suite test harness. Keep simulated, bench and on-air evidence separate.
 
@@ -67,19 +105,19 @@ Before departure, download maps and catalogs and test the spare machine. In the 
 
 Arbitrate transmit resources and route audio, antenna, amplifier and rotator requests.
 
-- Provide operator voice profiles, recorded exchanges, footswitch and keyboard or Stream Deck control, monitoring and contest macros. Make recording and local transcription optional with consent and retention controls.
+- FathomVoice in Logger provides operator voice profiles, recorded exchanges, footswitch and keyboard or Stream Deck control, monitoring and contest macros. Make recording and local transcription optional with consent and retention controls.
 - Model independent radios, band occupancy, SO2R, shared antennas, amplifiers, rotators and hardware interlocks. Require explicit local authorization and fail closed on stale ownership.
 - Use simulated loads to test conflicting requests, stuck input, app crash and lease expiry. Verify each independent transmit path and physical interlock before field use.
 
-Include per-operator voice keying for SSB, audio routing, optional QSO-linked recordings and keyboard shortcuts. Keep physical interlocks in place. An operator must be able to stop playback locally. Associate optional recordings with the correct QSO and keep speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
+The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
 
 ## [Wave 10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15)
 
-Own signed packages, remote access policy, plugin API and satellite tracking services.
+Own signed packages, remote access policy, plugin API and shared device interfaces for FathomSatellite.
 
 - Start with a read-only mobile dashboard. Review remote permissions, revocation, audit, local override and loss-of-link behavior before permitting control. Keep remote transmit disabled by default.
 - Ship selectable Windows, macOS and Linux installs and headless Pi packages. Include stable and testing channels, offline bundles, signed updates, compatibility checks and tested rollback.
-- Publish a versioned plugin SDK and sample integration. Validate satellite tracking, rotor limits and Doppler correction against recorded passes. Run a disconnected upgrade and recovery drill.
+- Publish a versioned plugin SDK and sample integration. Validate rotor limits and tuning requests with recorded passes supplied by FathomSatellite. Run a disconnected upgrade and recovery drill.
 
 Begin with read-only mobile status. Preserve local authority on loss of the remote link. Offer one installer with selectable station services and apps, shared configuration and a compatibility check before changes. Exercise a plugin against two API versions and restore a pre-upgrade log before approving rollback.
 
