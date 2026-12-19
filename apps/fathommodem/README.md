@@ -41,7 +41,7 @@ Crates live under `crates/`.
 
 ## Building
 
-Cargo needs read access to the private fathomradio/fathom repository for the pinned FEC library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+See [shared foundation setup](CONTRIBUTING.md#shared-foundation) for Git access and dependency pins.
 
 Install a stable Rust toolchain. `rust-toolchain.toml` selects stable, including rustfmt and clippy. No system libraries are required to build this tree on Linux. On macOS and Windows the sound card goes through the suite's shared `fathom-audio` (Core Audio, WASAPI), which needs nothing beyond the OS. At run time on Linux a radio needs ALSA (`libasound.so.2`, present on nearly every Linux system) and Hamlib's `rigctld` (the Hamlib utilities package of the OS).
 
@@ -54,17 +54,7 @@ The workspace includes a binary, so `Cargo.lock` is part of the tree.
 
 ## Testing
 
-GitHub Actions CI runs on pushes to `main` and manual dispatch. Pull requests do not start it. Before a pull request, run the checks in [CONTRIBUTING.md](CONTRIBUTING.md) and paste the results:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
-scripts/check-example-calls.sh
-```
-
-`cargo deny check` needs cargo-deny (`cargo install cargo-deny --locked`). Example callsigns and the example grid live in [`scripts/example-calls.txt`](scripts/example-calls.txt).
+Run the [pre-PR checks](CONTRIBUTING.md#testing) locally. Use [fictional calls](scripts/example-calls.txt) in fixtures. For changes to the modem or FEC, compare the simulator results below.
 
 ## Simulator
 
