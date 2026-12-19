@@ -137,7 +137,7 @@ function paceFor(maxFps: number | undefined) {
 }
 
 function boot() {
-  ready ??= init(wasmUrl).then(() => undefined)
+  ready ??= init({ module_or_path: wasmUrl }).then(() => undefined)
   return ready
 }
 
