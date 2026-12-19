@@ -12,6 +12,13 @@ cpal.workspace = true
 thiserror.workspace = true
 
 [features]
-# The JACK host on Linux, alongside ALSA. Needs the JACK client library at
-# run time; off by default.
+# Extra Linux hosts beside ALSA. Each is off by default because it needs a
+# system library to build. With `pipewire` on and the PipeWire daemon
+# running, PipeWire becomes the default host.
+#
+# The PipeWire host. Needs libpipewire-0.3 and libclang to build.
+pipewire = ["cpal/pipewire"]
+# The PulseAudio host. Talks to the server over its native protocol.
+pulseaudio = ["cpal/pulseaudio"]
+# The JACK host. Needs the JACK client library to build and run.
 jack = ["cpal/jack"]

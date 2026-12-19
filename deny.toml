@@ -33,7 +33,12 @@ allow = [
     # so a permitted Unicode crate is not flagged under its newer name.
     "Unicode-DFS-2016",
 ]
-exceptions = []
+exceptions = [
+    # Build-time only: the target parser that the PipeWire bindings' build
+    # script uses, reached only with fathom-audio's `pipewire` feature. The
+    # LLVM exception only relaxes Apache-2.0.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
 
 [licenses.private]
 ignore = false
