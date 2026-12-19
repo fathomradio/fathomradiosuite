@@ -4,8 +4,12 @@
 //! sets, or CCSDS OMM in the JSON layout published by element providers.
 //! Nothing here fetches data. Each set records where it came from and when it
 //! was imported, so a stale or unexpected set can be explained later.
+//! Each set also carries a SHA-256 digest of its normalized source record,
+//! so a store can recognize the same set arriving again under another label.
 
 use std::fmt;
+
+use sha2::{Digest, Sha256};
 
 /// One imported element set and where it came from.
 #[derive(Debug, Clone)]
@@ -14,10 +18,16 @@ pub struct ElementSet {
     source: String,
     imported_at: i64,
     epoch_unix: f64,
+    digest: ContentDigest,
 }
 
 impl ElementSet {
-    fn new(elements: sgp4::Elements, source: &str, imported_at: i64) -> Self {
+    fn new(
+        elements: sgp4::Elements,
+        digest: ContentDigest,
+        source: &str,
+        imported_at: i64,
+    ) -> Self {
         let epoch = elements.datetime.and_utc();
         let epoch_unix = epoch.timestamp() as f64 + f64::from(epoch.timestamp_subsec_nanos()) / 1e9;
         Self {
@@ -25,7 +35,14 @@ impl ElementSet {
             source: source.to_owned(),
             imported_at,
             epoch_unix,
+            digest,
         }
+    }
+
+    /// Digest of the normalized source record. It ignores the source label
+    /// and import time, so the same record imported twice has the same digest.
+    pub fn digest(&self) -> ContentDigest {
+        self.digest
     }
 
     /// Catalog number.
@@ -70,6 +87,86 @@ impl ElementSet {
         } else {
             Freshness::Stale { age_days }
         }
+    }
+}
+
+/// SHA-256 of a normalized source record. Displays as lowercase hex.
+///
+/// A TLE record is hashed as `tle`, the name (when present, trimmed and
+/// without a leading `0 `), line 1 and line 2 (without trailing whitespace),
+/// joined by newlines. An OMM record is hashed as `omm` and a newline, followed by the
+/// record as compact JSON with object keys sorted. Numbers are written in
+/// serde_json's shortest round-trip form, so `0.0049645` and `4.9645e-3`
+/// agree. The same orbit as TLE and as OMM gives two different digests,
+/// because the records differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ContentDigest([u8; 32]);
+
+impl ContentDigest {
+    fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+
+    /// The raw digest bytes.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl fmt::Display for ContentDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
+}
+
+fn tle_digest(name: Option<&str>, first: &str, second: &str) -> ContentDigest {
+    let mut text = String::from("tle\n");
+    if let Some(name) = name {
+        text.push_str(name);
+        text.push('\n');
+    }
+    text.push_str(first);
+    text.push('\n');
+    text.push_str(second);
+    ContentDigest::of(text.as_bytes())
+}
+
+fn omm_digest(value: &serde_json::Value) -> ContentDigest {
+    let mut text = String::from("omm\n");
+    write_canonical_json(value, &mut text);
+    ContentDigest::of(text.as_bytes())
+}
+
+/// Compact JSON with keys sorted at every level, independent of the map
+/// ordering serde_json was built with.
+fn write_canonical_json(value: &serde_json::Value, out: &mut String) {
+    use serde_json::Value;
+    match value {
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            out.push('{');
+            for (i, (key, item)) in entries.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(key.clone()).to_string());
+                out.push(':');
+                write_canonical_json(item, out);
+            }
+            out.push('}');
+        }
+        scalar => out.push_str(&scalar.to_string()),
     }
 }
 
@@ -172,12 +269,13 @@ pub fn import_tle(text: &str, source: &str, imported_at: i64) -> Import {
             i += 1;
             continue;
         };
+        let digest = tle_digest(name.as_deref(), first, second);
         match sgp4::Elements::from_tle(name, first.as_bytes(), second.as_bytes()) {
             Ok(elements) => {
                 match sgp4::Constants::from_elements_afspc_compatibility_mode(&elements) {
                     Ok(_) => out
                         .sets
-                        .push(ElementSet::new(elements, source, imported_at)),
+                        .push(ElementSet::new(elements, digest, source, imported_at)),
                     Err(err) => out.rejected.push(ImportError {
                         line: first_no,
                         reason: format!("unsupported elements: {err}"),
@@ -217,12 +315,13 @@ pub fn import_omm_json(text: &str, source: &str, imported_at: i64) -> Import {
         }
     };
     for (index, value) in values.into_iter().enumerate() {
+        let digest = omm_digest(&value);
         match serde_json::from_value::<sgp4::Elements>(value) {
             Ok(elements) => {
                 match sgp4::Constants::from_elements_afspc_compatibility_mode(&elements) {
                     Ok(_) => out
                         .sets
-                        .push(ElementSet::new(elements, source, imported_at)),
+                        .push(ElementSet::new(elements, digest, source, imported_at)),
                     Err(err) => out.rejected.push(ImportError {
                         line: index + 1,
                         reason: format!("record {}: unsupported elements: {err}", index + 1),

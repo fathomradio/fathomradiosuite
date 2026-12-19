@@ -9,7 +9,8 @@ mod geometry;
 mod predict;
 
 pub use elements::{
-    import_omm_json, import_tle, ElementSet, Freshness, FreshnessPolicy, Import, ImportError,
+    import_omm_json, import_tle, ContentDigest, ElementSet, Freshness, FreshnessPolicy, Import,
+    ImportError,
 };
 pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
 pub use predict::{
