@@ -161,7 +161,7 @@ mod tests {
         wire.extend([0x00, 0x01, FESC, 0x99, 0x02, FEND]); // bad escape
         wire.extend([0x00, 0x01, FESC, FEND]); // escape cut short
         wire.push(0x00);
-        wire.extend(std::iter::repeat(0x55).take(MAX_FRAME + 10));
+        wire.extend(std::iter::repeat_n(0x55, MAX_FRAME + 10));
         wire.push(FEND);
         wire.extend(encode(0, DATA, b"ok"));
         let mut decoder = KissDecoder::new();

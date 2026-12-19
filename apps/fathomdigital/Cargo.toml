@@ -32,7 +32,7 @@ fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "645794bca32
 fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
 fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
 serde = { version = "1", features = ["derive"] }
-thiserror = "1"
+thiserror = "2"
 
 [profile.release]
 lto = "thin"
