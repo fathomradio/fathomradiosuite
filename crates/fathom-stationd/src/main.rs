@@ -8,13 +8,20 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
+use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
 use fathom_stationd::{start, Config};
 
 fn main() -> ExitCode {
-    match parse(env::args().skip(1)) {
+    let mut args = env::args().skip(1).peekable();
+    let action = if args.next_if(|a| a == "check-native").is_some() {
+        check_native
+    } else {
+        run
+    };
+    match parse(args) {
         Ok(None) => ExitCode::SUCCESS,
-        Ok(Some(config)) => match run(config) {
+        Ok(Some(config)) => match action(config) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("fathom-stationd: {err}");
@@ -26,6 +33,32 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// One passive exchange, no station server, no shadow dial on failure.
+fn check_native(config: Config) -> std::io::Result<()> {
+    let Some(opts) = config.native else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "check-native requires --native and an explicit port",
+        ));
+    };
+    let start = std::time::Instant::now();
+    let mut radio = opts
+        .connect()
+        .map_err(|e| std::io::Error::new(e.kind(), format!("opening CAT port: {e}")))?;
+    let hz = radio
+        .frequency_hz()
+        .map_err(|e| std::io::Error::new(e.kind(), format!("reading frequency: {e}")))?;
+    let mode = radio
+        .mode()
+        .map_err(|e| std::io::Error::new(e.kind(), format!("reading mode: {e}")))?;
+    println!(
+        "{}  {hz} Hz  {mode}  passive  {} ms",
+        opts.model.profile().id,
+        start.elapsed().as_millis()
+    );
+    Ok(())
 }
 
 fn run(config: Config) -> std::io::Result<()> {
@@ -45,6 +78,10 @@ fn run(config: Config) -> std::io::Result<()> {
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, String> {
     let args: Vec<String> = args.into_iter().collect();
     let mut config = Config::default();
+    let mut native = None;
+    let mut bridge = None;
+    let mut baud = None;
+    let mut civ_address = None;
     let mut manage = false;
     let mut model = None;
     let mut device = None;
@@ -56,6 +93,36 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--help" | "-h" => {
                 print_help();
                 return Ok(None);
+            }
+            "--list-native" => {
+                for profile in PROFILES {
+                    let modes = profile
+                        .modes
+                        .iter()
+                        .map(|(name, _)| *name)
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    println!(
+                        "{}  experimental RX  VFO B {}  {modes}",
+                        profile.id, profile.second_dial
+                    );
+                }
+                return Ok(None);
+            }
+            "--native" => native = Some(value(&args, &mut index, arg)?.parse::<Model>()?),
+            "--cat-bridge" => bridge = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--baud" => {
+                baud = Some(
+                    value(&args, &mut index, arg)?
+                        .parse::<u32>()
+                        .map_err(|_| "bad baud rate")?,
+                )
+            }
+            "--civ-address" => {
+                civ_address = Some(
+                    u8::from_str_radix(value(&args, &mut index, arg)?.trim_start_matches("0x"), 16)
+                        .map_err(|_| "bad CI-V address")?,
+                )
             }
             "--listen" => config.listen = parse_addr(&value(&args, &mut index, "--listen")?)?,
             "--rigctld" => {
@@ -94,6 +161,33 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             other => return Err(format!("unknown argument {other}")),
         }
         index += 1;
+    }
+    if let Some(profile) = native {
+        if manage || rigctld.is_some() || model.is_some() || !config.passive_rx {
+            return Err(
+                "--native is receive-only and cannot be combined with Hamlib options or --arm-tx"
+                    .into(),
+            );
+        }
+        let port = match (device, baud, bridge) {
+            (Some(path), Some(baud), None) => Port::Serial {
+                path: path.into(),
+                baud,
+            },
+            (None, None, Some(addr)) => Port::Bridge(addr),
+            _ => return Err("choose --device PATH --baud N or --cat-bridge ADDR".into()),
+        };
+        let opts = Options {
+            model: profile,
+            port,
+            civ_address,
+        };
+        opts.validate().map_err(|err| err.to_string())?;
+        config.native = Some(opts);
+        return Ok(Some(config));
+    }
+    if bridge.is_some() || baud.is_some() || civ_address.is_some() {
+        return Err("native CAT options require --native".into());
     }
     if manage && rigctld.is_some() {
         return Err("choose either --rigctld or --manage-rigctld".into());
@@ -141,7 +235,13 @@ PTT is not sent, and the rigctl t command is not sent.
   --rigctld ADDR       Use a rigctld that is already running
   --manage-rigctld     Start rigctld. Off unless this flag is set
   --model N            Hamlib model when starting rigctld
-  --device PATH        Radio device when starting rigctld
+  check-native         First argument. Read dial and mode once, then exit
+  --list-native        List experimental FathomRig profiles
+  --native PROFILE     Native receive-only CAT, incompatible with --arm-tx
+  --device PATH        Serial device for native CAT or managed rigctld
+  --baud N             Required with --native --device (8N1)
+  --cat-bridge ADDR    Local TCP bridge instead of serial for native CAT
+  --civ-address HEX    IC-7300 device address, default 94
   --arm-tx             Allow PTT. Default is passive receive
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --audio              Open the default capture and playback devices
@@ -150,4 +250,45 @@ PTT is not sent, and the rigctl t command is not sent.
   --help
 "
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(text: &str) -> Result<Config, String> {
+        parse(text.split_whitespace().map(String::from))?.ok_or("unexpected help".into())
+    }
+
+    #[test]
+    fn native_needs_one_explicit_passive_transport() {
+        for opts in [
+            "--native k3",
+            "--native k3 --device COM3",
+            "--native k3 --cat-bridge 192.0.2.1:1234",
+            "--native k3 --device COM3 --baud 0",
+            "--native k3 --device COM3 --baud 9600 --civ-address 94",
+            "--native k3 --cat-bridge 127.0.0.1:1234 --arm-tx",
+            "--native k3 --cat-bridge 127.0.0.1:1234 --manage-rigctld",
+            "--native k3 --cat-bridge 127.0.0.1:1234 --rigctld 127.0.0.1:4532",
+            "--native k3 --cat-bridge 127.0.0.1:1234 --device COM3 --baud 9600",
+            "--baud 4800",
+        ] {
+            assert!(args(opts).is_err(), "{opts}");
+        }
+        let cfg = args("--native ic-7300 --device COM3 --baud 19200 --civ-address 0x94").unwrap();
+        assert!(
+            cfg.passive_rx
+                && matches!(
+                    cfg.native,
+                    Some(Options {
+                        civ_address: Some(0x94),
+                        ..
+                    })
+                )
+        );
+        assert!(matches!(
+            args("--rigctld 127.0.0.1:4532").unwrap().rig.backend,
+            Backend::Rigctld { .. }
+        ));
+    }
 }

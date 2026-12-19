@@ -1,0 +1,62 @@
+# FathomRig
+
+FathomRig is the experimental native radio-control backend in [fathom-rig](../crates/fathom-rig/src/native/mod.rs). The station enables the crate’s `native` feature and owns the CAT session. Library users can set `Config::native` with the other backend left at its default. Apps can read the dial and request tuning over the [station API](station-api.md). Existing Hamlib, rigctld, XML-RPC and Kenwood configurations keep their behavior. No app changes backend automatically.
+
+## Try it without hardware
+
+From the repository root, list profiles and run the bridge, serial and station tests. The serial pair test uses Unix pseudo-terminals. No test needs access to a radio.
+
+```sh
+cargo run -p fathom-stationd -- --list-native
+cargo test -p fathom-rig --features native native::
+cargo test -p fathom-stationd --test native
+cargo test -p fathom-client --test diagnostics native_cat
+```
+
+## Connect one receiver
+
+**Keep transmit disabled at the equipment.** These profiles cannot send PTT or request its state. Opening a serial port can still change control lines through the OS or adapter. Do not use a cable or port wired for RTS or DTR keying. Stop other owners of the same port first. Disable text echo and automatic status output on ASCII links. For the ASCII profiles, select VFO A before connecting and keep it selected. Mode commands can affect the selected VFO.
+
+Use the model, port, baud rate and address configured on the radio. Serial connections use 8N1 without hardware flow control. The following example uses the IC-7300 default address in hex. Run the diagnostic first. It reads frequency and mode once, prints the selected profile and elapsed time, then exits. It does not identify the connected hardware.
+
+```sh
+cargo run -p fathom-stationd -- check-native --native ic-7300 --device /dev/ttyUSB0 --baud 19200 --civ-address 94
+cargo run -p fathom-stationd -- --native ic-7300 --device /dev/ttyUSB0 --baud 19200 --civ-address 94
+```
+
+For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server.
+
+```sh
+cargo run -p fathom-stationd -- check-native --native ts-590sg --cat-bridge 127.0.0.1:9600
+```
+
+An open failure leaves the daemon on the standalone shadow dial. Check the startup reason and station report before relying on a dial value. An interrupted poll marks CAT as unanswered. After losing a port, check cabling and settings, then restart the station with the same explicit options. The diagnostic exits with an error if it cannot read both fields. No command is replayed automatically. A failed multi-command tune can leave the hardware partially changed. Read it back before retrying.
+
+## Experimental coverage
+
+All profiles have synthetic tests only. No row establishes physical compatibility. The station reports the selected profile as `fathomrig/<id>`. It polls frequency and base mode, verifies requested changes by reading back both fields, and rejects split, nonzero passband requests and transmit arming. A base mode does not establish a separate data-mode flag or filter setting. The radio can impose narrower limits than the profile's numeric bounds.
+
+| Profile | Protocol reference for hardware validation | Station dial | Additional Rust session operations |
+| --- | --- | --- | --- |
+| `ic-7300` | IC-7300 full manual, CI-V commands 03–06, 14–16 | Selected dial, five-byte packed BCD | Raw S-meter, AF and RF gain, squelch, noise reduction, inner and outer passband tuning, CW pitch, noise blanker and notch controls |
+| `ts-590sg` | TS-590SG PC control command reference, FA, FB, MD | VFO A, 11 digits | VFO B read and write |
+| `ft-991a` | FT-991A CAT operation reference, FA, FB, MD0 | VFO A, 9 digits | VFO B read and write |
+| `k3` | K3 programmer's reference, FA, FB, MD | VFO A, 11 digits | VFO B read and write |
+
+See [the profile table](../crates/fathom-rig/src/native/mod.rs) for mode tokens. The receiver controls in [the CI-V module](../crates/fathom-rig/src/native/civ.rs) return raw device values. They are library calls only. Apps must leave the physical port with the station owner.
+
+## Parity and rollout
+
+Track coverage by model, firmware, transport, operating system and operation. For each comparison, record the reference release, settings, read and write results, error behavior, timing and any unsupported cells. Keep unsupported, untested and failed results distinct. Derive protocol implementations from published manufacturer specifications and independent observations under the [clean-room rules](../CONTRIBUTING.md#clean-room).
+
+| Area | Working today | Evidence still required |
+| --- | --- | --- |
+| Model coverage | Four explicit profiles, no port scanning | Compare installed Hamlib models and published controller support lists, add model-specific commands and firmware variants |
+| Receiver | Dial, mode and selected library controls | Verify both VFOs, active receiver, filters, data modes, gains, meters, DSP, RIT, antennas, memories, scan and scope data |
+| Transmitter | Existing station lease and watchdog on supported backends | Native split, XIT, power, ATU, keyer, VOX and PTT. Prove disconnect, crash, stalled CAT, watchdog and emergency release with simulated loads before any hardware trial |
+| Interoperability | Existing rigctld and XML-RPC clients remain available | Test rigctld server commands and error codes, flrig XML-RPC methods and callbacks, OmniRig Windows COM events, profiles and multi-radio clients independently |
+| Operator tools | Profile listing, one-shot checks and station reports | Capability-driven controls, saved configurations, device changes, reconnect, tracing, accessible desktop controls and simultaneous receivers |
+| Station equipment | Single station owner | Network radios, satellite tracking, rotators, amplifiers, tuners, antenna switching and multi-station arbitration |
+| Reliability | Bounded replies, readback, fake devices and lease refusal | Run repeated disconnects, delayed replies, unsolicited events and long sessions on Linux, Windows, macOS and Pi 5. Compare p50 and p95 latency, CPU, memory and missed updates with the same radio and baud rate |
+
+A model can become preferred only for operations verified on equipment against the chosen reference versions. Keep an explicit Hamlib selection, preserve saved configurations and never switch a backend during a transmit lease. Publish the validated hardware results before changing any default. A protocol test alone is insufficient for promotion.
