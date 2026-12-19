@@ -6,10 +6,13 @@
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
 //! that is fully specified and small enough to ship with the scaffold.
+//!
+//! [`packet`] is the receive side of AX.25 and APRS over a KISS TNC.
 
 #![forbid(unsafe_code)]
 
 mod catalog;
+pub mod packet;
 mod probe;
 
 pub use catalog::{catalog, open_decoder};
