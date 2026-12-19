@@ -27,12 +27,12 @@ fathom-callsign = { path = "crates/fathom-callsign" }
 fathom-client = { path = "crates/fathom-client" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-rig = { path = "crates/fathom-rig" }
-cpal = "0.15"
+cpal = "0.18"
 libc = "0.2"
-libloading = "0.8"
+libloading = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "1"
+thiserror = "2"
 
 [profile.release]
 lto = "thin"

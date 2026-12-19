@@ -401,9 +401,11 @@ pub fn render_from(ring: &SpscRing<f32>, out: &mut [f32]) -> usize {
 
 /// The audio hosts this build can use, default first.
 ///
-/// On Linux that is ALSA, plus JACK when the `jack` feature is on. PipeWire
-/// and PulseAudio are reached through ALSA: their `pipewire` and `pulse`
-/// devices appear in the ALSA device list when the sound server runs.
+/// On Linux that is ALSA, plus PipeWire, PulseAudio and JACK when the
+/// `pipewire`, `pulseaudio` and `jack` features are on. Without those
+/// features the sound servers are still reached through ALSA: their
+/// `pipewire` and `pulse` devices appear in the ALSA device list when the
+/// server runs.
 #[must_use]
 pub fn hosts() -> Vec<AudioHost> {
     let default = cpal::default_host().id();
@@ -417,6 +419,14 @@ pub fn hosts() -> Vec<AudioHost> {
         .collect();
     out.sort_by_key(|host| !host.is_default);
     out
+}
+
+/// The name the host gives `device`, or a placeholder when it gives none.
+fn device_name(device: &cpal::Device) -> String {
+    device
+        .description()
+        .map(|description| description.name().to_string())
+        .unwrap_or_else(|_| "audio device".to_string())
 }
 
 /// The host with `id` (case ignored), or the default host.
@@ -485,7 +495,7 @@ fn list(host_id: Option<&str>, direction: Direction) -> Result<Vec<AudioDevice>,
     .map_err(|err| AudioError::Host(err.to_string()))?;
     let mut out = Vec::new();
     for device in devices {
-        let name = device.name().unwrap_or_else(|_| "audio device".to_string());
+        let name = device_name(&device);
         out.push(AudioDevice { name, direction });
     }
     Ok(out)
@@ -510,7 +520,7 @@ pub fn input_rates(
             format_rank(range.sample_format()).is_some()
                 && range.channels() >= channels.device_channels()
         })
-        .map(|range| (range.min_sample_rate().0, range.max_sample_rate().0));
+        .map(|range| (range.min_sample_rate(), range.max_sample_rate()));
     Ok(rates_offered(ranges))
 }
 
@@ -603,7 +613,7 @@ pub fn open_input_with(
         Direction::Input,
         options.device.as_deref(),
     )?;
-    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
+    let device_name = device_name(&device);
     let supported = match options.sample_rate_hz.filter(|rate| *rate > 0) {
         Some(rate) => input_config_at(&device, &device_name, rate, layout)?,
         None => {
@@ -613,7 +623,7 @@ pub fn open_input_with(
             if default.channels() >= layout.device_channels() {
                 default
             } else {
-                input_config_at(&device, &device_name, default.sample_rate().0, layout)?
+                input_config_at(&device, &device_name, default.sample_rate(), layout)?
             }
         }
     };
@@ -654,7 +664,7 @@ pub fn open_input_with(
         format: StreamFormat {
             device: device_name,
             direction: Direction::Input,
-            sample_rate_hz: config.sample_rate.0,
+            sample_rate_hz: config.sample_rate,
             channels: config.channels,
             sample_format: sample_format.to_string(),
         },
@@ -699,11 +709,11 @@ fn input_config_at(
         .map_err(|err| AudioError::Device(err.to_string()))?;
     let need = layout.device_channels();
     ranges
-        .filter(|range| (range.min_sample_rate().0..=range.max_sample_rate().0).contains(&rate))
+        .filter(|range| (range.min_sample_rate()..=range.max_sample_rate()).contains(&rate))
         .filter(|range| range.channels() >= need)
         .filter_map(|range| format_rank(range.sample_format()).map(|rank| (rank, range)))
         .min_by_key(|(rank, range)| (*rank, range.channels()))
-        .map(|(_, range)| range.with_sample_rate(cpal::SampleRate(rate)))
+        .map(|(_, range)| range.with_sample_rate(rate))
         .ok_or_else(|| {
             let what = match layout {
                 InputChannels::Mono => String::new(),
@@ -738,7 +748,7 @@ pub fn open_output(
     ring: Arc<SpscRing<f32>>,
 ) -> Result<AudioStream, AudioError> {
     let device = find(None, Direction::Output, name)?;
-    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
+    let device_name = device_name(&device);
     let supported = device
         .default_output_config()
         .map_err(|err| AudioError::Device(err.to_string()))?;
@@ -775,7 +785,7 @@ pub fn open_output(
         format: StreamFormat {
             device: device_name,
             direction: Direction::Output,
-            sample_rate_hz: config.sample_rate.0,
+            sample_rate_hz: config.sample_rate,
             channels: config.channels,
             sample_format: format.to_string(),
         },
@@ -804,7 +814,7 @@ pub fn output_format(name: Option<&str>) -> Result<StreamFormat, AudioError> {
 
 fn describe(direction: Direction, name: Option<&str>) -> Result<StreamFormat, AudioError> {
     let device = find(None, direction, name)?;
-    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
+    let device_name = device_name(&device);
     let supported = match direction {
         Direction::Input => device.default_input_config(),
         Direction::Output => device.default_output_config(),
@@ -813,7 +823,7 @@ fn describe(direction: Direction, name: Option<&str>) -> Result<StreamFormat, Au
     Ok(StreamFormat {
         device: device_name,
         direction,
-        sample_rate_hz: supported.sample_rate().0,
+        sample_rate_hz: supported.sample_rate(),
         channels: supported.channels(),
         sample_format: supported.sample_format().to_string(),
     })
@@ -832,7 +842,7 @@ fn find(
         }
         .map_err(|err| AudioError::Host(err.to_string()))?;
         for device in devices {
-            if device.name().ok().as_deref() == Some(name) {
+            if device_name(&device) == name {
                 return Ok(device);
             }
         }
@@ -947,7 +957,7 @@ where
 {
     device
         .build_input_stream(
-            config,
+            *config,
             move |data, _| on_data(data),
             error_callback(health),
             None,
@@ -967,7 +977,7 @@ where
 {
     device
         .build_output_stream(
-            config,
+            *config,
             move |data, _| on_data(data),
             error_callback(health),
             None,
@@ -977,12 +987,12 @@ where
 
 /// Keep the backend's last error, with the device's name, for
 /// [`AudioStream::fault`].
-fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::StreamError) + Send + 'static {
+fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::Error) + Send + 'static {
     let health = Arc::clone(health);
     move |err| {
-        let kind = match err {
-            cpal::StreamError::DeviceNotAvailable => FaultKind::Unplugged,
-            other => FaultKind::Backend(other.to_string()),
+        let kind = match err.kind() {
+            cpal::ErrorKind::DeviceNotAvailable => FaultKind::Unplugged,
+            _ => FaultKind::Backend(err.to_string()),
         };
         *health
             .fault
@@ -1068,7 +1078,7 @@ mod tests {
     fn an_unplugged_device_is_named_in_the_fault() {
         let health = Arc::new(Health::new("USB Audio CODEC"));
         let mut report = error_callback(&health);
-        report(cpal::StreamError::DeviceNotAvailable);
+        report(cpal::ErrorKind::DeviceNotAvailable.into());
         let health = StreamHealth(health);
         let fault = health.fault().unwrap();
         assert!(fault.contains("USB Audio CODEC"), "{fault}");
@@ -1086,11 +1096,10 @@ mod tests {
     fn another_backend_error_keeps_its_wording_and_the_device() {
         let health = Arc::new(Health::new("hw:1,0"));
         let mut report = error_callback(&health);
-        report(cpal::StreamError::BackendSpecific {
-            err: cpal::BackendSpecificError {
-                description: "poll error".into(),
-            },
-        });
+        report(cpal::Error::with_message(
+            cpal::ErrorKind::BackendError,
+            "poll error",
+        ));
         let detail = StreamHealth(health).fault_detail().unwrap();
         assert_eq!(detail.device, "hw:1,0");
         assert!(matches!(&detail.kind, FaultKind::Backend(m) if m.contains("poll error")));

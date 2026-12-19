@@ -252,7 +252,7 @@ fn load_hamlib() -> Result<Library, String> {
     for name in names {
         // SAFETY: the name is a library filename, not a path from the radio.
         // Failure leaves the process unchanged.
-        match unsafe { Library::new(name) } {
+        match unsafe { Library::new(*name) } {
             Ok(lib) => return Ok(lib),
             Err(err) => errors.push(format!("{name}: {err}")),
         }
