@@ -7,6 +7,7 @@
 
 mod field;
 mod listen;
+mod logbook;
 mod telnet;
 use std::env;
 use std::fs;
@@ -40,6 +41,9 @@ fn run(args: Vec<String>) -> Result<String, String> {
         }
         Some("telnet") => telnet::run(iter.collect()),
         Some("field") => field::run(iter.collect()),
+        Some("import") => logbook::import(iter.collect()),
+        Some("search") => logbook::search(iter.collect()),
+        Some("export") => logbook::export(iter.collect()),
         Some("listen") => listen::listen(iter.collect()),
         Some("review") => listen::review(iter.collect()),
         Some("station") => Ok(
@@ -192,6 +196,9 @@ fn help() -> String {
     "\
 fathomlogger version
 fathomlogger station
+fathomlogger import DB FILE.adi
+fathomlogger search DB [QUERY] [--limit N]
+fathomlogger export DB FILE.adi [--force]
 fathomlogger listen DB [--seconds N] [--station 127.0.0.1:PORT]
 fathomlogger review DB [--dismiss ID]
 fathomlogger telnet CALL [--practice]

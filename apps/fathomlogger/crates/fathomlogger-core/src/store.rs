@@ -22,6 +22,8 @@ pub trait LogbookStore: Send {
     fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError>;
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError>;
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError>;
+    /// Every stored contact, oldest first, for export.
+    fn contacts(&self) -> Result<Vec<Qso>, StoreError>;
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError>;
     fn default_profile(&self) -> Result<Option<StationProfile>, StoreError>;
 }
@@ -126,6 +128,17 @@ impl LogbookStore for MemoryLogbook {
         Ok(hits)
     }
 
+    fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
+        let mut all = self.qsos.clone();
+        all.sort_by(|a, b| {
+            a.qso_date
+                .cmp(&b.qso_date)
+                .then(a.time_on.cmp(&b.time_on))
+                .then(a.id.cmp(&b.id))
+        });
+        Ok(all)
+    }
+
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError> {
         if profile.is_default {
             for existing in &mut self.profiles {
@@ -181,6 +194,9 @@ enum Job {
         limit: usize,
         ack: Sender<Result<Vec<Qso>, StoreError>>,
     },
+    Contacts {
+        ack: Sender<Result<Vec<Qso>, StoreError>>,
+    },
     Shutdown,
 }
 
@@ -223,6 +239,13 @@ impl LogbookHandle {
             limit,
             ack,
         })?;
+        recv(rx)
+    }
+
+    /// Every stored contact, oldest first.
+    pub fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::Contacts { ack })?;
         recv(rx)
     }
 
@@ -277,6 +300,9 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::Search { query, limit, ack } => {
                 let _ = ack.send(store.search(&query, limit));
+            }
+            Job::Contacts { ack } => {
+                let _ = ack.send(store.contacts());
             }
         }
     }
