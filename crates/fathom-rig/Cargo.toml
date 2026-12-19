@@ -10,3 +10,8 @@ description = "CAT transports and PTT safety. Hamlib is loaded dynamically or le
 [dependencies]
 libc.workspace = true
 libloading.workspace = true
+serde = { workspace = true, optional = true }
+
+[features]
+# Serialize and Deserialize for RigModel.
+serde = ["dep:serde"]

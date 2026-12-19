@@ -513,15 +513,7 @@ fn not_found_message() -> &'static str {
 ///
 /// The program did not run, or its version line is not Hamlib's.
 pub fn rigctld_version(program: &Path) -> Result<String, String> {
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // No console window flashing up for a version check.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let out = command
+    let out = command(program)
         .arg("--version")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -535,6 +527,20 @@ pub fn rigctld_version(program: &Path) -> Result<String, String> {
             program.display()
         )),
     }
+}
+
+/// A command for a Hamlib helper program. On Windows it runs without a
+/// console window.
+pub(crate) fn command(program: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }
 
 /// Hamlib 4 prints `rigctl Hamlib 4.5.5 ...` from rigctld; others print

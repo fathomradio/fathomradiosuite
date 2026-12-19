@@ -29,6 +29,7 @@ use std::time::Duration;
 
 pub mod hamlib;
 pub mod kenwood;
+pub mod models;
 pub mod ptt;
 pub mod rigctld;
 mod signal;
@@ -36,6 +37,7 @@ pub mod xmlrpc;
 
 pub use hamlib::{DynamicHamlib, HamlibOptions};
 pub use kenwood::Kenwood;
+pub use models::{list_models, parse_model_list, search_models, RigModel};
 pub use ptt::{release_all, KeyGuard, Ptt, PttSwitch};
 pub use rigctld::{Client as RigctldClient, Managed, RigctldConfig};
 pub use signal::install_tx_release;
