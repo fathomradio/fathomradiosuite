@@ -409,6 +409,58 @@ fn imports_omm_json() {
 }
 
 #[test]
+fn digests_identify_records_not_labels() {
+    // Pinned against `sha256sum` of "tle\n" + the two Vanguard lines.
+    let vanguard = import_tle(VANGUARD, "a.txt", 1);
+    assert_eq!(
+        vanguard.sets[0].digest().to_string(),
+        "601389738789b4ba7a2b1aef5f2221964d2fd0d5f6eb9c33aee44b6608552b6a"
+    );
+
+    // Source label, import time, trailing spaces, blank lines and a `0 `
+    // name prefix do not change the digest.
+    let spaced = format!("\n{}  \n\n", VANGUARD.replace('\n', "   \n"));
+    let again = import_tle(&spaced, "b.txt", 2);
+    assert_eq!(again.sets[0].digest(), vanguard.sets[0].digest());
+    let iss = import_tle(ISS_2008, "a", 0).sets[0].digest();
+    let prefixed = import_tle(&format!("0 {ISS_2008}"), "b", 9).sets[0].digest();
+    assert_eq!(iss, prefixed);
+
+    // A different name, a different set or a new epoch does.
+    let renamed = import_tle(&ISS_2008.replace("ISS (ZARYA)", "ISS"), "a", 0);
+    assert_ne!(renamed.sets[0].digest(), iss);
+    assert_ne!(
+        import_tle(GEO, "a", 0).sets[0].digest(),
+        vanguard.sets[0].digest()
+    );
+    let unnamed: String = ISS_2008.lines().skip(1).collect::<Vec<_>>().join("\n");
+    assert_ne!(import_tle(&unnamed, "a", 0).sets[0].digest(), iss);
+}
+
+#[test]
+fn omm_digests_ignore_key_order_and_number_spelling() {
+    let a = r#"{"OBJECT_NAME": "ISS (ZARYA)", "EPOCH": "2020-07-12T01:19:07.402656",
+        "MEAN_MOTION": 15.49560532, "ECCENTRICITY": 0.0001771, "INCLINATION": 51.6435,
+        "RA_OF_ASC_NODE": 225.4004, "ARG_OF_PERICENTER": 44.9625, "MEAN_ANOMALY": 5.1087,
+        "EPHEMERIS_TYPE": 0, "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": 25544,
+        "ELEMENT_SET_NO": 999, "REV_AT_EPOCH": 23587, "BSTAR": 0.0049645,
+        "MEAN_MOTION_DOT": 0.00289036, "MEAN_MOTION_DDOT": 0}"#;
+    let b = r#"{"MEAN_MOTION_DDOT": 0, "MEAN_MOTION_DOT": 2.89036e-3, "BSTAR": 4.9645e-3,
+        "REV_AT_EPOCH": 23587, "ELEMENT_SET_NO": 999, "NORAD_CAT_ID": 25544,
+        "CLASSIFICATION_TYPE": "U", "EPHEMERIS_TYPE": 0, "MEAN_ANOMALY": 5.1087,
+        "ARG_OF_PERICENTER": 44.9625, "RA_OF_ASC_NODE": 225.4004, "INCLINATION": 51.6435,
+        "ECCENTRICITY": 0.0001771, "MEAN_MOTION": 15.49560532,
+        "EPOCH": "2020-07-12T01:19:07.402656", "OBJECT_NAME": "ISS (ZARYA)"}"#;
+    let first = import_omm_json(a, "one.json", 1).sets[0].digest();
+    let second = import_omm_json(&format!("[{b}]"), "two.json", 2).sets[0].digest();
+    assert_eq!(first, second);
+    assert_eq!(first.to_string().len(), 64);
+
+    let moved = import_omm_json(&a.replace("5.1087", "5.1088"), "one.json", 1);
+    assert_ne!(moved.sets[0].digest(), first);
+}
+
+#[test]
 fn observer_limits() {
     assert!(Observer::new(91.0, 0.0, 0.0, 0.0).is_err());
     assert!(Observer::new(0.0, 181.0, 0.0, 0.0).is_err());
