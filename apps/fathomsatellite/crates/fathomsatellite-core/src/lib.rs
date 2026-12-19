@@ -1,4 +1,21 @@
-//! Offline scheduling and first-order frequency previews for supplied pass data.
+//! Offline scheduling and first-order frequency previews for supplied pass
+//! data, and pass prediction from imported orbital elements.
+//!
+//! The library performs no I/O and reads no clock. Callers pass element text,
+//! the observer and UTC times explicitly.
+
+mod elements;
+mod geometry;
+mod predict;
+
+pub use elements::{
+    import_omm_json, import_tle, ElementSet, Freshness, FreshnessPolicy, Import, ImportError,
+};
+pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
+pub use predict::{
+    PassEnd, PassSearch, PassStart, PredictedPass, Predictor, PropagationError, SearchOptions,
+    State, Warning,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

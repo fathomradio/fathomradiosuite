@@ -1,7 +1,13 @@
 [advisories]
 version = 2
 yanked = "warn"
-ignore = []
+ignore = [
+    # chrono is flagged unmaintained, not vulnerable. It reaches this tree only
+    # through sgp4, whose element types use chrono's NaiveDateTime. No crate
+    # here depends on chrono directly. Revisit when sgp4 drops chrono or the
+    # advisory changes. See fathomradio/fathomsatellite#2.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono via sgp4 only; no direct use" },
+]
 
 [licenses]
 version = 2
