@@ -219,7 +219,7 @@ Every contact that arrives from outside the entry line is saved with `LogbookSto
 
 The first save of a key inserts the contact and the key in one transaction. A later save of the same key returns `AlreadyStored` and changes nothing, so a replay after a reconnect, a relay through the station, or a retried save leaves one contact. `differs: true` means the offered contact is not the stored one, and the shell should show both for review. The key is never reused for another contact.
 
-`fathomlogger-ipc` maps bus values: `contact` for `qso_logged` (the ADIF record wins when it parses to one contact), `spot_evidence` for `spot`, and `rig_reading` for `rig_state`. Each takes the event id as an argument, so the current pin, which predates API 1.2, passes `None` and falls back to the fingerprint.
+`fathomlogger-ipc` maps bus values: `contact` for `qso_logged` (the ADIF record wins when it parses to one contact), `spot_evidence` for `spot`, and `rig_reading` for `rig_state`. They read `event_id` and `utc_ms` from the notice. A sender on API 1.1 or older leaves them out, so its contacts fall back to the fingerprint and its spots to their arrival time.
 
 ## Sync queue
 
