@@ -23,26 +23,27 @@ pub fn station() -> std::io::Result<StationLink> {
     })
 }
 
-/// A spot from the bus, heard at `heard_at_ms` (the notice's `utc_ms`, or the
-/// time it arrived).
+/// A spot from the bus that arrived at `received_at_ms`. It was heard at the
+/// notice's `utc_ms` when the sender gave one (station API 1.2), otherwise
+/// when it arrived.
 pub fn spot_evidence(
     notice: &SpotNotice,
-    event_id: Option<&str>,
-    heard_at_ms: i64,
+    received_at_ms: i64,
 ) -> Result<SpotEvidence, DomainError> {
     Ok(SpotEvidence {
         call: Callsign::parse(&notice.call)?,
         freq_hz: notice.freq_hz,
         mode: non_empty(&notice.mode).map(Mode::parse),
         grid: non_empty(&notice.grid).and_then(|g| Grid::parse(g).ok()),
-        heard_at_ms,
+        heard_at_ms: notice.utc_ms.unwrap_or(received_at_ms),
         reporter: notice.peer.as_str().to_string(),
-        event_id: event_id.filter(|id| !id.is_empty()).map(str::to_string),
+        event_id: non_empty(&notice.event_id).map(str::to_string),
     })
 }
 
-/// The dial from a `rig_state`, received at `read_at_ms`. `stale` is the
-/// station's own verdict when it sends one.
+/// The dial from a `rig_state`, received at `read_at_ms`. Pass the `stale`
+/// flag of the latest `cat_health` (station API 1.1), or `false` before one
+/// arrives; the age check still applies.
 pub fn rig_reading(snapshot: &RigSnapshot, read_at_ms: i64, stale: bool) -> RigReading {
     RigReading {
         freq_hz: snapshot.freq_hz,
@@ -52,14 +53,15 @@ pub fn rig_reading(snapshot: &RigSnapshot, read_at_ms: i64, stale: bool) -> RigR
     }
 }
 
-/// A contact from a `qso_logged` notice, and the key to store it under. The
-/// ADIF record wins when the notice has a usable one, so no field is lost.
-pub fn contact(notice: &QsoNotice, event_id: Option<&str>) -> Result<(Qso, SourceKey), String> {
+/// A contact from a `qso_logged` notice, and the key to store it under: the
+/// notice's `event_id` when it has one, else a fingerprint. The ADIF record
+/// wins when the notice has a usable one, so no field is lost.
+pub fn contact(notice: &QsoNotice) -> Result<(Qso, SourceKey), String> {
     let qso = match from_adif(&notice.adif) {
         Some(qso) => qso,
         None => from_fields(notice).map_err(|e| e.to_string())?,
     };
-    let key = SourceKey::for_contact(event_id, &qso);
+    let key = SourceKey::for_contact(non_empty(&notice.event_id), &qso);
     Ok((qso, key))
 }
 
@@ -112,12 +114,14 @@ mod tests {
             rst_sent: "-10".into(),
             rst_rcvd: "-12".into(),
             adif: adif.into(),
+            event_id: String::new(),
+            utc_ms: None,
         }
     }
 
     #[test]
     fn a_notice_without_adif_maps_its_fields() {
-        let (qso, key) = contact(&notice(""), None).unwrap();
+        let (qso, key) = contact(&notice("")).unwrap();
         assert_eq!(qso.call.as_str(), "K1ABC");
         assert_eq!(qso.band, Some(Band::M20));
         assert_eq!(qso.time_on.to_adif(), "194415");
@@ -129,14 +133,16 @@ mod tests {
     fn the_adif_record_wins_and_keeps_unknown_fields() {
         let adif = "<CALL:5>K1ABC<QSO_DATE:8>20261217<TIME_ON:6>194415<BAND:3>20m\
                     <MODE:3>FT8<APP_TEST_X:3>yes<EOR>";
-        let (qso, key) = contact(&notice(adif), Some("wsjtx-qso-1")).unwrap();
+        let mut n = notice(adif);
+        n.event_id = "wsjtx-qso-1".into();
+        let (qso, key) = contact(&n).unwrap();
         assert!(qso.adif_fields.iter().any(|f| f.name == "APP_TEST_X"));
         assert_eq!(key.as_str(), "event:wsjtx-qso-1");
     }
 
     #[test]
     fn a_bad_adif_record_falls_back_to_the_fields() {
-        let (qso, _) = contact(&notice("<CALL:99>K1ABC"), None).unwrap();
+        let (qso, _) = contact(&notice("<CALL:99>K1ABC")).unwrap();
         assert_eq!(qso.mode.as_ref().map(Mode::as_adif), Some("FT8"));
     }
 
@@ -144,7 +150,7 @@ mod tests {
     fn a_bad_time_is_refused() {
         let mut n = notice("");
         n.time_on = "194415".into();
-        assert!(contact(&n, None).is_err());
+        assert!(contact(&n).is_err());
     }
 
     #[test]
@@ -173,11 +179,21 @@ mod tests {
             grid: String::new(),
             comment: String::new(),
             peer: SuitePeer::FathomCw,
+            event_id: "abc".into(),
+            utc_ms: Some(3),
         };
-        let e = spot_evidence(&spot, Some("abc"), 5).unwrap();
+        let e = spot_evidence(&spot, 5).unwrap();
         assert_eq!(e.reporter, "fathomcw");
         assert_eq!(e.event_id.as_deref(), Some("abc"));
+        assert_eq!(e.heard_at_ms, 3);
         assert_eq!(e.grid, None);
-        assert_eq!(spot_evidence(&spot, Some(""), 5).unwrap().event_id, None);
+        // A 1.1 sender: no id, and the arrival time stands in.
+        let old = SpotNotice {
+            event_id: String::new(),
+            utc_ms: None,
+            ..spot
+        };
+        let e = spot_evidence(&old, 5).unwrap();
+        assert_eq!((e.event_id, e.heard_at_ms), (None, 5));
     }
 }

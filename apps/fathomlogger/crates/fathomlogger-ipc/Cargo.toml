@@ -11,5 +11,8 @@ fathom-ipc.workspace = true
 fathomlogger-core.workspace = true
 fathomlogger-adif.workspace = true
 
+[dev-dependencies]
+fathomlogger-db.workspace = true
+
 [lints]
 workspace = true
