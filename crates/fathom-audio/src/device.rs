@@ -3,7 +3,8 @@
 //! `cpal` capture and playback. The stream callback only moves samples
 //! through an [`SpscRing`](crate::SpscRing).
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
@@ -49,6 +50,44 @@ pub enum AudioError {
 /// A running stream. Dropping it stops the device callback.
 pub struct AudioStream {
     stream: Stream,
+    format: StreamFormat,
+    health: Arc<Health>,
+}
+
+/// A handle on a stream's drop count and fault that another thread can hold.
+/// The stream itself may not be `Send` on every platform; this is.
+#[derive(Clone)]
+pub struct StreamHealth(Arc<Health>);
+
+impl StreamHealth {
+    /// Mono samples that did not fit the ring since the stream opened.
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.0.dropped.load(Ordering::Relaxed)
+    }
+
+    /// The error the backend last reported, such as a device that was
+    /// unplugged. A stream with a fault has usually stopped delivering
+    /// samples; open it again.
+    #[must_use]
+    pub fn fault(&self) -> Option<String> {
+        self.0
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// What the callbacks report without taking a lock in the data path.
+#[derive(Default)]
+struct Health {
+    /// Samples that did not fit the ring. Counted in the data callback with
+    /// an atomic add.
+    dropped: AtomicU64,
+    /// The backend's last error. Set from the error callback, which is not
+    /// the real-time data callback.
+    fault: Mutex<Option<String>>,
 }
 
 /// Rate and layout reported by the host for a device.
@@ -67,6 +106,30 @@ pub struct StreamFormat {
 }
 
 impl AudioStream {
+    /// The rate, channels and sample format the stream opened with.
+    #[must_use]
+    pub fn format(&self) -> &StreamFormat {
+        &self.format
+    }
+
+    /// Mono samples that did not fit the ring since the stream opened.
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.health().dropped()
+    }
+
+    /// The error the backend last reported. See [`StreamHealth::fault`].
+    #[must_use]
+    pub fn fault(&self) -> Option<String> {
+        self.health().fault()
+    }
+
+    /// A handle on [`Self::dropped`] and [`Self::fault`] for another thread.
+    #[must_use]
+    pub fn health(&self) -> StreamHealth {
+        StreamHealth(Arc::clone(&self.health))
+    }
+
     /// Pause the callback.
     ///
     /// # Errors
@@ -141,39 +204,117 @@ fn list(direction: Direction) -> Result<Vec<AudioDevice>, AudioError> {
 ///
 /// The ring runs at the device's rate ([`input_format`]). A device with more
 /// than one channel is averaged to one sample per frame. Samples that do not
-/// fit are dropped. The callback allocates nothing.
+/// fit are dropped and counted ([`AudioStream::dropped`]). The callback
+/// allocates nothing.
 ///
 /// # Errors
 ///
 /// Returns [`AudioError`] when the device or the format cannot be opened.
 pub fn open_input(name: Option<&str>, ring: Arc<SpscRing<f32>>) -> Result<AudioStream, AudioError> {
+    open_input_at(name, None, ring)
+}
+
+/// [`open_input`] at `sample_rate_hz`, when given, instead of the device's
+/// default rate. The device must offer that rate; it is not resampled.
+///
+/// # Errors
+///
+/// Returns [`AudioError::Format`] when the device does not offer the rate,
+/// and [`AudioError`] when the device or the format cannot be opened.
+pub fn open_input_at(
+    name: Option<&str>,
+    sample_rate_hz: Option<u32>,
+    ring: Arc<SpscRing<f32>>,
+) -> Result<AudioStream, AudioError> {
     let device = find(Direction::Input, name)?;
-    let supported = device
-        .default_input_config()
-        .map_err(|err| AudioError::Device(err.to_string()))?;
-    let format = supported.sample_format();
+    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
+    let supported = match sample_rate_hz.filter(|rate| *rate > 0) {
+        Some(rate) => input_config_at(&device, &device_name, rate)?,
+        None => device
+            .default_input_config()
+            .map_err(|err| AudioError::Device(err.to_string()))?,
+    };
+    let sample_format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
-    let stream = match format {
-        SampleFormat::F32 => build_input::<f32, _>(&device, &config, move |data| {
-            let _ = capture_frames(&ring, data, channels, |sample| sample);
+    let health = Arc::new(Health::default());
+    let counted = {
+        let health = Arc::clone(&health);
+        move |wanted: usize, stored: usize| {
+            if stored < wanted {
+                health
+                    .dropped
+                    .fetch_add((wanted - stored) as u64, Ordering::Relaxed);
+            }
+        }
+    };
+    let frames = move |len: usize| len / channels;
+    let stream = match sample_format {
+        SampleFormat::F32 => build_input::<f32, _>(&device, &config, &health, move |data| {
+            counted(
+                frames(data.len()),
+                capture_frames(&ring, data, channels, |sample| sample),
+            );
         })?,
-        SampleFormat::I16 => build_input::<i16, _>(&device, &config, move |data| {
-            let _ = capture_frames(&ring, data, channels, |sample| {
+        SampleFormat::I16 => build_input::<i16, _>(&device, &config, &health, move |data| {
+            let stored = capture_frames(&ring, data, channels, |sample| {
                 f32::from(sample) / f32::from(i16::MAX)
             });
+            counted(frames(data.len()), stored);
         })?,
-        SampleFormat::U16 => build_input::<u16, _>(&device, &config, move |data| {
-            let _ = capture_frames(&ring, data, channels, |sample| {
+        SampleFormat::U16 => build_input::<u16, _>(&device, &config, &health, move |data| {
+            let stored = capture_frames(&ring, data, channels, |sample| {
                 (f32::from(sample) / f32::from(u16::MAX)) * 2.0 - 1.0
             });
+            counted(frames(data.len()), stored);
         })?,
         other => return Err(AudioError::Format(other.to_string())),
     };
     stream
         .play()
         .map_err(|err| AudioError::Stream(err.to_string()))?;
-    Ok(AudioStream { stream })
+    Ok(AudioStream {
+        stream,
+        format: StreamFormat {
+            device: device_name,
+            direction: Direction::Input,
+            sample_rate_hz: config.sample_rate.0,
+            channels: config.channels,
+            sample_format: sample_format.to_string(),
+        },
+        health,
+    })
+}
+
+/// The device's input configuration at `rate`, if any range offers it.
+fn input_config_at(
+    device: &cpal::Device,
+    device_name: &str,
+    rate: u32,
+) -> Result<cpal::SupportedStreamConfig, AudioError> {
+    let ranges = device
+        .supported_input_configs()
+        .map_err(|err| AudioError::Device(err.to_string()))?;
+    ranges
+        .filter(|range| (range.min_sample_rate().0..=range.max_sample_rate().0).contains(&rate))
+        .filter_map(|range| format_rank(range.sample_format()).map(|rank| (rank, range)))
+        .min_by_key(|(rank, range)| (*rank, range.channels()))
+        .map(|(_, range)| range.with_sample_rate(cpal::SampleRate(rate)))
+        .ok_or_else(|| {
+            AudioError::Format(format!(
+                "{rate} Hz is not offered in f32, i16 or u16 by {device_name}"
+            ))
+        })
+}
+
+/// The formats the callbacks read, best first. Others are skipped.
+fn format_rank(format: SampleFormat) -> Option<u8> {
+    match format {
+        SampleFormat::F32 => Some(0),
+        SampleFormat::I16 => Some(1),
+        SampleFormat::U16 => Some(2),
+        _ => None,
+    }
 }
 
 /// Open the default output, or the named one, and play mono f32 samples from `ring`.
@@ -189,22 +330,24 @@ pub fn open_output(
     ring: Arc<SpscRing<f32>>,
 ) -> Result<AudioStream, AudioError> {
     let device = find(Direction::Output, name)?;
+    let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
     let supported = device
         .default_output_config()
         .map_err(|err| AudioError::Device(err.to_string()))?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
+    let health = Arc::new(Health::default());
     let stream = match format {
-        SampleFormat::F32 => build_output::<f32, _>(&device, &config, move |data| {
+        SampleFormat::F32 => build_output::<f32, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| sample);
         })?,
-        SampleFormat::I16 => build_output::<i16, _>(&device, &config, move |data| {
+        SampleFormat::I16 => build_output::<i16, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| {
                 (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
             });
         })?,
-        SampleFormat::U16 => build_output::<u16, _>(&device, &config, move |data| {
+        SampleFormat::U16 => build_output::<u16, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| {
                 ((sample.clamp(-1.0, 1.0) + 1.0) * 0.5 * f32::from(u16::MAX)) as u16
             });
@@ -214,7 +357,17 @@ pub fn open_output(
     stream
         .play()
         .map_err(|err| AudioError::Stream(err.to_string()))?;
-    Ok(AudioStream { stream })
+    Ok(AudioStream {
+        stream,
+        format: StreamFormat {
+            device: device_name,
+            direction: Direction::Output,
+            sample_rate_hz: config.sample_rate.0,
+            channels: config.channels,
+            sample_format: format.to_string(),
+        },
+        health,
+    })
 }
 
 /// Format of the default input, or of the named input.
@@ -330,6 +483,7 @@ pub fn render_frames<T: Copy>(
 fn build_input<T, F>(
     device: &cpal::Device,
     config: &StreamConfig,
+    health: &Arc<Health>,
     mut on_data: F,
 ) -> Result<Stream, AudioError>
 where
@@ -340,9 +494,7 @@ where
         .build_input_stream(
             config,
             move |data, _| on_data(data),
-            |err| {
-                let _ = err;
-            },
+            error_callback(health),
             None,
         )
         .map_err(|err| AudioError::Stream(err.to_string()))
@@ -351,6 +503,7 @@ where
 fn build_output<T, F>(
     device: &cpal::Device,
     config: &StreamConfig,
+    health: &Arc<Health>,
     mut on_data: F,
 ) -> Result<Stream, AudioError>
 where
@@ -361,12 +514,21 @@ where
         .build_output_stream(
             config,
             move |data, _| on_data(data),
-            |err| {
-                let _ = err;
-            },
+            error_callback(health),
             None,
         )
         .map_err(|err| AudioError::Stream(err.to_string()))
+}
+
+/// Keep the backend's last error for [`AudioStream::fault`].
+fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::StreamError) + Send + 'static {
+    let health = Arc::clone(health);
+    move |err| {
+        *health
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(err.to_string());
+    }
 }
 
 #[cfg(test)]
@@ -430,6 +592,22 @@ mod tests {
         let mut out = vec![0.0; 600];
         assert_eq!(ring.pop_slice(&mut out), 600);
         assert!(out.iter().enumerate().all(|(i, &v)| v == i as f32));
+    }
+
+    #[test]
+    fn readable_formats_rank_best_first() {
+        assert_eq!(format_rank(SampleFormat::F32), Some(0));
+        assert!(format_rank(SampleFormat::I16) < format_rank(SampleFormat::U16));
+        assert_eq!(format_rank(SampleFormat::I8), None);
+    }
+
+    #[test]
+    fn an_error_is_kept_as_the_fault() {
+        let health = Arc::new(Health::default());
+        let mut report = error_callback(&health);
+        report(cpal::StreamError::DeviceNotAvailable);
+        let fault = StreamHealth(health).fault().unwrap();
+        assert!(fault.contains("no longer available"), "{fault}");
     }
 
     #[test]
