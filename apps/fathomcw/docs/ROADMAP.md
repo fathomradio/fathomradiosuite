@@ -4,6 +4,8 @@ The suite waves sequence integration work. Decoder and radio improvements can pr
 
 ## Map, replay and CW operation
 
+Track the [cw reception acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 5 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+
 Follow [the implementation issue](https://github.com/fathomradio/fathomcw/issues/144), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
 
 1. **Follow a signal.** Keep improving weak-signal copy, carrier tracking through drift and fading, and separation during pileups. Consume shared SDR streams from the selected receiver. Retain standalone audio and recording input.
