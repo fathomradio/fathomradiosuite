@@ -2,35 +2,45 @@
 
 FathomLogger keeps the operator's log on disk and treats the network as an optional follower of that file. The desktop shell, when it exists, is a client of a logbook thread. It never opens SQLite itself, never blocks on a sync attempt, and never opens a COM port that another Fathom app already owns.
 
-The suite is five repositories. [fathomradio/fathom](https://github.com/fathomradio/fathom) is the shared foundation (shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs). [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) is this logbook. [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) are the operating apps. DSP, modems, and decoders stay in those three. This tree shares the UI contract in [shared-ui-spec.md](shared-ui-spec.md) and moves rig state on the bus in `fathomlogger-ipc`.
+Use the [suite map](https://github.com/fathomradio/fathom#suite) to find the owning application for DSP, modems and decoders. Logger follows the [shared UI contract](shared-ui-spec.md) and exchanges rig state through `fathomlogger-ipc`.
 
 ## Crate graph
 
+Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../Cargo.toml) for shared revisions.
+
 ```mermaid
 flowchart TD
-  cli[fathomlogger-cli]
-  core[fathomlogger-core]
-  adif[fathomlogger-adif]
-  db[fathomlogger-db]
-  awards[fathomlogger-awards]
-  spots[fathomlogger-spots]
-  sync[fathomlogger-sync]
-  ipc[fathomlogger-ipc]
-  sqlite[(SQLite WAL file)]
+  shared_adif["fathom-adif"]
+  shared_callsign["fathom-callsign"]
+  shared_ipc["fathom-ipc"]
+  adif["fathomlogger-adif"]
+  awards["fathomlogger-awards"]
+  cli["fathomlogger-cli"]
+  core["fathomlogger-core"]
+  db["fathomlogger-db"]
+  ipc["fathomlogger-ipc"]
+  spots["fathomlogger-spots"]
+  sync["fathomlogger-sync"]
 
-  cli --> core
-  cli --> adif
+  adif --> shared_adif
   adif --> core
   awards --> core
-  spots --> core
-  sync --> core
-  ipc --> core
+  cli --> adif
+  cli --> core
+  cli --> db
+  cli --> ipc
+  cli --> spots
+  core --> shared_callsign
   db --> core
   db --> sync
+  ipc --> shared_ipc
+  spots --> core
+  sync --> core
+  sqlite[(SQLite WAL file)]
   db --> sqlite
 ```
 
-Nothing in this graph depends on the UI. `fathomlogger-core` depends on `serde` and `thiserror` only. SQLite is confined to `fathomlogger-db`. The WSJT-X codec is confined to `fathomlogger-ipc`.
+The engine has no UI dependency. SQLite access stays in `fathomlogger-db`. The shared `fathom-ipc` crate provides the WSJT-X codec through [fathomlogger-ipc](../crates/fathomlogger-ipc/src/lib.rs).
 
 | Crate | Owns |
 | --- | --- |
@@ -40,8 +50,8 @@ Nothing in this graph depends on the UI. `fathomlogger-core` depends on `serde` 
 | `fathomlogger-awards` | DXCC, WAS, VUCC, WAZ, IOTA, POTA hunter and activator |
 | `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
 | `fathomlogger-sync` | Queue, backoff, lease, conflict hold |
-| `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `LocalBus`, WSJT-X schema 2 and 3 |
-| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate` |
+| `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `Bus`, station connection, WSJT-X schema 2 and 3 |
+| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate`, `station`, `field`, `telnet` |
 
 ## Threads
 
@@ -98,7 +108,7 @@ A general DX contact is the case where all three are empty.
 
 ## Lossless ADIF
 
-ADIF 3.1.x is the interchange format. The parser in `fathomlogger-adif` scans bytes, not characters. The length after the field name is a byte count, which is what the specification says for both ASCII fields and `I` (IntlString) fields. A test round-trips `café` as a 5-byte `I` value.
+ADIF 3.1.x is the interchange format. `fathomlogger-adif` delegates parsing to the shared `fathom-adif` codec, which counts bytes. The length after the field name is a byte count, which is what the specification says for both ASCII fields and `I` (IntlString) fields. A test round-trips `café` as a 5-byte `I` value.
 
 `<EOH>` ends the header. `<EOR>` ends a record. Text between fields, including a leading comment, is ignored. Field names are stored uppercase. The type indicator (`D`, `T`, `N`, `S`, `I`, `M`, `E`, `L`, `B`, or whatever the file wrote) is kept.
 
@@ -216,16 +226,16 @@ Time is a millisecond clock the caller passes in. Tests do not sleep.
 
 One process on the machine owns the radio's COM port. `RigHub::claim` grants that ownership. A second claim, from another `SuitePeer`, fails with `RadioBusy`. `update` rejects a snapshot whose owner is not the current owner. `release` drops the claim. FathomCW, FathomDigital, or FathomModem can be the owner. FathomLogger then displays their frequency and mode and sends QSY as a request.
 
-`LocalBus` is the in-process stand-in. The shell's WebSocket endpoint will carry the same `SuiteEvent` JSON, produced by `to_json` / `from_json`, on `127.0.0.1`. Events:
+The shared `Bus` distributes `SuiteEvent` messages in process. The [station client](../crates/fathomlogger-ipc/src/lib.rs) connects over loopback and can return a standalone link. Relevant events include the following.
 
 | Event | Meaning |
 | --- | --- |
 | `hello` | A peer is up, with its version |
 | `rig_state` | Frequency, mode, and radio name from the owner |
 | `qsy` | A request that the owner tune |
-| `qso_logged` | A contact to ingest. The QSO is boxed so the event stays small |
+| `qso_logged` | A `QsoNotice` with contact details and an optional ADIF record |
 
-`Qso` is serialized with ADIF tokens (`"20M"`, `"CW"`, `"20261217"`, `"194400"`), so the JSON is the same vocabulary as the file.
+A notice carries callsign, frequency in Hz, mode, grid, UTC time and reports. Its `adif` field is empty when the sender lacks a lossless record.
 
 ### WSJT-X UDP
 
