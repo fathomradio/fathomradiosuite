@@ -2,7 +2,7 @@
 //!
 //! The page can only ask for these commands. None of them runs a shell or an
 //! arbitrary program: the only executable ever started is Hamlib's rigctld
-//! (named `rigctld`, and its `--version` must say so), found by fathom-rig or
+//! (named `rigctld`, and its `--version` must say so), found by fathomcw-rig or
 //! picked by the operator in a native file dialog. The page cannot name a
 //! program path itself. Arguments are built from validated settings.
 
@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fathom_rig::rigctld::{find_rigctld, rigctld_version};
-use fathom_rig::{radio_models, RigModel, RigctldConfig, RigctldManager, RigctldStatus};
+use fathomcw_rig::rigctld::{find_rigctld, rigctld_version};
+use fathomcw_rig::{radio_models, RigModel, RigctldConfig, RigctldManager, RigctldStatus};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;

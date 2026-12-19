@@ -26,11 +26,11 @@ use fathom_core::{
     DialChoice, DialReference, MasterList, Monitor, MonitorConfig, QualityUpdate, SampleLayout,
     Sideband, Spot, Tune,
 };
-use fathom_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
 use fathom_server::live::{self, Heard, LiveQueue};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
+use fathomcw_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -384,9 +384,9 @@ struct AppState {
     /// old link's backoff and tries the new one at once.
     cat_generation: AtomicU64,
     /// The rigctld this listener started, if `--start-rigctld` is on.
-    rigctld: fathom_rig::RigctldManager,
+    rigctld: fathomcw_rig::RigctldManager,
     /// Its settings, kept so that pointing CAT back at it starts it again.
-    rigctld_config: Option<fathom_rig::RigctldConfig>,
+    rigctld_config: Option<fathomcw_rig::RigctldConfig>,
 }
 
 #[derive(Clone)]
@@ -614,9 +614,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             search,
             rigctld_path,
         } => {
-            let (models, source) = fathom_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
+            let (models, source) =
+                fathomcw_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
             println!("# {} models from {source}", models.len());
-            for row in fathom_rig::search_models(&models, search.as_deref().unwrap_or("")) {
+            for row in fathomcw_rig::search_models(&models, search.as_deref().unwrap_or("")) {
                 println!(
                     "{:>6}  {:<24} {:<26} {}",
                     row.id, row.maker, row.model, row.status
@@ -633,7 +634,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let (live_tx, _) = broadcast::channel::<String>(128);
     let spot_history = Arc::new(Mutex::new(SpotHistory::new()));
     let dial_khz = Arc::new(Mutex::new(args.dial_khz));
-    let rigctld = fathom_rig::RigctldManager::new();
+    let rigctld = fathomcw_rig::RigctldManager::new();
     if let Some(config) = args.rigctld.clone() {
         // The stop handler goes in first, so a stop at any moment also stops
         // rigctld. Ports open at once; rigctld settles in the background and
@@ -1117,7 +1118,7 @@ fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate) {
 
 fn spawn_cat_poll(state: Arc<AppState>) {
     tokio::spawn(async move {
-        let mut outage = fathom_rig::Outage::default();
+        let mut outage = fathomcw_rig::Outage::default();
         let mut announced = false;
         loop {
             let tick = {
@@ -2176,7 +2177,7 @@ fn print_judged(spotter: &str, judged: &QualityUpdate) {
     }
 }
 
-fn report_rigctld(status: &fathom_rig::RigctldStatus) {
+fn report_rigctld(status: &fathomcw_rig::RigctldStatus) {
     let listen = status.listen.as_deref().unwrap_or("");
     match status.state.as_str() {
         "external" => {
@@ -2200,7 +2201,7 @@ fn report_rigctld(status: &fathom_rig::RigctldStatus) {
 /// A rigctld this listener started goes when the listener does. The signal
 /// handlers are registered before this returns, so a stop that arrives while
 /// rigctld is still starting is not missed.
-fn stop_rigctld_on_exit(manager: fathom_rig::RigctldManager) {
+fn stop_rigctld_on_exit(manager: fathomcw_rig::RigctldManager) {
     #[cfg(unix)]
     let (mut term, mut int) = {
         use tokio::signal::unix::{signal, SignalKind};
@@ -2330,7 +2331,7 @@ fn apply_skimmer_qsy(state: &AppState, station_hz: f64) -> Result<Option<String>
 /// dial from the last poll.
 struct CatRadio(Arc<parking_lot::Mutex<Radio>>, Option<f64>);
 
-impl fathom_rig::QsyRadio for CatRadio {
+impl fathomcw_rig::QsyRadio for CatRadio {
     fn mode_now(&self) -> Option<String> {
         self.0.lock().mode().ok()
     }
@@ -2358,7 +2359,7 @@ enum QsyTarget {
     Dial(f64),
 }
 
-fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyDone, String> {
+fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathomcw_rig::QsyDone, String> {
     let (radio, polled) = {
         let cat = state.cat.lock();
         match cat.radio.clone() {
@@ -2382,10 +2383,10 @@ fn qsy_cat_radio(state: &AppState, target: QsyTarget) -> Result<fathom_rig::QsyD
             }
         }
     };
-    let done = fathom_rig::qsy_radio(
+    let done = fathomcw_rig::qsy_radio(
         &CatRadio(Arc::clone(&radio), polled),
         dial_for,
-        fathom_rig::BAND_MEMORY_SETTLE,
+        fathomcw_rig::BAND_MEMORY_SETTLE,
     )?;
     {
         let mut cat = state.cat.lock();

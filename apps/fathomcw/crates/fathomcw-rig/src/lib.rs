@@ -22,11 +22,13 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-mod flrig;
 mod hamlib_sys;
 pub mod qsy;
 pub mod rigctld;
 mod watch;
+
+// flrig speaks the suite's XML-RPC CAT dialect.
+use fathom_rig::xmlrpc as flrig;
 
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 pub use rigctld::{RigModel, RigctldConfig, RigctldManager, RigctldStatus};

@@ -17,8 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fathom_core::{format_cluster_spot_now, is_plausible_callsign, Spot, Tune};
-use fathom_rig::CatWatch;
 use fathom_telnet::{SpotGate, SpotHistory, TelnetIdentity};
+use fathomcw_rig::CatWatch;
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
@@ -428,7 +428,7 @@ impl TuneChoice {
     }
 }
 
-pub use fathom_rig::{QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
+pub use fathomcw_rig::{QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 
 /// Where a QSY puts the radio.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -475,7 +475,7 @@ pub fn qsy_to(
     target: QsyTarget,
     settle: Duration,
 ) -> Result<QsyDone, String> {
-    fathom_rig::qsy_radio(
+    fathomcw_rig::qsy_radio(
         radio,
         |mode| match target {
             QsyTarget::Dial(hz) => Ok(hz),

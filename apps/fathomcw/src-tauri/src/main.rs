@@ -20,7 +20,7 @@ mod theme;
 use std::path::PathBuf;
 
 use fathom_core::round_spot_khz;
-use fathom_rig::{
+use fathomcw_rig::{
     cat_presets as preset_list, choose_cat_link, read_cat_setting, serial_ports, write_cat_setting,
     CatWatch, Radio, RadioLink,
 };
@@ -206,7 +206,7 @@ fn probe(link: RadioLink) -> Result<(f64, String), String> {
     Ok((hz, mode))
 }
 
-fn status_from(snap: &fathom_rig::CatSnapshot, overridden: bool) -> CatStatus {
+fn status_from(snap: &fathomcw_rig::CatSnapshot, overridden: bool) -> CatStatus {
     let band = snap
         .frequency_hz
         .map(|hz| band_name(hz / 1000.0).to_string());
@@ -370,7 +370,7 @@ struct Diagnostics {
     log_file: Option<String>,
     log: Vec<String>,
     cat: CatStatus,
-    rigctld: fathom_rig::RigctldStatus,
+    rigctld: fathomcw_rig::RigctldStatus,
     spots: spots::SpotCounters,
     clients: usize,
 }

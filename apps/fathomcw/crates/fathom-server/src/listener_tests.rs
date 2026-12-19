@@ -51,7 +51,7 @@ fn an_audio_fault_retries_instead_of_looking_like_silence() {
 
 #[test]
 fn cat_retries_stay_quick_for_the_first_minute() {
-    let secs = |s: u64| fathom_rig::retry_delay(Duration::from_secs(s));
+    let secs = |s: u64| fathomcw_rig::retry_delay(Duration::from_secs(s));
     for s in [0, 1, 5, 20, 59] {
         assert_eq!(secs(s), Duration::from_secs(1), "{s} s in");
     }
@@ -66,7 +66,7 @@ fn cat_retries_stay_quick_for_the_first_minute() {
 fn two_failures_a_second_still_retry_every_second() {
     // A read failure then a refused connect, ten times over: still the
     // first seconds of the outage.
-    let mut outage = fathom_rig::Outage::default();
+    let mut outage = fathomcw_rig::Outage::default();
     for _ in 0..20 {
         assert_eq!(outage.fail(), Duration::from_secs(1));
     }
@@ -290,7 +290,7 @@ fn test_state_auth(auth_required: bool, api_token: Option<String>) -> Arc<AppSta
         psk_grid: Mutex::new(String::new()),
         psk_antenna: Mutex::new(String::new()),
         cat_generation: AtomicU64::new(0),
-        rigctld: fathom_rig::RigctldManager::new(),
+        rigctld: fathomcw_rig::RigctldManager::new(),
         rigctld_config: None,
     })
 }

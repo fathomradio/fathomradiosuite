@@ -7,8 +7,8 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_rig::rigctld::{self, parse_model_list, Probe};
-use fathom_rig::{Radio, RadioLink, RigctldConfig, RigctldManager};
+use fathomcw_rig::rigctld::{self, parse_model_list, Probe};
+use fathomcw_rig::{Radio, RadioLink, RigctldConfig, RigctldManager};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
@@ -92,7 +92,7 @@ fn model_list_survives_rows_out_of_line_and_chatter() {
 
 #[test]
 fn linked_library_lists_the_dummy_rig() {
-    let models = fathom_rig::hamlib_models();
+    let models = fathomcw_rig::hamlib_models();
     assert!(models.len() > 100, "only {} models", models.len());
     let dummy = models.iter().find(|row| row.id == 1).unwrap();
     assert_eq!(dummy.maker, "Hamlib");

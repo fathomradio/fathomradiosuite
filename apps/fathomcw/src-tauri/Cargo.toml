@@ -11,7 +11,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 fathom-core = { path = "../crates/fathom-core", features = ["serde"] }
-fathom-rig = { path = "../crates/fathom-rig", features = ["serde"] }
+fathomcw-rig = { path = "../crates/fathomcw-rig", features = ["serde"] }
 fathom-telnet = { path = "../crates/fathom-telnet" }
 fathomcw-pskreporter = { path = "../crates/fathomcw-pskreporter" }
 fathomcw-station = { path = "../crates/fathomcw-station" }

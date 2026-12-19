@@ -15,7 +15,7 @@ axum = { version = "0.7", features = ["ws"] }
 clap = { version = "=4.5.23", features = ["derive"] }
 cpal = "=0.15.3"
 fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
-fathom-rig = { path = "../fathom-rig", features = ["serde"] }
+fathomcw-rig = { path = "../fathomcw-rig", features = ["serde"] }
 fathom-telnet = { path = "../fathom-telnet" }
 fathomcw-pskreporter = { path = "../fathomcw-pskreporter" }
 fathomcw-station = { path = "../fathomcw-station" }

@@ -9,6 +9,10 @@
 //! or the linked library), so every model that Hamlib version supports can be
 //! picked and nothing is hard-coded here.
 
+// Shared with the suite's rig crate, so a device or a program name means
+// the same thing in every app.
+pub use fathom_rig::rigctld::{is_network_device, program_name};
+
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -219,23 +223,6 @@ impl Default for RigctldConfig {
     }
 }
 
-/// A radio on the network (`host:port`) rather than a serial device.
-#[must_use]
-pub fn is_network_device(device: &str) -> bool {
-    let device = device.trim();
-    if device.is_empty() || device.starts_with('/') || device.starts_with('\\') {
-        return false;
-    }
-    let upper = device.to_ascii_uppercase();
-    if upper.starts_with("COM") && upper[3..].chars().all(|ch| ch.is_ascii_digit()) {
-        return false;
-    }
-    match device.rsplit_once(':') {
-        Some((host, port)) => !host.is_empty() && port.parse::<u16>().is_ok(),
-        None => false,
-    }
-}
-
 impl RigctldConfig {
     /// The CAT link Fathom uses to talk to this rigctld.
     #[must_use]
@@ -433,16 +420,6 @@ fn split_extra(text: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// The program's file name on this OS.
-#[must_use]
-pub fn program_name() -> &'static str {
-    if cfg!(windows) {
-        "rigctld.exe"
-    } else {
-        "rigctld"
-    }
 }
 
 /// Only a program called rigctld may be started, whatever path is given.

@@ -60,7 +60,7 @@ An improvement the other suite applications should share — a crate, a theme to
 
 ```
 crates/fathom-core          decoder, fists, offline file loader, WAV, cluster lines
-crates/fathom-rig           CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
+crates/fathomcw-rig         CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
 crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the local telnet spot port, shared by the listener and the desktop app
@@ -80,7 +80,7 @@ The shared crates come from `fathomradio/fathom` at one reviewed commit. `[works
 
 The web UI uses `@fathom/theme`, `@fathom/ui` and `@fathom/waterfall` from the same commit. Buttons come from `@fathom/ui`, whose stylesheet is the app's only Tailwind entry. Make shared changes in `fathom` first.
 
-`crates/fathom-rig` here is the CW app's own CAT crate (flrig, the band stack, QSY, the Hamlib model list). It is a different crate from the shared `fathom-rig` that `fathom-client` pulls in from git, and the two sit side by side in the dependency graph.
+`crates/fathomcw-rig` is the CW app's own CAT layer: the radio link, the band stack, QSY, the Hamlib model list and the managed rigctld. It is built on the shared `fathom-rig`, which supplies the XML-RPC (flrig) codec and the rigctld device and program rules. Move anything another app needs into `fathom-rig` first.
 
 Run `npm run foundation` in `web/` before `npm ci`. It checks the root `.foundation/` checkout against the Cargo pin. If Git needs a separate authenticated clone on first setup, run these commands from the repository root with `REV` set to that pin.
 

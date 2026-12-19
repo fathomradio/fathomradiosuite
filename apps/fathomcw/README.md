@@ -413,7 +413,7 @@ cargo run --release -p fathom-server -- bench --practice
 
 ```
 crates/fathom-core          decoder, fists, offline file loader, WAV, cluster lines
-crates/fathom-rig           CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
+crates/fathomcw-rig         CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
 crates/fathom-wasm          the decoder built for the browser
 crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
 crates/fathom-telnet        the telnet spot port shared by the listener and the desktop app

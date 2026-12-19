@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::thread;
 
 use fathom_core::{round_spot_khz, BandSource, DialChoice, Sideband, Tune};
-use fathom_rig::{Radio, RadioLink};
+use fathomcw_rig::{Radio, RadioLink};
 
 #[test]
 fn mock_rigctld_qsy_matches_the_spot() {

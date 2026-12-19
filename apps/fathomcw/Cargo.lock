@@ -541,7 +541,7 @@ version = "0.1.0"
 source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "fathom-ipc",
- "fathom-rig 0.1.0 (git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d)",
+ "fathom-rig",
 ]
 
 [[package]]
@@ -577,18 +577,6 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-dependencies = [
- "fathom-core",
- "libc",
- "log",
- "serde",
- "serialport",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "fathom-rig"
-version = "0.1.0"
 source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "libc",
@@ -603,9 +591,9 @@ dependencies = [
  "clap",
  "cpal",
  "fathom-core",
- "fathom-rig 0.1.0",
  "fathom-telnet",
  "fathomcw-pskreporter",
+ "fathomcw-rig",
  "fathomcw-station",
  "futures-util",
  "parking_lot",
@@ -650,6 +638,19 @@ version = "0.1.0"
 dependencies = [
  "fathom-core",
  "fathom-pskreporter",
+]
+
+[[package]]
+name = "fathomcw-rig"
+version = "0.1.0"
+dependencies = [
+ "fathom-core",
+ "fathom-rig",
+ "libc",
+ "log",
+ "serde",
+ "serialport",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

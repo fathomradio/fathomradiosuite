@@ -85,7 +85,7 @@ pub struct FileConfig {
     #[serde(alias = "start-rigctld")]
     pub start_rigctld: Option<bool>,
     /// Radio model, port and serial settings for the managed rigctld.
-    pub rigctld: Option<fathom_rig::RigctldConfig>,
+    pub rigctld: Option<fathomcw_rig::RigctldConfig>,
 }
 
 /// Flags the operator actually passed. `None` means "use the file, or the default".
@@ -191,7 +191,7 @@ pub struct ServeSettings {
     pub psk_reporter: bool,
     pub antenna: String,
     /// A rigctld to start and supervise. `None` unless the operator turned it on.
-    pub rigctld: Option<fathom_rig::RigctldConfig>,
+    pub rigctld: Option<fathomcw_rig::RigctldConfig>,
 }
 
 impl ServeSettings {
@@ -276,7 +276,7 @@ pub fn resolve(
         .cat
         .clone()
         .or_else(|| nonempty(file.cat.clone()))
-        .or_else(|| rigctld.as_ref().map(fathom_rig::RigctldConfig::cat_link));
+        .or_else(|| rigctld.as_ref().map(fathomcw_rig::RigctldConfig::cat_link));
     Ok(ServeSettings {
         browser: cli.browser.or(file.browser).unwrap_or(base.browser),
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
@@ -411,7 +411,7 @@ pub fn resolve(
 fn managed_rigctld(
     cli: &ServeOverrides,
     file: &FileConfig,
-) -> Result<Option<fathom_rig::RigctldConfig>, String> {
+) -> Result<Option<fathomcw_rig::RigctldConfig>, String> {
     if !cli.start_rigctld.or(file.start_rigctld).unwrap_or(false) {
         return Ok(None);
     }
