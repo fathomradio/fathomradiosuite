@@ -22,11 +22,11 @@ repository = "https://github.com/fathomradio/fathommodem"
 
 # The shared foundation, pinned at one reviewed commit of fathomradio/fathom.
 [workspace.dependencies]
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "6e1194b959c43b04296266bd82eedea52b106356" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "6e1194b959c43b04296266bd82eedea52b106356" }
-fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "6e1194b959c43b04296266bd82eedea52b106356" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "6e1194b959c43b04296266bd82eedea52b106356" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "6e1194b959c43b04296266bd82eedea52b106356" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
+fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
 
 # Each package repeats license = "MIT" in its own manifest.
 [workspace.lints.cargo]
