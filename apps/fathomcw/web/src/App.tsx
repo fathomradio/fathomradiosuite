@@ -5,7 +5,7 @@ import { foldSpectrum, EMPTY_COLUMNS, binLabel, displayOf } from "./live-spectru
 import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, savedPrefs, savedText, savedMonitor, BAND_KEY, readBand } from "./receiver-settings"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
-import { Button } from "./components/ui/button"
+import { Button } from "@fathom/ui"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Button } from "./components/ui/button"
+import { Button } from "@fathom/ui"
 import { tauriInvoke } from "./rig-client"
 import { isNetworkDevice, modelLabel, searchModels, wantsCivAddress, type RigModel } from "./rig-models"
 import { useRigModels } from "./use-rig-models"

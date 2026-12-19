@@ -1,5 +1,0 @@
-/* Theme tokens, fonts and the four themes (System, Deep, Night, Daylight)
-   come from the suite's shared theme. The desktop app overrides the System
-   tokens with the desktop theme's palette when it can read one (see
-   system-theme.ts). */
-@import "@fathom/theme/theme.css";

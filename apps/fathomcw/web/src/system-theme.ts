@@ -1,6 +1,6 @@
 // The desktop's own colours. The desktop app reads the Qt (KDE, qt6ct, qt5ct)
 // or GTK (GTK 4 / GTK 3, GNOME accent) palette on Linux; everywhere else the
-// OS light/dark preference in index.css does the job.
+// OS light/dark preference in the shared theme does the job.
 
 export type SystemPalette = { window: string; panel: string; text: string; muted: string; accent: string; line: string }
 export type SystemTheme = { source: "qt" | "gtk" | "none"; name: string; dark: boolean | null; palette: SystemPalette | null }

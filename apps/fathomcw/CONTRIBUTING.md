@@ -78,7 +78,7 @@ Cargo needs read access to the private `fathomradio/fathom` repository. If Git a
 
 The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins `fathom-callsign`, `fathom-client`, `fathom-ipc`, and `fathom-pskreporter` with `rev = "…"`, and CI checks out the same commit in [.github/actions/foundation/action.yml](.github/actions/foundation/action.yml). When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in that action together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin). `src-tauri` is outside the workspace and reaches the shared crates through its path dependencies.
 
-The web UI uses `@fathom/theme` and `@fathom/waterfall` from the same commit. Make shared changes in `fathom` first.
+The web UI uses `@fathom/theme`, `@fathom/ui` and `@fathom/waterfall` from the same commit. Buttons come from `@fathom/ui`, whose stylesheet is the app's only Tailwind entry. Make shared changes in `fathom` first.
 
 `crates/fathom-rig` here is the CW app's own CAT crate (flrig, the band stack, QSY, the Hamlib model list). It is a different crate from the shared `fathom-rig` that `fathom-client` pulls in from git, and the two sit side by side in the dependency graph.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button } from "./components/ui/button"
+import { Button } from "@fathom/ui"
 import { apiToken } from "./tune"
 import { authHeaders, tauriInvoke, type RigSnapshot } from "./rig-client"
 import { ManagedRigctld, ModelPicker } from "./managed-rig"

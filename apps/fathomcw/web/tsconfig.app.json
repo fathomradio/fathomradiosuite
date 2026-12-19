@@ -11,6 +11,9 @@
     /* Bundler mode */
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
+    /* Resolve the linked @fathom packages through node_modules, so their
+       imports use this app's React and Tailwind helpers. */
+    "preserveSymlinks": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
