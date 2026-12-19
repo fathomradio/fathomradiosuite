@@ -26,4 +26,6 @@ Preview Doppler and transponder inversion against recorded passes. Exercise rece
 
 ## Release evidence
 
+Track the [satellite operation acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 22 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+
 Record the foundation revision, OS, toolchain, fixture provenance, supported device versions and known limitations for each release. Distinguish simulated results from equipment tests. Before packaging, exercise offline startup, missing devices, loss of station services and recovery without automatic control actions. Use the shared installer and signed update policy when available.

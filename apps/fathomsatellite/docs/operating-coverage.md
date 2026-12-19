@@ -1,0 +1,48 @@
+# Satellite operation coverage
+
+[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomsatellite/issues/4)
+
+Extend stages 2–4 from offline prediction through display and supervised operation. Satellite publishes predictions and requests tracking. Only the station may move equipment. Manual overrides, stale data and device loss stop following. A reconnect never rearms control.
+
+These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
+
+## Catalog and orbit sources
+
+- [ ] **S001** Maintain a searchable satellite list by name and catalog number. Filter by FM, linear, digital, SSTV, uplink availability, rig coverage and upcoming rise. Add, remove, clear or edit entries.
+- [ ] **S002** Merge amateur orbital elements and active transmitter data, with opt-in daily refresh, dated counts, manual overrides, source priorities and fallback for new satellites.
+- [ ] **S003** Import local files, remote URLs, pasted elements and manually edited records. Validate elements, enable or remove each source, show age and retain offline copies.
+
+## Tracking and shared passes
+
+- [ ] **S004** Select previous or next spacecraft and show rise, set, countdown, maximum elevation, azimuth, range, range rate, ground distance, altitude, velocity, heading, footprint and Doppler.
+- [ ] **S005** Provide sky, elevation-profile, horizon and Earth views, configurable panel visibility, selected and hovered footprints, time-directed ground tracks, line style, color and opacity.
+- [ ] **S006** Plot a 24-hour timeline with elevation-scaled bars, visible passes, acquisition and loss azimuths, duration, overlap and click selection. Export calendars with thresholded reminders.
+- [ ] **S007** Announce upcoming passes, mutual windows and rise direction by text or speech. Set lead time, minimum peak elevation, mute and editable name, time, angle and direction templates.
+- [ ] **S008** Manage active sked partners with call, locator, height, minimum elevation and notes. Copy own details and paste multiple lines with unit conversion and update-by-call.
+- [ ] **S009** Compute simultaneous visibility, enforce both elevation limits and minimum shared duration, flag impossible pairings and show shared windows on map, timeline and panel.
+- [ ] **S010** Auto-select next pass, prioritize mutual passes or select only mutual passes. Respect minimum elevation, manual selection through loss of signal, sticky mode and last transmitter preference.
+
+## Supervised following and logging
+
+- [ ] **S011** Inspect active transmitters, uplink and downlink ranges, mode, tones and computed shifts. Choose automatically by supported bands or assign each VFO manually.
+- [ ] **S012** Correct both Doppler directions, link VFOs for linear or inverted transponders, retain manual offsets, recenter and disengage on an intentional band change.
+- [ ] **S013** Configure split and uplink tone on the intended VFO only. Support duplex satellite mode where available, restore prior state and avoid unsafe swaps while keyed.
+- [ ] **S014** Account for tuning latency with a half-second prediction, 1 kHz FM correction steps on the IC-9700, USB for FT modes and a 600 Hz CW beacon listening offset.
+- [ ] **S015** Coordinate permitted rotor following, receiver mode, decoder selection and receive-only pass recording at acquisition and loss. Distinguish packet BPSK from telemetry and keep uplink audio out.
+- [ ] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger.
+
+## Tracking details
+
+- [ ] **S017** Animate labeled spacecraft, shadow and selected state, corrected transmitter hover cards, past and future path styles, ten-minute annotations and partner markers.
+- [ ] **S018** Watch local element files, support manual and authenticated URL refresh, show counts and errors, prioritize operator overrides and use the secondary catalog last.
+- [ ] **S019** Provide a test announcement through the event log, speech and authorized push channels. Apply mute and offline policy to upcoming, rise and mutual-pass alerts.
+- [ ] **S020** Support supervised one-time uplink synchronization for single-address CAT radios. Set tone and split while unkeyed, return to receive, clear split on release and honor voice versus data selection.
+
+## Pass workspace
+
+- [ ] **S021** Feature, hide, order, reset and recolor telemetry rows. Distinguish daylight at home, satellite eclipse and optical visibility with configurable twilight.
+- [ ] **S022** Separate receivable and workable candidates using known rig ranges. Include satellites rising in the next hour or above the horizon for five more minutes, count down and allow bulk tracking. Warn when range information is incomplete.
+
+## Acceptance exercise
+
+Load conflicting orbital sources and two partner grids. Compare common visibility against fixed times. Select a pass manually during automatic tracking, change band and disconnect the simulated rotor. Check the override wins, recording closes, no automatic rearm occurs and Logger receives one reviewed draft.
