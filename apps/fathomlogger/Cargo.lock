@@ -200,6 +200,8 @@ name = "fathomlogger-ipc"
 version = "0.1.0"
 dependencies = [
  "fathom-ipc",
+ "fathomlogger-adif",
+ "fathomlogger-core",
 ]
 
 [[package]]

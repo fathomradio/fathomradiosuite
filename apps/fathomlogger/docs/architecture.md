@@ -34,6 +34,8 @@ flowchart TD
   db --> core
   db --> sync
   ipc --> shared_ipc
+  ipc --> core
+  ipc --> adif
   spots --> core
   sync --> core
   sqlite[(SQLite WAL file)]
@@ -161,6 +163,8 @@ need their own rules before enabling replication.
 
 `parks` and `summits` are the offline catalogs. The operator loads them. Lookup is by reference, search is `LIKE` with `%`, `_`, and `\` escaped. A miss does not block the QSO.
 
+`qso_sources(source_key, qso_id)` (version 4) maps the identity of a contact that came from another app, or of a saved draft, to its row. See [Spot handoff and replay](#spot-handoff-and-replay).
+
 `sync_jobs` is the durable copy of `SyncQueue`. The queue assigns ids. The table uses those ids (`INSERT … ON CONFLICT DO UPDATE`) so a restart rebuilds the queue with `SyncQueue::load`.
 
 ## Contest entry
@@ -196,6 +200,26 @@ This is a general engine. A named contest in a later phase is a `ContestRules` v
 A new spot matches an existing row when the call is the same, the frequencies are within the tolerance (default 1 kHz), and the times are within the window (default 10 minutes). The row keeps every `SpotSource` (`TelnetDxCluster`, `Rbn`, `Pota`, `Sota`, `PskReporter`), increments a count, and keeps the newest payload. A spot outside the window or more than the tolerance away is a new row.
 
 `needs_for` compares the spot's entity, state, grid, zone, IOTA, and park with a `WorkedSet`. A missing slot is a `NeedKind`. The entry line turns that into the amber highlight. `AggregatedSpot::qsy` is the one-click request: frequency, mode, and call. Delivering it is a `SuiteEvent::Qsy`, not a serial write from the spot thread.
+
+## Spot handoff and replay
+
+A spot is evidence that a station was heard. `draft_from_spot` turns one into a `Draft` for the operator to review; nothing is saved until they confirm.
+
+- The contact starts when the draft is made, not when the station was heard. The spot's age is a note on the draft.
+- Frequency and mode come from the rig only when its last reading is fresh: no more than `CAT_FRESH_MS` (2 s) old and not marked stale by the station. Otherwise they come from the spot, and the draft says why (`NoRig`, `RigStale`). A dial more than 1 kHz from the spot adds `DialAwayFromSpot`.
+- A draft never changes after it is made. A new rig reading makes a new draft.
+
+Every contact that arrives from outside the entry line is saved with `LogbookStore::insert_qso_once` under a `SourceKey`:
+
+| Source | Key |
+| --- | --- |
+| Bus notice with an `event_id` (station API 1.2) | `event:{event_id}` |
+| Bus notice without one | `contact:{CALL}\|{YYYYMMDD}\|{HHMM}\|{BAND}\|{MODE}` |
+| Saved draft | `draft:{spot event_id}`, or `draft:{CALL}\|{Hz}\|{heard ms}` |
+
+The first save of a key inserts the contact and the key in one transaction. A later save of the same key returns `AlreadyStored` and changes nothing, so a replay after a reconnect, a relay through the station, or a retried save leaves one contact. `differs: true` means the offered contact is not the stored one, and the shell should show both for review. The key is never reused for another contact.
+
+`fathomlogger-ipc` maps bus values: `contact` for `qso_logged` (the ADIF record wins when it parses to one contact), `spot_evidence` for `spot`, and `rig_reading` for `rig_state`. Each takes the event id as an argument, so the current pin, which predates API 1.2, passes `None` and falls back to the fingerprint.
 
 ## Sync queue
 
