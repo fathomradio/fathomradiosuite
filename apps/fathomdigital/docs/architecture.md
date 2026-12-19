@@ -1,37 +1,59 @@
 # Architecture
 
-FathomDigital turns sound-card audio into digital-mode text, and operator text back into audio, for the Fathom suite. The four applications are [FathomCW](https://github.com/fathomradio/fathomcw), FathomDigital, [FathomModem](https://github.com/fathomradio/fathommodem), and [FathomLogger](https://github.com/fathomradio/fathomlogger). The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). FathomCW keeps keyboard CW and the skimmer. FathomModem keeps the HF data waveform used in place of a proprietary or legacy data modem. FathomLogger keeps the log. This process keeps the mode catalog, the keyboard and weak-signal codecs, the image modes, the Winlink session, and the shared waterfall.
+FathomDigital owns the digital-mode catalog, codec interfaces, operator sessions and waterfall data. See [suite boundaries](../CONTRIBUTING.md#suite-boundaries) for CW, modem transport and logging. Shared primitives belong in the [foundation](https://github.com/fathomradio/fathom#suite).
 
 The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. The shell is not in this workspace yet. The crates below are the core it will link.
 
 ## Clean-room boundary
 
-Codecs are written from published specifications, papers, and standards. GPL and LGPL source is not an input. `deny.toml` fails the build graph if a crate's license is outside the permissive set listed in the README.
+Codecs are written from published specifications, papers, and standards. GPL and LGPL source is not an input. Run `cargo deny check` against the [license policy](../deny.toml).
 
-The workspace does not vendor Hamlib. A future CAT transport speaks `rigctld` or links Hamlib dynamically.
+Use [shared rig control](../crates/fathomdigital-rig/src/station.rs) for CAT. Hamlib stays dynamic or runs as a separate `rigctld` process. Never vendor it.
 
 Proprietary waveforms stop at `TncEndpoint`. The bytes on that socket are whatever the operator's TNC already speaks (KISS, AGWPE, or that TNC's own TCP API). This tree does not grow a second implementation of those waveforms.
 
 ## Crate graph
 
-```text
-fathomdigital-cli ───────► fathomdigital-modes ──► fathomdigital-core
-                                    │
-                                    └──────────► fathomdigital-fec
+Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../Cargo.toml) for shared revisions.
 
-fathomdigital-wasm ──► fathomdigital-modes
-        │
-        └──────────► fathomdigital-dsp
+```mermaid
+flowchart TD
+  shared_audio["fathom-audio"]
+  shared_client["fathom-client"]
+  shared_dsp["fathom-dsp"]
+  shared_fec["fathom-fec"]
+  shared_rig["fathom-rig"]
+  audio["fathomdigital-audio"]
+  cli["fathomdigital-cli"]
+  core["fathomdigital-core"]
+  dsp["fathomdigital-dsp"]
+  fec["fathomdigital-fec"]
+  modes["fathomdigital-modes"]
+  rig["fathomdigital-rig"]
+  server["fathomdigital-server"]
+  wasm["fathomdigital-wasm"]
 
-fathomdigital-server ──► fathomdigital-modes
-        │             ├─► fathomdigital-dsp
-        │             ├─► fathomdigital-audio ──► fathomdigital-core
-        │             └─► fathomdigital-rig
-
-fathomdigital-dsp and fathomdigital-fec do not depend on the other crates.
+  audio --> shared_audio
+  audio --> core
+  cli --> core
+  cli --> modes
+  dsp --> shared_dsp
+  fec --> shared_fec
+  modes --> core
+  modes --> fec
+  rig --> shared_client
+  rig --> shared_rig
+  server --> audio
+  server --> core
+  server --> dsp
+  server --> modes
+  server --> rig
+  wasm --> core
+  wasm --> dsp
+  wasm --> modes
 ```
 
-`fathomdigital-dsp` and `fathomdigital-fec` are leaves so another Fathom app can take the same primitives later without pulling in the digital-mode catalog.
+The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primitives independent of the mode catalog. The rig tests also use `fathom-stationd` to simulate station ownership.
 
 | Crate | Job |
 | --- | --- |
@@ -39,7 +61,7 @@ fathomdigital-dsp and fathomdigital-fec do not depend on the other crates.
 | `fathomdigital-dsp` | Hann window, planned FFT, Goertzel, `map_parallel` |
 | `fathomdigital-fec` | CRC-16/ISO-HDLC and the rate-1/2 K=7 code (generators 171 and 133 octal) |
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
-| `fathomdigital-rig` | `Cat`, `MemoryRig`, `ModemEndpoint`, `TncEndpoint` |
+| `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, AX.25 FCS, channel probe |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
@@ -63,7 +85,7 @@ Rules:
 - The DSP thread is the consumer of the capture ring and the producer of the playback ring. A short `pop_slice` there means "no audio yet", not an underrun.
 - No allocation, no lock, and no decode on either callback. Decoder output allocates only when a `DecodeEvent` exists. FFT scratch lives inside `Spectrum` from `Spectrum::new`.
 
-`samples_for` picks a power-of-two capacity from a sample rate and a latency. 48 kHz and 100 ms is 8192 samples. The device backend (PipeWire, PulseAudio, JACK, ALSA, Core Audio, WASAPI) is not linked yet. It will call the two audio-thread methods and nothing else.
+`samples_for` picks a power-of-two capacity from a sample rate and a latency. 48 kHz and 100 ms is 8192 samples. The shared `fathom-audio` crate provides device streams and the ring implementation. Keep the device callbacks limited to the rings.
 
 A later waterfall path is a third SPSC of slot indices (`SpscRing<u16>`) into a fixed pool of `WaterfallFrame` buffers. The frame itself is not `Copy`, so it does not go in the sample ring. The DSP thread fills a free slot and pushes the index. The UI thread pops the index, uploads that column, and returns the index to the free ring. That keeps the GPU upload off the audio callback and keeps the column buffers recycled.
 
@@ -73,7 +95,7 @@ A later waterfall path is a third SPSC of slot indices (`SpscRing<u16>`) into a 
 
 `Sync` is implemented only for `T: Copy + Send`, and only under that single-producer, single-consumer rule. A third thread may load `len` for a meter. It must not push or pop.
 
-`SpscRing<f32>` implements `AudioRingBuffer`, which is the trait the rest of the workspace codes against.
+The [audio pipeline](../crates/fathomdigital-audio/src/pipeline.rs) shares `SpscRing<f32>` buffers with the capture and playback callbacks. The core [AudioRingBuffer trait](../crates/fathomdigital-core/src/audio.rs) specifies the no-allocation and no-lock constraints.
 
 ## Scheduler and DSP
 
@@ -131,7 +153,9 @@ The GPU contract, shared with FathomCW, FathomModem, and FathomLogger, is in [sh
 
 ## Rig, FathomModem, and TNCs
 
-`Cat` reads and sets the dial and the emission, and it is the only PTT surface. `MemoryRig` starts at 14.074 MHz, USB, PTT released. `Session` stores a requested dial and does not call `set_ptt`. A future transmit path keys the radio only after the operator starts that transmission, and it drops PTT when the playback buffer has been sent.
+`Cat` reads and sets the dial and the emission, and it is the only PTT surface. `MemoryRig` starts at 14.074 MHz, USB, PTT released. `Session` stores a requested dial and does not call `set_ptt`. Only an operator-started transmission may key the radio. Release PTT after playback.
+
+`RigLink` starts passive. When the station answers, `transmit_switch` requires its lease. A refusal ends the request. The direct loopback `rigctld` fallback applies only when the station is absent.
 
 `ModemEndpoint` is raw TCP, not HTTP. FathomModem listens on four consecutive ports from a base. The default base is 8300 on `127.0.0.1`: command `8300`, data `8301`, KISS `8302`, and the native JSON API `8303` (one JSON object per line). `ModemEndpoint::parse` takes `host:port` of that API (`127.0.0.1:8303` or `localhost:8303`) and fills the three ports below it. An `http://` origin is rejected. Any host other than loopback is rejected. A LAN modem is an explicit later opt-in, matching the session bind. This crate does not open the sockets.
 
@@ -157,10 +181,10 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 When the shell lands it follows [shared-ui-spec.md](shared-ui-spec.md) and FathomCW's stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117, FathomModem on 43119, and FathomLogger on 43120. The window identifier is `radio.fathom.digital`. Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
 
-The shell is excluded from `cargo test --workspace` the same way FathomCW excludes `src-tauri`, because it links a system webview.
+Workspace tests exercise the Rust crates. Desktop packaging will require a system webview.
 
 ## What this scaffold implements
 
 Implemented and tested: the traits, the catalog metadata, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
-Not implemented: sound-card backends, the GPU renderer, CAT transports, every amateur codec in the catalog, the Winlink session state machine, and the Tauri window. Those are sequenced in [modes-roadmap.md](modes-roadmap.md).
+The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, GPU rendering, amateur codecs, Winlink sessions and the Tauri window.

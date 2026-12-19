@@ -2,7 +2,7 @@
 
 [FathomDigital roadmap](docs/roadmap.md)
 
-FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The suite is four MIT-licensed Rust programs, plus a shared core, and they are meant to look and behave like one application: same window chrome, type, color, and waterfall.
+FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The desktop apps share window chrome, typography, colors and waterfall controls.
 
 - [Fathom](https://github.com/fathomradio/fathom) is the shared core.
 - [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. Morse stays there; this catalog does not grow a second CW mode.
@@ -46,20 +46,14 @@ The only in-tree codec is the channel probe (`probe`). It is an aligned 1 kHz to
 
 ## Build and test
 
-Cargo needs read access to the private fathomradio/fathom repository for the pinned FEC library. With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+Use Rust 1.83.0 and follow the [foundation setup](CONTRIBUTING.md#shared-foundation) for private dependencies and Linux audio headers. See [local verification](CONTRIBUTING.md#local-verification) for the pre-PR checks.
 
-The toolchain file pins Rust 1.83.0, which is the minimum this workspace is known to build with. GitHub Actions runs those checks on a push to `main`. Run them locally before opening a pull request. The full bar is in [CONTRIBUTING.md](CONTRIBUTING.md).
+Inspect the catalog and server status locally.
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
 ```
-
-`cargo deny check` enforces `deny.toml` when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed.
 
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
 

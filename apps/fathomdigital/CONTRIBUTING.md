@@ -1,39 +1,25 @@
 # Contributing to FathomDigital
 
-FathomDigital is the human-facing digital QSO and messaging application in the [fathomradio](https://github.com/fathomradio) suite. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
-
-GitHub Actions runs the Rust checks on a push to `main`, and when a maintainer starts the workflow by hand. A pull request does not run CI. Run the [local verification](#local-verification) commands and paste the results before you open the pull request.
-
-## Suite boundaries
-
-Five repositories. Each one has a hard edge.
-
-| Repository | Owns |
-| --- | --- |
-| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared foundation: shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs. |
-| [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) | This repository. Human-facing digital QSO and messaging: weak-signal modes, keyboard modes, SSTV and FreeDV, and the operator chat and HF email UI. |
-| [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw) | CW only. Keyboard Morse and the multi-channel skimmer both live there. |
-| [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem) | The lean HF data modem and TNC transport. |
-| [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) | The system of record for QSOs, including ADIF. |
-
-Chat and HF email in this repository sit on FathomModem's raw TCP host interface. The default station is `127.0.0.1` and four ports: `8300` command, `8301` data, `8302` KISS, `8303` native JSON (one JSON object per line). ARDOP and the open HF data modem stay in FathomModem. This repository owns the session.
-
-**No CW mode here.** All CW lives in `fathomradio/fathomcw`. This tree does not grow a CW decoder, encoder, catalog row, or Morse table.
-
-**No local QSO database or ADIF system of record.** Completed contacts belong in `fathomradio/fathomlogger`. This app still runs when that service is down. It does not grow a second log to fill the gap.
+FathomDigital is the human-facing digital QSO and messaging application in the [fathomradio](https://github.com/fathomradio) suite.
 
 ## Workflow
 
-- Work on a branch and open a pull request. Do not push to `main`, force-push, or rewrite history.
-- One topic per pull request.
-- The workspace is rustfmt-clean. Format with the command in [Local verification](#local-verification). Leave files you did not otherwise change alone.
-- Name the pull request for the mode, the audio path, or the UI contract you touched.
+1. Find or open a tracking issue before starting. Link related issues across repositories.
+2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
+3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
+4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
+
+Leave unrelated files alone. Name the affected mode, audio path or UI contract in the PR title.
+
+## Suite boundaries
+
+FathomDigital owns weak-signal and keyboard modes, SSTV, FreeDV, operator chat and HF email sessions. FathomModem owns ARDOP and the open HF data modem. Use its raw TCP interface on `127.0.0.1` with `8300` for commands, `8301` for data, `8302` for KISS and `8303` for newline-delimited JSON.
+
+Keep all CW code, catalog entries and Morse tables in FathomCW. FathomLogger owns completed contacts and ADIF storage. If the logger is down, keep decoding without creating a second log. See the [suite map](https://github.com/fathomradio/fathom#suite).
 
 ## Commits and pull request text
 
-- Plain tone: what changed and why.
-- No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions.
-- The pull request says what changed, why, how it was tested (commands and results), which OS it ran on, and what was not tested. Hardware that was not on the bench is "not tested", not implied.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
 ## Clean-room MIT and `deny.toml`
 
@@ -50,11 +36,11 @@ A mode that exists only as a menu entry in a closed program, with no independent
 
 New dependencies must pass [`deny.toml`](deny.toml). The allowed licenses are `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, and `Unicode-3.0`. Copyleft crates fail `cargo deny check`.
 
-Hamlib is LGPL. When CAT grows a Hamlib transport, link it dynamically or talk to `rigctld` as a separate process. Do not vendor it.
+Hamlib is LGPL. Load it dynamically or talk to a separate `rigctld` process. Do not vendor it.
 
 ## Shared UI and cross-suite improvements
 
-The desktop shell matches the rest of the suite:
+Use the suite stack for the planned desktop shell.
 
 - Tauri v2, React 19, Vite 8, Tailwind CSS v4
 - IBM Plex Sans and IBM Plex Mono
@@ -70,11 +56,11 @@ A better DSP primitive, waterfall shader, theme token, or chrome convention is a
 
 - **Loopback.** Sockets bind `127.0.0.1` only. `0.0.0.0` and LAN addresses are not bind addresses.
 - **PTT watchdog.** A transmission arms a watchdog that drops PTT if the transmit path stalls or does not finish. PTT changes only after the operator has started that transmission.
-- **Passive receive.** Passive RX never sends PTT. Selecting a mode, decoding, and drawing the waterfall leave the radio unkeyed. The channel probe is an in-tree test tone, and it stays off the air.
+- **Passive receive.** Passive RX never sends PTT or the rigctl `t` query. Never bypass a refused station lease. Selecting a mode, decoding, and drawing the waterfall leave the radio unkeyed. The channel probe is an in-tree test tone, and it stays off the air.
 - **Spotting.** `fathom-pskreporter` is strictly off by default. Internet spotting, callsign lookups, Winlink network access, and updates stay off until the operator turns that feature on. The app sends no telemetry.
 - **Standalone.** When `fathom-stationd` or `fathomlogger` is not running, decoding and the operator UI stay up. A missing station service or logbook is a degraded mode.
 - **Raspberry Pi 5.** A Pi 5 is a target machine. A DSP change reports CPU cost in the pull request.
-- **Audio, when the device backend lands.** Linux is PipeWire first and still works with PulseAudio, JACK, and ALSA. macOS uses Core Audio. Windows uses WASAPI shared mode.
+- **Audio.** Linux is PipeWire first and still works with PulseAudio, JACK, and ALSA. macOS uses Core Audio. Windows uses WASAPI shared mode.
 
 ## Public-release style
 
@@ -86,17 +72,7 @@ Fixtures use `N0CALL` and grid `FN31` only. The repository holds no real callsig
 
 ## Crate layout
 
-```text
-crates/fathomdigital-core     traits, registry, waterfall column
-crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
-crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
-crates/fathomdigital-audio    SPSC ring and capture/playback policy
-crates/fathomdigital-rig      CAT, FathomModem TCP host interface, TNC bridge
-crates/fathomdigital-modes    catalog and the in-tree channel probe
-crates/fathomdigital-server   loopback session API
-crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `fathomdigital version` and `fathomdigital modes`
-```
+See the [crate graph and responsibilities](docs/architecture.md#crate-graph) before moving code across the audio, DSP, FEC, rig or mode boundaries.
 
 The audio callback only pushes or pops a lock-free ring. That thread takes no locks, does no allocation, and does no decoding.
 
@@ -104,7 +80,9 @@ The only in-tree codec is the channel probe (`probe`). It is an aligned tone use
 
 ## Shared foundation
 
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
+Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin).
 
 On Linux, `fathom-audio` builds `cpal`, which needs the ALSA headers: `sudo apt-get install pkg-config libasound2-dev`.
 
@@ -118,7 +96,7 @@ Add one `--config` per crate you are changing. A local override is for developme
 
 ## Local verification
 
-CI on GitHub runs only for a push to `main`, so these four commands pass on your machine before you open a pull request. Paste the commands and the results in the pull request.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run these checks locally before opening a PR. The station tests use loopback sockets.
 
 ```bash
 cargo fmt --all -- --check
@@ -133,13 +111,3 @@ cargo deny check
 - A second check, when you have one, is audio you recorded yourself or audio from an independent generator. The expected text is the message you sent.
 - DSP changes that can get slower run the `fathomdigital-dsp` bench (`cargo bench -p fathomdigital-dsp`) and paste before and after in the pull request. Report Pi 5 CPU cost when that machine is on the bench. Otherwise mark it "not tested".
 - `nominal_bandwidth_hz` in the catalog is a waterfall width. Replace it when the tone table lands and a test locks the number.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.
