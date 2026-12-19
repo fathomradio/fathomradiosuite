@@ -3,8 +3,10 @@
 //! `cpal` capture and playback. The stream callback only moves samples
 //! through an [`SpscRing`](crate::SpscRing).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
@@ -30,6 +32,59 @@ pub struct AudioDevice {
     pub direction: Direction,
 }
 
+/// An audio host (backend) the platform offers, such as ALSA or JACK on Linux.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioHost {
+    /// Lower-case name to pass back as a host choice, such as `alsa`.
+    pub id: String,
+    /// Name as the backend reports it, such as `ALSA`.
+    pub name: String,
+    /// Whether this is the host used when none is chosen.
+    pub is_default: bool,
+}
+
+/// What a capture stream puts in the ring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputChannels {
+    /// One sample per frame: the average of every channel.
+    #[default]
+    Mono,
+    /// Two samples per frame, interleaved: the first channel as I and the
+    /// second as Q. Pairs are stored whole, so the ring never holds an I
+    /// without its Q. Needs a device with at least two channels; any more
+    /// are ignored.
+    Iq,
+}
+
+impl InputChannels {
+    /// Samples the ring receives for each frame.
+    #[must_use]
+    pub fn ring_channels(self) -> u16 {
+        match self {
+            Self::Mono => 1,
+            Self::Iq => 2,
+        }
+    }
+
+    fn device_channels(self) -> u16 {
+        self.ring_channels()
+    }
+}
+
+/// Which input to open and how. `None` fields take the default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InputOptions {
+    /// Host id from [`hosts`]. `None` is the platform's default host.
+    pub host: Option<String>,
+    /// Device name from [`input_devices_on`]. `None` is the host's default input.
+    pub device: Option<String>,
+    /// Rate from [`input_rates`]. `None` is the device's default rate.
+    /// The device must offer the rate; it is not resampled.
+    pub sample_rate_hz: Option<u32>,
+    /// Mono or I/Q.
+    pub channels: InputChannels,
+}
+
 /// Opening a stream failed, or the host has no matching device.
 #[derive(Debug, Error)]
 pub enum AudioError {
@@ -52,42 +107,209 @@ pub struct AudioStream {
     stream: Stream,
     format: StreamFormat,
     health: Arc<Health>,
+    ring_channels: u16,
 }
 
-/// A handle on a stream's drop count and fault that another thread can hold.
+/// A handle on a stream's counters and fault that another thread can hold.
 /// The stream itself may not be `Send` on every platform; this is.
 #[derive(Clone)]
 pub struct StreamHealth(Arc<Health>);
 
 impl StreamHealth {
-    /// Mono samples that did not fit the ring since the stream opened.
+    /// Samples that did not fit the ring since the stream opened: one per
+    /// frame for mono, two for I/Q.
     #[must_use]
     pub fn dropped(&self) -> u64 {
         self.0.dropped.load(Ordering::Relaxed)
     }
 
-    /// The error the backend last reported, such as a device that was
-    /// unplugged. A stream with a fault has usually stopped delivering
-    /// samples; open it again.
+    /// Frames the device has delivered or asked for since the stream opened.
+    /// It stops growing when the stream stalls.
+    #[must_use]
+    pub fn frames(&self) -> u64 {
+        self.0.frames.load(Ordering::Relaxed)
+    }
+
+    /// Name of the device the stream runs on.
+    #[must_use]
+    pub fn device(&self) -> &str {
+        &self.0.device
+    }
+
+    /// The error the backend last reported, naming the device, such as a
+    /// device that was unplugged. A stream with a fault has usually stopped
+    /// delivering samples; open it again.
     #[must_use]
     pub fn fault(&self) -> Option<String> {
+        self.fault_detail().map(|fault| fault.to_string())
+    }
+
+    /// [`Self::fault`] as a value, to tell an unplugged device from another error.
+    #[must_use]
+    pub fn fault_detail(&self) -> Option<StreamFault> {
         self.0
             .fault
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    /// Whether the stream is paused, so that no frames are expected.
+    #[must_use]
+    pub fn paused(&self) -> bool {
+        self.0.paused.load(Ordering::Relaxed)
+    }
+
+    /// A [`StallWatch`] that reports when no frames have arrived for `limit`.
+    #[must_use]
+    pub fn watch(&self, limit: Duration) -> StallWatch {
+        StallWatch::new(self.clone(), limit)
+    }
+}
+
+/// A fault the backend reported on a running stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamFault {
+    /// Name of the device the stream ran on.
+    pub device: String,
+    /// What went wrong.
+    pub kind: FaultKind,
+}
+
+/// What kind of fault a stream reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FaultKind {
+    /// The device went away, usually unplugged.
+    Unplugged,
+    /// Any other backend error, as the backend worded it.
+    Backend(String),
+}
+
+impl fmt::Display for StreamFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            FaultKind::Unplugged => write!(
+                f,
+                "{} is no longer available; it may have been unplugged",
+                self.device
+            ),
+            FaultKind::Backend(message) => write!(f, "{}: {message}", self.device),
+        }
+    }
+}
+
+/// Watches a stream's frame count from outside the callback and reports a
+/// stall: no frames for longer than a limit while the stream is not paused.
+///
+/// A backend does not always report an unplugged or wedged device. Polling
+/// this catches the silence either way. Poll it from a timer, not from the
+/// audio callback.
+pub struct StallWatch {
+    health: StreamHealth,
+    limit: Duration,
+    frames: u64,
+    since: Option<Instant>,
+}
+
+/// A stream that has delivered no frames for a while.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stall {
+    /// Name of the device the stream runs on.
+    pub device: String,
+    /// How long it has been since the last frame.
+    pub silent_for: Duration,
+}
+
+impl fmt::Display for Stall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} has delivered no audio for {:.1} s",
+            self.device,
+            self.silent_for.as_secs_f32()
+        )
+    }
+}
+
+impl StallWatch {
+    /// Watch `health`, reporting a stall after `limit` without frames.
+    #[must_use]
+    pub fn new(health: StreamHealth, limit: Duration) -> Self {
+        let frames = health.frames();
+        Self {
+            health,
+            limit,
+            frames,
+            since: None,
+        }
+    }
+
+    /// [`Self::poll_at`] with the current time.
+    pub fn poll(&mut self) -> Option<Stall> {
+        self.poll_at(Instant::now())
+    }
+
+    /// Check the frame count at `now`. Returns the stall once no frames have
+    /// arrived for at least the limit. The first poll, and the first poll
+    /// after a pause, only start the clock.
+    pub fn poll_at(&mut self, now: Instant) -> Option<Stall> {
+        let frames = self.health.frames();
+        if self.health.paused() {
+            self.since = None;
+            self.frames = frames;
+            return None;
+        }
+        let since = match self.since {
+            Some(since) if frames == self.frames => since,
+            _ => {
+                self.frames = frames;
+                self.since = Some(now);
+                return None;
+            }
+        };
+        let silent_for = now.saturating_duration_since(since);
+        (silent_for >= self.limit).then(|| Stall {
+            device: self.health.device().to_string(),
+            silent_for,
+        })
+    }
 }
 
 /// What the callbacks report without taking a lock in the data path.
-#[derive(Default)]
 struct Health {
+    /// Device the stream runs on, for fault and stall reports.
+    device: String,
     /// Samples that did not fit the ring. Counted in the data callback with
     /// an atomic add.
     dropped: AtomicU64,
+    /// Frames the data callback has handled. Counted with an atomic add.
+    frames: AtomicU64,
+    /// Set by [`AudioStream::pause`] and cleared by [`AudioStream::play`].
+    paused: AtomicBool,
     /// The backend's last error. Set from the error callback, which is not
     /// the real-time data callback.
-    fault: Mutex<Option<String>>,
+    fault: Mutex<Option<StreamFault>>,
+}
+
+impl Health {
+    fn new(device: &str) -> Self {
+        Self {
+            device: device.to_string(),
+            dropped: AtomicU64::new(0),
+            frames: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            fault: Mutex::new(None),
+        }
+    }
+
+    /// Count one callback's frames, and the samples that did not fit.
+    fn count(&self, frames: usize, wanted: usize, stored: usize) {
+        self.frames.fetch_add(frames as u64, Ordering::Relaxed);
+        if stored < wanted {
+            self.dropped
+                .fetch_add((wanted - stored) as u64, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Rate and layout reported by the host for a device.
@@ -112,7 +334,13 @@ impl AudioStream {
         &self.format
     }
 
-    /// Mono samples that did not fit the ring since the stream opened.
+    /// Samples the ring receives for each frame: 1 for mono, 2 for I/Q.
+    #[must_use]
+    pub fn ring_channels(&self) -> u16 {
+        self.ring_channels
+    }
+
+    /// Samples that did not fit the ring. See [`StreamHealth::dropped`].
     #[must_use]
     pub fn dropped(&self) -> u64 {
         self.health().dropped()
@@ -124,7 +352,7 @@ impl AudioStream {
         self.health().fault()
     }
 
-    /// A handle on [`Self::dropped`] and [`Self::fault`] for another thread.
+    /// A handle on the stream's counters and fault for another thread.
     #[must_use]
     pub fn health(&self) -> StreamHealth {
         StreamHealth(Arc::clone(&self.health))
@@ -138,7 +366,9 @@ impl AudioStream {
     pub fn pause(&self) -> Result<(), AudioError> {
         self.stream
             .pause()
-            .map_err(|err| AudioError::Stream(err.to_string()))
+            .map_err(|err| AudioError::Stream(err.to_string()))?;
+        self.health.paused.store(true, Ordering::Relaxed);
+        Ok(())
     }
 
     /// Resume the callback.
@@ -149,7 +379,9 @@ impl AudioStream {
     pub fn play(&self) -> Result<(), AudioError> {
         self.stream
             .play()
-            .map_err(|err| AudioError::Stream(err.to_string()))
+            .map_err(|err| AudioError::Stream(err.to_string()))?;
+        self.health.paused.store(false, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -167,13 +399,52 @@ pub fn render_from(ring: &SpscRing<f32>, out: &mut [f32]) -> usize {
     n
 }
 
+/// The audio hosts this build can use, default first.
+///
+/// On Linux that is ALSA, plus JACK when the `jack` feature is on. PipeWire
+/// and PulseAudio are reached through ALSA: their `pipewire` and `pulse`
+/// devices appear in the ALSA device list when the sound server runs.
+#[must_use]
+pub fn hosts() -> Vec<AudioHost> {
+    let default = cpal::default_host().id();
+    let mut out: Vec<AudioHost> = cpal::available_hosts()
+        .into_iter()
+        .map(|id| AudioHost {
+            id: id.name().to_lowercase(),
+            name: id.name().to_string(),
+            is_default: id == default,
+        })
+        .collect();
+    out.sort_by_key(|host| !host.is_default);
+    out
+}
+
+/// The host with `id` (case ignored), or the default host.
+fn host(id: Option<&str>) -> Result<cpal::Host, AudioError> {
+    let Some(wanted) = id else {
+        return Ok(cpal::default_host());
+    };
+    let available = cpal::available_hosts();
+    let found = available
+        .iter()
+        .find(|host| host.name().eq_ignore_ascii_case(wanted))
+        .ok_or_else(|| {
+            let names: Vec<&str> = available.iter().map(|host| host.name()).collect();
+            AudioError::Host(format!(
+                "no audio host named {wanted}; this build offers {}",
+                names.join(", ")
+            ))
+        })?;
+    cpal::host_from_id(*found).map_err(|err| AudioError::Host(err.to_string()))
+}
+
 /// Input devices on the default host.
 ///
 /// # Errors
 ///
 /// Returns [`AudioError`] when the host cannot list devices.
 pub fn input_devices() -> Result<Vec<AudioDevice>, AudioError> {
-    list(Direction::Input)
+    list(None, Direction::Input)
 }
 
 /// Output devices on the default host.
@@ -182,11 +453,31 @@ pub fn input_devices() -> Result<Vec<AudioDevice>, AudioError> {
 ///
 /// Returns [`AudioError`] when the host cannot list devices.
 pub fn output_devices() -> Result<Vec<AudioDevice>, AudioError> {
-    list(Direction::Output)
+    list(None, Direction::Output)
 }
 
-fn list(direction: Direction) -> Result<Vec<AudioDevice>, AudioError> {
-    let host = cpal::default_host();
+/// Input devices on the host with `host` id from [`hosts`], or the default host.
+///
+/// # Errors
+///
+/// Returns [`AudioError::Host`] for an unknown host, and [`AudioError`] when
+/// the host cannot list devices.
+pub fn input_devices_on(host: Option<&str>) -> Result<Vec<AudioDevice>, AudioError> {
+    list(host, Direction::Input)
+}
+
+/// Output devices on the host with `host` id from [`hosts`], or the default host.
+///
+/// # Errors
+///
+/// Returns [`AudioError::Host`] for an unknown host, and [`AudioError`] when
+/// the host cannot list devices.
+pub fn output_devices_on(host: Option<&str>) -> Result<Vec<AudioDevice>, AudioError> {
+    list(host, Direction::Output)
+}
+
+fn list(host_id: Option<&str>, direction: Direction) -> Result<Vec<AudioDevice>, AudioError> {
+    let host = host(host_id)?;
     let devices = match direction {
         Direction::Input => host.input_devices(),
         Direction::Output => host.output_devices(),
@@ -198,6 +489,59 @@ fn list(direction: Direction) -> Result<Vec<AudioDevice>, AudioError> {
         out.push(AudioDevice { name, direction });
     }
     Ok(out)
+}
+
+/// Rates offered by `device` on `host` (each `None` for the default) in a
+/// readable sample format with enough channels for `channels`, lowest first.
+///
+/// # Errors
+///
+/// Returns [`AudioError`] when the host or device cannot be found or described.
+pub fn input_rates(
+    host: Option<&str>,
+    device: Option<&str>,
+    channels: InputChannels,
+) -> Result<Vec<u32>, AudioError> {
+    let device = find(host, Direction::Input, device)?;
+    let ranges = device
+        .supported_input_configs()
+        .map_err(|err| AudioError::Device(err.to_string()))?
+        .filter(|range| {
+            format_rank(range.sample_format()).is_some()
+                && range.channels() >= channels.device_channels()
+        })
+        .map(|range| (range.min_sample_rate().0, range.max_sample_rate().0));
+    Ok(rates_offered(ranges))
+}
+
+/// Rates a picker shows for devices that offer `ranges` of rates, as
+/// inclusive (min, max) pairs.
+///
+/// A range covers the common audio and receiver rates inside it. A device
+/// fixed at one rate, such as an I/Q interface at 250 kHz, offers that rate
+/// even when it is not a common one. The ends of a wide range are not listed:
+/// sound servers report spans such as 1 Hz to 384 kHz.
+#[must_use]
+pub fn rates_offered(ranges: impl IntoIterator<Item = (u32, u32)>) -> Vec<u32> {
+    const COMMON: [u32; 14] = [
+        8_000, 11_025, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400,
+        192_000, 352_800, 384_000,
+    ];
+    let mut out = Vec::new();
+    for (min, max) in ranges {
+        if min == max {
+            out.push(min);
+        }
+        out.extend(
+            COMMON
+                .iter()
+                .copied()
+                .filter(|rate| (min..=max).contains(rate)),
+        );
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Open the default input, or the named one, and push mono f32 samples into `ring`.
@@ -226,48 +570,80 @@ pub fn open_input_at(
     sample_rate_hz: Option<u32>,
     ring: Arc<SpscRing<f32>>,
 ) -> Result<AudioStream, AudioError> {
-    let device = find(Direction::Input, name)?;
+    open_input_with(
+        &InputOptions {
+            device: name.map(str::to_string),
+            sample_rate_hz,
+            ..InputOptions::default()
+        },
+        ring,
+    )
+}
+
+/// Open the input `options` describe and push f32 samples into `ring`:
+/// one per frame for [`InputChannels::Mono`], interleaved I/Q pairs for
+/// [`InputChannels::Iq`] ([`AudioStream::ring_channels`]).
+///
+/// The ring runs at the device's rate ([`AudioStream::format`]). Samples that
+/// do not fit are dropped and counted ([`AudioStream::dropped`]). The
+/// callback allocates nothing and touches only the ring and atomic counters.
+///
+/// # Errors
+///
+/// Returns [`AudioError::Host`] for an unknown host, [`AudioError::Format`]
+/// when the device does not offer the rate or, for I/Q, two channels, and
+/// [`AudioError`] when the device or the format cannot be opened.
+pub fn open_input_with(
+    options: &InputOptions,
+    ring: Arc<SpscRing<f32>>,
+) -> Result<AudioStream, AudioError> {
+    let layout = options.channels;
+    let device = find(
+        options.host.as_deref(),
+        Direction::Input,
+        options.device.as_deref(),
+    )?;
     let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
-    let supported = match sample_rate_hz.filter(|rate| *rate > 0) {
-        Some(rate) => input_config_at(&device, &device_name, rate)?,
-        None => device
-            .default_input_config()
-            .map_err(|err| AudioError::Device(err.to_string()))?,
+    let supported = match options.sample_rate_hz.filter(|rate| *rate > 0) {
+        Some(rate) => input_config_at(&device, &device_name, rate, layout)?,
+        None => {
+            let default = device
+                .default_input_config()
+                .map_err(|err| AudioError::Device(err.to_string()))?;
+            if default.channels() >= layout.device_channels() {
+                default
+            } else {
+                input_config_at(&device, &device_name, default.sample_rate().0, layout)?
+            }
+        }
     };
     let sample_format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
-    let health = Arc::new(Health::default());
-    let counted = {
-        let health = Arc::clone(&health);
-        move |wanted: usize, stored: usize| {
-            if stored < wanted {
-                health
-                    .dropped
-                    .fetch_add((wanted - stored) as u64, Ordering::Relaxed);
-            }
-        }
-    };
-    let frames = move |len: usize| len / channels;
+    let health = Arc::new(Health::new(&device_name));
     let stream = match sample_format {
-        SampleFormat::F32 => build_input::<f32, _>(&device, &config, &health, move |data| {
-            counted(
-                frames(data.len()),
-                capture_frames(&ring, data, channels, |sample| sample),
-            );
-        })?,
-        SampleFormat::I16 => build_input::<i16, _>(&device, &config, &health, move |data| {
-            let stored = capture_frames(&ring, data, channels, |sample| {
+        SampleFormat::F32 => build_input::<f32, _>(
+            &device,
+            &config,
+            &health,
+            input_callback(ring, Arc::clone(&health), channels, layout, |sample| sample),
+        )?,
+        SampleFormat::I16 => build_input::<i16, _>(
+            &device,
+            &config,
+            &health,
+            input_callback(ring, Arc::clone(&health), channels, layout, |sample| {
                 f32::from(sample) / f32::from(i16::MAX)
-            });
-            counted(frames(data.len()), stored);
-        })?,
-        SampleFormat::U16 => build_input::<u16, _>(&device, &config, &health, move |data| {
-            let stored = capture_frames(&ring, data, channels, |sample| {
+            }),
+        )?,
+        SampleFormat::U16 => build_input::<u16, _>(
+            &device,
+            &config,
+            &health,
+            input_callback(ring, Arc::clone(&health), channels, layout, |sample| {
                 (f32::from(sample) / f32::from(u16::MAX)) * 2.0 - 1.0
-            });
-            counted(frames(data.len()), stored);
-        })?,
+            }),
+        )?,
         other => return Err(AudioError::Format(other.to_string())),
     };
     stream
@@ -283,7 +659,32 @@ pub fn open_input_at(
             sample_format: sample_format.to_string(),
         },
         health,
+        ring_channels: layout.ring_channels(),
     })
+}
+
+/// The whole capture data callback: move one buffer of `channels`
+/// interleaved samples into `ring` as `layout` says, and count frames and
+/// drops. Allocates nothing and takes no lock.
+fn input_callback<T: Copy>(
+    ring: Arc<SpscRing<f32>>,
+    health: Arc<Health>,
+    channels: usize,
+    layout: InputChannels,
+    convert: impl Fn(T) -> f32 + Send + 'static,
+) -> impl FnMut(&[T]) + Send + 'static {
+    let channels = channels.max(1);
+    move |data| {
+        let frames = data.len() / channels;
+        let (wanted, stored) = match layout {
+            InputChannels::Mono => (frames, capture_frames(&ring, data, channels, &convert)),
+            InputChannels::Iq => (
+                frames * 2,
+                capture_iq_frames(&ring, data, channels, &convert),
+            ),
+        };
+        health.count(frames, wanted, stored);
+    }
 }
 
 /// The device's input configuration at `rate`, if any range offers it.
@@ -291,18 +692,25 @@ fn input_config_at(
     device: &cpal::Device,
     device_name: &str,
     rate: u32,
+    layout: InputChannels,
 ) -> Result<cpal::SupportedStreamConfig, AudioError> {
     let ranges = device
         .supported_input_configs()
         .map_err(|err| AudioError::Device(err.to_string()))?;
+    let need = layout.device_channels();
     ranges
         .filter(|range| (range.min_sample_rate().0..=range.max_sample_rate().0).contains(&rate))
+        .filter(|range| range.channels() >= need)
         .filter_map(|range| format_rank(range.sample_format()).map(|rank| (rank, range)))
         .min_by_key(|(rank, range)| (*rank, range.channels()))
         .map(|(_, range)| range.with_sample_rate(cpal::SampleRate(rate)))
         .ok_or_else(|| {
+            let what = match layout {
+                InputChannels::Mono => String::new(),
+                InputChannels::Iq => " with two channels for I/Q".to_string(),
+            };
             AudioError::Format(format!(
-                "{rate} Hz is not offered in f32, i16 or u16 by {device_name}"
+                "{rate} Hz{what} is not offered in f32, i16 or u16 by {device_name}"
             ))
         })
 }
@@ -329,7 +737,7 @@ pub fn open_output(
     name: Option<&str>,
     ring: Arc<SpscRing<f32>>,
 ) -> Result<AudioStream, AudioError> {
-    let device = find(Direction::Output, name)?;
+    let device = find(None, Direction::Output, name)?;
     let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
     let supported = device
         .default_output_config()
@@ -337,20 +745,25 @@ pub fn open_output(
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
-    let health = Arc::new(Health::default());
+    let health = Arc::new(Health::new(&device_name));
+    let counter = Arc::clone(&health);
+    let frames = move |len: usize| counter.count(len / channels, 0, 0);
     let stream = match format {
         SampleFormat::F32 => build_output::<f32, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| sample);
+            frames(data.len());
         })?,
         SampleFormat::I16 => build_output::<i16, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| {
                 (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
             });
+            frames(data.len());
         })?,
         SampleFormat::U16 => build_output::<u16, _>(&device, &config, &health, move |data| {
             let _ = render_frames(&ring, data, channels, |sample| {
                 ((sample.clamp(-1.0, 1.0) + 1.0) * 0.5 * f32::from(u16::MAX)) as u16
             });
+            frames(data.len());
         })?,
         other => return Err(AudioError::Format(other.to_string())),
     };
@@ -367,6 +780,7 @@ pub fn open_output(
             sample_format: format.to_string(),
         },
         health,
+        ring_channels: 1,
     })
 }
 
@@ -389,7 +803,7 @@ pub fn output_format(name: Option<&str>) -> Result<StreamFormat, AudioError> {
 }
 
 fn describe(direction: Direction, name: Option<&str>) -> Result<StreamFormat, AudioError> {
-    let device = find(direction, name)?;
+    let device = find(None, direction, name)?;
     let device_name = device.name().unwrap_or_else(|_| "audio device".to_string());
     let supported = match direction {
         Direction::Input => device.default_input_config(),
@@ -405,8 +819,12 @@ fn describe(direction: Direction, name: Option<&str>) -> Result<StreamFormat, Au
     })
 }
 
-fn find(direction: Direction, name: Option<&str>) -> Result<cpal::Device, AudioError> {
-    let host = cpal::default_host();
+fn find(
+    host_id: Option<&str>,
+    direction: Direction,
+    name: Option<&str>,
+) -> Result<cpal::Device, AudioError> {
+    let host = host(host_id)?;
     if let Some(name) = name {
         let devices = match direction {
             Direction::Input => host.input_devices(),
@@ -448,6 +866,43 @@ pub fn capture_frames<T: Copy>(
             n += 1;
         }
         stored += ring.push_slice(&buf[..n]);
+    }
+    stored
+}
+
+/// Push the first two of each frame's `channels` interleaved samples into
+/// `ring` as an I/Q pair. Pairs are stored whole: when the ring has room for
+/// an odd number of samples, the last pair waits for the next block, so the
+/// consumer always reads I before its Q. Returns how many samples (two per
+/// stored frame) were stored. Fewer than two channels store nothing. A
+/// trailing partial frame is ignored. Allocates nothing.
+#[must_use]
+pub fn capture_iq_frames<T: Copy>(
+    ring: &SpscRing<f32>,
+    data: &[T],
+    channels: usize,
+    convert: impl Fn(T) -> f32,
+) -> usize {
+    if channels < 2 {
+        return 0;
+    }
+    let mut buf = [0.0_f32; 256];
+    let mut stored = 0;
+    for block in data.chunks(buf.len() / 2 * channels) {
+        let mut n = 0;
+        for frame in block.chunks_exact(channels) {
+            buf[n] = convert(frame[0]);
+            buf[n + 1] = convert(frame[1]);
+            n += 2;
+        }
+        // Only this producer adds samples, so the free space can only grow
+        // while it pushes. Rounding it down to whole pairs keeps them whole.
+        let free = ring.capacity() - ring.len();
+        let pushed = ring.push_slice(&buf[..n.min(free & !1)]);
+        stored += pushed;
+        if pushed < n {
+            break;
+        }
     }
     stored
 }
@@ -520,14 +975,22 @@ where
         .map_err(|err| AudioError::Stream(err.to_string()))
 }
 
-/// Keep the backend's last error for [`AudioStream::fault`].
+/// Keep the backend's last error, with the device's name, for
+/// [`AudioStream::fault`].
 fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::StreamError) + Send + 'static {
     let health = Arc::clone(health);
     move |err| {
+        let kind = match err {
+            cpal::StreamError::DeviceNotAvailable => FaultKind::Unplugged,
+            other => FaultKind::Backend(other.to_string()),
+        };
         *health
             .fault
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(err.to_string());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(StreamFault {
+            device: health.device.clone(),
+            kind,
+        });
     }
 }
 
@@ -602,12 +1065,187 @@ mod tests {
     }
 
     #[test]
-    fn an_error_is_kept_as_the_fault() {
-        let health = Arc::new(Health::default());
+    fn an_unplugged_device_is_named_in_the_fault() {
+        let health = Arc::new(Health::new("USB Audio CODEC"));
         let mut report = error_callback(&health);
         report(cpal::StreamError::DeviceNotAvailable);
-        let fault = StreamHealth(health).fault().unwrap();
+        let health = StreamHealth(health);
+        let fault = health.fault().unwrap();
+        assert!(fault.contains("USB Audio CODEC"), "{fault}");
         assert!(fault.contains("no longer available"), "{fault}");
+        assert_eq!(
+            health.fault_detail(),
+            Some(StreamFault {
+                device: "USB Audio CODEC".into(),
+                kind: FaultKind::Unplugged,
+            })
+        );
+    }
+
+    #[test]
+    fn another_backend_error_keeps_its_wording_and_the_device() {
+        let health = Arc::new(Health::new("hw:1,0"));
+        let mut report = error_callback(&health);
+        report(cpal::StreamError::BackendSpecific {
+            err: cpal::BackendSpecificError {
+                description: "poll error".into(),
+            },
+        });
+        let detail = StreamHealth(health).fault_detail().unwrap();
+        assert_eq!(detail.device, "hw:1,0");
+        assert!(matches!(&detail.kind, FaultKind::Backend(m) if m.contains("poll error")));
+        assert!(detail.to_string().starts_with("hw:1,0: "));
+    }
+
+    #[test]
+    fn iq_capture_keeps_the_first_two_channels_as_pairs() {
+        let ring = SpscRing::new(16);
+        // Three channels: I, Q and one more that is ignored. Plus a partial frame.
+        let data = [0.1_f32, -0.1, 9.0, 0.2, -0.2, 9.0, 0.3];
+        assert_eq!(capture_iq_frames(&ring, &data, 3, |sample| sample), 4);
+        let mut out = [0.0; 4];
+        assert_eq!(ring.pop_slice(&mut out), 4);
+        assert_eq!(out, [0.1, -0.1, 0.2, -0.2]);
+        assert_eq!(capture_iq_frames(&ring, &data, 1, |sample| sample), 0);
+    }
+
+    #[test]
+    fn iq_capture_never_splits_a_pair_when_the_ring_is_nearly_full() {
+        let ring = SpscRing::new(8);
+        assert_eq!(ring.push_slice(&[0.0; 3]), 3);
+        // Five free slots: two pairs fit, the third waits.
+        let data = [1.0_f32, -1.0, 2.0, -2.0, 3.0, -3.0];
+        assert_eq!(capture_iq_frames(&ring, &data, 2, |sample| sample), 4);
+        let mut out = [0.0; 8];
+        assert_eq!(ring.pop_slice(&mut out), 7);
+        assert_eq!(&out[3..7], &[1.0, -1.0, 2.0, -2.0]);
+    }
+
+    #[test]
+    fn iq_capture_crosses_the_scratch_buffer_in_whole_pairs() {
+        let ring = SpscRing::new(1024);
+        let data: Vec<f32> = (0..300).flat_map(|i| [i as f32, -(i as f32)]).collect();
+        assert_eq!(capture_iq_frames(&ring, &data, 2, |sample| sample), 600);
+        let mut out = vec![0.0; 600];
+        assert_eq!(ring.pop_slice(&mut out), 600);
+        assert!(out
+            .chunks_exact(2)
+            .enumerate()
+            .all(|(i, pair)| pair == [i as f32, -(i as f32)]));
+    }
+
+    #[test]
+    fn a_fake_stream_counts_frames_and_drops_per_layout() {
+        let health = Arc::new(Health::new("fake"));
+        let ring = Arc::new(SpscRing::new(4));
+        let mut mono = input_callback(
+            Arc::clone(&ring),
+            Arc::clone(&health),
+            2,
+            InputChannels::Mono,
+            |sample: i16| f32::from(sample),
+        );
+        // Three stereo frames into a ring of four: all fit.
+        mono(&[1, 1, 2, 2, 3, 3]);
+        // Two more: one fits, one is dropped.
+        mono(&[4, 4, 5, 5]);
+        let view = StreamHealth(Arc::clone(&health));
+        assert_eq!(view.frames(), 5);
+        assert_eq!(view.dropped(), 1);
+
+        let health = Arc::new(Health::new("fake"));
+        let ring = Arc::new(SpscRing::new(4));
+        let mut iq = input_callback(
+            Arc::clone(&ring),
+            Arc::clone(&health),
+            2,
+            InputChannels::Iq,
+            |sample: f32| sample,
+        );
+        // Three frames, six samples, into four slots: two pairs fit.
+        iq(&[1.0, -1.0, 2.0, -2.0, 3.0, -3.0]);
+        let view = StreamHealth(health);
+        assert_eq!(view.frames(), 3);
+        assert_eq!(view.dropped(), 2);
+        assert_eq!(ring.len(), 4);
+    }
+
+    #[test]
+    fn a_stall_is_reported_after_the_limit_and_clears_with_frames() {
+        let health = Arc::new(Health::new("USB Audio CODEC"));
+        let view = StreamHealth(Arc::clone(&health));
+        let mut watch = view.watch(Duration::from_secs(2));
+        let t0 = Instant::now();
+        let at = |s: f32| t0 + Duration::from_secs_f32(s);
+        // The first poll starts the clock.
+        assert_eq!(watch.poll_at(at(0.0)), None);
+        health.count(480, 0, 0);
+        assert_eq!(watch.poll_at(at(1.0)), None);
+        // No frames since 1.0 s.
+        assert_eq!(watch.poll_at(at(2.5)), None);
+        let stall = watch.poll_at(at(3.0)).unwrap();
+        assert_eq!(stall.device, "USB Audio CODEC");
+        assert_eq!(stall.silent_for, Duration::from_secs(2));
+        assert!(stall.to_string().contains("USB Audio CODEC"));
+        // Frames again: the stall clears.
+        health.count(480, 0, 0);
+        assert_eq!(watch.poll_at(at(3.5)), None);
+        assert_eq!(watch.poll_at(at(4.0)), None);
+    }
+
+    #[test]
+    fn a_paused_stream_is_not_a_stall() {
+        let health = Arc::new(Health::new("fake"));
+        let mut watch = StreamHealth(Arc::clone(&health)).watch(Duration::from_secs(1));
+        let t0 = Instant::now();
+        assert_eq!(watch.poll_at(t0), None);
+        health.paused.store(true, Ordering::Relaxed);
+        assert_eq!(watch.poll_at(t0 + Duration::from_secs(5)), None);
+        // Resumed: the clock starts again rather than counting the pause.
+        health.paused.store(false, Ordering::Relaxed);
+        assert_eq!(watch.poll_at(t0 + Duration::from_secs(6)), None);
+        assert_eq!(watch.poll_at(t0 + Duration::from_millis(6_500)), None);
+        assert!(watch.poll_at(t0 + Duration::from_secs(7)).is_some());
+    }
+
+    #[test]
+    fn offered_rates_cover_common_rates_and_fixed_ones() {
+        // A sound server's wide span, a codec at 44.1 to 48 kHz, and a
+        // receiver fixed at 250 kHz.
+        let rates = rates_offered([(1, 384_000), (44_100, 48_000), (250_000, 250_000)]);
+        assert_eq!(rates.first(), Some(&8_000));
+        assert!(rates.contains(&250_000));
+        assert!(rates.contains(&48_000));
+        assert!(!rates.contains(&1));
+        assert!(rates.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(rates_offered([(44_100, 48_000)]), vec![44_100, 48_000]);
+        assert!(rates_offered([]).is_empty());
+    }
+
+    #[test]
+    fn hosts_list_the_default_first() {
+        let hosts = hosts();
+        if let Some(first) = hosts.first() {
+            assert!(first.is_default);
+            assert_eq!(first.id, first.name.to_lowercase());
+        }
+        assert!(hosts.iter().filter(|host| host.is_default).count() <= 1);
+    }
+
+    #[test]
+    fn an_unknown_host_names_the_ones_on_offer() {
+        let err = input_devices_on(Some("no-such-host")).unwrap_err();
+        assert!(
+            matches!(&err, AudioError::Host(m) if m.contains("no-such-host")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn iq_needs_two_device_channels() {
+        assert_eq!(InputChannels::Mono.ring_channels(), 1);
+        assert_eq!(InputChannels::Iq.ring_channels(), 2);
+        assert_eq!(InputChannels::default(), InputChannels::Mono);
     }
 
     #[test]

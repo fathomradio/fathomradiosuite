@@ -10,3 +10,8 @@ description = "Cross-platform audio devices and a lock-free single-producer ring
 [dependencies]
 cpal.workspace = true
 thiserror.workspace = true
+
+[features]
+# The JACK host on Linux, alongside ALSA. Needs the JACK client library at
+# run time; off by default.
+jack = ["cpal/jack"]
