@@ -4,7 +4,7 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Foundation commit `6e1194b959c43b04296266bd82eedea52b106356`, once the app PRs below merge: [Logger #29](https://github.com/fathomradio/fathomlogger/pull/29), [CW #153](https://github.com/fathomradio/fathomcw/pull/153), [Modem #44](https://github.com/fathomradio/fathommodem/pull/44) and [Digital #24](https://github.com/fathomradio/fathomdigital/pull/24). Until then the apps pin `6b8192bb9f71e1d7cae0082285841122c60b838d`. Both have station API 1.2; the new commits change only `fathom-rig` (rigctld discovery and the Hamlib model list).
+Foundation commit `645794bca327ed341b1b18281f933f57331ae5d5`, once the app PRs below merge: [Logger #34](https://github.com/fathomradio/fathomlogger/pull/34), [CW #155](https://github.com/fathomradio/fathomcw/pull/155), [Modem #45](https://github.com/fathomradio/fathommodem/pull/45) and [Digital #26](https://github.com/fathomradio/fathomdigital/pull/26). CW's Cargo pins moved in [CW #154](https://github.com/fathomradio/fathomcw/pull/154); #155 moves its CI checkout to match. Until then the other apps pin `6e1194b959c43b04296266bd82eedea52b106356`. Both have station API 1.2; the new commit changes only `fathom-dsp` (f64 twiddles and a bit-reversal table in `Fft`) and `fathom-audio` (`open_input_at`, stream format, dropped samples and faults), and existing calls are unchanged ([#39](https://github.com/fathomradio/fathom/pull/39)).
 
 | Item | Version |
 | --- | --- |
@@ -16,7 +16,7 @@ Foundation commit `6e1194b959c43b04296266bd82eedea52b106356`, once the app PRs b
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
 | FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.89.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. |
-| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
+| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
 | FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client` | 1.83.0 | Transmit keys through the station lease when it answers, otherwise through a loopback rigctld. No transmit path is wired yet. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 
@@ -81,6 +81,8 @@ Run again on Linux x86_64 on 2026-12-19 against the station with API 1.2, with F
 Run on Linux x86_64 on 2026-12-19 at `6b8192b` with the repinned apps: FathomLogger `cb9b383`, FathomCW `4d8c78a` and FathomModem `262d86b`. All twelve scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.4 s after it answered again.
 
 Run on Linux x86_64 on 2026-12-19 at `6e1194b` with the repinned apps: FathomLogger `6ecb699`, FathomCW `b704564` and FathomModem `31b8196`. All twelve scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.5 s after it answered again.
+
+Run on Linux x86_64 on 2026-12-19 at `645794b` with the repinned apps: FathomLogger `7622393`, FathomCW `2be9bd1` and FathomModem `c4c7499`. All twelve scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.3 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
