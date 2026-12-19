@@ -4,19 +4,19 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Foundation commit `545e5613579bda47d9974db209f182098718f0b4`. It differs from `5816f9e`, where the runs below were made, only in the web packages.
+Foundation commit `6b8192bb9f71e1d7cae0082285841122c60b838d`, once the app PRs below merge: [Logger #26](https://github.com/fathomradio/fathomlogger/pull/26), [CW #150](https://github.com/fathomradio/fathomcw/pull/150), [Modem #43](https://github.com/fathomradio/fathommodem/pull/43) and [Digital #22](https://github.com/fathomradio/fathomdigital/pull/22). Until then the apps pin `545e5613579bda47d9974db209f182098718f0b4`, which has station API 1.0.
 
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`), after the next pin | `1.2`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`) | `1.2`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
-| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.89.0 | Probes the station. Logs with or without it. |
-| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`; web: `@fathom/theme`, `@fathom/waterfall` | stable | Publishes confirmed spots when the station answers. Never asks for a PTT lease. |
+| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.89.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. |
+| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`; web: `@fathom/theme`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
 | FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client` | 1.83.0 | Transmit keys through the station lease when it answers, otherwise through a loopback rigctld. No transmit path is wired yet. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 
@@ -77,6 +77,8 @@ Leave out an app path to skip that app. FathomLogger and FathomCW find the stati
 Run on Linux x86_64 on 2026-12-18 against the station from this branch, with FathomLogger `b6c6d4e`, FathomCW `07657a7`, and FathomModem `d978c98`. Those apps pin `fathom` at `545e561`. All twelve scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 141 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.3 s after it answered again.
 
 Run again on Linux x86_64 on 2026-12-19 against the station with API 1.2, with FathomLogger `18bb185`, FathomCW `ed1474f`, and FathomModem `ad502c9`, which still speak 1.1. All twelve scenarios passed. One earlier run missed the Modem keying deadline under load, and passed on three reruns. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 1 ms, and the radio was unkeyed 2.5 s after it answered again.
+
+Run on Linux x86_64 on 2026-12-19 at `6b8192b` with the repinned apps: FathomLogger `cb9b383`, FathomCW `4d8c78a` and FathomModem `262d86b`. All twelve scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.4 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
