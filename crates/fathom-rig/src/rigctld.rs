@@ -409,44 +409,139 @@ fn is_rigctld(path: &Path) -> bool {
 }
 
 /// Find rigctld: the path given, then `FATHOM_RIGCTLD`, then beside this
-/// program, then `PATH`.
+/// program (and its `hamlib/` and macOS `../Resources` folders), then
+/// `PATH`, then the usual Hamlib install folders. A program is only taken
+/// when its `--version` says it is Hamlib's rigctld.
 ///
 /// # Errors
 ///
-/// There is none, or the path given is not rigctld.
+/// There is none, or the path given is not rigctld. The message says how
+/// to install Hamlib on this OS.
 pub fn find_rigctld(chosen: &str) -> Result<PathBuf, String> {
     let chosen = chosen.trim();
     let env = std::env::var("FATHOM_RIGCTLD").unwrap_or_default();
     for given in [chosen, env.trim()] {
-        if given.is_empty() {
-            continue;
+        if !given.is_empty() {
+            return checked_program(Path::new(given));
         }
-        let path = Path::new(given);
-        if !is_rigctld(path) {
-            return Err(format!(
-                "{} is not rigctld; only rigctld can be started",
-                path.display()
-            ));
-        }
-        if !path.is_file() {
-            return Err(format!("rigctld not found at {}", path.display()));
-        }
-        return Ok(path.to_path_buf());
     }
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
     {
-        dirs.push(dir);
+        dirs.push(dir.join("hamlib"));
+        dirs.push(dir.join("../Resources"));
+        dirs.insert(0, dir);
     }
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
+    dirs.extend(install_dirs());
     dirs.into_iter()
         .map(|dir| dir.join(program_name()))
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| "rigctld not found. Install it, or give the path to rigctld.".to_string())
+        .find(|candidate| candidate.is_file() && rigctld_version(candidate).is_ok())
+        .ok_or_else(|| not_found_message().to_string())
+}
+
+fn checked_program(path: &Path) -> Result<PathBuf, String> {
+    if !is_rigctld(path) {
+        return Err(format!(
+            "{} is not rigctld; only rigctld can be started",
+            path.display()
+        ));
+    }
+    if !path.is_file() {
+        return Err(format!("rigctld not found at {}", path.display()));
+    }
+    rigctld_version(path)?;
+    Ok(path.to_path_buf())
+}
+
+/// Where Hamlib installers put rigctld. On Windows these are the
+/// `Program Files` folders named `hamlib*`, newest release first.
+fn install_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+            let Some(root) = std::env::var_os(var) else {
+                continue;
+            };
+            let Ok(entries) = std::fs::read_dir(PathBuf::from(root)) else {
+                continue;
+            };
+            let mut found: Vec<PathBuf> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.to_ascii_lowercase().starts_with("hamlib"))
+                })
+                .map(|path| path.join("bin"))
+                .collect();
+            found.sort();
+            found.reverse();
+            dirs.extend(found);
+        }
+    } else {
+        for dir in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/opt/local/bin",
+            "/usr/bin",
+        ] {
+            dirs.push(PathBuf::from(dir));
+        }
+    }
+    dirs
+}
+
+fn not_found_message() -> &'static str {
+    if cfg!(windows) {
+        "rigctld not found. Install Hamlib for Windows, or set the path to rigctld.exe."
+    } else if cfg!(target_os = "macos") {
+        "rigctld not found. Install Hamlib (for example: brew install hamlib), or set the path to rigctld."
+    } else {
+        "rigctld not found. Install your distribution's Hamlib utilities (libhamlib-utils or hamlib), or set the path to rigctld."
+    }
+}
+
+/// The first line of `program --version`, when it is Hamlib's rigctld.
+///
+/// # Errors
+///
+/// The program did not run, or its version line is not Hamlib's.
+pub fn rigctld_version(program: &Path) -> Result<String, String> {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashing up for a version check.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|err| format!("{}: {err}", program.display()))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    match text.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(line) if is_hamlib_version_line(line) => Ok(line.to_string()),
+        _ => Err(format!(
+            "{} is not Hamlib's rigctld (its --version does not say so); only rigctld can be started",
+            program.display()
+        )),
+    }
+}
+
+/// Hamlib 4 prints `rigctl Hamlib 4.5.5 ...` from rigctld; others print
+/// `rigctld Hamlib ...`.
+fn is_hamlib_version_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("rigctld Hamlib ") || line.starts_with("rigctl Hamlib ")
 }
 
 /// Whether something answering like rigctld is at `addr`.
@@ -858,6 +953,33 @@ mod tests {
         .is_err());
         assert!(find_rigctld("/bin/sh").is_err());
         assert!(is_rigctld(Path::new("/usr/bin/rigctld")));
+    }
+
+    #[test]
+    fn only_hamlib_version_lines_count() {
+        assert!(is_hamlib_version_line(
+            "rigctl Hamlib 4.5.5 Apr 05 11:43:08Z 2023 SHA=6eecd3"
+        ));
+        assert!(is_hamlib_version_line("rigctld Hamlib 4.6"));
+        assert!(!is_hamlib_version_line("GNU bash, version 5.2"));
+        assert!(!is_hamlib_version_line(""));
+    }
+
+    /// A program named rigctld that is not Hamlib's is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_named_rigctld_must_say_it_is_hamlib() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("fathom-rigctld-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rigctld");
+        std::fs::write(&path, "#!/bin/sh\necho 'not a radio'\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let err = find_rigctld(path.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("not Hamlib's rigctld"), "{err}");
+        std::fs::write(&path, "#!/bin/sh\necho 'rigctl Hamlib 4.5.5'\n").unwrap();
+        assert_eq!(find_rigctld(path.to_str().unwrap()).unwrap(), path);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
