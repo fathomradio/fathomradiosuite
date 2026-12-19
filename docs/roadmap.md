@@ -31,6 +31,8 @@ Fathom owns shared infrastructure. Station management extends fathom-stationd. E
 
 ### FathomMap
 
+Use the [map and propagation checklist](map-coverage.md) for detailed layer behavior and acceptance.
+
 Build one reusable `@fathom/map` package alongside the shared UI and waterfall. Start with a local grid and a synchronized keyboard-accessible station list. Ship an offline base layer only with redistribution rights and attribution. Support operator-supplied regional packs. Opening a map must never initiate a download, transmit coordinates or require an account.
 
 - **Inputs.** Accept a stable source ID, UTC observation time, layer, label, position or Maidenhead locator, precision and optional frequency. Draw a grid as an area. Keep unknown locations in the list. A callsign prefix alone cannot locate a station.
@@ -40,7 +42,27 @@ Build one reusable `@fathom/map` package alongside the shared UI and waterfall. 
 
 **First integration test.** With networking off, show a confirmed CW spot with a known grid in CW and Logger. Verify matching range and bearing. Select the spot, tune explicitly, review and save one contact. Replay the event after reconnect. The log still has one record and the worked layer updates. Repeat with an unknown grid and with CAT disconnected. Manual logging still works, and no stale frequency is inserted.
 
+### Operating coverage
+
+The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows these acceptance checklists through delivery. A checked requirement needs evidence from its owner. For features spanning apps, verify both sides of the handoff. The scope includes equipment, provider and deployment variants. Record an unavailable interface as an outstanding gap.
+
+| Owner | Scope | Requirements |
+| --- | --- | ---: |
+| [FathomMap](map-coverage.md) | Map and propagation | 28 |
+| [Fathom](station-coverage.md) | Shared station and workspace | 51 |
+| [FathomLogger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | Logging and hunting | 69 |
+| [FathomDigital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | Digital operating | 56 |
+| [FathomCW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | CW reception | 5 |
+| [FathomSDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | Receive workspace | 13 |
+| [FathomSatellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | Satellite operation | 22 |
+
+**Delivery order.** Start with the offline map, identity and log. Integrate live observations, award rules and supervised station actions next. Validate external services, device-specific behavior and secondary displays independently. Keep network access off until configured. Scheduled image playback stays in simulation under the current transmit policy.
+
+**Cross-app exercise.** Send the same observation from a decoder and a spot feed. Inspect its location and worked status, open a draft, approve one contact and replay both inputs. Verify exactly one contact, one change of credit and no duplicate outbound delivery. Repeat offline, with a missing locator, after expiration of a station lease and across a UTC day change.
+
 ### Shared station services
+
+[Station and workspace requirements](station-coverage.md) cover radio, audio, location, displays and lifecycle management.
 
 [FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults.
 

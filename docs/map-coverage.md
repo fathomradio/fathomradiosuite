@@ -1,0 +1,45 @@
+# Map and propagation coverage
+
+[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/27)
+
+The existing [map package](../packages/map/README.md) supplies geometry and an accessible station list. Finish the renderer, layer behavior, reports and display controls here. Logger owns award decisions. Digital and CW own decoded evidence. FathomMap never opens a network connection or moves equipment.
+
+These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
+
+## Geography and map navigation
+
+- [ ] **M001** Show historical contacts, live traffic and a combined map. Distinguish home, CQ, directed CQ, DX calls, other conversations, own traffic, worked and confirmed cells.
+- [ ] **M002** Split a cell diagonally when log and live status coexist. Fade live cells by configurable age and adjust fill and grid opacity independently.
+- [ ] **M003** Inspect a populated cell by hover or click, detach the card, select text and look up its calls. Inspect an empty cell for locator, coordinates, distance, bearing, entities and states.
+- [ ] **M004** Render band-colored pins with selectable locator precision. Mark lookup-derived positions as estimates and preserve the reported grid separately.
+- [ ] **M005** Fit the view to incoming calls and outline directed CQ regions. Offer labeled entity-level context for missing grids without fabricating a station coordinate.
+- [ ] **M006** Draw separate own, third-party and reception paths. Adjust line style and direction animation, including a static reduced-motion view.
+- [ ] **M007** Switch between Mercator and a home-centered azimuthal equidistant projection. Validate bearing, poles, date line and antipodal behavior.
+- [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching.
+- [ ] **M009** Render adjustable night shading at horizon, civil, nautical and astronomical thresholds.
+- [ ] **M010** Draw configurable range rings, major parallels and meridians and labeled Maidenhead lines with independent styling.
+- [ ] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point.
+- [ ] **M012** Plot the sublunar point. Show lunar azimuth and elevation from home with below-horizon and low-elevation warnings.
+- [ ] **M013** Overlay US weather radar with ten-minute refresh, timestamp and stale-state handling.
+- [ ] **M014** Cycle or directly select MUF, NVIS critical frequency, sporadic E, aurora probability, VHF ducting and 6 m Es layers. Include legends, opacity and an eleven-hour Es time offset either way.
+- [ ] **M015** Display who heard the operator as individual reports or a heat map. Show observer, signal, time, path, total and an editable age horizon. Overlay or replace cells.
+- [ ] **M016** Color CQ and ITU zones, continents, US states and counties, DXCC, contiguous US grids and Canadian provinces by needed, worked or confirmed. Inspect band and mode breakdowns and retain other overlays on request.
+- [ ] **M017** Rank summit, park and DX markers in that order. Indicate radio match, worked status and active target, group overlapping markers by entity and expand all members.
+- [ ] **M018** Filter participating spotter flags by band and mode. Reveal locator, range, bearing and contact status and open a lookup.
+- [ ] **M019** Render APRS symbols for stations and named objects with an adjustable age limit, count and restart persistence for 24 hours.
+- [ ] **M020** Inspect packet path, counts, status, course, speed, altitude, telemetry and last heard. Display wind, gusts, temperature, pressure, humidity, precipitation and equipment in weather cards.
+- [ ] **M021** Show cursor coordinates, six-character locator, distance and bearing. Recenter, zoom, pan and save and recall six independent map views.
+- [ ] **M022** Submit an explicit pointing request for a map position to the station owner. Selection alone must never move equipment.
+- [ ] **M023** Share auto, specific and mixed band and mode filters, phone and digital groups, propagation, live versus historical data and award scope across map, statistics and markers.
+- [ ] **M024** Offer a seasonal December countdown, local departure time, moving gift route, next stop, total, recentering, stop geography and holiday greeting.
+- [ ] **M025** Edit grid-state, band, mode, path and overlay colors, preview changes through translucent controls and restore defaults.
+
+## Propagation and local context
+
+- [ ] **M026** Show current solar flux, sunspots, A and K indices, band conditions, solar imagery with half-hour refresh and a changing Kp indicator with storm warning above five.
+- [ ] **M027** Merge authorized reciprocal spot reports and local observations. Identify the reporting network and distinguish operator-shared, observed and inferred positions. Support opt-in participation with revocation.
+- [ ] **M028** Show grid labels, contents, contributing stations and exact precision. Toggle cell width for pins, reset to north and home, and distinguish mobile objects from fixed observations.
+
+## Acceptance exercise
+
+Load live, worked and confirmed observations in the same cell, one near the date line and one with no position. Filter by band, switch projection and toggle overlays offline. Compare each visible item with the keyboard list. Check that a missing locator stays unknown and a stale forecast is labeled.

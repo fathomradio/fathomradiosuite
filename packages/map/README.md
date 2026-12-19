@@ -1,5 +1,7 @@
 # @fathom/map
 
+[Planned map layers and interactions](../../docs/map-coverage.md) · [Suite operating coverage](../../docs/roadmap.md#operating-coverage)
+
 FathomMap for the suite ([fathom#27](https://github.com/fathomradio/fathom/issues/27)). This first part supplies geometry and the station list. A rendered base map and overlays come later.
 
 Everything works offline. Nothing in the package downloads, sends coordinates, needs an account, tunes a radio or keys a transmitter.

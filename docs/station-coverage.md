@@ -1,0 +1,83 @@
+# Shared station and workspace coverage
+
+[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/26)
+
+Extend the station, shared UI and gateway. Keep low-latency polling outside the renderer. Route device access through one station owner and enforce opt-in network access, loopback defaults, explicit consent for location sharing and manual override. The [radio plan](fathomrig.md) governs promotion of native drivers.
+
+These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
+
+## Workspace and local operation
+
+- [ ] **F001** Provide first-run and upgrade instructions, Windows x86 and x64 installation, universal macOS images and archives, Linux desktop and ARM packages and portable startup. Record unsupported legacy systems explicitly.
+- [ ] **F002** Guide initial station and decoder setup. Show active instance, frequency, band, mode, local or UTC clock, last counterpart, report, entity, distance and bearing.
+- [ ] **F003** Show waiting, receive, decode, transmit, connected, closed and ignored states per radio and time since last message. Make source selection explicit.
+- [ ] **F004** Graph activity per band for the current mode and grid, optionally include neighbors, distinguish two reporting networks, show exact counts and detach the chart.
+- [ ] **F005** Link heard calls, heard entities, QSO and QSL totals to their lists. Clear live history separately from unloading logs. Show active log restrictions and reload without deleting files.
+- [ ] **F006** Allow panel hiding, left or right docking, section collapse, button rearrangement, resets, window toggles, focus and contextual alternate actions.
+- [ ] **F007** Show timestamped station, decoder, alert, upload and error events. Support floating, docked and waterfall presentations with optional automatic opening on errors.
+- [ ] **F008** Apply settings live where possible. Provide localized UI and restart cues, metric and imperial units, window styling, retro and seasonal palettes, high contrast, color-safe and night themes.
+- [ ] **F009** Provide printable shortcut discovery for every map layer, view memory, window, roster, alert script, log import, mute, tracking and offline action. Suppress action keys during editing and preserve clipboard shortcuts.
+- [ ] **F010** Zoom and reset each window, restore position and size, and copy and save a main-window PNG in one action.
+- [ ] **F011** Disable network activity through one offline switch. Keep local logs, bundled geography, local radio and replay available and show which features need connectivity.
+- [ ] **F012** Select audio output, media volume, speech voice and speed and logged-contact sound. Warn on device changes and support global mute and preview.
+- [ ] **F013** Provide searchable in-app help, persistent reading position, data-folder access, diagnostic messages, component versions and a redacted support report.
+- [ ] **F014** Isolate settings, logs, ports, media and window state for named instances. Prevent accidental duplicate launches and offer console diagnostics.
+- [ ] **F015** Offer update notification, manual download, optional background checks and install-and-restart with saved state and OS-compatible packages. Allow automatic downloads to be disabled.
+
+## Casting and secondary displays
+
+- [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets.
+- [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects.
+- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown.
+- [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K.
+
+## Station, radio and motion
+
+- [ ] **F020** Manage named primary and linked secondary VFOs across multiple radios. Add, reorder, remove, connect and show status while keeping polling independent of redraws.
+- [ ] **F021** Tune by digit, wheel, keyboard or direct entry and choose bands, frequency, mode, data sideband, offsets and forced VFO addressing. Preserve settings per radio.
+- [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity.
+- [ ] **F023** Handle dual-band main and sub receivers, band conflicts and safe restoration. Prevent swaps during transmit and restore the previous selection after a supervised operation.
+- [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable.
+- [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
+- [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss.
+- [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting.
+- [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop.
+- [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status.
+- [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled.
+- [ ] **F031** Compare GPS or broadcast UTC to system time. Offer explicit clock correction with permission prompts, latency warnings and a record of the result.
+
+## Network audio and gateways
+
+- [ ] **F032** Manage at least eight named input or output streams with discovery, enablement, status, sample rate, stereo and channel selection alongside sound devices.
+- [ ] **F033** Receive and send VBAN streams by address, port and stream name. Validate matching formats and report missing senders.
+- [ ] **F034** Support RTP audio with explicit format and multicast or unicast configuration, session discovery and optional announcements.
+- [ ] **F035** Provide configurable simple TCP audio sources and sinks for compatible sound servers. Warn about unauthenticated transport and require trusted endpoints.
+- [ ] **F036** Route network radio audio in both directions, compensate clock drift, flag gaps, recover from missing packets and explain firewall requirements.
+- [ ] **F037** Forward decoder datagrams to multiple named or numeric destinations, including companion clocks, dashboards and other instances. Prevent loops and expose last activity.
+
+## Supervised transmit hardware
+
+- [ ] **F038** Provide a separate station-owned output adapter for PlutoSDR and Pluto+ over USB or network. Require explicit gain, frequency and output review, supervised lease, watchdog and independent stop. Keep SDR receive-only.
+- [ ] **F039** Support CAT, VOX, DTR, RTS and no-key selections where appropriate. Prevent conflicting control lines, restore prior VFO choices and release on cancellation or shutdown.
+
+## Setup and recovery
+
+- [ ] **F040** Set a standalone callsign, grid and elevation. Show which connected source supplies each override and fall back to the stored identity on disconnect.
+- [ ] **F041** Target at least 13 interface languages including both Chinese scripts and at least 29 independently designed themes. Include OLED, reduced-color, monochrome and night options across all panels.
+- [ ] **F042** Test release channels separately for current and legacy desktop systems, x86 and x64, ARM32 and ARM64. Offer installers, portable archives, disk images, Debian, RPM, APK, Arch and AppImage where supported. Track unsupported targets as gaps.
+- [ ] **F043** Import local decoder address and port after confirmation. Validate host resolution, reject forwarding back to the input and test a companion display updating its DX location and propagation view.
+- [ ] **F044** Control speech pitch, speed, volume and phonetic spelling of calls and grids. Keep notifications away from transmit audio and show when an output has changed.
+- [ ] **F045** Support eight ordered VFO slots, link dependent VFOs, prevent conflicting serial selection and changes while connected and clear dependent decoder bindings on removal.
+- [ ] **F046** Use a short adaptive jitter buffer and silence of matching duration for missing numbered packets. Test sample continuity and image geometry with unequal clocks.
+- [ ] **F047** Read NMEA passively, debounce locator changes for about ten seconds and require fresh authorization for every time adjustment. Refuse gross date errors.
+
+## Service continuity
+
+- [ ] **F048** Keep live decodes, map, local log, confirmation progress, alerts and operating context accessible as one workspace. Support field startup without an account or internet and recover after service outages.
+- [ ] **F049** Route individual service permissions through a single connectivity control. Disable background traffic and refresh source status on reconnect without re-sending observations.
+- [ ] **F050** Choose signed or 0–360 degree azimuth, overlap and stop positions. Test shortest safe turns, impossible targets, elevation clipping and missing feedback.
+- [ ] **F051** Calibrate serial time delay against known UTC, retain the correction and display uncertainty before any user-approved clock adjustment.
+
+## Acceptance exercise
+
+Use two fake radios, a stale device and a slow display. Reject an out-of-limits aim, interrupt the stream, then revoke access. Check that UI recovery never replays an equipment command. Disable networking, restart and verify no connection attempts, including discovery and updates.
