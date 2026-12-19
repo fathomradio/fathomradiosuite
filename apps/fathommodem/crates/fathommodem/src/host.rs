@@ -8,6 +8,7 @@
 //! on any profile, and `rx` reads one back, listening for every profile
 //! at once; neither keys a radio.
 
+use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
@@ -199,21 +200,30 @@ fn decode_workers(args: &ServeArgs, single_thread: bool) -> usize {
     }
 }
 
+/// Writes one line of the serve banner to stdout. Nobody may be reading it
+/// any more (a pipe whose reader has gone), and that must not stop the modem,
+/// so a failed write is dropped.
+fn say(line: std::fmt::Arguments) {
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 fn print_ports(server: &server::Server, bind: IpAddr) {
     if !bind.is_loopback() {
-        eprintln!(
+        // Like stdout, stderr may be a pipe nobody reads.
+        let _ = writeln!(
+            std::io::stderr(),
             "warning: listening on {bind}, so other machines on the network can use this modem"
         );
     }
     for p in server.ports() {
-        println!(
+        say(format_args!(
             "{}: command {}, data {}, KISS {}, native {}",
             p.call.as_str(),
             p.command,
             p.data.port(),
             p.kiss.port(),
             p.native.port()
-        );
+        ));
     }
 }
 
@@ -264,15 +274,15 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     };
     let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
-    println!("{}", radio.summary);
-    println!(
+    say(format_args!("{}", radio.summary));
+    say(format_args!(
         "the radio transmits when a client asks{}; Ctrl-C stops and unkeys it",
         if args.no_listen {
             ""
         } else {
             " and to answer stations that call"
         }
-    );
+    ));
     // Keep rigctld running as long as the server.
     let _rigctld = radio.rigctld;
     server.wait();
@@ -328,14 +338,14 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     };
     let server = server::start(config).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
-    println!(
+    say(format_args!(
         "simulated channel: {}, SNR {} dB, {}x real time; no radio is keyed",
         args.channel
             .to_possible_value()
             .map_or(String::new(), |v| v.get_name().to_string()),
         args.snr_db,
         args.speed
-    );
+    ));
     server.wait();
     Ok(())
 }
