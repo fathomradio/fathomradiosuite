@@ -79,7 +79,7 @@ The window from [shared-ui-spec.md](shared-ui-spec.md).
 
 Acceptance: logging, search, and ADIF import and export work in the window with the network disabled, and the theme tokens match the spec.
 
-Status: the window, the entry line, the dupe check, search, the key reference, settings and ADIF import and export are built in `src-tauri/` and `web/`. Still open: peer status dots, profile editing in the window, and the spot and QSY keys, which wait for the bus connection.
+Status: the window, the entry line, the dupe check, search, the key reference, settings, ADIF import and export, the station bus link (peer dots, the radio's dial, contacts from other apps, bus spots and the QSY keys) are built in `src-tauri/` and `web/`. Still open: profile editing in the window, and award highlights on spots, which need a `WorkedSet` from the log.
 
 ## Phase 3 — Activities
 

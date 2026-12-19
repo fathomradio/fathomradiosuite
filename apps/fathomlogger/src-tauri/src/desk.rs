@@ -12,6 +12,7 @@ use fathomlogger_core::{
     Saved, SourceKey, StationProfile, UtcDate, UtcTime, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
+use fathomlogger_ipc::{Ingested, SuiteEvent};
 use serde::Serialize;
 
 /// Contacts read for the dupe check: enough for any dupe window in a run.
@@ -22,11 +23,14 @@ pub struct Desk {
     path: PathBuf,
 }
 
-pub fn now() -> (UtcDate, UtcTime) {
-    let ms = SystemTime::now()
+pub fn now_ms() -> i64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64);
-    utc_from_ms(ms).expect("the system clock is after 1970")
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+pub fn now() -> (UtcDate, UtcTime) {
+    utc_from_ms(now_ms()).expect("the system clock is after 1970")
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -260,6 +264,49 @@ impl Desk {
             .map_err(err)?
             .iter()
             .map(Row::from)
+            .collect())
+    }
+
+    /// Store a contact another app put on the bus, once under its event id
+    /// or fingerprint. Returns what to tell the operator, or `None` for any
+    /// other event and for a replay that changed nothing.
+    pub fn ingest(&self, event: &SuiteEvent) -> Option<String> {
+        let outcome =
+            fathomlogger_ipc::ingest(event, |key, qso| self.logbook.insert_qso_once(key, qso))?;
+        match outcome {
+            Ingested::Stored { call, .. } => Some(format!("Stored {call} from the bus")),
+            Ingested::Filled { call, .. } => Some(format!("Completed {call} from the bus")),
+            Ingested::Replay { .. } => None,
+            Ingested::HeldForReview { call, .. } => Some(format!(
+                "{call} arrived again with different details; held for review"
+            )),
+            Ingested::Rejected { reason } => {
+                Some(format!("A contact from the bus was refused: {reason}"))
+            }
+        }
+    }
+
+    /// For each `(call, Hz, mode)`, whether it is a dupe at `at`, by the same
+    /// rule as the entry line.
+    pub fn dupes(
+        &self,
+        spots: &[(String, u64, String)],
+        at: (UtcDate, UtcTime),
+    ) -> Result<Vec<bool>, String> {
+        let recent = self.recent_for_dupes()?;
+        Ok(spots
+            .iter()
+            .map(|(call, freq_hz, mode)| {
+                let line = EntryLine {
+                    call: call.clone(),
+                    freq_hz: Some(*freq_hz),
+                    mode: mode.clone(),
+                    ..EntryLine::default()
+                };
+                check_entry(&line, &recent, at, DEFAULT_DUPE_MINUTES)
+                    .dupe_of
+                    .is_some()
+            })
             .collect())
     }
 

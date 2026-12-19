@@ -161,4 +161,4 @@ Do not fork the tokens locally "just for the logger". A logger-only color is a b
 
 ## What this spec does not include yet
 
-The Tauri project is in `src-tauri/` and the React tree in `web/` ([roadmap.md](roadmap.md) Phase 2). The peer status dots and the spot keys are not wired yet; they need the bus connection.
+The Tauri project is in `src-tauri/` and the React tree in `web/` ([roadmap.md](roadmap.md) Phase 2).

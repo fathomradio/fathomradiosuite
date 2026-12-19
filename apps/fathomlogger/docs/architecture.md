@@ -199,7 +199,9 @@ This is a general engine. A named contest in a later phase is a `ContestRules` v
 
 `Aggregator` merges feeds that do not know about each other.
 
-A new spot matches an existing row when the call is the same, the frequencies are within the tolerance (default 1 kHz), and the times are within the window (default 10 minutes). The row keeps every `SpotSource` (`TelnetDxCluster`, `Rbn`, `Pota`, `Sota`, `PskReporter`), increments a count, and keeps the newest payload. A spot outside the window or more than the tolerance away is a new row.
+A new spot matches an existing row when the call is the same, the frequencies are within the tolerance (default 1 kHz), and the times are within the window (default 10 minutes). The row keeps every `SpotSource` (`Suite`, `TelnetDxCluster`, `Rbn`, `Pota`, `Sota`, `PskReporter`), increments a count, and keeps the newest payload. A spot outside the window or more than the tolerance away is a new row.
+
+`expire` drops rows last heard more than the window ago.
 
 `needs_for` compares the spot's entity, state, grid, zone, IOTA, and park with a `WorkedSet`. A missing slot is a `NeedKind`. The entry line turns that into the amber highlight. `AggregatedSpot::qsy` is the one-click request: frequency, mode, and call. Delivering it is a `SuiteEvent::Qsy`, not a serial write from the spot thread.
 
@@ -323,7 +325,17 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 
 `check_entry` runs on every keystroke. It returns the band, the problems by field, and the stored contact that makes the line a dupe: the same call, band and mode within `DEFAULT_DUPE_MINUTES` (30). `build_qso` fills station call, operator, grid, power and activation from the default profile; a reference typed on the line wins. `log_entry` stores the contact with `insert_qso_once` under its fingerprint, so a later import of the exported file leaves one record. A dupe is refused until the operator presses Enter a second time.
 
-`web/` is the React tree. Run in a browser without Tauri, `api.ts` falls back to an in-memory preview backend and the top bar says **Preview**; nothing is saved.
+`bus.rs` keeps the window's link to the station on loopback (`station_addr()`, 127.0.0.1:7311 by default). It connects at startup and retries every 2 s; without a station the window works as before and the peer dots stay muted. On the link it:
+
+- Stores each `qso_logged` through `Desk::ingest`, the same `ingest` and source keys as `fathomlogger listen`, so a replay or a contact also stored by `listen` leaves one record. The page hears `logged` and refreshes the log.
+- Sends `diagnostics_request` every 5 s, when the station speaks API 1.1, and shows the other clients in `StationReport::clients` as the top bar's peer dots. The station does not relay other clients' hellos, so this is how the window learns who is there.
+- Takes the dial from `rig_state` and staleness from `cat_health`. When a radio is open (`radio` is not `none`) and the reading is not stale, the entry line's frequency and mode come from it and become read-only; its owner gets the amber ring.
+- Puts `spot` events into an `Aggregator` as `SpotSource::Suite`, only while the operator has turned bus spots on in the drawer (off by default, remembered in the page). Rows older than 30 minutes go; each row is marked a dupe by the entry line's rule.
+- Sends `qsy` for Ctrl+Enter on a spot, only when a radio is open. With none, the page copies the call, frequency and mode into the entry line and nothing is sent.
+
+It sends nothing else after its hello: no claim, no dial or split request, no PTT. On exit it sends `bye`.
+
+`web/` is the React tree. Run in a browser without Tauri, `api.ts` falls back to an in-memory preview backend and the top bar says **Preview**; nothing is saved. The preview pretends FathomCW is on the bus with no radio open, and offers three fictional spots when bus spots are on.
 
 ## What the shell is allowed to do
 

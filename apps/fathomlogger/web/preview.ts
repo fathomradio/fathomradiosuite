@@ -4,6 +4,7 @@
 // the logbook in the window is the authority.
 
 import type { Backend, Check, Logged, Problem, Row } from "./api.ts"
+import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency } from "./entry.ts"
 
@@ -31,9 +32,42 @@ function band(hz: number | null): string | null {
   return BANDS.find(([, lo, hi]) => hz >= lo && hz <= hi)?.[0] ?? null
 }
 
+/**
+ * The preview's pretend station: FathomCW is on the bus and no radio is open,
+ * so a QSY copies the frequency. Spots are fictional calls.
+ */
+function previewSpots(at: number): SpotRow[] {
+  const spot = (call: string, freqHz: number, band: string, mode: string, ago: number, comment: string): SpotRow => ({
+    call,
+    freqHz,
+    mhz: formatFrequency(freqHz),
+    band,
+    mode,
+    sources: ["suite"],
+    reporter: "fathomcw",
+    comment,
+    heardMs: at - ago * 1000,
+    dupe: false,
+  })
+  return [
+    spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA"),
+    spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"),
+    spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"),
+  ]
+}
+
 export function previewBackend(now: () => Date = () => new Date()): Backend {
   const rows: (Row & { at: number })[] = []
   let next = 1
+  let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
+  const busListeners = new Set<(view: BusView) => void>()
+  const showBus = () => {
+    const spots = bus.spotsOn
+      ? bus.spots.map((s) => ({ ...s, dupe: !!dupeOf({ call: s.call, freqHz: s.freqHz, mode: s.mode }) }))
+      : []
+    bus = { ...bus, spots }
+    busListeners.forEach((listen) => listen(bus))
+  }
 
   function problems(line: EntryFields): Problem[] {
     const out: Problem[] = []
@@ -46,7 +80,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return out
   }
 
-  function dupeOf(line: EntryFields): Row | null {
+  function dupeOf(line: Pick<EntryFields, "call" | "freqHz" | "mode">): Row | null {
     const b = band(line.freqHz)
     const t = now().getTime()
     return (
@@ -94,6 +128,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         comment: line.comment.trim(),
       }
       rows.unshift(row)
+      showBus()
       return { kind: "saved", row }
     },
     async search(query, limit = 200) {
@@ -104,5 +139,16 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     importAdif: async () => "Import works in the window, not the preview",
     exportAdif: async () => "Export works in the window, not the preview",
+    busView: async () => bus,
+    async onBus(listen) {
+      busListeners.add(listen)
+      return () => busListeners.delete(listen)
+    },
+    onLogged: async () => () => {},
+    async setBusSpots(on) {
+      bus = { ...bus, spotsOn: on, spots: on ? previewSpots(now().getTime()) : [] }
+      showBus()
+    },
+    qsy: async () => "copied",
   }
 }

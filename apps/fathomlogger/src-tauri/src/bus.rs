@@ -1,0 +1,627 @@
+//! The window's link to the station bus, on loopback only.
+//!
+//! The link reads: who else is on the bus, the radio's dial, spots, and
+//! contacts other apps hand to the logbook. It sends three things: the hello,
+//! a diagnostics request every few seconds to learn who is connected (the
+//! station does not relay other clients' hellos), and a QSY when the operator
+//! presses Ctrl+Enter on a spot and a radio is there to tune. It never asks
+//! for the transmit lease or keys the radio.
+//!
+//! [`Bus`] is the state, kept free of sockets so it can be tested alone.
+//! [`run`] is the thread that feeds it.
+
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fathomlogger_core::{mhz_string, Band, WorkedSet};
+use fathomlogger_ipc::{
+    spot_evidence, station_at, ApiVersion, Session, StationLink, SuiteEvent, SuitePeer,
+};
+use fathomlogger_spots::{Aggregator, Spot, SpotSource};
+use serde::Serialize;
+
+use crate::desk::{self, Desk};
+
+/// How long to wait before trying an absent or dropped station again.
+const RETRY: Duration = Duration::from_secs(2);
+/// How often to ask the station who is connected.
+const DIAGNOSTICS_EVERY: Duration = Duration::from_secs(5);
+const TICK: Duration = Duration::from_millis(250);
+/// A spot leaves the list this long after it was last heard.
+pub const SPOT_WINDOW_MS: i64 = 30 * 60_000;
+/// Two spots of one call this close together are one row.
+const SPOT_TOLERANCE_HZ: u64 = 1_000;
+/// Rows shown, newest first.
+const MAX_SPOTS: usize = 200;
+/// The client id in our hello, which the diagnostics request repeats.
+const CLIENT: &str = "fathomlogger";
+
+/// What the top bar and the spot pane show.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusView {
+    /// The station answered our hello.
+    pub connected: bool,
+    /// Other apps on the bus, such as `fathomcw`. The logger and the station
+    /// itself are left out.
+    pub peers: Vec<String>,
+    /// The app that owns a radio, or none when no radio is open.
+    pub owner: Option<String>,
+    pub rig: Option<RigView>,
+    /// Bus spots are a source like any other: off until the operator turns them on.
+    pub spots_on: bool,
+    pub spots: Vec<SpotRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RigView {
+    pub freq_hz: u64,
+    pub mode: String,
+    /// The station says the reading is too old to fill a contact.
+    pub stale: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotRow {
+    pub call: String,
+    pub freq_hz: u64,
+    pub mhz: String,
+    pub band: Option<String>,
+    pub mode: String,
+    /// `suite`, `cluster` and so on, one per source that reported it.
+    pub sources: Vec<String>,
+    /// Who heard it: the app on the bus, or a cluster spotter.
+    pub reporter: String,
+    pub comment: String,
+    pub heard_ms: i64,
+    /// Worked on this band and mode inside the dupe window.
+    pub dupe: bool,
+}
+
+/// What the page asks the link to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Qsy {
+        freq_hz: u64,
+        mode: Option<String>,
+        call: String,
+    },
+}
+
+/// What happened, for the page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Note {
+    View(BusView),
+    /// A contact from another app was stored or completed. The text says how.
+    Logged(String),
+}
+
+#[derive(Debug)]
+pub struct Bus {
+    view: BusView,
+    spots: Aggregator,
+    cat_stale: bool,
+}
+
+impl Bus {
+    pub fn new(spots_on: bool) -> Self {
+        Self {
+            view: BusView {
+                spots_on,
+                ..BusView::default()
+            },
+            spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
+            cat_stale: false,
+        }
+    }
+
+    pub fn view(&self) -> &BusView {
+        &self.view
+    }
+
+    /// Whether a QSY has a radio to tune.
+    pub fn can_qsy(&self) -> bool {
+        self.view.connected && self.view.owner.is_some()
+    }
+
+    /// The station answered, or went away. Going away forgets who was there
+    /// and the dial, but keeps the spots until they age out.
+    pub fn set_connected(&mut self, connected: bool) {
+        self.view.connected = connected;
+        if !connected {
+            self.view.peers.clear();
+            self.view.owner = None;
+            self.view.rig = None;
+            self.cat_stale = false;
+        }
+    }
+
+    /// Turn bus spots on or off. Off empties the list.
+    pub fn set_spots(&mut self, on: bool) {
+        self.view.spots_on = on;
+        if !on {
+            self.spots = Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ);
+            self.view.spots.clear();
+        }
+    }
+
+    /// Take in one event that arrived at `now_ms`. True when the view changed.
+    /// Spots come back with `dupe` false; [`Bus::mark_dupes`] fills it.
+    pub fn apply(&mut self, event: &SuiteEvent, now_ms: i64) -> bool {
+        let before = self.view.clone();
+        match event {
+            SuiteEvent::RigState { snapshot } => {
+                let open = snapshot.radio != "none" && snapshot.freq_hz > 0;
+                self.view.owner = open.then(|| snapshot.owner.as_str().to_string());
+                self.view.rig = open.then(|| RigView {
+                    freq_hz: snapshot.freq_hz,
+                    mode: snapshot.mode.clone(),
+                    stale: self.cat_stale,
+                });
+            }
+            SuiteEvent::CatHealth { health } => {
+                self.cat_stale = health.stale || !health.answering;
+                if let Some(rig) = &mut self.view.rig {
+                    rig.stale = self.cat_stale;
+                }
+            }
+            SuiteEvent::Diagnostics { report } => {
+                let mut peers: Vec<String> = report
+                    .clients
+                    .iter()
+                    .map(|c| c.peer)
+                    .filter(|p| !matches!(p, SuitePeer::FathomLogger | SuitePeer::Station))
+                    .map(|p| p.as_str().to_string())
+                    .collect();
+                peers.sort();
+                peers.dedup();
+                self.view.peers = peers;
+            }
+            SuiteEvent::Spot { spot } if self.view.spots_on => {
+                let Ok(heard) = spot_evidence(spot, now_ms) else {
+                    return false;
+                };
+                self.spots.ingest(
+                    Spot {
+                        source: SpotSource::Suite,
+                        spotter: heard.reporter,
+                        call: heard.call,
+                        freq_hz: heard.freq_hz,
+                        mode: heard.mode,
+                        comment: spot.comment.clone(),
+                        spotted_at_ms: heard.heard_at_ms,
+                        dxcc: None,
+                        state: None,
+                        grid: heard.grid,
+                        cqz: None,
+                        iota: None,
+                        park: None,
+                    },
+                    &WorkedSet::default(),
+                );
+                self.refresh_spots(now_ms);
+            }
+            _ => {}
+        }
+        self.view != before
+    }
+
+    /// Drop spots older than the window. True when any went.
+    pub fn expire(&mut self, now_ms: i64) -> bool {
+        if self.spots.expire(now_ms) == 0 {
+            return false;
+        }
+        self.refresh_spots(now_ms);
+        true
+    }
+
+    /// Mark the spots worked inside the dupe window, one flag per row in order.
+    pub fn mark_dupes(&mut self, dupes: &[bool]) {
+        for (row, dupe) in self.view.spots.iter_mut().zip(dupes) {
+            row.dupe = *dupe;
+        }
+    }
+
+    fn refresh_spots(&mut self, now_ms: i64) {
+        self.spots.expire(now_ms);
+        let mut rows: Vec<SpotRow> = self
+            .spots
+            .spots()
+            .iter()
+            .map(|row| SpotRow {
+                call: row.spot.call.as_str().to_string(),
+                freq_hz: row.spot.freq_hz,
+                mhz: mhz_string(row.spot.freq_hz),
+                band: Band::from_hz(row.spot.freq_hz).map(|b| b.as_adif().to_string()),
+                mode: row
+                    .spot
+                    .mode
+                    .as_ref()
+                    .map_or(String::new(), |m| m.as_adif().to_string()),
+                sources: row.sources.iter().map(|s| source_name(*s).into()).collect(),
+                reporter: row.spot.spotter.clone(),
+                comment: row.spot.comment.clone(),
+                heard_ms: row.spot.spotted_at_ms,
+                dupe: false,
+            })
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.heard_ms));
+        rows.truncate(MAX_SPOTS);
+        self.view.spots = rows;
+    }
+}
+
+fn source_name(source: SpotSource) -> &'static str {
+    match source {
+        SpotSource::Suite => "suite",
+        SpotSource::TelnetDxCluster => "cluster",
+        SpotSource::Rbn => "rbn",
+        SpotSource::Pota => "pota",
+        SpotSource::Sota => "sota",
+        SpotSource::PskReporter => "pskreporter",
+    }
+}
+
+/// Fill the spot rows' dupe flags from the logbook.
+fn mark_dupes(bus: &mut Bus, desk: &Desk) {
+    let spots: Vec<_> = bus
+        .view
+        .spots
+        .iter()
+        .map(|s| (s.call.clone(), s.freq_hz, s.mode.clone()))
+        .collect();
+    if let Ok(flags) = desk.dupes(&spots, desk::now()) {
+        bus.mark_dupes(&flags);
+    }
+}
+
+fn lock(bus: &Mutex<Bus>) -> std::sync::MutexGuard<'_, Bus> {
+    bus.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Send every waiting request. False when the session failed.
+fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
+    loop {
+        match requests.try_recv() {
+            Ok(Request::Qsy {
+                freq_hz,
+                mode,
+                call,
+            }) => {
+                let qsy = SuiteEvent::Qsy {
+                    freq_hz,
+                    mode,
+                    call,
+                };
+                if session.send(&qsy).is_err() {
+                    return false;
+                }
+            }
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => return true,
+        }
+    }
+}
+
+/// Keep a link to the station at `addr` until `stop` is set. Contacts from
+/// other apps go into the logbook through `desk`. `notify` hears every change.
+pub fn run(
+    addr: SocketAddr,
+    bus: Arc<Mutex<Bus>>,
+    requests: Receiver<Request>,
+    desk: Arc<Desk>,
+    stop: Arc<AtomicBool>,
+    notify: impl Fn(Note),
+) {
+    assert!(addr.ip().is_loopback(), "the station must be on loopback");
+    let show = |bus: &Bus| notify(Note::View(bus.view().clone()));
+    while !stop.load(Ordering::Relaxed) {
+        if let Ok(StationLink::Live(mut session)) = station_at(addr) {
+            {
+                let mut b = lock(&bus);
+                b.set_connected(true);
+                show(&b);
+            }
+            // A 1.0 station has no diagnostics, so its peers stay unknown.
+            let diagnostics = session.peer_api().supports(ApiVersion::DIAGNOSTICS);
+            let mut asked: Option<Instant> = None;
+            loop {
+                if !send_requests(&mut session, &requests) {
+                    break;
+                }
+                if stop.load(Ordering::Relaxed) {
+                    let _ = session.send(&SuiteEvent::Bye {
+                        client: CLIENT.into(),
+                    });
+                    break;
+                }
+                if diagnostics && asked.is_none_or(|t| t.elapsed() >= DIAGNOSTICS_EVERY) {
+                    let ask = SuiteEvent::DiagnosticsRequest {
+                        client: CLIENT.into(),
+                    };
+                    if session.send(&ask).is_err() {
+                        break;
+                    }
+                    asked = Some(Instant::now());
+                }
+                let event = match session.recv_timeout(TICK) {
+                    Ok(Some(event)) => event,
+                    Ok(None) => {
+                        let mut b = lock(&bus);
+                        if b.expire(desk::now_ms()) {
+                            show(&b);
+                        }
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                if let Some(said) = desk.ingest(&event) {
+                    notify(Note::Logged(said));
+                }
+                let mut b = lock(&bus);
+                if b.apply(&event, desk::now_ms()) {
+                    if matches!(event, SuiteEvent::Spot { .. }) {
+                        mark_dupes(&mut b, &desk);
+                    }
+                    show(&b);
+                }
+            }
+            let mut b = lock(&bus);
+            b.set_connected(false);
+            show(&b);
+        }
+        // Absent or dropped: wait, but notice a stop quickly.
+        let until = Instant::now() + RETRY;
+        while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+            thread::sleep(TICK);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathomlogger_ipc::{
+        CatHealth, ClientReport, QsoNotice, RigSnapshot, Server, SpotNotice, StationReport,
+    };
+    use std::sync::mpsc;
+
+    fn spot(call: &str, freq_hz: u64, utc_ms: i64) -> SuiteEvent {
+        SuiteEvent::Spot {
+            spot: SpotNotice {
+                call: call.into(),
+                freq_hz,
+                mode: "CW".into(),
+                snr: 12,
+                grid: String::new(),
+                comment: "CQ".into(),
+                peer: SuitePeer::FathomCw,
+                event_id: String::new(),
+                utc_ms: Some(utc_ms),
+            },
+        }
+    }
+
+    fn report(peers: &[SuitePeer]) -> SuiteEvent {
+        let client = |peer: &SuitePeer| ClientReport {
+            client: peer.as_str().into(),
+            peer: *peer,
+            version: "0".into(),
+            api: ApiVersion::CURRENT,
+        };
+        SuiteEvent::Diagnostics {
+            report: Box::new(StationReport {
+                api: ApiVersion::CURRENT,
+                version: "0".into(),
+                uptime_ms: 0,
+                armed: false,
+                max_key_ms: 0,
+                watchdog_trips: 0,
+                radio_reason: String::new(),
+                cat: CatHealth::default(),
+                rig: RigSnapshot::default(),
+                lease: None,
+                clients: peers.iter().map(client).collect(),
+                audio: Vec::new(),
+                audio_fault: None,
+            }),
+        }
+    }
+
+    fn rig(radio: &str, freq_hz: u64) -> SuiteEvent {
+        SuiteEvent::RigState {
+            snapshot: RigSnapshot {
+                owner: SuitePeer::Station,
+                freq_hz,
+                mode: "CW".into(),
+                radio: radio.into(),
+                ..RigSnapshot::default()
+            },
+        }
+    }
+
+    #[test]
+    fn peers_rig_and_spots_follow_the_events() {
+        let mut bus = Bus::new(false);
+        bus.set_connected(true);
+        assert!(bus.apply(
+            &report(&[
+                SuitePeer::FathomLogger,
+                SuitePeer::FathomCw,
+                SuitePeer::FathomCw,
+                SuitePeer::FathomDigital
+            ]),
+            0
+        ));
+        assert_eq!(bus.view().peers, ["fathomcw", "fathomdigital"]);
+
+        // No radio open: nothing to tune.
+        bus.apply(&rig("none", 0), 0);
+        assert!(!bus.can_qsy());
+        assert!(bus.apply(&rig("rigctld", 14_025_000), 0));
+        assert!(bus.can_qsy());
+        assert_eq!(bus.view().owner.as_deref(), Some("fathom-stationd"));
+        let stale = SuiteEvent::CatHealth {
+            health: CatHealth {
+                radio: "rigctld".into(),
+                answering: false,
+                last_answer_ms: None,
+                stale: true,
+            },
+        };
+        assert!(bus.apply(&stale, 0));
+        assert!(bus.view().rig.as_ref().unwrap().stale);
+
+        // Spots are off by default.
+        assert!(!bus.apply(&spot("K1ABC", 14_025_000, 1_000), 1_000));
+        assert!(bus.view().spots.is_empty());
+        bus.set_spots(true);
+        assert!(bus.apply(&spot("K1ABC", 14_025_000, 1_000), 1_000));
+        assert!(bus.apply(&spot("K1ABC", 14_025_300, 2_000), 2_000));
+        assert!(bus.apply(&spot("W1AMXY", 7_030_000, 3_000), 3_000));
+        let spots = &bus.view().spots;
+        assert_eq!(spots.len(), 2);
+        assert_eq!(spots[0].call, "W1AMXY");
+        assert_eq!(spots[1].freq_hz, 14_025_300);
+        assert_eq!(spots[1].band.as_deref(), Some("20M"));
+        assert_eq!(spots[1].sources, ["suite"]);
+        assert_eq!(spots[1].reporter, "fathomcw");
+
+        assert!(bus.expire(1_000 + SPOT_WINDOW_MS + 1_500));
+        assert_eq!(bus.view().spots.len(), 1);
+
+        bus.set_connected(false);
+        assert!(bus.view().peers.is_empty() && bus.view().rig.is_none());
+        assert!(!bus.can_qsy());
+        bus.set_spots(false);
+        assert!(bus.view().spots.is_empty());
+    }
+
+    fn welcome(server: &Server) -> Session {
+        let mut session = server.accept().unwrap();
+        let hello = session.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(hello, Some(SuiteEvent::Hello { .. })), "{hello:?}");
+        session
+            .send(&SuiteEvent::Welcome {
+                version: fathomlogger_ipc::VERSION.into(),
+                api: Some(ApiVersion::CURRENT),
+            })
+            .unwrap();
+        session
+    }
+
+    fn wait_for(notes: &Receiver<Note>, what: impl Fn(&Note) -> bool) -> Note {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(note) = notes.recv_timeout(Duration::from_millis(100)) {
+                if what(&note) {
+                    return note;
+                }
+            }
+        }
+        panic!("timed out waiting for a note");
+    }
+
+    #[test]
+    fn the_link_stores_contacts_shows_peers_and_only_sends_qsy() {
+        let dir = std::env::temp_dir().join(format!("fathomlogger-bus-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let desk = Arc::new(Desk::open(&dir.join("log.sqlite")).unwrap());
+        let server = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = server.local_addr().unwrap();
+        let bus = Arc::new(Mutex::new(Bus::new(true)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (requests, asked) = mpsc::channel();
+        let (tell, notes) = mpsc::channel();
+        let link = {
+            let (bus, desk, stop) = (bus.clone(), desk.clone(), stop.clone());
+            thread::spawn(move || {
+                run(addr, bus, asked, desk, stop, move |note| {
+                    let _ = tell.send(note);
+                })
+            })
+        };
+
+        let mut station = welcome(&server);
+        wait_for(&notes, |n| matches!(n, Note::View(v) if v.connected));
+        let first = station.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            matches!(first, Some(SuiteEvent::DiagnosticsRequest { .. })),
+            "{first:?}"
+        );
+        station.send(&report(&[SuitePeer::FathomCw])).unwrap();
+        station.send(&rig("rigctld", 14_025_000)).unwrap();
+        wait_for(
+            &notes,
+            |n| matches!(n, Note::View(v) if v.peers == ["fathomcw"] && v.owner.is_some()),
+        );
+
+        // Just now, so the spot below falls inside the dupe window.
+        let (date, time) = desk::now();
+        let contact = SuiteEvent::QsoLogged {
+            qso: QsoNotice {
+                call: "K1ABC".into(),
+                freq_hz: 14_025_000,
+                mode: "CW".into(),
+                grid: "FN31".into(),
+                time_on: format!("{} {}", date.to_adif(), time.to_adif()),
+                rst_sent: "599".into(),
+                rst_rcvd: "579".into(),
+                adif: String::new(),
+                event_id: "cw-1".into(),
+                utc_ms: Some(desk::now_ms()),
+            },
+        };
+        station.send(&contact).unwrap();
+        station.send(&contact).unwrap();
+        let said = wait_for(&notes, |n| matches!(n, Note::Logged(_)));
+        assert_eq!(said, Note::Logged("Stored K1ABC from the bus".into()));
+        // The replay changes nothing and says nothing.
+        station
+            .send(&spot("K1ABC", 14_025_000, desk::now_ms()))
+            .unwrap();
+        let Note::View(view) = wait_for(
+            &notes,
+            |n| matches!(n, Note::View(v) if !v.spots.is_empty()),
+        ) else {
+            unreachable!()
+        };
+        assert_eq!(desk.search("K1ABC", 10).unwrap().len(), 1);
+        // K1ABC was just worked on 20 m CW, so the spot is a dupe.
+        assert!(view.spots[0].dupe, "{view:?}");
+
+        requests
+            .send(Request::Qsy {
+                freq_hz: 14_025_000,
+                mode: Some("CW".into()),
+                call: "K1ABC".into(),
+            })
+            .unwrap();
+        // Everything the link sends: diagnostics requests, the QSY, then a bye.
+        let mut qsy = false;
+        let mut bye = false;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !bye && Instant::now() < deadline {
+            match station.recv_timeout(Duration::from_millis(200)) {
+                Ok(Some(SuiteEvent::DiagnosticsRequest { .. })) | Ok(None) => {}
+                Ok(Some(SuiteEvent::Qsy { freq_hz, call, .. })) => {
+                    assert_eq!((freq_hz, call.as_str()), (14_025_000, "K1ABC"));
+                    qsy = true;
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Ok(Some(SuiteEvent::Bye { .. })) => bye = true,
+                Ok(Some(other)) => panic!("the link sent {other:?}"),
+                Err(err) => panic!("the link hung up without a bye: {err}"),
+            }
+        }
+        link.join().unwrap();
+        assert!(qsy && bye);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

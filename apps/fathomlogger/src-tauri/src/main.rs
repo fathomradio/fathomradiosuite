@@ -1,38 +1,72 @@
 //! FathomLogger's window. The page asks; [`desk::Desk`] answers through the
-//! logbook thread. Nothing here opens a socket, a serial port or the radio.
+//! logbook thread. [`bus`] keeps a read-mostly link to the station on
+//! loopback. Nothing here opens a serial port or keys the radio.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bus;
 mod desk;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 
 use fathomlogger_core::EntryLine;
-use tauri::State;
+use serde::Serialize;
+use tauri::{Emitter, Manager, RunEvent, State};
 
+use bus::{Bus, BusView, Note, Request};
 use desk::{Check, Desk, Info, Logged, Row};
 
 /// Rows the log table shows when nothing is searched.
 const RECENT: usize = 200;
 
+struct Link {
+    bus: Arc<Mutex<Bus>>,
+    requests: Mutex<Sender<Request>>,
+    stop: Arc<AtomicBool>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Link {
+    fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
+        self.bus.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Qsy {
+    /// Sent to the station, which tunes the radio.
+    Sent,
+    /// No radio to tune: the page copies the frequency into the entry line.
+    Copied,
+}
+
 #[tauri::command]
-fn logbook_info(desk: State<'_, Desk>) -> Result<Info, String> {
+fn logbook_info(desk: State<'_, Arc<Desk>>) -> Result<Info, String> {
     desk.info()
 }
 
 #[tauri::command]
-fn check_entry(desk: State<'_, Desk>, line: EntryLine) -> Result<Check, String> {
+fn check_entry(desk: State<'_, Arc<Desk>>, line: EntryLine) -> Result<Check, String> {
     desk.check(&line, desk::now())
 }
 
 #[tauri::command]
-fn log_entry(desk: State<'_, Desk>, line: EntryLine, confirm_dupe: bool) -> Result<Logged, String> {
+fn log_entry(
+    desk: State<'_, Arc<Desk>>,
+    line: EntryLine,
+    confirm_dupe: bool,
+) -> Result<Logged, String> {
     desk.log(&line, confirm_dupe, desk::now())
 }
 
 #[tauri::command]
 fn search_log(
-    desk: State<'_, Desk>,
+    desk: State<'_, Arc<Desk>>,
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<Row>, String> {
@@ -40,37 +74,113 @@ fn search_log(
 }
 
 #[tauri::command]
-fn import_adif(desk: State<'_, Desk>, path: PathBuf) -> Result<String, String> {
+fn import_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
     desk.import(&path)
 }
 
 #[tauri::command]
-fn export_adif(desk: State<'_, Desk>, path: PathBuf) -> Result<String, String> {
+fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
     desk.export(&path)
+}
+
+#[tauri::command]
+fn bus_view(link: State<'_, Link>) -> BusView {
+    link.bus().view().clone()
+}
+
+#[tauri::command]
+fn set_bus_spots(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
+    let view = {
+        let mut bus = link.bus();
+        bus.set_spots(on);
+        bus.view().clone()
+    };
+    let _ = app.emit("bus", view);
+}
+
+/// Ctrl+Enter on a spot. Asks the station to tune when a radio is open;
+/// otherwise the page copies the frequency and nothing is sent.
+#[tauri::command]
+fn qsy(link: State<'_, Link>, freq_hz: u64, mode: Option<String>, call: String) -> Qsy {
+    if !link.bus().can_qsy() {
+        return Qsy::Copied;
+    }
+    let sent = link
+        .requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::Qsy {
+            freq_hz,
+            mode,
+            call,
+        });
+    if sent.is_ok() {
+        Qsy::Sent
+    } else {
+        Qsy::Copied
+    }
 }
 
 fn main() {
     let path = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
     let desk = match Desk::open(&path) {
-        Ok(desk) => desk,
+        Ok(desk) => Arc::new(desk),
         Err(err) => {
             eprintln!("cannot open the logbook: {err}");
             std::process::exit(1);
         }
     };
-    tauri::Builder::default()
+    let (requests, asked) = mpsc::channel();
+    let link = Link {
+        bus: Arc::new(Mutex::new(Bus::new(false))),
+        requests: Mutex::new(requests),
+        stop: Arc::new(AtomicBool::new(false)),
+        thread: Mutex::new(None),
+    };
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        .manage(desk)
+        .manage(desk.clone())
+        .manage(link)
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let link = app.state::<Link>();
+            let (bus, stop) = (link.bus.clone(), link.stop.clone());
+            let addr = fathomlogger_ipc::station_addr();
+            let thread = thread::spawn(move || {
+                bus::run(addr, bus, asked, desk, stop, |note| {
+                    let _ = match note {
+                        Note::View(view) => handle.emit("bus", view),
+                        Note::Logged(said) => handle.emit("logged", said),
+                    };
+                })
+            });
+            *link.thread.lock().unwrap_or_else(|p| p.into_inner()) = Some(thread);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             logbook_info,
             check_entry,
             log_entry,
             search_log,
             import_adif,
-            export_adif
+            export_adif,
+            bus_view,
+            set_bus_spots,
+            qsy
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("the window failed to start");
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            // Say goodbye to the station before the process ends.
+            let link = app.state::<Link>();
+            link.stop.store(true, Ordering::Relaxed);
+            let thread = link.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(thread) = thread {
+                let _ = thread.join();
+            }
+        }
+    });
 }
