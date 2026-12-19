@@ -88,6 +88,7 @@ mod tests {
                     let reply = match event {
                         SuiteEvent::Hello { .. } => SuiteEvent::Welcome {
                             version: "test".into(),
+                            api: None,
                         },
                         SuiteEvent::PttRequest { client, hold_ms } if transmit => {
                             SuiteEvent::PttGrant {
