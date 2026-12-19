@@ -14,6 +14,7 @@ mod contest;
 mod error;
 mod freq;
 mod grid;
+mod handoff;
 mod mode;
 mod qso;
 mod refs;
@@ -32,6 +33,10 @@ pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Mult
 pub use error::{DomainError, StoreError};
 pub use freq::{mhz_string, parse_mhz_to_hz};
 pub use grid::Grid;
+pub use handoff::{
+    draft_from_spot, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, RigReading, Saved,
+    SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
+};
 pub use mode::Mode;
 pub use qso::{Qso, QsoId};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};

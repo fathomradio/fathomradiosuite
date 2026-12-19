@@ -9,8 +9,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode, ParkRef, Qso,
-    QsoId, StationProfile, StoreError, SummitRef, UtcDate, UtcTime,
+    same_contact, search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode,
+    ParkRef, Qso, QsoId, Saved, SourceKey, StationProfile, StoreError, SummitRef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/001_init.sql"),
     include_str!("../sql/002_qso_creations.sql"),
     include_str!("../sql/003_activation.sql"),
+    include_str!("../sql/004_qso_sources.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -259,6 +260,46 @@ fn insert(conn: &Connection, qso: &Qso) -> Result<QsoId, StoreError> {
 impl LogbookStore for SqliteLogbook {
     fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
         insert(&self.conn, qso)
+    }
+
+    fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let found: Option<i64> = tx
+            .query_row(
+                "SELECT qso_id FROM qso_sources WHERE source_key = ?1",
+                params![key.as_str()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql)?;
+        let saved = match found {
+            Some(id) => {
+                let stored = tx
+                    .query_row(
+                        &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1"),
+                        params![id],
+                        qso_from_row,
+                    )
+                    .optional()
+                    .map_err(sql)?;
+                let differs = !stored.is_some_and(|s| same_contact(&s, qso));
+                Saved::AlreadyStored {
+                    id: QsoId(id),
+                    differs,
+                }
+            }
+            None => {
+                let id = insert(&tx, qso)?;
+                tx.execute(
+                    "INSERT INTO qso_sources (source_key, qso_id) VALUES (?1, ?2)",
+                    params![key.as_str(), id.0],
+                )
+                .map_err(sql)?;
+                Saved::Inserted(id)
+            }
+        };
+        tx.commit().map_err(sql)?;
+        Ok(saved)
     }
 
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
@@ -956,5 +997,95 @@ mod tests {
         assert_eq!(loaded.jobs()[0].state, SyncState::RetryWait);
         assert_eq!(loaded.jobs()[0].attempts, 1);
         assert_eq!(loaded.due(1_010), vec![id]);
+    }
+
+    #[test]
+    fn a_replayed_event_leaves_one_contact_across_reconnects_and_restarts() {
+        let file = TempDb::new();
+        let key = SourceKey::event("wsjtx-qso-00c0ffee00c0ffee").unwrap();
+        let first = file.open().insert_qso_once(&key, &sample()).unwrap();
+        assert!(first.inserted());
+        // The bus reconnects and replays the event twice.
+        let mut db = file.open();
+        for _ in 0..2 {
+            assert_eq!(
+                db.insert_qso_once(&key, &sample()).unwrap(),
+                Saved::AlreadyStored {
+                    id: first.id(),
+                    differs: false
+                }
+            );
+        }
+        assert_eq!(db.search("", 10).unwrap().len(), 1);
+        assert_eq!(events(&db).len(), 1);
+    }
+
+    #[test]
+    fn a_replay_with_different_content_is_flagged_and_changes_nothing() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let key = SourceKey::fingerprint(&sample());
+        let id = db.insert_qso_once(&key, &sample()).unwrap().id();
+        let mut edited = sample();
+        edited.rst_rcvd = Some("579".into());
+        assert_eq!(
+            db.insert_qso_once(&key, &edited).unwrap(),
+            Saved::AlreadyStored { id, differs: true }
+        );
+        assert_eq!(db.get_qso(id).unwrap().unwrap().rst_rcvd, None);
+    }
+
+    #[test]
+    fn distinct_keys_store_distinct_contacts_and_plain_inserts_are_unaffected() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let a = SourceKey::event("a").unwrap();
+        let b = SourceKey::event("b").unwrap();
+        assert!(db.insert_qso_once(&a, &sample()).unwrap().inserted());
+        assert!(db.insert_qso_once(&b, &sample()).unwrap().inserted());
+        db.insert_qso(&sample()).unwrap();
+        assert_eq!(db.search("", 10).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_failed_insert_records_no_source_key() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let key = SourceKey::event("bad").unwrap();
+        let mut bad = sample();
+        bad.freq_hz = Some(7_030_000); // off the 20 m band
+        assert!(db.insert_qso_once(&key, &bad).is_err());
+        let rows: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM qso_sources", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        assert!(db.insert_qso_once(&key, &sample()).unwrap().inserted());
+    }
+
+    #[test]
+    fn a_log_from_before_source_keys_upgrades_in_place() {
+        let file = TempDb::new();
+        {
+            let mut conn = Connection::open(&file.path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
+            )
+            .unwrap();
+            for (i, script) in MIGRATIONS[..3].iter().enumerate() {
+                let tx = conn.transaction().unwrap();
+                tx.execute_batch(script).unwrap();
+                tx.execute(
+                    "INSERT INTO schema_migrations VALUES (?1, 'applied')",
+                    params![i as i64 + 1],
+                )
+                .unwrap();
+                tx.commit().unwrap();
+            }
+            insert(&conn, &sample()).unwrap();
+        }
+        let mut db = file.open();
+        assert_eq!(db.search("", 10).unwrap().len(), 1);
+        let key = SourceKey::event("after-upgrade").unwrap();
+        assert!(db.insert_qso_once(&key, &sample()).unwrap().inserted());
+        assert!(!db.insert_qso_once(&key, &sample()).unwrap().inserted());
+        assert_eq!(db.search("", 10).unwrap().len(), 2);
     }
 }

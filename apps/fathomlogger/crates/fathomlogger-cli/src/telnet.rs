@@ -1,5 +1,8 @@
 //! Local, receive-only FathomCW cluster client.
-use fathomlogger_core::{Band, Callsign, LogbookStore, Mode, Qso, UtcDate, UtcTime, WorkedSet};
+use fathomlogger_core::{
+    draft_from_spot, Band, Callsign, Draft, LogbookStore, Mode, Saved, SpotEvidence, UtcTime,
+    WorkedSet,
+};
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_spots::{Aggregator, Spot, SpotSource};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -74,24 +77,35 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
     ))
 }
 
-fn practice(s: &Spot) -> Result<(), Box<dyn std::error::Error>> {
+/// A reviewable draft for a clicked spot. The CLI has no rig reading, so the
+/// frequency comes from the spot and the draft says so.
+fn draft(s: &Spot, now: i64) -> Result<Draft, Box<dyn std::error::Error>> {
+    let evidence = SpotEvidence {
+        call: s.call.clone(),
+        freq_hz: s.freq_hz,
+        mode: s.mode.clone(),
+        grid: s.grid.clone(),
+        heard_at_ms: s.spotted_at_ms,
+        reporter: s.spotter.clone(),
+        event_id: None,
+    };
+    Ok(draft_from_spot(&evidence, None, now)?)
+}
+
+/// Save the draft twice in a throwaway log, as a retry would, and check that
+/// one contact matching the draft is stored.
+fn practice(d: &Draft) -> Result<(), Box<dyn std::error::Error>> {
     let mut db = SqliteLogbook::open_in_memory()?;
-    let day = UtcDate::from_julian_day(2440588 + s.spotted_at_ms.div_euclid(86400000))?;
-    let time = UtcTime::from_millis(s.spotted_at_ms.rem_euclid(86400000) as u32)?;
-    let mut q = Qso::new(s.call.clone(), day, time);
-    q.mode = s.mode.clone();
-    q.freq_hz = Some(s.freq_hz);
-    q.band = Band::from_hz(s.freq_hz);
-    q.validate()?;
-    let id = db.insert_qso(&q)?;
+    let id = match db.insert_qso_once(&d.key, &d.qso)? {
+        Saved::Inserted(id) => id,
+        other => return Err(format!("practice save was not new: {other:?}").into()),
+    };
+    let again = db.insert_qso_once(&d.key, &d.qso)?;
+    if again != (Saved::AlreadyStored { id, differs: false }) {
+        return Err("a retried practice save was not recognised".into());
+    }
     let saved = db.get_qso(id)?.ok_or("missing practice contact")?;
-    if saved.call != q.call
-        || saved.freq_hz != q.freq_hz
-        || saved.mode != q.mode
-        || saved.band != q.band
-        || saved.qso_date != q.qso_date
-        || saved.time_on != q.time_on
-    {
+    if !fathomlogger_core::same_contact(&saved, &d.qso) || db.search("", 10)?.len() != 1 {
         return Err("practice record mismatch".into());
     }
     Ok(())
@@ -130,9 +144,17 @@ fn listen(call: Callsign, check: bool) -> Result<String, Box<dyn std::error::Err
         if let Some((clicked, s)) = event(line, now) {
             let utc = UtcTime::from_millis(s.spotted_at_ms.rem_euclid(86400000) as u32)?;
             if clicked {
-                println!("Draft {} {} Hz CW {}Z", s.call, s.freq_hz, utc.to_adif());
+                let d = draft(&s, now)?;
+                let notes: Vec<String> = d.notes.iter().map(ToString::to_string).collect();
+                println!(
+                    "Draft {} {} Hz CW {}Z ({})",
+                    d.qso.call,
+                    s.freq_hz,
+                    d.qso.time_on.to_adif(),
+                    notes.join("; ")
+                );
                 if check {
-                    practice(&s)?;
+                    practice(&d)?;
                     return Ok("Practice contact verified in memory and discarded".into());
                 }
             } else {
@@ -187,7 +209,15 @@ mod tests {
         .unwrap();
         assert!(clicked);
         assert_eq!(draft.spotted_at_ms, now + 60000);
-        practice(&draft).unwrap();
+        let d = super::draft(&draft, now + 90_000).unwrap();
+        assert_eq!(d.qso.time_on.to_adif(), "000130");
+        assert_eq!(d.qso.qso_date.to_adif(), "20240101");
+        assert_eq!(d.qso.freq_hz, Some(7_000_400));
+        assert_eq!(
+            d.notes.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["no rig reading; frequency from the spot", "heard 30 s ago"]
+        );
+        practice(&d).unwrap();
     }
     #[test]
     fn ignores_unusable_input() {

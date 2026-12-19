@@ -1,7 +1,10 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
+use std::collections::HashMap;
+
 use crate::error::{DomainError, StoreError};
+use crate::handoff::{same_contact, Saved, SourceKey};
 use crate::qso::{Qso, QsoId};
 use crate::search::search_tokens;
 use crate::station::StationProfile;
@@ -10,6 +13,10 @@ use crate::station::StationProfile;
 /// [`spawn_logbook`] owns the implementation and answers over a channel.
 pub trait LogbookStore: Send {
     fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError>;
+    /// Store `qso` unless a contact with `key` is already stored. A replayed
+    /// or relayed event therefore leaves one record, and the stored one is
+    /// never overwritten.
+    fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError>;
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError>;
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError>;
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError>;
@@ -23,6 +30,7 @@ pub trait LogbookStore: Send {
 pub struct MemoryLogbook {
     qsos: Vec<Qso>,
     profiles: Vec<StationProfile>,
+    sources: HashMap<SourceKey, QsoId>,
     next_qso: i64,
     next_profile: i64,
 }
@@ -63,6 +71,17 @@ impl LogbookStore for MemoryLogbook {
         stored.id = Some(id);
         self.qsos.push(stored);
         Ok(id)
+    }
+
+    fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
+        if let Some(&id) = self.sources.get(key) {
+            let stored = self.get_qso(id)?;
+            let differs = !stored.is_some_and(|s| same_contact(&s, qso));
+            return Ok(Saved::AlreadyStored { id, differs });
+        }
+        let id = self.insert_qso(qso)?;
+        self.sources.insert(key.clone(), id);
+        Ok(Saved::Inserted(id))
     }
 
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
@@ -134,6 +153,11 @@ enum Job {
         qso: Box<Qso>,
         ack: Sender<Result<QsoId, StoreError>>,
     },
+    InsertOnce {
+        key: SourceKey,
+        qso: Box<Qso>,
+        ack: Sender<Result<Saved, StoreError>>,
+    },
     Get {
         id: QsoId,
         ack: Sender<Result<Option<Qso>, StoreError>>,
@@ -156,6 +180,16 @@ impl LogbookHandle {
     pub fn insert_qso(&self, qso: &Qso) -> Result<QsoId, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::Insert {
+            qso: Box::new(qso.clone()),
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    pub fn insert_qso_once(&self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::InsertOnce {
+            key: key.clone(),
             qso: Box::new(qso.clone()),
             ack,
         })?;
@@ -220,6 +254,9 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             Job::Shutdown => break,
             Job::Insert { qso, ack } => {
                 let _ = ack.send(store.insert_qso(&qso));
+            }
+            Job::InsertOnce { key, qso, ack } => {
+                let _ = ack.send(store.insert_qso_once(&key, &qso));
             }
             Job::Get { id, ack } => {
                 let _ = ack.send(store.get_qso(id));
