@@ -447,6 +447,16 @@ impl LogbookStore for SqliteLogbook {
         }
     }
 
+    fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {QSO_COLUMNS} FROM qsos ORDER BY qso_date, time_on, id"
+            ))
+            .map_err(sql)?;
+        map_qsos(&mut stmt, [])
+    }
+
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError> {
         if profile.is_default {
             self.conn

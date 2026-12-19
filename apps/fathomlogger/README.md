@@ -53,7 +53,7 @@ crates/fathomlogger-awards   DXCC, WAS, VUCC, WAZ, IOTA, POTA
 crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
-crates/fathomlogger-cli      check-adif, cabrillo, validate
+crates/fathomlogger-cli      import, search, export, check-adif, cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract
 ```
 
@@ -74,6 +74,9 @@ Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are o
 ```bash
 cargo run -p fathomlogger-cli -- version
 cargo run -p fathomlogger-cli -- validate --call N0CALL --date 20261217 --time 194400 --band 20M --mode CW --freq 14.025
+cargo run -p fathomlogger-cli -- import log.sqlite log.adi
+cargo run -p fathomlogger-cli -- search log.sqlite N0CALL
+cargo run -p fathomlogger-cli -- export log.sqlite backup.adi
 cargo run -p fathomlogger-cli -- check-adif log.adi
 cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST --operator SINGLE-OP --band ALL --power LOW
 ```

@@ -53,7 +53,7 @@ The engine has no UI dependency. SQLite access stays in `fathomlogger-db`. The s
 | `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
 | `fathomlogger-sync` | Queue, backoff, lease, conflict hold |
 | `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `Bus`, station connection, WSJT-X schema 2 and 3 |
-| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate`, `station`, `listen`, `review`, `field`, `telnet` |
+| `fathomlogger-cli` | `import`, `search`, `export`, `check-adif`, `cabrillo`, `validate`, `station`, `listen`, `review`, `field`, `telnet` |
 
 ## Threads
 
@@ -228,6 +228,8 @@ The first save of a key inserts the contact and the key in one transaction. A la
 A field only one side has is not a disagreement. WSJT-X reports each contact twice under one id: `QSO Logged` with the frequency but no ADIF record, then `Logged ADIF` with the record but no frequency. The second fills the first, so the log keeps both the frequency and the lossless record, and nothing is held. The key is never reused for another contact.
 
 `qso_reviews` (version 5) holds each disagreeing offer once, with the stored contact's id. `SqliteLogbook::reviews` lists them and `dismiss_review` drops one; neither touches the stored contact.
+
+`fathomlogger import DB FILE` checks every record first and imports nothing if one is not a valid contact. It stores each contact once under its fingerprint, so a second import of the same file, or a contact that also came over the bus without an event id, leaves one record; a record that differs from the stored one is held for `review`. `search DB [QUERY]` uses the FTS5 index, newest first. `export DB FILE` writes every contact, oldest first, with the fields it was imported with, and will not replace a file without `--force`. All three go through `spawn_logbook`.
 
 `fathomlogger listen DB` connects to the station on loopback and stores each `qso_logged` with `ingest`. It sends nothing after its hello, so it never tunes or keys the radio. When the station is absent or drops, it retries every 2 s; the replay after a reconnect is stored once. `fathomlogger review DB` lists held offers next to the stored contact, and `--dismiss ID` drops one.
 
