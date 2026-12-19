@@ -15,6 +15,26 @@ The CLI accepts a center frequency, complex sample rate, guard on each edge and 
 
 A plan fits when twice the absolute offset plus channel width is at most the usable bandwidth. The comparison preserves half-Hz edges for odd widths. Overlapping receivers are valid because they can consume the same samples. A failure rejects the entire plan before the CLI prints any offsets. The planner assumes complex, centered I/Q. Real audio, analog filter roll-off and DC rejection need separate constraints before hardware operation.
 
+## Recording format
+
+Recordings are [SigMF](https://sigmf.org) pairs: `NAME.sigmf-meta` (JSON) and `NAME.sigmf-data` (raw samples). Data is complex and interleaved with I first, then Q. A positive-frequency tone therefore advances in phase.
+
+| Field | Meaning |
+| --- | --- |
+| `global.core:datatype` | `cu8` (offset binary, RTL-SDR native), `ci8`, `ci16_le`, `ci16_be`, `cf32_le` or `cf32_be`. Real-valued types are rejected. |
+| `global.core:sample_rate` | Complex samples per second. |
+| `captures[].core:sample_start` | First sample of a segment. The first is 0 and they increase strictly. |
+| `captures[].core:frequency` | RF centre in Hz. |
+| `captures[].core:datetime` | UTC of the segment's first sample: ISO 8601 with `Z` or an offset. A time without a zone is rejected. |
+| `captures[].fathom:gain_db` | Receiver gain in dB (extension). |
+| `captures[].fathom:discontinuity` | `true` when samples were lost before this segment (extension). |
+
+Every capture segment is a new tuning epoch. `BlockReader` returns blocks that never cross a segment. Each block carries the epoch, starting sample index, RF centre, sample rate, UTC of its first sample, gain, a clipped-sample count and a discontinuity flag. A segment counts as continuous only when both segments carry times and its anchor equals the previous anchor plus the elapsed samples, within one sample period. A missing time cannot prove continuity, so it counts as a discontinuity. Truncated data, data that stops before a declared segment and a failing source each end the stream with an error. A failing source includes a removed device.
+
+Integer samples count as clipped at the full-scale code: 0 or 255 for `cu8`, and the type limits for signed integers. Float samples count as clipped at or beyond ±1.0. `Fanout` gives each consumer its own bounded queue. A consumer that falls behind loses its oldest blocks, then receives a single `Gap` with the dropped block and sample counts. Other consumers and capture are unaffected. When the source ends, each consumer drains its queue and then receives `Ended` once.
+
+Live RTL-SDR input is not implemented yet. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
+
 ## Planned receive pipeline
 
 ```text
