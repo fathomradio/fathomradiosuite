@@ -302,7 +302,7 @@ const KNOWN: &[&str] = &[
     "COMMENT",
 ];
 
-fn is_known(name: &str) -> bool {
+pub(crate) fn is_known(name: &str) -> bool {
     KNOWN.contains(&name)
 }
 

@@ -11,6 +11,7 @@ mod adif_field;
 mod band;
 mod callsign;
 mod contest;
+mod entry;
 mod error;
 mod freq;
 mod grid;
@@ -30,6 +31,9 @@ pub use adif_field::{app_field, AdifField};
 pub use band::Band;
 pub use callsign::Callsign;
 pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
+pub use entry::{
+    build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
+};
 pub use error::{DomainError, StoreError};
 pub use freq::{mhz_string, parse_mhz_to_hz};
 pub use grid::Grid;

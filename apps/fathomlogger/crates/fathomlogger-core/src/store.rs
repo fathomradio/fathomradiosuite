@@ -197,6 +197,13 @@ enum Job {
     Contacts {
         ack: Sender<Result<Vec<Qso>, StoreError>>,
     },
+    DefaultProfile {
+        ack: Sender<Result<Option<StationProfile>, StoreError>>,
+    },
+    SaveProfile {
+        profile: Box<StationProfile>,
+        ack: Sender<Result<i64, StoreError>>,
+    },
     Shutdown,
 }
 
@@ -246,6 +253,22 @@ impl LogbookHandle {
     pub fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::Contacts { ack })?;
+        recv(rx)
+    }
+
+    /// The default station profile, if one is saved.
+    pub fn default_profile(&self) -> Result<Option<StationProfile>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::DefaultProfile { ack })?;
+        recv(rx)
+    }
+
+    pub fn save_profile(&self, profile: &StationProfile) -> Result<i64, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SaveProfile {
+            profile: Box::new(profile.clone()),
+            ack,
+        })?;
         recv(rx)
     }
 
@@ -303,6 +326,12 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::Contacts { ack } => {
                 let _ = ack.send(store.contacts());
+            }
+            Job::DefaultProfile { ack } => {
+                let _ = ack.send(store.default_profile());
+            }
+            Job::SaveProfile { profile, ack } => {
+                let _ = ack.send(store.save_profile(&profile));
             }
         }
     }

@@ -29,6 +29,39 @@ pub struct AdifFile {
 }
 
 impl AdifFile {
+    /// Every record as a validated contact, or the problem with each record
+    /// that is not one (`record N: reason`, counted from 1). An import uses
+    /// this so one bad record leaves the logbook as it was.
+    pub fn valid_qsos(&self) -> Result<Vec<Qso>, Vec<String>> {
+        let mut qsos = Vec::with_capacity(self.records.len());
+        let mut errors = Vec::new();
+        for (index, fields) in self.records.iter().enumerate() {
+            match Qso::from_fields(fields).and_then(|qso| qso.validate().map(|()| qso)) {
+                Ok(qso) => qsos.push(qso),
+                Err(err) => errors.push(format!("record {}: {err}", index + 1)),
+            }
+        }
+        if errors.is_empty() {
+            Ok(qsos)
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// A file of `qsos` as FathomLogger exports them: an `ADIF_VER`,
+    /// `PROGRAMID` and `PROGRAMVERSION` header, then each contact with the
+    /// fields it was stored with.
+    pub fn export(qsos: &[Qso], program_version: &str) -> Self {
+        Self {
+            header: vec![
+                AdifField::new("ADIF_VER", "3.1.4"),
+                AdifField::new("PROGRAMID", "FathomLogger"),
+                AdifField::new("PROGRAMVERSION", program_version),
+            ],
+            records: qsos.iter().map(Qso::to_fields).collect(),
+        }
+    }
+
     pub fn qsos(&self) -> Result<Vec<Qso>, AdifError> {
         self.records
             .iter()

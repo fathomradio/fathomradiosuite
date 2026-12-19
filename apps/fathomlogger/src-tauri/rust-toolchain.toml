@@ -1,0 +1,5 @@
+# The engine keeps its 1.89 floor (../rust-toolchain.toml). The window
+# follows Tauri, which needs a newer compiler, like FathomCW's shell.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]

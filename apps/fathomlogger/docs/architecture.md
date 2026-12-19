@@ -225,7 +225,7 @@ The first save of a key inserts the contact and the key in one transaction. A la
 | No value disagrees, and it has fields the stored contact lacks | `Filled`; those fields are added in the same transaction |
 | A field set on both sides disagrees, or the call, date or start time differs | `AlreadyStored { differs: true }`; the stored contact is kept and the offer is held in `qso_reviews` |
 
-A field only one side has is not a disagreement. WSJT-X reports each contact twice under one id: `QSO Logged` with the frequency but no ADIF record, then `Logged ADIF` with the record but no frequency. The second fills the first, so the log keeps both the frequency and the lossless record, and nothing is held. The key is never reused for another contact.
+Fields outside the known set are compared one by one, by name: the same name with another value disagrees, and a name only the offer has fills. A field only one side has is not a disagreement. WSJT-X reports each contact twice under one id: `QSO Logged` with the frequency but no ADIF record, then `Logged ADIF` with the record but no frequency. The second fills the first, so the log keeps both the frequency and the lossless record, and nothing is held. The key is never reused for another contact.
 
 `qso_reviews` (version 5) holds each disagreeing offer once, with the stored contact's id. `SqliteLogbook::reviews` lists them and `dismiss_review` drops one; neither touches the stored contact.
 
@@ -313,9 +313,19 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 - There is no telemetry.
 - Callsigns in tests and docs are the fictional set in [CONTRIBUTING.md](../CONTRIBUTING.md). The example grid is `FN31`.
 
+## Desktop shell
+
+`src-tauri/` is the Phase 2 window. It has its own Cargo workspace on the stable toolchain, because the Tauri stack needs a newer compiler than the engine's 1.89, and it depends on the engine crates by path.
+
+`Desk` holds the one `LogbookHandle`. The commands `logbook_info`, `check_entry`, `log_entry`, `search_log`, `import_adif` and `export_adif` call it, so the window never opens SQLite. The logbook is `default_logbook_path()`: `FATHOMLOGGER_DB` when set, otherwise `logbook.sqlite` in the platform's application data folder. `fathomlogger path` prints it.
+
+`check_entry` runs on every keystroke. It returns the band, the problems by field, and the stored contact that makes the line a dupe: the same call, band and mode within `DEFAULT_DUPE_MINUTES` (30). `build_qso` fills station call, operator, grid, power and activation from the default profile; a reference typed on the line wins. `log_entry` stores the contact with `insert_qso_once` under its fingerprint, so a later import of the exported file leaves one record. A dupe is refused until the operator presses Enter a second time.
+
+`web/` is the React tree. Run in a browser without Tauri, `api.ts` falls back to an in-memory preview backend and the top bar says **Preview**; nothing is saved.
+
 ## What the shell is allowed to do
 
-When Phase 2 builds the Tauri window, it may:
+The window may:
 
 - Send `Qso` values and search strings to `LogbookHandle`.
 - Hold a `ContestSession` and an `AwardTracker` fed by the rows the handle returns.

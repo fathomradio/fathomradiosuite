@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 
 use fathomlogger_adif::AdifFile;
-use fathomlogger_core::{spawn_logbook, AdifField, LogbookHandle, Qso, Saved, SourceKey};
+use fathomlogger_core::{spawn_logbook, LogbookHandle, Qso, Saved, SourceKey};
 use fathomlogger_db::SqliteLogbook;
 
 const IMPORT_USAGE: &str = "usage: fathomlogger import DB FILE.adi";
@@ -37,15 +37,7 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let adif = fathomlogger_adif::parse(&text).map_err(|e| format!("{file}: {e}"))?;
     // Check the whole file first, so a bad record leaves the logbook as it was.
-    let mut qsos = Vec::with_capacity(adif.records.len());
-    let mut errors = Vec::new();
-    for (index, fields) in adif.records.iter().enumerate() {
-        match Qso::from_fields(fields).and_then(|qso| qso.validate().map(|()| qso)) {
-            Ok(qso) => qsos.push(qso),
-            Err(err) => errors.push(format!("record {}: {err}", index + 1)),
-        }
-    }
-    if !errors.is_empty() {
+    let qsos = adif.valid_qsos().map_err(|errors| {
         let more = errors.len().saturating_sub(SHOWN_ERRORS);
         let mut text = format!(
             "{file}: {} of {} records are not valid contacts; nothing was imported",
@@ -59,8 +51,8 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
         if more > 0 {
             text.push_str(&format!("\n  and {more} more"));
         }
-        return Err(text);
-    }
+        text
+    })?;
     let logbook = open(db)?;
     let (mut new, mut filled, mut same, mut held) = (0, 0, 0, 0);
     for qso in &qsos {
@@ -134,14 +126,7 @@ pub fn export(args: Vec<String>) -> Result<String, String> {
     let logbook = open(db)?;
     let qsos = logbook.contacts().map_err(|e| format!("{db}: {e}"))?;
     logbook.shutdown();
-    let text = fathomlogger_adif::write(&AdifFile {
-        header: vec![
-            AdifField::new("ADIF_VER", "3.1.4"),
-            AdifField::new("PROGRAMID", "FathomLogger"),
-            AdifField::new("PROGRAMVERSION", env!("CARGO_PKG_VERSION")),
-        ],
-        records: qsos.iter().map(Qso::to_fields).collect(),
-    });
+    let text = fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION")));
     // Write beside the target and rename, so a failed write never leaves half a log.
     let partial = format!("{file}.partial");
     fs::write(&partial, text).map_err(|e| format!("{partial}: {e}"))?;

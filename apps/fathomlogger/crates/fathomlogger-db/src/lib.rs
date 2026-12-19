@@ -49,6 +49,29 @@ pub struct HeldContact {
     pub offered: Qso,
 }
 
+/// Where the logbook lives unless the operator names a file:
+/// `FATHOMLOGGER_DB`, else `logbook.sqlite` in the platform config folder
+/// (`%APPDATA%\FathomLogger` on Windows, `~/Library/Application
+/// Support/FathomLogger` on macOS, `$XDG_CONFIG_HOME/fathomlogger` or
+/// `~/.config/fathomlogger` elsewhere). `None` when no folder can be found.
+pub fn default_logbook_path() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(path) = env("FATHOMLOGGER_DB") {
+        return Some(PathBuf::from(path));
+    }
+    let dir = if cfg!(windows) {
+        env("APPDATA").map(|d| PathBuf::from(d).join("FathomLogger"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/FathomLogger"))
+    } else {
+        env("XDG_CONFIG_HOME")
+            .map(|d| PathBuf::from(d).join("fathomlogger"))
+            .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config/fathomlogger")))
+    };
+    dir.map(|d| d.join("logbook.sqlite"))
+}
+
 pub struct SqliteLogbook {
     conn: Connection,
 }

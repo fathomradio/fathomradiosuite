@@ -67,12 +67,13 @@ Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `ca
 
 Run `cargo run -p fathomlogger-cli -- station` to check station availability. The logger can work standalone when the station daemon is unavailable.
 
-The theme picker uses Node 24. Follow the [web and Rust checklist](CONTRIBUTING.md#local-verification) before opening a pull request.
+The desktop window is in `src-tauri/`, with the React tree in `web/`. With Node 24, run `npm run dev` for the browser preview, which saves nothing, or `cd src-tauri && cargo tauri dev` for the window (install the Tauri CLI with `cargo install tauri-cli --locked`). It stores the log at the path `cargo run -p fathomlogger-cli -- path` prints, or at `FATHOMLOGGER_DB`. Follow the [web and Rust checklist](CONTRIBUTING.md#local-verification) before opening a pull request.
 
 Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are optimized at `opt-level = 2`.
 
 ```bash
 cargo run -p fathomlogger-cli -- version
+cargo run -p fathomlogger-cli -- path
 cargo run -p fathomlogger-cli -- validate --call N0CALL --date 20261217 --time 194400 --band 20M --mode CW --freq 14.025
 cargo run -p fathomlogger-cli -- profile log.sqlite --call N0CALL --grid FN31 --park K-0001
 cargo run -p fathomlogger-cli -- parks import log.sqlite parks.csv

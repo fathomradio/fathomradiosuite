@@ -1,0 +1,50 @@
+# License gate for the FathomLogger desktop shell. It is ../deny.toml plus the
+# exceptions below, which Tauri brings in. Run `cargo deny check` in this folder.
+# Anything SPDX does not classify as one of the identifiers below fails the check.
+# GPL, LGPL, AGPL, and other copyleft licenses are rejected because they are absent
+# from this list. Dual-licensed crates pass when at least one allowed license applies.
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # SPDX renamed the Unicode data license. Accept the current identifier as well
+    # so a permitted Unicode crate is not flagged under its newer name.
+    "Unicode-DFS-2016",
+]
+confidence-threshold = 0.8
+# MPL-2.0 is copyleft per file, so it is not on the allow list. These crates come
+# in through tauri-utils (HTML parsing) and dirs-sys, unmodified. A new MPL, LGPL
+# or GPL crate still fails this check. target-lexicon adds only the permissive
+# LLVM exception to Apache-2.0.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    { allow = ["MPL-2.0"], crate = "selectors" },
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+allow-git = ["https://github.com/fathomradio/fathom"]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
