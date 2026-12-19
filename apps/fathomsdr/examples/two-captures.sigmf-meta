@@ -1,0 +1,30 @@
+{
+  "global": {
+    "core:datatype": "cu8",
+    "core:sample_rate": 48000,
+    "core:version": "1.2.0",
+    "core:description": "Synthetic fixture: a tone, then a retune with three clipped samples",
+    "core:extensions": [
+      {
+        "name": "fathom",
+        "version": "0.1.0",
+        "optional": true
+      }
+    ]
+  },
+  "captures": [
+    {
+      "core:sample_start": 0,
+      "core:frequency": 7074000,
+      "core:datetime": "2026-01-01T00:00:00Z",
+      "fathom:gain_db": 20.0
+    },
+    {
+      "core:sample_start": 64,
+      "core:frequency": 7100000,
+      "core:datetime": "2026-01-01T00:00:01Z",
+      "fathom:gain_db": 20.0
+    }
+  ],
+  "annotations": []
+}
