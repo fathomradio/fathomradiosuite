@@ -513,7 +513,10 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 mode: mode.clone(),
                 call: call.clone(),
             });
-            tune(clients, world, freq_hz, mode.as_deref(), None);
+            world.worker.send(Job::Qsy {
+                freq_hz,
+                mode: mode.clone(),
+            });
             broadcast(
                 clients,
                 &SuiteEvent::Qsy {

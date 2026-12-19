@@ -744,6 +744,11 @@ pub mod fake {
         /// Read and record commands but send no reply, like a radio whose
         /// serial line has stopped answering.
         pub stall: bool,
+        /// A band memory mode for the next `F` to load, once. It shows at
+        /// the first `m` after that `F`, even when an `M` came between,
+        /// like a network link that reports the new band's mode late.
+        pub band_memory: Option<String>,
+        late_mode: Option<String>,
     }
 
     /// Serves until dropped.
@@ -842,11 +847,15 @@ pub mod fake {
                     (Some("F"), Some(value)) => match value.parse() {
                         Ok(hz) => {
                             state.frequency = hz;
+                            state.late_mode = state.band_memory.take();
                             "RPRT 0\n".to_string()
                         }
                         Err(_) => "RPRT -1\n".to_string(),
                     },
                     (Some("m"), None) => {
+                        if let Some(mode) = state.late_mode.take() {
+                            state.mode = mode;
+                        }
                         let mode = if state.mode.is_empty() {
                             "USB"
                         } else {

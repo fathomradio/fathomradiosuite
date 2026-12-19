@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::RigSnapshot;
+use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
 
@@ -28,6 +29,14 @@ pub enum Job {
         mode: Option<String>,
         /// Passband in hertz.
         passband_hz: Option<i32>,
+    },
+    /// Move to a station for a bus QSY, following a band memory mode
+    /// change ([`Radio::qsy`]).
+    Qsy {
+        /// Hertz.
+        freq_hz: u64,
+        /// Mode token.
+        mode: Option<String>,
     },
     /// Turn split on or off.
     SetSplit {
@@ -108,6 +117,9 @@ fn run(
                             mode,
                             passband_hz,
                         } => radio.set_dial(freq_hz, mode.as_deref(), passband_hz),
+                        Job::Qsy { freq_hz, mode } => {
+                            radio.qsy(freq_hz, mode.as_deref(), BAND_MEMORY_SETTLE)
+                        }
                         Job::SetSplit {
                             enabled,
                             tx_freq_hz,

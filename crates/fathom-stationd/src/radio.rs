@@ -3,14 +3,18 @@
 //! The station's radio. Passive receive reads the dial and the mode.
 //! [`Radio::set_keyed`] returns before any PTT command when the station is passive.
 
+use std::cell::RefCell;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use fathom_ipc::RigSnapshot;
 use fathom_ipc::SuitePeer;
 use fathom_rig::ptt::Ptt;
 use fathom_rig::rigctld::{Client as RigctldClient, Managed, PttSource};
-use fathom_rig::{open as open_rig, Backend, DynamicHamlib, Kenwood, Link, XmlRpcCat};
+use fathom_rig::{
+    open as open_rig, qsy_radio, Backend, DynamicHamlib, Kenwood, Link, QsyRadio, XmlRpcCat,
+};
 
 use crate::Config;
 
@@ -221,6 +225,58 @@ impl Radio {
         }
     }
 
+    /// Move to a station for a bus QSY. Passive receive may do this; it
+    /// never keys.
+    ///
+    /// The dial is set, and the mode when one is asked for, then the mode
+    /// is read again with [`qsy_radio`]. When the radio's band memory or a
+    /// late mode report moves the dial, or replaces the requested mode,
+    /// the dial and the requested mode are set again. `settle` is the pause before each read; a shadow dial
+    /// does not wait.
+    ///
+    /// # Errors
+    ///
+    /// The frequency or the mode is not usable, or the radio refused.
+    pub fn qsy(
+        &mut self,
+        freq_hz: u64,
+        mode: Option<&str>,
+        settle: Duration,
+    ) -> Result<RigSnapshot, String> {
+        check_freq(freq_hz)?;
+        if let Some(mode) = mode {
+            check_mode(mode)?;
+        }
+        let settle = if matches!(self.kind, Kind::Shadow) {
+            Duration::ZERO
+        } else {
+            settle
+        };
+        let last = self.snap.freq_hz;
+        let done = {
+            let cat = QsyCat {
+                radio: RefCell::new(&mut *self),
+                mode,
+                last,
+            };
+            qsy_radio(&cat, |_| Ok(freq_hz as f64), settle)?
+        };
+        match mode {
+            // The band memory won over the requested mode: set both again.
+            Some(wanted) if done.mode.as_deref().is_some_and(|read| read != wanted) => {
+                self.set_dial(freq_hz, mode, None)
+            }
+            // The requested mode went with the last dial.
+            Some(_) => Ok(self.snap.clone()),
+            None => {
+                if let Some(read) = done.mode {
+                    self.snap.mode = read;
+                }
+                Ok(self.snap.clone())
+            }
+        }
+    }
+
     /// Set split. Shadow and rigctld accept it. Other transports report that they do not.
     ///
     /// # Errors
@@ -298,6 +354,43 @@ impl Ptt for RadioPtt {
     }
 }
 
+/// The station's radio as [`qsy_radio`] sees it. Each dial is set with the
+/// requested mode, so a band memory mode is overridden again.
+struct QsyCat<'a, 'm> {
+    radio: RefCell<&'a mut Radio>,
+    mode: Option<&'m str>,
+    last: u64,
+}
+
+impl QsyRadio for QsyCat<'_, '_> {
+    fn mode_now(&self) -> Option<String> {
+        self.radio
+            .borrow_mut()
+            .poll()
+            .map(|snap| snap.mode)
+            .filter(|mode| !mode.is_empty())
+    }
+
+    fn dial_now(&self) -> Option<f64> {
+        self.radio
+            .borrow_mut()
+            .poll()
+            .map(|snap| snap.freq_hz as f64)
+    }
+
+    fn last_dial(&self) -> Option<f64> {
+        (self.last > 0).then_some(self.last as f64)
+    }
+
+    fn set_dial(&self, hz: f64) -> Result<(), String> {
+        let hz = hz_from_f64(hz).ok_or_else(|| format!("frequency {hz} hz is out of range"))?;
+        self.radio
+            .borrow_mut()
+            .set_dial(hz, self.mode, None)
+            .map(|_| ())
+    }
+}
+
 fn apply_split(snap: &mut RigSnapshot, enabled: bool, tx_freq_hz: Option<u64>) {
     snap.split = enabled;
     if let Some(hz) = tx_freq_hz {
@@ -365,6 +458,69 @@ mod tests {
             .iter()
             .all(|command| command != "t" && !command.starts_with('T')));
         assert!(!fake.state().ptt);
+    }
+
+    #[test]
+    fn a_qsy_sets_the_requested_mode_again_after_a_late_band_memory() {
+        let fake = FakeRigctld::start();
+        fake.state().frequency = 7_025_000;
+        fake.state().mode = "CW".into();
+        fake.state().band_memory = Some("LSB".into());
+        let mut radio = Radio::open(&config(fake.addr())).unwrap();
+        let _ = radio.poll();
+        let snap = radio.qsy(14_053_615, Some("CW"), Duration::ZERO).unwrap();
+        assert_eq!(snap.freq_hz, 14_053_615);
+        assert_eq!(snap.mode, "CW");
+        let state = fake.state();
+        assert_eq!(state.mode, "CW", "{:?}", state.commands);
+        assert_eq!(state.frequency, 14_053_615);
+        let sets: Vec<_> = state
+            .commands
+            .iter()
+            .filter(|command| command.starts_with('F') || command.starts_with('M'))
+            .collect();
+        assert_eq!(
+            sets,
+            ["F 14053615", "M CW 0", "F 14053615", "M CW 0"],
+            "set once, then again after the band memory showed"
+        );
+        assert!(state
+            .commands
+            .iter()
+            .all(|command| command != "t" && !command.starts_with('T')));
+    }
+
+    #[test]
+    fn a_qsy_without_a_mode_keeps_the_band_memory_mode() {
+        let fake = FakeRigctld::start();
+        fake.state().frequency = 7_025_000;
+        fake.state().band_memory = Some("CW".into());
+        let mut radio = Radio::open(&config(fake.addr())).unwrap();
+        let _ = radio.poll();
+        let snap = radio.qsy(14_053_615, None, Duration::ZERO).unwrap();
+        assert_eq!(snap.mode, "CW");
+        let state = fake.state();
+        let sets = state
+            .commands
+            .iter()
+            .filter(|command| command.starts_with('F'))
+            .count();
+        assert_eq!(sets, 1, "{:?}", state.commands);
+        assert!(!state
+            .commands
+            .iter()
+            .any(|command| command.starts_with('M')));
+    }
+
+    #[test]
+    fn a_shadow_qsy_moves_the_dial_without_waiting() {
+        let mut radio = Radio::open(&Config::default()).unwrap();
+        let started = std::time::Instant::now();
+        let snap = radio
+            .qsy(14_053_615, Some("CW"), Duration::from_secs(1))
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert_eq!((snap.freq_hz, snap.mode.as_str()), (14_053_615, "CW"));
     }
 
     #[test]
