@@ -1,29 +1,17 @@
 # Contributing to Fathom
 
-Fathom is the shared foundation of the Fathom Ham Radio Suite. Changes here land in every app that depends on them. Follow this document for the suite boundaries, the license, the station rules, the shared UI, and the checks to run before a pull request.
+Fathom provides the shared Rust crates, UI packages, station daemon and documentation for the MIT-licensed Fathom Ham Radio Suite.
 
 ## Workflow
 
-Find or open a tracking issue before starting. Cross-link related issues across repositories. Work on a topic branch from `main`. Keep each pull request focused and leave merging to the maintainer.
-
-For a bug, reproduce the failure and add a regression test where practical. During development, run the smallest check that exercises the change. Review the diff and run the [pre-PR checks](#local-verification) before opening a pull request against `main`.
-
-Use `Closes #N` for a completed issue or `Refs #N` for partial work. Describe the change and why it matters. List the OS, hardware, commands, results and anything untested. Update the issue as work changes and before handoff with decisions and reasons, the PR link, verification, blockers and remaining tasks.
-
-Keep changes in the owning crate or package. Add or update tests for changed behavior.
+1. Find or open a tracking issue before starting. Link related issues across repositories.
+2. Branch from `main` and keep the PR focused on one topic. Add or update tests for changed behavior. Run focused tests as you work.
+3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
+4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
 
 ## Boundaries
 
-- `fathomradio/fathom` — this repository. Shared Rust crates, the shared UI, theme, and waterfall, `fathom-ipc`, `fathom-stationd`, and the canonical suite docs.
-- `fathomradio/fathomcw` — CW only. Decoders, skimmers, and Morse tables stay there.
-- `fathomradio/fathommodem` — the lean HF data modem and TNC transport. Raw TCP `8300` command, `8301` data, `8302` KISS, `8303` native JSON. Operator chat screens stay out of that repository and out of this one.
-- `fathomradio/fathomdigital` — human-facing digital QSO and messaging modes.
-- `fathomradio/fathomlogger` — the system of record. SQLite with WAL and FTS5. This repository's ADIF codec is the shared reader and writer; the log database stays in the logger.
-- `fathomradio/fathomsdr` — receiver planning within an I/Q capture.
-- `fathomradio/fathomsatellite` — satellite pass and Doppler calculations.
-- `fathomradio/fathomradio.com` — public site and release listings. Shared artwork originates in `brand/`.
-
-Promote a pattern that more than one app needs. Leave a mode implementation in the app that operates it.
+Check [suite ownership](README.md#suite) before moving code. Keep changes in the owning crate or package. Promote patterns shared by multiple apps here, including reusable UI, DSP and [brand assets](brand/README.md). Keep modes, operator chat, transport and the log database in their respective apps. The shared ADIF codec belongs in `fathom-adif`.
 
 ## Clean room
 
@@ -72,21 +60,24 @@ Comments and operator-facing text say what the code does. They use the suite's o
 
 ## Local verification
 
-[CI](.github/workflows/ci.yml) runs on main and manual dispatch. PRs rely on local results.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run both groups locally before opening a PR.
 
-Install `pkg-config` and `libasound2-dev` (or the platform sound headers `cpal` needs) before the Rust checks.
+Use stable Rust and the platform sound headers for `cpal` (`pkg-config` and `libasound2-dev` on Debian or Ubuntu). Tests need loopback sockets. Installing `rigctld` enables the Hamlib dummy radio test. To match CI, install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`.
 
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
+```
+
+For changes to station contracts, see the [cross-app check](docs/compatibility.md#suite-check) with a fake radio.
+
+Use Node 22 as in CI. Run the UI checks from the repository root.
+
+```bash
 npm ci
 npm run typecheck
 npm run build
 npm run test -w @fathom/waterfall
 ```
-
-`cargo deny` is not part of the Rust toolchain. Install it with `cargo install cargo-deny --locked` when it is missing.
-
-Paste each command and its result in the pull request.

@@ -1,6 +1,6 @@
 # Suite compatibility
 
-Each app pins the shared foundation at one reviewed commit of `fathomradio/fathom`. The pin sits in the app's `[workspace.dependencies]`, and the app's CI checks out the same commit with `FATHOM_READ_TOKEN`. Move every `rev` and the CI `ref` together, and record the new commit here and in the app's tracking issue.
+The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI checks out that same commit with `FATHOM_READ_TOKEN`. Move every `rev` and the CI `ref` together, and record the new commit here and in the app's tracking issue.
 
 ## Current pin
 
@@ -39,14 +39,23 @@ The station ran passive (no `--arm-tx`) for the CW run, and armed with a 20 s wa
 
 ## Suite check
 
-`fathom-suitecheck` repeats the checks above without Hamlib. It runs `fathom-stationd` in its own process over a fake rigctld that records every command it receives, and it prints a Markdown report. It does not open a serial port or a sound card, and it never keys a real transmitter.
+`fathom-suitecheck` starts the station in process with a fake rigctld. It records the rig commands and prints a Markdown report. It does not open a serial port or a sound card, and it never keys a real transmitter.
+
+With sibling checkouts and default Cargo target directories, run from `fathom/`. Build each app from its own directory so Rust selects its toolchain. For custom target directories, pass the actual binary paths.
 
 ```bash
+(cd ../fathomlogger && cargo build -p fathomlogger-cli)
+(cd ../fathomcw && cargo build -p fathom-server --release)
+(cd ../fathommodem && cargo build -p fathommodem)
 cargo run -p fathom-suitecheck -- \
   --logger ../fathomlogger/target/debug/fathomlogger \
   --cw ../fathomcw/target/release/fathom \
   --modem ../fathommodem/target/debug/fathommodem
 ```
+
+Run this check separately from the Modem workspace tests, which need the default station port free.
+
+**Modem fixture compatibility.** The checker at `7259e11` passes `N0CALL` to three Modem `serve` scenarios. Modem at `a342c3b` reserves that call for `--sim`, so those scenarios stop before testing PTT. For the fake station with null audio, use a checker with an approved fictional fixture such as `K1AMXT`. Keep the station path enabled to exercise the lease and refusal checks.
 
 Leave out an app path to skip that app. FathomLogger and FathomCW find the station only at `127.0.0.1:7311`, so their checks are skipped while that port is in use. Build the FathomCW listener in release mode, because it is fed its test passband at twice real time. `cargo test -p fathom-suitecheck` runs the scenarios that need no app binary.
 
@@ -74,4 +83,4 @@ A stalled radio used to stop the station from serving its clients. Polling and t
 - Hosted CI. Jobs on every repository stop before they start because of billing, so the private checkout with `FATHOM_READ_TOKEN` is not verified in CI ([#8](https://github.com/fathomradio/fathom/issues/8)).
 - macOS and Windows runs. Modem's non-Linux audio was cross-checked for `x86_64-pc-windows-gnu` only.
 - Real radios, sound cards, and the Raspberry Pi 5. Those belong to [Wave 5](https://github.com/fathomradio/fathom/issues/7).
-- The CW desktop shell does not publish spots to the station yet; only the `fathom serve` listener does.
+- The CW desktop shell uses the same spot publisher as the listener. The suite check exercises only the `fathom serve` path.

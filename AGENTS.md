@@ -1,7 +1,9 @@
 # Fathom
 
-Shared Rust crates live in `crates/` and reusable UI in `packages/`. Check [station API](docs/station-api.md) and [compatibility](docs/compatibility.md) before changing a contract. Identify affected consumers and link their pin updates.
+Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room) and use [fictional calls](CONTRIBUTING.md#callsigns-and-grids-in-the-tree).
 
-Start rig clients passive. Keep managed `rigctld` opt-in and loopback only. Preserve single-owner PTT, the key guard, watchdog and `install_tx_release`. Passive RX never sends PTT or rigctl `t`. Keep audio callbacks ring-only.
+Shared Rust crates live in `crates/` and UI packages in `packages/`. For contract changes, check the [station API](docs/station-api.md) and [compatibility guide](docs/compatibility.md). Identify affected apps and link their pin updates.
 
-Follow [the workflow](CONTRIBUTING.md#workflow) starting with the tracking issue. Follow the repository’s licensing and fixture rules. Use the closest existing test to check the change, then run the [pre-PR checks](CONTRIBUTING.md#local-verification). Report what changed, what passed and what remains unverified.
+Start rig clients passive. Keep listeners on loopback and managed `rigctld` opt-in. Passive receive never sends PTT or rigctl `t`. Preserve one PTT owner, the key guard, watchdog and `install_tx_release`. Keep callbacks limited to `SpscRing`. Test with fake radios.
+
+Run the [local checks](CONTRIBUTING.md#local-verification) before opening a PR.

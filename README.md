@@ -12,11 +12,14 @@ This repository holds the crates and the web packages that more than one Fathom 
 
 | Repository | Owns |
 | --- | --- |
-| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared Rust crates, the shared UI, theme, and waterfall, `fathom-stationd` (Wave 3), and these docs. |
+| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared Rust crates, the shared UI, theme, and waterfall, `fathom-stationd`, and these docs. |
 | [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw) | CW only: the multi-channel skimmer and decoder, the local telnet spot server, and the CW desktop shell. |
 | [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem) | The lean HF data modem and TNC transport. Raw TCP `8300` command, `8301` data, `8302` KISS, `8303` native JSON. |
 | [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) | Human-facing digital QSO and messaging modes, on the modem's host interface. |
 | [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) | The system of record: SQLite with WAL and FTS5, lossless ADIF, awards, spots, and the sync queue. |
+| [fathomradio/fathomsdr](https://github.com/fathomradio/fathomsdr) | Planning virtual receivers within an I/Q capture. |
+| [fathomradio/fathomsatellite](https://github.com/fathomradio/fathomsatellite) | Satellite pass visibility and Doppler calculations. |
+| [fathomradio/fathomradio.com](https://github.com/fathomradio/fathomradio.com) | Public website and release listings. |
 
 A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport stays in `fathommodem`. Operator chat and messaging stay in `fathomdigital`. The log stays in `fathomlogger`.
 
@@ -69,7 +72,7 @@ The audio crate links the system sound library (`libasound` on Linux). Install `
 
 ## Verification
 
-GitHub Actions runs on a push to `main`, and when started by hand. A pull request does not run it. Before opening a pull request, run the commands in [CONTRIBUTING.md](CONTRIBUTING.md) and paste the results.
+See [Contributing](CONTRIBUTING.md#workflow) for the workflow and [all pre-PR checks](CONTRIBUTING.md#local-verification).
 
 ## License
 
