@@ -4,7 +4,19 @@
 //! typing rate. Steady carriers and flat noise fail that test, so Fathom
 //! does not open a decoder on them.
 
-use crate::fft::{fft, hann};
+use fathom_dsp::{Complex32, Fft, Window};
+
+/// A periodic Hann window of `n` samples, the analysis window of every FFT here.
+pub(crate) fn hann_window(n: usize) -> Vec<f32> {
+    let mut window = vec![0.0; n];
+    Window::Hann.periodic(&mut window);
+    window
+}
+
+/// The FFT plan for `n` samples. `n` comes from `choose_fft_size`, a power of two.
+pub(crate) fn fft_plan(n: usize) -> Fft {
+    Fft::new(n).expect("FFT sizes are powers of two")
+}
 
 #[derive(Clone, Debug)]
 pub struct Stft {
@@ -58,20 +70,21 @@ pub fn stft_real(samples: &[f32], sample_rate: u32) -> Stft {
     } else {
         0
     };
-    let window: Vec<f32> = (0..fft_size).map(|i| hann(fft_size, i)).collect();
+    let window = hann_window(fft_size);
+    let plan = fft_plan(fft_size);
     // Frames are independent, so they are worked out on the decoder threads.
     let frames = crate::workers::each_with(
         count,
-        || (vec![0.0f32; fft_size], vec![0.0f32; fft_size]),
-        |(re, im), f| {
+        || vec![Complex32::default(); fft_size],
+        |data, f| {
             let start = f * hop;
-            for i in 0..fft_size {
-                re[i] = samples[start + i] * window[i];
-                im[i] = 0.0;
+            for (k, slot) in data.iter_mut().enumerate() {
+                *slot = Complex32::new(samples[start + k] * window[k], 0.0);
             }
-            fft(re, im);
-            (0..=fft_size / 2)
-                .map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt())
+            plan.forward(data);
+            data[..=fft_size / 2]
+                .iter()
+                .map(|bin| bin.norm_sqr().sqrt())
                 .collect::<Vec<f32>>()
         },
     );
@@ -95,20 +108,19 @@ pub fn stft_iq(i: &[f32], q: &[f32], sample_rate: u32) -> Stft {
     } else {
         0
     };
-    let window: Vec<f32> = (0..fft_size).map(|k| hann(fft_size, k)).collect();
+    let window = hann_window(fft_size);
+    let plan = fft_plan(fft_size);
     let frames = crate::workers::each_with(
         count,
-        || (vec![0.0f32; fft_size], vec![0.0f32; fft_size]),
-        |(re, im), f| {
+        || vec![Complex32::default(); fft_size],
+        |data, f| {
             let start = f * hop;
-            for k in 0..fft_size {
-                re[k] = i[start + k] * window[k];
-                im[k] = q[start + k] * window[k];
+            for (k, slot) in data.iter_mut().enumerate() {
+                *slot = Complex32::new(i[start + k] * window[k], q[start + k] * window[k]);
             }
-            fft(re, im);
-            re.iter()
-                .zip(im.iter())
-                .map(|(a, b)| (a * a + b * b).sqrt())
+            plan.forward(data);
+            data.iter()
+                .map(|bin| bin.norm_sqr().sqrt())
                 .collect::<Vec<f32>>()
         },
     );

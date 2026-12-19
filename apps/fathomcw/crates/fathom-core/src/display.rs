@@ -11,6 +11,7 @@
 
 use crate::blanker::{BlankerLevel, NoiseBlanker};
 use crate::dc::DcBlocker;
+use fathom_dsp::{Complex32, Fft};
 
 /// dB per byte step in a display row.
 pub const DB_STEP: f32 = 0.5;
@@ -100,71 +101,6 @@ impl DisplayConfig {
             fft_size: 0,
             window: DisplayWindow::Nuttall,
             rows_per_sec: 25.0,
-        }
-    }
-}
-
-/// Radix-2 FFT with a fixed twiddle table, so long transforms stay accurate.
-struct Plan {
-    n: usize,
-    cos: Vec<f32>,
-    sin: Vec<f32>,
-    rev: Vec<u32>,
-}
-
-impl Plan {
-    fn new(n: usize) -> Self {
-        let half = n / 2;
-        let mut cos = Vec::with_capacity(half);
-        let mut sin = Vec::with_capacity(half);
-        for k in 0..half {
-            let a = -2.0 * std::f64::consts::PI * k as f64 / n as f64;
-            cos.push(a.cos() as f32);
-            sin.push(a.sin() as f32);
-        }
-        let bits = n.trailing_zeros();
-        let rev = (0..n as u32)
-            .map(|i| {
-                if bits == 0 {
-                    0
-                } else {
-                    i.reverse_bits() >> (32 - bits)
-                }
-            })
-            .collect();
-        Self { n, cos, sin, rev }
-    }
-
-    fn run(&self, re: &mut [f32], im: &mut [f32]) {
-        let n = self.n;
-        for (i, &reverse) in self.rev.iter().take(n).enumerate() {
-            let j = reverse as usize;
-            if i < j {
-                re.swap(i, j);
-                im.swap(i, j);
-            }
-        }
-        let mut len = 2;
-        while len <= n {
-            let half = len / 2;
-            let stride = n / len;
-            let mut start = 0;
-            while start < n {
-                for k in 0..half {
-                    let wr = self.cos[k * stride];
-                    let wi = self.sin[k * stride];
-                    let a = start + k;
-                    let b = a + half;
-                    let vr = re[b] * wr - im[b] * wi;
-                    let vi = re[b] * wi + im[b] * wr;
-                    re[b] = re[a] - vr;
-                    im[b] = im[a] - vi;
-                    re[a] += vr;
-                    im[a] += vi;
-                }
-                start += len;
-            }
-            len <<= 1;
         }
     }
 }
@@ -324,7 +260,9 @@ pub struct DisplayFft {
     window: Vec<f32>,
     /// Subtracted from 10*log10(power) so a full-scale tone reads 0 dB.
     norm_db: f32,
-    plan: Plan,
+    /// The shared FFT. Its twiddles are worked out in f64, so long
+    /// transforms stay accurate.
+    plan: Fft,
     /// The last `fft_size` samples, as a ring.
     hist_i: Vec<f32>,
     hist_q: Vec<f32>,
@@ -334,8 +272,7 @@ pub struct DisplayFft {
     filled: usize,
     hop: f64,
     since_row: f64,
-    re: Vec<f32>,
-    im: Vec<f32>,
+    data: Vec<Complex32>,
     /// Power of each output bin for the row being built.
     power: Vec<f32>,
     /// Power of every FFT bin of that row, before grouping. Kept only when
@@ -382,7 +319,8 @@ impl DisplayFft {
         let norm_db = (20.0 * peak.max(1e-12).log10()) as f32;
         // Real input packs two samples per complex point, so it runs a
         // half-length transform.
-        let plan = Plan::new(if cfg.complex { fft_size } else { fft_size / 2 });
+        let plan = Fft::new(if cfg.complex { fft_size } else { fft_size / 2 })
+            .expect("display FFT sizes are powers of two");
         let fft_bins = if cfg.complex { fft_size } else { fft_size / 2 };
         let group = fft_bins.div_ceil(MAX_BINS).max(1);
         let out_bins = fft_bins.div_ceil(group);
@@ -406,8 +344,7 @@ impl DisplayFft {
             filled: 0,
             hop,
             since_row: 0.0,
-            re: vec![0.0; plan.n],
-            im: vec![0.0; plan.n],
+            data: vec![Complex32::default(); plan.len()],
             plan,
             power: vec![0.0; out_bins],
             raw: if group > 1 {
@@ -597,16 +534,18 @@ impl DisplayFft {
         if self.cfg.complex {
             for k in 0..n {
                 let at = (self.write + k) % n;
-                self.re[k] = self.hist_i[at] * self.window[k];
-                self.im[k] = self.hist_q[at] * self.window[k];
+                self.data[k] = Complex32::new(
+                    self.hist_i[at] * self.window[k],
+                    self.hist_q[at] * self.window[k],
+                );
             }
-            self.plan.run(&mut self.re, &mut self.im);
+            self.plan.forward(&mut self.data);
             // Natural order is 0..fs/2 then -fs/2..0; the row runs low to high.
             self.power.fill(0.0);
             let half = n / 2;
             for b in 0..n {
                 let k = (b + half) % n;
-                let p = self.re[k] * self.re[k] + self.im[k] * self.im[k];
+                let p = self.data[k].norm_sqr();
                 if let Some(raw) = self.raw.get_mut(b) {
                     *raw = p;
                 }
@@ -620,16 +559,18 @@ impl DisplayFft {
             for k in 0..m {
                 let a = (self.write + 2 * k) % n;
                 let b = (self.write + 2 * k + 1) % n;
-                self.re[k] = self.hist_i[a] * self.window[2 * k];
-                self.im[k] = self.hist_i[b] * self.window[2 * k + 1];
+                self.data[k] = Complex32::new(
+                    self.hist_i[a] * self.window[2 * k],
+                    self.hist_i[b] * self.window[2 * k + 1],
+                );
             }
-            self.plan.run(&mut self.re, &mut self.im);
+            self.plan.forward(&mut self.data);
             self.power.fill(0.0);
             for k in 0..m {
                 // Split the packed transform into the real signal's spectrum.
                 let j = (m - k) % m;
-                let (zr, zi) = (self.re[k], self.im[k]);
-                let (cr, ci) = (self.re[j], -self.im[j]);
+                let (zr, zi) = (self.data[k].re, self.data[k].im);
+                let (cr, ci) = (self.data[j].re, -self.data[j].im);
                 let er = 0.5 * (zr + cr);
                 let ei = 0.5 * (zi + ci);
                 // (z - conj) / 2j

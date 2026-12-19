@@ -2,10 +2,19 @@
 //! virtual audio device ("SDR Audio RX 1") is the same kind of choice as a
 //! plain microphone.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, Stream};
+use fathom_audio::{AudioStream, SpscRing};
+
+/// Samples the device callback can get ahead of the listener: about five
+/// seconds at 192 kHz.
+const RING: usize = 1 << 20;
+/// How often the pump moves samples from the ring to the listener.
+const PUMP_EVERY: Duration = Duration::from_millis(10);
 
 /// Samples from the device, or a fault that means it has to be opened again.
 /// An unplug is reported as a fault rather than an empty buffer, so the
@@ -16,18 +25,27 @@ pub enum CaptureEvent {
     Fault(String),
 }
 
+/// An open input. The device callback only pushes into a ring (the shared
+/// `fathom-audio` stream); a pump thread hands the samples on. Dropping it
+/// stops the device and the pump.
 pub struct Capture {
     pub sample_rate: u32,
     pub device_name: String,
     pub samples: Receiver<CaptureEvent>,
+    stop: Arc<AtomicBool>,
     /// Kept so the device stays open. Dropping it stops the callback.
-    _stream: Stream,
+    _stream: AudioStream,
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 pub fn list_inputs() -> Vec<String> {
-    let host = cpal::default_host();
-    host.input_devices()
-        .map(|devices| devices.filter_map(|device| device.name().ok()).collect())
+    fathom_audio::input_devices()
+        .map(|devices| devices.into_iter().map(|device| device.name).collect())
         .unwrap_or_default()
 }
 
@@ -57,105 +75,82 @@ pub fn match_input<'a>(names: &'a [String], needle: &str) -> Result<&'a str, Str
 }
 
 pub fn start(name_contains: Option<&str>, sample_rate: Option<u32>) -> Result<Capture, String> {
-    let host = cpal::default_host();
-    let device = if let Some(needle) = name_contains
+    let chosen = match name_contains
         .map(str::trim)
         .filter(|needle| !needle.is_empty())
     {
-        let names = list_inputs();
-        let chosen = match_input(&names, needle)?.to_string();
-        host.input_devices()
-            .map_err(|err| err.to_string())?
-            .find(|device| device.name().ok().as_deref() == Some(chosen.as_str()))
-            .ok_or_else(|| format!("input '{chosen}' disappeared"))?
-    } else {
-        host.default_input_device()
-            .ok_or_else(|| "this machine has no default input device".to_string())?
+        Some(needle) => Some(match_input(&list_inputs(), needle)?.to_string()),
+        None => None,
     };
-    let device_name = device.name().unwrap_or_else(|_| "input".into());
-    let config = input_config(&device, sample_rate)?;
-    let sample_rate = config.sample_rate().0;
-    let channels = config.channels() as usize;
-    let (tx, rx) = mpsc::channel::<CaptureEvent>();
-    let err_tx = tx.clone();
-    let stream = match config.sample_format() {
-        SampleFormat::F32 => device.build_input_stream(
-            &config.into(),
-            move |data: &[f32], _| {
-                let _ = tx.send(CaptureEvent::Samples(downmix(data, channels)));
-            },
-            move |err| {
-                let _ = err_tx.send(CaptureEvent::Fault(err.to_string()));
-                eprintln!("audio: {err}");
-            },
-            None,
-        ),
-        SampleFormat::I16 => device.build_input_stream(
-            &config.into(),
-            move |data: &[i16], _| {
-                let floats: Vec<f32> = data.iter().map(|sample| *sample as f32 / 32768.0).collect();
-                let _ = tx.send(CaptureEvent::Samples(downmix(&floats, channels)));
-            },
-            move |err| {
-                let _ = err_tx.send(CaptureEvent::Fault(err.to_string()));
-                eprintln!("audio: {err}");
-            },
-            None,
-        ),
-        other => return Err(format!("unsupported sample format {other:?}")),
-    }
+    let ring = Arc::new(SpscRing::new(RING));
+    let stream = fathom_audio::open_input_at(
+        chosen.as_deref(),
+        sample_rate.filter(|rate| *rate > 0),
+        Arc::clone(&ring),
+    )
     .map_err(|err| err.to_string())?;
-    stream.play().map_err(|err| err.to_string())?;
+    let format = stream.format().clone();
+    let (tx, rx) = mpsc::channel::<CaptureEvent>();
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let (health, stop) = (stream.health(), Arc::clone(&stop));
+        thread::Builder::new()
+            .name("fathom-audio-pump".into())
+            .spawn(move || {
+                pump(&ring, || health.dropped(), || health.fault(), &stop, &tx);
+            })
+            .map_err(|err| err.to_string())?;
+    }
     Ok(Capture {
-        sample_rate,
-        device_name,
+        sample_rate: format.sample_rate_hz,
+        device_name: format.device,
         samples: rx,
+        stop,
         _stream: stream,
     })
 }
 
-fn input_config(
-    device: &cpal::Device,
-    sample_rate: Option<u32>,
-) -> Result<cpal::SupportedStreamConfig, String> {
-    if let Some(want) = sample_rate.filter(|rate| *rate > 0) {
-        let ranges = device
-            .supported_input_configs()
-            .map_err(|err| err.to_string())?;
-        for range in ranges {
-            let min = range.min_sample_rate().0;
-            let max = range.max_sample_rate().0;
-            if want >= min && want <= max {
-                return Ok(range.with_sample_rate(cpal::SampleRate(want)));
+/// Move samples from the ring to the listener until the capture is dropped,
+/// the listener goes, or the device reports a fault.
+fn pump(
+    ring: &SpscRing<f32>,
+    dropped_now: impl Fn() -> u64,
+    fault: impl Fn() -> Option<String>,
+    stop: &AtomicBool,
+    tx: &mpsc::Sender<CaptureEvent>,
+) {
+    let mut buf = vec![0.0_f32; 16_384];
+    let mut dropped = 0;
+    while !stop.load(Ordering::Relaxed) {
+        loop {
+            let n = ring.pop_slice(&mut buf);
+            if n == 0 {
+                break;
+            }
+            if tx.send(CaptureEvent::Samples(buf[..n].to_vec())).is_err() {
+                return;
             }
         }
-        return Err(format!(
-            "{want} Hz is not a supported rate on {}",
-            device.name().unwrap_or_else(|_| "this input".into())
-        ));
+        let now = dropped_now();
+        if now > dropped {
+            eprintln!(
+                "audio: {} samples did not fit the capture ring",
+                now - dropped
+            );
+            dropped = now;
+        }
+        if let Some(err) = fault() {
+            eprintln!("audio: {err}");
+            let _ = tx.send(CaptureEvent::Fault(err));
+            return;
+        }
+        thread::sleep(PUMP_EVERY);
     }
-    device.default_input_config().map_err(|err| err.to_string())
-}
-
-pub fn downmix(interleaved: &[f32], channels: usize) -> Vec<f32> {
-    if channels <= 1 {
-        return interleaved.to_vec();
-    }
-    interleaved
-        .chunks(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stereo_becomes_mono() {
-        let mono = downmix(&[0.0, 1.0, 0.5, 0.5], 2);
-        assert_eq!(mono, vec![0.5, 0.5]);
-    }
 
     #[test]
     fn an_exact_device_name_beats_a_shorter_substring() {
@@ -184,6 +179,33 @@ mod tests {
         let err = match_input(&names, "SDR Audio").unwrap_err();
         assert!(err.contains("USB Audio CODEC"), "{err}");
         assert!(err.contains("SDR Audio"), "{err}");
+    }
+
+    #[test]
+    fn the_pump_hands_on_samples_then_a_fault() {
+        let ring = SpscRing::new(64);
+        assert_eq!(ring.push_slice(&[0.25, -0.5, 0.75]), 3);
+        let stop = AtomicBool::new(false);
+        let (tx, rx) = mpsc::channel();
+        pump(&ring, || 0, || Some("device unplugged".into()), &stop, &tx);
+        match rx.try_recv() {
+            Ok(CaptureEvent::Samples(block)) => assert_eq!(block, vec![0.25, -0.5, 0.75]),
+            other => panic!("expected the samples first, got {other:?}"),
+        }
+        match rx.try_recv() {
+            Ok(CaptureEvent::Fault(err)) => assert!(err.contains("unplugged")),
+            other => panic!("expected the fault, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "the pump stops after a fault");
+    }
+
+    #[test]
+    fn the_pump_stops_when_the_capture_is_dropped() {
+        let ring = SpscRing::new(8);
+        let stop = AtomicBool::new(true);
+        let (tx, rx) = mpsc::channel();
+        pump(&ring, || 0, || None, &stop, &tx);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

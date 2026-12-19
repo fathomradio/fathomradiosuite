@@ -13,10 +13,11 @@ use crate::dc::DcBlocker;
 use crate::detect::{
     aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
 };
-use crate::fft::{fft, hann};
+use crate::detect::{fft_plan, hann_window};
 use crate::spot::Spot;
 use crate::tune::Tune;
 use crate::workers::Workers;
+use fathom_dsp::{Complex32, Fft};
 
 #[derive(Clone, Debug)]
 pub struct MonitorConfig {
@@ -106,8 +107,8 @@ pub struct Monitor {
     /// One entry per station heard recently, keyed by RF so it survives a retune.
     tracks: Vec<Track>,
     next_track_id: u32,
-    re: Vec<f32>,
-    im: Vec<f32>,
+    plan: Fft,
+    spectrum: Vec<Complex32>,
     /// Rescans so far. Each held track reads one window in [`FREE_EVERY`] at
     /// any speed, so a sender who changes speed is noticed.
     scans: u64,
@@ -135,7 +136,7 @@ impl Monitor {
         let fft_size = choose_fft_size(cfg.sample_rate);
         let hop = (fft_size / 4).max(64);
         let (bins, bin_hz, freq_min) = display_layout(cfg.sample_rate, cfg.complex);
-        let hann_win: Vec<f32> = (0..fft_size).map(|i| hann(fft_size, i)).collect();
+        let hann_win = hann_window(fft_size);
         Self {
             pending_i: Vec::new(),
             pending_q: Vec::new(),
@@ -155,8 +156,8 @@ impl Monitor {
             tracks: Vec::new(),
             next_track_id: 1,
             scans: 0,
-            re: vec![0.0; fft_size],
-            im: vec![0.0; fft_size],
+            plan: fft_plan(fft_size),
+            spectrum: vec![Complex32::default(); fft_size],
             rescan_enabled: true,
             band: (0.0, 0.0),
             blanker: NoiseBlanker::new(cfg.sample_rate, cfg.noise_blanker),
@@ -432,26 +433,21 @@ impl Monitor {
         // The hop just completed ends at the newest sample. The FFT looks at
         // the last `fft_size` preroll samples, which overlap previous hops.
         let start = self.preroll_i.len() - fft_size;
-        for k in 0..fft_size {
-            self.re[k] = self.preroll_i[start + k] * self.hann[k];
-            self.im[k] = if self.cfg.complex {
+        for (k, slot) in self.spectrum.iter_mut().enumerate() {
+            let im = if self.cfg.complex {
                 self.preroll_q[start + k] * self.hann[k]
             } else {
                 0.0
             };
+            *slot = Complex32::new(self.preroll_i[start + k] * self.hann[k], im);
         }
-        fft(&mut self.re, &mut self.im);
-        let frame: Vec<f32> = if self.cfg.complex {
-            self.re
-                .iter()
-                .zip(self.im.iter())
-                .map(|(a, b)| (a * a + b * b).sqrt())
-                .collect()
+        self.plan.forward(&mut self.spectrum);
+        let bins = if self.cfg.complex {
+            &self.spectrum[..]
         } else {
-            (0..=fft_size / 2)
-                .map(|k| (self.re[k] * self.re[k] + self.im[k] * self.im[k]).sqrt())
-                .collect()
+            &self.spectrum[..=fft_size / 2]
         };
+        let frame: Vec<f32> = bins.iter().map(|bin| bin.norm_sqr().sqrt()).collect();
         self.pending_i.drain(0..hop.min(self.pending_i.len()));
         if self.cfg.complex {
             self.pending_q.drain(0..hop.min(self.pending_q.len()));
@@ -813,8 +809,9 @@ fn shift_complex(i: &mut VecDeque<f32>, q: &mut VecDeque<f32>, shift_hz: f64, ra
     }
 }
 
-/// Double-precision radix-2 FFT with an exact twiddle table. The 32-bit FFT in
-/// `fft.rs` is fine for short frames; 12 s of audio needs a million points.
+/// Double-precision radix-2 FFT with an exact twiddle table. The shared 32-bit
+/// `fathom_dsp::Fft` is fine for short frames; 12 s of audio needs a million
+/// points, and the shift has to keep its phase over all of them.
 /// `inverse` includes the 1/N scale.
 fn fft64(re: &mut [f64], im: &mut [f64], inverse: bool) {
     let n = re.len();

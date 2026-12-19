@@ -13,6 +13,7 @@ codecs = ["dep:symphonia"]
 
 [dependencies]
 fathom-callsign = { workspace = true }
+fathom-dsp = { workspace = true }
 serde = { version = "1", features = ["derive"], optional = true }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "ogg", "vorbis", "wav", "pcm"], optional = true }
 

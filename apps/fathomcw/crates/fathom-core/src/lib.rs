@@ -16,7 +16,6 @@ mod decode;
 mod detect;
 pub mod display;
 mod envelope;
-mod fft;
 mod generate;
 mod ingest;
 mod letters;
