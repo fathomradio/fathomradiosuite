@@ -1,5 +1,6 @@
 //! Offline scheduling and first-order frequency previews for supplied pass
-//! data, and pass prediction from imported orbital elements.
+//! data, pass prediction from imported orbital elements, and ground tracks,
+//! footprints and pass alerts for map and list views.
 //!
 //! The library performs no I/O and reads no clock. Callers pass element text,
 //! the observer and UTC times explicitly.
@@ -7,6 +8,7 @@
 mod elements;
 mod geometry;
 mod predict;
+mod track;
 
 pub use elements::{
     import_omm_json, import_tle, ContentDigest, ElementSet, Freshness, FreshnessPolicy, Import,
@@ -16,6 +18,11 @@ pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
 pub use predict::{
     PassEnd, PassSearch, PassStart, PredictedPass, Predictor, PropagationError, SearchOptions,
     State, Warning,
+};
+pub use track::{
+    geodetic, split_at_antimeridian, wrap_longitude, Alert, AlertBook, AlertKind, AlertPlan,
+    Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS, MEAN_EARTH_RADIUS_KM,
+    SAME_PASS_S,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

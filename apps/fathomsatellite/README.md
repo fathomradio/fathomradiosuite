@@ -31,6 +31,26 @@ ISS (ZARYA) 25544 | 1 passes
 
 The arguments are the elements file, the observer's latitude, longitude and height in metres, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the centre of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text or, with a `.json` name, OMM JSON. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. Nothing is downloaded. You choose when elements are refreshed.
 
+### Draw a ground track
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- track examples/iss-2008.tle 1222000000 60 600 10
+```
+
+```text
+ISS (ZARYA) 25544 | 7 points | 2 pieces
+  2008-09-21T12:26:40Z lat 2.20 lon 56.65 alt 356 km | footprint 1240 km
+  2008-09-21T12:36:40Z lat 31.89 lon 81.69 alt 355 km | footprint 1236 km
+  2008-09-21T12:46:40Z lat 51.02 lon 126.35 alt 356 km | footprint 1239 km
+  crosses 180° at lat 42.62
+  2008-09-21T12:56:40Z lat 42.42 lon -178.68 alt 352 km | footprint 1230 km
+  2008-09-21T13:06:40Z lat 15.35 lon -147.72 alt 349 km | footprint 1221 km
+  2008-09-21T13:16:40Z lat -15.46 lon -125.22 alt 355 km | footprint 1236 km
+  2008-09-21T13:26:40Z lat -42.43 lon -94.34 alt 368 km | footprint 1268 km
+```
+
+The arguments are the elements file, the start in Unix seconds, the minutes to cover, the step in seconds and an optional mask in degrees. Each line is the point below the satellite, its height above the WGS84 ellipsoid, and the ground radius of the area that sees it above the mask. The track is split where it crosses the antimeridian, so a map does not draw a line across the world. No observer is needed.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
