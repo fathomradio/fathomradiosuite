@@ -238,10 +238,11 @@ export default function App() {
   const [summary, setSummary] = useState("")
   /** The open recording's summary, shown in Recording mode in place of the listener's. */
   const [recordingSummary, setRecordingSummary] = useState("")
-  const [statusFresh, setStatusFresh] = useState(true)
+  // The message the hold timer last expired. A new message is fresh until its own timer runs out.
+  const [staleNote, setStaleNote] = useState<typeof statusNote | null>(null)
+  const statusFresh = staleNote !== statusNote
   useEffect(() => {
-    setStatusFresh(true)
-    const id = window.setTimeout(() => setStatusFresh(false), STATUS_HOLD_MS)
+    const id = window.setTimeout(() => setStaleNote(statusNote), STATUS_HOLD_MS)
     return () => window.clearTimeout(id)
   }, [statusNote])
   /** A listener served this page and has stopped answering. */
@@ -383,6 +384,24 @@ export default function App() {
   const hiddenSpots = useRef(new Set<string>())
   /** The rows "Clear spots" removed, kept a short while for Undo. */
   const [clearedSpots, setClearedSpots] = useState<TrackedSpot[] | null>(null)
+  // State that follows the mode, adjusted while rendering so no frame shows it
+  // out of step. Unset at first, so it also runs on the first render. The mic
+  // and the hidden-spot set are outside React and are reset in effects below.
+  const [modeSeen, setModeSeen] = useState<{ mode: Mode | null; listener: boolean | null }>({ mode: null, listener: null })
+  if (modeSeen.mode !== mode || modeSeen.listener !== listener) {
+    setModeSeen({ mode, listener })
+    // The page's own input runs only in Live mode with no listener serving it.
+    if (mode !== "live" || listener) setLive(false)
+    if (modeSeen.mode !== mode) {
+      // A recording's spots and the live band's are separate lists: switching
+      // between Offline and Live starts the list over.
+      setSpotRows([])
+      setClearedSpots(null)
+      // A recording plays only in Offline mode.
+      if (mode !== "offline") setPlayer(null)
+      setPrefs((old) => (old.lastMode === mode ? old : { ...old, lastMode: mode }))
+    }
+  }
   useEffect(() => {
     if (!clearedSpots) return
     const id = window.setTimeout(() => setClearedSpots(null), 15_000)
@@ -602,14 +621,16 @@ export default function App() {
 
   // "Dial set to …" from a band button or bookmark names a dial. Once the
   // dial moves (typed, or a radio connects), that line would be stale.
-  useEffect(() => {
+  const [dialSeen, setDialSeen] = useState<{ dialKhz: number; catConnected: boolean } | null>(null)
+  if (dialSeen?.dialKhz !== dialKhz || dialSeen.catConnected !== catConnected) {
+    setDialSeen({ dialKhz, catConnected })
     setStatus((old) => {
       if (!old.startsWith(DIAL_SET)) return old
       const named = Number.parseFloat(old.slice(DIAL_SET.length))
       if (Math.abs(named - dialKhz) < 0.05) return old
       return catConnected ? `The radio is on ${dialKhz.toFixed(3)} kHz.` : `${DIAL_SET}${dialKhz.toFixed(1)} kHz. Tune your radio there too.`
     })
-  }, [dialKhz, catConnected, setStatus])
+  }
 
   useEffect(() => {
     if (!listener) return
@@ -688,9 +709,11 @@ export default function App() {
 
   // The radio's own CW pitch, read over CAT, is the pitch unless the operator typed one.
   const radioPitchHz = !listener && rig?.state === "connected" && typeof rig.cwPitchHz === "number" ? rig.cwPitchHz : null
-  useEffect(() => {
+  const [radioPitchSeen, setRadioPitchSeen] = useState<{ on: boolean; hz: number | null } | null>(null)
+  if (radioPitchSeen?.on !== pitchFromRadio || radioPitchSeen.hz !== radioPitchHz) {
+    setRadioPitchSeen({ on: pitchFromRadio, hz: radioPitchHz })
     if (pitchFromRadio && radioPitchHz !== null) setPitchHz(radioPitchHz)
-  }, [pitchFromRadio, radioPitchHz])
+  }
 
   const refreshBrowserInputs = useCallback(async (): Promise<AudioInput[]> => {
     const media = navigator.mediaDevices
@@ -729,9 +752,11 @@ export default function App() {
     if (listener) return
     const media = navigator.mediaDevices
     if (!media?.addEventListener) return
-    const refresh = () => {
+    // A device change may bring back a lost input, which reopens it.
+    const refresh = (reopen: boolean) => {
       void (async () => {
         const found = await refreshBrowserInputs()
+        if (!reopen) return
         const wanted = lostDeviceRef.current
         if (wanted === null || !wantLiveRef.current || reopeningRef.current) return
         if (!deviceCameBack(wanted, found)) return
@@ -747,15 +772,15 @@ export default function App() {
         }
       })()
     }
-    media.addEventListener("devicechange", refresh)
-    void refreshBrowserInputs()
-    return () => media.removeEventListener("devicechange", refresh)
+    const onDeviceChange = () => refresh(true)
+    media.addEventListener("devicechange", onDeviceChange)
+    refresh(false)
+    return () => media.removeEventListener("devicechange", onDeviceChange)
   }, [listener, refreshBrowserInputs, setStatus])
 
   useEffect(() => {
     if (mode === "live" && !listener) return
     stopMicRef.current()
-    setLive(false)
   }, [mode, listener])
 
   useEffect(() => {
@@ -1707,19 +1732,17 @@ export default function App() {
   const keepSpotsRef = useRef(keepSpots)
   keepSpotsRef.current = keepSpots
 
-  useEffect(() => {
+  // keepRfHz and channelRfHz follow the dial and the CW-only setting, which cwFilterKey names.
+  const [copySeen, setCopySeen] = useState<{ analysis: Analysis | null; copyPaused: boolean; cwFilterKey: string } | null>(null)
+  if (copySeen?.analysis !== analysis || copySeen.copyPaused !== copyPaused || copySeen.cwFilterKey !== cwFilterKey) {
+    setCopySeen({ analysis, copyPaused, cwFilterKey })
     const channels = (analysis?.channels ?? []).filter((channel) => keepRfHz(channelRfHz(channel.frequencyHz)))
     setCopyRows((previous) => followChannels(previous, channels, copyPaused))
-    // keepRfHz and channelRfHz follow the dial and the CW-only setting, which are deps below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [analysis, copyPaused, cwFilterKey])
+  }
 
-  // A recording's spots and the live band's are separate lists: switching
-  // between Offline and Live starts the list over.
+  // Spots hidden in one mode's list do not carry over to the other's. The list itself is reset with the mode above.
   useEffect(() => {
-    setSpotRows([])
     hiddenSpots.current.clear()
-    setClearedSpots(null)
   }, [mode])
 
   useEffect(() => {
@@ -1761,10 +1784,8 @@ export default function App() {
   // A drifting station keeps being followed: the selection moves with it, so
   // it never slides out of the 60 Hz the selection reaches.
   const followedRf = selectedRf !== null ? stationAt(marks, selectedRf)?.rfHz ?? null : null
-  useEffect(() => {
-    if (followedRf === null || selectedRf === null) return
-    if (Math.abs(followedRf - selectedRf) > 5) setSelectedRf(followedRf)
-  }, [followedRf, selectedRf])
+  // Settles in one step: the selection moves onto the station, which is then 0 Hz away.
+  if (followedRf !== null && selectedRf !== null && Math.abs(followedRf - selectedRf) > 5) setSelectedRf(followedRf)
   const focusRow = focus ? copyRows.find((row) => row.id === focus.id) : undefined
   // Listen where the followed station is in the audio, or at the pitch where a
   // click-to-tune puts it.
@@ -1802,9 +1823,13 @@ export default function App() {
   }, [monitorHz, monitorPrefs, listening, live, monitorTick, inputFormat.iq, inputFormat.swap, sliceOffset, sliceOn, pitchHz])
 
   // A new recording (or none) stops the old one.
-  useEffect(() => {
+  const [playerSeen, setPlayerSeen] = useState<RecordingPlayer | null | undefined>(undefined)
+  if (playerSeen !== player) {
+    setPlayerSeen(player)
     setPlaying(false)
     setPlaySec(0)
+  }
+  useEffect(() => {
     if (!player) return
     player.onEnded = () => {
       if (loopRef.current) {
@@ -1816,10 +1841,6 @@ export default function App() {
     }
     return () => player.dispose()
   }, [player])
-
-  useEffect(() => {
-    if (mode !== "offline") setPlayer(null)
-  }, [mode])
 
   // The playhead moves about 15 times a second while playing.
   useEffect(() => {
@@ -2069,10 +2090,6 @@ export default function App() {
       window.removeEventListener("focus", load)
     }
   }, [prefs.theme])
-
-  useEffect(() => {
-    setPrefs((old) => (old.lastMode === mode ? old : { ...old, lastMode: mode }))
-  }, [mode])
 
   // Remember where each band was last used, once the dial has settled.
   useEffect(() => {
