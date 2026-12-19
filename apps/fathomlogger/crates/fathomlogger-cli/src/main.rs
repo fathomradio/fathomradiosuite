@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod field;
+mod listen;
 mod telnet;
 use std::env;
 use std::fs;
@@ -39,6 +40,8 @@ fn run(args: Vec<String>) -> Result<String, String> {
         }
         Some("telnet") => telnet::run(iter.collect()),
         Some("field") => field::run(iter.collect()),
+        Some("listen") => listen::listen(iter.collect()),
+        Some("review") => listen::review(iter.collect()),
         Some("station") => Ok(
             match fathomlogger_ipc::station().map_err(|e| e.to_string())? {
                 fathomlogger_ipc::StationLink::Live(_) => "connected".into(),
@@ -189,6 +192,8 @@ fn help() -> String {
     "\
 fathomlogger version
 fathomlogger station
+fathomlogger listen DB [--seconds N] [--station 127.0.0.1:PORT]
+fathomlogger review DB [--dismiss ID]
 fathomlogger telnet CALL [--practice]
 fathomlogger field key KEY
 fathomlogger field id

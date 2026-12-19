@@ -9,8 +9,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    same_contact, search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode,
-    ParkRef, Qso, QsoId, Saved, SourceKey, StationProfile, StoreError, SummitRef, UtcDate, UtcTime,
+    reconcile, search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode,
+    ParkRef, Qso, QsoId, Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef,
+    UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -22,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/002_qso_creations.sql"),
     include_str!("../sql/003_activation.sql"),
     include_str!("../sql/004_qso_sources.sql"),
+    include_str!("../sql/005_qso_reviews.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -34,6 +36,17 @@ pub struct CatalogPlace {
     pub reference: String,
     pub name: String,
     pub detail: String,
+}
+
+/// A contact offered under a stored source key with different content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldContact {
+    pub id: i64,
+    pub key: SourceKey,
+    /// The contact already in the log, which was kept.
+    pub stored: QsoId,
+    /// What was offered instead.
+    pub offered: Qso,
 }
 
 pub struct SqliteLogbook {
@@ -190,6 +203,46 @@ impl SqliteLogbook {
         Ok(jobs)
     }
 
+    /// Contacts held for review: offered again under a stored key with
+    /// different content. Oldest first.
+    pub fn reviews(&self) -> Result<Vec<HeldContact>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, source_key, qso_id, offered_json FROM qso_reviews ORDER BY id")
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(sql)?;
+        let mut held = Vec::new();
+        for row in rows {
+            let (id, key, stored, offered) = row.map_err(sql)?;
+            held.push(HeldContact {
+                id,
+                key: SourceKey::from_stored(key),
+                stored: QsoId(stored),
+                offered: serde_json::from_str(&offered).map_err(json)?,
+            });
+        }
+        Ok(held)
+    }
+
+    /// Drop a held contact once reviewed. The stored contact is not touched.
+    /// False when there is no such review.
+    pub fn dismiss_review(&self, id: i64) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM qso_reviews WHERE id = ?1", params![id])
+            .map_err(sql)?;
+        Ok(changed == 1)
+    }
+
     fn search_catalog(
         &self,
         sql_text: &str,
@@ -206,11 +259,35 @@ impl SqliteLogbook {
 }
 
 fn insert(conn: &Connection, qso: &Qso) -> Result<QsoId, StoreError> {
+    write(conn, qso, None)
+}
+
+/// Replace the columns of contact `id` with `qso`. `inserted_at` and the
+/// creation journal stay as they were; the FTS trigger follows the update.
+fn update(conn: &Connection, id: QsoId, qso: &Qso) -> Result<(), StoreError> {
+    write(conn, qso, Some(id)).map(|_| ())
+}
+
+/// `?30` is `inserted_at` for an insert and the row id for an update, so the
+/// two statements share one parameter list.
+fn write(conn: &Connection, qso: &Qso, existing: Option<QsoId>) -> Result<QsoId, StoreError> {
     qso.validate()
         .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
     let adif = serde_json::to_string(&qso.adif_fields).map_err(json)?;
-    let stamp = format!("{}{}", qso.qso_date.to_adif(), qso.time_on.to_adif());
-    conn.execute(
+    let last: rusqlite::types::Value = match existing {
+        Some(id) => id.0.into(),
+        None => format!("{}{}", qso.qso_date.to_adif(), qso.time_on.to_adif()).into(),
+    };
+    let sql_text = if existing.is_some() {
+        "UPDATE qsos SET
+            callsign = ?1, station_callsign = ?2, operator = ?3, qso_date = ?4, time_on = ?5,
+            time_off = ?6, band = ?7, mode = ?8, submode = ?9, freq_hz = ?10, rst_sent = ?11,
+            rst_rcvd = ?12, grid = ?13, dxcc = ?14, state = ?15, cqz = ?16, ituz = ?17,
+            iota = ?18, sig = ?19, sig_info = ?20, my_sig = ?21, my_sig_info = ?22,
+            comment = ?23, name = ?24, contest_id = ?25, stx = ?26, srx = ?27, tx_pwr = ?28,
+            adif_json = ?29
+         WHERE id = ?30"
+    } else {
         "INSERT INTO qsos (
                     callsign, station_callsign, operator, qso_date, time_on, time_off, band, mode,
                     submode, freq_hz, rst_sent, rst_rcvd, grid, dxcc, state, cqz, ituz, iota, sig,
@@ -219,42 +296,50 @@ fn insert(conn: &Connection, qso: &Qso) -> Result<QsoId, StoreError> {
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
                     ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
-                 )",
-        params![
-            qso.call.as_str(),
-            qso.station_call.as_ref().map(Callsign::as_str),
-            qso.operator.as_ref().map(Callsign::as_str),
-            qso.qso_date.to_adif(),
-            qso.time_on.to_adif(),
-            qso.time_off.map(|time| time.to_adif()),
-            qso.band.map(|band| band.as_adif()),
-            qso.mode.as_ref().map(Mode::as_adif),
-            qso.submode.as_deref(),
-            qso.freq_hz.map(|hz| hz as i64),
-            qso.rst_sent.as_deref(),
-            qso.rst_rcvd.as_deref(),
-            qso.grid.as_ref().map(Grid::as_str),
-            qso.dxcc.map(i64::from),
-            qso.state.as_deref(),
-            qso.cqz.map(i64::from),
-            qso.ituz.map(i64::from),
-            qso.iota.as_deref(),
-            qso.sig.as_deref(),
-            qso.sig_info.as_deref(),
-            qso.my_sig.as_deref(),
-            qso.my_sig_info.as_deref(),
-            qso.comment.as_deref(),
-            qso.name.as_deref(),
-            qso.contest_id.as_deref(),
-            qso.stx.as_deref(),
-            qso.srx.as_deref(),
-            qso.tx_pwr.as_deref(),
-            adif,
-            stamp,
-        ],
-    )
-    .map_err(sql)?;
-    Ok(QsoId(conn.last_insert_rowid()))
+                 )"
+    };
+    let changed = conn
+        .execute(
+            sql_text,
+            params![
+                qso.call.as_str(),
+                qso.station_call.as_ref().map(Callsign::as_str),
+                qso.operator.as_ref().map(Callsign::as_str),
+                qso.qso_date.to_adif(),
+                qso.time_on.to_adif(),
+                qso.time_off.map(|time| time.to_adif()),
+                qso.band.map(|band| band.as_adif()),
+                qso.mode.as_ref().map(Mode::as_adif),
+                qso.submode.as_deref(),
+                qso.freq_hz.map(|hz| hz as i64),
+                qso.rst_sent.as_deref(),
+                qso.rst_rcvd.as_deref(),
+                qso.grid.as_ref().map(Grid::as_str),
+                qso.dxcc.map(i64::from),
+                qso.state.as_deref(),
+                qso.cqz.map(i64::from),
+                qso.ituz.map(i64::from),
+                qso.iota.as_deref(),
+                qso.sig.as_deref(),
+                qso.sig_info.as_deref(),
+                qso.my_sig.as_deref(),
+                qso.my_sig_info.as_deref(),
+                qso.comment.as_deref(),
+                qso.name.as_deref(),
+                qso.contest_id.as_deref(),
+                qso.stx.as_deref(),
+                qso.srx.as_deref(),
+                qso.tx_pwr.as_deref(),
+                adif,
+                last,
+            ],
+        )
+        .map_err(sql)?;
+    match existing {
+        Some(id) if changed == 1 => Ok(id),
+        Some(id) => Err(StoreError::Storage(format!("unknown contact {}", id.0))),
+        None => Ok(QsoId(conn.last_insert_rowid())),
+    }
 }
 
 impl LogbookStore for SqliteLogbook {
@@ -282,10 +367,31 @@ impl LogbookStore for SqliteLogbook {
                     )
                     .optional()
                     .map_err(sql)?;
-                let differs = !stored.is_some_and(|s| same_contact(&s, qso));
-                Saved::AlreadyStored {
-                    id: QsoId(id),
-                    differs,
+                let outcome = match &stored {
+                    Some(stored) => reconcile(stored, qso),
+                    None => Reconcile::Conflict,
+                };
+                if let Reconcile::Fills(merged) = &outcome {
+                    update(&tx, QsoId(id), merged)?;
+                }
+                let differs = outcome == Reconcile::Conflict;
+                if differs {
+                    let mut offered = qso.clone();
+                    offered.id = None;
+                    let offered = serde_json::to_string(&offered).map_err(json)?;
+                    tx.execute(
+                        "INSERT OR IGNORE INTO qso_reviews (source_key, qso_id, offered_json)
+                         VALUES (?1, ?2, ?3)",
+                        params![key.as_str(), id, offered],
+                    )
+                    .map_err(sql)?;
+                }
+                match outcome {
+                    Reconcile::Fills(_) => Saved::Filled(QsoId(id)),
+                    _ => Saved::AlreadyStored {
+                        id: QsoId(id),
+                        differs,
+                    },
                 }
             }
             None => {
@@ -1026,12 +1132,25 @@ mod tests {
         let key = SourceKey::fingerprint(&sample());
         let id = db.insert_qso_once(&key, &sample()).unwrap().id();
         let mut edited = sample();
-        edited.rst_rcvd = Some("579".into());
+        edited.comment = Some("lake trail".into());
         assert_eq!(
             db.insert_qso_once(&key, &edited).unwrap(),
             Saved::AlreadyStored { id, differs: true }
         );
-        assert_eq!(db.get_qso(id).unwrap().unwrap().rst_rcvd, None);
+        assert_eq!(
+            db.get_qso(id).unwrap().unwrap().comment.as_deref(),
+            Some("ridge trail")
+        );
+        // Held once, however often it is replayed, until dismissed.
+        db.insert_qso_once(&key, &edited).unwrap();
+        let held = db.reviews().unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!((held[0].stored, &held[0].key), (id, &key));
+        assert_eq!(held[0].offered.comment.as_deref(), Some("lake trail"));
+        assert!(db.dismiss_review(held[0].id).unwrap());
+        assert!(!db.dismiss_review(held[0].id).unwrap());
+        assert!(db.reviews().unwrap().is_empty());
+        assert_eq!(db.search("", 10).unwrap().len(), 1);
     }
 
     #[test]
@@ -1087,5 +1206,41 @@ mod tests {
         assert!(db.insert_qso_once(&key, &sample()).unwrap().inserted());
         assert!(!db.insert_qso_once(&key, &sample()).unwrap().inserted());
         assert_eq!(db.search("", 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_second_wsjtx_datagram_fills_gaps_without_a_review() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let key = SourceKey::event("wsjtx-qso-pair").unwrap();
+        let mut udp = sample();
+        udp.grid = None;
+        udp.comment = None;
+        udp.adif_fields.clear();
+        let id = db.insert_qso_once(&key, &udp).unwrap().id();
+        let mut adif = sample();
+        adif.freq_hz = None;
+        assert_eq!(db.insert_qso_once(&key, &adif).unwrap(), Saved::Filled(id));
+        let stored = db.get_qso(id).unwrap().unwrap();
+        assert_eq!(stored.freq_hz, Some(14_025_000), "stored value kept");
+        assert_eq!(stored.grid.as_ref().map(Grid::as_str), Some("FN31"));
+        assert_eq!(
+            stored.adif_fields,
+            sample().adif_fields,
+            "lossless record kept"
+        );
+        assert_eq!(
+            db.search("FN31", 10).unwrap().len(),
+            1,
+            "index follows the fill"
+        );
+        assert!(db.reviews().unwrap().is_empty());
+        assert_eq!(events(&db).len(), 1);
+        // Both datagrams again: nothing changes.
+        for offer in [&udp, &adif] {
+            assert_eq!(
+                db.insert_qso_once(&key, offer).unwrap(),
+                Saved::AlreadyStored { id, differs: false }
+            );
+        }
     }
 }

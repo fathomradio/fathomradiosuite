@@ -34,8 +34,8 @@ pub use error::{DomainError, StoreError};
 pub use freq::{mhz_string, parse_mhz_to_hz};
 pub use grid::Grid;
 pub use handoff::{
-    draft_from_spot, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, RigReading, Saved,
-    SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
+    draft_from_spot, reconcile, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, Reconcile,
+    RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
 };
 pub use mode::Mode;
 pub use qso::{Qso, QsoId};

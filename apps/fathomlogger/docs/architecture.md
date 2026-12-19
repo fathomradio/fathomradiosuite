@@ -53,7 +53,7 @@ The engine has no UI dependency. SQLite access stays in `fathomlogger-db`. The s
 | `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
 | `fathomlogger-sync` | Queue, backoff, lease, conflict hold |
 | `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `Bus`, station connection, WSJT-X schema 2 and 3 |
-| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate`, `station`, `field`, `telnet` |
+| `fathomlogger-cli` | `check-adif`, `cabrillo`, `validate`, `station`, `listen`, `review`, `field`, `telnet` |
 
 ## Threads
 
@@ -217,7 +217,19 @@ Every contact that arrives from outside the entry line is saved with `LogbookSto
 | Bus notice without one | `contact:{CALL}\|{YYYYMMDD}\|{HHMM}\|{BAND}\|{MODE}` |
 | Saved draft | `draft:{spot event_id}`, or `draft:{CALL}\|{Hz}\|{heard ms}` |
 
-The first save of a key inserts the contact and the key in one transaction. A later save of the same key returns `AlreadyStored` and changes nothing, so a replay after a reconnect, a relay through the station, or a retried save leaves one contact. `differs: true` means the offered contact is not the stored one, and the shell should show both for review. The key is never reused for another contact.
+The first save of a key inserts the contact and the key in one transaction. A later save of the same key never overwrites a stored value, so a replay after a reconnect, a relay through the station, or a retried save leaves one contact. `reconcile` compares the offer with the stored contact:
+
+| Offer | Result |
+| --- | --- |
+| Nothing new | `AlreadyStored { differs: false }`; nothing changes |
+| No value disagrees, and it has fields the stored contact lacks | `Filled`; those fields are added in the same transaction |
+| A field set on both sides disagrees, or the call, date or start time differs | `AlreadyStored { differs: true }`; the stored contact is kept and the offer is held in `qso_reviews` |
+
+A field only one side has is not a disagreement. WSJT-X reports each contact twice under one id: `QSO Logged` with the frequency but no ADIF record, then `Logged ADIF` with the record but no frequency. The second fills the first, so the log keeps both the frequency and the lossless record, and nothing is held. The key is never reused for another contact.
+
+`qso_reviews` (version 5) holds each disagreeing offer once, with the stored contact's id. `SqliteLogbook::reviews` lists them and `dismiss_review` drops one; neither touches the stored contact.
+
+`fathomlogger listen DB` connects to the station on loopback and stores each `qso_logged` with `ingest`. It sends nothing after its hello, so it never tunes or keys the radio. When the station is absent or drops, it retries every 2 s; the replay after a reconnect is stored once. `fathomlogger review DB` lists held offers next to the stored contact, and `--dismiss ID` drops one.
 
 `fathomlogger-ipc` maps bus values: `contact` for `qso_logged` (the ADIF record wins when it parses to one contact), `spot_evidence` for `spot`, and `rig_reading` for `rig_state`. They read `event_id` and `utc_ms` from the notice. A sender on API 1.1 or older leaves them out, so its contacts fall back to the fingerprint and its spots to their arrival time.
 

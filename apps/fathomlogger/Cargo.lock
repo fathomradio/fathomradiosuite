@@ -166,6 +166,7 @@ dependencies = [
 name = "fathomlogger-cli"
 version = "0.1.0"
 dependencies = [
+ "fathom-ipc",
  "fathomlogger-adif",
  "fathomlogger-core",
  "fathomlogger-db",
