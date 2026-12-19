@@ -943,7 +943,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -951,7 +951,7 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "fathom-ipc",
  "fathom-rig",
@@ -994,7 +994,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -1002,7 +1002,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "serde",
  "serde_json",
@@ -1012,7 +1012,7 @@ dependencies = [
 [[package]]
 name = "fathom-pskreporter"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "fathom-callsign",
  "serde",
@@ -1021,7 +1021,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
+source = "git+https://github.com/fathomradio/fathom?rev=38750cb06ad0f11168b1a06817f420983683bcbc#38750cb06ad0f11168b1a06817f420983683bcbc"
 dependencies = [
  "libc",
  "libloading 0.8.9",
