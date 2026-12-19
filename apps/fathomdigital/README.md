@@ -46,7 +46,7 @@ The only in-tree audio codec is the channel probe (`probe`). It is an aligned 1 
 
 ## Build and test
 
-Use Rust 1.83.0 and follow the [foundation setup](CONTRIBUTING.md#shared-foundation) for private dependencies and Linux audio headers. See [local verification](CONTRIBUTING.md#local-verification) for the pre-PR checks.
+Use Rust 1.97.0 and follow the [foundation setup](CONTRIBUTING.md#shared-foundation) for private dependencies and Linux audio headers. See [local verification](CONTRIBUTING.md#local-verification) for the pre-PR checks.
 
 Inspect the catalog and server status locally.
 
