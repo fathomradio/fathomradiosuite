@@ -60,3 +60,31 @@ pub fn decode(datatype: Datatype, bytes: &[u8]) -> (Vec<Iq>, usize) {
     }
     (out, clipped)
 }
+
+/// Encode samples in `datatype`, appending to `out`. This is the inverse of
+/// [`decode`]: integer codes are rounded to the nearest step and limited to
+/// the type's range, so values beyond full scale record as clipped. NaN is
+/// written as zero. Decoding and re-encoding any integer recording gives back
+/// the same bytes.
+pub fn encode(datatype: Datatype, samples: &[Iq], out: &mut Vec<u8>) {
+    out.reserve(samples.len() * datatype.sample_bytes());
+    let clean = |v: f32| if v.is_nan() { 0.0 } else { v };
+    for &[i, q] in samples {
+        for v in [clean(i), clean(q)] {
+            match datatype {
+                Datatype::Cu8 => out.push((v * 127.5 + 127.5).round().clamp(0.0, 255.0) as u8),
+                Datatype::Ci8 => out.push((v * 128.0).round().clamp(-128.0, 127.0) as i8 as u8),
+                Datatype::Ci16Le | Datatype::Ci16Be => {
+                    let code = (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+                    out.extend_from_slice(&if datatype == Datatype::Ci16Le {
+                        code.to_le_bytes()
+                    } else {
+                        code.to_be_bytes()
+                    });
+                }
+                Datatype::Cf32Le => out.extend_from_slice(&v.to_le_bytes()),
+                Datatype::Cf32Be => out.extend_from_slice(&v.to_be_bytes()),
+            }
+        }
+    }
+}

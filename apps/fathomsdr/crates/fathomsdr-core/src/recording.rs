@@ -200,12 +200,61 @@ impl Recording {
     }
 }
 
+impl Recording {
+    /// Write `.sigmf-meta` JSON that [`Recording::from_sigmf_meta`] reads
+    /// back unchanged. Optional fields that are `None` or `false` are left
+    /// out. Times are written in UTC with `Z`, to the nanosecond.
+    ///
+    /// Fails when a time falls outside years 0000 to 9999, which ISO 8601
+    /// without an expanded year cannot express.
+    pub fn to_sigmf_meta(&self) -> Result<String, MetaError> {
+        use serde_json::{json, Map, Value};
+        let mut captures = Vec::with_capacity(self.segments.len());
+        for (index, segment) in self.segments.iter().enumerate() {
+            let mut capture = Map::new();
+            capture.insert("core:sample_start".into(), json!(segment.sample_start));
+            if let Some(f) = segment.frequency_hz {
+                capture.insert("core:frequency".into(), json!(f));
+            }
+            if let Some(t) = segment.utc_ns {
+                let text = format_utc(t).ok_or_else(|| {
+                    MetaError::new(format!("capture {index}: time outside years 0000-9999"))
+                })?;
+                capture.insert("core:datetime".into(), json!(text));
+            }
+            if let Some(g) = segment.gain_db {
+                capture.insert("fathom:gain_db".into(), json!(g));
+            }
+            if segment.marked_discontinuity {
+                capture.insert("fathom:discontinuity".into(), json!(true));
+            }
+            captures.push(Value::Object(capture));
+        }
+        let root = json!({
+            "global": {
+                "core:datatype": self.datatype.name(),
+                "core:sample_rate": self.sample_rate,
+                "core:version": "1.2.0",
+                "core:extensions": [
+                    {"name": "fathom", "version": "0.1.0", "optional": true}
+                ],
+            },
+            "captures": captures,
+            "annotations": [],
+        });
+        let mut text =
+            serde_json::to_string_pretty(&root).map_err(|err| MetaError::new(err.to_string()))?;
+        text.push('\n');
+        Ok(text)
+    }
+}
+
 /// Invalid metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetaError(String);
 
 impl MetaError {
-    fn new(reason: impl Into<String>) -> Self {
+    pub(crate) fn new(reason: impl Into<String>) -> Self {
         Self(reason.into())
     }
 }
@@ -304,4 +353,34 @@ pub fn parse_utc(text: &str) -> Option<i128> {
     let days = era * 146_097 + doe - 719_468;
     let seconds = days * 86_400 + hour * 3600 + minute * 60 + second - offset_s;
     Some(i128::from(seconds) * 1_000_000_000 + nanos)
+}
+
+/// Format nanoseconds since 1970 as `YYYY-MM-DDTHH:MM:SS[.fffffffff]Z`, the
+/// inverse of [`parse_utc`]. The fraction is left out when it is zero.
+/// Returns `None` outside years 0000 to 9999.
+pub fn format_utc(ns: i128) -> Option<String> {
+    let seconds = i64::try_from(ns.div_euclid(1_000_000_000)).ok()?;
+    let nanos = ns.rem_euclid(1_000_000_000);
+    let days = seconds.div_euclid(86_400);
+    let of_day = seconds.rem_euclid(86_400);
+    // Civil from days (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    if !(0..=9999).contains(&year) {
+        return None;
+    }
+    let (hour, minute, second) = (of_day / 3600, of_day / 60 % 60, of_day % 60);
+    let mut text = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
+    if nanos != 0 {
+        text.push_str(&format!(".{nanos:09}"));
+    }
+    text.push('Z');
+    Some(text)
 }
