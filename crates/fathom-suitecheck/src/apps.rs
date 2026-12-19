@@ -259,7 +259,7 @@ pub fn modem_station_lease(bin: &Path) -> Checked {
             "--port",
             "0",
             "--call",
-            "N0CALL",
+            "K1AMXT",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -276,7 +276,7 @@ pub fn modem_station_lease(bin: &Path) -> Checked {
         return Err(format!("serve did not start: {banner:?} {}", err.trim()));
     };
     let sent = TcpStream::connect(("127.0.0.1", kiss))
-        .and_then(|mut s| s.write_all(b"\xc0\x00N0CALL suite check\xc0").map(|()| s));
+        .and_then(|mut s| s.write_all(b"\xc0\x00K1AMXT suite check\xc0").map(|()| s));
     if let Err(err) = sent {
         stop(&mut child);
         return Err(format!("KISS port {kiss}: {err}"));
@@ -330,7 +330,7 @@ pub fn modem_refuses_rigctld(bin: &Path) -> Checked {
             "--port",
             "0",
             "--call",
-            "N0CALL",
+            "K1AMXT",
         ],
     )?;
     if !text.contains("owns the radio") {
@@ -369,7 +369,7 @@ pub fn modem_no_station(bin: &Path) -> Checked {
             "--port",
             "0",
             "--call",
-            "N0CALL",
+            "K1AMXT",
         ],
     )?;
     if !text.contains("station at") {
@@ -413,7 +413,7 @@ fn first_line(child: &mut Child) -> String {
     line
 }
 
-/// The KISS port from `N0CALL: command 127.0.0.1:P, data D, KISS K, native N`.
+/// The KISS port from `K1AMXT: command 127.0.0.1:P, data D, KISS K, native N`.
 fn kiss_port(banner: &str) -> Option<u16> {
     let after = banner.split("KISS ").nth(1)?;
     after
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn the_kiss_port_is_read_from_the_banner() {
-        let banner = "N0CALL: command 127.0.0.1:37415, data 36097, KISS 33573, native 40645\n";
+        let banner = "K1AMXT: command 127.0.0.1:37415, data 36097, KISS 33573, native 40645\n";
         assert_eq!(kiss_port(banner), Some(33573));
         assert_eq!(kiss_port("nothing"), None);
     }

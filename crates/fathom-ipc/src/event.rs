@@ -1,0 +1,117 @@
+//! Stable identity for spots and contacts on the bus (station API 1.2).
+//!
+//! A publisher gives each spot or contact an `event_id` once and sends the
+//! same ID on every retry or replay. A receiver that has already stored that
+//! ID ignores the copy, so a reconnect never duplicates a contact.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh event ID: 32 lowercase hex digits.
+///
+/// It mixes the time, the process id and a per-process counter through two
+/// independently seeded hashers, so IDs differ across processes, restarts
+/// and calls. It is an identifier, not a secret.
+#[must_use]
+pub fn new_event_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let half = |salt: u64| {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u128(nanos);
+        h.write_u64(count);
+        h.write_u32(pid);
+        h.write_u64(salt);
+        h.finish()
+    };
+    format!("{:016x}{:016x}", half(1), half(2))
+}
+
+/// A deterministic event ID for a source that assigns none, built from the
+/// fields that identify the event. The same parts always give the same ID,
+/// across processes and versions (64-bit FNV-1a over the parts, each
+/// followed by a 0x1f separator).
+#[must_use]
+pub fn derived_event_id(namespace: &str, parts: &[&str]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for byte in part.bytes().chain(std::iter::once(0x1f)) {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    format!("{namespace}-{hash:016x}")
+}
+
+/// UTC now, milliseconds since 1970.
+#[must_use]
+pub fn utc_now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn fresh_ids_are_hex_and_distinct() {
+        let ids: HashSet<String> = (0..10_000).map(|_| new_event_id()).collect();
+        assert_eq!(ids.len(), 10_000);
+        for id in ids.iter().take(10) {
+            assert_eq!(id.len(), 32);
+            assert!(id
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        }
+    }
+
+    #[test]
+    fn notices_from_older_peers_have_no_identity() {
+        // A 1.1 spot: no event_id, no utc_ms.
+        let json = r#"{"type":"spot","spot":{"call":"K1ABC","freq_hz":7030000,"mode":"CW",
+            "snr":12,"grid":"","comment":"","peer":"fathom_cw"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        let crate::SuiteEvent::Spot { spot } = event else {
+            panic!("not a spot");
+        };
+        assert_eq!(spot.event_id, "");
+        assert_eq!(spot.utc_ms, None);
+        // Written back, the empty fields stay out, so a 1.1 reader sees what it expects.
+        let back = serde_json::to_string(&crate::SuiteEvent::Spot { spot }).unwrap();
+        assert!(
+            !back.contains("event_id") && !back.contains("utc_ms"),
+            "{back}"
+        );
+    }
+
+    #[test]
+    fn derived_ids_are_stable_and_separate_parts() {
+        let a = derived_event_id("wsjtx", &["K1ABC", "20261217", "1944", "FT8"]);
+        assert_eq!(
+            a,
+            derived_event_id("wsjtx", &["K1ABC", "20261217", "1944", "FT8"])
+        );
+        assert!(a.starts_with("wsjtx-") && a.len() == "wsjtx-".len() + 16);
+        assert_ne!(
+            a,
+            derived_event_id("wsjtx", &["K1ABC", "20261217", "1945", "FT8"])
+        );
+        // The separator keeps "AB"+"C" apart from "A"+"BC".
+        assert_ne!(
+            derived_event_id("x", &["AB", "C"]),
+            derived_event_id("x", &["A", "BC"])
+        );
+        // FNV-1a of the empty input is the offset basis: pins the algorithm.
+        assert_eq!(derived_event_id("x", &[]), "x-cbf29ce484222325");
+    }
+}

@@ -4,19 +4,36 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.1`.
+The station and each client announce an API version, `major.minor`. The current version is `1.2`.
 
-- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 1}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
+- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 2}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
-- A minor version only adds events and fields. The station sends a 1.1 event only to clients that announced 1.1 or later, so a 1.0 client never sees one.
+- A minor version only adds events and fields. The station sends a 1.1 event only to clients that announced 1.1 or later, so a 1.0 client never sees one. A field added to an existing event is optional, and older peers ignore it.
 - `fathom-ipc` skips an event whose `type` it does not know, rather than failing the read. `SuiteEvent` is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm.
 
 | Version | Adds |
 | --- | --- |
 | 1.0 | `hello`, `welcome`, `bye`, rig state, claims, dial and split, the PTT lease, spots, QSOs, audio, faults |
 | 1.1 | `api` in `hello` and `welcome`; `cat_health`; `diagnostics_request` and `diagnostics` |
+| 1.2 | `event_id` and `utc_ms` in `spot` and `qso_logged`; see [Event identity](#event-identity) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour.
+
+## Event identity
+
+From 1.2, `spot` and `qso_logged` may carry two optional fields. A peer that leaves them out sends 1.1 JSON, and a 1.1 peer ignores them.
+
+| Field | Meaning |
+| --- | --- |
+| `event_id` | Stable identity of the observation or contact. The same contact keeps the same id when it is sent again, relayed, or replayed after a reconnect. Absent or empty when the sender has none |
+| `utc_ms` | UTC milliseconds since the Unix epoch when the station was heard or the contact started. Absent when unknown |
+
+A receiver that stores events, such as a logger, keys on `event_id` so a replay leaves one record. With no `event_id`, it falls back to its own fingerprint (call, band, mode and time).
+
+- `fathom_ipc::new_event_id()` gives a fresh random id, for an observation made once, such as a decode.
+- `fathom_ipc::derived_event_id(namespace, parts)` gives a stable id from the fields that define the event, for a source that can send the same event twice. `fathom-stationd` derives the id of a WSJT-X contact from call, date, start time and mode, so the `QSO Logged` and `Logged ADIF` datagrams for one contact share an id.
+
+A station built before 1.2 drops both fields when it relays an event.
 
 ## CAT health
 

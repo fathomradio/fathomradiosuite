@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
+use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, LeaseReport, QsoNotice,
     QsyRequest, ReleaseReason, RigHub, RigSnapshot, Server, Session, SpotNotice, StationReport,
@@ -924,12 +925,21 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
                         grid: String::new(),
                         comment: decode.message,
                         peer: SuitePeer::WsjtX,
+                        event_id: new_event_id(),
+                        utc_ms: Some(utc_now_ms()),
                     },
                 },
             );
         }
         WsjtxMessage::QsoLogged(qso) => {
-            let time_on = qso.time_on.unix_millis().map(utc_stamp).unwrap_or_default();
+            let utc_ms = qso.time_on.unix_millis();
+            let time_on = utc_ms.map(utc_stamp).unwrap_or_default();
+            let event_id = wsjtx_contact_id(
+                &qso.dx_call,
+                time_on.get(..8).unwrap_or(""),
+                time_on.get(9..13).unwrap_or(""),
+                &qso.mode,
+            );
             broadcast(
                 clients,
                 &SuiteEvent::QsoLogged {
@@ -942,23 +952,35 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
                         rst_sent: qso.report_sent,
                         rst_rcvd: qso.report_received,
                         adif: String::new(),
+                        event_id,
+                        utc_ms,
                     },
                 },
             );
         }
         WsjtxMessage::LoggedAdif { adif, .. } => {
+            let call = adif_field(&adif, "CALL");
+            let mode = adif_field(&adif, "MODE");
+            let date = adif_field(&adif, "QSO_DATE");
+            let time = adif_field(&adif, "TIME_ON");
+            let utc_ms = adif_utc_ms(&date, &time);
+            // The contract's time_on is `YYYYMMDD HHMMSS`; ADIF splits it in two.
+            let time_on = utc_ms.map(utc_stamp).unwrap_or_default();
+            let event_id = wsjtx_contact_id(&call, &date, time.get(..4).unwrap_or(""), &mode);
             broadcast(
                 clients,
                 &SuiteEvent::QsoLogged {
                     qso: QsoNotice {
-                        call: adif_field(&adif, "CALL"),
+                        call,
                         freq_hz: 0,
-                        mode: adif_field(&adif, "MODE"),
+                        mode,
                         grid: adif_field(&adif, "GRIDSQUARE"),
-                        time_on: adif_field(&adif, "TIME_ON"),
+                        time_on,
                         rst_sent: adif_field(&adif, "RST_SENT"),
                         rst_rcvd: adif_field(&adif, "RST_RCVD"),
                         adif,
+                        event_id,
+                        utc_ms,
                     },
                 },
             );
@@ -1053,6 +1075,49 @@ fn map_format(fmt: &StreamFormat) -> AudioMeta {
 }
 
 /// `YYYYMMDD HHMMSS` in UTC from milliseconds past 1970-01-01.
+/// One ID for a WSJT-X contact, whichever datagram carried it. WSJT-X sends
+/// both QSO Logged (type 5) and Logged ADIF (type 12) for the same contact,
+/// so both are keyed on the callsign, UTC date, UTC minute and mode.
+fn wsjtx_contact_id(call: &str, date: &str, hhmm: &str, mode: &str) -> String {
+    derived_event_id(
+        "wsjtx-qso",
+        &[
+            &call.trim().to_ascii_uppercase(),
+            date.trim(),
+            hhmm.trim(),
+            &mode.trim().to_ascii_uppercase(),
+        ],
+    )
+}
+
+/// UTC milliseconds from ADIF `QSO_DATE` (`YYYYMMDD`) and `TIME_ON`
+/// (`HHMM` or `HHMMSS`).
+fn adif_utc_ms(date: &str, time: &str) -> Option<i64> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if date.len() != 8 || !digits(date) || !(time.len() == 4 || time.len() == 6) || !digits(time) {
+        return None;
+    }
+    let n = |s: &str| s.parse::<i64>().ok();
+    let (year, month, day) = (n(&date[..4])?, n(&date[4..6])?, n(&date[6..8])?);
+    let (hour, minute) = (n(&time[..2])?, n(&time[2..4])?);
+    let second = if time.len() == 6 { n(&time[4..6])? } else { 0 };
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400) + hour * 3600 + minute * 60 + second) * 1000)
+}
+
 fn utc_stamp(unix_millis: i64) -> String {
     let secs = unix_millis.div_euclid(1_000);
     let days = secs.div_euclid(86_400);
