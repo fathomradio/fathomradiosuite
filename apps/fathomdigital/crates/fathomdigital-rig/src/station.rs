@@ -332,11 +332,9 @@ mod tests {
         rig.set_dial(DialHz::new(14_074_000).unwrap()).unwrap();
         assert_eq!(rig.dial().unwrap().hz(), 14_074_000);
         assert_eq!(rig.emission().unwrap(), Emission::Usb);
-        // The stand-in refuses mode changes, which surfaces as a CAT error.
-        assert!(matches!(
-            rig.set_emission(Emission::DigiU),
-            Err(RigError::Cat(_))
-        ));
+        // The stand-in accepts the mode change and reads it back.
+        rig.set_emission(Emission::DigiU).unwrap();
+        assert_eq!(rig.emission().unwrap(), Emission::DigiU);
         assert_eq!(rig.set_ptt(true), Err(RigError::Passive));
         assert!(!rig.ptt().unwrap());
         let state = fake.state();
