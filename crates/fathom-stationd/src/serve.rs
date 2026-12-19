@@ -1015,7 +1015,8 @@ fn send_one(clients: &mut [Client], index: usize, event: &SuiteEvent) {
 
 fn broadcast(clients: &mut [Client], event: &SuiteEvent) {
     for client in clients.iter_mut() {
-        if client.dead {
+        // Welcome and the current snapshot must precede any live updates.
+        if client.dead || client.id.is_empty() {
             continue;
         }
         if client.session.send(event).is_err() {

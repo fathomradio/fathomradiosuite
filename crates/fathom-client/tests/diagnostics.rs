@@ -331,3 +331,34 @@ fn native_cat_confirms_dial_changes_and_refuses_the_lease() {
     drop(running);
     rig.join().unwrap();
 }
+
+#[test]
+fn a_client_waiting_to_send_hello_gets_no_dial_broadcast() {
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    })
+    .unwrap();
+    let mut pending = TcpStream::connect(running.addr()).unwrap();
+    pending
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    // A later connection completing the handshake ensures the first was accepted.
+    let mut active = session(running.addr(), SuitePeer::FathomLogger, "logger");
+    active
+        .send(&SuiteEvent::SetDial {
+            freq_hz: 7_030_000,
+            mode: None,
+            passband_hz: None,
+        })
+        .unwrap();
+    wait_for(
+        &mut active,
+        Duration::from_secs(2),
+        |event| matches!(event, SuiteEvent::RigState { snapshot } if snapshot.freq_hz == 7_030_000),
+    )
+    .expect("active client receives the update");
+    let (events, closed) = read_events(&mut pending, Duration::from_millis(200));
+    assert!(!closed);
+    assert!(events.is_empty(), "before hello: {events:?}");
+}
