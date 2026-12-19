@@ -1,29 +1,25 @@
 # Contributing to FathomModem
 
-FathomModem is the lean HF data modem and TNC transport in the fathomradio suite, and a one-to-many broadcast file transfer program, written in Rust. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding assistant.
-
-## Suite
-
-The suite is five repositories. The boundary of each one is hard. A change that belongs in another repository goes there.
-
-- [`fathomradio/fathom`](https://github.com/fathomradio/fathom) is the shared foundation: shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs. An improvement that more than one repository should share is promoted into this repository. Do not keep a private copy here.
-- [`fathomradio/fathommodem`](https://github.com/fathomradio/fathommodem) (this repository) is the lean HF data modem and TNC transport. The crates are `fathommodem-dsp`, `fathommodem-fec`, `fathommodem-phy`, `fathommodem-link`, `fathommodem-broadcast`, `fathommodem-hostif`, `fathommodem-sim`, `fathommodem-rt`, `fathommodem-audio`, `fathommodem-rig`, and the `fathommodem` command-line tool. The host interface serves raw TCP: command on `8300`, data on `8301`, KISS on `8302`, and native JSON on `8303`. Operator keyboard chat, HF email UIs, and the full waterfall UX stay in [`fathomradio/fathomdigital`](https://github.com/fathomradio/fathomdigital).
-- [`fathomradio/fathomcw`](https://github.com/fathomradio/fathomcw) is CW only: the skimmer and decoder, and the telnet spot server.
-- [`fathomradio/fathomdigital`](https://github.com/fathomradio/fathomdigital) is the human-facing digital QSO and messaging modes.
-- [`fathomradio/fathomlogger`](https://github.com/fathomradio/fathomlogger) is the system of record: SQLite with WAL and FTS5, lossless ADIF 3.1.x, awards, the spot aggregator, and the sync queue.
+FathomModem provides an HF data modem, TNC transport and one-to-many broadcast file transfer in Rust.
 
 ## Workflow
 
-- Work on a branch and open a pull request. Never push to `main`, force-push, or rewrite history.
-- One topic per pull request. Keep it small enough to review, and split unrelated fixes.
-- Run `cargo fmt` before committing. The tree stays rustfmt-clean; `cargo fmt --all -- --check` must pass.
-- If a change touches the PHY or modem, FEC, audio, CAT/PTT, or the host interface, say so in the pull request title.
+1. Find or open a tracking issue before starting. Link related issues across repositories.
+2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
+3. Review the diff and run the [local checks](#testing). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
+4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
+
+Run `cargo fmt` before committing. Name any PHY, modem, FEC, audio, CAT/PTT or host interface changes in the PR title.
+
+## Suite
+
+Keep the [modem, simulator and host interface](README.md#crate-layout) here. The raw TCP ports are `8300` for commands, `8301` for data, `8302` for KISS and `8303` for native JSON.
+
+Operator chat, HF email and the full waterfall UI belong in `fathomdigital`, CW in `fathomcw` and logs in `fathomlogger`. Promote shared libraries, UI and station services to `fathom`. See the [suite map](https://github.com/fathomradio/fathom#suite).
 
 ## Commits and pull request text
 
-- Plain, production tone: what changed and why.
-- No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions, in commits or pull request descriptions.
-- The pull request description says what changed, why, how it was tested (commands and results), what hardware and OS it ran on, and what was not tested.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
 ## Public-release style
 
@@ -53,7 +49,7 @@ No copyleft Rust crates. New dependencies must pass `cargo deny check`. The allo
 
 ## Building
 
-No system libraries are required to build and test the workspace. `rust-toolchain.toml` selects the stable Rust toolchain, including rustfmt and clippy.
+On Linux, building and testing the workspace requires no extra audio libraries. `rust-toolchain.toml` selects the stable Rust toolchain, including rustfmt and clippy.
 
 Sound card support loads ALSA (`libasound.so.2`) at run time, so it is not needed to build; tests that use ALSA's `null` device are skipped where ALSA is missing. Radio control talks to Hamlib's `rigctld` as a separate program. The rigctld client and the push-to-talk rules are the shared `fathom-rig`, and their tests run in `fathomradio/fathom`. Install the Hamlib utilities from the OS when you work on CAT or PTT there: one test starts `rigctld` with Hamlib's dummy radio, which controls no hardware, and is skipped where `rigctld` is missing. The radio tests here use fake rigctld, fake audio devices, and a test station on the suite bus.
 
@@ -64,7 +60,9 @@ cargo test --workspace
 
 ## Shared foundation
 
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
+Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin).
 
 `fathom-audio` is a dependency only on macOS and Windows. The Linux build and its tests do not pull a sound library; keep it that way (`cargo tree -i cpal -e normal,dev` prints nothing on Linux).
 
@@ -78,35 +76,19 @@ Add one `--config` per crate you are changing. A local override is for developme
 
 ## Testing
 
-GitHub Actions CI runs only on a push to `main`. A check workflow under `.github/workflows/` may also list `workflow_dispatch`, so a maintainer can start it by hand. It does not run on a pull request, and it does not run on a push to any other branch. A release workflow that runs when a tag is pushed keeps that tag trigger. A check workflow uses only this trigger:
-
-```yaml
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-```
-
-Because a pull request does not run CI, contributors and coding agents must run these commands locally before opening a pull request, and paste the results:
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Keep these CI triggers separate from release triggers. The simulator and host interface tests need loopback sockets. Run these checks locally before opening a PR.
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
+scripts/check-example-calls.sh
 ```
 
-`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked`. Also run `scripts/check-example-calls.sh`.
+Run the workspace tests separately from `fathom-suitecheck`. The `rigctld_must_answer` test expects no station listening on `127.0.0.1:7311`. If that port is busy, use an isolated test environment.
 
-- **Modem and FEC changes** must include simulator bit-error rate and throughput before and after, once that harness exists. Don't tune the modem to the fixtures.
+Use Python 3 for the callsign check. To match CI, install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`.
+
+- **Modem and FEC changes** require before and after bit-error rates and throughput from the [simulator](README.md#simulator). Use the same seed, channel and SNR points. Avoid tuning to the fixtures.
 - **Hardware changes** name the radio, OS, sound server and input. Mark anything you could not test as untested.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.
