@@ -36,6 +36,6 @@ cpal = "0.18"
 # JACK (libjack loaded at run time, so it is not a hard dependency).
 cpal = { version = "0.18", features = ["pipewire", "pulseaudio", "jack"] }
 # Names the window's application so Wayland desktops find FathomCW.desktop and its icon.
-glib = "0.18"
-webkit2gtk = "=2.0.2"
+glib = "0.22"
+webkit2gtk = "=3.1.0"
 alsa = "0.11"

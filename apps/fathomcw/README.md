@@ -333,7 +333,7 @@ Requires Rust (stable) and Node 22.
 
 ```bash
 sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev   # Linux
-cargo install wasm-bindgen-cli --version 0.2.100 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 rustup target add wasm32-unknown-unknown
 ./scripts/build-wasm.sh
 cd web && npm run foundation && npm ci && npm run dev

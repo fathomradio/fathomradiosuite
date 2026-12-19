@@ -2054,7 +2054,11 @@ async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> im
             "tune": tune_value(&state),
             "tunePreference": pref_value(&state),
         });
-        if socket.send(Message::Text(hello.to_string())).await.is_err() {
+        if socket
+            .send(Message::Text(hello.to_string().into()))
+            .await
+            .is_err()
+        {
             return;
         }
         let snapshot = state.analysis.lock().clone();
@@ -2065,7 +2069,7 @@ async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> im
                 json!({"type": "analysis", "analysis": analysis, "tune": tune_value(&state)})
             };
             if socket
-                .send(Message::Text(payload.to_string()))
+                .send(Message::Text(payload.to_string().into()))
                 .await
                 .is_err()
             {
@@ -2089,7 +2093,7 @@ async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> im
                 update = live.recv() => {
                     match update {
                         Ok(text) => {
-                            if socket.send(Message::Text(text)).await.is_err() {
+                            if socket.send(Message::Text(text.into())).await.is_err() {
                                 break;
                             }
                         }

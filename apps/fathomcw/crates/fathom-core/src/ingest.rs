@@ -216,46 +216,49 @@ fn iq_u8(bytes: &[u8], sample_rate: u32) -> Result<Recording, String> {
 #[cfg(feature = "codecs")]
 fn decode_symphonia(bytes: &[u8]) -> Result<Recording, String> {
     use std::io::Cursor;
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::DecoderOptions;
-    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
 
     let cursor = Cursor::new(bytes.to_vec());
     let source = MediaSourceStream::new(Box::new(cursor), Default::default());
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &Hint::new(),
             source,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .map_err(|err| format!("could not read this audio file ({err})"))?;
-    let mut format = probed.format;
     let track = format
-        .default_track()
+        .default_track(TrackType::Audio)
         .ok_or("audio file has no playable track")?;
     let track_id = track.id;
-    let rate = track.codec_params.sample_rate.unwrap_or(48_000);
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or("audio file has no playable track")?;
+    let rate = params.sample_rate.unwrap_or(48_000);
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(|err| format!("no decoder for this file ({err})"))?;
     let mut samples = Vec::new();
-    while let Ok(packet) = format.next_packet() {
-        if packet.track_id() != track_id {
+    let mut interleaved: Vec<f32> = Vec::new();
+    while let Ok(Some(packet)) = format.next_packet() {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
             Ok(decoded) => decoded,
             Err(_) => continue,
         };
-        let spec = *decoded.spec();
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        buffer.copy_interleaved_ref(decoded);
-        let channels = spec.channels.count().max(1);
-        for frame in buffer.samples().chunks(channels) {
+        let channels = decoded.spec().channels().count().max(1);
+        interleaved.resize(decoded.samples_interleaved(), 0.0);
+        decoded.copy_to_slice_interleaved(&mut interleaved);
+        for frame in interleaved.chunks(channels) {
             let sum: f32 = frame.iter().copied().sum();
             samples.push(sum / channels as f32);
         }

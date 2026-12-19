@@ -64,7 +64,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: WASM decoder
         run: |
-          cargo install wasm-bindgen-cli --version 0.2.100 --locked
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
           cargo build -p fathom-wasm --target wasm32-unknown-unknown --release
           wasm-bindgen --target web --out-dir web/src/pkg \
             target/wasm32-unknown-unknown/release/fathom_wasm.wasm

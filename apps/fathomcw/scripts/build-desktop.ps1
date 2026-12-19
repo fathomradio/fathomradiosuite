@@ -9,7 +9,7 @@
 #
 # Needs: Rust (MSVC toolchain), Visual Studio Build Tools with the C++ x64
 # tools, Node.js with npm, and:
-#   cargo install wasm-bindgen-cli --version 0.2.100 --locked
+#   cargo install wasm-bindgen-cli --version 0.2.130 --locked
 #   cargo install tauri-cli --version "^2"
 #
 # If PowerShell refuses to run scripts, start it with:
@@ -24,7 +24,7 @@ $hamlibName = "hamlib-w64-$hamlibVersion"
 $hamlibZipUrl = "https://github.com/Hamlib/Hamlib/releases/download/$hamlibVersion/$hamlibName.zip"
 $hamlibRoot = Join-Path (Join-Path $root "hamlib") $hamlibName
 $hamlibMsvc = Join-Path (Join-Path $hamlibRoot "lib") "msvc"
-$wasmBindgenVersion = "0.2.100"
+$wasmBindgenVersion = "0.2.130"
 
 # Run a native program and stop if it fails. Windows PowerShell 5.1 does not
 # stop on a non-zero exit code by itself.
