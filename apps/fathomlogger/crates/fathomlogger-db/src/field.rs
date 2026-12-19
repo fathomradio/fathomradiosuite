@@ -1,9 +1,6 @@
 //! Offline, create-only activation exchange. The caller keeps the key off the log.
 use super::{insert, json, qso_from_row, sql, SqliteLogbook, QSO_COLUMNS};
-use chacha20poly1305::{
-    aead::{rand_core::RngCore, Aead, OsRng},
-    KeyInit, XChaCha20Poly1305, XNonce,
-};
+use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
 use fathomlogger_core::{Qso, QsoId, StoreError};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -17,8 +14,7 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 pub fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    OsRng
-        .try_fill_bytes(&mut bytes)
+    getrandom::fill(&mut bytes)
         .map_err(|_| StoreError::Storage("random source unavailable".into()))?;
     Ok(bytes)
 }
@@ -46,8 +42,11 @@ fn decode(key: &ActivationKey, data: &[u8]) -> Result<Vec<Record>> {
         return Err(invalid("invalid bundle length"));
     }
     let (nonce, body) = data.split_at(24);
+    let nonce: [u8; 24] = nonce
+        .try_into()
+        .map_err(|_| invalid("invalid bundle length"))?;
     let plain = XChaCha20Poly1305::new(key.into())
-        .decrypt(XNonce::from_slice(nonce), body)
+        .decrypt(&XNonce::from(nonce), body)
         .map_err(|_| invalid("wrong activation key or damaged bundle"))?;
     let snapshot: Snapshot = serde_json::from_slice(&plain).map_err(json)?;
     if snapshot.version != 1 {
@@ -157,7 +156,7 @@ impl SqliteLogbook {
         }
         let nonce = random::<24>()?;
         let sealed = XChaCha20Poly1305::new(key.into())
-            .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
+            .encrypt(&XNonce::from(nonce), plain.as_slice())
             .map_err(|_| invalid("encryption failed"))?;
         let mut data = nonce.to_vec();
         data.extend(sealed);
