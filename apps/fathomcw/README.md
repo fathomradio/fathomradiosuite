@@ -325,28 +325,28 @@ FathomCW never reports to PSK Reporter unless you turn it on. In the desktop app
 
 ## Building from source
 
-Cargo needs read access to the private fathomradio/fathom repository for the pinned shared crates (callsign, PSK Reporter uploader, and station client). With GitHub credentials configured in Git, set CARGO_NET_GIT_FETCH_WITH_CLI=true before building. CI uses FATHOM_READ_TOKEN for that checkout.
+See [shared foundation setup](CONTRIBUTING.md#shared-foundation) for Git access and dependency pins.
 
 Requires Rust (stable) and Node 22.
 
 ### Browser UI
 
 ```bash
-sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev   # Linux
+sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev   # Linux
 cargo install wasm-bindgen-cli --version 0.2.100 --locked
 rustup target add wasm32-unknown-unknown
 ./scripts/build-wasm.sh
 cd web && npm run foundation && npm ci && npm run dev
 ```
 
-The dev server is at [http://127.0.0.1:43117](http://127.0.0.1:43117). Choose **Offline**, then open or drop a recording.
+The dev server is at <http://127.0.0.1:43117>. Choose **Offline**, then open or drop a recording.
 
 ### Desktop app
 
 The desktop shell links libhamlib.
 
 - **macOS:** `brew install hamlib pkg-config`.
-- **Linux:** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libclang-dev`.
+- **Linux:** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libjack-jackd2-dev libclang-dev`.
 - **Windows:** download [hamlib-w64-4.7.2.zip](https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip) and extract it so `libhamlib-4.dll` is at `hamlib/hamlib-w64-4.7.2/bin/libhamlib-4.dll`. The NSIS installer copies every DLL in that folder and `rigctld.exe` next to `FathomCW.exe`, and Hamlib's license files into `licenses/hamlib`. `rigctld.exe` is GPL-2.0-or-later and runs as a separate program; a release that includes the installer must also carry the Hamlib 4.7.2 source archive (the Windows CI job uploads it as `hamlib-4.7.2-source`).
 
 Then install the Tauri CLI and build:
@@ -373,6 +373,8 @@ fathom decode demo.wav --dial-khz 7000 --call N0CALL
 ```
 
 ## Testing and benchmarks
+
+See [Contributing](CONTRIBUTING.md#testing) for required PR checks and platform setup. After building, run the tests for each component from the repository root.
 
 ```bash
 cargo test --workspace

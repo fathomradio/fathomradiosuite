@@ -1,29 +1,23 @@
-# Contributing to Fathom
+# Contributing to FathomCW
 
-Fathom is the CW application in the fathomradio suite (`fathomradio/fathomcw`): a multi-channel CW decoder with a Rust core (native and WASM), a web UI, a Tauri desktop app, and a Linux listener. The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding assistant.
-
-## Suite
-
-Five repositories. Keep the boundary: a change that belongs in another repository goes there.
-
-- `fathomradio/fathom` — shared foundation. Shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs.
-- `fathomradio/fathomcw` — this repository. CW only: the multi-channel skimmer and decoder, the local telnet spot server, and the desktop shell. No non-CW digital modes here. CW stays out of `fathomradio/fathomdigital`.
-- `fathomradio/fathommodem` — the lean HF data modem and TNC transport. Raw TCP on `8300` (command), `8301` (data), `8302` (KISS), and `8303` (native JSON). ARQ, HARQ, and fountain broadcast. No operator chat or email UI.
-- `fathomradio/fathomdigital` — human-facing digital QSO and messaging modes: weak-signal, keyboard modes, SSTV, and FreeDV, plus the operator chat and email UI, over `fathommodem`'s `hostif`.
-- `fathomradio/fathomlogger` — the system of record. SQLite with WAL and FTS5, lossless ADIF 3.1.x, awards, the spot aggregator, the sync queue, and a real-time worked-before and needed index.
+FathomCW covers the CW decoder and skimmer, telnet spot server, Linux listener, browser UI and desktop app.
 
 ## Workflow
 
-- Work on a branch and open a pull request. Never push to `main`, force-push, or rewrite history.
-- One topic per pull request. Keep it small enough to review, and split unrelated fixes.
-- The repository is not rustfmt-clean. Run `cargo fmt` only on files you touch (for example `rustfmt --edition 2021 path/to/file.rs`), never on a whole crate or the workspace. Don't reformat code you didn't otherwise change.
-- If a change touches decoding, audio capture, CAT or the telnet port, say so in the pull request title.
+1. Find or open a tracking issue before starting. Link related issues across repositories.
+2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
+3. Review the diff and run the [local checks](#testing). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
+4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
+
+Format only touched Rust files with `rustfmt --edition 2021 path/to/file.rs`. Workspace formatting would modify unrelated files. Name any decoding, audio capture, CAT or telnet changes in the PR title.
+
+## Suite
+
+Keep CW here and other digital modes in `fathomdigital`. Modem transport belongs in `fathommodem`, logging in `fathomlogger`, and shared libraries, UI and station services in `fathom`. See the [suite map](https://github.com/fathomradio/fathom#suite).
 
 ## Commits and pull request text
 
-- Plain, production tone: what changed and why.
-- No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions, in commits or pull request descriptions.
-- The pull request description says what changed, why, how it was tested (commands and results), what hardware and OS it ran on, and what was not tested.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
 ## Public-release style
 
@@ -80,11 +74,22 @@ src-tauri/                  the desktop shell; excluded from the Cargo workspace
 
 ## Shared foundation
 
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins `fathom-callsign`, `fathom-client`, `fathom-ipc`, and `fathom-pskreporter` with `rev = "…"`, and CI checks out the same commit in [.github/actions/foundation/action.yml](.github/actions/foundation/action.yml). When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in that action together, and record the new commit in the tracking issue. `src-tauri` is outside the workspace and reaches the shared crates through its path dependencies.
+Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
 
-The web UI uses `@fathom/theme` and `@fathom/waterfall` from the same commit. `npm run foundation` in `web/` checks that commit out into `.foundation/` (it reads the `rev` from `Cargo.toml`), and `web/package.json` links the two packages from there. Run it before `npm ci`. A waterfall or theme change goes into `fathomradio/fathom` first; this repository does not keep its own copy.
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins `fathom-callsign`, `fathom-client`, `fathom-ipc`, and `fathom-pskreporter` with `rev = "…"`, and CI checks out the same commit in [.github/actions/foundation/action.yml](.github/actions/foundation/action.yml). When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in that action together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin). `src-tauri` is outside the workspace and reaches the shared crates through its path dependencies.
+
+The web UI uses `@fathom/theme` and `@fathom/waterfall` from the same commit. Make shared changes in `fathom` first.
 
 `crates/fathom-rig` here is the CW app's own CAT crate (flrig, the band stack, QSY, the Hamlib model list). It is a different crate from the shared `fathom-rig` that `fathom-client` pulls in from git, and the two sit side by side in the dependency graph.
+
+Run `npm run foundation` in `web/` before `npm ci`. It checks the root `.foundation/` checkout against the Cargo pin. If Git needs a separate authenticated clone on first setup, run these commands from the repository root with `REV` set to that pin.
+
+```bash
+git clone --no-checkout https://github.com/fathomradio/fathom.git .foundation
+git -C .foundation checkout --detach "$REV"
+```
+
+For an existing checkout, inspect local edits before switching revisions. Rerun the foundation step to verify the pin.
 
 To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
 
@@ -98,41 +103,50 @@ The listener and the desktop app publish confirmed spots on the suite station bu
 
 ## Building
 
-`rust-toolchain.toml` selects the stable toolchain, including rustfmt and clippy.
+Use stable Rust with Clippy and rustfmt. Linux workspace tests need `libhamlib-dev`, `pkg-config`, `libasound2-dev` and `libudev-dev`. On macOS use `brew install hamlib pkg-config`. For Windows see [Hamlib setup](#windows-x64-tests-with-hamlib).
 
-System libraries:
-
-- **Linux (Debian/Ubuntu):** `sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev libpipewire-0.3-dev libjack-jackd2-dev libclang-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev`. The workspace tests alone need only the first four. AppImage bundles also need `patchelf` and `file`.
-- **macOS:** `brew install hamlib pkg-config`.
-- **Windows:** see "Desktop app" in the [README](README.md) for the Hamlib download.
-
-The web UI and the desktop app need the WASM decoder package first:
-
-```bash
-cargo install wasm-bindgen-cli --version 0.2.100 --locked
-./scripts/build-wasm.sh          # adds the wasm32-unknown-unknown target and writes web/src/pkg
-```
-
-Desktop app:
-
-```bash
-cargo install tauri-cli --version "^2"
-./scripts/build-wasm.sh
-(cd web && npm run foundation && npm ci)
-cd src-tauri && cargo tauri build   # runs `npm run build` in web/ itself
-```
-
-`scripts/build-desktop.sh` runs those three steps (`scripts\build-desktop.ps1` on Windows, which also fetches Hamlib and builds its import library). Use it after every pull, because `cargo tauri build` does not rebuild the WASM package and would ship the old decoder.
+Follow the [browser](README.md#browser-ui) or [desktop](README.md#desktop-app) build instructions for platform dependencies. For Linux AppImages also install `patchelf` and `file`. Rebuild WASM after pulling decoder changes. The desktop build scripts do this automatically. Running `cargo tauri build` alone can package a stale decoder.
 
 ## Testing
 
-CI builds the browser decoder once on Linux and shares it with the web
-build and desktop jobs. Rust workspace tests, the release server build,
-UI tests, the web build and callsign validation run on every push to main.
-Changes limited to README.md, CONTRIBUTING.md, AGENTS.md and Markdown under
-docs/ skip desktop packaging. When the previous revision is unavailable,
-CI builds the packages. Use **Actions → CI → Run workflow** for a full build
-including Apple Silicon, Windows x64 and Linux x64 regardless of changed files.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run these checks locally before opening a PR. The callsign check requires Python 3. The radio and listener tests use loopback sockets.
+
+```bash
+cargo test --workspace
+cargo clippy
+cargo deny check
+scripts/check-example-calls.sh
+```
+
+`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](deny.toml).
+
+When the change touches the desktop shell, the web UI, or the decoder, also run the checks for that area.
+
+- **Desktop shell:**
+
+  ```bash
+  (cd src-tauri && cargo test)
+  ```
+
+- **Web UI.** Run `(cd web && npm run foundation && npm ci)` before the tests. `npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json`:
+
+  ```bash
+  (cd web && node --experimental-strip-types --test *.test.ts)
+  (cd web && npx tsc --noEmit -p tsconfig.app.json)   # needs web/src/pkg from ./scripts/build-wasm.sh and npm ci
+  ```
+
+- **Decoder changes:** run the bench before and after, and include both results:
+
+  ```bash
+  cargo run --release -p fathom-server -- bench --cpu
+  ```
+
+  For the code-practice recordings, run `scripts/fetch-practice.sh` once, then add `--practice`. Copy accuracy and false-spot counts must match or beat the baseline in [`bench/decoder.md`](bench/decoder.md). Don't tune fixtures or pick which call to test to improve the numbers; score across several calls and fade phases.
+- **Hardware changes:** name the radio, OS, sound server and input used. Mark anything you couldn't test on real hardware as untested.
+
+### CI packaging
+
+CI shares the Linux-built WASM decoder with web and desktop jobs. Pushes limited to `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and Markdown under `docs/` skip desktop packaging when CI can compare revisions. Rust tests, the release server build, web checks and callsign validation still run. Use **Actions → CI → Run workflow** for a full build including Apple Silicon, Windows x64 and Linux x64. The [release workflow](.github/workflows/release-sources.yml) attaches Hamlib sources separately.
 
 ### Windows x64 tests with Hamlib
 
@@ -164,51 +178,3 @@ $env:LIB = "$hamlib\lib\msvc;$env:LIB"
 $env:PATH = "$hamlib\bin;$env:PATH"
 cargo test --workspace
 ```
-
-
-GitHub Actions CI runs only on a push to `main`, and when someone starts the workflow by hand (`workflow_dispatch`). It does not run on a pull request. The release workflow that attaches Hamlib source archives to a published release is unchanged.
-
-Before you open a pull request, run these and paste the results:
-
-```bash
-cargo test --workspace
-cargo clippy
-cargo deny check
-scripts/check-example-calls.sh
-```
-
-`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](deny.toml).
-
-When the change touches the desktop shell, the web UI, or the decoder, also run the checks for that area.
-
-- **Desktop shell:**
-
-  ```bash
-  (cd src-tauri && cargo test)
-  ```
-
-- **Web UI.** `npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json`:
-
-  ```bash
-  (cd web && node --experimental-strip-types --test *.test.ts)
-  (cd web && npx tsc --noEmit -p tsconfig.app.json)   # needs web/src/pkg from ./scripts/build-wasm.sh and npm ci
-  ```
-
-- **Decoder changes:** run the bench before and after, and include both results:
-
-  ```bash
-  cargo run --release -p fathom-server -- bench --cpu
-  ```
-
-  For the code-practice recordings, run `scripts/fetch-practice.sh` once, then add `--practice`. Copy accuracy and false-spot counts must match or beat the baseline in [`bench/decoder.md`](bench/decoder.md). Don't tune fixtures or pick which call to test to improve the numbers; score across several calls and fade phases.
-- **Hardware changes:** name the radio, OS, sound server and input used. Mark anything you couldn't test on real hardware as untested.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.
