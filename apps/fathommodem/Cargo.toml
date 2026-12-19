@@ -28,6 +28,6 @@ fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "645794bca32
 fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
 fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "645794bca327ed341b1b18281f933f57331ae5d5" }
 
-# Each package repeats license = "MIT" in its own manifest.
-[workspace.lints.cargo]
-unused_workspace_package_fields = "allow"
+# Each package repeats license = "MIT" in its own manifest and inherits
+# [lints] from here. Add shared rust or clippy lints to this table.
+[workspace.lints]
