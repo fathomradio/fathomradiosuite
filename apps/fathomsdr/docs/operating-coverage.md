@@ -1,0 +1,33 @@
+# Receive workspace coverage
+
+[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomsdr/issues/3)
+
+Add input coverage in stage 2, demodulation and scans in stage 3, and routed audio and spectrum in stage 4. FathomSDR stays receive-only, including when a board can transmit. Supervised output belongs to the station owner.
+
+These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
+
+## Radio inputs and control
+
+- [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices.
+- [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance.
+- [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver.
+- [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications.
+- [ ] **R005** Support device-specific span, tuning cursor, passband markings and interactive tuning while protecting receiver streams from expensive UI redraws.
+
+## Listening, scanning and broadcast data
+
+- [ ] **R006** Demodulate USB, LSB, AM, narrow FM and wide FM at a selected point in the capture. Support output selection, volume, squelch, frequency and bandwidth control and correctly oriented LSB scale.
+- [ ] **R007** Decode FM stereo with pilot indication and smooth weak-signal mono fallback, force mono and provide regional 50 or 75 µs de-emphasis. Decode C-QUAM AM stereo.
+- [ ] **R008** Parse RDS and RBDS service name, program ID and type, North American call, scrolling text, RadioText and tagged artist and title. Mark incomplete fields and reject corrupt data.
+- [ ] **R009** Scan broadcast FM in 100 or 200 kHz steps and AM in 9 or 10 kHz steps by region. Show progress, cancel, persist a selectable station list, mark stations on the spectrum and highlight the tuned channel.
+- [ ] **R010** Simulate each demodulator including stereo and broadcast metadata. Populate a logging draft from the listening frequency and retain the distinction between capture center and tuned signal.
+
+## Receiver details
+
+- [ ] **R011** Apply live gain steps, automatic gain, oscillator correction, HF direct-sampling options and device-specific upconverter and bias rules. Detect tuner contention and reidentify devices across USB renumbering.
+- [ ] **R012** Retain absolute listening frequency through capture retunes. Recenter away from the DC spike when a filter crosses the sampled edge and separate mute from metadata processing.
+- [ ] **R013** Resolve regional station calls and rotating slogans separately from song metadata. Show incomplete text, require repeated characters, correct small block errors and clear stale metadata on retune.
+
+## Acceptance exercise
+
+Replay calibrated stereo, corrupted metadata and two signals straddling a capture boundary. Verify regional scan spacing, fallback to mono and retuning without duplicate stations. Stall a subscriber and confirm other streams continue with no output to the device.
