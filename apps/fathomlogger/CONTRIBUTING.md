@@ -1,38 +1,25 @@
 # Contributing to FathomLogger
 
-FathomLogger is the system of record and the shack command center in the Fathom Ham Radio Suite. The Rust workspace is the logbook engine. The desktop shell will be the same Tauri, React, and Tailwind stack as the rest of the suite, under the contract in [docs/shared-ui-spec.md](docs/shared-ui-spec.md).
-
-The maintainer reviews and merges every change. These rules apply to every pull request, whether you write it yourself or with a coding agent.
-
-## Suite
-
-The suite is five MIT repositories in the `fathomradio` organization. Stay inside this repository's boundary.
-
-| Repository | Owns |
-| --- | --- |
-| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared foundation: shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs. |
-| [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger) | This repository. The log and the shack command center. |
-| [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw) | Operating app. CW. |
-| [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem) | Operating app. HF data modem. |
-| [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) | Operating app. Digital modes. |
-
-FathomLogger owns the SQLite log (WAL and FTS5) behind `spawn_logbook`; lossless ADIF 3.1.x that dual-writes POTA as `SIG` / `SIG_INFO` and as `POTA_REF` / `MY_POTA_REF`; awards; the spot aggregator; the sync queue; the WSJT-X UDP codec; and the real-time worked-before and needed index.
-
-DSP, modems, and decoders do not live here. They belong to [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital). Shared crates, the theme and waterfall kit, `fathom-stationd`, and the canonical suite docs belong to [fathomradio/fathom](https://github.com/fathomradio/fathom). Do not copy those into this tree, and do not start a second implementation of them here.
+FathomLogger owns the suite logbook. The Rust workspace contains the engine and CLI. The [web package](web/index.tsx) builds the theme picker for the [planned desktop shell](docs/shared-ui-spec.md).
 
 ## Workflow
 
-- Work on a branch and open a pull request. Never push to `main`, force-push, or rewrite history.
-- One topic per pull request. Keep it small enough to review, and split unrelated fixes.
-- This repository is rustfmt-clean. Format with `cargo fmt --all` and check with `cargo fmt --all -- --check` before opening a pull request.
-- A change to ADIF, the SQLite schema, contest scoring, sync, or the suite bus should say so in the pull request title.
-- GitHub Actions runs only on a push to `main`, and when someone starts it by hand. A pull request does not run CI. The local commands in [Local verification](#local-verification) are the gate.
+1. Find or open a tracking issue before starting. Link related issues across repositories.
+2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
+3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
+4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
+
+Format with `cargo fmt --all`. Name changes to ADIF, the SQLite schema, contest scoring, sync or the suite bus in the PR title.
+
+## Suite
+
+Keep the SQLite log (WAL and FTS5) behind `spawn_logbook`. This repository also owns lossless ADIF 3.1.x, awards, the spot aggregator, sync queue, WSJT-X UDP codec and real-time worked-before and needed index. Dual-write POTA as `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`.
+
+Keep DSP, modems and decoders in their [operating apps](https://github.com/fathomradio/fathom#suite). Reuse the shared crates, UI, waterfall and `fathom-stationd` from `fathom`.
 
 ## Commits and pull request text
 
-- Plain, production tone: what changed and why.
-- No `Co-authored-by` or other trailers, no "Generated with" footers, and no links to chat sessions, in commits or pull request descriptions.
-- The pull request description says what changed, why, how it was tested (commands and results), what OS it ran on, and what was not tested.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
 ## Public-release style
 
@@ -74,7 +61,18 @@ The station computer includes a Raspberry Pi 5. The logger has to run there on i
 
 ## Shared foundation
 
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the new commit in the tracking issue.
+Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
+
+The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin).
+
+Run `npm run foundation` at the repository root before `npm ci`. It checks the root `.foundation/` checkout against the Cargo pin. If Git needs a separate authenticated clone on first setup, run these commands from the repository root with `REV` set to that pin.
+
+```bash
+git clone --no-checkout https://github.com/fathomradio/fathom.git .foundation
+git -C .foundation checkout --detach "$REV"
+```
+
+For an existing checkout, inspect local edits before switching revisions. Rerun the foundation step to verify the pin.
 
 To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
 
@@ -86,7 +84,16 @@ Add one `--config` per crate you are changing. A local override is for developme
 
 ## Local verification
 
-CI does not run on pull requests. Before you open a pull request, run all four of these on the machine you changed and paste the results:
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Check the UI from the repository root with Node 24 and [foundation access](#shared-foundation).
+
+```bash
+npm run foundation
+npm ci
+npm run typecheck
+npm run build
+```
+
+Use [Rust 1.89.0](rust-toolchain.toml) and a C compiler for bundled SQLite. The tests need no external services. Install cargo-deny separately with `cargo +stable install cargo-deny --locked` if needed. Run the following with the project toolchain.
 
 ```bash
 cargo fmt --all -- --check
@@ -95,16 +102,12 @@ cargo test --workspace
 cargo deny check
 ```
 
-Rust 1.89 or newer, as pinned in [rust-toolchain.toml](rust-toolchain.toml). The SQLite crate builds its own library, so a C compiler is required. No system SQLite and no network services are required to test. On this toolchain, install cargo-deny with `cargo install cargo-deny --version 0.17.0 --locked` when it is not already on the machine. Newer cargo-deny releases need a newer Rust than [rust-toolchain.toml](rust-toolchain.toml) pins.
-
 The `fathomlogger` binary checks ADIF, writes Cabrillo, and validates a QSO:
 
 ```bash
 cargo run -p fathomlogger-cli -- version
 cargo run -p fathomlogger-cli -- help
 ```
-
-The desktop shell, when it exists, is built with `cargo tauri`, not `cargo test --workspace`.
 
 ## Testing
 
@@ -113,13 +116,3 @@ The desktop shell, when it exists, is built with `cargo tauri`, not `cargo test 
 - **Scoring.** Contest dupes and award credits need a fixture QSO, not a hand-waved total.
 - **Sync.** Queue tests drive a fake clock. Do not sleep on wall time.
 - **Calls.** Fixtures use the fictional set above.
-
-## GitHub-first workflow
-
-All human contributors and AI agents must follow this workflow.
-
-1. Before starting work, find or open a GitHub Issue in the relevant `fathomradio/*` repository. Track all work there, including bugs, feature requests, roadmap items, and handoffs between contributors or agents. Cross-link related issues when work spans repositories.
-2. Link every pull request to its tracking issue in the PR description. Use `Refs #N` for partial work or `Closes #N` when merging the PR completes the issue.
-3. Update the issue thread as work changes and before each handoff. Include current status, decisions and their rationale, blockers, and concrete next steps. Link relevant PRs and verification results so someone else can resume without private chat history.
-
-Record active TODOs, architecture decisions, and handoff state in the issue or PR. Never leave them only in a local file or private chat. If details live in a PR, summarize them and link the PR from the issue.

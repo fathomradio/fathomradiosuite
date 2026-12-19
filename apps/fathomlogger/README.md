@@ -2,7 +2,7 @@
 
 FathomLogger is the local-first ham radio logbook and shack command center in the [Fathom Ham Radio Suite](https://github.com/fathomradio/fathom). The log lives in a SQLite file on the machine. Search, dupe checking, award progress, and contest scoring run without a network. LoTW, QRZ Logbook, ClubLog, eQSL, POTA, spot feeds, and callsign lookup are designed as optional sync targets that stay off until the operator turns one on.
 
-The shared foundation is [fathomradio/fathom](https://github.com/fathomradio/fathom): shared Rust crates, the shared UI, theme, and waterfall kit, `fathom-stationd`, and the canonical suite docs. The operating apps are [FathomCW](https://github.com/fathomradio/fathomcw) (multi-channel CW skimmer), [FathomDigital](https://github.com/fathomradio/fathomdigital) (digital modes), and [FathomModem](https://github.com/fathomradio/fathommodem) (HF data modem). This repository is [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger). It does not host DSP, modems, or decoders. The four apps share one visual language, documented in [docs/shared-ui-spec.md](docs/shared-ui-spec.md), and one local bus so they can follow the same radio without opening its COM port twice.
+FathomLogger shares the [suite UI contract](docs/shared-ui-spec.md) and station bus with FathomCW, FathomDigital and FathomModem. The bus lets them follow the same radio without opening its COM port twice. See the [suite map](https://github.com/fathomradio/fathom#suite) for repository ownership.
 
 This repository is the engine and the contract for that logger. The desktop window is specified and not built yet. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -63,20 +63,11 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 
 Rust 1.89, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
-The shared crates require Git read access to `fathomradio/fathom`. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true` with your configured Git credentials. To try local crates, use a Cargo patch in your untracked local configuration. Keep the committed revision unchanged.
+Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `cargo test --workspace` to check the logbook engine.
 
 Run `cargo run -p fathomlogger-cli -- station` to check station availability. The logger can work standalone when the station daemon is unavailable.
 
-For the shared theme picker, use Node 24 and run `npm run foundation`, `npm ci`, `npm run typecheck` and `npm run build`. The setup script checks that the local `.foundation` checkout matches the Rust revision. Update the CI checkout ref with the Cargo pins.
-
-CI checks the UI, formatting, Clippy and tests on a push to `main`. Run the same commands locally before a pull request, plus the license gate:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
-```
+The theme picker uses Node 24. Follow the [web and Rust checklist](CONTRIBUTING.md#local-verification) before opening a pull request.
 
 Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are optimized at `opt-level = 2`.
 
