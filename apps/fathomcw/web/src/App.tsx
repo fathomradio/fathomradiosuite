@@ -3,7 +3,8 @@ import { ActivityTag, SpotHead } from "./SpotTable"
 import { DbRange } from "./DbRange"
 import { foldSpectrum, EMPTY_COLUMNS, binLabel, displayOf } from "./live-spectrum"
 import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, savedPrefs, savedText, savedMonitor, BAND_KEY, readBand } from "./receiver-settings"
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { useSyncRef } from "./latest-ref"
 import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "@fathom/ui"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
@@ -137,6 +138,16 @@ const UNSURE_TITLE = "Not confirmed: heard once and not spotted, so it may be a 
 const MASTER_KEY = "fathom.master"
 const MASTER_NAME_KEY = "fathom.masterName"
 const DIAL_SET = "Dial set to "
+
+/** Each segment with where it starts in the joined text. */
+function withStarts<T extends { text: string }>(segments: T[]): (T & { start: number })[] {
+  let start = 0
+  return segments.map((segment) => {
+    const at = start
+    start += segment.text.length
+    return { ...segment, start: at }
+  })
+}
 const RECORDING_DIAL = "Recording: band buttons only set the dial label; the radio was not moved."
 
 /** Callsign lines in a MASTER.SCP file (comments start with `#` or `!`). */
@@ -206,12 +217,12 @@ export default function App() {
   const [ppm, setPpm] = useState(initialSettings.ppm)
   const dialMap = useMemo<DialMap>(() => ({ transverterKhz, ppm }), [transverterKhz, ppm])
   const dialMapRef = useRef(dialMap)
-  dialMapRef.current = dialMap
+  useSyncRef(dialMapRef, dialMap)
   const [calTrueKhz, setCalTrueKhz] = useState("")
   const noiseBlankerRef = useRef(noiseBlanker)
-  noiseBlankerRef.current = noiseBlanker
+  useSyncRef(noiseBlankerRef, noiseBlanker)
   const sensitivityRef = useRef(sensitivity)
-  sensitivityRef.current = sensitivity
+  useSyncRef(sensitivityRef, sensitivity)
   // Kept across launches, like cty.dat, so the Master.scp check stays on
   // once loaded. Never downloaded.
   const [masterText, setMasterText] = useState(() => savedText(MASTER_KEY) ?? "")
@@ -249,8 +260,8 @@ export default function App() {
   const [listenerOffline, setListenerOffline] = useState(false)
   /** The listener's /api/health, polled while a listener serves this page. */
   const [listenerHealth, setListenerHealth] = useState<ListenerHealth | null>(null)
-  const listenerHealthRef = useRef<ListenerHealth | null>(null)
-  listenerHealthRef.current = listenerHealth
+  const listenerHealthRef = useRef(listenerHealth)
+  useSyncRef(listenerHealthRef, listenerHealth)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [fileName, setFileName] = useState("")
@@ -258,8 +269,8 @@ export default function App() {
   const [fileInfo, setFileInfo] = useState<(WavInfo & { name: string; bytes: number }) | null>(null)
   const [showFileInfo, setShowFileInfo] = useState(false)
   const [loopPlay, setLoopPlay] = useState(false)
-  const loopRef = useRef(false)
-  loopRef.current = loopPlay
+  const loopRef = useRef(loopPlay)
+  useSyncRef(loopRef, loopPlay)
   /** The last recording saved this session, to open again with Play last. */
   const lastRecordingRef = useRef<File | null>(null)
   const [hasLastRecording, setHasLastRecording] = useState(false)
@@ -271,7 +282,7 @@ export default function App() {
   /** Rate for a card the desktop shell opens itself; the browser picks its own. */
   const [nativeRate, setNativeRate] = useState(savedNativeRate)
   const nativeRateRef = useRef(nativeRate)
-  nativeRateRef.current = nativeRate
+  useSyncRef(nativeRateRef, nativeRate)
   const [serverDevice, setServerDevice] = useState("")
   const [serverInputs, setServerInputs] = useState<string[]>([])
   const [rig, setRig] = useState<RigSnapshot | null>(null)
@@ -311,7 +322,7 @@ export default function App() {
   const [monitorTick, setMonitorTick] = useState(0)
   const [inputFormat, setInputFormat] = useState(savedInputFormat)
   const inputFormatRef = useRef(inputFormat)
-  inputFormatRef.current = inputFormat
+  useSyncRef(inputFormatRef, inputFormat)
   const recorderRef = useRef<Recorder | null>(null)
   const [recordSeconds, setRecordSeconds] = useState<number | null>(null)
   const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
@@ -347,6 +358,8 @@ export default function App() {
   const requestRef = useRef(0)
   const tuneRef = useRef({ pitchHz, sideband, dialReference, dialKhz })
   const captureRef = useRef<LiveCapture | null>(null)
+  /** The open capture's sample rate, for rendering. 0 with no capture. */
+  const [captureRate, setCaptureRate] = useState(0)
   const listenerRef = useRef(false)
   // A recording open in Recording mode keeps its own dial label.
   const recordingOpenRef = useRef(false)
@@ -364,7 +377,7 @@ export default function App() {
     observer.observe(element)
     labelsObserver.current = observer
   }, [])
-  listenerRef.current = listener
+  useSyncRef(listenerRef, listener)
   const wantLiveRef = useRef(false)
   const lostDeviceRef = useRef<string | null>(null)
   const captureGen = useRef(0)
@@ -376,11 +389,11 @@ export default function App() {
   const startMicRef = useRef<(deviceId: string) => Promise<void>>(async () => {})
   const stopMicRef = useRef<() => void>(() => {})
   const micLive = useRef(false)
-  micLive.current = live
+  useSyncRef(micLive, live)
   const followServer = useRef(savedPrefs().startMode !== "offline")
   const ringRef = useRef(new ColumnRing())
   const viewRef = useRef(waterfall)
-  viewRef.current = waterfall
+  useSyncRef(viewRef, waterfall)
   const hiddenSpots = useRef(new Set<string>())
   /** The rows "Clear spots" removed, kept a short while for Undo. */
   const [clearedSpots, setClearedSpots] = useState<TrackedSpot[] | null>(null)
@@ -427,20 +440,26 @@ export default function App() {
   // The sideband and dial reference in use, "auto" worked out.
   const inUse = effectiveTune(sideband, dialReference, resolved)
   // Live workers start with the tune in use.
-  tuneRef.current = { pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, dialKhz }
+  useSyncRef(tuneRef, { pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, dialKhz })
   function tuneFor(iq: boolean): TuneSettings {
     return { pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, iq }
   }
 
   // Which way RF moves as the audio offset rises. The waterfall needs it to
   // slide its history the right way after a retune.
+  const rfSign = (() => {
+    try {
+      const probe = tuneFor(recordingIsIq(analysis))
+      return rfHz(10_000_000, 1000, probe) >= rfHz(10_000_000, 0, probe) ? 1 : -1
+    } catch {
+      // The decoder is still loading. The ref keeps the last answer.
+      return null
+    }
+  })()
   const rfSignRef = useRef(1)
-  try {
-    const probe = tuneFor(recordingIsIq(analysis))
-    rfSignRef.current = rfHz(10_000_000, 1000, probe) >= rfHz(10_000_000, 0, probe) ? 1 : -1
-  } catch {
-    // The decoder is still loading. Keep the last answer.
-  }
+  useLayoutEffect(() => {
+    if (rfSign !== null) rfSignRef.current = rfSign
+  })
 
   const show = useCallback((next: Analysis, note: string) => {
     setAnalysis(next)
@@ -658,6 +677,8 @@ export default function App() {
     }
   }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, catConnected, pitchFromRadio])
 
+  /** What the live decoder did since the input started, for Diagnostics and SKIMMER/SETT. */
+  const decodeStats = useRef<LiveCounters>({ heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() })
   // Live decode counters: to the shell for SKIMMER/SETT, and to Diagnostics.
   const [diagText, setDiagText] = useState("")
   const [diagCopied, setDiagCopied] = useState(false)
@@ -873,7 +894,7 @@ export default function App() {
   /** When queued live updates were last applied, for the frame cap. */
   const liveApplied = useRef(0)
   const maxFpsRef = useRef(prefs.maxFps)
-  maxFpsRef.current = prefs.maxFps
+  useSyncRef(maxFpsRef, prefs.maxFps)
   useEffect(() => {
     const msg: LiveIn = { kind: "pace", maxFps: prefs.maxFps }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -888,7 +909,7 @@ export default function App() {
   // Only a real radio move slides the waterfall. A typed dial correction
   // relabels the scale and leaves the traces where they are.
   const followsRadioRef = useRef(false)
-  followsRadioRef.current = catConnected || listener
+  useSyncRef(followsRadioRef, catConnected || listener)
   useEffect(() => {
     const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -906,16 +927,14 @@ export default function App() {
   const liveChannels = useRef<Analysis["channels"]>([])
   const squelchState = useRef<SquelchState>(new Map())
   const liveSquelchRef = useRef(prefs.liveSquelchDb)
-  liveSquelchRef.current = prefs.liveSquelchDb
-  /** What the live decoder did since the input started, for Diagnostics and SKIMMER/SETT. */
-  const decodeStats = useRef<LiveCounters>({ heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() })
+  useSyncRef(liveSquelchRef, prefs.liveSquelchDb)
   function noteDecode(heard: number, shown: Analysis["channels"], levelDbfs: number | undefined) {
     countDecode(decodeStats.current, heard, shown, levelDbfs)
   }
   const [bandLowHz, setBandLowHz] = useState(() => readBand().low)
   const [bandHighHz, setBandHighHz] = useState(() => readBand().high)
   const bandRef = useRef({ low: bandLowHz, high: bandHighHz })
-  bandRef.current = { low: bandLowHz, high: bandHighHz }
+  useSyncRef(bandRef, { low: bandLowHz, high: bandHighHz })
   useEffect(() => {
     try {
       localStorage.setItem(BAND_KEY, JSON.stringify({ low: bandLowHz, high: bandHighHz }))
@@ -927,7 +946,7 @@ export default function App() {
   }, [bandLowHz, bandHighHz])
 
   const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
-  paintState.current = { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer }
+  useSyncRef(paintState, { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
   const paintFrame = useRef(0)
   const [paintTick, setPaintTick] = useState(0)
   // What draws the waterfall now, for Settings and Diagnostics.
@@ -937,6 +956,8 @@ export default function App() {
     setRenderer(rendererStatus(waterfallRef.current))
     setPaintTick((tick) => tick + 1)
   })
+  const lastPaint = useRef(0)
+  const paintTimer = useRef(0)
   useEffect(() => {
     return () => {
       if (paintFrame.current) window.cancelAnimationFrame(paintFrame.current)
@@ -945,8 +966,6 @@ export default function App() {
       paintTimer.current = 0
     }
   }, [])
-  const lastPaint = useRef(0)
-  const paintTimer = useRef(0)
   const maxFps = prefs.maxFps
   useEffect(() => {
     if (paintFrame.current || paintTimer.current) return
@@ -1163,6 +1182,7 @@ export default function App() {
   function releaseCapture() {
     const current = captureRef.current
     captureRef.current = null
+    setCaptureRate(0)
     setListenBlocked("")
     if (!current) return
     for (const worker of current.workers) {
@@ -1392,6 +1412,7 @@ export default function App() {
       tap: null,
       iq,
     }
+    setCaptureRate(sampleRate)
     setMonitorTick((tick) => tick + 1)
     lostDeviceRef.current = null
     setInputLost(null)
@@ -1524,6 +1545,7 @@ export default function App() {
       tap,
       iq,
     }
+    setCaptureRate(context.sampleRate)
     setMonitorTick((tick) => tick + 1)
     lostDeviceRef.current = null
     setInputLost(null)
@@ -1537,8 +1559,8 @@ export default function App() {
     if (iq && inputs.some((device) => isNativeInput(device.deviceId)))
       setError("This window's browser input is mono, so I/Q shows every station twice. Pick a “(direct)” input.")
   }
-  startMicRef.current = startMic
-  stopMicRef.current = stopMic
+  useSyncRef(startMicRef, startMic)
+  useSyncRef(stopMicRef, stopMic)
 
   // Start the input at launch when the operator asked for that.
   const autoStarted = useRef(false)
@@ -1730,7 +1752,7 @@ export default function App() {
     return prefs.cwOnly ? spots.filter((spot) => keepRfHz(spotRfHz(spot))) : spots
   }
   const keepSpotsRef = useRef(keepSpots)
-  keepSpotsRef.current = keepSpots
+  useSyncRef(keepSpotsRef, keepSpots)
 
   // keepRfHz and channelRfHz follow the dial and the CW-only setting, which cwFilterKey names.
   const [copySeen, setCopySeen] = useState<{ analysis: Analysis | null; copyPaused: boolean; cwFilterKey: string } | null>(null)
@@ -1795,12 +1817,12 @@ export default function App() {
   const sliceOffset = live && sliceCenterRf !== null ? offsetOfRf(sliceCenterRf) : null
   // Receiver audio has nothing below 0 Hz or above half the rate: a slice
   // moved there by a retune would hear the band's mirror image, so it goes quiet.
-  const sliceRate = captureRef.current?.sampleRate ?? 0
+  const sliceRate = captureRate
   const sliceHeard =
     sliceOffset !== null &&
     (inputFormat.iq || (sliceOffset > monitorPrefs.sliceWidthHz / 2 && sliceOffset < sliceRate / 2 - monitorPrefs.sliceWidthHz / 2))
   const sliceOn = listening && sliceHeard
-  sliceOnRef.current = sliceOn
+  useSyncRef(sliceOnRef, sliceOn)
 
   useEffect(() => {
     // A context made after the Start click's await can begin suspended.
@@ -1831,15 +1853,18 @@ export default function App() {
   }
   useEffect(() => {
     if (!player) return
-    player.onEnded = () => {
+    const stopListening = player.onEnd(() => {
       if (loopRef.current) {
         void player.play(0).catch(() => setPlaying(false))
         return
       }
       setPlaying(false)
       setPlaySec(player.seconds)
+    })
+    return () => {
+      stopListening()
+      player.dispose()
     }
-    return () => player.dispose()
   }, [player])
 
   // The playhead moves about 15 times a second while playing.
@@ -1909,7 +1934,7 @@ export default function App() {
     if (a === null || b === null) return null
     return { left: Math.min(a, b), right: Math.max(a, b) }
   })()
-  snrBandRef.current = snrBand
+  useSyncRef(snrBandRef, snrBand)
   const snrKey = snrBand ? `${snrBand.low}|${snrBand.high}` : ""
   useEffect(() => {
     const band = snrBandRef.current
@@ -1931,7 +1956,7 @@ export default function App() {
   const wheelRef = useRef<(event: WheelEvent) => void>(() => {})
   // The wheel over the passband sets its width. Anywhere else it zooms
   // around the pointer; Shift+wheel (or a sideways scroll) pans.
-  wheelRef.current = (event: WheelEvent) => {
+  const handleWheel = (event: WheelEvent) => {
     const canvas = waterfallRef.current
     const delta = event.deltaY || event.deltaX
     if (!canvas || !analysis || delta === 0) return
@@ -1959,6 +1984,7 @@ export default function App() {
     const factor = Math.pow(1.25, Math.max(-3, Math.min(3, -event.deltaY / 100)))
     setWaterfall((view) => ({ ...view, ...zoomAt({ ...view, band: shownView.band }, x, factor, spec.freqMinHz, spec.binHz, spec.bins) }))
   }
+  useSyncRef(wheelRef, handleWheel)
   useEffect(() => {
     const targets: HTMLElement[] = []
     if (waterfallBoxRef.current) targets.push(waterfallBoxRef.current)
@@ -2311,7 +2337,6 @@ export default function App() {
     focusChannel && (playing || playSec > 0)
       ? playedLength(focusChannel.chars, focusChannel.text.length, focusCopy, playSec)
       : focusCopy.length
-  let segmentStart = 0
   const confirmedCalls = spotRows.filter((spot) => spot.confirmed).map((spot) => spot.callsign)
   const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
@@ -2389,7 +2414,7 @@ export default function App() {
   // A recording open in Offline: clicks follow stations in the file and never
   // move the live radio. Only an explicit "Tune the radio" does.
   const recordingOpen = mode === "offline" && analysis !== null
-  recordingOpenRef.current = recordingOpen
+  useSyncRef(recordingOpenRef, recordingOpen)
   // Nothing to move (or a recording is open): band buttons and bookmarks set the dial label.
   const noRadioToMove = (!catConnected && (!listener || mode === "offline")) || recordingOpen
 
@@ -2432,11 +2457,12 @@ export default function App() {
   }
 
   const stepRef = useRef<(direction: 1 | -1) => void>(() => {})
-  stepRef.current = (direction) => {
+  const stepStation = (direction: 1 | -1) => {
     const from = focus?.rfHz ?? selectedRf ?? tunedRf ?? (direction > 0 ? -Infinity : Infinity)
     const next = nextStation(marks, from, direction)
     if (next) void pickStation(next)
   }
+  useSyncRef(stepRef, stepStation)
 
   const currentBand = bandOf(shownDial)
   // 2 m is only a button for a transverter (or a radio already there).
@@ -2479,7 +2505,7 @@ export default function App() {
     }
   }
 
-  keyRef.current = (event: KeyboardEvent) => {
+  const handleKey = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -2545,6 +2571,7 @@ export default function App() {
       setHelpOpen(true)
     }
   }
+  useSyncRef(keyRef, handleKey)
 
   /** Follow a frequency. Live, the Listen slice goes there too, and Listen starts. */
   function followRf(rf: number) {
@@ -3343,9 +3370,7 @@ export default function App() {
               data-testid="tuned-copy"
             >
               {focusCopy
-                ? markCopy(focusCopy, focusCalls).flatMap((segment, index) => {
-                    const start = segmentStart
-                    segmentStart += segment.text.length
+                ? withStarts(markCopy(focusCopy, focusCalls)).flatMap(({ start, ...segment }, index) => {
                     const colour =
                       segment.kind === "call"
                         ? "font-semibold text-amber"

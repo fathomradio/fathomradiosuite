@@ -65,11 +65,19 @@ export class RecordingPlayer {
   private offset = 0
   private token = 0
   private listen = { offsetHz: null as number | null, widthHz: 250, on: false, volume: 0.5, agc: true }
-  onEnded: (() => void) | null = null
+  private ended: (() => void) | null = null
 
   constructor(recording: Recording) {
     this.recording = recording
     this.seconds = recordingSeconds(recording)
+  }
+
+  /** Calls `listener` when playback reaches the end. Returns a function that stops the calls. */
+  onEnd(listener: () => void): () => void {
+    this.ended = listener
+    return () => {
+      if (this.ended === listener) this.ended = null
+    }
   }
 
   get playing(): boolean {
@@ -94,7 +102,7 @@ export class RecordingPlayer {
       if (token !== this.token) return
       this.source = null
       this.offset = this.seconds
-      this.onEnded?.()
+      this.ended?.()
     }
     this.offset = at
     this.startedAt = context.currentTime
