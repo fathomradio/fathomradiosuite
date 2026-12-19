@@ -126,6 +126,8 @@ HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile f
 
 ## Phases
 
+The [operating checklist](operating-coverage.md) supplies the submode, signal and workflow acceptance cases for these phases. Include satellite packet and telemetry, WWV and WWVH timing, and recording alongside utility reception. The beacon scheduler is simulation-only under the non-goals below.
+
 | Phase | Delivers | Vectors |
 | --- | --- | --- |
 | 0 | This workspace: traits, rings, FFT, catalog, CRC, K=7 code, probe, docs | Probe round-trip, CRC `0x906E`, Viterbi hand vector |
