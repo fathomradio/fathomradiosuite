@@ -49,6 +49,7 @@ use crate::broadcast::{
     datagram_over, BroadcastError, BroadcastFormat, BroadcastReceiver, BroadcastRequest,
     BroadcastRxStats, FrameCodes, OutgoingBroadcast,
 };
+use crate::transfer::{broadcast_id, Direction, Peer, Transfer, TransferKind, TransferState};
 
 pub use crate::broadcast::MAX_DATAGRAM;
 
@@ -315,6 +316,24 @@ enum Sending {
     Datagram(Vec<TxFrame>),
 }
 
+/// Transfer reports kept for a host that is not taking them. Older
+/// ones are dropped first.
+pub const MAX_PENDING_TRANSFERS: usize = 1024;
+
+/// A session, as its two transfers see it.
+struct SessionTrack {
+    id: u64,
+    remote: Callsign,
+    /// Bytes of the other station's data received.
+    received: u64,
+    /// Link counters when the session started.
+    repeats_base: u64,
+    failed_base: u64,
+    /// SNR of the last session frame heard, in tenths of a dB.
+    snr: Option<i32>,
+    mode: Option<u8>,
+}
+
 /// One station: sessions, broadcasts and datagrams.
 pub struct Engine {
     config: EngineConfig,
@@ -334,6 +353,16 @@ pub struct Engine {
     /// Datagrams passed on lately, and when.
     recent_datagrams: VecDeque<(u64, Datagram)>,
     events: Vec<HostEvent>,
+    /// Transfer reports not yet taken, oldest first.
+    transfers: VecDeque<Transfer>,
+    /// The session under way, as transfers see it.
+    session: Option<SessionTrack>,
+    /// Sessions started so far, for their transfer IDs.
+    sessions: u64,
+    /// SNR of the last broadcast frame heard, in tenths of a dB.
+    broadcast_snr: Option<i32>,
+    /// Engine clock at the last poll or receive.
+    now: u64,
     /// Datagrams heard that were meant for another station, each
     /// counted once however many copies arrived.
     pub datagrams_for_others: u64,
@@ -362,6 +391,11 @@ impl Engine {
             broadcast_rx: BroadcastReceiver::new(),
             recent_datagrams: VecDeque::new(),
             events: Vec::new(),
+            transfers: VecDeque::new(),
+            session: None,
+            sessions: 0,
+            broadcast_snr: None,
+            now: 0,
             datagrams_for_others: 0,
             unreadable: 0,
         })
@@ -427,6 +461,128 @@ impl Engine {
     /// Take the events since the last call.
     pub fn take_events(&mut self) -> Vec<HostEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Transfer reports since the last call, oldest first. See
+    /// [`crate::transfer`]. At most [`MAX_PENDING_TRANSFERS`] are kept.
+    pub fn take_transfers(&mut self) -> Vec<Transfer> {
+        self.transfers.drain(..).collect()
+    }
+
+    fn report(&mut self, transfer: Transfer) {
+        if self.transfers.len() == MAX_PENDING_TRANSFERS {
+            self.transfers.pop_front();
+        }
+        self.transfers.push_back(transfer);
+    }
+
+    fn broadcast_report(
+        &mut self,
+        file_id: u32,
+        direction: Direction,
+        peer: Peer,
+        state: TransferState,
+        bytes: u64,
+        total: Option<u64>,
+    ) {
+        let snr = match direction {
+            Direction::Send => None,
+            Direction::Receive => self.broadcast_snr,
+        };
+        let failed = match direction {
+            Direction::Send => 0,
+            Direction::Receive => self.broadcast_rx.stats().failed,
+        };
+        self.report(Transfer {
+            id: broadcast_id(file_id),
+            kind: TransferKind::Broadcast,
+            direction,
+            station: self.call(),
+            peer,
+            state,
+            bytes,
+            total,
+            retries: 0,
+            snr_tenth_db: snr,
+            mode: None,
+            failed,
+            at_ms: self.now,
+        });
+    }
+
+    /// Start tracking a session with `remote`, unless one is tracked.
+    fn track_session(&mut self, remote: Callsign) {
+        if self.session.as_ref().is_some_and(|t| t.remote == remote) {
+            return;
+        }
+        self.sessions += 1;
+        let stats = self.station.stats();
+        self.session = Some(SessionTrack {
+            id: self.sessions,
+            remote,
+            received: 0,
+            repeats_base: stats.burst_repeats,
+            failed_base: stats.failed,
+            snr: None,
+            mode: None,
+        });
+    }
+
+    fn session_report(&mut self, direction: Direction, state: TransferState) {
+        let Some(track) = &self.session else {
+            return;
+        };
+        let stats = self.station.stats();
+        let (suffix, bytes, total, retries) = match direction {
+            Direction::Send => (
+                "tx",
+                self.confirmed,
+                Some(self.stream_end),
+                stats.burst_repeats.saturating_sub(track.repeats_base),
+            ),
+            Direction::Receive => ("rx", track.received, None, 0),
+        };
+        let transfer = Transfer {
+            id: format!("s{}-{suffix}", track.id),
+            kind: TransferKind::Session,
+            direction,
+            station: self.call(),
+            peer: Peer::Station(Addressee::Station(track.remote)),
+            state,
+            bytes,
+            total,
+            retries,
+            snr_tenth_db: track.snr,
+            mode: track.mode,
+            failed: stats.failed.saturating_sub(track.failed_base),
+            at_ms: self.now,
+        };
+        self.report(transfer);
+    }
+
+    /// Report how the session's transfers ended, and stop tracking it.
+    fn end_session_transfers(&mut self, clean: bool) {
+        let Some(track) = &self.session else {
+            return;
+        };
+        let received = track.received;
+        if self.stream_end > 0 {
+            let state = if clean && self.confirmed >= self.stream_end {
+                TransferState::Delivered
+            } else {
+                TransferState::Interrupted
+            };
+            self.session_report(Direction::Send, state);
+        }
+        if received > 0 {
+            let state = if clean {
+                TransferState::Received
+            } else {
+                TransferState::Interrupted
+            };
+            self.session_report(Direction::Receive, state);
+        }
+        self.session = None;
     }
 
     /// Change the callsign.
@@ -597,6 +753,15 @@ impl Engine {
             BroadcastError::Data(fathommodem_broadcast::DataError::BadName) => EngineError::BadName,
             _ => EngineError::TooLong,
         })?;
+        let size = contents.len() as u64;
+        self.broadcast_report(
+            out.file_id(),
+            Direction::Send,
+            Peer::Station(Addressee::All),
+            TransferState::Queued,
+            0,
+            Some(size),
+        );
         self.jobs.push_back(Job::Broadcast {
             out: Box::new(out),
             tag,
@@ -668,10 +833,21 @@ impl Engine {
             if let Ok(station) = Station::new(self.config.station) {
                 self.station = station;
             }
+            self.end_session_transfers(false);
             self.end_session(|tag| HostEvent::Aborted { tag });
             self.set_state(LinkState::Idle);
         }
-        if let Some((_, tag)) = self.sending.take() {
+        if let Some((sending, tag)) = self.sending.take() {
+            if let Sending::Broadcast(out) = &sending {
+                self.broadcast_report(
+                    out.file_id(),
+                    Direction::Send,
+                    Peer::Station(Addressee::All),
+                    TransferState::Interrupted,
+                    out.bytes_sent(),
+                    Some(out.size()),
+                );
+            }
             self.events.push(HostEvent::Aborted { tag });
         }
     }
@@ -715,6 +891,8 @@ impl Engine {
                 self.stream_end = 0;
                 self.confirmed = 0;
                 self.session_tags.clear();
+                self.session = None;
+                self.track_session(remote);
                 self.set_state(LinkState::Connecting);
                 if self.write_tagged(&data, tag).is_err() {
                     self.abort();
@@ -736,6 +914,7 @@ impl Engine {
 
     /// The over to send now, if any. Call whenever the channel is clear.
     pub fn poll(&mut self, now: u64) -> Option<Over> {
+        self.now = self.now.max(now);
         self.start_job();
         let over = self.station.poll(now);
         self.collect();
@@ -750,16 +929,32 @@ impl Engine {
             return None;
         }
         let (sending, tag) = self.sending.as_mut()?;
+        let tag = *tag;
         let profile = *self.station.profile();
-        let (frames, done) = match sending {
+        let (frames, done, progress) = match sending {
             Sending::Broadcast(out) => {
                 let frames = out.next_over(&profile, &mut self.codes);
-                (frames, out.is_done())
+                let progress = (out.file_id(), out.bytes_sent(), out.size());
+                (frames, out.is_done(), Some(progress))
             }
-            Sending::Datagram(frames) => (std::mem::take(frames), true),
+            Sending::Datagram(frames) => (std::mem::take(frames), true, None),
         };
+        if let Some((file_id, bytes, size)) = progress {
+            let state = if done {
+                TransferState::Sent
+            } else {
+                TransferState::Transmitting
+            };
+            self.broadcast_report(
+                file_id,
+                Direction::Send,
+                Peer::Station(Addressee::All),
+                state,
+                bytes,
+                Some(size),
+            );
+        }
         if done {
-            let tag = *tag;
             self.sending = None;
             self.events.push(HostEvent::Sent { tag });
         }
@@ -772,16 +967,23 @@ impl Engine {
 
     /// Take the frames heard in one over, which ended at `now`.
     pub fn receive(&mut self, frames: &[RxFrame], now: u64, decoder: &mut dyn CodewordDecoder) {
+        self.now = self.now.max(now);
         let mut done = Vec::new();
         let mut rest = Vec::new();
+        let tenths = |frame: &RxFrame| (frame.snr_db * 10.0).round() as i32;
         for frame in frames {
             if let Some(datagram) = self.broadcast_rx.datagram(frame, decoder) {
                 if let Some(datagram) = datagram {
                     self.datagram_received(datagram, now);
                 }
-            } else if !self.broadcast_rx.push(frame, decoder, &mut done) {
+            } else if self.broadcast_rx.push(frame, decoder, &mut done) {
+                self.broadcast_snr = Some(tenths(frame));
+            } else {
                 rest.push(frame.clone());
             }
+        }
+        if let (Some(track), Some(last)) = (self.session.as_mut(), rest.last()) {
+            track.snr = Some(tenths(last));
         }
         let open = self.config.listen || !self.station.is_idle() || self.state != LinkState::Idle;
         if !rest.is_empty() && open {
@@ -794,8 +996,29 @@ impl Engine {
     fn completed(&mut self, done: Vec<Completed>) {
         for completed in done {
             match completed.result {
-                Ok(file) => self.file_received(file),
-                Err(_) => self.unreadable += 1,
+                Ok(file) => {
+                    let size = file.contents.len() as u64;
+                    self.broadcast_report(
+                        completed.file_id,
+                        Direction::Receive,
+                        Peer::Named(file.station.clone()),
+                        TransferState::Verified,
+                        size,
+                        Some(size),
+                    );
+                    self.file_received(file);
+                }
+                Err(_) => {
+                    self.unreadable += 1;
+                    self.broadcast_report(
+                        completed.file_id,
+                        Direction::Receive,
+                        Peer::Unknown,
+                        TransferState::Rejected,
+                        0,
+                        None,
+                    );
+                }
             }
         }
     }
@@ -888,6 +1111,10 @@ impl Engine {
                     };
                     self.set_state(state);
                     self.events.push(HostEvent::Connected { remote, caller });
+                    self.track_session(remote);
+                    if self.stream_end > 0 {
+                        self.session_report(Direction::Send, TransferState::Transmitting);
+                    }
                     // Requests with nothing to send are done once the
                     // session is up.
                     while let Some(&(_, 0, tag)) = self.session_tags.front() {
@@ -900,6 +1127,11 @@ impl Engine {
                     }
                 }
                 Event::Received { remote, data } => {
+                    self.track_session(remote);
+                    if let Some(track) = self.session.as_mut() {
+                        track.received += data.len() as u64;
+                    }
+                    self.session_report(Direction::Receive, TransferState::Receiving);
                     self.events.push(HostEvent::Received { from: remote, data });
                 }
                 Event::Delivered { remote, bytes } => {
@@ -920,11 +1152,18 @@ impl Engine {
                         total: bytes,
                         unconfirmed: self.station.queued(),
                     });
+                    self.session_report(Direction::Send, TransferState::Transmitting);
                 }
                 Event::Turn { sending } => self.events.push(HostEvent::Turn { sending }),
-                Event::ModeChanged { mode } => self.events.push(HostEvent::Mode(mode)),
+                Event::ModeChanged { mode } => {
+                    if let Some(track) = self.session.as_mut() {
+                        track.mode = Some(mode);
+                    }
+                    self.events.push(HostEvent::Mode(mode));
+                }
                 Event::Identified { call } => self.events.push(HostEvent::Identified(call)),
                 Event::Disconnected { remote } => {
+                    self.end_session_transfers(true);
                     // Anything not confirmed by now did not go through.
                     let left: Vec<Option<Tag>> =
                         self.session_tags.drain(..).map(|(_, _, tag)| tag).collect();
@@ -937,6 +1176,7 @@ impl Engine {
                     self.set_state(LinkState::Idle);
                 }
                 Event::Failed { remote, reason } => {
+                    self.end_session_transfers(false);
                     self.end_session(|tag| HostEvent::Failed {
                         remote,
                         reason,

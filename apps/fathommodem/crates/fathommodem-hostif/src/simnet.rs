@@ -301,6 +301,7 @@ impl SimNet {
 mod tests {
     use super::SimNet;
     use crate::engine::{Addressee, Engine, EngineConfig, HostEvent, LinkState};
+    use crate::transfer::{Direction, Peer, Transfer, TransferKind, TransferState};
     use fathommodem_link::{Callsign, FailReason};
     use fathommodem_sim::ChannelConfig;
 
@@ -607,6 +608,150 @@ mod tests {
         );
         let damaged = &saved[..saved.len() - 1];
         assert!(net.engine_mut(1).resume_broadcasts(damaged).is_err());
+    }
+
+    fn states(transfers: &[Transfer]) -> Vec<TransferState> {
+        transfers.iter().map(|t| t.state).collect()
+    }
+
+    /// Reports carry no data: none of the payload's bytes appear as text.
+    fn assert_no_content(transfers: &[Transfer]) {
+        for t in transfers {
+            let json = crate::native::transfer_event(t);
+            assert!(
+                !json.contains("\"text\"") && !json.contains("\"base64\""),
+                "{json}"
+            );
+            assert!(!json.contains("bulletin"), "no file name: {json}");
+        }
+    }
+
+    #[test]
+    fn a_session_reports_progress_then_delivery() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        net.engine_mut(0)
+            .send(call("K1AMXT"), vec![5; 3000], None)
+            .unwrap();
+        run(&mut net, 600_000);
+        let sent = net.engine_mut(0).take_transfers();
+        let heard = net.engine_mut(1).take_transfers();
+        assert_no_content(&sent);
+        assert_no_content(&heard);
+
+        assert!(sent.len() >= 2, "{sent:?}");
+        assert!(sent.iter().all(|t| t.id == "s1-tx"
+            && t.kind == TransferKind::Session
+            && t.direction == Direction::Send
+            && t.peer == Peer::Station(Addressee::Station(call("K1AMXT")))
+            && t.total == Some(3000)));
+        let last = sent.last().unwrap();
+        assert_eq!(last.state, TransferState::Delivered);
+        assert_eq!(last.bytes, 3000);
+        assert!(sent[..sent.len() - 1]
+            .iter()
+            .all(|t| t.state == TransferState::Transmitting));
+        assert!(sent.windows(2).all(|w| w[0].bytes <= w[1].bytes));
+        assert!(sent.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
+        assert!(last.snr_tenth_db.is_some(), "acknowledgements were heard");
+
+        let last = heard.last().unwrap();
+        assert!(heard.iter().all(|t| t.id == "s1-rx" && t.total.is_none()));
+        assert_eq!(last.state, TransferState::Received);
+        assert_eq!(last.bytes, 3000);
+        assert_eq!(last.peer, Peer::Station(Addressee::Station(call("N0CALL"))));
+        let snr = f64::from(last.snr_tenth_db.unwrap()) / 10.0;
+        assert!((10.0..40.0).contains(&snr), "{snr} dB on a 20 dB channel");
+
+        // The next session gets a new ID.
+        net.engine_mut(0)
+            .send(call("K1AMXT"), vec![6; 10], None)
+            .unwrap();
+        run(&mut net, 1_200_000);
+        let next = net.engine_mut(0).take_transfers();
+        assert!(next.iter().all(|t| t.id == "s2-tx"), "{next:?}");
+    }
+
+    #[test]
+    fn an_unanswered_call_is_interrupted() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        net.engine_mut(1).set_listen(false);
+        net.engine_mut(0)
+            .send(call("K1AMXT"), b"anyone?".to_vec(), None)
+            .unwrap();
+        run(&mut net, 600_000);
+        let sent = net.engine_mut(0).take_transfers();
+        assert_eq!(states(&sent), vec![TransferState::Interrupted]);
+        assert_eq!((sent[0].bytes, sent[0].total), (0, Some(7)));
+        assert!(net.engine_mut(1).take_transfers().is_empty());
+    }
+
+    #[test]
+    fn a_broadcast_is_sent_by_one_and_verified_by_another_under_one_id() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        let contents = bulletin(5_000, 3);
+        net.engine_mut(0)
+            .broadcast_file("bulletin.txt", &contents, false, None)
+            .unwrap();
+        run(&mut net, 3_600_000);
+        let sent = net.engine_mut(0).take_transfers();
+        let heard = net.engine_mut(1).take_transfers();
+        assert_no_content(&sent);
+        assert_no_content(&heard);
+
+        let id = sent[0].id.clone();
+        assert!(id.starts_with('b'), "{id}");
+        assert_eq!(sent[0].state, TransferState::Queued);
+        assert_eq!(sent.last().unwrap().state, TransferState::Sent);
+        assert_eq!(sent.last().unwrap().bytes, 5_000);
+        assert!(sent.iter().all(|t| t.id == id
+            && t.peer == Peer::Station(Addressee::All)
+            && t.total == Some(5_000)
+            && t.direction == Direction::Send));
+        assert!(sent.windows(2).all(|w| w[0].bytes <= w[1].bytes));
+
+        assert_eq!(states(&heard), vec![TransferState::Verified]);
+        let got = &heard[0];
+        assert_eq!(got.id, id, "the same ID at both ends");
+        assert_eq!(got.peer, Peer::Named("N0CALL".into()));
+        assert_eq!((got.bytes, got.total), (5_000, Some(5_000)));
+        assert!(got.snr_tenth_db.is_some());
+    }
+
+    #[test]
+    fn an_interrupted_broadcast_keeps_its_id_across_a_restart() {
+        let mut net = net(15.0, &["N0CALL", "K1AMXT"]);
+        let contents = bulletin(20_000, 4);
+        let saved = interrupted_broadcast(&mut net, "bulletin.txt", &contents);
+        let sent = net.engine_mut(0).take_transfers();
+        let stopped = sent.last().unwrap();
+        assert_eq!(stopped.state, TransferState::Interrupted);
+        assert!(stopped.bytes > 0 && stopped.bytes < 20_000, "{stopped:?}");
+        assert!(
+            net.engine_mut(1).take_transfers().is_empty(),
+            "nothing verified yet"
+        );
+
+        restart(&mut net, &saved);
+        net.engine_mut(0)
+            .broadcast_file("bulletin.txt", &contents, false, None)
+            .unwrap();
+        run(&mut net, 3_600_000);
+        let heard = net.engine_mut(1).take_transfers();
+        assert_eq!(states(&heard), vec![TransferState::Verified]);
+        assert_eq!(heard[0].id, stopped.id);
+    }
+
+    #[test]
+    fn reports_wait_for_the_host_up_to_a_limit() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        let e = net.engine_mut(0);
+        for i in 0..crate::engine::MAX_PENDING_TRANSFERS + 5 {
+            e.broadcast_file("x.bin", &[i as u8; 4], false, None)
+                .unwrap();
+        }
+        let queued = e.take_transfers();
+        assert_eq!(queued.len(), crate::engine::MAX_PENDING_TRANSFERS);
+        assert!(e.take_transfers().is_empty());
     }
 
     #[test]

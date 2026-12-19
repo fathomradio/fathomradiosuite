@@ -166,3 +166,43 @@ fn kiss_frames_cross_as_datagrams() {
     assert_eq!(frames, [kiss::Frame::data(payload)]);
     server.shutdown();
 }
+
+#[test]
+fn only_clients_that_ask_get_transfer_reports() {
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut asks = Client::new(ports[0].native);
+    let mut quiet = Client::new(ports[0].native);
+    let mut far = Client::new(ports[1].native);
+    asks.send(b"{\"op\":\"transfers\",\"on\":true,\"id\":1}\n");
+    asks.until_text("{\"reply\":\"transfers\",\"id\":1,\"on\":true}");
+    far.send(b"{\"op\":\"transfers\",\"on\":true}\n");
+    far.until_text("\"reply\":\"transfers\"");
+    quiet.send(b"{\"op\":\"status\"}\n");
+    quiet.until_text("\"reply\":\"status\"");
+
+    asks.send(b"{\"op\":\"broadcast\",\"id\":\"f\",\"name\":\"net.txt\",\"text\":\"net at 1900\",\"compress\":false}\n");
+    let text = asks.until_text("\"state\":\"sent\"");
+    assert!(
+        text.contains("\"event\":\"transfer\",\"schema\":1,"),
+        "{text}"
+    );
+    assert!(text.contains("\"state\":\"queued\""), "{text}");
+    let text = far.until_text("\"state\":\"verified\"");
+    assert!(text.contains("\"peer\":\"N0CALL\""), "{text}");
+    let text = far.until_text("\"event\":\"file\"");
+    let reports: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("\"transfer\""))
+        .collect();
+    assert!(
+        reports.iter().all(|l| !l.contains("net at 1900")),
+        "{reports:?}"
+    );
+
+    // The client that did not ask sees the broadcast end as before, and
+    // no transfer reports.
+    let text = quiet.until_text("{\"event\":\"sent\"");
+    assert!(!text.contains("\"event\":\"transfer\""), "{text}");
+    server.shutdown();
+}
