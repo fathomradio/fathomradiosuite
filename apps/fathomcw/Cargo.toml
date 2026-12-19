@@ -22,13 +22,13 @@ license = "MIT"
 # src-tauri is outside this workspace and reaches them through its path
 # dependencies.
 [workspace.dependencies]
-fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "38750cb06ad0f11168b1a06817f420983683bcbc" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
 
 [profile.release]
 lto = "thin"
