@@ -26,4 +26,6 @@ Negotiate versioned receive streams with the foundation. Verify sample continuit
 
 ## Release evidence
 
+Track the [receive workspace acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 13 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+
 Record the foundation revision, OS, toolchain, fixture provenance, supported device versions and known limitations for each release. Distinguish simulated results from equipment tests. Before packaging, exercise offline startup, missing devices, loss of station services and recovery without automatic control actions. Use the shared installer and signed update policy when available.
