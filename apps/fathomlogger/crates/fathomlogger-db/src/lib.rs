@@ -137,6 +137,67 @@ impl SqliteLogbook {
             .map_err(sql)
     }
 
+    pub fn search_summits(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<CatalogPlace>, StoreError> {
+        self.search_catalog(
+            "SELECT reference, name, region FROM summits
+             WHERE reference LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\'
+                OR region LIKE ?1 ESCAPE '\\'
+             ORDER BY reference LIMIT ?2",
+            query,
+            limit,
+        )
+    }
+
+    /// Add or replace parks from an operator-supplied catalog in one
+    /// transaction, so a failed import leaves the catalog as it was.
+    /// Returns how many rows were written.
+    pub fn import_parks(
+        &mut self,
+        rows: &[(ParkRef, String, String)],
+    ) -> Result<usize, StoreError> {
+        self.import_catalog(
+            "INSERT INTO parks (reference, name, location) VALUES (?1, ?2, ?3)
+             ON CONFLICT(reference) DO UPDATE SET name = excluded.name, location = excluded.location",
+            rows.iter().map(|(r, n, d)| (r.as_str(), n.as_str(), d.as_str())),
+        )
+    }
+
+    /// Add or replace summits in one transaction. See [`Self::import_parks`].
+    pub fn import_summits(
+        &mut self,
+        rows: &[(SummitRef, String, String)],
+    ) -> Result<usize, StoreError> {
+        self.import_catalog(
+            "INSERT INTO summits (reference, name, region) VALUES (?1, ?2, ?3)
+             ON CONFLICT(reference) DO UPDATE SET name = excluded.name, region = excluded.region",
+            rows.iter()
+                .map(|(r, n, d)| (r.as_str(), n.as_str(), d.as_str())),
+        )
+    }
+
+    fn import_catalog<'a>(
+        &mut self,
+        sql_text: &str,
+        rows: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+    ) -> Result<usize, StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let mut written = 0;
+        {
+            let mut stmt = tx.prepare(sql_text).map_err(sql)?;
+            for (reference, name, detail) in rows {
+                written += stmt
+                    .execute(params![reference, name, detail])
+                    .map_err(sql)?;
+            }
+        }
+        tx.commit().map_err(sql)?;
+        Ok(written)
+    }
+
     pub fn save_sync_job(&self, job: &SyncJob) -> Result<(), StoreError> {
         let (qso_id, callsign) = match &job.subject {
             SyncSubject::Qso(id) => (Some(id.0), None),

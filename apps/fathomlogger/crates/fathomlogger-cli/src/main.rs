@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod catalog;
 mod field;
 mod listen;
 mod logbook;
@@ -41,6 +42,9 @@ fn run(args: Vec<String>) -> Result<String, String> {
         }
         Some("telnet") => telnet::run(iter.collect()),
         Some("field") => field::run(iter.collect()),
+        Some("profile") => catalog::profile(iter.collect()),
+        Some("parks") => catalog::parks(iter.collect()),
+        Some("summits") => catalog::summits(iter.collect()),
         Some("import") => logbook::import(iter.collect()),
         Some("search") => logbook::search(iter.collect()),
         Some("export") => logbook::export(iter.collect()),
@@ -196,6 +200,9 @@ fn help() -> String {
     "\
 fathomlogger version
 fathomlogger station
+fathomlogger profile DB [--call CALL] [--operator CALL] [--grid GRID] [--power WATTS] [--antenna TEXT] [--rig TEXT] [--park REF[,REF...] | --summit REF | --home]
+fathomlogger parks import DB FILE.csv | parks search DB QUERY
+fathomlogger summits import DB FILE.csv | summits search DB QUERY
 fathomlogger import DB FILE.adi
 fathomlogger search DB [QUERY] [--limit N]
 fathomlogger export DB FILE.adi [--force]
