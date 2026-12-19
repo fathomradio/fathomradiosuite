@@ -38,7 +38,7 @@
 
 use std::collections::VecDeque;
 
-use fathommodem_broadcast::ReceivedFile;
+use fathommodem_broadcast::{CheckpointError, Completed, ReceivedFile};
 use fathommodem_link::{
     Callsign, CodewordDecoder, Datagram, Event, FailReason, LinkError, LinkStats, Station,
     StationConfig, TxFrame,
@@ -787,13 +787,41 @@ impl Engine {
         if !rest.is_empty() && open {
             self.station.receive(&rest, now, decoder);
         }
+        self.completed(done);
+        self.collect();
+    }
+
+    fn completed(&mut self, done: Vec<Completed>) {
         for completed in done {
             match completed.result {
                 Ok(file) => self.file_received(file),
                 Err(_) => self.unreadable += 1,
             }
         }
-        self.collect();
+    }
+
+    /// Save what this station has heard of broadcasts it has not finished
+    /// receiving, so a restarted station can carry on with them. Store it
+    /// before stopping and hand it to [`resume_broadcasts`](Self::resume_broadcasts)
+    /// after starting again. Sessions are not included.
+    #[must_use]
+    pub fn broadcast_checkpoint(&self) -> Vec<u8> {
+        self.broadcast_rx.checkpoint()
+    }
+
+    /// Carry on with the broadcasts in a [`broadcast_checkpoint`](Self::broadcast_checkpoint).
+    /// Files it finishes are reported as [`HostEvent::File`], only after
+    /// their file ID and checksum match. Resuming the same checkpoint
+    /// twice is harmless, and a damaged one changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// If the checkpoint is not one, is damaged, or holds a bad packet.
+    pub fn resume_broadcasts(&mut self, checkpoint: &[u8]) -> Result<(), CheckpointError> {
+        let mut done = Vec::new();
+        self.broadcast_rx.resume(checkpoint, &mut done)?;
+        self.completed(done);
+        Ok(())
     }
 
     fn file_received(&mut self, file: ReceivedFile) {
