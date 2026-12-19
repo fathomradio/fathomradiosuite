@@ -1,0 +1,64 @@
+// What the page shows from the station bus: the peer dots in the top bar,
+// the radio's dial, and the spot pane. The shell keeps the link; these are
+// the small rules the page applies to what it reports.
+
+export type RigView = { freqHz: number; mode: string; stale: boolean }
+
+export type SpotRow = {
+  call: string
+  freqHz: number
+  mhz: string
+  band: string | null
+  mode: string
+  sources: string[]
+  reporter: string
+  comment: string
+  heardMs: number
+  dupe: boolean
+}
+
+export type BusView = {
+  connected: boolean
+  peers: string[]
+  owner: string | null
+  rig: RigView | null
+  spotsOn: boolean
+  spots: SpotRow[]
+}
+
+export const NO_BUS: BusView = { connected: false, peers: [], owner: null, rig: null, spotsOn: false, spots: [] }
+
+/** The top bar's dots, left to right, as the UI spec lists them. */
+export const PEERS: { id: string; label: string }[] = [
+  { id: "fathomcw", label: "FathomCW" },
+  { id: "fathomdigital", label: "FathomDigital" },
+  { id: "fathommodem", label: "FathomModem" },
+  { id: "wsjtx", label: "WSJT-X" },
+]
+
+export type DotState = "absent" | "present" | "owner"
+
+export function dotState(view: BusView, peer: string): DotState {
+  if (!view.connected) return "absent"
+  if (view.owner === peer) return "owner"
+  return view.peers.includes(peer) ? "present" : "absent"
+}
+
+/** Words for a dot, for its tooltip and screen readers. */
+export function dotLabel(label: string, state: DotState): string {
+  if (state === "owner") return `${label}: on the bus, owns the radio`
+  return state === "present" ? `${label}: on the bus` : `${label}: absent`
+}
+
+/** The dial to fill the entry line from: a fresh reading of an open radio, else none. */
+export function rigDial(view: BusView): { freqHz: number; mode: string } | null {
+  if (!view.connected || !view.rig || view.rig.stale || view.rig.freqHz <= 0) return null
+  return { freqHz: view.rig.freqHz, mode: view.rig.mode.trim().toUpperCase() }
+}
+
+/** Move the selected spot by `step`, staying in the list. -1 means none selected. */
+export function moveSpot(selected: number, step: number, count: number): number {
+  if (count === 0) return -1
+  if (selected < 0) return step > 0 ? 0 : count - 1
+  return Math.max(0, Math.min(count - 1, selected + step))
+}

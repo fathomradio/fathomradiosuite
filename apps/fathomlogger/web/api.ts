@@ -3,6 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { BusView, SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 
 export type Problem = { field: string; message: string }
@@ -43,6 +44,19 @@ export interface Backend {
   search(query: string, limit?: number): Promise<Row[]>
   importAdif(): Promise<string | null>
   exportAdif(): Promise<string | null>
+  /** The station bus as the shell sees it now. */
+  busView(): Promise<BusView>
+  /** Hear every change to the bus view. Returns a function that stops listening. */
+  onBus(listen: (view: BusView) => void): Promise<() => void>
+  /** Hear contacts another app handed to the logbook. */
+  onLogged(listen: (said: string) => void): Promise<() => void>
+  /** Show spots from the bus, or stop. Off by default. */
+  setBusSpots(on: boolean): Promise<void>
+  /**
+   * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
+   * radio to tune, so the page copies the frequency into the entry line.
+   */
+  qsy(spot: SpotRow): Promise<"sent" | "copied">
 }
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown }
@@ -55,6 +69,7 @@ export async function connect(): Promise<Backend> {
 
 async function tauriBackend(): Promise<Backend> {
   const { invoke } = await import("@tauri-apps/api/core")
+  const { listen } = await import("@tauri-apps/api/event")
   const dialog = await import("@tauri-apps/plugin-dialog")
   const adif = [{ name: "ADIF", extensions: ["adi", "adif"] }]
   return {
@@ -71,5 +86,10 @@ async function tauriBackend(): Promise<Backend> {
       const path = await dialog.save({ defaultPath: "fathomlogger.adi", filters: adif })
       return path ? invoke("export_adif", { path }) : null
     },
+    busView: () => invoke("bus_view"),
+    onBus: (handler) => listen<BusView>("bus", (e) => handler(e.payload)),
+    onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
+    setBusSpots: (on) => invoke("set_bus_spots", { on }),
+    qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
   }
 }

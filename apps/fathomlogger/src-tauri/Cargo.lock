@@ -817,6 +817,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-ipc"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=6e1194b959c43b04296266bd82eedea52b106356#6e1194b959c43b04296266bd82eedea52b106356"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "fathomlogger-adif"
 version = "0.1.0"
 dependencies = [
@@ -854,12 +864,30 @@ dependencies = [
  "fathomlogger-adif",
  "fathomlogger-core",
  "fathomlogger-db",
+ "fathomlogger-ipc",
+ "fathomlogger-spots",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-window-state",
+]
+
+[[package]]
+name = "fathomlogger-ipc"
+version = "0.1.0"
+dependencies = [
+ "fathom-ipc",
+ "fathomlogger-adif",
+ "fathomlogger-core",
+]
+
+[[package]]
+name = "fathomlogger-spots"
+version = "0.1.0"
+dependencies = [
+ "fathomlogger-core",
 ]
 
 [[package]]

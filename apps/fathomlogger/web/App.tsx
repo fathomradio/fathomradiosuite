@@ -3,6 +3,7 @@ import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
 import type { Backend, Check, Info, Row } from "./api.ts"
+import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
   nextLine,
@@ -47,9 +48,12 @@ const KEYS: [string, string][] = [
   ["S", "Settings (when not typing in a field)"],
   ["?", "This key reference"],
   ["Arrow keys", "Move through the log when it is focused"],
+  ["Alt+Up / Alt+Down", "Previous and next spot"],
+  ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
 ]
 
 const THEME_KEY = "fathomlogger.theme"
+const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
 export function App({ backend }: { backend: Backend }) {
@@ -67,6 +71,8 @@ export function App({ backend }: { backend: Backend }) {
   const [keys, setKeys] = useState(false)
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
+  const [bus, setBus] = useState<BusView>(NO_BUS)
+  const [spotSel, setSpotSel] = useState(-1)
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
@@ -98,6 +104,56 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (searching) refresh(query)
   }, [searching, query, refresh])
+
+  // The station bus: peers, the radio's dial, spots, and contacts from other apps.
+  useEffect(() => {
+    let live = true
+    const stops: (() => void)[] = []
+    backend.busView().then((v) => live && setBus(v))
+    backend.onBus((v) => live && setBus(v)).then((stop) => (live ? stops.push(stop) : stop()))
+    backend
+      .onLogged((said) => {
+        if (!live) return
+        setStatus(said)
+        refresh("")
+      })
+      .then((stop) => (live ? stops.push(stop) : stop()))
+    if (localStorage.getItem(BUS_SPOTS_KEY) === "on") backend.setBusSpots(true)
+    return () => {
+      live = false
+      stops.forEach((stop) => stop())
+    }
+  }, [backend, refresh])
+
+  // With a radio open, frequency and mode come from it, not the entry line.
+  const dial = rigDial(bus)
+  const dialKey = dial ? `${dial.freqHz} ${dial.mode}` : ""
+  useEffect(() => {
+    if (!dial) return
+    setFreqText(formatFrequency(dial.freqHz))
+    setLine((old) => (old.freqHz === dial.freqHz && old.mode === dial.mode ? old : { ...old, freqHz: dial.freqHz, mode: dial.mode }))
+  }, [dialKey])
+
+  useEffect(() => {
+    setSpotSel((i) => (i >= bus.spots.length ? bus.spots.length - 1 : i))
+  }, [bus.spots.length])
+
+  const qsyTo = async (spot: SpotRow) => {
+    const how = await backend.qsy(spot)
+    setLine((old) => ({
+      ...old,
+      call: spot.call,
+      ...(how === "copied" ? { freqHz: spot.freqHz, mode: spot.mode || old.mode } : {}),
+    }))
+    if (how === "copied") setFreqText(formatFrequency(spot.freqHz))
+    setConfirmDupe(false)
+    setStatus(
+      how === "sent"
+        ? `Asked the radio to tune to ${spot.call} on ${spot.mhz}`
+        : `No radio to tune; copied ${spot.call} on ${spot.mhz} into the entry line`,
+    )
+    focusCall()
+  }
 
   const focusCall = () => {
     callRef.current?.focus()
@@ -131,6 +187,8 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const onEntryKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    // Ctrl+Enter is the QSY key, handled for the whole window.
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return
     if (e.key === "Enter") {
       e.preventDefault()
       submit()
@@ -173,6 +231,18 @@ export function App({ backend }: { backend: Backend }) {
         setTimeout(() => searchRef.current?.focus(), 0)
         return
       }
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer) {
+        e.preventDefault()
+        setSpotSel((i) => moveSpot(i, e.key === "ArrowDown" ? 1 : -1, bus.spots.length))
+        return
+      }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer) {
+        e.preventDefault()
+        const spot = bus.spots[spotSel]
+        if (spot) qsyTo(spot)
+        else setStatus("Select a spot first with Alt+Down")
+        return
+      }
       if (e.key === "?" && !(e.target instanceof HTMLInputElement && e.target.name === "comment")) {
         e.preventDefault()
         setKeys((v) => !v)
@@ -188,14 +258,14 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh])
+  }, [keys, drawer, searching, refresh, bus.spots, spotSel])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-line bg-panel px-4 py-2">
+      <header className="flex items-center gap-4 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
         <span className="font-semibold">Fathom Logger</span>
         {backend.preview && (
           <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
@@ -209,6 +279,8 @@ export function App({ backend }: { backend: Backend }) {
           MHz
           <input
             name="freq"
+            readOnly={!!dial}
+            title={dial ? "From the radio" : undefined}
             aria-label="Frequency in MHz"
             aria-invalid={problemFor("freqHz") ? true : undefined}
             className={cn(FIELD, "w-28")}
@@ -223,6 +295,8 @@ export function App({ backend }: { backend: Backend }) {
           Mode
           <input
             name="mode"
+            readOnly={!!dial}
+            title={dial ? "From the radio" : undefined}
             aria-label="Mode"
             className={cn(FIELD, "w-20 uppercase")}
             value={line.mode}
@@ -235,7 +309,27 @@ export function App({ backend }: { backend: Backend }) {
         <span className="font-mono text-sm" aria-label="Band">
           {check?.band ?? "—"}
         </span>
-        <span className="ml-auto truncate text-xs text-muted" title={info?.path}>
+        <ul aria-label="Suite apps" className="flex items-center gap-3">
+          {PEERS.map((p) => {
+            const state = dotState(bus, p.id)
+            return (
+              <li key={p.id} className="flex items-center gap-1 text-xs text-muted" title={dotLabel(p.label, state)}>
+                <span
+                  role="img"
+                  aria-label={dotLabel(p.label, state)}
+                  data-state={state}
+                  className={cn(
+                    "inline-block size-2.5 rounded-full",
+                    state === "absent" ? "bg-line" : "bg-ink",
+                    state === "owner" && "ring-2 ring-amber ring-offset-1 ring-offset-panel",
+                  )}
+                />
+                {p.label}
+              </li>
+            )
+          })}
+        </ul>
+        <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
           {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
         </span>
         <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
@@ -298,7 +392,10 @@ export function App({ backend }: { backend: Backend }) {
         </div>
       )}
 
-      <LogTable rows={rows} />
+      <div className="flex min-h-0 flex-1">
+        <LogTable rows={rows} />
+        {bus.spotsOn && <SpotPane spots={bus.spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+      </div>
 
       {keys && (
         <Layer label="Key reference" onClose={() => setKeys(false)}>
@@ -342,6 +439,28 @@ export function App({ backend }: { backend: Backend }) {
               ? `${info.profile.call}${info.profile.grid ? `, ${info.profile.grid}` : ""}${info.profile.powerW ? `, ${info.profile.powerW} W` : ""}${info.profile.activity ? `, ${info.profile.activity}` : ", at home"}`
               : "No station profile. Set one with: fathomlogger profile DB --call CALL"}
           </p>
+          <h3 className="mb-2 text-sm font-medium">Radio</h3>
+          <p className="mb-6 text-sm text-muted">
+            {!bus.connected
+              ? "No station on this computer. Frequency and mode come from the entry line."
+              : bus.owner
+                ? `Owned by ${bus.owner}${bus.rig ? `, ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not answering)" : ""}` : ""}. The logger never keys it.`
+                : "None. The station has no radio open."}
+          </p>
+          <h3 className="mb-2 text-sm font-medium">Spots</h3>
+          <label className="mb-6 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={bus.spotsOn}
+              checked={bus.spotsOn}
+              onChange={(e) => {
+                localStorage.setItem(BUS_SPOTS_KEY, e.target.checked ? "on" : "off")
+                backend.setBusSpots(e.target.checked)
+              }}
+            />
+            Spots from suite apps on the station bus
+          </label>
           <h3 className="mb-2 text-sm font-medium">ADIF</h3>
           <div className="mb-2 flex gap-2">
             <Button
@@ -441,6 +560,61 @@ function LogTable({ rows }: { rows: Row[] }) {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
+function SpotPane({
+  spots,
+  selected,
+  onSelect,
+  onQsy,
+}: {
+  spots: SpotRow[]
+  selected: number
+  onSelect: (i: number) => void
+  onQsy: (spot: SpotRow) => void
+}) {
+  return (
+    <section aria-label="Spots" className="flex w-[30rem] min-h-0 flex-col border-l border-line">
+      <h2 className="border-b border-line px-3 py-1 text-xs font-medium text-muted">Spots</h2>
+      {spots.length === 0 ? (
+        <p className="px-3 py-6 text-sm text-muted">No spots yet.</p>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table role="grid" aria-label="Spot list" className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
+              <tr>
+                {["Call", "MHz", "Mode", "Source", "Comment"].map((h) => (
+                  <th key={h} scope="col" className="px-3 py-1 font-medium">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {spots.map((s, i) => (
+                <tr
+                  key={`${s.call}-${s.freqHz}`}
+                  aria-selected={i === selected}
+                  onClick={() => onSelect(i)}
+                  onDoubleClick={() => onQsy(s)}
+                  className={cn("border-t border-line", i === selected && "bg-wash", s.dupe && "text-muted")}
+                >
+                  <td className={cn("px-3 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}</td>
+                  <td className="px-3 py-1 font-mono">{s.mhz}</td>
+                  <td className="px-3 py-1 font-mono">{s.mode}</td>
+                  <td className="px-3 py-1 text-xs" title={`Heard by ${s.reporter}`}>
+                    {s.sources.join(" ")}
+                  </td>
+                  <td className="px-3 py-1">{s.comment}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -1,0 +1,37 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { dotLabel, dotState, moveSpot, NO_BUS, rigDial, type BusView } from "./bus.ts"
+
+const live: BusView = {
+  ...NO_BUS,
+  connected: true,
+  peers: ["fathomcw", "fathomdigital"],
+  owner: "fathomcw",
+  rig: { freqHz: 14_025_000, mode: "cw", stale: false },
+}
+
+test("dots are muted without the station, ink when present, ringed for the owner", () => {
+  assert.equal(dotState(NO_BUS, "fathomcw"), "absent")
+  assert.equal(dotState({ ...live, connected: false }, "fathomcw"), "absent")
+  assert.equal(dotState(live, "fathomcw"), "owner")
+  assert.equal(dotState(live, "fathomdigital"), "present")
+  assert.equal(dotState(live, "fathommodem"), "absent")
+  assert.equal(dotLabel("FathomCW", "owner"), "FathomCW: on the bus, owns the radio")
+  assert.equal(dotLabel("WSJT-X", "absent"), "WSJT-X: absent")
+})
+
+test("only a fresh reading of an open radio fills the dial", () => {
+  assert.deepEqual(rigDial(live), { freqHz: 14_025_000, mode: "CW" })
+  assert.equal(rigDial({ ...live, rig: { ...live.rig!, stale: true } }), null)
+  assert.equal(rigDial({ ...live, rig: null }), null)
+  assert.equal(rigDial({ ...live, connected: false }), null)
+})
+
+test("spot selection stays inside the list", () => {
+  assert.equal(moveSpot(-1, 1, 3), 0)
+  assert.equal(moveSpot(-1, -1, 3), 2)
+  assert.equal(moveSpot(2, 1, 3), 2)
+  assert.equal(moveSpot(0, -1, 3), 0)
+  assert.equal(moveSpot(1, 1, 0), -1)
+})

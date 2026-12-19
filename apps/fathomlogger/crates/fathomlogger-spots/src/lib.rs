@@ -12,6 +12,8 @@ use fathomlogger_core::{is_us_state, Callsign, Grid, Mode, WorkedSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
+    /// Another suite app on the station bus, such as the CW skimmer.
+    Suite,
     TelnetDxCluster,
     Rbn,
     Pota,
@@ -95,6 +97,15 @@ impl Aggregator {
 
     pub fn spots(&self) -> &[AggregatedSpot] {
         &self.spots
+    }
+
+    /// Drop rows last spotted more than the window before `now_ms`. Returns
+    /// how many went.
+    pub fn expire(&mut self, now_ms: i64) -> usize {
+        let before = self.spots.len();
+        self.spots
+            .retain(|row| now_ms - row.spot.spotted_at_ms <= self.window_ms);
+        before - self.spots.len()
     }
 
     pub fn ingest(&mut self, spot: Spot, worked: &WorkedSet) -> usize {
@@ -213,6 +224,17 @@ mod tests {
 
         agg.ingest(spot(SpotSource::Pota, 14_040_000, 2_000), &worked);
         assert_eq!(agg.spots().len(), 2);
+    }
+
+    #[test]
+    fn old_rows_expire() {
+        let mut agg = Aggregator::new(60_000, 1_000);
+        let worked = WorkedSet::default();
+        agg.ingest(spot(SpotSource::Suite, 14_025_000, 0), &worked);
+        agg.ingest(spot(SpotSource::Suite, 7_030_000, 50_000), &worked);
+        assert_eq!(agg.expire(60_000), 0);
+        assert_eq!(agg.expire(60_001), 1);
+        assert_eq!(agg.spots()[0].spot.freq_hz, 7_030_000);
     }
 
     #[test]

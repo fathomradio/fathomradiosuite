@@ -13,11 +13,17 @@ use fathomlogger_core::{
 };
 
 pub use fathom_ipc::{
-    wsjtx, Bus, QsoNotice, RigHub, RigSnapshot, SpotNotice, StationLink, SuiteEvent, SuitePeer,
+    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, QsoNotice, RigHub, RigSnapshot, Server,
+    Session, SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {
-    station_at(fathom_ipc::ConnectOptions::default().addr)
+    station_at(station_addr())
+}
+
+/// Where the station listens by default, on loopback.
+pub fn station_addr() -> SocketAddr {
+    fathom_ipc::ConnectOptions::default().addr
 }
 
 /// Connect to the station at `addr`, which must be loopback.
