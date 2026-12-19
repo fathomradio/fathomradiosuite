@@ -8,7 +8,7 @@
 
 mod cabrillo;
 
-use fathomlogger_core::{AdifField, DomainError, Qso};
+use fathomlogger_core::{AdifField, DomainError, Qso, UserDef};
 use thiserror::Error;
 
 pub use cabrillo::{write_cabrillo, CabrilloLog};
@@ -48,16 +48,32 @@ impl AdifFile {
         }
     }
 
+    /// The `USERDEFn` declarations in the header, in file order.
+    pub fn user_defs(&self) -> Vec<UserDef> {
+        self.header
+            .iter()
+            .filter_map(UserDef::from_header_field)
+            .collect()
+    }
+
     /// A file of `qsos` as FathomLogger exports them: an `ADIF_VER`,
-    /// `PROGRAMID` and `PROGRAMVERSION` header, then each contact with the
-    /// fields it was stored with.
-    pub fn export(qsos: &[Qso], program_version: &str) -> Self {
+    /// `PROGRAMID` and `PROGRAMVERSION` header and one `USERDEFn` for each of
+    /// `user_defs`, numbered from 1, then each contact with the fields it was
+    /// stored with.
+    pub fn export(qsos: &[Qso], program_version: &str, user_defs: &[UserDef]) -> Self {
+        let mut header = vec![
+            AdifField::new("ADIF_VER", "3.1.4"),
+            AdifField::new("PROGRAMID", "FathomLogger"),
+            AdifField::new("PROGRAMVERSION", program_version),
+        ];
+        header.extend(
+            user_defs
+                .iter()
+                .enumerate()
+                .map(|(index, def)| def.to_header_field(index + 1)),
+        );
         Self {
-            header: vec![
-                AdifField::new("ADIF_VER", "3.1.4"),
-                AdifField::new("PROGRAMID", "FathomLogger"),
-                AdifField::new("PROGRAMVERSION", program_version),
-            ],
+            header,
             records: qsos.iter().map(Qso::to_fields).collect(),
         }
     }
@@ -118,6 +134,31 @@ mod tests {
              <{app}:5:I>caf\u{e9}<USER_TAG:5>ridge<EOR>\n",
             app = app_field("note")
         )
+    }
+
+    #[test]
+    fn export_declares_user_fields_again() {
+        let text = "<ADIF_VER:5>3.1.4<USERDEF3:3:N>EPC<USERDEF7:19:E>SweaterSize,{S,M,L}<EOH>\n\
+                    <CALL:6>N0CALL<QSO_DATE:8>20261217<TIME_ON:4>1944<BAND:3>20M<MODE:2>CW\
+                    <EPC:2>42<SWEATERSIZE:1>M<EOR>\n";
+        let parsed = parse(text).unwrap();
+        let defs = parsed.user_defs();
+        assert_eq!(defs.len(), 2);
+        assert_eq!(defs[0].name, "EPC");
+        assert_eq!(defs[1].values.as_deref(), Some("{S,M,L}"));
+
+        let qsos = parsed.valid_qsos().unwrap();
+        let written = write(&AdifFile::export(&qsos, "0.0.0", &defs));
+        assert!(written.contains("<USERDEF1:3:N>EPC"), "{written}");
+        assert!(
+            written.contains("<USERDEF2:19:E>SWEATERSIZE,{S,M,L}"),
+            "{written}"
+        );
+        let again = parse(&written).unwrap();
+        assert_eq!(again.user_defs(), defs);
+        assert!(again.records[0]
+            .iter()
+            .any(|field| field.name == "SWEATERSIZE" && field.value == "M"));
     }
 
     #[test]

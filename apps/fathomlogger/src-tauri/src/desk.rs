@@ -276,6 +276,7 @@ impl Desk {
                 errors[0]
             )
         })?;
+        let differ = self.logbook.add_user_defs(&adif.user_defs()).map_err(err)?;
         let (mut new, mut same, mut filled, mut held) = (0, 0, 0, 0);
         for qso in &qsos {
             match self
@@ -299,13 +300,21 @@ impl Desk {
         if held > 0 {
             text.push_str(&format!(", {held} held for review"));
         }
+        if !differ.is_empty() {
+            text.push_str(&format!(
+                ". Kept the earlier declaration of {}",
+                differ.join(", ")
+            ));
+        }
         Ok(text)
     }
 
     /// Write every contact, oldest first, to `file`.
     pub fn export(&self, file: &Path) -> Result<String, String> {
         let qsos = self.logbook.contacts().map_err(err)?;
-        let text = fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION")));
+        let defs = self.logbook.user_defs().map_err(err)?;
+        let text =
+            fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs));
         let partial = file.with_extension("partial");
         std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
         std::fs::rename(&partial, file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -430,6 +439,12 @@ mod tests {
             text.contains("<MY_GRIDSQUARE:4>FN31") && text.contains("<STATION_CALLSIGN:6>N0CALL"),
             "{text}"
         );
+        let declared = dir.join("declared.adi");
+        std::fs::write(&declared, "<USERDEF1:8:N>RIG_TEMP<EOH>").unwrap();
+        desk.import(&declared).unwrap();
+        desk.export(&out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("<USERDEF1:8:N>RIG_TEMP"), "{text}");
         let again = desk.import(&out).unwrap();
         // The export carries the full record, so the stored contact gains its
         // standard fields as written, and nothing new is stored.

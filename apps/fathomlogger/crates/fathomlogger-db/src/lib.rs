@@ -11,7 +11,7 @@ use std::time::Duration;
 use fathomlogger_core::{
     reconcile, search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode,
     ParkRef, Qso, QsoId, Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef,
-    UtcDate, UtcTime,
+    UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/003_activation.sql"),
     include_str!("../sql/004_qso_sources.sql"),
     include_str!("../sql/005_qso_reviews.sql"),
+    include_str!("../sql/006_user_defs.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -598,6 +599,53 @@ impl LogbookStore for SqliteLogbook {
         Ok(self.conn.last_insert_rowid())
     }
 
+    fn user_defs(&self) -> Result<Vec<UserDef>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name, type_indicator, value_spec FROM user_defs ORDER BY rowid")
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(UserDef {
+                    name: row.get(0)?,
+                    type_indicator: row.get(1)?,
+                    values: row.get(2)?,
+                })
+            })
+            .map_err(sql)?;
+        rows.collect::<Result<_, _>>().map_err(sql)
+    }
+
+    fn add_user_defs(&mut self, defs: &[UserDef]) -> Result<Vec<String>, StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let mut differ = Vec::new();
+        for def in defs {
+            let stored: Option<(Option<String>, Option<String>)> = tx
+                .query_row(
+                    "SELECT type_indicator, value_spec FROM user_defs WHERE name = ?1",
+                    params![def.name],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(sql)?;
+            match stored {
+                Some(have) if have != (def.type_indicator.clone(), def.values.clone()) => {
+                    differ.push(def.name.clone())
+                }
+                Some(_) => {}
+                None => {
+                    tx.execute(
+                        "INSERT INTO user_defs (name, type_indicator, value_spec) VALUES (?1, ?2, ?3)",
+                        params![def.name, def.type_indicator, def.values],
+                    )
+                    .map_err(sql)?;
+                }
+            }
+        }
+        tx.commit().map_err(sql)?;
+        Ok(differ)
+    }
+
     fn default_profile(&self) -> Result<Option<StationProfile>, StoreError> {
         let profile = self
             .conn
@@ -985,6 +1033,50 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
+    }
+
+    #[test]
+    fn user_defs_keep_the_first_declaration_and_survive_reopen() {
+        let dir =
+            std::env::temp_dir().join(format!("fathomlogger-userdefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.sqlite");
+        let def = |name: &str, kind: &str, values: Option<&str>| UserDef {
+            name: name.into(),
+            type_indicator: Some(kind.into()),
+            values: values.map(str::to_string),
+        };
+        {
+            let mut db = SqliteLogbook::open(&path).unwrap();
+            assert!(db.user_defs().unwrap().is_empty());
+            let first = [
+                def("SWEATERSIZE", "E", Some("{S,M,L}")),
+                def("EPC", "N", None),
+            ];
+            assert!(db.add_user_defs(&first).unwrap().is_empty());
+            assert!(db.add_user_defs(&first).unwrap().is_empty());
+            let differ = db
+                .add_user_defs(&[def("EPC", "S", None), def("RIG_TEMP", "N", None)])
+                .unwrap();
+            assert_eq!(differ, ["EPC"]);
+        }
+        let db = SqliteLogbook::open(&path).unwrap();
+        let names: Vec<_> = db
+            .user_defs()
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.name, d.type_indicator.unwrap()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("SWEATERSIZE".to_string(), "E".to_string()),
+                ("EPC".into(), "N".into()),
+                ("RIG_TEMP".into(), "N".into())
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

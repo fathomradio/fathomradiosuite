@@ -27,7 +27,7 @@ mod was;
 mod worked;
 
 pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
-pub use adif_field::{app_field, AdifField};
+pub use adif_field::{app_field, AdifField, UserDef};
 pub use band::Band;
 pub use callsign::Callsign;
 pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
