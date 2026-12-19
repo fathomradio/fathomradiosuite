@@ -1,0 +1,13 @@
+ Rig #  Mfg                    Model                   Version         Status      Macro
+     1  Hamlib                 Dummy                   20221128.0      Stable      RIG_MODEL_DUMMY
+     2  Hamlib                 NET rigctl              20230328.0      Stable      RIG_MODEL_NETRIGCTL
+     4  FLRig                  FLRig                   20221109.0      Stable      RIG_MODEL_FLRIG
+     6  Hamlib                 Dummy No VFO            20220510.0      Stable      RIG_MODEL_DUMMY_NOVFO
+  1004  Yaesu                  MARK-V FT-1000MP        20230104.0      Stable      RIG_MODEL_FT1000MPMKV
+  1025  Yaesu                  MARK-V Field FT-1000MP  20230104.0      Stable      RIG_MODEL_FT1000MPMKVFLD
+  2014  Kenwood                TS-2000                 20230318.1      Stable      RIG_MODEL_TS2000
+  2034  Kenwood                TM-D710(G)              20230318.6      Stable      (null)
+  2036  FlexRadio              6xxx                    20220306.0      Stable      RIG_MODEL_F6K
+  3073  Icom                   IC-7300                 20230109.10     Stable      RIG_MODEL_IC7300
+  3085  Icom                   IC-705                  20230109.8      Stable      RIG_MODEL_IC705
+ 29001  ADAT www.adat.ch       ADT-200A                20191206.0      Stable      RIG_MODEL_ADT_200A

@@ -1,0 +1,7 @@
+ Rig #  Mfg                    Model                   Version         Status
+     1  Hamlib                 Dummy                   0.5             Beta
+     2  Hamlib                 NET rigctl              0.3             Beta
+  1004  Yaesu                  MARK-V FT-1000MP        0.0.5           Alpha
+  2014  Kenwood                TS-2000                 0.9.1           Stable
+  3073  Icom                   IC-7300                 0.7.1           Untested
+ 25016  Elektor                Elektor 3/04            0.4             Stable
