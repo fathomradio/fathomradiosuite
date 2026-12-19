@@ -803,7 +803,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=6e1194b959c43b04296266bd82eedea52b106356#6e1194b959c43b04296266bd82eedea52b106356"
+source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -811,7 +811,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=6e1194b959c43b04296266bd82eedea52b106356#6e1194b959c43b04296266bd82eedea52b106356"
+source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -819,7 +819,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=6e1194b959c43b04296266bd82eedea52b106356#6e1194b959c43b04296266bd82eedea52b106356"
+source = "git+https://github.com/fathomradio/fathom?rev=645794bca327ed341b1b18281f933f57331ae5d5#645794bca327ed341b1b18281f933f57331ae5d5"
 dependencies = [
  "serde",
  "serde_json",
