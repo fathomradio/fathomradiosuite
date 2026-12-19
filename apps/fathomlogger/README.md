@@ -61,7 +61,7 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 
 ## Building
 
-Rust 1.89, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
+Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
 Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `cargo test --workspace` to check the logbook engine.
 

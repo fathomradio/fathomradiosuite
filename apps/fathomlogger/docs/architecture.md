@@ -319,7 +319,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 
 ## Desktop shell
 
-`src-tauri/` is the Phase 2 window. It has its own Cargo workspace on the stable toolchain, because the Tauri stack needs a newer compiler than the engine's 1.89, and it depends on the engine crates by path.
+`src-tauri/` is the Phase 2 window. It has its own Cargo workspace on the stable toolchain so it can follow Tauri, and it depends on the engine crates by path.
 
 `Desk` holds the one `LogbookHandle`. The commands `logbook_info`, `check_entry`, `log_entry`, `search_log`, `import_adif` and `export_adif` call it, so the window never opens SQLite. The logbook is `default_logbook_path()`: `FATHOMLOGGER_DB` when set, otherwise `logbook.sqlite` in the platform's application data folder. `fathomlogger path` prints it.
 
