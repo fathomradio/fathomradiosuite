@@ -10,6 +10,13 @@
 //! complete. The bookkeeping a receiver needs, apart from the block
 //! decoders, is in [`TransferTable`], so a caller can run the block
 //! decoders elsewhere, such as on other threads.
+//!
+//! A receiver can be stopped and started again without losing what it
+//! has heard: [`Receiver::checkpoint`] writes the packets that still
+//! matter for unfinished files, and [`Receiver::resume`] feeds them back
+//! in. Because the fountain code does not care about packet order, the
+//! restarted receiver carries on exactly where the old one stopped, and a
+//! file is still only handed back once its file ID and checksum match.
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec;
@@ -309,6 +316,11 @@ impl TransferTable {
 
     /// The assembly of `file_id`, started if new. Returns its index and
     /// any file dropped to make room, or `None` if the file finished.
+    /// Whether `file_id` is being assembled now.
+    fn find_active(&self, file_id: u32) -> bool {
+        self.active.iter().any(|a| a.file_id == file_id)
+    }
+
     fn find(&mut self, file_id: u32) -> Option<(usize, Option<u32>)> {
         if self.finished.contains(&file_id) {
             return None;
@@ -438,6 +450,25 @@ pub struct Receiver {
     table: TransferTable,
     decoders: BTreeMap<(u32, u8), BlockDecoder>,
     stats: ReceiveStats,
+    /// Packets that changed the state of each unfinished file: useful
+    /// data packets and distinct metadata packets, as received.
+    journal: BTreeMap<u32, Vec<Vec<u8>>>,
+}
+
+/// First bytes of a receiver checkpoint.
+const CHECKPOINT_MAGIC: [u8; 4] = *b"FMRC";
+/// Checkpoint layout version.
+const CHECKPOINT_VERSION: u8 = 1;
+
+/// Why a checkpoint cannot be resumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckpointError {
+    /// Not a receiver checkpoint, or one from a later version.
+    Format,
+    /// Damaged: the length or checksum does not match.
+    Damaged,
+    /// A packet in it fails its own checks.
+    Packet(PacketError),
 }
 
 impl Receiver {
@@ -477,6 +508,11 @@ impl Receiver {
                 self.evicted(evicted);
                 if let Some(done) = &done {
                     self.forget(done.file_id);
+                } else if self.table.find_active(segment.file_id) {
+                    let kept = self.journal.entry(segment.file_id).or_default();
+                    if !kept.iter().any(|k| k.as_slice() == unit) {
+                        kept.push(unit.to_vec());
+                    }
                 }
                 return Ok(done);
             }
@@ -500,7 +536,10 @@ impl Receiver {
             .entry((id, block))
             .or_insert_with(|| BlockDecoder::new(id, block, packet.k.into(), packet.payload.len()));
         match decoder.push(packet.symbol.esi, packet.payload) {
-            Absorbed::Useful => self.stats.useful += 1,
+            Absorbed::Useful => {
+                self.stats.useful += 1;
+                self.journal.entry(id).or_default().push(unit.to_vec());
+            }
             Absorbed::Redundant => self.stats.redundant += 1,
         }
         let Some(data) = decoder.solve() else {
@@ -530,13 +569,98 @@ impl Receiver {
         for key in keys {
             self.decoders.remove(&key);
         }
+        self.journal.remove(&file_id);
     }
+
+    /// Save what this receiver has heard of unfinished files, to resume
+    /// after a restart. Finished and dropped files are left out. The
+    /// result is about as large as the packets it holds.
+    ///
+    /// Layout: `FMRC`, version 1, the packet count as a big-endian `u32`,
+    /// each packet as a big-endian `u16` length and its bytes, then the
+    /// CRC-32 of everything before it, big-endian.
+    #[must_use]
+    pub fn checkpoint(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&CHECKPOINT_MAGIC);
+        out.push(CHECKPOINT_VERSION);
+        let units: Vec<&Vec<u8>> = self.journal.values().flatten().collect();
+        out.extend_from_slice(&(units.len() as u32).to_be_bytes());
+        for unit in units {
+            out.extend_from_slice(&(unit.len() as u16).to_be_bytes());
+            out.extend_from_slice(unit);
+        }
+        let crc = crate::meta::crc32(&out);
+        out.extend_from_slice(&crc.to_be_bytes());
+        out
+    }
+
+    /// Feed a [`checkpoint`](Self::checkpoint) back in, and return any
+    /// files it finishes together with what this receiver already holds.
+    /// The whole checkpoint is checked before any of it is used, so a
+    /// damaged one changes nothing. Resuming the same checkpoint twice,
+    /// or one whose files have since finished, is harmless: its packets
+    /// are redundant. Replayed packets count in [`stats`](Self::stats).
+    ///
+    /// # Errors
+    ///
+    /// If the checkpoint is not one, is damaged, or holds a bad packet.
+    pub fn resume(&mut self, checkpoint: &[u8]) -> Result<Vec<Completed>, CheckpointError> {
+        let units = parse_checkpoint(checkpoint)?;
+        let mut done = Vec::new();
+        for unit in units {
+            if let Some(c) = self.push(unit).map_err(CheckpointError::Packet)? {
+                done.push(c);
+            }
+        }
+        Ok(done)
+    }
+}
+
+fn parse_checkpoint(bytes: &[u8]) -> Result<Vec<&[u8]>, CheckpointError> {
+    if bytes.len() < 4 || bytes[..4] != CHECKPOINT_MAGIC {
+        return Err(CheckpointError::Format);
+    }
+    if bytes.len() < 13 {
+        return Err(CheckpointError::Damaged);
+    }
+    if bytes[4] != CHECKPOINT_VERSION {
+        return Err(CheckpointError::Format);
+    }
+    let (body, crc) = bytes.split_at(bytes.len() - 4);
+    if crate::meta::crc32(body).to_be_bytes() != crc {
+        return Err(CheckpointError::Damaged);
+    }
+    let count = u32::from_be_bytes([body[5], body[6], body[7], body[8]]) as usize;
+    let mut rest = &body[9..];
+    let mut units = Vec::with_capacity(count.min(rest.len() / 2));
+    for _ in 0..count {
+        if rest.len() < 2 {
+            return Err(CheckpointError::Damaged);
+        }
+        let len = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
+        if rest.len() < 2 + len {
+            return Err(CheckpointError::Damaged);
+        }
+        let unit = &rest[2..2 + len];
+        match Packet::decode(unit) {
+            Ok(_) | Err(PacketError::Fill) => {}
+            Err(e) => return Err(CheckpointError::Packet(e)),
+        }
+        units.push(unit);
+        rest = &rest[2 + len..];
+    }
+    if !rest.is_empty() {
+        return Err(CheckpointError::Damaged);
+    }
+    Ok(units)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Admission, Receiver, SendError, Sender, TransferTable, MAX_ACTIVE_TRANSFERS, META_INTERVAL,
+        Admission, CheckpointError, Receiver, SendError, Sender, TransferTable,
+        MAX_ACTIVE_TRANSFERS, META_INTERVAL,
     };
     use crate::fountain::{LayoutError, SymbolId};
     use crate::meta::{build, BuildOptions, Prepared, SignatureStatus, SigningKey};
@@ -713,6 +837,172 @@ mod tests {
         assert_eq!(done[0].file_id, b.file_id());
         assert_eq!(done[0].result.as_ref().unwrap().contents, small);
         assert_eq!(done[1].result.as_ref().unwrap().contents, big);
+    }
+
+    /// Push units `range` of `sender` into `receiver`, losing one in five.
+    /// Returns the unit that finished a file and the file.
+    fn feed(
+        sender: &mut Sender,
+        receiver: &mut Receiver,
+        range: core::ops::Range<u64>,
+    ) -> Option<(u64, super::Completed)> {
+        let mut bytes = Vec::new();
+        for n in range {
+            if n % 5 == 0 {
+                continue;
+            }
+            bytes.clear();
+            sender.unit(n, &mut bytes);
+            if let Some(done) = receiver.push(&bytes).unwrap() {
+                return Some((n, done));
+            }
+        }
+        None
+    }
+
+    /// [`feed`] from the unit carrying data packet `from` to the one
+    /// carrying data packet `to`.
+    fn feed_symbols(
+        sender: &mut Sender,
+        receiver: &mut Receiver,
+        from: u64,
+        to: u64,
+    ) -> Option<(u64, super::Completed)> {
+        let range = sender.units_for(from)..sender.units_for(to);
+        feed(sender, receiver, range)
+    }
+
+    #[test]
+    fn a_restarted_receiver_carries_on_where_it_stopped() {
+        let contents = file(20_000, 11);
+        let mut s = sender(&contents, "resume.bin", 100);
+        let k = s.layout().symbols() as u64;
+        // Hear about half the file, then stop.
+        let mut before = Receiver::new();
+        assert!(feed_symbols(&mut s, &mut before, 0, k / 2).is_none());
+        let saved = before.checkpoint();
+        drop(before);
+
+        // Start again from the checkpoint and hear later repair packets.
+        let mut after = Receiver::new();
+        assert_eq!(after.resume(&saved), Ok(Vec::new()));
+        let later = s.units_for(2 * k)..s.units_for(4 * k);
+        let (n, done) = feed(&mut s, &mut after, later.clone()).expect("finished");
+        assert_eq!(done.file_id, s.file_id());
+        assert_eq!(done.result.unwrap().contents, contents);
+        assert_eq!(after.stats().useful, k);
+        assert_eq!(
+            after.checkpoint(),
+            Receiver::new().checkpoint(),
+            "nothing left"
+        );
+
+        // The same later packets alone are not enough: the checkpoint counted.
+        let mut fresh = Receiver::new();
+        assert!(feed(&mut s, &mut fresh, later.start..n + 1).is_none());
+
+        // Resuming again, after the file finished, changes nothing.
+        assert_eq!(after.resume(&saved), Ok(Vec::new()));
+        assert_eq!(after.stats().useful, k);
+    }
+
+    #[test]
+    fn resuming_twice_is_harmless() {
+        let contents = file(8_000, 12);
+        let mut s = sender(&contents, "twice.bin", 100);
+        let k = s.layout().symbols() as u64;
+        let mut before = Receiver::new();
+        feed_symbols(&mut s, &mut before, 0, k / 2);
+        let saved = before.checkpoint();
+
+        let mut after = Receiver::new();
+        after.resume(&saved).unwrap();
+        let useful = after.stats().useful;
+        assert!(useful > 0);
+        after.resume(&saved).unwrap();
+        assert_eq!(after.stats().useful, useful, "second resume is redundant");
+        assert_eq!(
+            after.checkpoint(),
+            saved,
+            "same state as before the restart"
+        );
+        let (_, done) = feed_symbols(&mut s, &mut after, k, 3 * k).unwrap();
+        assert_eq!(done.result.unwrap().contents, contents);
+    }
+
+    #[test]
+    fn changed_content_is_a_different_file() {
+        let original = file(8_000, 13);
+        let mut changed = original.clone();
+        changed[4_000] ^= 1;
+        let mut old = sender(&original, "notes.txt", 100);
+        let mut new = sender(&changed, "notes.txt", 100);
+        assert_ne!(old.file_id(), new.file_id());
+        let k = old.layout().symbols() as u64;
+
+        let mut before = Receiver::new();
+        feed_symbols(&mut old, &mut before, 0, k / 2);
+        let saved = before.checkpoint();
+
+        // After the restart only the changed file is on the air. Its
+        // packets never mix with the saved ones, and it arrives whole.
+        let mut after = Receiver::new();
+        after.resume(&saved).unwrap();
+        let (_, done) = feed_symbols(&mut new, &mut after, 0, 3 * k).unwrap();
+        assert_eq!(done.file_id, new.file_id());
+        assert_eq!(done.result.unwrap().contents, changed);
+        // The original is still incomplete, and still saved.
+        assert_eq!(after.checkpoint(), saved);
+    }
+
+    #[test]
+    fn a_damaged_checkpoint_changes_nothing() {
+        let mut s = sender(&file(8_000, 14), "d.bin", 100);
+        let k = s.layout().symbols() as u64;
+        let mut before = Receiver::new();
+        feed_symbols(&mut s, &mut before, 0, k / 2);
+        let saved = before.checkpoint();
+
+        let mut flipped = saved.clone();
+        flipped[20] ^= 0x40;
+        let mut version = saved.clone();
+        version[4] = 2;
+        let mut magic = saved.clone();
+        magic[0] = b'X';
+        let mut receiver = Receiver::new();
+        let empty = receiver.checkpoint();
+        for (bad, why) in [
+            (&flipped[..], CheckpointError::Damaged),
+            (&saved[..saved.len() - 1], CheckpointError::Damaged),
+            (&version[..], CheckpointError::Format),
+            (&magic[..], CheckpointError::Format),
+            (&[][..], CheckpointError::Format),
+        ] {
+            assert_eq!(receiver.resume(bad), Err(why));
+            assert_eq!(receiver.checkpoint(), empty);
+            assert_eq!(receiver.stats().packets, 0);
+        }
+        assert_eq!(receiver.resume(&empty), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn dropped_files_leave_the_checkpoint() {
+        let mut receiver = Receiver::new();
+        let mut bytes = Vec::new();
+        let mut senders: Vec<Sender> = (0..=MAX_ACTIVE_TRANSFERS as u32)
+            .map(|i| sender(&file(2_000, 41 + 2 * i), "x.bin", 100))
+            .collect();
+        for s in &mut senders {
+            bytes.clear();
+            s.data_packet(0, &mut bytes);
+            receiver.push(&bytes).unwrap();
+        }
+        // The first file was dropped for the ninth; only eight are saved.
+        let mut restored = Receiver::new();
+        restored.resume(&receiver.checkpoint()).unwrap();
+        assert_eq!(restored.stats().useful, MAX_ACTIVE_TRANSFERS as u64);
+        assert_eq!(restored.table.active(), MAX_ACTIVE_TRANSFERS);
+        assert!(!restored.table.find_active(senders[0].file_id()));
     }
 
     #[test]

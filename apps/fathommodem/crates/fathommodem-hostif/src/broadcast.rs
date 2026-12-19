@@ -436,6 +436,30 @@ impl BroadcastReceiver {
         true
     }
 
+    /// Save the packets heard of unfinished broadcasts; see
+    /// [`fathommodem_broadcast::Receiver::checkpoint`].
+    #[must_use]
+    pub fn checkpoint(&self) -> Vec<u8> {
+        self.receiver.checkpoint()
+    }
+
+    /// Feed a [`checkpoint`](Self::checkpoint) back in and append the files
+    /// it finishes to `out`. A damaged checkpoint changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// If the checkpoint is not one, is damaged, or holds a bad packet.
+    pub fn resume(
+        &mut self,
+        checkpoint: &[u8],
+        out: &mut Vec<Completed>,
+    ) -> Result<(), fathommodem_broadcast::CheckpointError> {
+        let done = self.receiver.resume(checkpoint)?;
+        self.stats.transfers += done.len() as u64;
+        out.extend(done);
+        Ok(())
+    }
+
     /// Read the datagram in `frame` if it is a datagram frame, decoding
     /// it through `decoder`. Returns `None` for other frames, and
     /// `Some(None)` for a datagram frame that did not decode.

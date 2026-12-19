@@ -18,7 +18,8 @@
 //! - [`fountain`]: a systematic random linear fountain code over
 //!   GF(256), arithmetic in [`gf256`].
 //! - [`transfer`]: turning a file into packets, and packets from any
-//!   number of files back into files.
+//!   number of files back into files, with checkpoints so a receiver
+//!   can restart without losing what it has heard.
 //!
 //! The crate is `no_std` and needs only `alloc`. Everything in it is
 //! single-threaded and deterministic: the same packets give the same
@@ -37,7 +38,7 @@ pub use meta::{
     build, BuildOptions, DataError, Prepared, ReceivedFile, SignatureStatus, SigningKey,
 };
 pub use packet::{Packet, PacketError, DATA_OVERHEAD, META_OVERHEAD};
-pub use transfer::{Completed, Receiver, SendError, Sender, META_INTERVAL};
+pub use transfer::{CheckpointError, Completed, Receiver, SendError, Sender, META_INTERVAL};
 
 #[cfg(test)]
 mod vectors {

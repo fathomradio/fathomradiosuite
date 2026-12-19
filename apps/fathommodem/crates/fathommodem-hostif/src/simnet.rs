@@ -513,6 +513,102 @@ mod tests {
         ));
     }
 
+    fn bulletin(len: usize, seed: u8) -> Vec<u8> {
+        (0..len)
+            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+            .collect()
+    }
+
+    /// Start a broadcast at station 0 and stop it once station 1 has
+    /// heard some of it but not all. Returns station 1's checkpoint.
+    fn interrupted_broadcast(net: &mut SimNet, name: &str, contents: &[u8]) -> Vec<u8> {
+        net.engine_mut(0)
+            .broadcast_file(name, contents, false, None)
+            .unwrap();
+        while net.engine(1).broadcast_stats().packets == 0 {
+            let t = net.next_due().expect("broadcast under way");
+            net.advance(t);
+        }
+        net.engine_mut(0).abort();
+        // Let the over already on the air arrive before stopping.
+        let events = run(net, 3_600_000);
+        assert!(files(&events[1]).is_empty(), "not finished yet");
+        net.engine(1).broadcast_checkpoint()
+    }
+
+    /// Station 1 stops and starts again from `checkpoint`.
+    fn restart(net: &mut SimNet, checkpoint: &[u8]) {
+        let config = *net.engine(1).config();
+        *net.engine_mut(1) = Engine::new(config).unwrap();
+        net.engine_mut(1).resume_broadcasts(checkpoint).unwrap();
+        // Resuming twice, as a confused client might, changes nothing.
+        net.engine_mut(1).resume_broadcasts(checkpoint).unwrap();
+        assert_eq!(net.engine(1).broadcast_checkpoint(), checkpoint);
+    }
+
+    fn files(events: &[HostEvent]) -> Vec<(String, Vec<u8>)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                HostEvent::File(f) => Some((f.name.clone(), f.contents.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_restarted_receiver_finishes_an_interrupted_broadcast() {
+        let mut net = net(15.0, &["N0CALL", "K1AMXT"]);
+        let contents = bulletin(20_000, 1);
+        let saved = interrupted_broadcast(&mut net, "bulletin.txt", &contents);
+        assert!(saved.len() > 13, "the checkpoint holds packets");
+        restart(&mut net, &saved);
+
+        net.engine_mut(0)
+            .broadcast_file("bulletin.txt", &contents, false, None)
+            .unwrap();
+        let events = run(&mut net, 3_600_000);
+        assert_eq!(
+            files(&events[1]),
+            vec![("bulletin.txt".to_owned(), contents)],
+            "one file, whole and verified"
+        );
+        assert_eq!(
+            net.engine(1).broadcast_checkpoint(),
+            Engine::new(EngineConfig::new(call("K1AMXT")))
+                .unwrap()
+                .broadcast_checkpoint(),
+            "nothing left to resume"
+        );
+    }
+
+    #[test]
+    fn a_changed_file_after_a_restart_is_received_as_sent() {
+        let mut net = net(15.0, &["N0CALL", "K1AMXT"]);
+        let original = bulletin(20_000, 2);
+        let saved = interrupted_broadcast(&mut net, "bulletin.txt", &original);
+        restart(&mut net, &saved);
+
+        let mut changed = original.clone();
+        changed[10_000] ^= 0x20;
+        net.engine_mut(0)
+            .broadcast_file("bulletin.txt", &changed, false, None)
+            .unwrap();
+        let events = run(&mut net, 3_600_000);
+        assert_eq!(
+            files(&events[1]),
+            vec![("bulletin.txt".to_owned(), changed)],
+            "old packets never mix into the changed file"
+        );
+        assert_eq!(
+            net.engine(1).broadcast_checkpoint(),
+            saved,
+            "the original is still incomplete and still saved"
+        );
+        let damaged = &saved[..saved.len() - 1];
+        assert!(net.engine_mut(1).resume_broadcasts(damaged).is_err());
+    }
+
     #[test]
     fn the_same_run_twice_gives_the_same_log() {
         let once = || {
