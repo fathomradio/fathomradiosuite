@@ -1,0 +1,347 @@
+//! The entry line: what the operator typed, checked before Enter and turned
+//! into a [`Qso`] on Enter.
+//!
+//! [`check_entry`] runs on every keystroke. It finds the band from the
+//! frequency, reports each field that would stop the contact from logging,
+//! and finds a dupe: the same call, band and mode inside the operator's dupe
+//! window. [`build_qso`] makes the contact. The station fields come from the
+//! profile; the operator's typing wins where both exist.
+//!
+//! Neither function touches storage. The shell reads recent contacts through
+//! the logbook thread and passes them in.
+
+use crate::adif_field::AdifField;
+use crate::band::Band;
+use crate::callsign::Callsign;
+use crate::mode::Mode;
+use crate::qso::{Qso, QsoId};
+use crate::refs::{parse_park_list, SummitRef};
+use crate::station::StationProfile;
+use crate::time::{UtcDate, UtcTime};
+
+/// Dupe window for a general log, in minutes, unless the operator sets one.
+pub const DEFAULT_DUPE_MINUTES: u32 = 30;
+
+/// The fields of the entry line, as typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EntryLine {
+    pub call: String,
+    pub rst_sent: String,
+    pub rst_rcvd: String,
+    pub exchange_sent: String,
+    pub exchange_rcvd: String,
+    pub comment: String,
+    /// The other station's park list (`K-0001,K-0002`) or summit.
+    pub their_ref: String,
+    /// The operator's own park list or summit, when it differs from the profile.
+    pub my_ref: String,
+    /// From the rig when a suite app owns it, else typed.
+    pub freq_hz: Option<u64>,
+    pub mode: String,
+}
+
+/// A field that stops the contact from logging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryProblem {
+    /// `call`, `freqHz`, `mode`, `theirRef` or `myRef`.
+    pub field: &'static str,
+    pub message: String,
+}
+
+/// What the readouts show before Enter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryCheck {
+    pub band: Option<Band>,
+    /// The earlier contact this one would duplicate.
+    pub dupe_of: Option<QsoId>,
+    pub problems: Vec<EntryProblem>,
+}
+
+impl EntryCheck {
+    /// True when Enter would log the contact without asking.
+    pub fn ready(&self) -> bool {
+        self.problems.is_empty() && self.dupe_of.is_none()
+    }
+}
+
+/// An activation reference: POTA parks or a SOTA summit.
+enum Reference {
+    Parks(String),
+    Summit(String),
+}
+
+fn reference(raw: &str) -> Result<Option<Reference>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    if let Ok(summit) = SummitRef::parse(raw) {
+        return Ok(Some(Reference::Summit(summit.as_str().to_string())));
+    }
+    parse_park_list(raw)
+        .map(|parks| {
+            Some(Reference::Parks(
+                parks
+                    .iter()
+                    .map(|p| p.as_str())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ))
+        })
+        .map_err(|_| format!("{raw} is not a park list or a summit"))
+}
+
+/// Check the entry line against `recent` contacts, newest first or in any
+/// order. `at` is the time the contact would be logged.
+pub fn check_entry(
+    line: &EntryLine,
+    recent: &[Qso],
+    at: (UtcDate, UtcTime),
+    dupe_minutes: u32,
+) -> EntryCheck {
+    let mut check = EntryCheck::default();
+    let call = match Callsign::parse(line.call.trim()) {
+        Ok(call) => Some(call),
+        Err(err) => {
+            if !line.call.trim().is_empty() {
+                check.problems.push(EntryProblem {
+                    field: "call",
+                    message: err.to_string(),
+                });
+            } else {
+                check.problems.push(EntryProblem {
+                    field: "call",
+                    message: "type a call".into(),
+                });
+            }
+            None
+        }
+    };
+    match line.freq_hz {
+        Some(hz) => match Band::from_hz(hz) {
+            Some(band) => check.band = Some(band),
+            None => check.problems.push(EntryProblem {
+                field: "freqHz",
+                message: format!("{hz} Hz is outside the amateur bands"),
+            }),
+        },
+        None => check.problems.push(EntryProblem {
+            field: "freqHz",
+            message: "no frequency".into(),
+        }),
+    }
+    if line.mode.trim().is_empty() {
+        check.problems.push(EntryProblem {
+            field: "mode",
+            message: "no mode".into(),
+        });
+    }
+    for (field, raw) in [("theirRef", &line.their_ref), ("myRef", &line.my_ref)] {
+        if let Err(message) = reference(raw) {
+            check.problems.push(EntryProblem { field, message });
+        }
+    }
+    if let (Some(call), Some(band)) = (call, check.band) {
+        let mode = Mode::parse(line.mode.trim());
+        let now = minutes(at);
+        check.dupe_of = recent
+            .iter()
+            .filter(|q| q.call == call && q.band == Some(band) && q.mode.as_ref() == Some(&mode))
+            .filter(|q| {
+                let then = minutes((q.qso_date, q.time_on));
+                now >= then && now - then < i64::from(dupe_minutes)
+            })
+            .find_map(|q| q.id);
+    }
+    check
+}
+
+/// Minutes on a continuous scale, enough to compare two UTC times.
+fn minutes((date, time): (UtcDate, UtcTime)) -> i64 {
+    date.julian_day() * 1440 + i64::from(time.hour()) * 60 + i64::from(time.minute())
+}
+
+/// Make the contact. Fails with the first problem [`check_entry`] would
+/// report; a dupe is not a failure here, because the operator confirmed it.
+pub fn build_qso(
+    line: &EntryLine,
+    profile: Option<&StationProfile>,
+    at: (UtcDate, UtcTime),
+) -> Result<Qso, EntryProblem> {
+    if let Some(problem) = check_entry(line, &[], at, 0).problems.into_iter().next() {
+        return Err(problem);
+    }
+    let problem = |field, message: String| EntryProblem { field, message };
+    let call = Callsign::parse(line.call.trim()).map_err(|e| problem("call", e.to_string()))?;
+    let mut qso = Qso::new(call, at.0, at.1);
+    qso.freq_hz = line.freq_hz;
+    qso.band = line.freq_hz.and_then(Band::from_hz);
+    qso.mode = Some(Mode::parse(line.mode.trim()));
+    let text = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+    qso.rst_sent = text(&line.rst_sent);
+    qso.rst_rcvd = text(&line.rst_rcvd);
+    qso.stx = text(&line.exchange_sent);
+    qso.srx = text(&line.exchange_rcvd);
+    qso.comment = text(&line.comment);
+    match reference(&line.their_ref).map_err(|m| problem("theirRef", m))? {
+        Some(Reference::Parks(parks)) => {
+            qso.sig = Some("POTA".into());
+            qso.sig_info = Some(parks);
+        }
+        Some(Reference::Summit(summit)) => {
+            qso.sig = Some("SOTA".into());
+            qso.sig_info = Some(summit);
+        }
+        None => {}
+    }
+    if let Some(profile) = profile {
+        qso.station_call = Some(profile.call.clone());
+        qso.operator = profile.operator.clone();
+        qso.my_sig = profile.my_sig.clone();
+        qso.my_sig_info = profile.my_sig_info.clone();
+        qso.tx_pwr = profile.power_w.map(|w| format!("{w}"));
+        let mut extra = Vec::new();
+        if let Some(grid) = &profile.grid {
+            extra.push(AdifField::new("MY_GRIDSQUARE", grid.as_str()));
+        }
+        if let Some(antenna) = &profile.antenna {
+            extra.push(AdifField::new("MY_ANTENNA", antenna));
+        }
+        if let Some(rig) = &profile.rig {
+            extra.push(AdifField::new("MY_RIG", rig));
+        }
+        qso.adif_fields = extra;
+    }
+    match reference(&line.my_ref).map_err(|m| problem("myRef", m))? {
+        Some(Reference::Parks(parks)) => {
+            qso.my_sig = Some("POTA".into());
+            qso.my_sig_info = Some(parks);
+        }
+        Some(Reference::Summit(summit)) => {
+            qso.my_sig = Some("SOTA".into());
+            qso.my_sig_info = Some(summit);
+        }
+        None => {}
+    }
+    qso.validate().map_err(|e| problem("call", e.to_string()))?;
+    Ok(qso)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::Grid;
+
+    fn at(date: &str, time: &str) -> (UtcDate, UtcTime) {
+        (
+            UtcDate::parse_adif(date).unwrap(),
+            UtcTime::parse_adif(time).unwrap(),
+        )
+    }
+
+    fn line(call: &str) -> EntryLine {
+        EntryLine {
+            call: call.into(),
+            rst_sent: "599".into(),
+            rst_rcvd: "579".into(),
+            freq_hz: Some(14_025_000),
+            mode: "CW".into(),
+            ..EntryLine::default()
+        }
+    }
+
+    fn logged(call: &str, id: i64, time: &str) -> Qso {
+        let mut qso = build_qso(&line(call), None, at("20261217", time)).unwrap();
+        qso.id = Some(QsoId(id));
+        qso
+    }
+
+    #[test]
+    fn a_complete_line_is_ready_and_finds_its_band() {
+        let check = check_entry(&line("N0CALL"), &[], at("20261217", "194400"), 30);
+        assert_eq!(check.band, Some(Band::parse("20M").unwrap()));
+        assert!(check.ready(), "{check:?}");
+    }
+
+    #[test]
+    fn each_missing_or_bad_field_is_named() {
+        let mut bad = line("");
+        bad.freq_hz = Some(13_000_000);
+        bad.mode = " ".into();
+        bad.their_ref = "nowhere".into();
+        let fields: Vec<_> = check_entry(&bad, &[], at("20261217", "194400"), 30)
+            .problems
+            .iter()
+            .map(|p| p.field)
+            .collect();
+        assert_eq!(fields, ["call", "freqHz", "mode", "theirRef"]);
+        assert_eq!(
+            build_qso(&bad, None, at("20261217", "194400"))
+                .unwrap_err()
+                .field,
+            "call"
+        );
+    }
+
+    #[test]
+    fn a_dupe_is_same_call_band_and_mode_inside_the_window() {
+        let recent = [logged("K1ABC", 7, "193000")];
+        let now = at("20261217", "195000");
+        assert_eq!(
+            check_entry(&line("K1ABC"), &recent, now, 30).dupe_of,
+            Some(QsoId(7))
+        );
+        // Outside the window, another band, another mode or another call: not a dupe.
+        assert_eq!(check_entry(&line("K1ABC"), &recent, now, 15).dupe_of, None);
+        let mut other_band = line("K1ABC");
+        other_band.freq_hz = Some(7_030_000);
+        assert_eq!(check_entry(&other_band, &recent, now, 30).dupe_of, None);
+        let mut other_mode = line("K1ABC");
+        other_mode.mode = "SSB".into();
+        assert_eq!(check_entry(&other_mode, &recent, now, 30).dupe_of, None);
+        assert_eq!(check_entry(&line("W1AMXY"), &recent, now, 30).dupe_of, None);
+        // The window spans midnight.
+        let late = [logged("K1ABC", 8, "235500")];
+        assert_eq!(
+            check_entry(&line("K1ABC"), &late, at("20261218", "000500"), 30).dupe_of,
+            Some(QsoId(8))
+        );
+    }
+
+    #[test]
+    fn the_profile_fills_station_fields_and_typing_wins() {
+        let mut profile = StationProfile::new(Callsign::parse("N0CALL").unwrap());
+        profile.grid = Some(Grid::parse("FN31").unwrap());
+        profile.power_w = Some(5.0);
+        profile.antenna = Some("End-fed wire".into());
+        profile.my_sig = Some("POTA".into());
+        profile.my_sig_info = Some("K-0001".into());
+        let mut typed = line("K1ABC");
+        typed.their_ref = "k-0002,K-0003".into();
+        typed.comment = "  good signal ".into();
+        let qso = build_qso(&typed, Some(&profile), at("20261217", "194400")).unwrap();
+        assert_eq!(qso.station_call.as_ref().unwrap().as_str(), "N0CALL");
+        assert_eq!(qso.sig_info.as_deref(), Some("K-0002,K-0003"));
+        assert_eq!(qso.my_sig_info.as_deref(), Some("K-0001"));
+        assert_eq!(qso.tx_pwr.as_deref(), Some("5"));
+        assert_eq!(qso.comment.as_deref(), Some("good signal"));
+        let fields = qso.to_fields();
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.value.clone())
+        };
+        assert_eq!(get("MY_GRIDSQUARE").as_deref(), Some("FN31"));
+        assert_eq!(get("MY_ANTENNA").as_deref(), Some("End-fed wire"));
+        assert_eq!(get("CALL").as_deref(), Some("K1ABC"));
+
+        typed.my_ref = "W1/HA-001".into();
+        let qso = build_qso(&typed, Some(&profile), at("20261217", "194400")).unwrap();
+        assert_eq!(
+            (qso.my_sig.as_deref(), qso.my_sig_info.as_deref()),
+            (Some("SOTA"), Some("W1/HA-001"))
+        );
+    }
+}

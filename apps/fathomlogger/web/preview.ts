@@ -1,0 +1,108 @@
+// A log in memory for the page opened outside the window, so the entry line
+// can be tried and tested in a browser. It stores nothing, and the page says
+// "Preview" while it is in use. The rules are a rough copy of the logbook's;
+// the logbook in the window is the authority.
+
+import type { Backend, Check, Logged, Problem, Row } from "./api.ts"
+import type { EntryFields } from "./entry.ts"
+import { formatFrequency } from "./entry.ts"
+
+const BANDS: [string, number, number][] = [
+  ["160M", 1_800_000, 2_000_000],
+  ["80M", 3_500_000, 4_000_000],
+  ["60M", 5_060_000, 5_450_000],
+  ["40M", 7_000_000, 7_300_000],
+  ["30M", 10_100_000, 10_150_000],
+  ["20M", 14_000_000, 14_350_000],
+  ["17M", 18_068_000, 18_168_000],
+  ["15M", 21_000_000, 21_450_000],
+  ["12M", 24_890_000, 24_990_000],
+  ["10M", 28_000_000, 29_700_000],
+  ["6M", 50_000_000, 54_000_000],
+  ["2M", 144_000_000, 148_000_000],
+  ["70CM", 420_000_000, 450_000_000],
+]
+
+const CALL = /^([A-Z0-9]{1,4}\/)?[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](\/[A-Z0-9]{1,4})?$/
+const DUPE_MINUTES = 30
+
+function band(hz: number | null): string | null {
+  if (hz === null) return null
+  return BANDS.find(([, lo, hi]) => hz >= lo && hz <= hi)?.[0] ?? null
+}
+
+export function previewBackend(now: () => Date = () => new Date()): Backend {
+  const rows: (Row & { at: number })[] = []
+  let next = 1
+
+  function problems(line: EntryFields): Problem[] {
+    const out: Problem[] = []
+    const call = line.call.trim()
+    if (!call) out.push({ field: "call", message: "type a call" })
+    else if (!CALL.test(call)) out.push({ field: "call", message: `${call} is not a callsign` })
+    if (line.freqHz === null) out.push({ field: "freqHz", message: "no frequency" })
+    else if (!band(line.freqHz)) out.push({ field: "freqHz", message: `${line.freqHz} Hz is outside the amateur bands` })
+    if (!line.mode.trim()) out.push({ field: "mode", message: "no mode" })
+    return out
+  }
+
+  function dupeOf(line: EntryFields): Row | null {
+    const b = band(line.freqHz)
+    const t = now().getTime()
+    return (
+      rows.find(
+        (r) =>
+          r.call === line.call.trim() &&
+          r.band === b &&
+          r.mode === line.mode.trim().toUpperCase() &&
+          t - r.at < DUPE_MINUTES * 60_000,
+      ) ?? null
+    )
+  }
+
+  const check = async (line: EntryFields): Promise<Check> => {
+    const p = problems(line)
+    const dupe = p.length ? null : dupeOf(line)
+    return { band: band(line.freqHz), dupe, problems: p, ready: !p.length && !dupe }
+  }
+
+  return {
+    preview: true,
+    info: async () => ({ path: "preview (not saved)", profile: null }),
+    check,
+    async log(line, confirmDupe): Promise<Logged> {
+      const c = await check(line)
+      if (c.problems.length) return { kind: "refused", problem: c.problems[0] }
+      if (c.dupe && !confirmDupe) return { kind: "dupe", of: c.dupe }
+      const at = now()
+      const iso = at.toISOString()
+      const row = {
+        id: next++,
+        at: at.getTime(),
+        date: iso.slice(0, 10),
+        time: iso.slice(11, 13) + iso.slice(14, 16),
+        call: line.call.trim(),
+        band: c.band ?? "",
+        mode: line.mode.trim().toUpperCase(),
+        mhz: formatFrequency(line.freqHz),
+        rstSent: line.rstSent,
+        rstRcvd: line.rstRcvd,
+        exchangeSent: line.exchangeSent,
+        exchangeRcvd: line.exchangeRcvd,
+        theirRef: line.theirRef,
+        myRef: line.myRef,
+        comment: line.comment.trim(),
+      }
+      rows.unshift(row)
+      return { kind: "saved", row }
+    },
+    async search(query, limit = 200) {
+      const words = query.toUpperCase().split(/\s+/).filter(Boolean)
+      return rows
+        .filter((r) => words.every((w) => [r.call, r.theirRef, r.comment.toUpperCase()].some((v) => v.includes(w))))
+        .slice(0, limit)
+    },
+    importAdif: async () => "Import works in the window, not the preview",
+    exportAdif: async () => "Export works in the window, not the preview",
+  }
+}

@@ -90,6 +90,8 @@ Add one `--config` per crate you are changing. A local override is for developme
 npm run foundation
 npm ci
 npm run typecheck
+npm run lint
+npm test
 npm run build
 ```
 
@@ -101,6 +103,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
 ```
+
+The desktop shell has its own workspace on the stable toolchain. Linux needs the WebKitGTK 4.1 development packages.
+
+```bash
+cd src-tauri
+cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo deny check
+```
+
+The shell's [deny.toml](src-tauri/deny.toml) adds named exceptions for the MPL-2.0 crates Tauri brings in. Any other copyleft crate still fails.
 
 The `fathomlogger` binary checks ADIF, writes Cabrillo, and validates a QSO:
 

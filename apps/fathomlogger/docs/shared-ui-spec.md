@@ -161,4 +161,4 @@ Do not fork the tokens locally "just for the logger". A logger-only color is a b
 
 ## What this spec does not include yet
 
-The Tauri project, the Vite project, and the React tree are Phase 2 of [roadmap.md](roadmap.md). Building them means copying this contract, not redesigning it. Until that phase, `cargo test --workspace` is the logger, and this document is the UI.
+The Tauri project is in `src-tauri/` and the React tree in `web/` ([roadmap.md](roadmap.md) Phase 2). The peer status dots and the spot keys are not wired yet; they need the bus connection.

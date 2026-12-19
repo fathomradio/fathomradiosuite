@@ -190,7 +190,30 @@ pub fn reconcile(stored: &Qso, offered: &Qso) -> Reconcile {
             merged.adif_fields = offered.adif_fields.clone();
             filled = true;
         }
-        (false, false) if stored.adif_fields != offered.adif_fields => return Reconcile::Conflict,
+        (false, false) if stored.adif_fields != offered.adif_fields => {
+            // Standard fields were compared above through the struct, where
+            // `14.025` and `14.025000` are the same frequency. Other fields
+            // conflict only when both carry one with a different value; a
+            // field only the offer has is added.
+            for field in offered
+                .adif_fields
+                .iter()
+                .filter(|f| !crate::qso::is_known(&f.name))
+            {
+                match merged
+                    .adif_fields
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(&field.name))
+                {
+                    Some(s) if s.value != field.value => return Reconcile::Conflict,
+                    Some(_) => {}
+                    None => {
+                        merged.adif_fields.push(field.clone());
+                        filled = true;
+                    }
+                }
+            }
+        }
         _ => {}
     }
     if filled {
@@ -505,9 +528,30 @@ mod tests {
         let mut later = from_udp.clone();
         later.time_on = UtcTime::new(19, 46, 0).unwrap();
         assert_eq!(reconcile(&from_udp, &later), Reconcile::Conflict);
-        let mut other_record = merged.as_ref().clone();
-        other_record.adif_fields = vec![crate::AdifField::new("CALL", "W1AMXY")];
-        assert_eq!(reconcile(&merged, &other_record), Reconcile::Conflict);
+        // Records compare field by field: an application field with another
+        // value conflicts, one the stored record lacks is added.
+        let mut noted = merged.as_ref().clone();
+        noted.adif_fields = vec![crate::AdifField::new("APP_EXAMPLE_NOTE", "first")];
+        let mut other_note = noted.clone();
+        other_note.adif_fields = vec![
+            crate::AdifField::new("CALL", "K1ABC"),
+            crate::AdifField::new("APP_EXAMPLE_NOTE", "second"),
+        ];
+        assert_eq!(reconcile(&noted, &other_note), Reconcile::Conflict);
+        let mut fuller = noted.clone();
+        fuller.adif_fields = vec![
+            crate::AdifField::new("CALL", "K1ABC"),
+            crate::AdifField::new("APP_EXAMPLE_NOTE", "first"),
+            crate::AdifField::new("MY_GRIDSQUARE", "FN31"),
+        ];
+        let Reconcile::Fills(filled) = reconcile(&noted, &fuller) else {
+            panic!("expected a fill");
+        };
+        assert!(filled
+            .adif_fields
+            .iter()
+            .any(|f| f.name == "MY_GRIDSQUARE" && f.value == "FN31"));
+        assert_eq!(reconcile(&filled, &fuller), Reconcile::Same);
     }
 
     #[test]

@@ -1,0 +1,489 @@
+import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
+import { Button, cn } from "@fathom/ui"
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+
+import type { Backend, Check, Info, Row } from "./api.ts"
+import {
+  formatFrequency,
+  nextLine,
+  normalize,
+  parseFrequency,
+  TAB_ORDER,
+  typingIn,
+  utcClock,
+  type EntryField,
+  type EntryFields,
+} from "./entry.ts"
+
+const LABELS: Record<EntryField, string> = {
+  call: "Call",
+  rstSent: "Sent",
+  rstRcvd: "Rcvd",
+  exchangeSent: "Exch sent",
+  exchangeRcvd: "Exch rcvd",
+  comment: "Comment",
+  theirRef: "Their ref",
+  myRef: "My ref",
+}
+
+const WIDTHS: Record<EntryField, string> = {
+  call: "w-36",
+  rstSent: "w-16",
+  rstRcvd: "w-16",
+  exchangeSent: "w-24",
+  exchangeRcvd: "w-24",
+  comment: "min-w-40 flex-1",
+  theirRef: "w-32",
+  myRef: "w-32",
+}
+
+const KEYS: [string, string][] = [
+  ["Type", "Into the call field, unless another field is focused"],
+  ["Tab / Shift+Tab", "Call, reports, exchanges, comment, references"],
+  ["Enter", "Log the contact, then return to the call field"],
+  ["Enter on a dupe", "Asks first; Enter again logs it"],
+  ["Esc", "Close the top layer; in the entry line, press twice to clear it"],
+  ["Ctrl+F", "Search the log"],
+  ["S", "Settings (when not typing in a field)"],
+  ["?", "This key reference"],
+  ["Arrow keys", "Move through the log when it is focused"],
+]
+
+const THEME_KEY = "fathomlogger.theme"
+const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
+
+export function App({ backend }: { backend: Backend }) {
+  const [line, setLine] = useState<EntryFields>(() => nextLine({ freqHz: 14_025_000, mode: "CW", myRef: "" }))
+  const [freqText, setFreqText] = useState(() => formatFrequency(14_025_000))
+  const [check, setCheck] = useState<Check | null>(null)
+  const [rows, setRows] = useState<Row[]>([])
+  const [info, setInfo] = useState<Info | null>(null)
+  const [status, setStatus] = useState("")
+  const [confirmDupe, setConfirmDupe] = useState(false)
+  const [clearArmed, setClearArmed] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState("")
+  const [drawer, setDrawer] = useState(false)
+  const [keys, setKeys] = useState(false)
+  const [clock, setClock] = useState(() => utcClock(new Date()))
+  const [theme, setTheme] = useState<ThemeName>(() => readTheme())
+  const callRef = useRef<HTMLInputElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
+  const checkSeq = useRef(0)
+
+  const refresh = useCallback(
+    async (q: string) => setRows(await backend.search(q.trim(), 200)),
+    [backend],
+  )
+
+  useEffect(() => {
+    setTheme(applyTheme(localStorage.getItem(THEME_KEY) ?? "system"))
+    backend.info().then(setInfo, (e) => setStatus(String(e)))
+    refresh("")
+    callRef.current?.focus()
+    const t = setInterval(() => setClock(utcClock(new Date())), 1000)
+    return () => clearInterval(t)
+  }, [backend, refresh])
+
+  // Ask the logbook about the line after every change. Older answers are dropped.
+  useEffect(() => {
+    const seq = ++checkSeq.current
+    backend.check(line).then(
+      (c) => seq === checkSeq.current && setCheck(c),
+      (e) => seq === checkSeq.current && setStatus(String(e)),
+    )
+  }, [backend, line])
+
+  useEffect(() => {
+    if (searching) refresh(query)
+  }, [searching, query, refresh])
+
+  const focusCall = () => {
+    callRef.current?.focus()
+    callRef.current?.select()
+  }
+
+  const edit = (field: EntryField, value: string) => {
+    setLine((old) => ({ ...old, [field]: normalize(field, value) }))
+    setConfirmDupe(false)
+    setClearArmed(false)
+  }
+
+  const submit = async () => {
+    const result = await backend.log(line, confirmDupe)
+    if (result.kind === "saved") {
+      setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
+      setLine(nextLine(line))
+      setConfirmDupe(false)
+      refresh(searching ? query : "")
+      focusCall()
+    } else if (result.kind === "dupe") {
+      setConfirmDupe(true)
+      setStatus(
+        `Dupe of ${result.of.call} at ${result.of.time} on ${result.of.band} ${result.of.mode}. Enter logs it anyway; Esc keeps editing.`,
+      )
+    } else {
+      setStatus(result.problem.message)
+      const target = fieldRefs.current[result.problem.field as EntryField]
+      if (target) target.focus()
+    }
+  }
+
+  const onEntryKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault()
+      submit()
+    } else if (e.key === "Escape" && !keys && !drawer) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (confirmDupe) {
+        setConfirmDupe(false)
+        setStatus("Not logged")
+      } else if (clearArmed) {
+        setLine(nextLine(line))
+        setClearArmed(false)
+        setStatus("Cleared")
+        focusCall()
+      } else if (line.call || line.comment || line.exchangeRcvd || line.theirRef) {
+        setClearArmed(true)
+        setStatus("Press Esc again to clear the line")
+      }
+    }
+  }
+
+  // Window-wide keys. Letters type into the call field unless a field has focus.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (keys) setKeys(false)
+        else if (drawer) setDrawer(false)
+        else if (searching) {
+          setSearching(false)
+          setQuery("")
+          refresh("")
+          focusCall()
+        } else return
+        e.preventDefault()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault()
+        setSearching(true)
+        setTimeout(() => searchRef.current?.focus(), 0)
+        return
+      }
+      if (e.key === "?" && !(e.target instanceof HTMLInputElement && e.target.name === "comment")) {
+        e.preventDefault()
+        setKeys((v) => !v)
+        return
+      }
+      if (typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === "s" || e.key === "S") {
+        e.preventDefault()
+        setDrawer(true)
+      } else if (e.key.length === 1 && /[a-z0-9/]/i.test(e.key) && !keys && !drawer) {
+        callRef.current?.focus()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [keys, drawer, searching, refresh])
+
+  const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
+  const dupe = check?.dupe ?? null
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-4 border-b border-line bg-panel px-4 py-2">
+        <span className="font-semibold">Fathom Logger</span>
+        {backend.preview && (
+          <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
+            Preview
+          </span>
+        )}
+        <span className="font-mono text-sm" aria-label="UTC time">
+          {clock} UTC
+        </span>
+        <label className="flex items-center gap-2 text-sm text-muted">
+          MHz
+          <input
+            name="freq"
+            aria-label="Frequency in MHz"
+            aria-invalid={problemFor("freqHz") ? true : undefined}
+            className={cn(FIELD, "w-28")}
+            value={freqText}
+            onChange={(e) => {
+              setFreqText(e.target.value)
+              setLine((old) => ({ ...old, freqHz: parseFrequency(e.target.value) }))
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-muted">
+          Mode
+          <input
+            name="mode"
+            aria-label="Mode"
+            className={cn(FIELD, "w-20 uppercase")}
+            value={line.mode}
+            onChange={(e) => {
+              const mode = e.target.value.toUpperCase()
+              setLine((old) => ({ ...nextLine({ ...old, mode }), ...old, mode }))
+            }}
+          />
+        </label>
+        <span className="font-mono text-sm" aria-label="Band">
+          {check?.band ?? "—"}
+        </span>
+        <span className="ml-auto truncate text-xs text-muted" title={info?.path}>
+          {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
+        </span>
+        <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
+          ?
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
+          Settings
+        </Button>
+      </header>
+
+      <section aria-label="Entry line" className="border-b border-line px-4 py-3">
+        <div className="flex flex-wrap items-end gap-2">
+          {TAB_ORDER.map((field) => (
+            <label key={field} className={cn("flex flex-col gap-1 text-xs text-muted", WIDTHS[field])}>
+              {LABELS[field]}
+              <input
+                ref={(el) => {
+                  fieldRefs.current[field] = el
+                  if (field === "call") callRef.current = el
+                }}
+                name={field}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={line[field] && problemFor(field) ? true : undefined}
+                className={cn(
+                  FIELD,
+                  field === "call" && dupe && "text-muted line-through",
+                  field === "comment" && "font-sans",
+                )}
+                value={line[field]}
+                onChange={(e) => edit(field, e.target.value)}
+                onKeyDown={onEntryKey}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
+          {dupe && !confirmDupe ? (
+            <span className="text-muted">
+              Dupe: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
+            </span>
+          ) : line.call && problemFor("call") ? (
+            <span className="text-muted">{problemFor("call")?.message}</span>
+          ) : null}
+          {status && <span className="ml-3">{status}</span>}
+        </p>
+      </section>
+
+      {searching && (
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+          <input
+            ref={searchRef}
+            aria-label="Search the log"
+            placeholder="Call, park, grid or comment"
+            className={cn(FIELD, "w-80 font-sans")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <span className="text-xs text-muted">Esc closes the search</span>
+        </div>
+      )}
+
+      <LogTable rows={rows} />
+
+      {keys && (
+        <Layer label="Key reference" onClose={() => setKeys(false)}>
+          <table className="text-sm">
+            <tbody>
+              {KEYS.map(([key, what]) => (
+                <tr key={key}>
+                  <th scope="row" className="pr-6 text-left font-mono font-normal text-amber">
+                    {key}
+                  </th>
+                  <td className="py-1">{what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Layer>
+      )}
+
+      {drawer && (
+        <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
+          <h3 className="mb-2 text-sm font-medium">Theme</h3>
+          <div role="group" aria-label="Theme" className="mb-6 flex gap-2">
+            {THEMES.map((name) => (
+              <Button
+                key={name}
+                size="sm"
+                aria-pressed={theme === name}
+                variant={theme === name ? "default" : "outline"}
+                onClick={() => {
+                  localStorage.setItem(THEME_KEY, name)
+                  setTheme(applyTheme(name))
+                }}
+              >
+                {name[0].toUpperCase() + name.slice(1)}
+              </Button>
+            ))}
+          </div>
+          <h3 className="mb-2 text-sm font-medium">Station</h3>
+          <p className="mb-6 text-sm text-muted">
+            {info?.profile
+              ? `${info.profile.call}${info.profile.grid ? `, ${info.profile.grid}` : ""}${info.profile.powerW ? `, ${info.profile.powerW} W` : ""}${info.profile.activity ? `, ${info.profile.activity}` : ", at home"}`
+              : "No station profile. Set one with: fathomlogger profile DB --call CALL"}
+          </p>
+          <h3 className="mb-2 text-sm font-medium">ADIF</h3>
+          <div className="mb-2 flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  const said = await backend.importAdif()
+                  if (said) setStatus(said)
+                  refresh("")
+                } catch (e) {
+                  setStatus(String(e))
+                }
+              }}
+            >
+              Import…
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  const said = await backend.exportAdif()
+                  if (said) setStatus(said)
+                } catch (e) {
+                  setStatus(String(e))
+                }
+              }}
+            >
+              Export…
+            </Button>
+          </div>
+          <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
+        </Layer>
+      )}
+    </div>
+  )
+}
+
+/** The log as a grid. Arrow keys move the selected row while it has focus. */
+function LogTable({ rows }: { rows: Row[] }) {
+  const [active, setActive] = useState(0)
+  const onKey = (e: ReactKeyboardEvent<HTMLTableElement>) => {
+    const step: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }
+    if (e.key in step) {
+      e.preventDefault()
+      setActive((i) => Math.max(0, Math.min(rows.length - 1, i + step[e.key])))
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault()
+      setActive(e.key === "Home" ? 0 : rows.length - 1)
+    }
+  }
+  if (!rows.length) {
+    return <p className="px-4 py-6 text-sm text-muted">No contacts yet.</p>
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <table
+        role="grid"
+        aria-label="Log"
+        aria-activedescendant={`row-${rows[active]?.id}`}
+        tabIndex={0}
+        onKeyDown={onKey}
+        className="w-full border-collapse text-sm"
+      >
+        <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
+          <tr>
+            {["Date", "UTC", "Call", "Band", "Mode", "MHz", "Sent", "Rcvd", "Exch", "Ref", "Comment"].map((h) => (
+              <th key={h} scope="col" className="px-3 py-1 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr
+              key={r.id}
+              id={`row-${r.id}`}
+              aria-selected={i === active}
+              onClick={() => setActive(i)}
+              className={cn("border-t border-line", i === active && "bg-wash")}
+            >
+              <td className="px-3 py-1 font-mono">{r.date}</td>
+              <td className="px-3 py-1 font-mono">{r.time}</td>
+              <td className="px-3 py-1 font-mono font-medium">{r.call}</td>
+              <td className="px-3 py-1 font-mono">{r.band}</td>
+              <td className="px-3 py-1 font-mono">{r.mode}</td>
+              <td className="px-3 py-1 font-mono">{r.mhz}</td>
+              <td className="px-3 py-1 font-mono">{r.rstSent}</td>
+              <td className="px-3 py-1 font-mono">{r.rstRcvd}</td>
+              <td className="px-3 py-1 font-mono">{[r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")}</td>
+              <td className="px-3 py-1 font-mono">{r.theirRef}</td>
+              <td className="px-3 py-1">{r.comment}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** A dialog or the settings drawer. Esc closes it; focus moves in and back. */
+function Layer({
+  label,
+  onClose,
+  drawer = false,
+  children,
+}: {
+  label: string
+  onClose: () => void
+  drawer?: boolean
+  children: React.ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    ref.current?.focus()
+    return () => before?.focus()
+  }, [])
+  return (
+    <div className="fixed inset-0 z-10 bg-abyss/60" onClick={onClose}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          "absolute border border-line bg-panel p-5 shadow-lg",
+          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : "left-1/2 top-24 w-[32rem] -translate-x-1/2 rounded-lg",
+        )}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-medium">{label}</h2>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}

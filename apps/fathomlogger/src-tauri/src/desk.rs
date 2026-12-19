@@ -1,0 +1,442 @@
+//! What the window can ask the logbook. Every call goes to the logbook
+//! thread through [`LogbookHandle`]; the window never opens SQLite.
+//!
+//! Kept free of Tauri so the tests run without a WebView.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use fathomlogger_adif::AdifFile;
+use fathomlogger_core::{
+    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle, Qso,
+    Saved, SourceKey, StationProfile, UtcDate, UtcTime, DEFAULT_DUPE_MINUTES,
+};
+use fathomlogger_db::SqliteLogbook;
+use serde::Serialize;
+
+/// Contacts read for the dupe check: enough for any dupe window in a run.
+const DUPE_SCAN: usize = 500;
+
+pub struct Desk {
+    logbook: LogbookHandle,
+    path: PathBuf,
+}
+
+pub fn now() -> (UtcDate, UtcTime) {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    utc_from_ms(ms).expect("the system clock is after 1970")
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub path: String,
+    pub profile: Option<Profile>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub call: String,
+    pub grid: Option<String>,
+    pub power_w: Option<f64>,
+    /// `POTA K-0001` or `SOTA W1/HA-001`, or none at home.
+    pub activity: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub field: String,
+    pub message: String,
+}
+
+/// The readouts beside the entry line.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub band: Option<String>,
+    pub dupe: Option<Row>,
+    pub problems: Vec<Problem>,
+    pub ready: bool,
+}
+
+/// One contact in the log table.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub id: i64,
+    /// `2026-12-17`
+    pub date: String,
+    /// `1944`
+    pub time: String,
+    pub call: String,
+    pub band: String,
+    pub mode: String,
+    pub mhz: String,
+    pub rst_sent: String,
+    pub rst_rcvd: String,
+    pub exchange_sent: String,
+    pub exchange_rcvd: String,
+    pub their_ref: String,
+    pub my_ref: String,
+    pub comment: String,
+}
+
+impl Row {
+    fn from(qso: &Qso) -> Self {
+        let date = qso.qso_date.to_adif();
+        let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+        Row {
+            id: qso.id.map_or(0, |id| id.0),
+            date: format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..8]),
+            time: qso.time_on.to_adif()[..4].to_string(),
+            call: qso.call.as_str().to_string(),
+            band: qso
+                .band
+                .map(|b| b.as_adif().to_string())
+                .unwrap_or_default(),
+            mode: qso
+                .mode
+                .as_ref()
+                .map(|m| m.as_adif().to_string())
+                .unwrap_or_default(),
+            mhz: qso.freq_hz.map(mhz_string).unwrap_or_default(),
+            rst_sent: opt(&qso.rst_sent),
+            rst_rcvd: opt(&qso.rst_rcvd),
+            exchange_sent: opt(&qso.stx),
+            exchange_rcvd: opt(&qso.srx),
+            their_ref: opt(&qso.sig_info),
+            my_ref: opt(&qso.my_sig_info),
+            comment: opt(&qso.comment),
+        }
+    }
+}
+
+/// What happened when Enter was pressed.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Logged {
+    Saved {
+        row: Row,
+    },
+    /// A dupe the operator has not confirmed. Nothing was stored.
+    Dupe {
+        of: Row,
+    },
+    /// A field stops the contact. Nothing was stored.
+    Refused {
+        problem: Problem,
+    },
+}
+
+fn profile_view(p: &StationProfile) -> Profile {
+    Profile {
+        call: p.call.as_str().to_string(),
+        grid: p.grid.as_ref().map(|g| g.as_str().to_string()),
+        power_w: p.power_w,
+        activity: match (&p.my_sig, &p.my_sig_info) {
+            (Some(sig), Some(info)) => Some(format!("{sig} {info}")),
+            _ => None,
+        },
+    }
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+impl Desk {
+    /// Open (or create) the logbook at `path` on its own thread.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let db = SqliteLogbook::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Desk {
+            logbook: spawn_logbook(db),
+            path: path.to_path_buf(),
+        })
+    }
+
+    pub fn info(&self) -> Result<Info, String> {
+        Ok(Info {
+            path: self.path.display().to_string(),
+            profile: self
+                .logbook
+                .default_profile()
+                .map_err(err)?
+                .as_ref()
+                .map(profile_view),
+        })
+    }
+
+    fn recent_for_dupes(&self) -> Result<Vec<Qso>, String> {
+        self.logbook.search("", DUPE_SCAN).map_err(err)
+    }
+
+    pub fn check(&self, line: &EntryLine, at: (UtcDate, UtcTime)) -> Result<Check, String> {
+        let recent = self.recent_for_dupes()?;
+        let check = check_entry(line, &recent, at, DEFAULT_DUPE_MINUTES);
+        let dupe = check
+            .dupe_of
+            .and_then(|id| recent.iter().find(|q| q.id == Some(id)))
+            .map(Row::from);
+        Ok(Check {
+            ready: check.ready(),
+            band: check.band.map(|b| b.as_adif().to_string()),
+            dupe,
+            problems: check
+                .problems
+                .into_iter()
+                .map(|p| Problem {
+                    field: p.field.to_string(),
+                    message: p.message,
+                })
+                .collect(),
+        })
+    }
+
+    /// Log the entry line. A dupe is stored only with `confirm_dupe`.
+    pub fn log(
+        &self,
+        line: &EntryLine,
+        confirm_dupe: bool,
+        at: (UtcDate, UtcTime),
+    ) -> Result<Logged, String> {
+        let check = self.check(line, at)?;
+        if let Some(problem) = check.problems.into_iter().next() {
+            return Ok(Logged::Refused { problem });
+        }
+        if let (Some(of), false) = (check.dupe, confirm_dupe) {
+            return Ok(Logged::Dupe { of });
+        }
+        let profile = self.logbook.default_profile().map_err(err)?;
+        let qso = match build_qso(line, profile.as_ref(), at) {
+            Ok(qso) => qso,
+            Err(p) => {
+                return Ok(Logged::Refused {
+                    problem: Problem {
+                        field: p.field.to_string(),
+                        message: p.message,
+                    },
+                })
+            }
+        };
+        // Register the fingerprint too, so importing this log's own export
+        // later finds the contact instead of adding it again.
+        let id = match self
+            .logbook
+            .insert_qso_once(&SourceKey::fingerprint(&qso), &qso)
+            .map_err(err)?
+        {
+            Saved::Inserted(id) => id,
+            // A confirmed dupe in the same minute as the first contact.
+            _ if confirm_dupe => self.logbook.insert_qso(&qso).map_err(err)?,
+            Saved::Filled(id) | Saved::AlreadyStored { id, .. } => {
+                let of = self
+                    .logbook
+                    .get_qso(id)
+                    .map_err(err)?
+                    .map(|q| Row::from(&q))
+                    .ok_or("the stored contact vanished")?;
+                return Ok(Logged::Dupe { of });
+            }
+        };
+        let mut stored = qso;
+        stored.id = Some(id);
+        Ok(Logged::Saved {
+            row: Row::from(&stored),
+        })
+    }
+
+    /// Newest first. An empty query lists the latest contacts.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Row>, String> {
+        Ok(self
+            .logbook
+            .search(query, limit)
+            .map_err(err)?
+            .iter()
+            .map(Row::from)
+            .collect())
+    }
+
+    /// Import an ADIF file the way `fathomlogger import` does: all records
+    /// valid or nothing stored, each contact once under its fingerprint.
+    pub fn import(&self, file: &Path) -> Result<String, String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let adif = fathomlogger_adif::parse(&text).map_err(err)?;
+        let qsos = adif.valid_qsos().map_err(|errors| {
+            format!(
+                "{} of {} records are not valid contacts, so nothing was imported. First: {}",
+                errors.len(),
+                adif.records.len(),
+                errors[0]
+            )
+        })?;
+        let (mut new, mut same, mut filled, mut held) = (0, 0, 0, 0);
+        for qso in &qsos {
+            match self
+                .logbook
+                .insert_qso_once(&SourceKey::fingerprint(qso), qso)
+                .map_err(err)?
+            {
+                Saved::Inserted(_) => new += 1,
+                Saved::Filled(_) => filled += 1,
+                Saved::AlreadyStored { differs: false, .. } => same += 1,
+                Saved::AlreadyStored { differs: true, .. } => held += 1,
+            }
+        }
+        let mut text = format!(
+            "Imported {} contacts: {new} new, {same} already in the log",
+            qsos.len()
+        );
+        if filled > 0 {
+            text.push_str(&format!(", {filled} filled in"));
+        }
+        if held > 0 {
+            text.push_str(&format!(", {held} held for review"));
+        }
+        Ok(text)
+    }
+
+    /// Write every contact, oldest first, to `file`.
+    pub fn export(&self, file: &Path) -> Result<String, String> {
+        let qsos = self.logbook.contacts().map_err(err)?;
+        let text = fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION")));
+        let partial = file.with_extension("partial");
+        std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
+        std::fs::rename(&partial, file).map_err(|e| format!("{}: {e}", file.display()))?;
+        Ok(format!(
+            "Exported {} contacts to {}",
+            qsos.len(),
+            file.display()
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathomlogger_core::{Callsign, Grid};
+
+    fn at(time: &str) -> (UtcDate, UtcTime) {
+        (
+            UtcDate::parse_adif("20261217").unwrap(),
+            UtcTime::parse_adif(time).unwrap(),
+        )
+    }
+
+    fn line(call: &str) -> EntryLine {
+        EntryLine {
+            call: call.into(),
+            rst_sent: "599".into(),
+            rst_rcvd: "579".into(),
+            freq_hz: Some(14_025_000),
+            mode: "CW".into(),
+            ..EntryLine::default()
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("fathomlogger-desk-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_run_logs_refuses_and_asks_about_dupes() {
+        let dir = scratch("run");
+        let desk = Desk::open(&dir.join("nested/log.sqlite")).unwrap();
+        assert_eq!(desk.info().unwrap().profile, None);
+
+        let check = desk.check(&line("N0CALL"), at("194400")).unwrap();
+        assert!(
+            check.ready && check.band.as_deref() == Some("20M"),
+            "{check:?}"
+        );
+        let Logged::Saved { row } = desk.log(&line("N0CALL"), false, at("194400")).unwrap() else {
+            panic!("expected a save");
+        };
+        assert_eq!(
+            (row.call.as_str(), row.date.as_str(), row.time.as_str()),
+            ("N0CALL", "2026-12-17", "1944")
+        );
+        assert_eq!(row.mhz, "14.025");
+
+        // The same call, band and mode ten minutes later is a dupe until confirmed.
+        let check = desk.check(&line("N0CALL"), at("195400")).unwrap();
+        assert!(!check.ready && check.dupe.as_ref().map(|r| r.id) == Some(row.id));
+        assert!(matches!(
+            desk.log(&line("N0CALL"), false, at("195400")).unwrap(),
+            Logged::Dupe { .. }
+        ));
+        assert_eq!(desk.search("", 10).unwrap().len(), 1);
+        assert!(matches!(
+            desk.log(&line("N0CALL"), true, at("195400")).unwrap(),
+            Logged::Saved { .. }
+        ));
+
+        let Logged::Refused { problem } =
+            desk.log(&line("not a call"), false, at("195500")).unwrap()
+        else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(problem.field, "call");
+        assert_eq!(desk.search("N0CALL", 10).unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_profile_signs_contacts_and_adif_round_trips() {
+        let dir = scratch("adif");
+        let path = dir.join("log.sqlite");
+        {
+            let mut db = SqliteLogbook::open({
+                std::fs::create_dir_all(&dir).unwrap();
+                &path
+            })
+            .unwrap();
+            let mut profile = StationProfile::new(Callsign::parse("N0CALL").unwrap());
+            profile.grid = Some(Grid::parse("FN31").unwrap());
+            profile.my_sig = Some("POTA".into());
+            profile.my_sig_info = Some("K-0001".into());
+            profile.is_default = true;
+            fathomlogger_core::LogbookStore::save_profile(&mut db, &profile).unwrap();
+        }
+        let desk = Desk::open(&path).unwrap();
+        let info = desk.info().unwrap();
+        assert_eq!(
+            info.profile.unwrap().activity.as_deref(),
+            Some("POTA K-0001")
+        );
+        let mut hunter = line("K1ABC");
+        hunter.their_ref = "K-0002".into();
+        let Logged::Saved { row } = desk.log(&hunter, false, at("194400")).unwrap() else {
+            panic!("expected a save");
+        };
+        assert_eq!(
+            (row.their_ref.as_str(), row.my_ref.as_str()),
+            ("K-0002", "K-0001")
+        );
+
+        let out = dir.join("out.adi");
+        assert!(desk.export(&out).unwrap().contains("Exported 1"));
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(
+            text.contains("<MY_GRIDSQUARE:4>FN31") && text.contains("<STATION_CALLSIGN:6>N0CALL"),
+            "{text}"
+        );
+        let again = desk.import(&out).unwrap();
+        // The export carries the full record, so the stored contact gains its
+        // standard fields as written, and nothing new is stored.
+        assert!(
+            again.contains("0 new") && !again.contains("held"),
+            "{again}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
