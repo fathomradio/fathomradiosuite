@@ -37,6 +37,25 @@ Integer samples count as clipped at the full-scale code: 0 or 255 for `cu8`, and
 
 Live RTL-SDR input is not implemented yet. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
 
+## Virtual receivers
+
+`VirtualReceiver` turns one passband of a capture into audio. Its `ReceiverConfig` gives the dial frequency, bandwidth, demodulator and audio rate. The filters come from `fathom-dsp`, shared with the other Fathom apps.
+
+```text
+I/Q -> mixer -> filter and decimate (stages of at most 16) -> demodulator -> audio
+```
+
+| Demodulator | Passband | Audio |
+| --- | --- | --- |
+| `Am` | Centred on the dial. | Envelope minus a 30 ms carrier average. |
+| `Fm { deviation_hz }` | Centred on the dial. | Phase step per sample, scaled so a full deviation gives 1.0. |
+| `Usb` / `Lsb` | Above / below the dial. | The passband shifted up from the dial, real part. |
+| `Cw { pitch_hz }` | Centred on the dial. | A carrier at the dial becomes a `pitch_hz` tone. |
+
+The mixer moves the passband centre to 0 Hz. The total decimation is the input rate divided by the larger of the audio rate and twice the bandwidth, rounded down, so the audio rate is the input rate divided by that whole number (`audio_rate()`). It is split into stages of at most 16, largest first. A total with a prime factor above 16 stays in one stage. Each stage is a Hamming low-pass of up to 2047 taps. Earlier stages only keep aliases out of the passband. The last stage goes from passband to stopband in a quarter of the bandwidth. Several receivers can read the same blocks independently.
+
+`process_block` follows the stream: a sample-rate change is an error, a new capture centre rebuilds the receiver on the same dial, and a discontinuity resets filter state. A passband outside the new capture is an error and leaves the receiver unchanged.
+
 ## Planned receive pipeline
 
 ```text

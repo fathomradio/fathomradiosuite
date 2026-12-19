@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "a100b5e8cf53a58c114fe10ba254b2f31008754c" }
 serde_json = "1"

@@ -1,0 +1,453 @@
+//! Virtual receivers: one passband taken out of a wide I/Q capture and
+//! turned into audio.
+//!
+//! Each receiver mixes its passband down with its own oscillator, filters
+//! and decimates it in stages, then demodulates AM, FM, USB, LSB or CW.
+//! Filters are windowed-sinc lowpasses designed by the shared
+//! [`fathom_dsp::lowpass_taps`]. Several receivers can read the same
+//! samples without affecting each other.
+//!
+//! A receiver fed [`Block`]s follows the capture: a block that starts a
+//! discontinuity, or a new tuning epoch, clears the filters so that two
+//! tunings or a gap are never smeared together.
+
+use std::fmt;
+
+use crate::samples::Iq;
+use crate::stream::Block;
+
+/// How to turn the passband into audio.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Demod {
+    /// Envelope, with the carrier level removed.
+    Am,
+    /// Frequency, scaled so `deviation_hz` gives full-scale audio.
+    Fm { deviation_hz: f64 },
+    /// Upper sideband: audio is the passband above the dial.
+    Usb,
+    /// Lower sideband: audio is the passband below the dial.
+    Lsb,
+    /// A carrier at the dial is heard as a tone of `pitch_hz` (up to 5 kHz).
+    Cw { pitch_hz: f64 },
+}
+
+/// What one receiver listens to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReceiverConfig {
+    /// RF frequency, Hz: the carrier for AM, FM and CW, and the suppressed
+    /// carrier for SSB.
+    pub dial_hz: f64,
+    /// Width of the passband, Hz: centred on the dial for AM, FM and CW,
+    /// and on one side of it for SSB.
+    pub bandwidth_hz: f64,
+    pub demod: Demod,
+    /// Highest audio rate wanted, Hz. The receiver picks the nearest rate
+    /// at or above it that divides the input rate evenly, and never one
+    /// below twice the bandwidth.
+    pub audio_rate_hz: f64,
+}
+
+/// Why a receiver could not be set up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReceiverError {
+    /// The input rate, bandwidth, audio rate or a demodulator setting is
+    /// not a positive finite number.
+    Settings,
+    /// The passband does not fit inside the capture. `offset_hz` is the
+    /// dial's signed distance from the capture centre.
+    OutsideCapture { offset_hz: f64 },
+    /// The input rate is too low for the passband.
+    TooNarrow,
+}
+
+impl fmt::Display for ReceiverError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Settings => write!(f, "receiver settings must be positive numbers"),
+            Self::OutsideCapture { offset_hz } => write!(
+                f,
+                "the passband at {offset_hz:+.0} Hz from the capture centre does not fit in the capture"
+            ),
+            Self::TooNarrow => write!(f, "the capture is too narrow for this passband"),
+        }
+    }
+}
+
+impl std::error::Error for ReceiverError {}
+
+/// Largest decimation in one filter stage.
+const MAX_STAGE: usize = 16;
+/// Hamming-windowed sinc: taps needed per unit of transition width.
+const HAMMING_TAPS: f64 = 3.3;
+/// Longest filter in one stage.
+const MAX_TAPS: usize = 2047;
+
+/// One filter-and-decimate stage on complex samples.
+#[derive(Debug, Clone)]
+struct Stage {
+    taps: Vec<f32>,
+    /// The newest `taps.len()` samples, as a ring.
+    history: Vec<Iq>,
+    next: usize,
+    factor: usize,
+    phase: usize,
+}
+
+impl Stage {
+    fn new(
+        input_rate: f64,
+        factor: usize,
+        pass_hz: f64,
+        stop_hz: f64,
+    ) -> Result<Self, ReceiverError> {
+        let width = (stop_hz - pass_hz) / input_rate;
+        let cutoff = ((pass_hz + stop_hz) / 2.0 / input_rate).min(0.499);
+        let len = ((HAMMING_TAPS / width).ceil() as usize).clamp(3, MAX_TAPS) | 1;
+        let taps =
+            fathom_dsp::lowpass_taps(cutoff as f32, len).map_err(|_| ReceiverError::TooNarrow)?;
+        Ok(Self {
+            history: vec![[0.0; 2]; taps.len()],
+            taps,
+            next: 0,
+            factor,
+            phase: 0,
+        })
+    }
+
+    fn reset(&mut self) {
+        self.history.fill([0.0; 2]);
+        self.next = 0;
+        self.phase = 0;
+    }
+
+    /// Take one sample; every `factor`th returns a filtered output.
+    fn push(&mut self, sample: Iq) -> Option<Iq> {
+        self.history[self.next] = sample;
+        self.next = (self.next + 1) % self.history.len();
+        self.phase += 1;
+        if self.phase < self.factor {
+            return None;
+        }
+        self.phase = 0;
+        // taps[0] goes with the newest sample, which sits just before
+        // `next`; the ring wraps from the start back to the end.
+        let (newer, older) = self.history.split_at(self.next);
+        let mut acc = [0.0f32; 2];
+        for (tap, s) in self
+            .taps
+            .iter()
+            .zip(newer.iter().rev().chain(older.iter().rev()))
+        {
+            acc[0] += tap * s[0];
+            acc[1] += tap * s[1];
+        }
+        Some(acc)
+    }
+}
+
+/// A complex oscillator kept as a unit phasor, renormalized now and then
+/// so rounding never changes its amplitude.
+#[derive(Debug, Clone)]
+struct Oscillator {
+    phasor: [f64; 2],
+    step: [f64; 2],
+    count: u32,
+}
+
+impl Oscillator {
+    fn new(cycles_per_sample: f64) -> Self {
+        let angle = std::f64::consts::TAU * cycles_per_sample;
+        Self {
+            phasor: [1.0, 0.0],
+            step: [angle.cos(), angle.sin()],
+            count: 0,
+        }
+    }
+
+    /// Multiply by the oscillator and advance it.
+    fn mix(&mut self, s: Iq) -> Iq {
+        let [c, d] = self.phasor;
+        let (a, b) = (f64::from(s[0]), f64::from(s[1]));
+        let out = [(a * c - b * d) as f32, (a * d + b * c) as f32];
+        let [e, f] = self.step;
+        self.phasor = [c * e - d * f, c * f + d * e];
+        self.count += 1;
+        if self.count == 1024 {
+            self.count = 0;
+            let norm = self.phasor[0].hypot(self.phasor[1]);
+            self.phasor = [self.phasor[0] / norm, self.phasor[1] / norm];
+        }
+        out
+    }
+
+    fn reset(&mut self) {
+        self.phasor = [1.0, 0.0];
+        self.count = 0;
+    }
+}
+
+/// One passband turned into audio.
+#[derive(Debug, Clone)]
+pub struct VirtualReceiver {
+    config: ReceiverConfig,
+    input_rate: f64,
+    center_hz: f64,
+    audio_rate: f64,
+    mixer: Oscillator,
+    stages: Vec<Stage>,
+    /// Shifts the filtered passband back for SSB, or adds the CW pitch.
+    beat: Option<Oscillator>,
+    previous: Iq,
+    carrier: f32,
+    carrier_alpha: f32,
+}
+
+impl VirtualReceiver {
+    /// A receiver on a capture centred at `center_hz` with `input_rate`
+    /// complex samples per second.
+    pub fn new(
+        config: ReceiverConfig,
+        center_hz: f64,
+        input_rate: f64,
+    ) -> Result<Self, ReceiverError> {
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let demod_ok = match config.demod {
+            Demod::Fm { deviation_hz } => positive(deviation_hz),
+            Demod::Cw { pitch_hz } => positive(pitch_hz) && pitch_hz <= 5000.0,
+            Demod::Am | Demod::Usb | Demod::Lsb => true,
+        };
+        if !(positive(input_rate)
+            && positive(config.bandwidth_hz)
+            && positive(config.audio_rate_hz)
+            && config.dial_hz.is_finite()
+            && center_hz.is_finite()
+            && demod_ok)
+        {
+            return Err(ReceiverError::Settings);
+        }
+        let bw = config.bandwidth_hz;
+        let wanted = config.audio_rate_hz.max(2.0 * bw);
+        if input_rate < wanted {
+            return Err(ReceiverError::TooNarrow);
+        }
+        let total = (input_rate / wanted).floor().max(1.0) as usize;
+        let audio_rate = input_rate / total as f64;
+
+        // Centre of the passband relative to the dial.
+        let side = match config.demod {
+            Demod::Usb => bw / 2.0,
+            Demod::Lsb => -bw / 2.0,
+            Demod::Am | Demod::Fm { .. } | Demod::Cw { .. } => 0.0,
+        };
+        let offset = config.dial_hz + side - center_hz;
+        if offset.abs() + bw / 2.0 > input_rate / 2.0 {
+            return Err(ReceiverError::OutsideCapture {
+                offset_hz: config.dial_hz - center_hz,
+            });
+        }
+
+        let factors = stage_factors(total);
+        let mut stages = Vec::with_capacity(factors.len());
+        let mut rate = input_rate;
+        for (i, &factor) in factors.iter().enumerate() {
+            let out = rate / factor as f64;
+            let pass = bw / 2.0;
+            let stop = if i + 1 == factors.len() {
+                // The last stage sets the selectivity: a quarter of the
+                // bandwidth from passband to stopband.
+                (pass + bw / 4.0).min(out - pass)
+            } else {
+                // Earlier stages only keep aliases out of the passband.
+                out - pass
+            };
+            stages.push(Stage::new(rate, factor, pass, stop.max(pass * 1.05))?);
+            rate = out;
+        }
+        let beat = match config.demod {
+            Demod::Usb | Demod::Lsb => Some(Oscillator::new(side / audio_rate)),
+            Demod::Cw { pitch_hz } => Some(Oscillator::new(pitch_hz / audio_rate)),
+            Demod::Am | Demod::Fm { .. } => None,
+        };
+        // The AM carrier level follows within about 30 ms.
+        let carrier_alpha = (1.0 - (-1.0 / (0.03 * audio_rate)).exp()) as f32;
+        Ok(Self {
+            config,
+            input_rate,
+            center_hz,
+            audio_rate,
+            mixer: Oscillator::new(-offset / input_rate),
+            stages,
+            beat,
+            previous: [0.0; 2],
+            carrier: 0.0,
+            carrier_alpha,
+        })
+    }
+
+    pub fn config(&self) -> &ReceiverConfig {
+        &self.config
+    }
+
+    /// Audio samples per second.
+    pub fn audio_rate(&self) -> f64 {
+        self.audio_rate
+    }
+
+    /// Input samples per audio sample.
+    pub fn decimation(&self) -> usize {
+        self.stages.iter().map(|s| s.factor).product()
+    }
+
+    /// Clear every filter and the demodulator, as after a gap.
+    pub fn reset(&mut self) {
+        self.mixer.reset();
+        for stage in &mut self.stages {
+            stage.reset();
+        }
+        if let Some(beat) = &mut self.beat {
+            beat.reset();
+        }
+        self.previous = [0.0; 2];
+        self.carrier = 0.0;
+    }
+
+    /// Turn input samples into audio, appended to `audio`.
+    pub fn process(&mut self, samples: &[Iq], audio: &mut Vec<f32>) {
+        for &sample in samples {
+            let mut s = self.mixer.mix(sample);
+            let mut out = true;
+            for stage in &mut self.stages {
+                match stage.push(s) {
+                    Some(next) => s = next,
+                    None => {
+                        out = false;
+                        break;
+                    }
+                }
+            }
+            if out {
+                audio.push(self.demodulate(s));
+            }
+        }
+    }
+
+    fn demodulate(&mut self, s: Iq) -> f32 {
+        match self.config.demod {
+            Demod::Am => {
+                let envelope = s[0].hypot(s[1]);
+                self.carrier += self.carrier_alpha * (envelope - self.carrier);
+                envelope - self.carrier
+            }
+            Demod::Fm { deviation_hz } => {
+                let [a, b] = self.previous;
+                // s · conj(previous): its angle is the phase step.
+                let re = s[0] * a + s[1] * b;
+                let im = s[1] * a - s[0] * b;
+                self.previous = s;
+                let step = im.atan2(re) as f64;
+                (step * self.audio_rate / (std::f64::consts::TAU * deviation_hz)) as f32
+            }
+            Demod::Usb | Demod::Lsb | Demod::Cw { .. } => {
+                let beat = self.beat.as_mut().expect("set for these modes");
+                beat.mix(s)[0]
+            }
+        }
+    }
+
+    /// Turn a block into audio, following the capture. A block from a new
+    /// tuning epoch retunes the oscillator to keep the same dial; one that
+    /// starts a discontinuity clears the filters first.
+    ///
+    /// # Errors
+    ///
+    /// If the block's sample rate differs from the receiver's, or after a
+    /// retune the passband no longer fits in the capture. The receiver is
+    /// unchanged then.
+    pub fn process_block(
+        &mut self,
+        block: &Block,
+        audio: &mut Vec<f32>,
+    ) -> Result<(), ReceiverError> {
+        if block.sample_rate != self.input_rate {
+            return Err(ReceiverError::Settings);
+        }
+        let center = block.center_hz.unwrap_or(self.center_hz);
+        if center != self.center_hz {
+            *self = Self::new(self.config, center, self.input_rate)?;
+        } else if block.discontinuity {
+            self.reset();
+        }
+        self.process(&block.samples, audio);
+        Ok(())
+    }
+}
+
+/// Split a decimation into stages of at most [`MAX_STAGE`], largest
+/// first, so the early stages run few taps on many samples.
+fn stage_factors(total: usize) -> Vec<usize> {
+    let mut primes = Vec::new();
+    let mut n = total;
+    let mut p = 2;
+    while p * p <= n {
+        while n.is_multiple_of(p) {
+            primes.push(p);
+            n /= p;
+        }
+        p += 1;
+    }
+    if n > 1 {
+        primes.push(n);
+    }
+    primes.sort_unstable_by(|a, b| b.cmp(a));
+    let mut stages: Vec<usize> = Vec::new();
+    for p in primes {
+        match stages.iter_mut().find(|s| **s * p <= MAX_STAGE) {
+            Some(s) => *s *= p,
+            None => stages.push(p),
+        }
+    }
+    if stages.is_empty() {
+        stages.push(1);
+    }
+    stages.sort_unstable_by(|a, b| b.cmp(a));
+    stages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{stage_factors, Stage};
+
+    #[test]
+    fn stage_applies_taps_newest_first() {
+        // With no decimation, an impulse walks out through the taps in
+        // order, wrapping around the ring more than once.
+        let mut stage = Stage::new(48_000.0, 1, 3_000.0, 9_000.0).unwrap();
+        let taps = stage.taps.clone();
+        for round in 0..3 {
+            let mut out = Vec::new();
+            for n in 0..taps.len() {
+                let x = if n == 0 { 1.0 } else { 0.0 };
+                out.push(stage.push([x, -x]).unwrap());
+            }
+            for (n, (got, tap)) in out.iter().zip(&taps).enumerate() {
+                assert!(
+                    (got[0] - tap).abs() < 1e-7 && (got[1] + tap).abs() < 1e-7,
+                    "round {round} tap {n}: {got:?} vs {tap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn decimation_splits_into_small_stages() {
+        assert_eq!(stage_factors(1), vec![1]);
+        assert_eq!(stage_factors(4), vec![4]);
+        assert_eq!(stage_factors(200), vec![10, 10, 2]);
+        for total in 1..2000 {
+            let stages = stage_factors(total);
+            assert_eq!(stages.iter().product::<usize>(), total, "{total}");
+            assert!(stages.windows(2).all(|w| w[0] >= w[1]));
+        }
+        assert_eq!(stage_factors(199), vec![199], "a large prime is one stage");
+    }
+}
