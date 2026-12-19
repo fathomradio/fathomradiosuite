@@ -37,6 +37,8 @@ pub struct Config {
     pub listen: SocketAddr,
     /// CAT transport. [`RigOptions::default`] is no radio.
     pub rig: RigOptions,
+    /// Exclusive, receive-only FathomRig connection. Leave the other CAT backend unset.
+    pub native: Option<fathom_rig::native::Options>,
     /// Start `rigctld` only when this is set. The default is off.
     pub manage_rigctld: bool,
     /// Refuse PTT. The default is passive receive.
@@ -62,6 +64,7 @@ impl Default for Config {
         Self {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             rig: RigOptions::default(),
+            native: None,
             manage_rigctld: false,
             passive_rx: true,
             max_key: Duration::from_secs(120),

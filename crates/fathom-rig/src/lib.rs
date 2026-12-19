@@ -30,6 +30,9 @@ use std::time::Duration;
 pub mod hamlib;
 pub mod kenwood;
 pub mod models;
+/// Experimental native FathomRig sessions for the station owner.
+#[cfg(feature = "native")]
+pub mod native;
 pub mod ptt;
 pub mod qsy;
 pub mod rigctld;

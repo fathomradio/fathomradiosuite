@@ -261,3 +261,104 @@ fn a_one_point_oh_station_has_no_report() {
     let err = session.report(Duration::from_millis(200)).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
 }
+
+#[test]
+fn native_cat_confirms_dial_changes_and_refuses_the_lease() {
+    use fathom_rig::native::{Model, Options, Port};
+    use std::io::{BufRead, BufReader};
+    let bridge = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = bridge.local_addr().unwrap();
+    let rig = thread::spawn(move || {
+        let (stream, _) = bridge.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut wire = BufReader::new(stream);
+        let mut freq = "FA00007100000;";
+        let mut mode = "MD1;";
+        let mut cmd = Vec::new();
+        loop {
+            cmd.clear();
+            if wire.read_until(b';', &mut cmd).unwrap() == 0 {
+                break;
+            }
+            match cmd.as_slice() {
+                b"FA;" => wire.get_mut().write_all(freq.as_bytes()).unwrap(),
+                b"MD;" => wire.get_mut().write_all(mode.as_bytes()).unwrap(),
+                b"FA00014074000;" => freq = "FA00014074000;",
+                b"MD2;" => mode = "MD2;",
+                _ => panic!("unexpected CAT command {cmd:?}"),
+            }
+        }
+        assert_eq!(mode, "MD2;");
+    });
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        native: Some(Options {
+            model: Model::Ts590Sg,
+            port: Port::Bridge(addr),
+            civ_address: None,
+        }),
+        ..Config::default()
+    })
+    .unwrap();
+    let mut client = session(running.addr(), SuitePeer::FathomLogger, "logger");
+    let wait = Duration::from_secs(3);
+    for (hz, mode) in [(7_100_000, "LSB"), (14_074_000, "USB")] {
+        if hz == 14_074_000 {
+            client
+                .send(&SuiteEvent::SetDial {
+                    freq_hz: hz,
+                    mode: Some(mode.into()),
+                    passband_hz: None,
+                })
+                .unwrap();
+        }
+        wait_for(&mut client, wait, |event| {
+            let SuiteEvent::RigState { snapshot } = event else {
+                return false;
+            };
+            snapshot.freq_hz == hz
+                && snapshot.mode == mode
+                && snapshot.radio == "fathomrig/ts-590sg"
+        })
+        .expect("verified dial snapshot");
+    }
+    let identity = Identity::new(SuitePeer::FathomModem, "modem", "0.2.0");
+    let err = LeasePtt::request(running.addr(), &identity, wait).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    drop(client);
+    drop(running);
+    rig.join().unwrap();
+}
+
+#[test]
+fn a_client_waiting_to_send_hello_gets_no_dial_broadcast() {
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    })
+    .unwrap();
+    let mut pending = TcpStream::connect(running.addr()).unwrap();
+    pending
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    // A later connection completing the handshake ensures the first was accepted.
+    let mut active = session(running.addr(), SuitePeer::FathomLogger, "logger");
+    active
+        .send(&SuiteEvent::SetDial {
+            freq_hz: 7_030_000,
+            mode: None,
+            passband_hz: None,
+        })
+        .unwrap();
+    wait_for(
+        &mut active,
+        Duration::from_secs(2),
+        |event| matches!(event, SuiteEvent::RigState { snapshot } if snapshot.freq_hz == 7_030_000),
+    )
+    .expect("active client receives the update");
+    let (events, closed) = read_events(&mut pending, Duration::from_millis(200));
+    assert!(!closed);
+    assert!(events.is_empty(), "before hello: {events:?}");
+}

@@ -32,6 +32,7 @@ enum Kind {
         client: RigctldClient,
         managed: Option<Managed>,
     },
+    Native(fathom_rig::native::Session),
     Kenwood(Kenwood),
     XmlRpc(XmlRpcCat),
     Hamlib(DynamicHamlib),
@@ -47,6 +48,26 @@ impl Radio {
     ///
     /// The configured CAT address is not loopback.
     pub fn open(config: &Config) -> io::Result<Self> {
+        if let Some(opts) = &config.native {
+            if !config.passive_rx || !config.rig.passive_rx {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "FathomRig profiles are receive-only",
+                ));
+            }
+            if config.manage_rigctld || !matches!(config.rig.backend, Backend::None) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "choose only one radio backend",
+                ));
+            }
+            opts.validate()?;
+            let name = format!("fathomrig/{}", opts.model.profile().id);
+            return Ok(match opts.connect() {
+                Ok(radio) => Self::live(Kind::Native(radio), &name, true),
+                Err(err) => Self::shadow(&format!("{name}: {err}"), true),
+            });
+        }
         if matches!(config.rig.backend, Backend::ManagedRigctld(_)) && !config.manage_rigctld {
             return Ok(Self::shadow("managed rigctld is off", config.passive_rx));
         }
@@ -126,6 +147,13 @@ impl Radio {
                 }
                 Some(self.snap.clone())
             }
+            Kind::Native(radio) => {
+                let freq = radio.frequency_hz().ok()?;
+                let mode = radio.mode().ok()?;
+                self.snap.freq_hz = freq;
+                self.snap.mode = mode.into();
+                Some(self.snap.clone())
+            }
             Kind::Kenwood(radio) => {
                 let freq = radio.frequency_hz().ok()?;
                 self.snap.freq_hz = freq;
@@ -192,6 +220,15 @@ impl Radio {
                     self.snap.mode = mode.to_string();
                     self.snap.passband_hz = passband;
                 }
+                Ok(self.snap.clone())
+            }
+            Kind::Native(radio) => {
+                if passband_hz.unwrap_or_default() != 0 {
+                    return Err("native passband control unavailable".into());
+                }
+                let (hz, mode) = radio.tune(freq_hz, mode).map_err(|err| err.to_string())?;
+                self.snap.freq_hz = hz;
+                self.snap.mode = mode.into();
                 Ok(self.snap.clone())
             }
             Kind::Kenwood(radio) => {
@@ -307,7 +344,7 @@ impl Radio {
                 apply_split(&mut self.snap, enabled, tx_freq_hz);
                 Ok(self.snap.clone())
             }
-            Kind::Kenwood(_) | Kind::XmlRpc(_) | Kind::Hamlib(_) => {
+            Kind::Native(_) | Kind::Kenwood(_) | Kind::XmlRpc(_) | Kind::Hamlib(_) => {
                 Err("split is not available on this radio".into())
             }
         }
@@ -330,6 +367,7 @@ impl Radio {
         match &mut self.kind {
             Kind::Shadow => Ok(()),
             Kind::Rigctld { client, .. } => client.set_ptt(on, PttSource::Default),
+            Kind::Native(_) => Err(io::ErrorKind::PermissionDenied.into()),
             Kind::Kenwood(radio) => radio.set_ptt(on),
             Kind::XmlRpc(radio) => radio.set_ptt(on).map_err(io::Error::other),
             Kind::Hamlib(radio) => radio.set_ptt(on).map_err(io::Error::other),
@@ -442,6 +480,29 @@ mod tests {
             passive_rx: true,
             ..Config::default()
         }
+    }
+
+    #[test]
+    fn native_station_refuses_transmit_and_conflicting_owners_before_open() {
+        use fathom_rig::native::{Model, Options, Port};
+        let mut cfg = Config {
+            native: Some(Options {
+                model: Model::Ic7300,
+                port: Port::Bridge("127.0.0.1:4532".parse().unwrap()),
+                civ_address: None,
+            }),
+            passive_rx: false,
+            ..Config::default()
+        };
+        assert!(matches!(Radio::open(&cfg),Err(e) if e.kind()==io::ErrorKind::PermissionDenied));
+        cfg.passive_rx = true;
+        cfg.manage_rigctld = true;
+        assert!(matches!(Radio::open(&cfg),Err(e) if e.kind()==io::ErrorKind::InvalidInput));
+        cfg.manage_rigctld = false;
+        cfg.rig.backend = Backend::Rigctld {
+            addr: "127.0.0.1:4532".parse().unwrap(),
+        };
+        assert!(Radio::open(&cfg).is_err());
     }
 
     #[test]
