@@ -50,3 +50,5 @@ jobs:
         run: npm run build
       - name: Waterfall palette
         run: npm run test -w @fathom/waterfall
+      - name: Map geometry and station list
+        run: npm run test -w @fathom/map

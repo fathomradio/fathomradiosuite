@@ -6,13 +6,13 @@
 
 Shared foundation for the MIT-licensed Fathom Ham Radio Suite.
 
-This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, the loopback bus, the station daemon, and the shared theme, UI, and waterfall. The operating apps stay in their own repositories.
+This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, the loopback bus, the station daemon, and the shared theme, UI, waterfall, and map. The operating apps stay in their own repositories.
 
 ## Suite
 
 | Repository | Owns |
 | --- | --- |
-| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared Rust crates, the shared UI, theme, and waterfall, `fathom-stationd`, and these docs. |
+| [fathomradio/fathom](https://github.com/fathomradio/fathom) | Shared Rust crates, the shared UI, theme, waterfall, and map, `fathom-stationd`, and these docs. |
 | [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw) | CW only: the multi-channel skimmer and decoder, the local telnet spot server, and the CW desktop shell. |
 | [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem) | The lean HF data modem and TNC transport. Raw TCP `8300` command, `8301` data, `8302` KISS, `8303` native JSON. |
 | [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital) | Human-facing digital QSO and messaging modes, on the modem's host interface. |
@@ -48,6 +48,7 @@ React 19, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix, and L
 | `@fathom/theme` | System, Deep (`data-theme="deep"`), Night, and Daylight, and the design tokens. |
 | `@fathom/ui` | Shared controls and layout tokens. |
 | `@fathom/waterfall` | WebGL2 waterfall. WebGPU is an optional probe with the same history layout. |
+| `@fathom/map` | FathomMap, offline. Maidenhead cells, range and bearing, short and long paths, the greyline, and a keyboard-accessible station list. `@fathom/map/geo` and `@fathom/map/stations` need no DOM. See [its README](packages/map/README.md). |
 
 Themes are System, Deep, Night, and Daylight. The page background token is `--color-abyss`. Deep is the built-in dark palette. Night is red and dim. Daylight is the high-contrast bright-room palette. The GPU waterfall baseline is WebGL2. A software GL renderer is refused. WebGPU is optional and uses the same ring of rows, per-row dB range, and 256-color palette.
 
