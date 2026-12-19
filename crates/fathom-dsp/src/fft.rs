@@ -54,6 +54,8 @@ impl Complex32 {
 pub struct Fft {
     n: usize,
     twiddles: Vec<Complex32>,
+    /// Bit-reversed index of each position, worked out once per plan.
+    reversed: Vec<u32>,
 }
 
 impl Fft {
@@ -66,12 +68,26 @@ impl Fft {
         if n < 2 || !n.is_power_of_two() {
             return Err(DspError::Length);
         }
-        let mut twiddles = Vec::with_capacity(n / 2);
-        for k in 0..n / 2 {
-            let angle = -std::f32::consts::TAU * k as f32 / n as f32;
-            twiddles.push(Complex32::new(angle.cos(), angle.sin()));
+        if u32::try_from(n).is_err() {
+            return Err(DspError::Length);
         }
-        Ok(Self { n, twiddles })
+        // Twiddles are worked out in f64 and rounded once, so a long plan
+        // carries no accumulated phase error.
+        let twiddles = (0..n / 2)
+            .map(|k| {
+                let angle = -std::f64::consts::TAU * k as f64 / n as f64;
+                Complex32::new(angle.cos() as f32, angle.sin() as f32)
+            })
+            .collect();
+        let bits = n.trailing_zeros();
+        let reversed = (0..n as u32)
+            .map(|i| i.reverse_bits() >> (u32::BITS - bits))
+            .collect();
+        Ok(Self {
+            n,
+            twiddles,
+            reversed,
+        })
     }
 
     /// Plan length. A plan is never empty.
@@ -104,14 +120,8 @@ impl Fft {
 
     fn radix2(&self, data: &mut [Complex32], inverse: bool) {
         let n = self.n;
-        let mut j = 0;
-        for i in 1..n {
-            let mut bit = n >> 1;
-            while j & bit != 0 {
-                j ^= bit;
-                bit >>= 1;
-            }
-            j ^= bit;
+        for (i, &j) in self.reversed.iter().enumerate() {
+            let j = j as usize;
             if i < j {
                 data.swap(i, j);
             }
@@ -210,6 +220,45 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(peak, bin);
+    }
+
+    /// The plain sum the transform stands for, in f64.
+    fn dft(input: &[Complex32]) -> Vec<(f64, f64)> {
+        let n = input.len();
+        (0..n)
+            .map(|k| {
+                input
+                    .iter()
+                    .enumerate()
+                    .fold((0.0, 0.0), |(re, im), (t, x)| {
+                        let a = -std::f64::consts::TAU * (k * t % n) as f64 / n as f64;
+                        let (s, c) = a.sin_cos();
+                        let (xr, xi) = (f64::from(x.re), f64::from(x.im));
+                        (re + xr * c - xi * s, im + xr * s + xi * c)
+                    })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn matches_the_plain_sum_at_every_size() {
+        for bits in 1..=11 {
+            let n = 1 << bits;
+            let input: Vec<Complex32> = (0..n)
+                .map(|i| Complex32::new((i as f32 * 0.37).sin(), (i as f32 * 0.11).cos() * 0.5))
+                .collect();
+            let want = dft(&input);
+            let mut got = input.clone();
+            Fft::new(n).unwrap().forward(&mut got);
+            let scale = (n as f64).sqrt();
+            for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+                let err = (f64::from(g.re) - w.0).hypot(f64::from(g.im) - w.1);
+                assert!(
+                    err < 2e-5 * scale * f64::from(bits),
+                    "n {n} bin {k} error {err}"
+                );
+            }
+        }
     }
 
     #[test]

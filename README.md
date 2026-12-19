@@ -28,8 +28,8 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | Crate | Role |
 | --- | --- |
 | `fathom-rig` | CAT: rigctld, Kenwood, dynamically loaded Hamlib, and XML-RPC. PTT watchdog, RAII key guard, release on panic and on signal. Managed `rigctld` is off unless the operator turns it on. |
-| `fathom-audio` | `cpal` device I/O and a lock-free `SpscRing`. The audio callback only pushes or pops the ring. |
-| `fathom-dsp` | Windows, a power-of-two FFT and spectrum helper, FIR design, and a resampler. |
+| `fathom-audio` | `cpal` device I/O and a lock-free `SpscRing`. The audio callback only pushes or pops the ring. An input can open at a chosen rate; samples that did not fit and backend faults (an unplugged device) are reported outside the callback through `StreamHealth`. |
+| `fathom-dsp` | Windows, a power-of-two FFT and spectrum helper, FIR design, and a resampler. FFT plans hold f64-computed twiddles and the bit-reversal order. |
 | `fathom-fec` | Soft-decision K=7 Viterbi (rate 1/2, polynomials 171 and 133). |
 | `fathom-callsign` | Callsign normalization, `cty.dat` DXCC / CQ / ITU lookup, and a loader for a `Master.scp` file the operator supplies. |
 | `fathom-adif` | Lossless ADIF 3.1.8. POTA references are written as `SIG` / `SIG_INFO` and as `POTA_REF` / `MY_POTA_REF`. |
