@@ -91,15 +91,20 @@ fn valid_id(id: &str) -> bool {
 pub enum Saved {
     /// A new contact was stored.
     Inserted(QsoId),
-    /// The key was already stored. Nothing changed. `differs` says the
-    /// stored contact is not the one offered, so the operator should review it.
+    /// The key was already stored and the offer agreed with it, but carried
+    /// fields the stored contact lacked. Those were added; nothing stored was
+    /// changed. WSJT-X sends a contact twice this way: once without the ADIF
+    /// record, once with it and without the frequency.
+    Filled(QsoId),
+    /// The key was already stored. Nothing changed. `differs` says the offer
+    /// disagrees with a stored value, so the operator should review it.
     AlreadyStored { id: QsoId, differs: bool },
 }
 
 impl Saved {
     pub fn id(self) -> QsoId {
         match self {
-            Self::Inserted(id) | Self::AlreadyStored { id, .. } => id,
+            Self::Inserted(id) | Self::Filled(id) | Self::AlreadyStored { id, .. } => id,
         }
     }
 
@@ -113,6 +118,86 @@ pub fn same_contact(stored: &Qso, offered: &Qso) -> bool {
     let mut stored = stored.clone();
     stored.id = offered.id;
     stored == *offered
+}
+
+/// How an offer under a stored key compares with the stored contact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reconcile {
+    /// Nothing new.
+    Same,
+    /// No value disagrees, and the offer fills fields the stored contact
+    /// lacks. The merged contact keeps every stored value.
+    Fills(Box<Qso>),
+    /// A field set on both sides has different values.
+    Conflict,
+}
+
+/// Compare an offer with the stored contact. A field only one side has is
+/// not a conflict.
+pub fn reconcile(stored: &Qso, offered: &Qso) -> Reconcile {
+    if stored.call != offered.call
+        || stored.qso_date != offered.qso_date
+        || stored.time_on != offered.time_on
+    {
+        return Reconcile::Conflict;
+    }
+    let mut merged = stored.clone();
+    let mut filled = false;
+    macro_rules! fields {
+        ($($f:ident),*) => {$(
+            match (&stored.$f, &offered.$f) {
+                (Some(a), Some(b)) if a != b => return Reconcile::Conflict,
+                (None, Some(b)) => {
+                    merged.$f = Some(b.clone());
+                    filled = true;
+                }
+                _ => {}
+            }
+        )*};
+    }
+    fields!(
+        station_call,
+        operator,
+        time_off,
+        band,
+        mode,
+        submode,
+        freq_hz,
+        rst_sent,
+        rst_rcvd,
+        grid,
+        dxcc,
+        state,
+        cqz,
+        ituz,
+        iota,
+        sig,
+        sig_info,
+        my_sig,
+        my_sig_info,
+        comment,
+        name,
+        contest_id,
+        stx,
+        srx,
+        tx_pwr
+    );
+    match (
+        stored.adif_fields.is_empty(),
+        offered.adif_fields.is_empty(),
+    ) {
+        (true, false) => {
+            merged.adif_fields = offered.adif_fields.clone();
+            filled = true;
+        }
+        (false, false) if stored.adif_fields != offered.adif_fields => return Reconcile::Conflict,
+        _ => {}
+    }
+    if filled {
+        Reconcile::Fills(Box::new(merged))
+    } else {
+        Reconcile::Same
+    }
 }
 
 /// The last dial and mode the station reported.
@@ -391,6 +476,38 @@ mod tests {
             SourceKey::fingerprint(&a)
         );
         assert_eq!(SourceKey::for_contact(Some("e1"), &a).as_str(), "event:e1");
+    }
+
+    #[test]
+    fn reconcile_fills_gaps_and_flags_only_real_disagreements() {
+        let (date, time) = utc_from_ms(NOW).unwrap();
+        let mut from_udp = Qso::new(Callsign::parse("K1ABC").unwrap(), date, time);
+        from_udp.freq_hz = Some(14_074_000);
+        from_udp.mode = Some(Mode::parse("FT8"));
+        from_udp.rst_rcvd = Some("+02".into());
+        let mut from_adif = from_udp.clone();
+        from_adif.freq_hz = None;
+        from_adif.grid = Some(Grid::parse("FN31").unwrap());
+        from_adif.adif_fields = vec![crate::AdifField::new("CALL", "K1ABC")];
+
+        let Reconcile::Fills(merged) = reconcile(&from_udp, &from_adif) else {
+            panic!("expected a fill");
+        };
+        assert_eq!(merged.freq_hz, Some(14_074_000), "stored value kept");
+        assert_eq!(merged.grid.as_ref().map(Grid::as_str), Some("FN31"));
+        assert_eq!(merged.adif_fields.len(), 1);
+        assert_eq!(reconcile(&merged, &from_adif), Reconcile::Same);
+        assert_eq!(reconcile(&merged, &from_udp), Reconcile::Same);
+
+        let mut other = from_udp.clone();
+        other.rst_rcvd = Some("-03".into());
+        assert_eq!(reconcile(&from_udp, &other), Reconcile::Conflict);
+        let mut later = from_udp.clone();
+        later.time_on = UtcTime::new(19, 46, 0).unwrap();
+        assert_eq!(reconcile(&from_udp, &later), Reconcile::Conflict);
+        let mut other_record = merged.as_ref().clone();
+        other_record.adif_fields = vec![crate::AdifField::new("CALL", "W1AMXY")];
+        assert_eq!(reconcile(&merged, &other_record), Reconcile::Conflict);
     }
 
     #[test]

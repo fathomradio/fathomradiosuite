@@ -4,7 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::collections::HashMap;
 
 use crate::error::{DomainError, StoreError};
-use crate::handoff::{same_contact, Saved, SourceKey};
+use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::qso::{Qso, QsoId};
 use crate::search::search_tokens;
 use crate::station::StationProfile;
@@ -15,7 +15,10 @@ pub trait LogbookStore: Send {
     fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError>;
     /// Store `qso` unless a contact with `key` is already stored. A replayed
     /// or relayed event therefore leaves one record, and the stored one is
-    /// never overwritten.
+    /// never overwritten. An offer that agrees with the stored contact but has
+    /// fields it lacks fills them ([`Saved::Filled`]). When a value
+    /// disagrees, a store that persists reviews keeps the offer for the
+    /// operator.
     fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError>;
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError>;
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError>;
@@ -75,9 +78,20 @@ impl LogbookStore for MemoryLogbook {
 
     fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
         if let Some(&id) = self.sources.get(key) {
-            let stored = self.get_qso(id)?;
-            let differs = !stored.is_some_and(|s| same_contact(&s, qso));
-            return Ok(Saved::AlreadyStored { id, differs });
+            let Some(stored) = self.get_qso(id)? else {
+                return Ok(Saved::AlreadyStored { id, differs: true });
+            };
+            return Ok(match reconcile(&stored, qso) {
+                Reconcile::Same => Saved::AlreadyStored { id, differs: false },
+                Reconcile::Conflict => Saved::AlreadyStored { id, differs: true },
+                Reconcile::Fills(mut merged) => {
+                    merged.id = Some(id);
+                    if let Some(slot) = self.qsos.iter_mut().find(|q| q.id == Some(id)) {
+                        *slot = *merged;
+                    }
+                    Saved::Filled(id)
+                }
+            });
         }
         let id = self.insert_qso(qso)?;
         self.sources.insert(key.clone(), id);

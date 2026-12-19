@@ -17,5 +17,8 @@ fathomlogger-adif = { workspace = true }
 fathomlogger-core = { workspace = true }
 fathomlogger-ipc = { workspace = true }
 
+[dev-dependencies]
+fathom-ipc.workspace = true
+
 [lints]
 workspace = true

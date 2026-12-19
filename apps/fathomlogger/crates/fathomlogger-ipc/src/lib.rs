@@ -5,9 +5,11 @@
 //! that send one (API 1.2) and stations that do not.
 #![forbid(unsafe_code)]
 
+use std::net::SocketAddr;
+
 use fathomlogger_core::{
-    Band, Callsign, DomainError, Grid, Mode, Qso, RigReading, SourceKey, SpotEvidence, UtcDate,
-    UtcTime,
+    Band, Callsign, DomainError, Grid, Mode, Qso, QsoId, RigReading, Saved, SourceKey,
+    SpotEvidence, StoreError, UtcDate, UtcTime,
 };
 
 pub use fathom_ipc::{
@@ -15,11 +17,61 @@ pub use fathom_ipc::{
 };
 
 pub fn station() -> std::io::Result<StationLink> {
+    station_at(fathom_ipc::ConnectOptions::default().addr)
+}
+
+/// Connect to the station at `addr`, which must be loopback.
+pub fn station_at(addr: SocketAddr) -> std::io::Result<StationLink> {
     fathom_ipc::open(&fathom_ipc::ConnectOptions {
+        addr,
         peer: SuitePeer::FathomLogger,
         client: "fathomlogger".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         ..Default::default()
+    })
+}
+
+/// What [`ingest`] did with one bus event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ingested {
+    /// A new contact went into the log.
+    Stored { id: QsoId, call: String },
+    /// The contact was already in the log. Nothing changed.
+    Replay { id: QsoId, call: String },
+    /// The contact was already in the log, and this copy added fields it
+    /// lacked, such as the ADIF record WSJT-X sends after the contact.
+    Filled { id: QsoId, call: String },
+    /// The contact was already in the log with different content. The stored
+    /// one was kept, and the offer is held for review.
+    HeldForReview { id: QsoId, call: String },
+    /// The notice could not be read as a contact.
+    Rejected { reason: String },
+}
+
+/// Store a `qso_logged` event once, through `save` (normally
+/// `LogbookStore::insert_qso_once` or `LogbookHandle::insert_qso_once`).
+/// Every other event is ignored and returns `None`. Nothing is sent back to
+/// the station.
+pub fn ingest(
+    event: &SuiteEvent,
+    save: impl FnOnce(&SourceKey, &Qso) -> Result<Saved, StoreError>,
+) -> Option<Ingested> {
+    let SuiteEvent::QsoLogged { qso: notice } = event else {
+        return None;
+    };
+    let (qso, key) = match contact(notice) {
+        Ok(found) => found,
+        Err(reason) => return Some(Ingested::Rejected { reason }),
+    };
+    let call = qso.call.as_str().to_string();
+    Some(match save(&key, &qso) {
+        Ok(Saved::Inserted(id)) => Ingested::Stored { id, call },
+        Ok(Saved::Filled(id)) => Ingested::Filled { id, call },
+        Ok(Saved::AlreadyStored { id, differs: false }) => Ingested::Replay { id, call },
+        Ok(Saved::AlreadyStored { id, differs: true }) => Ingested::HeldForReview { id, call },
+        Err(err) => Ingested::Rejected {
+            reason: err.to_string(),
+        },
     })
 }
 
@@ -117,6 +169,44 @@ mod tests {
             event_id: String::new(),
             utc_ms: None,
         }
+    }
+
+    #[test]
+    fn ingest_ignores_other_events_and_reports_each_outcome() {
+        use fathomlogger_core::{LogbookStore, MemoryLogbook};
+        let mut log = MemoryLogbook::new();
+        let hello = SuiteEvent::Fault { text: "x".into() };
+        assert_eq!(ingest(&hello, |_, _| unreachable!()), None);
+        let event = SuiteEvent::QsoLogged { qso: notice("") };
+        let mut save = |k: &SourceKey, q: &Qso| log.insert_qso_once(k, q);
+        let first = ingest(&event, &mut save).unwrap();
+        let Ingested::Stored { id, ref call } = first else {
+            panic!("{first:?}");
+        };
+        assert_eq!(call, "K1ABC");
+        assert_eq!(
+            ingest(&event, &mut save),
+            Some(Ingested::Replay {
+                id,
+                call: "K1ABC".into()
+            })
+        );
+        let mut changed = notice("");
+        changed.rst_rcvd = "-01".into();
+        let changed = SuiteEvent::QsoLogged { qso: changed };
+        assert_eq!(
+            ingest(&changed, &mut save),
+            Some(Ingested::HeldForReview {
+                id,
+                call: "K1ABC".into()
+            })
+        );
+        let mut bad = notice("");
+        bad.call = "?".into();
+        assert!(matches!(
+            ingest(&SuiteEvent::QsoLogged { qso: bad }, &mut save),
+            Some(Ingested::Rejected { .. })
+        ));
     }
 
     #[test]
