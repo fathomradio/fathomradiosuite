@@ -36,13 +36,13 @@ crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
-crates/fathomdigital-modes    catalog and the in-tree channel probe
+crates/fathomdigital-modes    catalog, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `fathomdigital version` and `fathomdigital modes`
+crates/fathomdigital-cli      `version`, `modes` and the receive-only `packet` monitor
 ```
 
-The only in-tree codec is the channel probe (`probe`). It is an aligned 1 kHz tone used to test the traits. It is not an on-air mode and it is not in the catalog.
+The only in-tree audio codec is the channel probe (`probe`). It is an aligned 1 kHz tone used to test the traits. It is not an on-air mode and it is not in the catalog.
 
 ## Build and test
 
@@ -54,6 +54,29 @@ Inspect the catalog and server status locally.
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
 ```
+
+### Packet monitor
+
+`packet` reads KISS frames and prints the AX.25 header and APRS report of each. It never writes to the TNC, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
+
+```bash
+cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/data/aprs-sample.kiss
+```
+
+```text
+N0CALL-9>APZ001,WIDE1-1,WIDE2-1 position 41.50000 -73.00000 FN31mm ±9 m symbol /> "mobile in FN31"
+N0CALL-9>APZ001,WIDE1-1*,WIDE2-1 position 41.50000 -73.00000 FN31mm ±9 m symbol /> "mobile in FN31" (duplicate)
+N0CALL-7>APZ001 position 41.50833 -73.00833 FN31lm ±926 m symbol /- at 171944z "home, two digits blanked"
+N0CALL-3>APZ001,WIDE2-2 position 41.75000 -72.50000 FN31sr ±0.3 m symbol /> "compressed"
+N0CALL-1>APZ001 status "monitoring the local net"
+N0CALL-1>APZ001 message to N0CALL-9 "hello from the hill" (id 12)
+N0CALL-9>APZ001 ack to N0CALL-1 for 12
+N0CALL-5>APZ001 Mic-E report, not decoded yet
+port 0: unreadable frame: address field is incomplete
+frames 8, duplicates 1, unreadable 1, dropped 0
+```
+
+Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
 

@@ -1,9 +1,12 @@
 //! Text interface over the mode catalog.
 //!
 //! `fathomdigital version` prints the workspace version. `fathomdigital modes`
-//! lists every catalog entry. There is no transmit command.
+//! lists every catalog entry. `fathomdigital packet` monitors APRS and
+//! AX.25 from a KISS file or TNC, receive only. There is no transmit command.
 
 #![forbid(unsafe_code)]
+
+pub mod packet;
 
 use std::fmt::Write as _;
 
@@ -21,7 +24,10 @@ pub fn command(args: &[String]) -> Exit {
     match args.first().map(String::as_str) {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
-            stdout: "fathomdigital version\nfathomdigital modes\n".into(),
+            stdout: format!(
+                "fathomdigital version\nfathomdigital modes\n{}",
+                packet::USAGE.replace("usage: ", "")
+            ),
             stderr: String::new(),
         },
         Some("version") | Some("--version") => Exit {
@@ -34,6 +40,21 @@ pub fn command(args: &[String]) -> Exit {
             stdout: mode_table(),
             stderr: String::new(),
         },
+        Some("packet") => {
+            let mut out = Vec::new();
+            match packet::run(&args[1..], &mut out) {
+                Ok(()) => Exit {
+                    code: 0,
+                    stdout: String::from_utf8_lossy(&out).into_owned(),
+                    stderr: String::new(),
+                },
+                Err(e) => Exit {
+                    code: 1,
+                    stdout: String::from_utf8_lossy(&out).into_owned(),
+                    stderr: format!("{e}\n"),
+                },
+            }
+        }
         Some(other) => Exit {
             code: 2,
             stdout: String::new(),

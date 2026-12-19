@@ -62,10 +62,10 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-fec` | CRC-16/ISO-HDLC and the rate-1/2 K=7 code (generators 171 and 133 octal) |
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
-| `fathomdigital-modes` | Static catalog, `open_decoder`, AX.25 FCS, channel probe |
+| `fathomdigital-modes` | Static catalog, `open_decoder`, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version` and `modes` |
+| `fathomdigital-cli` | `version`, `modes`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -128,6 +128,20 @@ The probe is 160 samples at 8 kHz (20 ms). A `1` is a 1 kHz tone at amplitude 0.
 
 Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says when a real tone table replaces them.
 
+## Packet receive
+
+`fathomdigital_modes::packet` is the receive side of FathomPacket. It takes bytes from a KISS TNC and produces reports. It has no audio path: the TNC, or FathomModem's KISS port, does the demodulation. The catalog row `ax25` stays `Planned` until the 1200 baud audio path and a supervised transmit path exist.
+
+| Layer | Source document | What is read |
+| --- | --- | --- |
+| `kiss` | Chepponis and Karn, "The KISS TNC", 1987 | `FEND`/`FESC` framing, port and command nibbles. Parameter frames are skipped. A bad escape or a frame over 2048 bytes is dropped and counted |
+| `ax25` | TAPR AX.25 2.2, 1998 | Destination, source, up to eight digipeaters with the has-been-repeated bit, modulo-8 control, PID. `parse_with_fcs` checks the FCS for frames that still carry it |
+| `aprs` | APRS Protocol Reference 1.0.1, 2000 | Positions (`!`, `=`, `/`, `@`), uncompressed with ambiguity and compressed; status (`>`); messages, acks and rejects (`:`) |
+
+Mic-E, objects, items, raw NMEA and third-party traffic are named and left undecoded, so the station is still listed without a position. An ambiguous position is reported at the centre of the area it names, with `precision_m` half its side. `Receiver` marks a copy of the same source, destination and information heard within 30 s as a duplicate, which is how a digipeated copy shows.
+
+Nothing on this path writes to the TNC. `kiss::encode` and `Frame::encode` exist only to build fixtures. The CLI's `packet --kiss` refuses a non-loopback address through `TncEndpoint`. Transmission, digipeating, APRS-IS and position sharing are separate, opt-in features that do not exist yet.
+
 ## FEC
 
 `fathomdigital-fec` is the small, specified math that more than one mode will share.
@@ -185,6 +199,6 @@ Workspace tests exercise the Rust crates. Desktop packaging will require a syste
 
 ## What this scaffold implements
 
-Implemented and tested: the traits, the catalog metadata, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
+Implemented and tested: the traits, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
 The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, GPU rendering, amateur codecs, Winlink sessions and the Tauri window.
