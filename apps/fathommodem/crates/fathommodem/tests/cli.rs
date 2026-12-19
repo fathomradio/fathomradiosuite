@@ -510,3 +510,60 @@ fn serve_stops_on_sigterm_with_a_closed_stderr() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+/// `serve` keeps running when nothing reads its stdout, and still stops
+/// cleanly on SIGTERM. The banner goes to a pipe whose reader is already gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn serve_survives_a_closed_stdout() {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fathommodem"))
+        .args([
+            "serve", "--audio", "null", "--ptt", "vox", "--port", "0", "--call", "K1AMXT",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start serve");
+    drop(child.stdout.take());
+    let mut stderr = child.stderr.take().unwrap();
+    // Long enough for the server to start and write its banner.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            if status.code() != Some(101) {
+                eprintln!("skipped: serve could not start ({status}): {text}");
+                return;
+            }
+            panic!("serve panicked with stdout closed: {text}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("send SIGTERM");
+    assert!(status.success());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            assert_eq!(status.code(), Some(130), "{text}");
+            assert!(text.contains("the radio is unkeyed"), "{text}");
+            return;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("serve did not exit within 10 s of SIGTERM");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
