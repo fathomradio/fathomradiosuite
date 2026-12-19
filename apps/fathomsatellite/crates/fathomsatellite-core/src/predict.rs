@@ -137,7 +137,7 @@ impl Predictor {
             } else if e0 > 0.0 && e1 <= 0.0 {
                 if let Some(begin) = open.take() {
                     let los = refine(&el, t0, t1, e0)?;
-                    passes.push(self.finish(observer, begin, PassEnd::Lost(los))?);
+                    passes.push(self.finish(observer, begin, PassEnd::Lost(los), step)?);
                 }
             } else if e0 <= 0.0 && e1 <= 0.0 {
                 // A short grazing pass can fit between samples: look for a
@@ -152,6 +152,7 @@ impl Predictor {
                                 observer,
                                 PassStart::Acquired(aos),
                                 PassEnd::Lost(los),
+                                step,
                             )?);
                         }
                     }
@@ -163,7 +164,7 @@ impl Predictor {
             e0 = e1;
         }
         if let Some(begin) = open {
-            passes.push(self.finish(observer, begin, PassEnd::StillVisible(end))?);
+            passes.push(self.finish(observer, begin, PassEnd::StillVisible(end), step)?);
         }
         Ok(PassSearch { passes, warnings })
     }
@@ -173,9 +174,15 @@ impl Predictor {
         observer: &Observer,
         start: PassStart,
         end: PassEnd,
+        step: f64,
     ) -> Result<PredictedPass, PropagationError> {
         let (a, b) = (start.utc(), end.utc());
-        let (peak_utc, _) = maximize(&|t| self.look(observer, t).map(|l| l.elevation_deg), a, b)?;
+        let (peak_utc, _) = highest(
+            &|t| self.look(observer, t).map(|l| l.elevation_deg),
+            a,
+            b,
+            step,
+        )?;
         let peak = self.look(observer, peak_utc)?;
         Ok(PredictedPass {
             catalog_id: self.set.catalog_id(),
@@ -205,6 +212,37 @@ where
         }
     }
     Ok(0.5 * (a + b))
+}
+
+/// The highest point of `f` on [a, b], ends included.
+///
+/// Elevation over a long pass can rise and fall more than once: a satellite
+/// on a high, eccentric orbit seen from mid-latitudes climbs, sags while it
+/// moves slowly near apogee, and climbs again. Sample every `step` seconds,
+/// then refine around the highest sample. A pass cut off at the window edge
+/// may still be rising there, so the ends are candidates too.
+fn highest<F>(f: &F, a: f64, b: f64, step: f64) -> Result<(f64, f64), PropagationError>
+where
+    F: Fn(f64) -> Result<f64, PropagationError>,
+{
+    let samples = ((b - a) / step).ceil().max(1.0) as usize;
+    let mut best = (a, f(a)?);
+    for k in 1..=samples {
+        let t = (a + k as f64 * step).min(b);
+        let v = f(t)?;
+        if v > best.1 {
+            best = (t, v);
+        }
+    }
+    let lo = (best.0 - step).max(a);
+    let hi = (best.0 + step).min(b);
+    if hi - lo > 0.1 {
+        let inner = maximize(f, lo, hi)?;
+        if inner.1 > best.1 {
+            best = inner;
+        }
+    }
+    Ok(best)
 }
 
 /// Golden-section search for the maximum of `f` on [a, b], to 0.1 s.
