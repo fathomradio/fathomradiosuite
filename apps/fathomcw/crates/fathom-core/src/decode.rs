@@ -1508,31 +1508,55 @@ fn flatten_qsb(env: &[f32], rate_hz: f32) -> Vec<f32> {
 /// First and last sample of the keyed carrier, so noise outside the
 /// transmission is not read as extra letters.
 ///
-/// Where the carrier is plainly keyed: from the first to the last run that
-/// stays above 40% of the peak for 30 ms. Noise near the floor rarely does
-/// that, so it marks where the signal starts and stops better than the
-/// looser test that `active_bounds` uses to decide where to look.
+/// Where the carrier is plainly keyed: runs that stay above 40% of the peak
+/// for 30 ms. Noise near the floor rarely does that, so it marks where the
+/// signal starts and stops better than the looser test that `active_bounds`
+/// uses to decide where to look. A narrow look smooths the noise until a
+/// lone hump now and then clears that bar too, so the core starts at the
+/// first run that has [`CORE_RUNS`] runs within [`CORE_SPAN_SEC`], and ends at
+/// the last such run: keying sends one element after another, and noise
+/// humps come one at a time. With too few runs for that, every run counts.
 fn keyed_core(env: &[f32], rate_hz: f32) -> Option<(f32, f32)> {
+    const CORE_RUNS: usize = 3;
+    const CORE_SPAN_SEC: f32 = 1.2;
     let mut sorted = env.to_vec();
     sorted.sort_unstable_by(f32::total_cmp);
     let peak = sorted[(sorted.len() - 1) * 99 / 100].max(1e-6);
     let thresh = peak * 0.40;
     let sustain = ((0.03 * rate_hz) as usize).max(2);
-    let mut first = None;
-    let mut last = 0usize;
+    // Each run that held above the threshold long enough: (start, end).
+    let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut run = 0usize;
     for (i, &sample) in env.iter().enumerate() {
         if sample > thresh {
             run += 1;
-            if run >= sustain {
-                first.get_or_insert(i + 1 - run);
-                last = i + 1;
+            if run == sustain {
+                runs.push((i + 1 - run, i + 1));
+            } else if run > sustain {
+                if let Some(last) = runs.last_mut() {
+                    last.1 = i + 1;
+                }
             }
         } else {
             run = 0;
         }
     }
-    first.map(|first| (first as f32 / rate_hz, last as f32 / rate_hz))
+    let (&(first, _), &(_, last)) = (runs.first()?, runs.last()?);
+    let span = (CORE_SPAN_SEC * rate_hz) as usize;
+    let clustered = |k: usize| {
+        // Some window of CORE_RUNS consecutive runs holding run k spans no more than `span`.
+        (k.saturating_sub(CORE_RUNS - 1)..=k).any(|a| {
+            let b = a + CORE_RUNS - 1;
+            b < runs.len() && runs[b].0.saturating_sub(runs[a].1) <= span
+        })
+    };
+    let start = (0..runs.len()).find(|&k| clustered(k));
+    let end = (0..runs.len()).rev().find(|&k| clustered(k));
+    let (first, last) = match (start, end) {
+        (Some(a), Some(b)) => (runs[a].0, runs[b].1),
+        _ => (first, last),
+    };
+    Some((first as f32 / rate_hz, last as f32 / rate_hz))
 }
 
 /// Drop whole words that lie outside the keyed core. A word that touches the
@@ -2102,5 +2126,25 @@ mod tests {
         let (start, end) = keyed_core(&env, rate).unwrap();
         assert!((start - 1.0).abs() < 0.01, "{start}");
         assert!((end - 2.0).abs() < 0.01, "{end}");
+    }
+
+    #[test]
+    fn keyed_core_ignores_lone_noise_humps_after_the_keying() {
+        let rate = 1000.0f32;
+        let mut env = vec![0.05f32; 6000];
+        // Dits and dahs from 0.5 s to 2.0 s.
+        let mut t = 500;
+        while t < 2000 {
+            let len = if (t / 100) % 3 == 0 { 150 } else { 50 };
+            env[t..t + len].fill(1.0);
+            t += len + 50;
+        }
+        // Noise humps a narrow look lets through, one every second and a half.
+        for at in [3000usize, 4500, 5900] {
+            env[at..at + 40].fill(0.6);
+        }
+        let (start, end) = keyed_core(&env, rate).unwrap();
+        assert!((start - 0.5).abs() < 0.01, "{start}");
+        assert!((end - 2.0).abs() < 0.06, "{end}");
     }
 }
