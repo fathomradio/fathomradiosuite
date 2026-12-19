@@ -32,13 +32,17 @@ impl ApiVersion {
     /// 1.1 adds [`SuiteEvent::CatHealth`](crate::SuiteEvent::CatHealth),
     /// [`SuiteEvent::DiagnosticsRequest`](crate::SuiteEvent::DiagnosticsRequest)
     /// and [`SuiteEvent::Diagnostics`](crate::SuiteEvent::Diagnostics).
-    pub const CURRENT: Self = Self { major: 1, minor: 1 };
+    /// 1.2 adds `event_id` and `utc_ms` to spots and contacts.
+    pub const CURRENT: Self = Self { major: 1, minor: 2 };
 
     /// What a peer speaks when its hello or welcome carries no version.
     pub const ORIGINAL: Self = Self { major: 1, minor: 0 };
 
     /// The first version with CAT health and diagnostics.
     pub const DIAGNOSTICS: Self = Self { major: 1, minor: 1 };
+
+    /// The first version whose spots and contacts carry `event_id` and `utc_ms`.
+    pub const EVENT_IDS: Self = Self { major: 1, minor: 2 };
 
     /// `major.minor`.
     #[must_use]
@@ -259,7 +263,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.1");
+        assert_eq!(current.to_string(), "1.2");
     }
 
     #[test]

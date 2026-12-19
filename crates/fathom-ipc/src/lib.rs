@@ -18,12 +18,14 @@
 //! `fathom-stationd` is the process that listens.
 
 pub mod diag;
+pub mod event;
 pub mod frame;
 pub mod hub;
 pub mod link;
 pub mod wsjtx;
 
 pub use diag::{ApiVersion, CatHealth, ClientReport, LeaseReport, StationReport};
+pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
     AudioDirection, AudioMeta, Bus, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,

@@ -244,7 +244,10 @@ fn a_station_of_another_major_version_is_standalone() {
     let addr = fake_station(Some(ApiVersion::new(2, 0)));
     match connect(addr, &Identity::new(SuitePeer::FathomCw, "cw", "0.1.0")).unwrap() {
         StationLink::Standalone { reason } => {
-            assert!(reason.contains("2.0") && reason.contains("1.1"), "{reason}");
+            assert!(
+                reason.contains("2.0") && reason.contains(&ApiVersion::CURRENT.to_string()),
+                "{reason}"
+            );
         }
         StationLink::Live(_) => panic!("a 2.0 station was accepted"),
     }

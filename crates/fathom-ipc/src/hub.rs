@@ -74,6 +74,14 @@ pub struct SpotNotice {
     pub comment: String,
     /// Who published it.
     pub peer: SuitePeer,
+    /// Stable ID from the publisher, the same on every retry or replay
+    /// (station API 1.2). Empty from 1.0 and 1.1 peers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_id: String,
+    /// UTC of the observation or contact, milliseconds since 1970 (station
+    /// API 1.2). `None` from 1.0 and 1.1 peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_ms: Option<i64>,
 }
 
 /// A contact notice. `adif` is the lossless record when the sender has one.
@@ -95,6 +103,14 @@ pub struct QsoNotice {
     pub rst_rcvd: String,
     /// ADIF record, or empty.
     pub adif: String,
+    /// Stable ID from the publisher, the same on every retry or replay
+    /// (station API 1.2). Empty from 1.0 and 1.1 peers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_id: String,
+    /// UTC of the observation or contact, milliseconds since 1970 (station
+    /// API 1.2). `None` from 1.0 and 1.1 peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_ms: Option<i64>,
 }
 
 /// Which way an audio device runs.
@@ -292,6 +308,8 @@ mod tests {
                 rst_sent: "-06".into(),
                 rst_rcvd: "+02".into(),
                 adif: "<CALL:6>K1AMXT<EOR>".into(),
+                event_id: "0123456789abcdef0123456789abcdef".into(),
+                utc_ms: Some(1_766_000_640_000),
             },
         };
         bus.publish(&event);

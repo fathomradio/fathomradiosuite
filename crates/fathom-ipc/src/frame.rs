@@ -175,7 +175,12 @@ mod tests {
         assert!(matches!(got[0], SuiteEvent::Welcome { api: None, .. }));
         // An old peer reads a new hello: the extra field is ignored by serde.
         let json = serde_json::to_string(&hello()).unwrap();
-        assert!(json.contains(r#""api":{"major":1,"minor":1}"#), "{json}");
+        let want = format!(
+            r#""api":{{"major":{},"minor":{}}}"#,
+            crate::ApiVersion::CURRENT.major,
+            crate::ApiVersion::CURRENT.minor
+        );
+        assert!(json.contains(&want), "{json}");
     }
 
     #[test]
@@ -303,6 +308,8 @@ mod tests {
                     grid: "FN31".into(),
                     comment: "cq".into(),
                     peer: SuitePeer::FathomCw,
+                    event_id: "0123456789abcdef0123456789abcdef".into(),
+                    utc_ms: Some(1_766_000_640_000),
                 },
             },
             SuiteEvent::QsoLogged {
@@ -315,6 +322,8 @@ mod tests {
                     rst_sent: "599".into(),
                     rst_rcvd: "599".into(),
                     adif: "<CALL:6>K1AMXT<EOR>".into(),
+                    event_id: String::new(),
+                    utc_ms: None,
                 },
             },
             SuiteEvent::Audio {

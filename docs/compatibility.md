@@ -9,7 +9,7 @@ Foundation commit `545e5613579bda47d9974db209f182098718f0b4`. It differs from `5
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`), after the next pin | `1.1`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`), after the next pin | `1.2`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 
@@ -55,7 +55,7 @@ cargo run -p fathom-suitecheck -- \
 
 Run this check separately from the Modem workspace tests, which need the default station port free.
 
-**Modem fixture compatibility.** The checker at `7259e11` passes `N0CALL` to three Modem `serve` scenarios. Modem at `a342c3b` reserves that call for `--sim`, so those scenarios stop before testing PTT. For the fake station with null audio, use a checker with an approved fictional fixture such as `K1AMXT`. Keep the station path enabled to exercise the lease and refusal checks.
+**Modem fixture.** Modem reserves `N0CALL` for `--sim`, so the checker passes `K1AMXT` to its `serve` scenarios. Keep the station path enabled to exercise the lease and refusal checks.
 
 Leave out an app path to skip that app. FathomLogger and FathomCW find the station only at `127.0.0.1:7311`, so their checks are skipped while that port is in use. Use release builds for both time-sensitive checks. CW receives its test passband at twice real time, and a debug Modem can miss the ten-second keying deadline. `cargo test -p fathom-suitecheck` runs the scenarios that need no app binary.
 
@@ -75,6 +75,8 @@ Leave out an app path to skip that app. FathomLogger and FathomCW find the stati
 | Modem `--ptt station` with no station | It stops with an error |
 
 Run on Linux x86_64 on 2026-12-18 against the station from this branch, with FathomLogger `b6c6d4e`, FathomCW `07657a7`, and FathomModem `d978c98`. Those apps pin `fathom` at `545e561`. All twelve scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 141 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.3 s after it answered again.
+
+Run again on Linux x86_64 on 2026-12-19 against the station with API 1.2, with FathomLogger `18bb185`, FathomCW `ed1474f`, and FathomModem `ad502c9`, which still speak 1.1. All twelve scenarios passed. One earlier run missed the Modem keying deadline under load, and passed on three reruns. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 1 ms, and the radio was unkeyed 2.5 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
