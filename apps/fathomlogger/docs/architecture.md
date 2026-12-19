@@ -165,6 +165,8 @@ need their own rules before enabling replication.
 
 `qso_sources(source_key, qso_id)` (version 4) maps the identity of a contact that came from another app, or of a saved draft, to its row. See [Spot handoff and replay](#spot-handoff-and-replay).
 
+`user_defs(name, type_indicator, value_spec)` (version 6) keeps the `USERDEFn` declarations from imported headers, one per field name; the first declaration wins. Export writes them back as `USERDEF1`, `USERDEF2` and on, so a user-defined field in a record is still declared. An import that declares a stored name differently says so and keeps the stored one.
+
 `sync_jobs` is the durable copy of `SyncQueue`. The queue assigns ids. The table uses those ids (`INSERT … ON CONFLICT DO UPDATE`) so a restart rebuilds the queue with `SyncQueue::load`.
 
 ## Contest entry

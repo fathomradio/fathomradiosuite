@@ -97,7 +97,9 @@ fn mixed_fields_import_search_and_export_intact() {
     let said = ok(&["export", db, exported]);
     assert!(said.contains("exported 2 contacts"), "{said}");
     let text = std::fs::read_to_string(exported).unwrap();
-    let (_, body) = text.split_once("<EOH>").unwrap();
+    let (header, body) = text.split_once("<EOH>").unwrap();
+    // The user-defined field is declared again, so another program can read it.
+    assert!(header.contains("<USERDEF1:8:N>RIG_TEMP"), "{header}");
     let records: Vec<_> = body
         .split("<EOR>")
         .map(fields)
@@ -127,6 +129,19 @@ fn mixed_fields_import_search_and_export_intact() {
     // The export imports back as the same two contacts.
     let back = ok(&["import", db, exported]);
     assert!(back.contains("0 new, 2 already stored"), "{back}");
+    assert!(!back.contains("declaration"), "{back}");
+
+    // A file that declares the same field differently keeps the first declaration.
+    let other = dir.join("other.adi");
+    std::fs::write(&other, "<USERDEF1:8:S>RIG_TEMP<EOH>").unwrap();
+    let said = ok(&["import", db, other.to_str().unwrap()]);
+    assert!(
+        said.contains("kept the stored declaration of RIG_TEMP"),
+        "{said}"
+    );
+    ok(&["export", db, exported, "--force"]);
+    let text = std::fs::read_to_string(exported).unwrap();
+    assert!(text.contains("<USERDEF1:8:N>RIG_TEMP"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

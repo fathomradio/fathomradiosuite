@@ -54,6 +54,9 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
         text
     })?;
     let logbook = open(db)?;
+    let differ = logbook
+        .add_user_defs(&adif.user_defs())
+        .map_err(|e| format!("{db}: {e}"))?;
     let (mut new, mut filled, mut same, mut held) = (0, 0, 0, 0);
     for qso in &qsos {
         match logbook
@@ -77,6 +80,12 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
     if held > 0 {
         text.push_str(&format!(
             ", {held} held because they differ from the stored contact (see `fathomlogger review {db}`)"
+        ));
+    }
+    if !differ.is_empty() {
+        text.push_str(&format!(
+            "; kept the stored declaration of {}",
+            differ.join(", ")
         ));
     }
     Ok(text)
@@ -125,8 +134,9 @@ pub fn export(args: Vec<String>) -> Result<String, String> {
     }
     let logbook = open(db)?;
     let qsos = logbook.contacts().map_err(|e| format!("{db}: {e}"))?;
+    let defs = logbook.user_defs().map_err(|e| format!("{db}: {e}"))?;
     logbook.shutdown();
-    let text = fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION")));
+    let text = fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs));
     // Write beside the target and rename, so a failed write never leaves half a log.
     let partial = format!("{file}.partial");
     fs::write(&partial, text).map_err(|e| format!("{partial}: {e}"))?;

@@ -3,6 +3,7 @@ use std::thread::{self, JoinHandle};
 
 use std::collections::HashMap;
 
+use crate::adif_field::UserDef;
 use crate::error::{DomainError, StoreError};
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::qso::{Qso, QsoId};
@@ -26,6 +27,24 @@ pub trait LogbookStore: Send {
     fn contacts(&self) -> Result<Vec<Qso>, StoreError>;
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError>;
     fn default_profile(&self) -> Result<Option<StationProfile>, StoreError>;
+    /// User-defined field declarations from imported files, in the order first seen.
+    fn user_defs(&self) -> Result<Vec<UserDef>, StoreError>;
+    /// Keep each declaration whose name is new. A name already stored keeps its
+    /// first declaration; the names whose offered declaration differs are returned.
+    fn add_user_defs(&mut self, defs: &[UserDef]) -> Result<Vec<String>, StoreError>;
+}
+
+/// Add `defs` to `stored` the way [`LogbookStore::add_user_defs`] does.
+fn merge_user_defs(stored: &mut Vec<UserDef>, defs: &[UserDef]) -> Vec<String> {
+    let mut differ = Vec::new();
+    for def in defs {
+        match stored.iter().find(|have| have.name == def.name) {
+            Some(have) if have != def => differ.push(def.name.clone()),
+            Some(_) => {}
+            None => stored.push(def.clone()),
+        }
+    }
+    differ
 }
 
 /// In-memory store used by tests and by anything that does not need FTS5.
@@ -36,6 +55,7 @@ pub struct MemoryLogbook {
     qsos: Vec<Qso>,
     profiles: Vec<StationProfile>,
     sources: HashMap<SourceKey, QsoId>,
+    user_defs: Vec<UserDef>,
     next_qso: i64,
     next_profile: i64,
 }
@@ -173,6 +193,14 @@ impl LogbookStore for MemoryLogbook {
                 }
             }))
     }
+
+    fn user_defs(&self) -> Result<Vec<UserDef>, StoreError> {
+        Ok(self.user_defs.clone())
+    }
+
+    fn add_user_defs(&mut self, defs: &[UserDef]) -> Result<Vec<String>, StoreError> {
+        Ok(merge_user_defs(&mut self.user_defs, defs))
+    }
 }
 
 enum Job {
@@ -203,6 +231,13 @@ enum Job {
     SaveProfile {
         profile: Box<StationProfile>,
         ack: Sender<Result<i64, StoreError>>,
+    },
+    UserDefs {
+        ack: Sender<Result<Vec<UserDef>, StoreError>>,
+    },
+    AddUserDefs {
+        defs: Vec<UserDef>,
+        ack: Sender<Result<Vec<String>, StoreError>>,
     },
     Shutdown,
 }
@@ -272,6 +307,24 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// User-defined field declarations, for an export header.
+    pub fn user_defs(&self) -> Result<Vec<UserDef>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::UserDefs { ack })?;
+        recv(rx)
+    }
+
+    /// Keep the declarations from an imported header. Returns the names whose
+    /// declaration differs from the one already stored.
+    pub fn add_user_defs(&self, defs: &[UserDef]) -> Result<Vec<String>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::AddUserDefs {
+            defs: defs.to_vec(),
+            ack,
+        })?;
+        recv(rx)
+    }
+
     pub fn shutdown(mut self) {
         let _ = self.tx.send(Job::Shutdown);
         if let Some(handle) = self.join.take() {
@@ -332,6 +385,12 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::SaveProfile { profile, ack } => {
                 let _ = ack.send(store.save_profile(&profile));
+            }
+            Job::UserDefs { ack } => {
+                let _ = ack.send(store.user_defs());
+            }
+            Job::AddUserDefs { defs, ack } => {
+                let _ = ack.send(store.add_user_defs(&defs));
             }
         }
     }
