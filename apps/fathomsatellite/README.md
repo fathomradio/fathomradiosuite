@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSatellite" height="56"></h1>
 
-Check the visibility interval and received frequency of a supplied satellite pass. This offline CLI uses times and a radial speed that you provide. Orbit propagation, live tracking and radio control are planned.
+Predict satellite passes from orbital elements you supply, and check the received frequency of a pass. Everything runs offline. Live tracking and radio control are planned.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -17,6 +17,19 @@ Offline preview | Visible | downlink 145802432 Hz
 ```
 
 Times are acquisition, loss and observation in Unix seconds. The supplied 145.8 MHz carrier shifts upward because the satellite is approaching at 5,000 m/s. The example uses synthetic inputs. Run `fathomsatellite --help` for the argument order. Invalid requests exit with code 2 and write diagnostics to stderr.
+
+### Predict passes
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- passes examples/iss-2008.tle 41.5 -73 0 1222000000 12 10 --clock-uncertainty 0.5
+```
+
+```text
+ISS (ZARYA) 25544 | 1 passes
+  AOS 2008-09-21T23:17:33Z az 216 | max 2008-09-21T23:20:24Z el 49.0 az 140 | LOS 2008-09-21T23:23:16Z az 064
+```
+
+The arguments are the elements file, the observer's latitude, longitude and height in metres, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the centre of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text or, with a `.json` name, OMM JSON. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. Nothing is downloaded. You choose when elements are refreshed.
 
 ## Verify
 

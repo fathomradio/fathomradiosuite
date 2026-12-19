@@ -1,6 +1,6 @@
 # FathomSatellite architecture
 
-FathomSatellite owns orbital predictions and pass operation. A portable operator can plan from saved data without connecting to a station. The first milestone accepts a supplied visibility interval and radial speed. It makes no prediction about an actual spacecraft.
+FathomSatellite owns orbital predictions and pass operation. A portable operator can plan from saved data without connecting to a station. The preview accepts a supplied visibility interval and radial speed. Pass prediction imports elements the operator supplies and propagates them offline.
 
 ## Implemented boundary
 
@@ -14,6 +14,20 @@ preview arguments -> fathomsatellite-cli -> fathomsatellite-core -> text
 The CLI parses signed Unix seconds in UTC, unsigned carrier Hz and signed radial speed in whole metres per second. The library has no I/O or system clock. Pass intervals include acquisition and exclude loss of signal. The selector skips ended passes and returns the earliest acquisition still relevant, with earlier loss breaking ties. An empty schedule returns no pass. Visibility describes the supplied interval only.
 
 Positive range rate means increasing distance. The preview computes the first-order received carrier as nominal Hz times (1 − range rate / 299792458), rounded to the nearest Hz. Integer intermediates prevent rounding at intermediate steps. The 12 km/s bound limits the preview to Earth satellite examples. The calculation excludes transponder translation, station calibration and relativistic effects. It must never be used as an uplink command.
+
+## Pass prediction
+
+```text
+TLE or OMM text -> import_tle / import_omm_json -> ElementSet (source, import time, epoch)
+                                                   |
+Observer (WGS84, mask) + UTC window -> Predictor::passes -> PassSearch (passes, warnings)
+```
+
+- **Import.** TLE checksums are verified and OMM uses the CCSDS JSON keys. A bad record is reported with its line or record number, and the remaining records are kept. Each set records the operator's source label and the caller-supplied import time. A content digest is not stored yet.
+- **Propagation.** The [`sgp4`](https://crates.io/crates/sgp4) crate (MIT) runs in AFSPC compatibility mode with WGS72 constants. Published mean elements are fitted with that model. Output is TEME in km and km/s. Tests match the published verification vectors from Vallado et al., "Revisiting Spacetrack Report #3" (AIAA 2006-6753), to 0.1 m. A propagation failure is an error and never falls back to an earlier position.
+- **Frames.** TEME is rotated to Earth-fixed coordinates with the IAU 1982 GMST, tested against Vallado's example 3-5. The rotation also corrects velocity for Earth's rotation. Polar motion and UT1−UTC are ignored. The observer is WGS84 geodetic. Range rate is positive when the satellite recedes.
+- **Search.** Elevation is sampled every 20 s, and mask crossings are refined by bisection to 10 ms. The peak is found by golden-section search. Local maxima just below the mask are checked again, so a grazing pass between samples is still found. A pass already above the mask when the window opens is `AlreadyVisible`. A pass still above it when the window closes is `StillVisible`. An empty result means no pass.
+- **Warnings.** Elements up to 3 days old are fresh, 3 to 14 days are aging, and older sets are stale. An epoch more than a day in the future is flagged, because it suggests a wrong clock or wrong data. An unknown clock, or one less accurate than 1 s, is flagged too.
 
 ## Planned data flow
 
