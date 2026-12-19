@@ -2,7 +2,7 @@
 
 Check the visibility interval and received frequency of a supplied satellite pass. This offline CLI uses times and a radial speed that you provide. Orbit propagation, live tracking and radio control are planned.
 
-Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](AGENTS.md).
+Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
 ## Try it
 

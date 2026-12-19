@@ -1,7 +1,7 @@
-# Contribution workflow
+# FathomSatellite
 
-Read the architecture and roadmap in docs before changing behavior. Open or find a tracking issue before coding. Cross-link work in other suite repositories. Update the issue with decisions, test results and outstanding work before handoff.
+Start with the [tracking issue and clean-room rules](CONTRIBUTING.md#workflow). Keep pass calculations in `crates/fathomsatellite-core` and argument handling in `crates/fathomsatellite-cli`. Test pass boundaries and both signs of radial speed with fixed timestamps.
 
-Work on a topic branch. Run the checks in README.md, test the CLI example and review the diff. Open a ready-for-review pull request against main after verification. Link the issue, describe behavior and list tests, operating system and untested hardware. Leave merging to the maintainer.
+Run previews and tests offline without hardware. Never use a predicted downlink as an uplink command. The station owner controls radio access, motion and transmission.
 
-Use original MIT-compatible implementations from documented specifications. Keep fixtures synthetic or redistributable. Reuse the shared station API, UI, map and DSP contracts when available. Keep local use independent of network services. Never access hardware from a preview or test. Keep radio, motion and transmit authority with the station owner.
+Run the [workspace checks](README.md#verify) and compare the [CLI example](README.md#try-it) with its expected output before opening a PR.
