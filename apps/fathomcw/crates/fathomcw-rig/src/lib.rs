@@ -30,6 +30,7 @@ mod watch;
 // flrig speaks the suite's XML-RPC CAT dialect.
 use fathom_rig::xmlrpc as flrig;
 
+pub use fathom_rig::models::search_models;
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 pub use rigctld::{RigModel, RigctldConfig, RigctldManager, RigctldStatus};
 pub use watch::{CatSnapshot, CatWatch};
@@ -59,36 +60,6 @@ pub fn radio_models(rigctld_path: &str) -> (Vec<RigModel>, String) {
         None => "Hamlib library".into(),
     };
     (hamlib_models(), source)
-}
-
-/// Rows of `models` matching every word of `query` (maker, model or number),
-/// ignoring case and punctuation, so "ic7300" finds "IC-7300".
-#[must_use]
-pub fn search_models<'a>(models: &'a [RigModel], query: &str) -> Vec<&'a RigModel> {
-    fn flat(text: &str) -> String {
-        text.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|ch| ch.to_ascii_lowercase())
-            .collect()
-    }
-    let words: Vec<String> = query
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect();
-    models
-        .iter()
-        .filter(|row| {
-            let hay = format!("{} {} {}", row.maker, row.model, row.id).to_ascii_lowercase();
-            let bare = flat(&hay);
-            let id = row.id.to_string();
-            words.iter().all(|word| {
-                id == *word || hay.contains(word.as_str()) || {
-                    let word = flat(word);
-                    !word.is_empty() && bare.contains(&word)
-                }
-            })
-        })
-        .collect()
 }
 
 /// A CAT endpoint that is not specific to one SDR application.

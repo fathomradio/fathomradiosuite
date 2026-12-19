@@ -11,12 +11,13 @@
 
 // Shared with the suite's rig crate, so a device or a program name means
 // the same thing in every app.
-pub use fathom_rig::rigctld::{is_network_device, program_name};
+pub use fathom_rig::models::{list_models, parse_model_list, RigModel};
+pub use fathom_rig::rigctld::{find_rigctld, is_network_device, program_name, rigctld_version};
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -27,142 +28,6 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1:4532";
 
 /// How many stderr lines the CAT panel keeps.
 const LOG_LINES: usize = 40;
-
-/// One radio model from the installed Hamlib.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct RigModel {
-    pub id: u32,
-    pub maker: String,
-    pub model: String,
-    pub version: String,
-    /// Hamlib's backend status: Stable, Beta, Alpha, Untested, Buggy, New.
-    pub status: String,
-}
-
-const STATUS_WORDS: [&str; 6] = ["Stable", "Beta", "Alpha", "Untested", "Buggy", "New"];
-
-/// Parse the model table that `rigctl -l` / `rigctld -l` print.
-///
-/// The column set changed between Hamlib releases (a Macro column was added
-/// in 4.x, older releases have narrower columns), and long names can push a
-/// row out of line with the header. So each row is read from both ends: the
-/// number first, then status and version from the right (with the macro
-/// name, when present, after the status), and what is left between them is
-/// the maker and model, split at the header's Model column when the row
-/// lines up with it and at the first run of two spaces otherwise. Lines that
-/// are not model rows (backend start-up chatter, blank lines) are skipped.
-#[must_use]
-pub fn parse_model_list(text: &str) -> Vec<RigModel> {
-    let mut model_col: Option<usize> = None;
-    let mut rows = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim_end_matches('\r');
-        if line.contains("Mfg") && line.contains("Model") {
-            model_col = line.find("Model");
-            continue;
-        }
-        if let Some(row) = parse_model_row(line, model_col) {
-            rows.push(row);
-        }
-    }
-    rows.sort_by_key(|row| row.id);
-    rows.dedup_by_key(|row| row.id);
-    rows
-}
-
-fn parse_model_row(line: &str, model_col: Option<usize>) -> Option<RigModel> {
-    let trimmed = line.trim_start();
-    let lead = line.len() - trimmed.len();
-    let id_end = trimmed.find(char::is_whitespace)?;
-    let id: u32 = trimmed[..id_end].parse().ok()?;
-    let tokens: Vec<(usize, &str)> = token_spans(line);
-    if tokens.len() < 4 {
-        return None;
-    }
-    // The status word is the last token, or the one before a macro name.
-    let status_at = tokens.iter().rposition(|(_, word)| {
-        STATUS_WORDS
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(word))
-    })?;
-    if status_at + 2 < tokens.len() || status_at < 3 {
-        return None;
-    }
-    let (version_start, version) = tokens[status_at - 1];
-    if !version.chars().any(|ch| ch.is_ascii_digit()) {
-        return None;
-    }
-    let middle_start = lead + id_end;
-    let middle = &line[middle_start..version_start];
-    let (maker, model) = split_maker_model(
-        middle,
-        model_col.map(|col| col.saturating_sub(middle_start)),
-    )?;
-    Some(RigModel {
-        id,
-        maker,
-        model,
-        version: version.to_string(),
-        status: canonical_status(tokens[status_at].1),
-    })
-}
-
-fn token_spans(line: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut start = None;
-    for (at, ch) in line.char_indices() {
-        if ch.is_whitespace() {
-            if let Some(begin) = start.take() {
-                out.push((begin, &line[begin..at]));
-            }
-        } else if start.is_none() {
-            start = Some(at);
-        }
-    }
-    if let Some(begin) = start {
-        out.push((begin, &line[begin..]));
-    }
-    out
-}
-
-fn split_maker_model(middle: &str, model_col: Option<usize>) -> Option<(String, String)> {
-    if let Some(col) = model_col {
-        let lines_up = col > 0
-            && col < middle.len()
-            && middle.is_char_boundary(col)
-            && middle.as_bytes()[col - 1] == b' '
-            && middle.as_bytes()[col] != b' ';
-        if lines_up {
-            let maker = middle[..col].trim();
-            let model = middle[col..].trim();
-            if !maker.is_empty() && !model.is_empty() {
-                return Some((maker.to_string(), model.to_string()));
-            }
-        }
-    }
-    let text = middle.trim();
-    if text.is_empty() {
-        return None;
-    }
-    if let Some(gap) = text.find("  ") {
-        return Some((
-            text[..gap].trim().to_string(),
-            text[gap..].trim().to_string(),
-        ));
-    }
-    match text.split_once(' ') {
-        Some((maker, model)) => Some((maker.to_string(), model.trim().to_string())),
-        None => Some((text.to_string(), text.to_string())),
-    }
-}
-
-fn canonical_status(word: &str) -> String {
-    STATUS_WORDS
-        .iter()
-        .find(|known| known.eq_ignore_ascii_case(word))
-        .map_or_else(|| word.to_string(), |known| (*known).to_string())
-}
 
 /// What a rigctld is told about the radio and where to listen.
 ///
@@ -430,107 +295,6 @@ fn is_rigctld(path: &Path) -> bool {
     lower == "rigctld" || lower == "rigctld.exe"
 }
 
-/// Find rigctld: the operator's path, then `FATHOM_RIGCTLD`, then a copy
-/// shipped beside Fathom, then `PATH`, then the usual install folders. A
-/// program is used only if it is named rigctld and says it is Hamlib's.
-pub fn find_rigctld(chosen: &str) -> Result<PathBuf, String> {
-    let chosen = chosen.trim();
-    if !chosen.is_empty() {
-        return checked_program(Path::new(chosen));
-    }
-    if let Ok(env) = std::env::var("FATHOM_RIGCTLD") {
-        if !env.trim().is_empty() {
-            return checked_program(Path::new(env.trim()));
-        }
-    }
-    let name = program_name();
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            dirs.push(dir.to_path_buf());
-            dirs.push(dir.join("hamlib"));
-            dirs.push(dir.join("../Resources"));
-        }
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&path));
-    }
-    dirs.extend(install_dirs());
-    dirs.into_iter()
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file() && rigctld_version(candidate).is_ok())
-        .ok_or_else(|| not_found_message().to_string())
-}
-
-fn checked_program(path: &Path) -> Result<PathBuf, String> {
-    if !is_rigctld(path) {
-        return Err(format!(
-            "{} is not rigctld; only rigctld can be started",
-            path.display()
-        ));
-    }
-    if !path.is_file() {
-        return Err(format!("rigctld not found at {}", path.display()));
-    }
-    rigctld_version(path)?;
-    Ok(path.to_path_buf())
-}
-
-/// Hamlib's rigctld prints `rigctld Hamlib 4.6.2 ...` (4.5 releases print
-/// `rigctl Hamlib ...`).
-fn is_hamlib_version_line(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with("rigctld Hamlib ") || line.starts_with("rigctl Hamlib ")
-}
-
-fn not_found_message() -> &'static str {
-    if cfg!(windows) {
-        "rigctld not found. Install Hamlib for Windows, or set the path to rigctld.exe."
-    } else if cfg!(target_os = "macos") {
-        "rigctld not found. Install Hamlib (for example: brew install hamlib), or set the path to rigctld."
-    } else {
-        "rigctld not found. Install your distribution's Hamlib utilities (libhamlib-utils or hamlib), or set the path to rigctld."
-    }
-}
-
-fn install_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if cfg!(windows) {
-        for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-            let Some(root) = std::env::var_os(var) else {
-                continue;
-            };
-            let root = PathBuf::from(root);
-            if let Ok(entries) = std::fs::read_dir(&root) {
-                let mut found: Vec<PathBuf> = entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| {
-                        path.file_name()
-                            .and_then(|name| name.to_str())
-                            .is_some_and(|name| name.to_ascii_lowercase().starts_with("hamlib"))
-                    })
-                    .map(|path| path.join("bin"))
-                    .collect();
-                // Newest release folder first.
-                found.sort();
-                found.reverse();
-                dirs.extend(found);
-            }
-        }
-    } else {
-        for dir in [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/opt/local/bin",
-            "/usr/bin",
-        ] {
-            dirs.push(PathBuf::from(dir));
-        }
-    }
-    dirs
-}
-
 fn command(program: &Path) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
@@ -542,40 +306,6 @@ fn command(program: &Path) -> Command {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
-}
-
-/// First line of `rigctld --version`. An error unless it is Hamlib's rigctld.
-pub fn rigctld_version(program: &Path) -> Result<String, String> {
-    let out = command(program)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|err| format!("{}: {err}", program.display()))?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let first = text.lines().map(str::trim).find(|line| !line.is_empty());
-    match first {
-        Some(line) if is_hamlib_version_line(line) => Ok(line.to_string()),
-        _ => Err(format!(
-            "{} is not Hamlib's rigctld (its --version does not say so); only rigctld can be started",
-            program.display()
-        )),
-    }
-}
-
-/// The installed Hamlib's radio list, from `rigctld -l`.
-pub fn list_models(program: &Path) -> Result<Vec<RigModel>, String> {
-    let out = command(program)
-        .arg("-l")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|err| format!("{}: {err}", program.display()))?;
-    let models = parse_model_list(&String::from_utf8_lossy(&out.stdout));
-    if models.is_empty() {
-        return Err(format!("{} -l listed no radios", program.display()));
-    }
-    Ok(models)
 }
 
 /// What is on a NET rigctl address right now.
@@ -1107,7 +837,11 @@ impl RigctldManager {
         let mut child = match child {
             Ok(child) => child,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return RunEnd::Fatal(not_found_message().into());
+                // find_rigctld's message says how to install Hamlib here.
+                let reason = find_rigctld("")
+                    .err()
+                    .unwrap_or_else(|| format!("could not start {}: {err}", program.display()));
+                return RunEnd::Fatal(reason);
             }
             Err(err) => {
                 return RunEnd::Fatal(format!("could not start {}: {err}", program.display()))
@@ -1894,18 +1628,6 @@ mod tests {
         assert!(shared.listen_addr().is_ok());
         assert!(shared.network_warning().unwrap().contains("no password"));
         assert_eq!(config("127.0.0.1:4532", false).network_warning(), None);
-    }
-
-    #[test]
-    fn only_hamlib_version_lines_count() {
-        assert!(is_hamlib_version_line(
-            "rigctld Hamlib 4.6.2 2025-01-01T00:00:00Z SHA=abc"
-        ));
-        assert!(is_hamlib_version_line(
-            "rigctl Hamlib 4.5.5 Apr 05 11:43:08Z 2023"
-        ));
-        assert!(!is_hamlib_version_line("sleep (GNU coreutils) 9.4"));
-        assert!(!is_hamlib_version_line("rigctld 1.0"));
     }
 
     #[test]

@@ -278,7 +278,7 @@ mod tests {
             let old = dir.join(format!("fathom.{n}.log"));
             let size = std::fs::metadata(&old).unwrap().len();
             assert!(
-                size >= MAX_BYTES && size < MAX_BYTES + 4096 + 1,
+                (MAX_BYTES..MAX_BYTES + 4096 + 1).contains(&size),
                 "{n}: {size}"
             );
         }
