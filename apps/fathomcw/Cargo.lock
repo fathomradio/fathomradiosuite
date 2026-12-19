@@ -530,7 +530,7 @@ checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "thiserror 1.0.69",
 ]
@@ -538,10 +538,10 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "fathom-ipc",
- "fathom-rig 0.1.0 (git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4)",
+ "fathom-rig 0.1.0 (git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d)",
 ]
 
 [[package]]
@@ -558,7 +558,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "serde",
  "serde_json",
@@ -568,7 +568,7 @@ dependencies = [
 [[package]]
 name = "fathom-pskreporter"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "fathom-callsign",
  "serde",
@@ -589,7 +589,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=545e5613579bda47d9974db209f182098718f0b4#545e5613579bda47d9974db209f182098718f0b4"
+source = "git+https://github.com/fathomradio/fathom?rev=6b8192bb9f71e1d7cae0082285841122c60b838d#6b8192bb9f71e1d7cae0082285841122c60b838d"
 dependencies = [
  "libc",
  "libloading",

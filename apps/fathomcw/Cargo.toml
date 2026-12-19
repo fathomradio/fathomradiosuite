@@ -22,10 +22,10 @@ license = "MIT"
 # src-tauri is outside this workspace and reaches them through its path
 # dependencies.
 [workspace.dependencies]
-fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
-fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "545e5613579bda47d9974db209f182098718f0b4" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "6b8192bb9f71e1d7cae0082285841122c60b838d" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "6b8192bb9f71e1d7cae0082285841122c60b838d" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "6b8192bb9f71e1d7cae0082285841122c60b838d" }
+fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "6b8192bb9f71e1d7cae0082285841122c60b838d" }
 
 [profile.release]
 lto = "thin"

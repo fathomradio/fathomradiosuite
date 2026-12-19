@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
-use fathom_ipc::SpotNotice;
+use fathom_ipc::{new_event_id, utc_now_ms, SpotNotice};
 
 /// The station's default loopback address, `127.0.0.1:7311`.
 #[must_use]
@@ -68,6 +68,8 @@ pub fn notice(spot: &Spot) -> Option<SpotNotice> {
         grid: String::new(),
         comment,
         peer: SuitePeer::FathomCw,
+        event_id: String::new(),
+        utc_ms: None,
     })
 }
 
@@ -91,9 +93,13 @@ impl StationSpots {
     }
 
     /// Queue the spots that may go on the bus. Spots are dropped when the
-    /// queue is full.
+    /// queue is full. Each one is a new observation, so it gets a fresh event
+    /// id and the time it was offered (station API 1.2); a logger that sees
+    /// the same notice again after a reconnect stores it once.
     pub fn offer(&self, spots: &[Spot]) {
-        for spot in spots.iter().filter_map(notice) {
+        for mut spot in spots.iter().filter_map(notice) {
+            spot.event_id = new_event_id();
+            spot.utc_ms = Some(utc_now_ms());
             if let Err(TrySendError::Disconnected(_)) = self.tx.try_send(spot) {
                 return;
             }
@@ -225,6 +231,7 @@ mod tests {
         session
             .send(&SuiteEvent::Welcome {
                 version: fathom_ipc::VERSION.into(),
+                api: Some(fathom_ipc::ApiVersion::CURRENT),
             })
             .unwrap();
         let event = session.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -232,6 +239,8 @@ mod tests {
             panic!("expected a spot, got {event:?}");
         };
         assert_eq!(spot.call, "K1AMXT");
+        assert_eq!(spot.event_id.len(), 32, "{spot:?}");
+        assert!(spot.utc_ms.is_some_and(|ms| ms > 1_700_000_000_000));
     }
 
     #[test]
