@@ -1,5 +1,5 @@
 //! Validate virtual receivers against the usable bandwidth of a complex I/Q
-//! source, and read timestamped I/Q recordings as blocks.
+//! source, and read and write timestamped I/Q recordings.
 //!
 //! Everything here is receive-only. Nothing opens a device or sends a
 //! command to one.
@@ -8,11 +8,13 @@ mod fanout;
 mod recording;
 mod samples;
 mod stream;
+mod writer;
 
 pub use fanout::{Delivery, Fanout, Subscriber};
-pub use recording::{parse_utc, Datatype, MetaError, Recording, Segment};
-pub use samples::{decode, Iq};
+pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
+pub use samples::{decode, encode, Iq};
 pub use stream::{Block, BlockReader, StreamError};
+pub use writer::{RecordingWriter, Tuning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capture {
