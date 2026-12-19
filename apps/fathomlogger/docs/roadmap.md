@@ -19,6 +19,8 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomlogger/is
 
 ## Suite milestones
 
+Track the [logging and hunting acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 69 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
 
 Local phases describe product development. Suite waves describe integration across apps. Start identity work in Phase 1 and handoff in Phase 2. Use the [multi-operator acceptance tests](#multi-operator-pota-and-club-stations) for Waves 7 and 8.
