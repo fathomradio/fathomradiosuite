@@ -13,6 +13,8 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/i
 
 ## Suite milestones
 
+Track the [digital operating acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 56 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
 
 Track [foundation adoption](https://github.com/fathomradio/fathomdigital/issues/5). The [modes roadmap](modes-roadmap.md) retains codec order and golden-vector requirements.
