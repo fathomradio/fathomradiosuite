@@ -35,6 +35,8 @@ Every capture segment is a new tuning epoch. `BlockReader` returns blocks that n
 
 Integer samples count as clipped at the full-scale code: 0 or 255 for `cu8`, and the type limits for signed integers. Float samples count as clipped at or beyond ±1.0. `Fanout` gives each consumer its own bounded queue. A consumer that falls behind loses its oldest blocks, then receives a single `Gap` with the dropped block and sample counts. Other consumers and capture are unaffected. When the source ends, each consumer drains its queue and then receives `Ended` once.
 
+`negotiate` matches a client's version range, payload, optional sample rate and queue size against a source's offer. It picks the highest common version or returns the reason there is none. A request selects only what the client receives and carries no device control. `Continuity` follows the blocks one client receives. It reports a first block, a continuation, a retune to a new epoch, missing samples in the same epoch, a flagged discontinuity, or a stale block that repeats or rewinds samples already seen.
+
 Live RTL-SDR input is not implemented yet. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
 
 ## Virtual receivers

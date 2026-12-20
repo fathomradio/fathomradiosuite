@@ -1,11 +1,13 @@
 //! Validate virtual receivers against the usable bandwidth of a complex I/Q
 //! source, turn passbands into audio, scan memories with measured signal
-//! detection, and read and write timestamped I/Q recordings.
+//! detection, read and write timestamped I/Q recordings, and negotiate
+//! versioned streams for local clients.
 //!
 //! Everything here is receive-only. Nothing opens a device or sends a
 //! command to one.
 
 mod fanout;
+mod negotiate;
 mod receiver;
 mod recording;
 mod samples;
@@ -14,6 +16,10 @@ mod stream;
 mod writer;
 
 pub use fanout::{Delivery, Fanout, Subscriber};
+pub use negotiate::{
+    negotiate, Agreement, Continuity, NegotiationError, Payload, Step, StreamOffer, StreamRequest,
+    MAX_QUEUE_BLOCKS, STREAM_VERSIONS,
+};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use samples::{decode, encode, Iq};
