@@ -2,7 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
-import type { Backend, Check, Info, Row } from "./api.ts"
+import { profileFields, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -434,11 +434,7 @@ export function App({ backend }: { backend: Backend }) {
             ))}
           </div>
           <h3 className="mb-2 text-sm font-medium">Station</h3>
-          <p className="mb-6 text-sm text-muted">
-            {info?.profile
-              ? `${info.profile.call}${info.profile.grid ? `, ${info.profile.grid}` : ""}${info.profile.powerW ? `, ${info.profile.powerW} W` : ""}${info.profile.activity ? `, ${info.profile.activity}` : ", at home"}`
-              : "No station profile. Set one with: fathomlogger profile DB --call CALL"}
-          </p>
+          <ProfileForm backend={backend} profile={info?.profile ?? null} onSaved={setInfo} />
           <h3 className="mb-2 text-sm font-medium">Radio</h3>
           <p className="mb-6 text-sm text-muted">
             {!bus.connected
@@ -615,6 +611,102 @@ function SpotPane({
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * The station profile in the settings drawer. Saving checks every value in
+ * the logbook first; a refused value leaves the stored profile as it was.
+ * Contacts already logged keep the profile they were signed with.
+ */
+function ProfileForm({
+  backend,
+  profile,
+  onSaved,
+}: {
+  backend: Backend
+  profile: Profile | null
+  onSaved: (info: Info) => void
+}) {
+  const [edit, setEdit] = useState<ProfileEdit>(() => profileFields(profile))
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => setEdit(profileFields(profile)), [profile])
+  const field = (name: Exclude<keyof ProfileEdit, "place">, label: string, hint?: string) => (
+    <label className="flex flex-col gap-1 text-xs text-muted">
+      {label}
+      <input
+        name={`profile-${name}`}
+        value={edit[name]}
+        placeholder={hint}
+        onChange={(e) => setEdit({ ...edit, [name]: e.target.value })}
+        className={FIELD}
+      />
+    </label>
+  )
+  const kind = edit.place.kind
+  const refs = edit.place.kind === "home" ? "" : edit.place.refs
+  return (
+    <form
+      aria-label="Station profile"
+      className="mb-6 flex flex-col gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        try {
+          onSaved(await backend.saveProfile(edit))
+          setSaid({ ok: true, text: "Saved. New contacts use this profile." })
+        } catch (error) {
+          setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) })
+        }
+      }}
+    >
+      <div className="grid grid-cols-2 gap-2">
+        {field("call", "Station call")}
+        {field("operator", "Operator", "same as call")}
+        {field("grid", "Grid")}
+        {field("power", "Power, W")}
+        {field("antenna", "Antenna")}
+        {field("rig", "Rig")}
+      </div>
+      <fieldset className="flex flex-wrap items-center gap-3 text-sm">
+        <legend className="mb-1 text-xs text-muted">Operating from</legend>
+        {(
+          [
+            ["home", "Home"],
+            ["parks", "Parks (POTA)"],
+            ["summit", "Summit (SOTA)"],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k} className="flex items-center gap-1">
+            <input
+              type="radio"
+              name="profile-place"
+              checked={kind === k}
+              onChange={() => setEdit({ ...edit, place: k === "home" ? { kind: k } : { kind: k, refs } })}
+            />
+            {label}
+          </label>
+        ))}
+        {kind !== "home" ? (
+          <input
+            aria-label={kind === "parks" ? "Park references, comma separated" : "Summit reference"}
+            value={refs}
+            placeholder={kind === "parks" ? "US-9998,US-9997" : "W1/HA-001"}
+            onChange={(e) => setEdit({ ...edit, place: { kind, refs: e.target.value } })}
+            className={FIELD}
+          />
+        ) : null}
+      </fieldset>
+      <div className="flex items-center gap-2">
+        <Button size="sm" type="submit">
+          Save profile
+        </Button>
+        {said ? (
+          <span role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>
+            {said.text}
+          </span>
+        ) : null}
+      </div>
+    </form>
   )
 }
 

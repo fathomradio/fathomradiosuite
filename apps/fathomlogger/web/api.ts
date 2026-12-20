@@ -32,13 +32,50 @@ export type Logged =
   | { kind: "dupe"; of: Row }
   | { kind: "refused"; problem: Problem }
 
-export type Profile = { call: string; grid: string | null; powerW: number | null; activity: string | null }
+export type Profile = {
+  call: string
+  grid: string | null
+  powerW: number | null
+  activity: string | null
+  operator: string | null
+  antenna: string | null
+  rig: string | null
+}
+
+export type ProfilePlace = { kind: "home" } | { kind: "parks"; refs: string } | { kind: "summit"; refs: string }
+
+/** A profile change, checked by the logbook. An empty string clears a field. */
+export type ProfileEdit = {
+  call: string
+  operator: string
+  grid: string
+  power: string
+  antenna: string
+  rig: string
+  place: ProfilePlace
+}
 export type Info = { path: string; profile: Profile | null }
+
+/** What the form shows for a stored profile, or a blank one. */
+export function profileFields(p: Profile | null): ProfileEdit {
+  const [sig, refs = ""] = (p?.activity ?? "").split(" ")
+  return {
+    call: p?.call ?? "",
+    operator: p?.operator ?? "",
+    grid: p?.grid ?? "",
+    power: p?.powerW ? String(p.powerW) : "",
+    antenna: p?.antenna ?? "",
+    rig: p?.rig ?? "",
+    place: sig === "POTA" ? { kind: "parks", refs } : sig === "SOTA" ? { kind: "summit", refs } : { kind: "home" },
+  }
+}
 
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
   info(): Promise<Info>
+  /** Change or start the station profile. Rejects with the reason a value was refused. */
+  saveProfile(edit: ProfileEdit): Promise<Info>
   check(line: EntryFields): Promise<Check>
   log(line: EntryFields, confirmDupe: boolean): Promise<Logged>
   search(query: string, limit?: number): Promise<Row[]>
@@ -75,6 +112,7 @@ async function tauriBackend(): Promise<Backend> {
   return {
     preview: false,
     info: () => invoke("logbook_info"),
+    saveProfile: (edit) => invoke("save_profile", { edit }),
     check: (line) => invoke("check_entry", { line }),
     log: (line, confirmDupe) => invoke("log_entry", { line, confirmDupe }),
     search: (query, limit) => invoke("search_log", { query, limit }),

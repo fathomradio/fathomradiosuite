@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::EntryLine;
+use fathomlogger_core::{EntryLine, ProfileEdit};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
@@ -48,6 +48,11 @@ enum Qsy {
 #[tauri::command]
 fn logbook_info(desk: State<'_, Arc<Desk>>) -> Result<Info, String> {
     desk.info()
+}
+
+#[tauri::command]
+fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, String> {
+    desk.save_profile(&edit)
 }
 
 #[tauri::command]
@@ -161,6 +166,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             logbook_info,
+            save_profile,
             check_entry,
             log_entry,
             search_log,

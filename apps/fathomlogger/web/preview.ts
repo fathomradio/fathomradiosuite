@@ -3,7 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
-import type { Backend, Check, Logged, Problem, Row } from "./api.ts"
+import type { Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency } from "./entry.ts"
@@ -58,6 +58,7 @@ function previewSpots(at: number): SpotRow[] {
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
   const rows: (Row & { at: number })[] = []
+  let profile: Profile | null = null
   let next = 1
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
   const busListeners = new Set<(view: BusView) => void>()
@@ -102,7 +103,29 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
 
   return {
     preview: true,
-    info: async () => ({ path: "preview (not saved)", profile: null }),
+    info: async () => ({ path: "preview (not saved)", profile }),
+    saveProfile: async (edit) => {
+      const call = edit.call.trim().toUpperCase()
+      if (!call) throw new Error("the station call cannot be empty")
+      const power = edit.power.trim() ? Number(edit.power) : null
+      if (power !== null && !(power > 0)) throw new Error(`power must be watts above zero, not ${edit.power}`)
+      const text = (v: string) => v.trim() || null
+      profile = {
+        call,
+        grid: text(edit.grid.toUpperCase()),
+        powerW: power,
+        activity:
+          edit.place.kind === "parks"
+            ? `POTA ${edit.place.refs.toUpperCase()}`
+            : edit.place.kind === "summit"
+              ? `SOTA ${edit.place.refs.toUpperCase()}`
+              : null,
+        operator: text(edit.operator.toUpperCase()),
+        antenna: text(edit.antenna),
+        rig: text(edit.rig),
+      }
+      return { path: "preview (not saved)", profile }
+    },
     check,
     async log(line, confirmDupe): Promise<Logged> {
       const c = await check(line)
