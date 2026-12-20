@@ -12,7 +12,7 @@
 //!
 //! | field       | value                                                        |
 //! |-------------|--------------------------------------------------------------|
-//! | `schema`    | `1`; a later schema adds fields and never changes these      |
+//! | `schema`    | `2`; a later schema adds fields and never changes these      |
 //! | `transfer`  | opaque ID, stable for the life of the transfer               |
 //! | `kind`      | `session` or `broadcast`                                     |
 //! | `direction` | `send` or `receive`                                          |
@@ -26,6 +26,11 @@
 //! | `mode`      | data mode in use in a session, when known                    |
 //! | `failed`    | codewords heard on this transfer that did not decode         |
 //! | `at_ms`     | the engine clock, in milliseconds, at the report             |
+//! | `utc_ms`    | wall-clock UTC, Unix milliseconds, when the host interface passed the report on; absent when the host has no clock (schema 2) |
+//!
+//! Schema 2 adds `utc_ms`, and reports a session `queued` as soon as it
+//! is asked for, under the ID it keeps once it connects. Schema 1 reported
+//! a session first when it connected.
 //!
 //! A broadcast's ID is derived from its file ID, so the sender and every
 //! receiver use the same ID, and so does a receiver that restarted from a
@@ -41,7 +46,7 @@ use crate::engine::Addressee;
 use crate::json::Value;
 
 /// The schema version in every `transfer` event.
-pub const SCHEMA: u64 = 1;
+pub const SCHEMA: u64 = 2;
 
 /// What kind of transfer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +146,10 @@ pub struct Transfer {
     pub failed: u64,
     /// Engine clock at the report, in milliseconds.
     pub at_ms: u64,
+    /// Wall-clock UTC, Unix milliseconds. The engine has no clock and
+    /// leaves it `None`; the host interface fills it in when it passes the
+    /// report on.
+    pub utc_ms: Option<u64>,
 }
 
 /// The other end of a transfer.
@@ -214,6 +223,9 @@ impl Transfer {
         }
         f.push(("failed".into(), self.failed.into()));
         f.push(("at_ms".into(), self.at_ms.into()));
+        if let Some(utc) = self.utc_ms {
+            f.push(("utc_ms".into(), utc.into()));
+        }
         f
     }
 }
@@ -240,6 +252,7 @@ mod tests {
             mode: Some(4),
             failed: 1,
             at_ms: 12_000,
+            utc_ms: Some(1_766_000_000_000),
         }
     }
 
@@ -253,7 +266,7 @@ mod tests {
     fn a_report_has_every_field_in_order() {
         assert_eq!(
             line(&sample()),
-            r#"{"event":"transfer","schema":1,"transfer":"s3-tx","kind":"session","direction":"send","station":"N0CALL","peer":"K1AMXT","state":"transmitting","bytes":500,"total":1500,"retries":2,"snr_db":-3.5,"mode":4,"failed":1,"at_ms":12000}"#
+            r#"{"event":"transfer","schema":2,"transfer":"s3-tx","kind":"session","direction":"send","station":"N0CALL","peer":"K1AMXT","state":"transmitting","bytes":500,"total":1500,"retries":2,"snr_db":-3.5,"mode":4,"failed":1,"at_ms":12000,"utc_ms":1766000000000}"#
         );
     }
 
@@ -270,11 +283,12 @@ mod tests {
             retries: 0,
             snr_tenth_db: None,
             mode: None,
+            utc_ms: None,
             ..sample()
         };
         assert_eq!(
             line(&t),
-            r#"{"event":"transfer","schema":1,"transfer":"b00abcdef","kind":"broadcast","direction":"receive","station":"N0CALL","state":"rejected","bytes":0,"retries":0,"failed":1,"at_ms":12000}"#
+            r#"{"event":"transfer","schema":2,"transfer":"b00abcdef","kind":"broadcast","direction":"receive","station":"N0CALL","state":"rejected","bytes":0,"retries":0,"failed":1,"at_ms":12000}"#
         );
         let all = Transfer {
             peer: Peer::Station(Addressee::All),
