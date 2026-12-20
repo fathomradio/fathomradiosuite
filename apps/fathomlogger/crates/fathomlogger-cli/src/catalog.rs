@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use fathomlogger_core::{Callsign, Grid, LogbookStore, ParkRef, StationProfile, SummitRef};
+use fathomlogger_core::{
+    LogbookStore, ParkRef, ProfileEdit, ProfilePlace, StationProfile, SummitRef,
+};
 use fathomlogger_db::{CatalogPlace, SqliteLogbook};
 
 const PROFILE_USAGE: &str = "usage: fathomlogger profile DB [--call CALL] [--operator CALL] \
@@ -76,64 +78,27 @@ pub fn profile(args: Vec<String>) -> Result<String, String> {
             describe,
         ));
     }
-    let mut profile = match (current, flags.get("--call")) {
-        (Some(profile), None) => profile,
-        (Some(mut profile), Some(call)) => {
-            profile.call = Callsign::parse(call).map_err(|e| e.to_string())?;
-            profile
-        }
-        (None, Some(call)) => {
-            StationProfile::new(Callsign::parse(call).map_err(|e| e.to_string())?)
-        }
-        (None, None) => return Err("there is no station profile yet; give --call".into()),
+    if current.is_none() && !flags.contains_key("--call") {
+        return Err("there is no station profile yet; give --call".into());
+    }
+    let value = |name: &str| flags.get(name).map(|v| v.to_string());
+    let place = if home {
+        Some(ProfilePlace::Home)
+    } else if let Some(parks) = value("--park") {
+        Some(ProfilePlace::Parks(parks))
+    } else {
+        value("--summit").map(ProfilePlace::Summit)
     };
-    let text = |value: &str| (!value.is_empty()).then(|| value.to_string());
-    if let Some(op) = flags.get("--operator") {
-        profile.operator = if op.is_empty() {
-            None
-        } else {
-            Some(Callsign::parse(op).map_err(|e| e.to_string())?)
-        };
+    let mut profile = ProfileEdit {
+        call: value("--call"),
+        operator: value("--operator"),
+        grid: value("--grid"),
+        power: value("--power"),
+        antenna: value("--antenna"),
+        rig: value("--rig"),
+        place,
     }
-    if let Some(grid) = flags.get("--grid") {
-        profile.grid = if grid.is_empty() {
-            None
-        } else {
-            Some(Grid::parse(grid).map_err(|e| e.to_string())?)
-        };
-    }
-    if let Some(power) = flags.get("--power") {
-        profile.power_w = match power.parse::<f64>() {
-            Ok(w) if w.is_finite() && w > 0.0 => Some(w),
-            _ if power.is_empty() => None,
-            _ => return Err(format!("--power must be watts above zero, not {power}")),
-        };
-    }
-    if let Some(antenna) = flags.get("--antenna") {
-        profile.antenna = text(antenna);
-    }
-    if let Some(rig) = flags.get("--rig") {
-        profile.rig = text(rig);
-    }
-    if let Some(parks) = flags.get("--park") {
-        let refs = parks
-            .split(',')
-            .map(|p| ParkRef::parse(p).map(|r| r.as_str().to_string()))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        profile.my_sig = Some("POTA".into());
-        profile.my_sig_info = Some(refs.join(","));
-    }
-    if let Some(summit) = flags.get("--summit") {
-        let summit = SummitRef::parse(summit).map_err(|e| e.to_string())?;
-        profile.my_sig = Some("SOTA".into());
-        profile.my_sig_info = Some(summit.as_str().to_string());
-    }
-    if home {
-        profile.my_sig = None;
-        profile.my_sig_info = None;
-    }
-    profile.is_default = true;
+    .apply(current)?;
     let id = db.save_profile(&profile).map_err(|e| e.to_string())?;
     profile.id = Some(id);
     Ok(format!("saved\n{}", describe(&profile)))

@@ -10,8 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_awards::AwardTracker;
 use fathomlogger_core::{
-    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle, Qso,
-    Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle,
+    ProfileEdit, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -61,6 +62,9 @@ pub struct Profile {
     pub power_w: Option<f64>,
     /// `POTA K-0001` or `SOTA W1/HA-001`, or none at home.
     pub activity: Option<String>,
+    pub operator: Option<String>,
+    pub antenna: Option<String>,
+    pub rig: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -158,6 +162,9 @@ fn profile_view(p: &StationProfile) -> Profile {
             (Some(sig), Some(info)) => Some(format!("{sig} {info}")),
             _ => None,
         },
+        operator: p.operator.as_ref().map(|c| c.as_str().to_string()),
+        antenna: p.antenna.clone(),
+        rig: p.rig.clone(),
     }
 }
 
@@ -214,6 +221,16 @@ impl Desk {
                 .as_ref()
                 .map(profile_view),
         })
+    }
+
+    /// Change the station profile, or start one, by the same rules as
+    /// `fathomlogger profile`. Contacts already logged keep what they were
+    /// signed with.
+    pub fn save_profile(&self, edit: &ProfileEdit) -> Result<Info, String> {
+        let current = self.logbook.default_profile().map_err(err)?;
+        let profile = edit.apply(current)?;
+        self.logbook.save_profile(&profile).map_err(err)?;
+        self.info()
     }
 
     fn recent_for_dupes(&self) -> Result<Vec<Qso>, String> {
@@ -543,6 +560,50 @@ mod tests {
             again.contains("0 new") && !again.contains("held"),
             "{again}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_window_edits_the_profile_and_refuses_bad_values() {
+        use fathomlogger_core::ProfilePlace;
+        let dir = scratch("profile-edit");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        assert!(desk.save_profile(&ProfileEdit::default()).is_err());
+        let info = desk
+            .save_profile(&ProfileEdit {
+                call: Some("N0CALL".into()),
+                grid: Some("FN31".into()),
+                rig: Some("QRP rig".into()),
+                place: Some(ProfilePlace::Parks("US-9998".into())),
+                ..ProfileEdit::default()
+            })
+            .unwrap();
+        let profile = info.profile.unwrap();
+        assert_eq!(profile.activity.as_deref(), Some("POTA US-9998"));
+        assert_eq!(profile.rig.as_deref(), Some("QRP rig"));
+
+        // A bad grid changes nothing.
+        assert!(desk
+            .save_profile(&ProfileEdit {
+                grid: Some("ZZ99".into()),
+                ..ProfileEdit::default()
+            })
+            .is_err());
+        assert_eq!(
+            desk.info().unwrap().profile.unwrap().grid.as_deref(),
+            Some("FN31")
+        );
+
+        // The new profile signs the next contact.
+        let Logged::Saved { .. } = desk.log(&line("W1AMXY"), false, at("120000")).unwrap() else {
+            panic!("expected a save");
+        };
+        let qso = &desk.logbook.search("W1AMXY", 1).unwrap()[0];
+        assert_eq!(
+            qso.station_call.as_ref().map(|c| c.as_str()),
+            Some("N0CALL")
+        );
+        assert_eq!(qso.my_sig_info.as_deref(), Some("US-9998"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

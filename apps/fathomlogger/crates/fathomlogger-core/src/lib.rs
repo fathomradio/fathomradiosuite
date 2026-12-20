@@ -45,7 +45,7 @@ pub use mode::Mode;
 pub use qso::{Qso, QsoId};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use search::search_tokens;
-pub use station::StationProfile;
+pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
 pub use time::{UtcDate, UtcTime};
 pub use was::{is_us_state, USA_DXCC, US_STATES};
