@@ -1,7 +1,8 @@
 //! Offline scheduling and first-order frequency previews for supplied pass
 //! data, pass prediction from imported orbital elements, and ground tracks,
 //! footprints and pass alerts for map and list views, and Doppler previews
-//! for linear transponders.
+//! for linear transponders, and armed receive tracking that stops for good on
+//! any loss.
 //!
 //! The library performs no I/O and reads no clock. Callers pass element text,
 //! the observer and UTC times explicitly.
@@ -10,6 +11,7 @@ mod elements;
 mod geometry;
 mod predict;
 mod track;
+mod tracking;
 mod tuning;
 
 pub use elements::{
@@ -25,6 +27,10 @@ pub use track::{
     geodetic, split_at_antimeridian, wrap_longitude, Alert, AlertBook, AlertKind, AlertPlan,
     Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS, MEAN_EARTH_RADIUS_KM,
     SAME_PASS_S,
+};
+pub use tracking::{
+    Approval, ArmError, Conditions, Lease, Limits, ReceiveTracker, Request, StopReason, TrackPhase,
+    TrackerConfig,
 };
 pub use tuning::{heard_hz, sent_hz, DopplerPoint, Transponder, TuningError};
 
