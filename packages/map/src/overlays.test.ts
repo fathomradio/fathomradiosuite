@@ -6,9 +6,11 @@ import {
   applyOverlays,
   defaultOverlaySettings,
   observationFromEvent,
+  observationShapes,
   parseOverlaySettings,
 } from "./overlays.ts"
 import { buildStationList, describeRow, type MapObservation } from "./stations.ts"
+import { EARTH_RADIUS_KM, centralAngle } from "./geo.ts"
 
 const now = Date.parse("2026-12-20T15:00:00Z")
 const min = 60_000
@@ -145,4 +147,41 @@ test("1.3 map observations keep position, prediction and source", () => {
     observationFromEvent({ type: "map_observation", observation: { event_id: "", layer: "aprs", label: "x", source: "y" } }),
     undefined,
   )
+})
+
+test("1.5 map observations carry a ground track and a footprint", () => {
+  const o = observationFromEvent({
+    type: "map_observation",
+    observation: {
+      event_id: "pass:25544:1",
+      layer: "satellite",
+      label: "ISS",
+      source: "fathomsatellite",
+      lat: 89,
+      lon: 179,
+      footprint_km: 2200,
+      path: [[88, 170], [89, 179], [88, -170]],
+      predicted: true,
+    },
+  })!
+  assert.deepEqual(o.path, [
+    { lat: 88, lon: 170 },
+    { lat: 89, lon: 179 },
+    { lat: 88, lon: -170 },
+  ])
+  assert.equal(o.footprintKm, 2200)
+
+  const { path, footprint } = observationShapes(o)
+  assert.equal(path.length, 3)
+  // The circle over the pole stays a closed ring with every point 2200 km out.
+  assert.ok(footprint && footprint.length > 100)
+  assert.deepEqual(footprint[0], footprint[footprint.length - 1])
+  for (const p of footprint) assert.ok(Math.abs(centralAngle(o.position!, p) * EARTH_RADIUS_KM - 2200) < 1)
+
+  // Bad points are dropped; a footprint needs a centre and a usable radius.
+  assert.deepEqual(observationShapes({ path: [{ lat: 91, lon: 0 }, { lat: 0, lon: 190 }, { lat: 0, lon: 10 }] }).path, [{ lat: 0, lon: 10 }])
+  assert.equal(observationShapes({ footprintKm: 500 }).footprint, undefined)
+  for (const km of [0, -1, Number.NaN, 30_000]) {
+    assert.equal(observationShapes({ position: { lat: 0, lon: 0 }, footprintKm: km }).footprint, undefined)
+  }
 })

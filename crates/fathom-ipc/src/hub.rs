@@ -88,7 +88,10 @@ pub struct SpotNotice {
 /// observation (station API 1.3). The station relays it unchanged to 1.3
 /// clients. A position comes only from what the source reported or a
 /// Maidenhead locator; never from a callsign.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Station API 1.5 adds `path` and `footprint_km`. Readers before 1.5 ignore
+/// them and still see the point.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MapNotice {
     /// Stable ID from the publisher, the same on every retry or replay.
     pub event_id: String,
@@ -117,6 +120,15 @@ pub struct MapNotice {
     /// A prediction, such as a satellite pass, rather than something heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub predicted: bool,
+    /// A line to draw, such as a satellite ground track: `[lat, lon]` pairs
+    /// in order, at most [`MapNotice::MAX_PATH`]. Readers split it where it
+    /// crosses the edge of the map. Empty when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<[f64; 2]>,
+    /// Radius of a coverage circle around `lat` and `lon`, kilometres along
+    /// the ground, such as a satellite footprint. Needs a position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footprint_km: Option<f64>,
     /// The publishing app, such as `fathomsatellite`, shown as the source.
     /// A string rather than a [`SuitePeer`] so apps without a peer name can
     /// publish and older readers never meet an unknown peer.
@@ -124,8 +136,15 @@ pub struct MapNotice {
 }
 
 impl MapNotice {
+    /// Most points a `path` may hold.
+    pub const MAX_PATH: usize = 1024;
+
+    /// Half the earth's circumference, kilometres: the largest footprint.
+    pub const MAX_FOOTPRINT_KM: f64 = 20_015.0;
+
     /// Why the notice should not be sent, if anything: an empty ID, layer or
-    /// label, half a coordinate, or a coordinate out of range.
+    /// label, half a coordinate, a coordinate out of range, a path that is too
+    /// long or leaves the globe, or a footprint without a position.
     #[must_use]
     pub fn problem(&self) -> Option<&'static str> {
         if self.event_id.trim().is_empty() {
@@ -138,19 +157,35 @@ impl MapNotice {
             return Some("map observation needs a layer, a label and a source");
         }
         match (self.lat, self.lon) {
-            (None, None) => None,
-            (Some(lat), Some(lon))
-                if lat.is_finite()
-                    && lon.is_finite()
-                    && (-90.0..=90.0).contains(&lat)
-                    && (-180.0..=180.0).contains(&lon) =>
-            {
-                None
-            }
-            (Some(_), Some(_)) => Some("map observation coordinate is out of range"),
-            _ => Some("map observation needs both latitude and longitude"),
+            (None, None) => {}
+            (Some(lat), Some(lon)) if on_globe(lat, lon) => {}
+            (Some(_), Some(_)) => return Some("map observation coordinate is out of range"),
+            _ => return Some("map observation needs both latitude and longitude"),
+        }
+        self.shape_problem()
+    }
+
+    fn shape_problem(&self) -> Option<&'static str> {
+        if self.path.len() > Self::MAX_PATH {
+            return Some("map observation path has too many points");
+        }
+        if !self.path.iter().all(|&[lat, lon]| on_globe(lat, lon)) {
+            return Some("map observation path point is out of range");
+        }
+        match self.footprint_km {
+            None => None,
+            Some(_) if self.lat.is_none() => Some("map observation footprint needs a position"),
+            Some(km) if km.is_finite() && km > 0.0 && km <= Self::MAX_FOOTPRINT_KM => None,
+            Some(_) => Some("map observation footprint is out of range"),
         }
     }
+}
+
+fn on_globe(lat: f64, lon: f64) -> bool {
+    lat.is_finite()
+        && lon.is_finite()
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lon)
 }
 
 /// A contact notice. `adif` is the lossless record when the sender has one.

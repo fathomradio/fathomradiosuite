@@ -41,6 +41,7 @@ fn notice() -> MapNotice {
         freq_hz: Some(144_390_000),
         predicted: false,
         source: "fathomdigital".into(),
+        ..MapNotice::default()
     }
 }
 
@@ -133,6 +134,62 @@ fn map_observations_reach_only_new_clients() {
         fault,
         Some(SuiteEvent::Fault {
             text: "map observation needs both latitude and longitude".into()
+        })
+    );
+    assert_eq!(
+        wait_for(&mut map, |e| matches!(e, SuiteEvent::MapObservation { .. })),
+        None
+    );
+}
+
+#[test]
+fn paths_and_footprints_are_relayed_intact() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut satellite = connect(station.addr(), SuitePeer::FathomSatellite, "satellite");
+    let mut map = connect(station.addr(), SuitePeer::FathomLogger, "map");
+
+    let pass = MapNotice {
+        event_id: "pass:25544:1".into(),
+        layer: "satellite".into(),
+        label: "ISS (ZARYA) max 49°".into(),
+        lat: Some(52.0),
+        lon: Some(179.5),
+        path: vec![[50.0, 178.0], [52.0, 179.5], [54.0, -178.0]],
+        footprint_km: Some(2_200.0),
+        predicted: true,
+        source: "fathomsatellite".into(),
+        ..MapNotice::default()
+    };
+    satellite
+        .send(&SuiteEvent::MapObservation {
+            observation: pass.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        wait_for(&mut map, |e| matches!(e, SuiteEvent::MapObservation { .. })),
+        Some(SuiteEvent::MapObservation {
+            observation: pass.clone()
+        })
+    );
+
+    // A footprint with no centre is refused back to the sender.
+    let bad = MapNotice {
+        event_id: "pass:25544:2".into(),
+        lat: None,
+        lon: None,
+        ..pass
+    };
+    satellite
+        .send(&SuiteEvent::MapObservation { observation: bad })
+        .unwrap();
+    assert_eq!(
+        wait_for(&mut satellite, |e| matches!(e, SuiteEvent::Fault { .. })),
+        Some(SuiteEvent::Fault {
+            text: "map observation footprint needs a position".into()
         })
     );
     assert_eq!(

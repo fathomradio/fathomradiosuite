@@ -158,6 +158,54 @@ mod tests {
     }
 
     #[test]
+    fn map_notice_shapes() {
+        let json = r#"{"event_id":"pass:25544:1","layer":"satellite","label":"ISS",
+            "lat":51.0,"lon":179.0,"footprint_km":2200.0,
+            "path":[[50.0,178.0],[51.0,179.0],[52.0,-179.5]],"source":"fathomsatellite"}"#;
+        let notice: crate::MapNotice = serde_json::from_str(json).unwrap();
+        assert_eq!(notice.path.len(), 3);
+        assert_eq!(notice.problem(), None);
+        // A 1.4 notice has neither, and neither is written when absent.
+        let plain = crate::MapNotice {
+            path: Vec::new(),
+            footprint_km: None,
+            ..notice.clone()
+        };
+        let text = serde_json::to_string(&plain).unwrap();
+        assert!(
+            !text.contains("path") && !text.contains("footprint"),
+            "{text}"
+        );
+
+        let mut bad = notice.clone();
+        bad.path.push([0.0, 181.0]);
+        assert_eq!(
+            bad.problem(),
+            Some("map observation path point is out of range")
+        );
+        bad.path = vec![[0.0, 0.0]; crate::MapNotice::MAX_PATH + 1];
+        assert_eq!(
+            bad.problem(),
+            Some("map observation path has too many points")
+        );
+        let mut bad = notice.clone();
+        bad.lat = None;
+        bad.lon = None;
+        assert_eq!(
+            bad.problem(),
+            Some("map observation footprint needs a position")
+        );
+        for km in [0.0, -1.0, f64::INFINITY, 30_000.0] {
+            let mut bad = notice.clone();
+            bad.footprint_km = Some(km);
+            assert_eq!(
+                bad.problem(),
+                Some("map observation footprint is out of range")
+            );
+        }
+    }
+
+    #[test]
     fn new_peer_names_are_unreadable_before_1_4() {
         use crate::{ApiVersion, SuiteEvent, SuitePeer};
         let claim = |peer| SuiteEvent::Claim {

@@ -4,6 +4,8 @@
  * installs. Every overlay starts hidden. Pure functions with no DOM.
  */
 
+import { isValidPosition, normalizeLon, type LatLon } from "./geo.ts"
+import { rangeRings } from "./projection.ts"
 import type { MapObservation } from "./stations.ts"
 
 export interface OverlayDefinition {
@@ -166,14 +168,14 @@ export function applyOverlays(
   return out
 }
 
-/** A `spot`, `qso_logged` (station API 1.0–1.2) or `map_observation` (1.3) event. */
+/** A `spot`, `qso_logged` (station API 1.0–1.2) or `map_observation` (1.3, shapes 1.5) event. */
 export type StationEvent =
   | { type: "spot"; spot: StationNotice & { snr?: number; comment?: string; peer?: string } }
   | { type: "qso_logged"; qso: StationNotice & { time_on?: string } }
   | { type: "map_observation"; observation: MapNoticeJson }
   | { type: string }
 
-/** The `observation` of a 1.3 `map_observation` event. */
+/** The `observation` of a `map_observation` event. `path` and `footprint_km` are 1.5. */
 export interface MapNoticeJson {
   event_id: string
   layer: string
@@ -186,6 +188,9 @@ export interface MapNoticeJson {
   locator?: string
   freq_hz?: number
   predicted?: boolean
+  /** `[lat, lon]` pairs in order. */
+  path?: [number, number][]
+  footprint_km?: number
 }
 
 interface StationNotice {
@@ -240,6 +245,10 @@ export function observationFromEvent(event: StationEvent): MapObservation | unde
       locator: m.locator || undefined,
       frequencyHz: m.freq_hz || undefined,
       ...(m.predicted ? { predicted: true } : {}),
+      ...(Array.isArray(m.path) && m.path.length > 0
+        ? { path: m.path.filter((p) => Array.isArray(p) && p.length === 2).map(([lat, lon]) => ({ lat, lon })) }
+        : {}),
+      ...(typeof m.footprint_km === "number" ? { footprintKm: m.footprint_km } : {}),
       source: m.source,
     }
   }
@@ -256,4 +265,23 @@ export function observationFromEvent(event: StationEvent): MapObservation | unde
     }
   }
   return undefined
+}
+
+/**
+ * The lines to draw for an observation besides its marker: the valid points
+ * of its path, and the footprint circle when it has a position and a radius
+ * between zero and half the earth's circumference. The view splits both
+ * where they cross the edge of the map.
+ */
+export function observationShapes(o: Pick<MapObservation, "position" | "path" | "footprintKm">): {
+  path: LatLon[]
+  footprint: LatLon[] | undefined
+} {
+  const path = (o.path ?? []).filter((p) => isValidPosition(p)).map((p) => ({ lat: p.lat, lon: normalizeLon(p.lon) }))
+  const km = o.footprintKm
+  const footprint =
+    isValidPosition(o.position) && typeof km === "number" && Number.isFinite(km) && km > 0
+      ? rangeRings(o.position, [km])[0]
+      : undefined
+  return { path, footprint: footprint && [...footprint, footprint[0]] }
 }
