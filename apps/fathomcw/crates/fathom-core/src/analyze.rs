@@ -866,6 +866,36 @@ fn text_votes(reads: &[(i32, DecodedStream)], k: usize) -> i32 {
         .count() as i32
 }
 
+/// Points per unit of confidence when another look, sharing the call,
+/// copied the whole over letter for letter. Far less than `AGREE_BONUS`:
+/// it breaks near-ties between looks that read the call alike and never
+/// outvotes the call itself. Only the most confident such look counts,
+/// because neighbouring bandwidths often make the same mistakes, and a
+/// row of them must not bury a better-scored look. Near copies earn
+/// nothing, so a look a little off each of the others cannot collect
+/// agreement from all sides.
+const TEXT_TIE_BONUS: f32 = 10.0;
+
+/// The highest confidence among the other looks, of those `include` picks,
+/// whose copy is exactly look number k's (spaces ignored). 0 if none.
+fn same_copy_confidence(
+    reads: &[(i32, DecodedStream)],
+    k: usize,
+    include: impl Fn(usize) -> bool,
+) -> f32 {
+    let squash = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mine = squash(&reads[k].1.text);
+    if mine.chars().count() < 6 {
+        return 0.0;
+    }
+    reads
+        .iter()
+        .enumerate()
+        .filter(|(j, (_, d))| *j != k && include(*j) && squash(&d.text) == mine)
+        .map(|(_, (_, d))| d.confidence.clamp(0.0, 1.0))
+        .fold(0.0, f32::max)
+}
+
 /// The chosen read, and whether the looks disagreed on the call: the winner's
 /// call came from that one look alone while another look copied a different
 /// call. A call like that is a guess, so it is shown but not spotted.
@@ -889,6 +919,16 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
     // copy alike beats a lone call-shaped word made of noise, but looks a
     // fade broke the same way must not outvote the look that read the call.
     let by_text = !has_agreed_call(&reads);
+    let squashed: Vec<String> = reads
+        .iter()
+        .map(|(_, d)| d.text.chars().filter(|c| !c.is_whitespace()).collect())
+        .collect();
+    let confirmed_elsewhere = |k: usize| {
+        calls
+            .iter()
+            .enumerate()
+            .any(|(j, cs)| squashed[j] != squashed[k] && cs.iter().any(|c| calls[k].contains(c)))
+    };
     let mut best: Option<(i32, usize)> = None;
     for (k, (score, _)) in reads.iter().enumerate() {
         let agree = calls[k].iter().map(votes).max().unwrap_or(1).max(1) - 1;
@@ -897,9 +937,21 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
         } else {
             0
         };
+        // Among looks that share an agreed call, the copy other looks
+        // spell letter for letter is likelier right in its other words too.
+        // The call must also be read by a look that copied the rest
+        // differently: identical copies already vote for their call once,
+        // and must not earn a second bonus for agreeing with themselves.
+        let tie = if !by_text && agree > 0 && confirmed_elsewhere(k) {
+            let shares_call = |j: usize| calls[j].iter().any(|c| calls[k].contains(c));
+            (TEXT_TIE_BONUS * same_copy_confidence(&reads, k, shares_call)).round() as i32
+        } else {
+            0
+        };
         let total = score
             .saturating_add(AGREE_BONUS * agree)
-            .saturating_add(text_agree);
+            .saturating_add(text_agree)
+            .saturating_add(tie);
         if best.is_none_or(|(b, _)| total > b) {
             best = Some((total, k));
         }
@@ -1539,6 +1591,68 @@ mod tests {
         let (picked, disputed) = pick_read(reads);
         assert_eq!(picked.text, "R DE W1AMXY K");
         assert!(!disputed);
+    }
+
+    #[test]
+    fn looks_that_copy_alike_break_a_tie_on_the_call() {
+        // All four looks read the call. Two copy the whole over letter for
+        // letter; the best-scored look, a few points ahead, loses the final
+        // K to a U.
+        let reads = vec![
+            (197, read("CQ DE K1AMXT K1AMXT U")),
+            (192, read("CQ DE K1AMXT K1AMXT K")),
+            (190, read("CQDE K1AMXT K1AMXT K")),
+            (185, read("CQ DE K1AMXT K1AMXR K")),
+        ];
+        let (picked, disputed) = pick_read(reads);
+        assert_eq!(picked.text, "CQ DE K1AMXT K1AMXT K");
+        assert!(!disputed);
+    }
+
+    #[test]
+    fn a_copy_near_every_other_look_earns_no_tie_break() {
+        // The second look is one or two letters off each of the others but
+        // matches none of them. Only exact copies count, so the looks
+        // that spell the over alike win.
+        let reads = vec![
+            (163, read("EE K1AMXD K1AMXR U")),
+            (175, read("EE K1AMXT K1AMXR U")),
+            (173, read("EE K1AMXT K1AMXT K")),
+            (165, read("EE K1AMXT K1AMXT U")),
+            (171, read("EE K1AMXT K1AMXT K")),
+        ];
+        let (picked, _) = pick_read(reads);
+        assert_eq!(picked.text, "EE K1AMXT K1AMXT K");
+    }
+
+    #[test]
+    fn a_row_of_identical_looks_does_not_bury_a_better_one() {
+        // Narrow looks often share a mistake. Three that copy each other
+        // exactly earn one look's tie break, not three.
+        let reads = vec![
+            (174, read("CMET TIE W8IXAA W8IXAA")),
+            (173, read("CGT TIE W8IXAA W8IXAA")),
+            (173, read("CGT TIE W8IXAA W8IXAA")),
+            (173, read("CGT TIE W8IXAA W8IXAA")),
+            (186, read("CQ TIE W8IXAA W8IXAA")),
+        ];
+        let (picked, _) = pick_read(reads);
+        assert_eq!(picked.text, "CQ TIE W8IXAA W8IXAA");
+    }
+
+    #[test]
+    fn copying_alike_never_outvotes_the_call() {
+        // Two looks agree letter for letter on a bust call; three others
+        // read the right one. The call vote still decides.
+        let reads = vec![
+            (205, read("CQ DE W1AMSY K")),
+            (204, read("CQ DE W1AMSY K")),
+            (190, read("CQ DE W1AMXY K")),
+            (185, read("Q DE W1AMXY K")),
+            (180, read("CQ DE W1AMXY")),
+        ];
+        let (picked, _) = pick_read(reads);
+        assert_eq!(picked.text, "CQ DE W1AMXY K");
     }
 
     #[test]

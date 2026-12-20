@@ -674,6 +674,113 @@ mod tests {
         }
     }
 
+    /// The copy the streaming monitor shows for the channel nearest 750 Hz
+    /// once all the audio is in, and the seconds it took.
+    fn monitor_copy(audio: &[f32], rate: u32) -> (String, f32) {
+        use crate::{Monitor, MonitorConfig};
+        let mut monitor = Monitor::new(MonitorConfig::audio(rate));
+        let mut copy = String::new();
+        let start = Instant::now();
+        for block in audio.chunks(rate as usize / 10) {
+            let update = monitor.push_real(block);
+            if let Some(channel) = update
+                .channels
+                .iter()
+                .filter(|ch| (ch.frequency_hz - 750.0).abs() < 25.0)
+                .min_by(|a, b| {
+                    (a.frequency_hz - 750.0)
+                        .abs()
+                        .total_cmp(&(b.frequency_hz - 750.0).abs())
+                })
+            {
+                copy.clone_from(&channel.text);
+            }
+        }
+        (copy, start.elapsed().as_secs_f32())
+    }
+
+    #[test]
+    #[ignore = "release benchmark: streaming copy over more calls, fades and fists"]
+    fn live_monitor_wide() {
+        // Six calls at 24 to 29 WPM, each with the fade starting at two
+        // phases, and 16 s of audio so several seconds of noise follow the
+        // message. One letter is under 1% of a row, so a row moves only
+        // when the decoder does.
+        const RATE: u32 = 8000;
+        const SECONDS: f32 = 16.0;
+        const WIDE_CALLS: [&str; 6] = ["W1AMXY", "K8AXLR", "N7AMQX", "K6AXSS", "W8IXAA", "K1ABC"];
+        // name, SNR in 500 Hz, fist, spacing, fade Hz, fade depth
+        let cases: [(&str, f32, Fist, f32, f32, f32); 10] = [
+            ("fade 0.3 Hz 75% +10", 10.0, Fist::Machine, 1.0, 0.3, 0.75),
+            ("fade 0.6 Hz 75% +10", 10.0, Fist::Machine, 1.0, 0.6, 0.75),
+            ("fade 1.0 Hz 75% +10", 10.0, Fist::Machine, 1.0, 1.0, 0.75),
+            ("fade 0.6 Hz 90% +10", 10.0, Fist::Machine, 1.0, 0.6, 0.90),
+            (
+                "straight fade 0.6 Hz 75% +10",
+                10.0,
+                Fist::Straight,
+                1.0,
+                0.6,
+                0.75,
+            ),
+            ("fade 0.5 Hz 60% +6", 6.0, Fist::Machine, 1.0, 0.5, 0.60),
+            (
+                "straight 0.6 spacing +15",
+                15.0,
+                Fist::Straight,
+                0.6,
+                0.0,
+                0.0,
+            ),
+            (
+                "straight 0.7 spacing +8",
+                8.0,
+                Fist::Straight,
+                0.7,
+                0.0,
+                0.0,
+            ),
+            ("straight +3", 3.0, Fist::Straight, 1.0, 0.0, 0.0),
+            ("machine 0 dB", 0.0, Fist::Machine, 1.0, 0.0, 0.0),
+        ];
+        let (mut all_errors, mut all_chars, mut all_elapsed, mut all_audio) = (0, 0, 0.0, 0.0);
+        for (name, snr, fist, spacing, qsb_hz, depth) in cases {
+            let (mut errors, mut chars) = (0, 0);
+            for (i, call) in WIDE_CALLS.iter().enumerate() {
+                for phase in 0..2u64 {
+                    let message = format!("CQ DE {call} {call} K");
+                    let expected = message.replace(' ', "");
+                    let seed = 1 + i as u64 * 2 + phase;
+                    let mut station =
+                        Station::new(&message, 750.0, 24.0 + i as f32, snr_500(snr, RATE));
+                    station.seed = seed;
+                    station.fist = fist;
+                    station.spacing = spacing;
+                    station.qsb_hz = qsb_hz;
+                    station.qsb_depth = depth;
+                    station.qsb_phase = phase as f32 * std::f32::consts::PI;
+                    let audio = render_audio(&[station], RATE, SECONDS, 0.02, seed + 80);
+                    let (copy, elapsed) = monitor_copy(&audio, RATE);
+                    errors += levenshtein(&expected, &copy.replace(' ', ""));
+                    chars += expected.len();
+                    all_elapsed += elapsed;
+                    all_audio += SECONDS;
+                    if std::env::var_os("FATHOM_BENCH_COPY").is_some() {
+                        println!("  {name} {call} phase {phase}: {copy:?}");
+                    }
+                }
+            }
+            println!("{name}: CER {:.1}%", 100.0 * errors as f32 / chars as f32);
+            all_errors += errors;
+            all_chars += chars;
+        }
+        println!(
+            "all: CER {:.2}% wall/audio {:.2}%",
+            100.0 * all_errors as f32 / all_chars as f32,
+            100.0 * all_elapsed / all_audio
+        );
+    }
+
     #[test]
     fn a_hurried_fist_keeps_its_letters_apart() {
         const RATE: u32 = 8000;

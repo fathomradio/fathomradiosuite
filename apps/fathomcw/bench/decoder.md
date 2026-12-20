@@ -24,6 +24,26 @@ Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignore
 
 The straight key uses the generator's variable spacing model, and `Station::spacing` scales its letter and word gaps. Where the letter gaps are compressed, the reader splits element, letter and word gaps from the sender's own gaps instead of fixed multiples of the dit. Before that, the 0.6 spacing cases measured 17.65% and 20.59%, and 4 of 12 seeds copied the call in one batch read against 7 now. At 95% fading depth the carrier spends about a quarter of each cycle more than 14 dB down, and the letters sent then are mostly lost. Wall time divided by audio duration measures throughput, about 2 to 5% of one core here. Measure process CPU separately on the target hardware.
 
+### Wider streaming sweep
+
+Run `cargo test --release -p fathom-core --lib live_monitor_wide -- --ignored --nocapture` for a broader version: six calls at 24 to 29 WPM, each with the fade starting at two phases, and 16 s of audio, so several seconds of noise follow each message. One letter is under 1% of a row, so it is the better guide when tuning. The same `FATHOM_BENCH_COPY=1` prints each copy.
+
+| Case | SNR in 500 Hz | CER |
+| --- | ---: | ---: |
+| Machine, 0.3 Hz fading at 75% depth | 10 dB | 14.5% |
+| Machine, 0.6 Hz fading at 75% depth | 10 dB | 20.0% |
+| Machine, 1.0 Hz fading at 75% depth | 10 dB | 34.5% |
+| Machine, 0.6 Hz fading at 90% depth | 10 dB | 55.0% |
+| Straight key, 0.6 Hz fading at 75% depth | 10 dB | 23.0% |
+| Machine, 0.5 Hz fading at 60% depth | 6 dB | 10.0% |
+| Straight key at 0.6 of its spacing | 15 dB | 2.0% |
+| Straight key at 0.7 of its spacing | 8 dB | 5.5% |
+| Straight key | 3 dB | 4.5% |
+| Machine | 0 dB | 7.5% |
+| **All** | | **17.65%** |
+
+When several bandwidth looks read the same call, a look whose whole copy another look spells letter for letter gets a small tiebreak bonus (at most 10 points, from the most confident matching look only). Before that tiebreak the sweep measured 18.50% overall, and 14.5% on the 0 dB row.
+
 ## Code-practice recordings
 
 Public code-practice recordings, decoded as whole files at their native sample rate (8 kHz MP3, tone at 750 Hz). Speeds of 15 WPM and below use Farnsworth timing with 15 WPM characters; 18 WPM and above use standard timing. `scripts/fetch-practice.sh` downloads the set listed in `bench/practice/manifest.json`.
@@ -63,7 +83,7 @@ One station per run unless stated. Each row is run once per call for four calls 
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
-| pileup | six contest exchanges, -4 to +10 dB | 5% | 4–7% | 83% | 0% | 0% | 13% | 7.04 s |
+| pileup | six contest exchanges, -4 to +10 dB | 5% | 3–7% | 83% | 0% | 0% | 13% | 7.04 s |
 | weak-6 | -6 dB, no call list | 35% | 27–45% | 50% | 0% | 0% | 0% | 7.05 s |
 | weak-6-master | -6 dB, the call in the prior | 32% | 20–45% | 75% | 0% | 0% | 0% | 6.84 s |
 | ghosts | one carrier plus nine key-click images | 41% | 40–41% | 100% | 0% | 0% | 0% | 7.56 s |
