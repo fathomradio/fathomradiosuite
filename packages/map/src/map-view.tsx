@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
+import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
 import { observationShapes, overlay } from "./overlays.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
 import {
@@ -38,6 +39,8 @@ export interface MapViewProps {
   graticuleDeg?: number
   majorParallels?: boolean
   rangeRingsKm?: readonly number[]
+  /** Mark where the Moon is overhead at `utc`; its title gives azimuth and elevation from home. */
+  moon?: boolean
   /** Shared with the station list. A selected row gets a path from home. */
   selectedKey?: string
   /** Selection only highlights. Tuning, pointing and logging are separate actions. */
@@ -73,6 +76,7 @@ export function MapView({
   graticuleDeg = 30,
   majorParallels: showParallels = false,
   rangeRingsKm = [],
+  moon = false,
   selectedKey,
   onSelect,
   view: controlledView,
@@ -118,6 +122,13 @@ export function MapView({
       ? greatCirclePath(home, selected.location.position)
       : undefined
   const homePoint = home ? project(projection, home) : undefined
+  const moonMark = useMemo(() => {
+    if (!moon || utcMs === undefined) return undefined
+    const at = new Date(utcMs)
+    const point = project(projection, lunarPosition(at).sublunar)
+    if (!point) return undefined
+    return { point, title: moonTitle(home ? lunarLook(home, at) : undefined) }
+  }, [moon, utcMs, projection, home])
   const round = projection.kind === "azimuthal"
 
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
@@ -258,6 +269,19 @@ export function MapView({
               </circle>
             )
           })}
+          {moonMark ? (
+            <circle
+              vectorEffect="non-scaling-stroke"
+              cx={moonMark.point.x * S}
+              cy={moonMark.point.y * S}
+              r={5 * px}
+              fill="var(--color-foam)"
+              stroke="var(--color-ink)"
+              strokeWidth={1}
+            >
+              <title>{moonMark.title}</title>
+            </circle>
+          ) : null}
           {homePoint ? (
             <path
               vectorEffect="non-scaling-stroke"
@@ -282,4 +306,11 @@ export function MapView({
       </figcaption>
     </figure>
   )
+}
+
+function moonTitle(look: LunarLook | undefined): string {
+  if (!look) return "Moon overhead"
+  const where = `azimuth ${look.azimuth.toFixed(0)}°, elevation ${look.elevation.toFixed(1)}° from home`
+  if (look.belowHorizon) return `Moon overhead; below the horizon from home (${where})`
+  return `Moon overhead; ${where}${look.low ? ", low" : ""}`
 }
