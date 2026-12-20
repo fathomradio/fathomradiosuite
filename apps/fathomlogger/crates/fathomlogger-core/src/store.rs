@@ -8,7 +8,7 @@ use crate::error::{DomainError, StoreError};
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::qso::{Qso, QsoId};
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
-use crate::search::search_tokens;
+use crate::search::HistoryQuery;
 use crate::station::StationProfile;
 use crate::sync_job::{SyncJob, SyncTarget};
 
@@ -238,19 +238,24 @@ impl LogbookStore for MemoryLogbook {
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError> {
-        let tokens = search_tokens(query);
-        let mut hits: Vec<Qso> = if tokens.is_empty() {
-            self.qsos.clone()
-        } else {
-            self.qsos
-                .iter()
-                .filter(|qso| {
-                    let haystack = Self::haystack(qso);
-                    tokens.iter().all(|token| haystack.contains(token))
-                })
-                .cloned()
-                .collect()
+        let Some(q) = HistoryQuery::parse(query) else {
+            return Ok(Vec::new());
         };
+        let mut hits: Vec<Qso> = self
+            .qsos
+            .iter()
+            .filter(|qso| {
+                if !q.matches(qso) {
+                    return false;
+                }
+                if q.words.is_empty() {
+                    return true;
+                }
+                let haystack = Self::haystack(qso);
+                q.words.iter().all(|token| haystack.contains(token))
+            })
+            .cloned()
+            .collect();
         hits.sort_by(|a, b| {
             b.qso_date
                 .cmp(&a.qso_date)

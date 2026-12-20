@@ -65,7 +65,7 @@ The operator can keep a log with no network and no other suite app running.
 - Station profiles, including the call, grid, power, antenna, and the POTA or SOTA reference for the session.
 - An offline park and summit catalog the operator supplies. The `parks` and `summits` tables are the store. The app does not download a catalog until the operator asks.
 - Entry validation: call, date, time, band against frequency, report, park list, summit reference.
-- Search over call, comment, park, and grid through FTS5.
+- Search over call, comment, park, and grid through FTS5. Saved contacts support exact call, UTC day and minute, band, mode, station and operator filters. Observations and recordings remain separate timeline work.
 
 Acceptance: a file of mixed standard, application-defined, and user-defined fields imports, searches, and exports with those fields intact.
 

@@ -60,7 +60,7 @@ pub use qso::{QslSource, Qso, QsoId};
 pub use rates::{contest_rates, ContestRates, HourCount};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
-pub use search::search_tokens;
+pub use search::{search_tokens, HistoryQuery};
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
 pub use sync_job::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};

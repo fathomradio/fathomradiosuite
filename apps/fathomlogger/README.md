@@ -24,6 +24,16 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 
+## Find a contact
+
+Use Ctrl+F in the desktop window or pass a quoted query to the CLI. Combine
+ordinary words with exact filters. For example, `ridge band:20m mode:CW
+date:2026-12-17 utc:19:44` finds matching contacts in that UTC minute.
+Use `call:K1ABC` for the worked station, `station:N0CALL` for your on-air
+call and `operator:K1AMXT` for the person operating. Dates and minutes also
+accept `YYYYMMDD` and `HHMM`. Each filter can appear once. Empty or repeated
+filters return no contacts. The window shows the newest 200 matches.
+
 ## DX cluster
 
 In the desktop window, open Settings → Spots, enter a trusted cluster's

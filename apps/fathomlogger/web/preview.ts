@@ -83,7 +83,7 @@ function previewSpots(at: number): SpotRow[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
-  type Stored = Row & { at: number; contest: string | null; name: string; grid: string; state: string }
+  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string }
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
@@ -119,7 +119,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     if (!r) throw new Error("that contact is not in the log")
     return r
   }
-  const plain = ({ at: _at, contest: _c, name: _n, grid: _g, state: _s, ...row }: Stored): Row => row
+  const plain = ({ station: _station, operator: _operator, at: _at, contest: _c, name: _n, grid: _g, state: _s, ...row }: Stored): Row => row
   let profile: Profile | null = null
   let next = 1
   // The preview's upload queue: which contacts wait for each switched-on target.
@@ -305,6 +305,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const row = {
         id: next++,
         at: at.getTime(),
+        station: profile?.call ?? "",
+        operator: profile?.operator ?? "",
         date: iso.slice(0, 10),
         time: iso.slice(11, 13) + iso.slice(14, 16),
         call: line.call.trim(),
@@ -329,10 +331,27 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { kind: "saved", row }
     },
     async search(query, limit = 200) {
-      const words = query.toUpperCase().split(/\s+/).filter(Boolean)
-      return rows
-        .filter((r) => words.every((w) => [r.call, r.theirRef, r.comment.toUpperCase()].some((v) => v.includes(w))))
-        .slice(0, limit)
+      const filters = new Map<string, string>()
+      const words: string[] = []
+      for (const term of query.toUpperCase().split(/\s+/)) {
+        const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE):(.*)$/.exec(term)
+        if (!match) {
+          words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
+          continue
+        }
+        const [, key, value] = match
+        if (!value || filters.has(key)) return []
+        filters.set(key, key === "DATE" ? value.replaceAll("-", "") : key === "UTC" ? value.replaceAll(":", "") : value)
+      }
+      return rows.filter(r => {
+        const fields: Record<string, string> = {
+          CALL: r.call, BAND: r.band, MODE: r.mode, STATION: r.station, OPERATOR: r.operator,
+          DATE: r.date.replaceAll("-", ""), UTC: r.time,
+        }
+        for (const [key, value] of filters) if (fields[key].toUpperCase() !== value) return false
+        const tokens = [r.call, r.theirRef, r.myRef, r.grid, r.comment].join(" ").toUpperCase().split(/[^A-Z0-9/-]/)
+        return words.every(word => tokens.some(token => token.startsWith(word)))
+      }).slice(0, limit).map(plain)
     },
     async contact(id) {
       return { id, edit: editOf(stored(id)), history: history.get(id) ?? [] }

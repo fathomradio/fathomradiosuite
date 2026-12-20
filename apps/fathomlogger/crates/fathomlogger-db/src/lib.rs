@@ -9,9 +9,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    reconcile, refused, search_tokens, AdifField, Band, Callsign, ChangeKind, Changed, DomainError,
-    Grid, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved,
-    SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
+    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, Grid,
+    HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile,
+    Saved, SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -561,31 +561,44 @@ impl LogbookStore for SqliteLogbook {
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError> {
-        let limit = limit as i64;
-        match fts_query(query) {
-            None => {
-                let mut stmt = self
-                    .conn
-                    .prepare(&format!(
-                        "SELECT {QSO_COLUMNS} FROM qsos WHERE deleted_at_ms IS NULL
-                         ORDER BY qso_date DESC, time_on DESC, id DESC LIMIT ?1"
-                    ))
-                    .map_err(sql)?;
-                map_qsos(&mut stmt, params![limit])
-            }
-            Some(match_query) => {
-                let sql_text = format!(
-                    "SELECT {} FROM qsos_fts
-                     JOIN qsos AS q ON q.id = qsos_fts.rowid
-                     WHERE qsos_fts MATCH ?1 AND q.deleted_at_ms IS NULL
-                     ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC
-                     LIMIT ?2",
-                    prefixed_columns()
-                );
-                let mut stmt = self.conn.prepare(&sql_text).map_err(sql)?;
-                map_qsos(&mut stmt, params![match_query, limit])
+        let Some(q) = HistoryQuery::parse(query) else {
+            return Ok(Vec::new());
+        };
+        let mut statement = format!("SELECT {} FROM qsos AS q", prefixed_columns());
+        let mut values: Vec<String> = Vec::new();
+        if !q.words.is_empty() {
+            statement
+                .push_str(" JOIN qsos_fts ON q.id = qsos_fts.rowid WHERE qsos_fts MATCH ? AND");
+            values.push(
+                q.words
+                    .into_iter()
+                    .map(|word| format!(r#""{word}"*"#))
+                    .collect::<Vec<_>>()
+                    .join(" AND "),
+            );
+        } else {
+            statement.push_str(" WHERE");
+        }
+        statement.push_str(" q.deleted_at_ms IS NULL");
+        // Only these fixed expressions enter SQL. Values are always bound.
+        for (column, filter) in [
+            ("q.callsign", q.call),
+            ("q.station_callsign", q.station),
+            ("q.operator", q.operator),
+            ("q.band", q.band),
+            ("q.mode", q.mode),
+            ("q.qso_date", q.date),
+            ("substr(q.time_on,1,4)", q.minute),
+        ] {
+            if let Some(value) = filter {
+                statement.push_str(&format!(" AND {column} = ?"));
+                values.push(value);
             }
         }
+        statement.push_str(" ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC LIMIT ?");
+        values.push(limit.to_string());
+        let mut stmt = self.conn.prepare(&statement).map_err(sql)?;
+        map_qsos(&mut stmt, rusqlite::params_from_iter(values))
     }
 
     fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
@@ -943,20 +956,6 @@ fn map_qsos(
         .map_err(sql)
 }
 
-fn fts_query(query: &str) -> Option<String> {
-    let tokens = search_tokens(query);
-    if tokens.is_empty() {
-        return None;
-    }
-    Some(
-        tokens
-            .into_iter()
-            .map(|token| format!("\"{token}\"*"))
-            .collect::<Vec<_>>()
-            .join(" AND "),
-    )
-}
-
 fn prefixed_columns() -> String {
     QSO_COLUMNS
         .split(", ")
@@ -1174,6 +1173,38 @@ mod tests {
             AdifField::new(app_field("rig"), "home"),
         ];
         qso
+    }
+
+    #[test]
+    fn history_filters_apply_before_the_limit_and_combine_with_text() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let mut first = sample();
+        first.operator = Some(Callsign::parse("W1AMXY").unwrap());
+        let id = db.insert_qso(&first).unwrap();
+        let mut later = sample();
+        later.time_on = UtcTime::parse_adif("194500").unwrap();
+        db.insert_qso(&later).unwrap();
+        let found=db.search("rid call:n0call station:k1amxt operator:w1amxy date:2026-12-17 utc:19:44 band:20m mode:cw",1).unwrap();
+        assert_eq!(found[0].id, Some(id));
+        assert_eq!(
+            db.search("date:20261217 utc:1944", 1).unwrap()[0].id,
+            Some(id)
+        );
+        for filter in [
+            "utc:24:00",
+            "date:20260230",
+            "station:",
+            "band:20m band:40m",
+            "mode:SSB",
+            "call:N0C",
+            "station:K1ABC",
+            "operator:K1ABC",
+            "band:40m",
+            "date:20261218",
+            "call:'OR'",
+        ] {
+            assert!(db.search(filter, 10).unwrap().is_empty(), "{filter}");
+        }
     }
 
     struct TempDb {

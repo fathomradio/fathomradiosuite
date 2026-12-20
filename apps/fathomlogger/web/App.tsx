@@ -1,6 +1,7 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { historySearch } from "./history.ts"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -169,19 +170,18 @@ export function App({ backend }: { backend: Backend }) {
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
   const checkSeq = useRef(0)
 
-  const refresh = useCallback(
-    async (q: string) => setRows(await backend.search(q.trim(), 200)),
+  const refresh = useMemo(
+    () => historySearch<Row>((q) => backend.search(q, 200), setRows, setStatus),
     [backend],
   )
 
   useEffect(() => {
     setTheme(applyTheme(localStorage.getItem(THEME_KEY) ?? "system"))
     backend.info().then(setInfo, (e) => setStatus(String(e)))
-    refresh("")
     callRef.current?.focus()
     const t = setInterval(() => setClock(utcClock(new Date())), 1000)
     return () => clearInterval(t)
-  }, [backend, refresh])
+  }, [backend])
 
   // Ask the logbook about the line after every change. Older answers are dropped.
   useEffect(() => {
@@ -247,15 +247,15 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   useEffect(() => {
-    if (searching) refresh(query)
+    refresh(searching ? query : "")
   }, [searching, query, refresh])
 
   /** After a correction, delete or restore: the table, the dupe check and the deleted list. */
   const changed = useCallback(() => {
-    refresh(searching ? query : "")
+    refresh()
     setCheck(null)
     backend.deletedContacts().then(setDeletedRows, () => {})
-  }, [backend, refresh, searching, query])
+  }, [backend, refresh])
 
   const restore = useCallback(
     async (id: number) => {
@@ -285,7 +285,7 @@ export function App({ backend }: { backend: Backend }) {
       .onLogged((said) => {
         if (!live) return
         setStatus(said)
-        refresh("")
+        refresh()
       })
       .then((stop) => (live ? stops.push(stop) : stop()))
     if (localStorage.getItem(BUS_SPOTS_KEY) === "on") backend.setBusSpots(true)
@@ -414,7 +414,7 @@ export function App({ backend }: { backend: Backend }) {
       setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
-      refresh(searching ? query : "")
+      refresh()
       focusCall()
     } else if (result.kind === "dupe") {
       setConfirmDupe(true)
@@ -470,7 +470,6 @@ export function App({ backend }: { backend: Backend }) {
         else if (searching) {
           setSearching(false)
           setQuery("")
-          refresh("")
           focusCall()
         } else if (!stopMessageRef.current()) return
         e.preventDefault()
@@ -750,7 +749,7 @@ export function App({ backend }: { backend: Backend }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span className="text-xs text-muted">Esc closes the search</span>
+            <span className="text-xs text-muted">Combine with call:K1ABC, band:20m, mode:CW, date:2026-12-17, utc:19:44, station:N0CALL or operator:K1AMXT · Esc closes</span>
           </div>
         )}
 
@@ -983,7 +982,7 @@ export function App({ backend }: { backend: Backend }) {
                   try {
                     const said = await backend.importAdif()
                     if (said) setStatus(said)
-                    refresh("")
+                    refresh()
                   } catch (e) {
                     setStatus(String(e))
                   }
@@ -998,7 +997,7 @@ export function App({ backend }: { backend: Backend }) {
                   try {
                     const said = await backend.importCabrillo(digitalMode || null)
                     if (said) setStatus(said)
-                    refresh("")
+                    refresh()
                   } catch (e) {
                     setStatus(String(e))
                   }
