@@ -155,3 +155,60 @@ fn invalid_track_requests_fail_cleanly() {
         assert!(!output.stderr.is_empty(), "{args}");
     }
 }
+
+const DOPPLER: &str =
+    "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder
+  at the satellite: down 435850000 Hz, up 145950000 Hz
+  2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435860106 Hz (+10106) | up 145946616 Hz (-3384)
+  2008-09-21T23:16:31Z el 4.2 rate -6.89 km/s | down 435860024 Hz (+10024) | up 145946643 Hz (-3357)
+  2008-09-21T23:17:31Z el 9.8 rate -6.73 km/s | down 435859786 Hz (+9786) | up 145946723 Hz (-3277)
+  2008-09-21T23:18:31Z el 18.4 rate -6.26 km/s | down 435859104 Hz (+9104) | up 145946952 Hz (-3048)
+  2008-09-21T23:19:31Z el 34.1 rate -4.60 km/s | down 435856689 Hz (+6689) | up 145947760 Hz (-2240)
+  2008-09-21T23:20:31Z el 48.6 rate +0.77 km/s | down 435848885 Hz (-1115) | up 145950373 Hz (+373)
+  2008-09-21T23:21:31Z el 29.7 rate +5.20 km/s | down 435842437 Hz (-7563) | up 145952533 Hz (+2533)
+  2008-09-21T23:22:31Z el 16.1 rate +6.42 km/s | down 435840665 Hz (-9335) | up 145953126 Hz (+3126)
+  2008-09-21T23:23:31Z el 8.4 rate +6.79 km/s | down 435840135 Hz (-9865) | up 145953303 Hz (+3303)
+  2008-09-21T23:24:31Z el 3.2 rate +6.92 km/s | down 435839946 Hz (-10054) | up 145953367 Hz (+3367)
+  2008-09-21T23:25:18Z el 0.0 rate +6.95 km/s | down 435839890 Hz (-10110) | up 145953385 Hz (+3385)
+Preview only: nothing tunes or keys a radio.";
+
+#[test]
+fn documented_doppler() {
+    let output = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args(["doppler", &elements()])
+        .args(
+            "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 60"
+                .split_whitespace(),
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), DOPPLER);
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn invalid_doppler_requests_fail_cleanly() {
+    for args in [
+        // Listening outside the downlink.
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 145950000",
+        // Passbands of different widths.
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435850000 435870000",
+        // Uplink written high to low.
+        "41.5 -73 0 1222038000 1 146000000-145900000 435900000-435800000 435850000",
+        "41.5 -73 0 1222038000 1 145900000 435900000-435800000 435850000",
+        "41.5 -73 0 1222038000 0 145900000-146000000 435900000-435800000 435850000",
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 0.5",
+        "95 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000",
+        "41.5 -73 0 1222038000 1 145900000-146000000",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+            .args(["doppler", &elements()])
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args}");
+        assert!(output.stdout.is_empty(), "{args}");
+        assert!(!output.stderr.is_empty(), "{args}");
+    }
+}

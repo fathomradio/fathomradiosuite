@@ -106,27 +106,9 @@ impl Predictor {
         end: f64,
         step_s: f64,
     ) -> Result<Vec<SubPoint>, TrackError> {
-        // NaN fails both comparisons, so it is refused too.
-        if step_s.is_nan() || step_s < 1.0 {
-            return Err(TrackError::Step);
-        }
-        if start.is_nan() || end.is_nan() || end < start {
-            return Ok(Vec::new());
-        }
-        let steps = ((end - start) / step_s).ceil();
-        let points = steps as usize + 1;
-        if !steps.is_finite() || points > MAX_TRACK_POINTS {
-            return Err(TrackError::TooLong {
-                points: if steps.is_finite() {
-                    points
-                } else {
-                    usize::MAX
-                },
-            });
-        }
-        (0..points)
-            .map(|i| {
-                let utc = (start + i as f64 * step_s).min(end);
+        sample_times(start, end, step_s)?
+            .into_iter()
+            .map(|utc| {
                 let state = self.state(utc).map_err(TrackError::Propagation)?;
                 let (ground, altitude_km) = geodetic(state.ecef_km);
                 Ok(SubPoint {
@@ -137,6 +119,32 @@ impl Predictor {
             })
             .collect()
     }
+}
+
+/// Times from `start` to `end` every `step_s` seconds, both ends included.
+/// Empty when `end` is before `start`.
+pub(crate) fn sample_times(start: f64, end: f64, step_s: f64) -> Result<Vec<f64>, TrackError> {
+    // NaN fails both comparisons, so it is refused too.
+    if step_s.is_nan() || step_s < 1.0 {
+        return Err(TrackError::Step);
+    }
+    if start.is_nan() || end.is_nan() || end < start {
+        return Ok(Vec::new());
+    }
+    let steps = ((end - start) / step_s).ceil();
+    let points = steps as usize + 1;
+    if !steps.is_finite() || points > MAX_TRACK_POINTS {
+        return Err(TrackError::TooLong {
+            points: if steps.is_finite() {
+                points
+            } else {
+                usize::MAX
+            },
+        });
+    }
+    Ok((0..points)
+        .map(|i| (start + i as f64 * step_s).min(end))
+        .collect())
 }
 
 /// Split a line into pieces that never cross the antimeridian. Where a step

@@ -1,6 +1,7 @@
 //! Offline scheduling and first-order frequency previews for supplied pass
 //! data, pass prediction from imported orbital elements, and ground tracks,
-//! footprints and pass alerts for map and list views.
+//! footprints and pass alerts for map and list views, and Doppler previews
+//! for linear transponders.
 //!
 //! The library performs no I/O and reads no clock. Callers pass element text,
 //! the observer and UTC times explicitly.
@@ -9,6 +10,7 @@ mod elements;
 mod geometry;
 mod predict;
 mod track;
+mod tuning;
 
 pub use elements::{
     import_omm_json, import_tle, ContentDigest, ElementSet, Freshness, FreshnessPolicy, Import,
@@ -24,6 +26,7 @@ pub use track::{
     Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS, MEAN_EARTH_RADIUS_KM,
     SAME_PASS_S,
 };
+pub use tuning::{heard_hz, sent_hz, DopplerPoint, Transponder, TuningError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

@@ -1,6 +1,6 @@
 use fathomsatellite_core::{
     downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
-    Observer, Pass, PassEnd, PassStart, Predictor, SearchOptions,
+    Observer, Pass, PassEnd, PassStart, Predictor, SearchOptions, Transponder,
 };
 use std::process::ExitCode;
 
@@ -8,8 +8,11 @@ const USAGE: &str = "Usage:
   fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
   fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
+  fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
 
-ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.";
+ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
+For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
+downlink high to low for an inverting transponder.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -29,6 +32,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         [cmd, rest @ ..] if cmd == "passes" => passes(rest)?,
         [cmd, rest @ ..] if cmd == "track" => track(rest)?,
+        [cmd, rest @ ..] if cmd == "doppler" => doppler(rest)?,
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -109,6 +113,101 @@ fn passes(args: &[String]) -> Result<(), String> {
             ));
         }
     }
+    println!("{}", lines.join("\n"));
+    Ok(())
+}
+
+/// Ground frequencies through the first pass in the window, holding
+/// LISTEN_HZ fixed at the satellite. A preview: nothing is tuned.
+fn doppler(args: &[String]) -> Result<(), String> {
+    let (file, lat, lon, height, start, hours, up, down, listen, step) = match args {
+        [f, la, lo, h, s, hr, u, d, l] => (f, la, lo, h, s, hr, u, d, l, "60"),
+        [f, la, lo, h, s, hr, u, d, l, st] => (f, la, lo, h, s, hr, u, d, l, st.as_str()),
+        _ => return Err(USAGE.into()),
+    };
+    let number = |text: &str, what: &str| -> Result<f64, String> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {what}"))
+    };
+    let band = |text: &str, what: &str| -> Result<(u64, u64), String> {
+        let (a, b) = text
+            .split_once('-')
+            .ok_or_else(|| format!("{what} must be written FROM-TO in Hz"))?;
+        let parse = |v: &str| v.parse::<u64>().map_err(|_| format!("invalid {what}"));
+        Ok((parse(a)?, parse(b)?))
+    };
+    let observer = Observer::new(
+        number(lat, "latitude")?,
+        number(lon, "longitude")?,
+        number(height, "height")?,
+        0.0,
+    )?;
+    let start: i64 = start.parse().map_err(|_| "invalid start time")?;
+    let hours = number(hours, "hours")?;
+    if !(hours > 0.0 && hours <= 240.0) {
+        return Err("hours must be greater than 0 and at most 240".into());
+    }
+    let transponder = Transponder::new(band(up, "uplink")?, band(down, "downlink")?)
+        .map_err(|err| err.to_string())?;
+    let listen = number(listen, "listening frequency")?;
+    let uplink = transponder
+        .uplink_for(listen)
+        .ok_or("the listening frequency is outside the downlink passband")?;
+    let step = number(step, "step")?;
+    let sets = load(file, start)?;
+    let start = start as f64;
+    let end = start + hours * 3600.0;
+    let kind = if transponder.inverting() {
+        "inverting"
+    } else {
+        "non-inverting"
+    };
+    let mut lines = Vec::new();
+    for set in sets {
+        let label = format!("{} {}", set.name().unwrap_or("unnamed"), set.catalog_id());
+        let predictor = Predictor::new(set).map_err(|err| format!("{label}: {err}"))?;
+        let search = predictor
+            .passes(&observer, start, end, &SearchOptions::default())
+            .map_err(|err| format!("{label}: {err}"))?;
+        let Some(pass) = search.passes.first() else {
+            lines.push(format!("{label} | no pass in the window"));
+            continue;
+        };
+        let points = predictor
+            .doppler_preview(
+                &observer,
+                &transponder,
+                listen,
+                pass.start.utc(),
+                pass.end.utc(),
+                step,
+            )
+            .map_err(|err| format!("{label}: {err}"))?;
+        lines.push(format!(
+            "{label} | {} to {} | {kind} transponder",
+            utc(pass.start.utc()),
+            utc(pass.end.utc())
+        ));
+        lines.push(format!(
+            "  at the satellite: down {listen:.0} Hz, up {uplink:.0} Hz"
+        ));
+        for p in &points {
+            lines.push(format!(
+                "  {} el {:.1} rate {:+.2} km/s | down {:.0} Hz ({:+.0}) | up {:.0} Hz ({:+.0})",
+                utc(p.utc),
+                // A hair below the horizon at LOS prints as 0.0, not -0.0.
+                (p.elevation_deg * 10.0).round() / 10.0 + 0.0,
+                p.range_rate_km_s,
+                p.downlink_hz,
+                p.downlink_hz - listen,
+                p.uplink_hz,
+                p.uplink_hz - uplink,
+            ));
+        }
+    }
+    lines.push("Preview only: nothing tunes or keys a radio.".into());
     println!("{}", lines.join("\n"));
     Ok(())
 }
