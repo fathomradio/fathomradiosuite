@@ -57,6 +57,9 @@ import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rate
 import { dotLabel, dotState, moveSpot, spotKey, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
+  spotDraft,
+  hasEntry,
+  changeMode,
   nextLine,
   normalize,
   parseFrequency,
@@ -138,6 +141,7 @@ export function App({ backend }: { backend: Backend }) {
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
   const [selectedSpot, selectSpot] = useState<string | null>(null)
+  const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
   const [spotBand, setSpotBand] = useState("")
   const [spotMode, setSpotMode] = useState("")
   const spots = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode))
@@ -292,12 +296,13 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, refresh])
 
   // With a radio open, frequency and mode come from it, not the entry line.
-  const dial = rigDial(bus)
+  const dial = capture ? null : rigDial(bus)
   const dialKey = dial ? `${dial.freqHz} ${dial.mode}` : ""
   useEffect(() => {
     if (!dial) return
+    setConfirmDupe(false)
     setFreqText(formatFrequency(dial.freqHz))
-    setLine((old) => (old.freqHz === dial.freqHz && old.mode === dial.mode ? old : { ...old, freqHz: dial.freqHz, mode: dial.mode }))
+    setLine((old) => (old.freqHz === dial.freqHz && old.mode === dial.mode ? old : { ...changeMode(old, dial.mode), freqHz: dial.freqHz }))
   }, [dialKey])
 
   useEffect(() => {
@@ -305,7 +310,26 @@ export function App({ backend }: { backend: Backend }) {
     if (post && post.session !== bus.clusterSession) setPost(null)
   }, [spotSel, post, bus.clusterSession])
 
+  const draftSpot = (spot: SpotRow) => {
+    const draft = spotDraft(line, spot)
+    if (!draft || capture) {
+      setStatus("Save or clear the current entry before drafting a spot")
+      return
+    }
+    setCapture(spot)
+    setLine(draft)
+    setFreqText(formatFrequency(draft.freqHz))
+    setConfirmDupe(false)
+    setClearArmed(false)
+    setStatus(draft.mode ? "Review the spot before logging. The radio has not moved." : "Enter the mode before logging this spot")
+    callRef.current?.focus()
+  }
+
   const qsyTo = async (spot: SpotRow) => {
+    if (capture) {
+      setStatus("Release the held frequency or finish this entry before tuning")
+      return
+    }
     const how = await backend.qsy(spot)
     setLine((old) => ({
       ...old,
@@ -386,6 +410,8 @@ export function App({ backend }: { backend: Backend }) {
     const result = await backend.log(line, confirmDupe, contest)
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
+      setCapture(null)
+      setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
       refresh(searching ? query : "")
@@ -422,11 +448,12 @@ export function App({ backend }: { backend: Backend }) {
         setConfirmDupe(false)
         setStatus("Not logged")
       } else if (clearArmed) {
+        setCapture(null)
         setLine(nextLine(line))
         setClearArmed(false)
         setStatus("Cleared")
         focusCall()
-      } else if (line.call || line.comment || line.exchangeRcvd || line.theirRef) {
+      } else if (capture || hasEntry(line)) {
         setClearArmed(true)
         setStatus("Press Esc again to clear the line")
       }
@@ -497,7 +524,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
+  }, [keys, drawer, searching, refresh, capture, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -526,6 +553,8 @@ export function App({ backend }: { backend: Backend }) {
               className={cn(FIELD, "w-28")}
               value={freqText}
               onChange={(e) => {
+                setConfirmDupe(false)
+                setClearArmed(false)
                 setFreqText(e.target.value)
                 setLine((old) => ({ ...old, freqHz: parseFrequency(e.target.value) }))
               }}
@@ -542,10 +571,21 @@ export function App({ backend }: { backend: Backend }) {
               value={line.mode}
               onChange={(e) => {
                 const mode = e.target.value.toUpperCase()
-                setLine((old) => ({ ...nextLine({ ...old, mode }), ...old, mode }))
+                setLine((old) => changeMode(old, mode))
+                setConfirmDupe(false)
+                setClearArmed(false)
               }}
             />
           </label>
+          <Button size="sm" variant="outline" aria-pressed={!!capture}
+            title="Keep frequency and mode editable while the radio changes"
+            onClick={() => {
+              setCapture(capture ? null : "manual")
+              setConfirmDupe(false)
+              setStatus(capture ? "Released frequency and mode" : "Frequency and mode held for this entry")
+            }}>
+            {capture ? "Release hold" : "Hold dial"}
+          </Button>
           <span className="font-mono text-sm" aria-label="Band">
             {check?.band ?? "—"}
           </span>
@@ -622,6 +662,11 @@ export function App({ backend }: { backend: Backend }) {
             ))}
           </div>
           <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
+            {capture && capture !== "manual" && Number.isFinite(new Date(capture.heardMs).getTime()) && (
+              <span className="mr-3 font-mono text-xs text-muted">
+                Spot · {capture.call} · {capture.reporter} · {utcClock(new Date(capture.heardMs))} UTC
+              </span>
+            )}
             {dupe && !confirmDupe ? (
               <span className="text-muted">
                 Dupe: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
@@ -713,7 +758,7 @@ export function App({ backend }: { backend: Backend }) {
           <LogTable rows={rows} onOpen={setContactId} />
           {(bus.spotsOn || bus.cluster) && (
             <div className="flex min-h-0 flex-col border-l border-line">
-              <div className="flex items-center gap-2 px-2 py-1">
+              <div className="flex flex-wrap items-center gap-2 px-2 py-1">
                 <select aria-label="Spot band" className={FIELD} value={spotBand} onChange={e => setSpotBand(e.target.value)}>
                   <option value="">All bands</option>
                   {[...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort().map(b => <option key={b}>{b}</option>)}
@@ -723,6 +768,7 @@ export function App({ backend }: { backend: Backend }) {
                   {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(Boolean).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
+                <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
                     if (!bus.cluster || !line.freqHz) return

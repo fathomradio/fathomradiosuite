@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { defaultReport, formatFrequency, nextLine, normalize, parseFrequency, utcClock } from "./entry.ts"
+import { previewBackend } from "./preview.ts"
+import { changeMode, defaultReport, spotDraft, formatFrequency, nextLine, normalize, parseFrequency, utcClock } from "./entry.ts"
 
 test("reports start at 599 for CW and digital and 59 for phone", () => {
   assert.equal(defaultReport("CW"), "599")
@@ -46,4 +47,37 @@ test("calls and references are upper case, comments as typed", () => {
 
 test("the clock is UTC", () => {
   assert.equal(utcClock(new Date(Date.UTC(2026, 11, 17, 19, 44, 5))), "19:44:05")
+})
+
+test("drafting a spot preserves the activation and waits for review", async () => {
+  const backend = previewBackend(() => new Date("2026-12-20T19:51:00Z"))
+  await backend.setBusSpots(true)
+  const spot = (await backend.busView()).spots[0]
+  const line = nextLine({ freqHz: 7200000, mode: "SSB", myRef: "US-9998" })
+  const draft = spotDraft(line, spot)!
+  assert.equal(draft.myRef, line.myRef)
+  assert.equal(draft.comment, "")
+  assert.equal(draft.rstSent, "599")
+  assert.equal(draft.call, spot.call)
+  assert.equal(draft.freqHz, spot.freqHz)
+  assert.equal((await backend.search("", 20)).length, 0)
+  assert.equal((await backend.log(draft, false)).kind, "saved")
+  assert.equal((await backend.search("", 20)).length, 1)
+})
+
+test("a spot cannot overwrite unfinished work or inherit a previous mode", () => {
+  const line = nextLine({ freqHz: 7024000, mode: "CW", myRef: "" })
+  const spot = { freqHz: 14200000, mode: "", call: "K1ABC" }
+  for (const field of ["call", "comment", "rstSent", "rstRcvd", "exchangeSent", "exchangeRcvd", "theirRef"]) {
+    assert.equal(spotDraft({ ...line, [field]: "edited" }, spot), null)
+  }
+  assert.equal(spotDraft(line, spot)?.mode, "")
+  assert.equal(spotDraft(line, { ...spot, mode: "SSB" })?.rstRcvd, "59")
+})
+
+test("a mode filled in after drafting updates only the suggested reports", () => {
+  const line = nextLine({ freqHz: 14200000, mode: "", myRef: "" })
+  const phone = changeMode({ ...line, rstRcvd: "55" }, "SSB")
+  assert.equal(phone.rstSent, "59")
+  assert.equal(phone.rstRcvd, "55")
 })

@@ -84,3 +84,22 @@ export function typingIn(target: EventTarget | null): boolean {
 export function utcClock(date: Date): string {
   return date.toISOString().slice(11, 19)
 }
+
+/** A spot starts a new contact only on an empty line. Never copy public
+ * text into a log or infer a mode from the previous contact. */
+export function spotDraft(line: EntryFields, spot: Pick<EntryFields, "call" | "freqHz" | "mode">): EntryFields | null {
+  if (hasEntry(line)) return null
+  return { ...nextLine({ freqHz: spot.freqHz, mode: spot.mode, myRef: line.myRef }), call: spot.call }
+}
+
+export function hasEntry(line: EntryFields): boolean {
+  const blank = nextLine(line)
+  return TAB_ORDER.some(field => line[field] !== blank[field])
+}
+
+/** Adapt the suggested reports when the mode changes, preserving edits. */
+export function changeMode(line: EntryFields, mode: string): EntryFields {
+  const previous = defaultReport(line.mode)
+  const update = (report: string) => report === previous ? defaultReport(mode) : report
+  return { ...line, mode, rstSent: update(line.rstSent), rstRcvd: update(line.rstRcvd) }
+}
