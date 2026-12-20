@@ -73,6 +73,8 @@ Each receiver reports the mean power of its filtered passband (`take_power`), it
 
 A new capture centre or a gap restarts the floor and the current memory, and closes an open squelch. Events (`Tuned`, `Opened` with the SNR, `Closed`, `Unavailable`) carry the sample where they happened. Audio rates can differ between memories, so `Tuned` gives each memory's rate.
 
+`fathomsdr scan` runs the scanner over a SigMF recording and prints the events. `examples/scan-net` is its synthetic test recording, and the core test `the_scan_example_is_reproducible` rebuilds it from a description, to within one 8-bit step. Set `FATHOMSDR_WRITE_EXAMPLES=1` to rewrite it.
+
 ## Planned receive pipeline
 
 ```text

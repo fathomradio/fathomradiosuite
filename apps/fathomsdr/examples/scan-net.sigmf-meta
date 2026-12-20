@@ -1,0 +1,23 @@
+{
+  "annotations": [],
+  "captures": [
+    {
+      "core:datetime": "2026-01-01T00:00:00Z",
+      "core:frequency": 7100000.0,
+      "core:sample_start": 0,
+      "fathom:gain_db": 20.0
+    }
+  ],
+  "global": {
+    "core:datatype": "ci8",
+    "core:extensions": [
+      {
+        "name": "fathom",
+        "optional": true,
+        "version": "0.1.0"
+      }
+    ],
+    "core:sample_rate": 24000.0,
+    "core:version": "1.2.0"
+  }
+}
