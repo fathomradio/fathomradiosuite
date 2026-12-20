@@ -53,3 +53,20 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 - Signed and notarized desktop builds.
 - Published release packages for macOS, Windows, and Linux.
+
+## Feature-gap audit follow-ups
+
+Refs fathomradio/fathom#64
+
+- **I/Q balance** ([#167](https://github.com/fathomradio/fathomcw/issues/167)). Estimate and correct gain and phase imbalance in quadrature I/Q input, so mirror images of strong signals are reduced before the display and decoder.
+- **Network SDR inputs and several bands** ([#168](https://github.com/fathomradio/fathomcw/issues/168)). Add receive-only network SDR I/Q inputs, and skim several bands behind one telnet port.
+- **CW learning practice and sending controls** ([#169](https://github.com/fathomradio/fathomcw/issues/169)). Add learning practice beyond contest scenarios, plus sending controls: transmit speed, Farnsworth transmit timing, prosigns, and pause and abort.
+
+### Low priority display items
+
+- QRL? and pileup report marks.
+- A key-click suppression option for the waterfall.
+- An element timing view.
+- Spectrum output over UDP.
+- A band scope view.
+- Decoded text on label hover, tracked with the hover linking already planned in [the operating-coverage checklist](operating-coverage.md) (C002).
