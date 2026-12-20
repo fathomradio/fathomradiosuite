@@ -66,12 +66,12 @@ impl EntryCheck {
 }
 
 /// An activation reference: POTA parks or a SOTA summit.
-enum Reference {
+pub(crate) enum Reference {
     Parks(String),
     Summit(String),
 }
 
-fn reference(raw: &str) -> Result<Option<Reference>, String> {
+pub(crate) fn reference(raw: &str) -> Result<Option<Reference>, String> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(None);

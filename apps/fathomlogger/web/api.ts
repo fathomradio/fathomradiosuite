@@ -54,6 +54,38 @@ export type Logged =
   | { kind: "dupe"; of: Row }
   | { kind: "refused"; problem: Problem }
 
+/** The correction form for a saved contact. Empty clears a value. */
+export type ContactEdit = {
+  call: string
+  /** `2026-12-17` */
+  date: string
+  /** `1944` or `194400`, UTC */
+  time: string
+  /** When empty, `band` gives the band. */
+  mhz: string
+  band: string
+  mode: string
+  rstSent: string
+  rstRcvd: string
+  exchangeSent: string
+  exchangeRcvd: string
+  name: string
+  grid: string
+  state: string
+  comment: string
+  theirRef: string
+  myRef: string
+}
+
+export type ChangeKind = "edit" | "delete" | "restore"
+
+/** One recorded change. `changes` reads `COMMENT: a → b`, one per ADIF field. */
+export type HistoryRow = { revision: number; kind: ChangeKind; at: string; changes: string[] }
+
+export type ContactView = { id: number; edit: ContactEdit; history: HistoryRow[] }
+
+export type Edited = { kind: "saved"; row: Row } | { kind: "unchanged" } | { kind: "refused"; problem: Problem }
+
 export type Profile = {
   call: string
   grid: string | null
@@ -126,6 +158,15 @@ export interface Backend {
   /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
   search(query: string, limit?: number): Promise<Row[]>
+  /** A saved contact and its history. Rejects when it is not in the log. */
+  contact(id: number): Promise<ContactView>
+  /** Save a correction. Fields the form does not show stay as they were. */
+  editContact(id: number, edit: ContactEdit): Promise<Edited>
+  /** Delete a contact. It can be restored with the same id. */
+  deleteContact(id: number): Promise<Row>
+  restoreContact(id: number): Promise<Row>
+  /** Deleted contacts, most recently deleted first. */
+  deletedContacts(): Promise<Row[]>
   importAdif(): Promise<string | null>
   exportAdif(): Promise<string | null>
   /** The station bus as the shell sees it now. */
@@ -170,6 +211,11 @@ async function tauriBackend(): Promise<Backend> {
       return path ? invoke("export_cabrillo", { setup, header, path }) : null
     },
     search: (query, limit) => invoke("search_log", { query, limit }),
+    contact: (id) => invoke("open_contact", { id }),
+    editContact: (id, edit) => invoke("edit_contact", { id, edit }),
+    deleteContact: (id) => invoke("delete_contact", { id }),
+    restoreContact: (id) => invoke("restore_contact", { id }),
+    deletedContacts: () => invoke("deleted_contacts"),
     async importAdif() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("import_adif", { path }) : null

@@ -11,6 +11,8 @@ import {
   type Backend,
   type CabrilloHeader,
   type Check,
+  type ContactEdit,
+  type ContactView,
   type ContestSetup,
   type ContestView,
   type Info,
@@ -19,6 +21,7 @@ import {
   type ProfileEdit,
   type Row,
 } from "./api.ts"
+import { CONTACT_FIELDS, deletedNote, editedNote, restoredNote, undoTarget } from "./contacts.ts"
 import { checkNote, MULTIPLIERS, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
@@ -65,6 +68,8 @@ const KEYS: [string, string][] = [
   ["S", "Settings (when not typing in a field)"],
   ["?", "This key reference"],
   ["Arrow keys", "Move through the log when it is focused"],
+  ["Enter in the log", "Open the selected contact to correct or delete it (or double-click it)"],
+  ["Ctrl+Z", "Restore the contact deleted last (when not typing in a field)"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
 ]
@@ -94,6 +99,10 @@ export function App({ backend }: { backend: Backend }) {
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
   const [spotSel, setSpotSel] = useState(-1)
+  const [contactId, setContactId] = useState<number | null>(null)
+  /** Contacts deleted this session, oldest first, for Ctrl+Z. */
+  const [undo, setUndo] = useState<number[]>([])
+  const [deletedRows, setDeletedRows] = useState<Row[]>([])
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
@@ -145,6 +154,31 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (searching) refresh(query)
   }, [searching, query, refresh])
+
+  /** After a correction, delete or restore: the table, the dupe check and the deleted list. */
+  const changed = useCallback(() => {
+    refresh(searching ? query : "")
+    setCheck(null)
+    backend.deletedContacts().then(setDeletedRows, () => {})
+  }, [backend, refresh, searching, query])
+
+  const restore = useCallback(
+    async (id: number) => {
+      try {
+        const row = await backend.restoreContact(id)
+        setUndo((u) => u.filter((x) => x !== id))
+        setStatus(restoredNote(row))
+      } catch (e) {
+        setStatus(String(e))
+      }
+      changed()
+    },
+    [backend, changed],
+  )
+
+  useEffect(() => {
+    if (drawer) backend.deletedContacts().then(setDeletedRows, (e) => setStatus(String(e)))
+  }, [drawer, backend])
 
   // The station bus: peers, the radio's dial, spots, and contacts from other apps.
   useEffect(() => {
@@ -266,6 +300,14 @@ export function App({ backend }: { backend: Backend }) {
         e.preventDefault()
         return
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
+        if (keys || drawer || contactId !== null) return
+        const id = undoTarget(undo)
+        e.preventDefault()
+        if (id === null) setStatus("Nothing deleted to restore")
+        else restore(id)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault()
         setSearching(true)
@@ -299,7 +341,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotSel])
+  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -449,7 +491,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
 
       <div className="flex min-h-0 flex-1">
-        <LogTable rows={rows} />
+        <LogTable rows={rows} onOpen={setContactId} />
         {bus.spotsOn && <SpotPane spots={bus.spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
       </div>
 
@@ -467,6 +509,25 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </tbody>
           </table>
+        </Layer>
+      )}
+
+      {contactId !== null && (
+        <Layer label="Contact" onClose={() => setContactId(null)}>
+          <ContactPanel
+            backend={backend}
+            id={contactId}
+            onSaved={(said) => {
+              setStatus(said)
+              changed()
+            }}
+            onDeleted={(row) => {
+              setContactId(null)
+              setUndo((u) => [...u, row.id])
+              setStatus(deletedNote(row))
+              changed()
+            }}
+          />
         </Layer>
       )}
 
@@ -565,6 +626,23 @@ export function App({ backend }: { backend: Backend }) {
               Export…
             </Button>
           </div>
+          <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>
+          {deletedRows.length ? (
+            <ul aria-label="Recently deleted" className="mb-6 flex flex-col gap-1 text-sm">
+              {deletedRows.slice(0, 20).map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span className="font-mono">
+                    {r.call} {r.date} {r.time} {r.band} {r.mode}
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => restore(r.id)}>
+                    Restore
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mb-6 text-sm text-muted">None. Deleted contacts stay in the logbook file until restored.</p>
+          )}
           <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
         </Layer>
       )}
@@ -572,10 +650,18 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-/** The log as a grid. Arrow keys move the selected row while it has focus. */
-function LogTable({ rows }: { rows: Row[] }) {
+/**
+ * The log as a grid. Arrow keys move the selected row while it has focus;
+ * Enter or a double click opens it.
+ */
+function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void }) {
   const [active, setActive] = useState(0)
   const onKey = (e: ReactKeyboardEvent<HTMLTableElement>) => {
+    if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && rows[active]) {
+      e.preventDefault()
+      onOpen(rows[active].id)
+      return
+    }
     const step: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }
     if (e.key in step) {
       e.preventDefault()
@@ -614,6 +700,7 @@ function LogTable({ rows }: { rows: Row[] }) {
               id={`row-${r.id}`}
               aria-selected={i === active}
               onClick={() => setActive(i)}
+              onDoubleClick={() => onOpen(r.id)}
               className={cn("border-t border-line", i === active && "bg-wash")}
             >
               <td className="px-3 py-1 font-mono">{r.date}</td>
@@ -1133,6 +1220,120 @@ function ProfileForm({
   )
 }
 
+/** Correct or delete one saved contact, and read what changed before. */
+function ContactPanel({
+  backend,
+  id,
+  onSaved,
+  onDeleted,
+}: {
+  backend: Backend
+  id: number
+  onSaved: (said: string) => void
+  onDeleted: (row: Row) => void
+}) {
+  const [view, setView] = useState<ContactView | null>(null)
+  const [edit, setEdit] = useState<ContactEdit | null>(null)
+  const [said, setSaid] = useState<{ ok: boolean; text: string; field?: string } | null>(null)
+  const load = useCallback(
+    () =>
+      backend.contact(id).then(
+        (v) => {
+          setView(v)
+          setEdit(v.edit)
+        },
+        (e) => setSaid({ ok: false, text: String(e) }),
+      ),
+    [backend, id],
+  )
+  useEffect(() => {
+    load()
+  }, [load])
+  if (!edit || !view) return <p className="text-sm text-muted">{said?.text ?? "Opening…"}</p>
+  return (
+    <form
+      aria-label="Contact"
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        try {
+          const result = await backend.editContact(id, edit)
+          const text = editedNote(result)
+          if (result.kind === "refused") {
+            setSaid({ ok: false, text, field: result.problem.field })
+            return
+          }
+          setSaid({ ok: true, text })
+          if (result.kind === "saved") {
+            onSaved(text)
+            load()
+          }
+        } catch (error) {
+          setSaid({ ok: false, text: String(error) })
+        }
+      }}
+    >
+      <div className="grid max-h-[50vh] grid-cols-3 gap-2 overflow-auto">
+        {CONTACT_FIELDS.map(([name, label]) => (
+          <label key={name} className={cn("flex flex-col gap-1 text-xs text-muted", name === "comment" && "col-span-3")}>
+            {label}
+            <input
+              name={`contact-${name}`}
+              value={edit[name]}
+              aria-invalid={said?.field === name || undefined}
+              onChange={(e) => setEdit({ ...edit, [name]: e.target.value })}
+              className={cn(FIELD, said?.field === name && "border-amber")}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <Button size="sm" type="submit">
+          Save
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant="outline"
+          onClick={async () => {
+            try {
+              onDeleted(await backend.deleteContact(id))
+            } catch (error) {
+              setSaid({ ok: false, text: String(error) })
+            }
+          }}
+        >
+          Delete
+        </Button>
+        {said ? (
+          <span role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>
+            {said.text}
+          </span>
+        ) : null}
+      </div>
+      <h3 className="text-sm font-medium">History</h3>
+      {view.history.length ? (
+        <ol aria-label="History" className="max-h-40 overflow-auto text-xs">
+          {view.history.map((h) => (
+            <li key={h.revision} className="mb-1">
+              <span className="font-mono text-muted">{h.at} UTC</span> {h.kind === "edit" ? "Edited" : h.kind === "delete" ? "Deleted" : "Restored"}
+              {h.changes.length ? (
+                <ul className="ml-4 font-mono">
+                  {h.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-xs text-muted">Not changed since it was logged.</p>
+      )}
+    </form>
+  )
+}
+
 /** A dialog or the settings drawer. Esc closes it; focus moves in and back. */
 function Layer({
   label,
@@ -1160,6 +1361,12 @@ function Layer({
         aria-label={label}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return
+          e.preventDefault()
+          e.stopPropagation()
+          onClose()
+        }}
         className={cn(
           "absolute border border-line bg-panel p-5 shadow-lg",
           drawer ? "inset-y-0 right-0 w-96 overflow-auto" : "left-1/2 top-24 w-[32rem] -translate-x-1/2 rounded-lg",

@@ -3,10 +3,23 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
-import type { AwardBoard, AwardRow, Backend, Check, ContestSetup, ContestView, Logged, Problem, Profile, Row } from "./api.ts"
+import type {
+  AwardBoard,
+  AwardRow,
+  Backend,
+  Check,
+  ContactEdit,
+  ContestSetup,
+  ContestView,
+  HistoryRow,
+  Logged,
+  Problem,
+  Profile,
+  Row,
+} from "./api.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
-import { formatFrequency } from "./entry.ts"
+import { formatFrequency, parseFrequency } from "./entry.ts"
 
 const BANDS: [string, number, number][] = [
   ["160M", 1_800_000, 2_000_000],
@@ -64,7 +77,41 @@ function previewSpots(at: number): SpotRow[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
-  const rows: (Row & { at: number; contest: string | null })[] = []
+  type Stored = Row & { at: number; contest: string | null; name: string; grid: string; state: string }
+  const rows: Stored[] = []
+  /** Deleted contacts, most recently deleted first. */
+  const deleted: Stored[] = []
+  const history = new Map<number, HistoryRow[]>()
+  const record = (id: number, kind: HistoryRow["kind"], changes: string[] = []) => {
+    const list = history.get(id) ?? []
+    const iso = now().toISOString()
+    list.push({ revision: list.length + 2, kind, at: `${iso.slice(0, 10)} ${iso.slice(11, 13)}${iso.slice(14, 16)}`, changes })
+    history.set(id, list)
+  }
+  const editOf = (r: Stored): ContactEdit => ({
+    call: r.call,
+    date: r.date,
+    time: r.time,
+    mhz: r.mhz,
+    band: r.band,
+    mode: r.mode,
+    rstSent: r.rstSent,
+    rstRcvd: r.rstRcvd,
+    exchangeSent: r.exchangeSent,
+    exchangeRcvd: r.exchangeRcvd,
+    name: r.name,
+    grid: r.grid,
+    state: r.state,
+    comment: r.comment,
+    theirRef: r.theirRef,
+    myRef: r.myRef,
+  })
+  const stored = (id: number) => {
+    const r = rows.find((x) => x.id === id)
+    if (!r) throw new Error("that contact is not in the log")
+    return r
+  }
+  const plain = ({ at: _at, contest: _c, name: _n, grid: _g, state: _s, ...row }: Stored): Row => row
   let profile: Profile | null = null
   let next = 1
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
@@ -244,6 +291,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         myRef: line.myRef,
         comment: line.comment.trim(),
         contest: contest?.id ?? null,
+        name: "",
+        grid: "",
+        state: "",
       }
       rows.unshift(row)
       showBus()
@@ -255,6 +305,70 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         .filter((r) => words.every((w) => [r.call, r.theirRef, r.comment.toUpperCase()].some((v) => v.includes(w))))
         .slice(0, limit)
     },
+    async contact(id) {
+      return { id, edit: editOf(stored(id)), history: history.get(id) ?? [] }
+    },
+    async editContact(id, edit) {
+      const r = stored(id)
+      const call = edit.call.trim().toUpperCase()
+      if (!CALL.test(call)) return { kind: "refused", problem: { field: "call", message: `${call || "nothing"} is not a callsign` } }
+      if (!/^\d{4}-?\d{2}-?\d{2}$/.test(edit.date.trim()))
+        return { kind: "refused", problem: { field: "date", message: `${edit.date} is not a date` } }
+      if (!/^\d{4}(\d{2})?$/.test(edit.time.trim()))
+        return { kind: "refused", problem: { field: "time", message: `${edit.time} is not a UTC time` } }
+      let mhz = ""
+      let b = edit.band.trim().toUpperCase()
+      if (edit.mhz.trim()) {
+        const hz = parseFrequency(edit.mhz)
+        if (hz === null || !band(hz)) return { kind: "refused", problem: { field: "mhz", message: `${edit.mhz} is not a frequency in a band` } }
+        mhz = formatFrequency(hz)
+        b = band(hz) ?? ""
+      }
+      const next: Stored = {
+        ...r,
+        ...edit,
+        call,
+        date: edit.date.trim().replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3"),
+        time: edit.time.trim().slice(0, 4),
+        mhz,
+        band: b,
+        mode: edit.mode.trim().toUpperCase(),
+        grid: edit.grid.trim().toUpperCase(),
+        state: edit.state.trim().toUpperCase(),
+        theirRef: edit.theirRef.trim().toUpperCase(),
+        myRef: edit.myRef.trim().toUpperCase(),
+        comment: edit.comment.trim(),
+      }
+      const before = editOf(r)
+      const after = editOf(next)
+      const changes = (Object.keys(before) as (keyof ContactEdit)[])
+        .filter((k) => before[k] !== after[k])
+        .map((k) => `${k}: ${before[k] || "(none)"} → ${after[k] || "(none)"}`)
+      if (!changes.length) return { kind: "unchanged" }
+      Object.assign(r, next)
+      record(id, "edit", changes)
+      showBus()
+      return { kind: "saved", row: plain(r) }
+    },
+    async deleteContact(id) {
+      const r = stored(id)
+      rows.splice(rows.indexOf(r), 1)
+      deleted.unshift(r)
+      record(id, "delete")
+      showBus()
+      return plain(r)
+    },
+    async restoreContact(id) {
+      const r = deleted.find((x) => x.id === id)
+      if (!r) throw new Error("that contact is not deleted")
+      deleted.splice(deleted.indexOf(r), 1)
+      rows.push(r)
+      rows.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b.id - a.id)
+      record(id, "restore")
+      showBus()
+      return plain(r)
+    },
+    deletedContacts: async () => deleted.map(plain),
     importAdif: async () => "Import works in the window, not the preview",
     exportAdif: async () => "Export works in the window, not the preview",
     busView: async () => bus,

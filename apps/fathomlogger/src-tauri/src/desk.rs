@@ -11,9 +11,10 @@ use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, ContestRules, ContestSession,
-    EntryLine, LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso, Saved, SourceKey,
-    StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, ChangeKind, Changed as Revised,
+    ContactEdit, ContestRules, ContestSession, EntryLine, LogbookHandle, Multiplier, ProfileEdit,
+    QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate,
+    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -281,6 +282,90 @@ impl Row {
             comment: opt(&qso.comment),
         }
     }
+}
+
+/// A saved contact opened for correction, with its recorded changes.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactView {
+    pub id: i64,
+    pub edit: ContactEdit,
+    /// Oldest first.
+    pub history: Vec<HistoryRow>,
+}
+
+/// One recorded change, for reading.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRow {
+    pub revision: u32,
+    pub kind: ChangeKind,
+    /// `2026-12-20 1951` UTC.
+    pub at: String,
+    /// `COMMENT: ridge trail → lower trail`, one per ADIF field that changed.
+    pub changes: Vec<String>,
+}
+
+impl From<&QsoRevision> for HistoryRow {
+    fn from(r: &QsoRevision) -> Self {
+        let at = utc_from_ms(r.at_ms)
+            .map(|(d, t)| {
+                let d = d.to_adif();
+                format!("{}-{}-{} {}", &d[..4], &d[4..6], &d[6..], &t.to_adif()[..4])
+            })
+            .unwrap_or_default();
+        let changes = match &r.after {
+            Some(after) if r.kind == ChangeKind::Edit => field_changes(&r.before, after),
+            _ => Vec::new(),
+        };
+        HistoryRow {
+            revision: r.revision,
+            kind: r.kind,
+            at,
+            changes,
+        }
+    }
+}
+
+/// The ADIF fields that differ between two versions of a contact.
+fn field_changes(before: &Qso, after: &Qso) -> Vec<String> {
+    let old = before.to_fields();
+    let new = after.to_fields();
+    let value = |fields: &[fathomlogger_core::AdifField], name: &str| {
+        fields
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.value.clone())
+    };
+    let mut names: Vec<String> = old.iter().chain(&new).map(|f| f.name.clone()).collect();
+    names.dedup();
+    let mut seen = std::collections::BTreeSet::new();
+    names
+        .into_iter()
+        .filter(|n| seen.insert(n.clone()))
+        .filter_map(|name| {
+            let (a, b) = (value(&old, &name), value(&new, &name));
+            (a != b).then(|| {
+                let show = |v: Option<String>| v.unwrap_or_else(|| "(none)".into());
+                format!("{name}: {} → {}", show(a), show(b))
+            })
+        })
+        .collect()
+}
+
+/// What happened when a correction was saved.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Edited {
+    Saved {
+        row: Box<Row>,
+    },
+    /// Every value was as stored. Nothing was recorded.
+    Unchanged,
+    /// A field was refused. Nothing was stored.
+    Refused {
+        problem: Problem,
+    },
 }
 
 /// What happened when Enter was pressed.
@@ -647,13 +732,12 @@ impl Desk {
             // A confirmed dupe in the same minute as the first contact.
             _ if confirm_dupe => self.logbook.insert_qso(&qso).map_err(err)?,
             Saved::Filled(id) | Saved::AlreadyStored { id, .. } => {
-                let of = self
-                    .logbook
-                    .get_qso(id)
-                    .map_err(err)?
-                    .map(|q| Row::from(&q))
-                    .ok_or("the stored contact vanished")?;
-                return Ok(Logged::Dupe { of });
+                match self.logbook.get_qso(id).map_err(err)? {
+                    Some(q) => return Ok(Logged::Dupe { of: Row::from(&q) }),
+                    // The contact with this fingerprint was deleted: this is
+                    // a new one, and the deleted one stays restorable.
+                    None => self.logbook.insert_qso(&qso).map_err(err)?,
+                }
             }
         };
         let mut stored = qso;
@@ -661,6 +745,99 @@ impl Desk {
         Ok(Logged::Saved {
             row: Row::from(&stored),
         })
+    }
+
+    /// A saved contact and its history, for the correction form.
+    pub fn contact(&self, id: i64) -> Result<ContactView, String> {
+        let qso = self
+            .logbook
+            .get_qso(QsoId(id))
+            .map_err(err)?
+            .ok_or("that contact is not in the log")?;
+        Ok(ContactView {
+            id,
+            edit: ContactEdit::from_qso(&qso),
+            history: self.history(id)?,
+        })
+    }
+
+    fn history(&self, id: i64) -> Result<Vec<HistoryRow>, String> {
+        Ok(self
+            .logbook
+            .revisions(QsoId(id))
+            .map_err(err)?
+            .iter()
+            .map(HistoryRow::from)
+            .collect())
+    }
+
+    /// Save a correction. Fields the form does not show stay as they were.
+    pub fn edit_contact(&self, id: i64, edit: &ContactEdit) -> Result<Edited, String> {
+        let _changed = self.writing();
+        let stored = self
+            .logbook
+            .get_qso(QsoId(id))
+            .map_err(err)?
+            .ok_or("that contact is not in the log")?;
+        let next = match edit.apply(&stored) {
+            Ok(next) => next,
+            Err(p) => {
+                return Ok(Edited::Refused {
+                    problem: Problem {
+                        field: p.field.to_string(),
+                        message: p.message,
+                    },
+                })
+            }
+        };
+        match self
+            .logbook
+            .change_qso(&QsoChange::Update(QsoId(id), Box::new(next.clone())))
+            .map_err(err)?
+        {
+            Revised::Unchanged => Ok(Edited::Unchanged),
+            Revised::Revision(_) => Ok(Edited::Saved {
+                row: Box::new(Row::from(&next)),
+            }),
+        }
+    }
+
+    /// Delete a contact. It stays in the file and [`Desk::restore_contact`]
+    /// brings it back with the same id.
+    pub fn delete_contact(&self, id: i64) -> Result<Row, String> {
+        let _changed = self.writing();
+        let qso = self
+            .logbook
+            .get_qso(QsoId(id))
+            .map_err(err)?
+            .ok_or("that contact is not in the log")?;
+        self.logbook
+            .change_qso(&QsoChange::Delete(QsoId(id)))
+            .map_err(err)?;
+        Ok(Row::from(&qso))
+    }
+
+    pub fn restore_contact(&self, id: i64) -> Result<Row, String> {
+        let _changed = self.writing();
+        self.logbook
+            .change_qso(&QsoChange::Restore(QsoId(id)))
+            .map_err(err)?;
+        self.logbook
+            .get_qso(QsoId(id))
+            .map_err(err)?
+            .map(|q| Row::from(&q))
+            .ok_or_else(|| "the restored contact is not readable".into())
+    }
+
+    /// Deleted contacts, most recently deleted first.
+    pub fn deleted_contacts(&self, limit: usize) -> Result<Vec<Row>, String> {
+        Ok(self
+            .logbook
+            .deleted(limit)
+            .map_err(err)?
+            .iter()
+            .map(Row::from)
+            .collect())
     }
 
     /// Newest first. An empty query lists the latest contacts.
@@ -1198,5 +1375,96 @@ mod tests {
         assert!(text.contains("GRID-LOCATOR: FN31"), "{text}");
         assert_eq!(text.matches("\nQSO: ").count(), 2, "{text}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_saved_contact_is_corrected_deleted_and_restored_with_history() {
+        let dir = scratch("edit");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let Logged::Saved { row } = desk.log(&line("N0CALL"), false, at("194400")).unwrap() else {
+            panic!("expected a save");
+        };
+
+        let view = desk.contact(row.id).unwrap();
+        assert_eq!(view.edit.call, "N0CALL");
+        assert!(view.history.is_empty());
+
+        // Saving the form as it was records nothing.
+        assert_eq!(
+            desk.edit_contact(row.id, &view.edit).unwrap(),
+            Edited::Unchanged
+        );
+        let mut edit = view.edit.clone();
+        edit.call = "K1ABC".into();
+        edit.comment = "ridge trail".into();
+        edit.grid = "FN31".into();
+        let Edited::Saved { row: saved } = desk.edit_contact(row.id, &edit).unwrap() else {
+            panic!("expected a save");
+        };
+        assert_eq!((saved.id, saved.call.as_str()), (row.id, "K1ABC"));
+        assert_eq!(desk.search("K1ABC", 10).unwrap().len(), 1);
+        assert!(desk.search("N0CALL", 10).unwrap().is_empty());
+
+        let mut bad = edit.clone();
+        bad.mhz = "not a frequency".into();
+        let Edited::Refused { problem } = desk.edit_contact(row.id, &bad).unwrap() else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(problem.field, "mhz");
+
+        let history = desk.contact(row.id).unwrap().history;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].kind, ChangeKind::Edit);
+        assert!(
+            history[0]
+                .changes
+                .contains(&"CALL: N0CALL → K1ABC".to_string()),
+            "{:?}",
+            history[0].changes
+        );
+        assert!(history[0]
+            .changes
+            .contains(&"COMMENT: (none) → ridge trail".to_string()));
+
+        // A deleted contact leaves the table, the dupe check and the worked
+        // set, and comes back with the same id.
+        assert_eq!(desk.delete_contact(row.id).unwrap().call, "K1ABC");
+        assert!(desk.search("", 10).unwrap().is_empty());
+        assert!(desk.contact(row.id).is_err());
+        assert_eq!(desk.deleted_contacts(10).unwrap()[0].id, row.id);
+        assert!(desk.check(&line("K1ABC"), at("194600")).unwrap().ready);
+        assert!(!desk.worked().unwrap().grids.contains("FN31"));
+        assert_eq!(desk.restore_contact(row.id).unwrap().id, row.id);
+        assert!(desk.deleted_contacts(10).unwrap().is_empty());
+        assert!(desk.worked().unwrap().grids.contains("FN31"));
+        let kinds: Vec<_> = desk
+            .contact(row.id)
+            .unwrap()
+            .history
+            .iter()
+            .map(|h| h.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [ChangeKind::Edit, ChangeKind::Delete, ChangeKind::Restore]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logging_again_after_a_delete_saves_a_new_contact() {
+        let dir = scratch("relog");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let Logged::Saved { row } = desk.log(&line("N0CALL"), false, at("194400")).unwrap() else {
+            panic!("expected a save");
+        };
+        desk.delete_contact(row.id).unwrap();
+        let Logged::Saved { row: again } = desk.log(&line("N0CALL"), false, at("194400")).unwrap()
+        else {
+            panic!("expected a new save");
+        };
+        assert_ne!(again.id, row.id);
+        assert_eq!(desk.deleted_contacts(10).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

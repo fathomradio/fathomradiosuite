@@ -9,9 +9,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    reconcile, search_tokens, AdifField, Band, Callsign, DomainError, Grid, LogbookStore, Mode,
-    ParkRef, Qso, QsoId, Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef,
-    UserDef, UtcDate, UtcTime,
+    reconcile, refused, search_tokens, AdifField, Band, Callsign, ChangeKind, Changed, DomainError,
+    Grid, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved,
+    SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/004_qso_sources.sql"),
     include_str!("../sql/005_qso_reviews.sql"),
     include_str!("../sql/006_user_defs.sql"),
+    include_str!("../sql/007_qso_revisions.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -496,12 +497,115 @@ impl LogbookStore for SqliteLogbook {
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
         self.conn
             .query_row(
-                &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1"),
+                &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1 AND deleted_at_ms IS NULL"),
                 params![id.0],
                 qso_from_row,
             )
             .optional()
             .map_err(sql)
+    }
+
+    fn change_qso(&mut self, change: &QsoChange) -> Result<Changed, StoreError> {
+        let id = change.id();
+        let tx = self.conn.transaction().map_err(sql)?;
+        let found: Option<(Qso, Option<i64>)> = tx
+            .query_row(
+                &format!("SELECT {QSO_COLUMNS}, deleted_at_ms FROM qsos WHERE id = ?1"),
+                params![id.0],
+                |row| Ok((qso_from_row(row)?, row.get(30)?)),
+            )
+            .optional()
+            .map_err(sql)?;
+        let now = now_ms();
+        let (before, after) = match (change, found) {
+            (QsoChange::Update(_, qso), Some((stored, None))) => {
+                let mut next = (**qso).clone();
+                next.id = Some(id);
+                if next == stored {
+                    return Ok(Changed::Unchanged);
+                }
+                update(&tx, id, &next)?;
+                (stored, Some(next))
+            }
+            (QsoChange::Delete(_), Some((stored, None))) => {
+                tx.execute(
+                    "UPDATE qsos SET deleted_at_ms = ?1 WHERE id = ?2",
+                    params![now, id.0],
+                )
+                .map_err(sql)?;
+                (stored, None)
+            }
+            (QsoChange::Restore(_), Some((stored, Some(_)))) => {
+                tx.execute(
+                    "UPDATE qsos SET deleted_at_ms = NULL WHERE id = ?1",
+                    params![id.0],
+                )
+                .map_err(sql)?;
+                (stored.clone(), Some(stored))
+            }
+            _ => return Err(refused(change)),
+        };
+        let revision: i64 = tx
+            .query_row(
+                "UPDATE qso_creations SET revision = revision + 1 WHERE qso_id = ?1
+                 RETURNING revision",
+                params![id.0],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        let before = serde_json::to_string(&before).map_err(json)?;
+        let after = after
+            .map(|q| serde_json::to_string(&q))
+            .transpose()
+            .map_err(json)?;
+        tx.execute(
+            "INSERT INTO qso_revisions (qso_id, revision, kind, at_ms, before_json, after_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id.0, revision, change.kind().as_str(), now, before, after],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        Ok(Changed::Revision(revision as u32))
+    }
+
+    fn revisions(&self, id: QsoId) -> Result<Vec<QsoRevision>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT revision, kind, at_ms, before_json, after_json FROM qso_revisions
+                 WHERE qso_id = ?1 ORDER BY revision",
+            )
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map(params![id.0], |row| {
+                let kind: String = row.get(1)?;
+                let before: String = row.get(3)?;
+                let after: Option<String> = row.get(4)?;
+                let parse = |text: &str| serde_json::from_str::<Qso>(text).map_err(to_sql);
+                Ok(QsoRevision {
+                    qso: id,
+                    revision: row.get::<_, i64>(0)? as u32,
+                    kind: ChangeKind::parse(&kind).ok_or_else(|| {
+                        to_sql(DomainError::Message(format!("unknown change kind {kind}")))
+                    })?,
+                    at_ms: row.get(2)?,
+                    before: parse(&before)?,
+                    after: after.as_deref().map(parse).transpose()?,
+                })
+            })
+            .map_err(sql)?;
+        rows.collect::<Result<_, _>>().map_err(sql)
+    }
+
+    fn deleted(&self, limit: usize) -> Result<Vec<Qso>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {QSO_COLUMNS} FROM qsos WHERE deleted_at_ms IS NOT NULL
+                 ORDER BY deleted_at_ms DESC, id DESC LIMIT ?1"
+            ))
+            .map_err(sql)?;
+        map_qsos(&mut stmt, params![limit as i64])
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError> {
@@ -511,7 +615,7 @@ impl LogbookStore for SqliteLogbook {
                 let mut stmt = self
                     .conn
                     .prepare(&format!(
-                        "SELECT {QSO_COLUMNS} FROM qsos
+                        "SELECT {QSO_COLUMNS} FROM qsos WHERE deleted_at_ms IS NULL
                          ORDER BY qso_date DESC, time_on DESC, id DESC LIMIT ?1"
                     ))
                     .map_err(sql)?;
@@ -521,7 +625,7 @@ impl LogbookStore for SqliteLogbook {
                 let sql_text = format!(
                     "SELECT {} FROM qsos_fts
                      JOIN qsos AS q ON q.id = qsos_fts.rowid
-                     WHERE qsos_fts MATCH ?1
+                     WHERE qsos_fts MATCH ?1 AND q.deleted_at_ms IS NULL
                      ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC
                      LIMIT ?2",
                     prefixed_columns()
@@ -536,7 +640,8 @@ impl LogbookStore for SqliteLogbook {
         let mut stmt = self
             .conn
             .prepare(&format!(
-                "SELECT {QSO_COLUMNS} FROM qsos ORDER BY qso_date, time_on, id"
+                "SELECT {QSO_COLUMNS} FROM qsos WHERE deleted_at_ms IS NULL
+                 ORDER BY qso_date, time_on, id"
             ))
             .map_err(sql)?;
         map_qsos(&mut stmt, [])
@@ -751,6 +856,12 @@ fn init(conn: &mut Connection) -> Result<(), StoreError> {
         tx.commit().map_err(sql)?;
     }
     Ok(())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn map_qsos(
@@ -1428,5 +1539,97 @@ mod tests {
                 Saved::AlreadyStored { id, differs: false }
             );
         }
+    }
+
+    #[test]
+    fn edits_deletions_and_restores_are_revisions_that_survive_a_reopen() {
+        let file = TempDb::new();
+        let key = SourceKey::event("wsjtx-qso-00c0ffee00c0ffee").unwrap();
+        let id = file.open().insert_qso_once(&key, &sample()).unwrap().id();
+        let mut db = file.open();
+
+        let mut edited = sample();
+        edited.comment = Some("lower trail".into());
+        assert_eq!(
+            db.change_qso(&QsoChange::Update(id, Box::new(edited.clone())))
+                .unwrap(),
+            Changed::Revision(2)
+        );
+        // Saving the same values again records nothing.
+        assert_eq!(
+            db.change_qso(&QsoChange::Update(id, Box::new(edited)))
+                .unwrap(),
+            Changed::Unchanged
+        );
+        let stored = db.get_qso(id).unwrap().unwrap();
+        assert_eq!(stored.comment.as_deref(), Some("lower trail"));
+        assert_eq!(
+            stored.adif_fields,
+            sample().adif_fields,
+            "the original record is kept"
+        );
+        assert_eq!(db.search("lower", 10).unwrap().len(), 1);
+
+        assert_eq!(
+            db.change_qso(&QsoChange::Delete(id)).unwrap(),
+            Changed::Revision(3)
+        );
+        assert_eq!(db.get_qso(id).unwrap(), None);
+        assert!(db.search("", 10).unwrap().is_empty());
+        assert!(db.search("lower", 10).unwrap().is_empty());
+        assert!(db.contacts().unwrap().is_empty());
+        assert_eq!(db.deleted(10).unwrap()[0].id, Some(id));
+        // Neither an edit nor a second delete reaches a deleted contact,
+        // and a replay of the same event does not bring it back.
+        assert!(db.change_qso(&QsoChange::Delete(id)).is_err());
+        assert!(db
+            .change_qso(&QsoChange::Update(id, Box::new(sample())))
+            .is_err());
+        assert!(!db.insert_qso_once(&key, &sample()).unwrap().inserted());
+        assert!(db.contacts().unwrap().is_empty());
+        drop(db);
+
+        let mut db = file.open();
+        assert_eq!(
+            db.change_qso(&QsoChange::Restore(id)).unwrap(),
+            Changed::Revision(4)
+        );
+        assert!(db.change_qso(&QsoChange::Restore(id)).is_err());
+        let back = db.contacts().unwrap();
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].id, Some(id), "a restore keeps the original id");
+        assert!(db.deleted(10).unwrap().is_empty());
+
+        let history = db.revisions(id).unwrap();
+        let kinds: Vec<_> = history.iter().map(|r| (r.revision, r.kind)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (2, ChangeKind::Edit),
+                (3, ChangeKind::Delete),
+                (4, ChangeKind::Restore)
+            ]
+        );
+        assert_eq!(history[0].before.comment.as_deref(), Some("ridge trail"));
+        assert_eq!(
+            history[0].after.as_ref().unwrap().comment.as_deref(),
+            Some("lower trail")
+        );
+        assert!(history[1].after.is_none());
+        assert_eq!(events(&db).len(), 1, "still one contact identity");
+    }
+
+    #[test]
+    fn an_unknown_or_invalid_change_is_refused_and_records_nothing() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        assert!(db.change_qso(&QsoChange::Delete(QsoId(99))).is_err());
+        let id = db.insert_qso(&sample()).unwrap();
+        let mut bad = sample();
+        bad.freq_hz = Some(7_030_000);
+        assert!(db
+            .change_qso(&QsoChange::Update(id, Box::new(bad)))
+            .is_err());
+        assert!(db.revisions(id).unwrap().is_empty());
+        assert_eq!(db.get_qso(id).unwrap().unwrap().freq_hz, Some(14_025_000));
     }
 }

@@ -151,6 +151,14 @@ permission to share the row. Sync destinations remain off by default.
 Future edits, tombstones, acknowledgements and activation membership
 need their own rules before enabling replication.
 
+Version 7 records local edits. A correction, delete or restore raises
+the creation record's revision by one and stores a `qso_revisions` row
+with the contact before and after as JSON, in the same transaction. A
+delete sets `qsos.deleted_at_ms` and keeps the row, so reads, search,
+awards and export skip it while the fingerprint still blocks a replayed
+import. Restore clears the mark. Replicating these revisions, and
+resolving competing ones, still needs the sync rules above.
+
 ### Migrations
 
 `schema_migrations(version, applied_at)` records applied scripts. `sql/001_init.sql` is version 1. Opening a database applies any missing version inside a transaction and records it. Opening twice is a no-op the second time. A later schema change is a new file, never an edit to a shipped script.

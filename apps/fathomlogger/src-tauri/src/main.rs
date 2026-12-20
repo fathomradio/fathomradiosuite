@@ -13,12 +13,15 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::{EntryLine, ProfileEdit, QslSource};
+use fathomlogger_core::{ContactEdit, EntryLine, ProfileEdit, QslSource};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
-use desk::{AwardBoard, CabrilloHeader, Check, ContestSetup, ContestView, Desk, Info, Logged, Row};
+use desk::{
+    AwardBoard, CabrilloHeader, Check, ContactView, ContestSetup, ContestView, Desk, Edited, Info,
+    Logged, Row,
+};
 
 /// Rows the log table shows when nothing is searched.
 const RECENT: usize = 200;
@@ -96,6 +99,53 @@ fn log_entry(
     let logged = desk.log_in(&line, confirm_dupe, desk::now(), contest.as_ref());
     renew_needs(&app, &desk, &link);
     logged
+}
+
+#[tauri::command]
+fn open_contact(desk: State<'_, Arc<Desk>>, id: i64) -> Result<ContactView, String> {
+    desk.contact(id)
+}
+
+#[tauri::command]
+fn edit_contact(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    id: i64,
+    edit: ContactEdit,
+) -> Result<Edited, String> {
+    let edited = desk.edit_contact(id, &edit);
+    renew_needs(&app, &desk, &link);
+    edited
+}
+
+#[tauri::command]
+fn delete_contact(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    id: i64,
+) -> Result<Row, String> {
+    let row = desk.delete_contact(id);
+    renew_needs(&app, &desk, &link);
+    row
+}
+
+#[tauri::command]
+fn restore_contact(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    id: i64,
+) -> Result<Row, String> {
+    let row = desk.restore_contact(id);
+    renew_needs(&app, &desk, &link);
+    row
+}
+
+#[tauri::command]
+fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
+    desk.deleted_contacts(RECENT)
 }
 
 /// After the log changed, recompute what each spot would add and show it.
@@ -223,6 +273,11 @@ fn main() {
             export_cabrillo,
             check_entry,
             log_entry,
+            open_contact,
+            edit_contact,
+            delete_contact,
+            restore_contact,
+            deleted_contacts,
             search_log,
             import_adif,
             export_adif,

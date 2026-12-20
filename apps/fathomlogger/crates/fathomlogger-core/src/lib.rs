@@ -11,6 +11,7 @@ mod adif_field;
 mod band;
 mod callsign;
 mod contest;
+mod edit;
 mod entry;
 mod error;
 mod freq;
@@ -19,6 +20,7 @@ mod handoff;
 mod mode;
 mod qso;
 mod refs;
+mod revision;
 mod search;
 mod station;
 mod store;
@@ -31,6 +33,7 @@ pub use adif_field::{app_field, AdifField, UserDef};
 pub use band::Band;
 pub use callsign::Callsign;
 pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
+pub use edit::ContactEdit;
 pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
 };
@@ -44,9 +47,10 @@ pub use handoff::{
 pub use mode::{Mode, ModeFamily};
 pub use qso::{QslSource, Qso, QsoId};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
+pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
 pub use search::search_tokens;
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
-pub use store::{spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
+pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
 pub use time::{UtcDate, UtcTime};
 pub use was::{is_us_state, USA_DXCC, US_STATES};
 pub use worked::WorkedSet;
