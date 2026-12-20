@@ -294,6 +294,8 @@ impl Over {
 
 enum Job {
     Session {
+        /// Transfer ID number, given when the session was asked for.
+        id: u64,
         remote: Callsign,
         data: Vec<u8>,
         tag: Option<Tag>,
@@ -507,18 +509,24 @@ impl Engine {
             mode: None,
             failed,
             at_ms: self.now,
+            utc_ms: None,
         });
     }
 
-    /// Start tracking a session with `remote`, unless one is tracked.
-    fn track_session(&mut self, remote: Callsign) {
+    /// Start tracking a session with `remote`, unless one is tracked. A
+    /// session this station asked for keeps the ID it was queued under;
+    /// one another station opened gets the next.
+    fn track_session(&mut self, remote: Callsign, id: Option<u64>) {
         if self.session.as_ref().is_some_and(|t| t.remote == remote) {
             return;
         }
-        self.sessions += 1;
+        let id = id.unwrap_or_else(|| {
+            self.sessions += 1;
+            self.sessions
+        });
         let stats = self.station.stats();
         self.session = Some(SessionTrack {
-            id: self.sessions,
+            id,
             remote,
             received: 0,
             repeats_base: stats.burst_repeats,
@@ -556,6 +564,7 @@ impl Engine {
             mode: track.mode,
             failed: stats.failed.saturating_sub(track.failed_base),
             at_ms: self.now,
+            utc_ms: None,
         };
         self.report(transfer);
     }
@@ -633,13 +642,7 @@ impl Engine {
         if open {
             return self.write_tagged(&data, tag);
         }
-        self.jobs.push_back(Job::Session {
-            remote,
-            data,
-            tag,
-            close: true,
-        });
-        self.start_job();
+        self.queue_session(remote, data, tag, true);
         Ok(())
     }
 
@@ -658,14 +661,51 @@ impl Engine {
         if data.len() > MAX_SESSION {
             return Err(EngineError::TooLong);
         }
+        self.queue_session(remote, data, tag, false);
+        Ok(())
+    }
+
+    /// Queue a session job and report it `queued` under the ID it keeps.
+    fn queue_session(&mut self, remote: Callsign, data: Vec<u8>, tag: Option<Tag>, close: bool) {
+        self.sessions += 1;
+        let id = self.sessions;
+        let total = data.len() as u64;
         self.jobs.push_back(Job::Session {
+            id,
             remote,
             data,
             tag,
-            close: false,
+            close,
         });
+        self.waiting_session_report(id, remote, TransferState::Queued, total);
         self.start_job();
-        Ok(())
+    }
+
+    /// Report a session that has not started: nothing sent, no link
+    /// figures yet.
+    fn waiting_session_report(
+        &mut self,
+        id: u64,
+        remote: Callsign,
+        state: TransferState,
+        total: u64,
+    ) {
+        self.report(Transfer {
+            id: format!("s{id}-tx"),
+            kind: TransferKind::Session,
+            direction: Direction::Send,
+            station: self.call(),
+            peer: Peer::Station(Addressee::Station(remote)),
+            state,
+            bytes: 0,
+            total: Some(total),
+            retries: 0,
+            snr_tenth_db: None,
+            mode: None,
+            failed: 0,
+            at_ms: self.now,
+            utc_ms: None,
+        });
     }
 
     /// Add `data` to the session that is up or being set up, whichever
@@ -879,12 +919,15 @@ impl Engine {
         match self.jobs.pop_front() {
             None => {}
             Some(Job::Session {
+                id,
                 remote,
                 data,
                 tag,
                 close,
             }) => {
                 if self.station.connect(remote).is_err() {
+                    let total = data.len() as u64;
+                    self.waiting_session_report(id, remote, TransferState::Interrupted, total);
                     self.events.push(HostEvent::Aborted { tag });
                     return;
                 }
@@ -892,7 +935,7 @@ impl Engine {
                 self.confirmed = 0;
                 self.session_tags.clear();
                 self.session = None;
-                self.track_session(remote);
+                self.track_session(remote, Some(id));
                 self.set_state(LinkState::Connecting);
                 if self.write_tagged(&data, tag).is_err() {
                     self.abort();
@@ -1111,7 +1154,7 @@ impl Engine {
                     };
                     self.set_state(state);
                     self.events.push(HostEvent::Connected { remote, caller });
-                    self.track_session(remote);
+                    self.track_session(remote, None);
                     if self.stream_end > 0 {
                         self.session_report(Direction::Send, TransferState::Transmitting);
                     }
@@ -1127,7 +1170,7 @@ impl Engine {
                     }
                 }
                 Event::Received { remote, data } => {
-                    self.track_session(remote);
+                    self.track_session(remote, None);
                     if let Some(track) = self.session.as_mut() {
                         track.received += data.len() as u64;
                     }

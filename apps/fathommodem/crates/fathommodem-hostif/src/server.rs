@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathommodem_link::Callsign;
 use fathommodem_sim::ChannelConfig;
@@ -466,6 +466,13 @@ fn read_client(
     let _ = stream.shutdown(Shutdown::Both);
 }
 
+/// Wall-clock UTC in Unix milliseconds, or `None` if the clock reads
+/// before 1970.
+fn utc_ms() -> Option<u64> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 struct Client {
     station: usize,
     kind: PortKind,
@@ -832,7 +839,8 @@ impl Hub {
             for event in self.net.engine_mut(station).take_events() {
                 self.event(station, &event);
             }
-            for transfer in self.net.engine_mut(station).take_transfers() {
+            for mut transfer in self.net.engine_mut(station).take_transfers() {
+                transfer.utc_ms = utc_ms();
                 let line = Self::json_line(&native::transfer_event(&transfer));
                 let ids: Vec<ClientId> = self
                     .clients

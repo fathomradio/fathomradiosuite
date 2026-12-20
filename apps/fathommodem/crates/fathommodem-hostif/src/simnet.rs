@@ -644,10 +644,13 @@ mod tests {
             && t.direction == Direction::Send
             && t.peer == Peer::Station(Addressee::Station(call("K1AMXT")))
             && t.total == Some(3000)));
+        // Queued as soon as it is asked for, before any over goes out.
+        assert_eq!(sent[0].state, TransferState::Queued);
+        assert_eq!((sent[0].bytes, sent[0].at_ms), (0, 0));
         let last = sent.last().unwrap();
         assert_eq!(last.state, TransferState::Delivered);
         assert_eq!(last.bytes, 3000);
-        assert!(sent[..sent.len() - 1]
+        assert!(sent[1..sent.len() - 1]
             .iter()
             .all(|t| t.state == TransferState::Transmitting));
         assert!(sent.windows(2).all(|w| w[0].bytes <= w[1].bytes));
@@ -680,9 +683,55 @@ mod tests {
             .unwrap();
         run(&mut net, 600_000);
         let sent = net.engine_mut(0).take_transfers();
-        assert_eq!(states(&sent), vec![TransferState::Interrupted]);
-        assert_eq!((sent[0].bytes, sent[0].total), (0, Some(7)));
+        assert_eq!(
+            states(&sent),
+            vec![TransferState::Queued, TransferState::Interrupted]
+        );
+        assert!(sent.iter().all(|t| t.id == "s1-tx"));
+        assert_eq!((sent[1].bytes, sent[1].total), (0, Some(7)));
         assert!(net.engine_mut(1).take_transfers().is_empty());
+    }
+
+    #[test]
+    fn a_session_waiting_behind_a_broadcast_keeps_its_queued_id() {
+        // The session is asked for while a broadcast is on the air. It is
+        // reported queued at once, and keeps that ID through delivery; an
+        // incoming session afterwards gets the next number.
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        net.engine_mut(0)
+            .broadcast_file("bulletin.txt", &bulletin(2_000, 5), false, None)
+            .unwrap();
+        net.engine_mut(0)
+            .send(call("K1AMXT"), vec![7; 200], None)
+            .unwrap();
+        let queued: Vec<Transfer> = net
+            .engine_mut(0)
+            .take_transfers()
+            .into_iter()
+            .filter(|t| t.kind == TransferKind::Session)
+            .collect();
+        assert_eq!(states(&queued), vec![TransferState::Queued]);
+        assert_eq!(queued[0].id, "s1-tx");
+        assert_eq!(queued[0].total, Some(200));
+
+        run(&mut net, 3_600_000);
+        let session: Vec<Transfer> = net
+            .engine_mut(0)
+            .take_transfers()
+            .into_iter()
+            .filter(|t| t.kind == TransferKind::Session)
+            .collect();
+        assert!(session.iter().all(|t| t.id == "s1-tx"), "{session:?}");
+        assert_eq!(session.last().unwrap().state, TransferState::Delivered);
+        assert!(!session.iter().any(|t| t.state == TransferState::Queued));
+
+        net.engine_mut(1)
+            .send(call("N0CALL"), vec![8; 20], None)
+            .unwrap();
+        run(&mut net, 7_200_000);
+        let incoming = net.engine_mut(0).take_transfers();
+        assert!(!incoming.is_empty());
+        assert!(incoming.iter().all(|t| t.id == "s2-rx"), "{incoming:?}");
     }
 
     #[test]

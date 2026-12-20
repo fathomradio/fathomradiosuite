@@ -184,9 +184,26 @@ fn only_clients_that_ask_get_transfer_reports() {
     asks.send(b"{\"op\":\"broadcast\",\"id\":\"f\",\"name\":\"net.txt\",\"text\":\"net at 1900\",\"compress\":false}\n");
     let text = asks.until_text("\"state\":\"sent\"");
     assert!(
-        text.contains("\"event\":\"transfer\",\"schema\":1,"),
+        text.contains("\"event\":\"transfer\",\"schema\":2,"),
         "{text}"
     );
+    // Each report is stamped with the wall clock when it was passed on.
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    for report in text
+        .lines()
+        .filter(|l| l.contains("\"event\":\"transfer\""))
+    {
+        let utc: u64 = report
+            .split("\"utc_ms\":")
+            .nth(1)
+            .and_then(|rest| rest.trim_end_matches('}').split(',').next())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("no utc_ms in {report}"));
+        assert!(utc <= now_ms && now_ms - utc < 120_000, "{report}");
+    }
     assert!(text.contains("\"state\":\"queued\""), "{text}");
     let text = far.until_text("\"state\":\"verified\"");
     assert!(text.contains("\"peer\":\"N0CALL\""), "{text}");
@@ -204,5 +221,84 @@ fn only_clients_that_ask_get_transfer_reports() {
     // no transfer reports.
     let text = quiet.until_text("{\"event\":\"sent\"");
     assert!(!text.contains("\"event\":\"transfer\""), "{text}");
+    server.shutdown();
+}
+
+#[test]
+fn transfers_go_on_when_observers_disconnect() {
+    // The client that asked for the broadcast, and one other observer,
+    // drop off mid-transfer. The broadcast still goes out and is
+    // verified at the other station, the remaining observers keep their
+    // reports, and a client that arrives later gets reports from then on.
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut asker = Client::new(ports[0].native);
+    let mut leaver = Client::new(ports[0].native);
+    let mut stays = Client::new(ports[0].native);
+    let mut far = Client::new(ports[1].native);
+    for (client, id) in [
+        (&mut asker, 1),
+        (&mut leaver, 2),
+        (&mut stays, 3),
+        (&mut far, 4),
+    ] {
+        client.send(format!("{{\"op\":\"transfers\",\"on\":true,\"id\":{id}}}\n").as_bytes());
+        client.until_text(&format!(
+            "{{\"reply\":\"transfers\",\"id\":{id},\"on\":true}}"
+        ));
+    }
+
+    // Several kilobytes take several overs, so the observers leave while
+    // it is on the air.
+    let bulletin = "net news for the week, all welcome. ".repeat(120);
+    asker.send(
+        format!(
+            "{{\"op\":\"broadcast\",\"id\":\"f\",\"name\":\"net.txt\",\"text\":\"{bulletin}\",\"compress\":false}}\n"
+        )
+        .as_bytes(),
+    );
+    asker.until_text("\"state\":\"queued\"");
+    leaver.until_text("\"state\":\"transmitting\"");
+    drop(asker);
+    drop(leaver);
+
+    let mut late = Client::new(ports[0].native);
+    late.send(b"{\"op\":\"transfers\",\"on\":true,\"id\":5}\n");
+    late.until_text("{\"reply\":\"transfers\",\"id\":5,\"on\":true}");
+
+    let text = stays.until_text("\"state\":\"sent\"");
+    assert!(text.contains("\"state\":\"queued\""), "{text}");
+    far.until_text("\"state\":\"verified\"");
+    far.until_text("\"event\":\"file\"");
+    let text = late.until_text("\"state\":\"sent\"");
+    assert!(
+        !text.contains("\"state\":\"queued\""),
+        "only reports from after it asked: {text}"
+    );
+
+    // The station still answers.
+    let mut after = Client::new(ports[0].native);
+    after.send(b"{\"op\":\"status\",\"id\":6}\n");
+    after.until_text("\"reply\":\"status\"");
+    server.shutdown();
+}
+
+#[test]
+fn a_session_is_reported_queued_before_it_connects() {
+    let server = server();
+    let ports = server.ports().to_vec();
+    let mut near = Client::new(ports[0].native);
+    near.send(b"{\"op\":\"transfers\",\"on\":true,\"id\":1}\n");
+    near.until_text("{\"reply\":\"transfers\",\"id\":1,\"on\":true}");
+    near.send(b"{\"op\":\"send\",\"id\":2,\"to\":\"K1AMXT\",\"text\":\"hello\"}\n");
+    let text = near.until_text("\"state\":\"delivered\"");
+    let states: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("\"transfer\":\"s1-tx\""))
+        .filter_map(|l| l.split("\"state\":\"").nth(1))
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(states.first(), Some(&"queued"), "{text}");
+    assert_eq!(states.last(), Some(&"delivered"), "{text}");
     server.shutdown();
 }
