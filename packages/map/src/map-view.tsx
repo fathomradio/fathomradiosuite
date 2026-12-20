@@ -1,5 +1,6 @@
 import { useMemo, useState, type PointerEvent } from "react"
 
+import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
@@ -27,6 +28,8 @@ export interface MapViewProps {
   home?: LatLon
   /** UTC instant for night shading. Omit to draw no shading. */
   utc?: Date
+  /** Draw the bundled coastlines. */
+  coastline?: boolean
   /** Draw Maidenhead field lines. */
   maidenhead?: boolean
   /** Graticule spacing in degrees; 0 hides it. */
@@ -49,9 +52,9 @@ interface Cursor {
 }
 
 /**
- * Offline SVG map: graticule, Maidenhead fields, twilight shading, range
+ * Offline SVG map: bundled coastlines, graticule, Maidenhead fields, twilight shading, range
  * rings, station pins and locator cells, and the great-circle path to the
- * selected station. It draws no base layer and fetches nothing. Pair it with
+ * selected station. It fetches nothing. Pair it with
  * `StationList`, which is the keyboard-accessible view of the same rows.
  */
 export function MapView({
@@ -59,6 +62,7 @@ export function MapView({
   rows,
   home,
   utc,
+  coastline = true,
   maidenhead = true,
   graticuleDeg = 30,
   majorParallels: showParallels = false,
@@ -76,11 +80,12 @@ export function MapView({
   const base = useMemo(() => {
     const ln = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S)
     return {
+      coast: coastline ? coastlines().map(ln).join("") : "",
       graticule: graticuleDeg > 0 ? graticule(graticuleDeg).map(ln).join("") : "",
       fields: maidenhead ? maidenheadLines(1).map(ln).join("") : "",
       parallels: showParallels ? majorParallels().map((p) => ln(p.line)).join("") : "",
     }
-  }, [projection, graticuleDeg, maidenhead, showParallels])
+  }, [projection, coastline, graticuleDeg, maidenhead, showParallels])
 
   const shade = useMemo(() => {
     if (utcMs === undefined) return []
@@ -130,6 +135,7 @@ export function MapView({
           ))}
           <path d={base.graticule} stroke="var(--color-line)" strokeWidth={0.6} />
           <path d={base.parallels} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="6 4" />
+          <path d={base.coast} stroke="currentColor" strokeWidth={1} opacity={0.8} />
           <path d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={0.6} />
           <path d={rings} stroke="var(--color-amber)" strokeWidth={0.8} strokeDasharray="3 3" />
           {selectedPath ? (
@@ -196,6 +202,7 @@ export function MapView({
               ? ` · ${formatDistance(cursor.distanceKm, distanceUnit)} · ${formatBearing(cursor.bearing)}`
               : "")
           : "\u00a0"}
+        {coastline ? <span className="float-right">{BASE_ATTRIBUTION}</span> : null}
       </figcaption>
     </figure>
   )

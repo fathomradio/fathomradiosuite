@@ -1,5 +1,6 @@
 import "./styles.css"
 
+export * from "./coastline.ts"
 export * from "./geo.ts"
 export * from "./projection.ts"
 export * from "./stations.ts"
