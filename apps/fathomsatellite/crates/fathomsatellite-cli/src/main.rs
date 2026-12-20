@@ -159,12 +159,24 @@ fn pass_notice(
     let begin = match pass.start {
         PassStart::Acquired(t) | PassStart::AlreadyVisible(t) => t,
     };
+    let end = match pass.end {
+        PassEnd::Lost(t) | PassEnd::StillVisible(t) => t,
+    };
+    let fail = |e| format!("{name}: {e:?}");
+    // The track from AOS to LOS in about 120 steps, never under a second.
+    let step = ((end - begin) / 120.0).max(1.0);
+    let mut track = predictor.ground_track(begin, end, step).map_err(fail)?;
+    if track.last().is_some_and(|p| p.utc < end) {
+        track.extend(predictor.ground_track(end, end, 1.0).map_err(fail)?);
+    }
     let sub = predictor
         .ground_track(pass.peak_utc, pass.peak_utc, 1.0)
-        .map_err(|e| format!("{name}: {e:?}"))?
+        .map_err(fail)?
         .into_iter()
         .next()
         .ok_or_else(|| format!("{name}: no point at the peak"))?;
+    // Everywhere the satellite is above the horizon at the peak.
+    let footprint = Footprint::new(&sub, 0.0, 8);
     Ok(fathom_ipc::MapNotice {
         event_id: format!("pass:{}:{}", pass.catalog_id, begin.round() as i64),
         layer: "satellite".into(),
@@ -172,11 +184,15 @@ fn pass_notice(
         utc_ms: Some((pass.peak_utc * 1000.0).round() as i64),
         lat: Some(sub.ground.latitude_deg),
         lon: Some(sub.ground.longitude_deg),
-        precision_km: None,
-        locator: String::new(),
-        freq_hz: None,
         predicted: true,
+        path: track
+            .iter()
+            .take(fathom_ipc::MapNotice::MAX_PATH)
+            .map(|p| [p.ground.latitude_deg, p.ground.longitude_deg])
+            .collect(),
+        footprint_km: (footprint.radius_km > 0.0).then_some(footprint.radius_km),
         source: "fathomsatellite".into(),
+        ..fathom_ipc::MapNotice::default()
     })
 }
 

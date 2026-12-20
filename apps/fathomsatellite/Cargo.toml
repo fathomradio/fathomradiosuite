@@ -13,4 +13,4 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "e474a30f2ae3630dbddc3951e3671db83f680ac7" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "6fe5576e7d379470636f8a03e1193bff34c62403" }
