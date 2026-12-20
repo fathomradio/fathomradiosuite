@@ -10,6 +10,31 @@ Follow [the implementation issue](https://github.com/fathomradio/fathommodem/iss
 
 **Acceptance.** Use the channel simulator to interrupt a transfer, restart both endpoints and verify the final digest. Repeat with a changed file and duplicate resume requests. Confirm that closing the observing UI leaves the local session alone. Reconnect an older client and verify that it can still use the original ports.
 
+## Feature-gap audit findings
+
+Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. They are planning items only, and implementation waits for the maintainer to set priorities.
+
+### Gaps
+
+1. **Send extra parity on request (incremental-redundancy HARQ).** Connected sessions repeat a failed codeword bit for bit and combine the repeats. The rate-compatible LDPC family and the redundancy-version field already exist, but the link layer drops redundancy versions other than 0. Keep the failed codeword's soft values, ask for the next increment, combine and decode again, and fall back to a full repeat after the last increment. Require simulator gains on moderate and poor fading against repeats only, without loss on AWGN.
+2. **Sign broadcasts started from `serve` or host clients.** `tx-file --key` signs a broadcast, but `serve` sends every broadcast unsigned, and no host request can ask for a signature. Add a key option for `serve` and a way for host clients to request signing, without logging or exposing the key.
+3. **Use the 500 Hz and 2800 Hz profiles for live broadcasts and datagrams.** The receiver listens for every profile, and `tx-file --profile` can send on 500 Hz or 2800 Hz, but `serve` always transmits on 2300 Hz. Let `serve` and host clients choose the profile while keeping existing clients and ports compatible.
+4. **Report receive audio level and channel-busy state to hosts.** The radio path holds a transmission while it hears another signal, but hosts are not told, and no receive level is reported. Add opt-in level reports (peak, average and a clipping flag) and channel-busy changes, keeping ports 8300–8303 compatible. Any display belongs to the client.
+
+### Lower priority
+
+5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Decide whether this fits on-air format version 3; if not, wait for the next format version. Content must stay readable by any receiver that follows the published format.
+6. **Let the operator list trusted signing keys for received broadcasts.** The receiver reports whether a signature is valid for the key in the file, but not whether that key is known. Report signed by a known key, signed by an unknown key, signature invalid, or unsigned. Receiving must never depend on the list.
+
+### Already planned
+
+- Documenting KISS frame types and limitations is already planned in item 3 of [Transfer recovery and link quality](#transfer-recovery-and-link-quality). KISS frames currently go out as unacknowledged datagrams to every station, up to 357 bytes.
+
+### Minor items pending a decision
+
+- A two-tone test signal for setting the transmit drive level.
+- Counting audio overruns on macOS and Windows, where dropped samples are not counted yet.
+
 ## Suite milestones
 
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
