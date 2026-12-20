@@ -480,7 +480,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -780,7 +780,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a100b5e8cf53a58c114fe10ba254b2f31008754c#a100b5e8cf53a58c114fe10ba254b2f31008754c"
+source = "git+https://github.com/fathomradio/fathom?rev=c1cf9c6d51081b54686661a9b58064c5b72d86a5#c1cf9c6d51081b54686661a9b58064c5b72d86a5"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -788,7 +788,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a100b5e8cf53a58c114fe10ba254b2f31008754c#a100b5e8cf53a58c114fe10ba254b2f31008754c"
+source = "git+https://github.com/fathomradio/fathom?rev=c1cf9c6d51081b54686661a9b58064c5b72d86a5#c1cf9c6d51081b54686661a9b58064c5b72d86a5"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -796,7 +796,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a100b5e8cf53a58c114fe10ba254b2f31008754c#a100b5e8cf53a58c114fe10ba254b2f31008754c"
+source = "git+https://github.com/fathomradio/fathom?rev=c1cf9c6d51081b54686661a9b58064c5b72d86a5#c1cf9c6d51081b54686661a9b58064c5b72d86a5"
 dependencies = [
  "serde",
  "serde_json",

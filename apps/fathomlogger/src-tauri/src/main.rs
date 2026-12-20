@@ -20,7 +20,7 @@ use fathomlogger_core::{
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
-use bus::{Bus, BusView, Note, Request};
+use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView, ContestSetup,
     ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, TargetView,
@@ -339,6 +339,58 @@ fn qsy(link: State<'_, Link>, freq_hz: u64, mode: Option<String>, call: String) 
     }
 }
 
+/// A function key: ask the station to send a CW message or play a recorded
+/// one. The logger keys nothing; the app that sends for the station owner
+/// takes the lease.
+#[tauri::command]
+fn send_message(
+    link: State<'_, Link>,
+    kind: fathomlogger_ipc::MessageKind,
+    text: String,
+    label: String,
+    wpm: Option<u16>,
+) -> MessageSent {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = format!(
+        "fathomlogger-{}-{}",
+        desk::now_ms(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let request = match link.bus().message_request(id, kind, &text, &label, wpm) {
+        Ok(request) => request,
+        Err(why) => return why,
+    };
+    let request_id = request.request_id.clone();
+    let sent = link
+        .requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::Message {
+            request,
+            asked: std::time::Instant::now(),
+        });
+    match sent {
+        Ok(()) => MessageSent::Sent { request_id },
+        Err(_) => MessageSent::NoStation,
+    }
+}
+
+/// Esc while a message may be playing: stop it, or with no id every message
+/// the logger asked for. True when the stop was handed to the station.
+#[tauri::command]
+fn stop_messages(link: State<'_, Link>, request_id: Option<String>) -> bool {
+    if !link.bus().can_message() {
+        return false;
+    }
+    link.requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::StopMessage {
+            request_id: request_id.unwrap_or_default(),
+        })
+        .is_ok()
+}
+
 fn main() {
     let path = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
@@ -398,6 +450,8 @@ fn main() {
             load_call_files,
             load_contest_definition,
             sync_status,
+            send_message,
+            stop_messages,
             set_sync_target,
             queue_earlier,
             retry_failed,

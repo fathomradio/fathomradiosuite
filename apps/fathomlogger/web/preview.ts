@@ -141,7 +141,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       conflicts: 0,
       lastError: null,
     }))
-  let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
+  let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true }
   const busListeners = new Set<(view: BusView) => void>()
   const showBus = () => {
     const spots = bus.spotsOn
@@ -539,6 +539,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
     },
     qsy: async () => "copied",
+    sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),
+    stopMessages: async () => false,
   }
   return backend
 }

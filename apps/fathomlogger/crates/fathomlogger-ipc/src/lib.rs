@@ -13,8 +13,9 @@ use fathomlogger_core::{
 };
 
 pub use fathom_ipc::{
-    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, QsoNotice, RigHub, RigSnapshot, Server,
-    Session, SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VERSION,
+    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, MessageKind, MessageRequest, MessageStop,
+    QsoNotice, RigHub, RigSnapshot, Server, Session, SpotNotice, StationLink, StationReport,
+    SuiteEvent, SuitePeer, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

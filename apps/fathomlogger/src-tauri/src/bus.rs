@@ -1,11 +1,12 @@
 //! The window's link to the station bus, on loopback only.
 //!
 //! The link reads: who else is on the bus, the radio's dial, spots, and
-//! contacts other apps hand to the logbook. It sends three things: the hello,
-//! a diagnostics request every few seconds to learn who is connected (the
-//! station does not relay other clients' hellos), and a QSY when the operator
-//! presses Ctrl+Enter on a spot and a radio is there to tune. It never asks
-//! for the transmit lease or keys the radio.
+//! contacts other apps hand to the logbook. It sends the hello, a diagnostics
+//! request every few seconds to learn who is connected (the station does not
+//! relay other clients' hellos), a QSY when the operator presses Ctrl+Enter
+//! on a spot and a radio is there to tune, and a message request or stop when
+//! the operator presses a function key or Esc. It never asks for the transmit
+//! lease or keys the radio: the app that sends for the station owner does.
 //!
 //! [`Bus`] is the state, kept free of sockets so it can be tested alone.
 //! [`run`] is the thread that feeds it.
@@ -19,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use fathomlogger_core::{mhz_string, Band, WorkedSet};
 use fathomlogger_ipc::{
-    spot_evidence, station_at, ApiVersion, Session, StationLink, SuiteEvent, SuitePeer,
+    spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest, MessageStop, Session,
+    StationLink, SuiteEvent, SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Spot, SpotSource};
 use serde::Serialize;
@@ -37,6 +39,9 @@ pub const SPOT_WINDOW_MS: i64 = 30 * 60_000;
 const SPOT_TOLERANCE_HZ: u64 = 1_000;
 /// Rows shown, newest first.
 const MAX_SPOTS: usize = 200;
+/// A message request older than this when the link could send it is
+/// dropped: a message must never go out late or after a reconnect.
+pub const MESSAGE_FRESH: Duration = Duration::from_secs(2);
 /// The client id in our hello, which the diagnostics request repeats.
 const CLIENT: &str = "fathomlogger";
 
@@ -55,6 +60,8 @@ pub struct BusView {
     /// Bus spots are a source like any other: off until the operator turns them on.
     pub spots_on: bool,
     pub spots: Vec<SpotRow>,
+    /// The station relays message requests (API 1.7).
+    pub messages: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -95,6 +102,31 @@ pub enum Request {
         mode: Option<String>,
         call: String,
     },
+    /// A function-key message, asked for at `asked`.
+    Message {
+        request: MessageRequest,
+        asked: Instant,
+    },
+    /// Stop one message, or with an empty id every one the logger asked for.
+    StopMessage { request_id: String },
+}
+
+/// What became of a function-key message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum MessageSent {
+    /// Handed to the station, which relays it to the app that sends for the
+    /// station owner. Whether and when it goes on the air is that app's call.
+    Sent {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    /// No station on this computer.
+    NoStation,
+    /// The station is older than API 1.7 and would drop the request.
+    OldStation,
+    /// The message cannot be sent as written.
+    Refused { problem: String },
 }
 
 /// What happened, for the page.
@@ -131,6 +163,49 @@ impl Bus {
         &self.view
     }
 
+    /// Whether the station would relay a message request.
+    pub fn can_message(&self) -> bool {
+        self.view.connected && self.view.messages
+    }
+
+    /// The request for a function-key message, or why there is none. Nothing
+    /// is sent while no station would relay it, so a message never waits to
+    /// go out later.
+    pub fn message_request(
+        &self,
+        id: String,
+        kind: MessageKind,
+        text: &str,
+        label: &str,
+        wpm: Option<u16>,
+    ) -> Result<MessageRequest, MessageSent> {
+        let request = MessageRequest {
+            request_id: id,
+            kind,
+            text: text.trim().to_string(),
+            wpm,
+            label: label.trim().to_string(),
+            client: String::new(),
+        };
+        if let Some(problem) = request.problem() {
+            return Err(MessageSent::Refused {
+                problem: problem.to_string(),
+            });
+        }
+        if !self.view.connected {
+            return Err(MessageSent::NoStation);
+        }
+        if !self.view.messages {
+            return Err(MessageSent::OldStation);
+        }
+        Ok(request)
+    }
+
+    /// Whether the connected station speaks API 1.7.
+    pub fn set_messages(&mut self, messages: bool) {
+        self.view.messages = messages;
+    }
+
     /// Whether a QSY has a radio to tune.
     pub fn can_qsy(&self) -> bool {
         self.view.connected && self.view.owner.is_some()
@@ -144,6 +219,7 @@ impl Bus {
             self.view.peers.clear();
             self.view.owner = None;
             self.view.rig = None;
+            self.view.messages = false;
             self.cat_stale = false;
         }
     }
@@ -331,6 +407,28 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
                     return false;
                 }
             }
+            Ok(Request::Message { request, asked }) => {
+                if asked.elapsed() > MESSAGE_FRESH {
+                    continue;
+                }
+                if session
+                    .send(&SuiteEvent::MessageRequest { request })
+                    .is_err()
+                {
+                    return false;
+                }
+            }
+            Ok(Request::StopMessage { request_id }) => {
+                let stop = SuiteEvent::MessageStop {
+                    stop: MessageStop {
+                        request_id,
+                        client: String::new(),
+                    },
+                };
+                if session.send(&stop).is_err() {
+                    return false;
+                }
+            }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => return true,
         }
     }
@@ -353,6 +451,7 @@ pub fn run(
             {
                 let mut b = lock(&bus);
                 b.set_connected(true);
+                b.set_messages(session.peer_api().supports(ApiVersion::MESSAGES));
                 show(&b);
             }
             // A 1.0 station has no diagnostics, so its peers stay unknown.
@@ -582,7 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn the_link_stores_contacts_shows_peers_and_only_sends_qsy() {
+    fn the_link_stores_contacts_shows_peers_and_sends_only_what_the_page_asks() {
         let dir = std::env::temp_dir().join(format!("fathomlogger-bus-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -650,6 +749,32 @@ mod tests {
         // K1ABC was just worked on 20 m CW, so the spot is a dupe.
         assert!(view.spots[0].dupe, "{view:?}");
 
+        let message = |id: &str, text: &str| MessageRequest {
+            request_id: id.into(),
+            kind: MessageKind::Cw,
+            text: text.into(),
+            wpm: None,
+            label: "F2".into(),
+            client: String::new(),
+        };
+        // A request that waited too long is dropped, never sent late.
+        requests
+            .send(Request::Message {
+                request: message("stale", "CQ TEST N0CALL"),
+                asked: Instant::now() - MESSAGE_FRESH * 2,
+            })
+            .unwrap();
+        requests
+            .send(Request::Message {
+                request: message("fresh", "K1ABC 5NN MA"),
+                asked: Instant::now(),
+            })
+            .unwrap();
+        requests
+            .send(Request::StopMessage {
+                request_id: String::new(),
+            })
+            .unwrap();
         requests
             .send(Request::Qsy {
                 freq_hz: 14_025_000,
@@ -657,7 +782,10 @@ mod tests {
                 call: "K1ABC".into(),
             })
             .unwrap();
-        // Everything the link sends: diagnostics requests, the QSY, then a bye.
+        // Everything the link sends: diagnostics requests, the fresh message,
+        // the stop, the QSY, then a bye. Never a lease or a key.
+        let mut sent_messages = Vec::new();
+        let mut stopped = false;
         let mut qsy = false;
         let mut bye = false;
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -669,13 +797,47 @@ mod tests {
                     qsy = true;
                     stop.store(true, Ordering::Relaxed);
                 }
+                Ok(Some(SuiteEvent::MessageRequest { request })) => {
+                    sent_messages.push(request.request_id)
+                }
+                Ok(Some(SuiteEvent::MessageStop { stop })) => {
+                    assert!(stop.request_id.is_empty());
+                    stopped = true;
+                }
                 Ok(Some(SuiteEvent::Bye { .. })) => bye = true,
                 Ok(Some(other)) => panic!("the link sent {other:?}"),
                 Err(err) => panic!("the link hung up without a bye: {err}"),
             }
         }
         link.join().unwrap();
-        assert!(qsy && bye);
+        assert!(qsy && bye && stopped);
+        assert_eq!(sent_messages, vec!["fresh".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_message_goes_only_to_a_station_that_relays_it() {
+        let mut bus = Bus::new(false);
+        let ask = |bus: &Bus, text: &str| {
+            bus.message_request("m1".into(), MessageKind::Cw, text, "F2", Some(28))
+        };
+        assert_eq!(ask(&bus, "K1ABC 5NN MA"), Err(MessageSent::NoStation));
+        bus.set_connected(true);
+        assert_eq!(ask(&bus, "K1ABC 5NN MA"), Err(MessageSent::OldStation));
+        bus.set_messages(true);
+        assert!(bus.can_message());
+        let request = ask(&bus, " K1ABC 5NN MA ").unwrap();
+        assert_eq!(
+            (request.text.as_str(), request.label.as_str()),
+            ("K1ABC 5NN MA", "F2")
+        );
+        assert!(matches!(
+            ask(&bus, "73 \u{263a}"),
+            Err(MessageSent::Refused { .. })
+        ));
+        // Losing the station forgets that it relayed messages.
+        bus.set_connected(false);
+        bus.set_connected(true);
+        assert!(!bus.can_message());
     }
 }

@@ -26,9 +26,11 @@ export type BusView = {
   rig: RigView | null
   spotsOn: boolean
   spots: SpotRow[]
+  /** The station relays function-key messages (API 1.7). */
+  messages: boolean
 }
 
-export const NO_BUS: BusView = { connected: false, peers: [], owner: null, rig: null, spotsOn: false, spots: [] }
+export const NO_BUS: BusView = { connected: false, peers: [], owner: null, rig: null, spotsOn: false, spots: [], messages: false }
 
 /** The top bar's dots, left to right, as the UI spec lists them. */
 export const PEERS: { id: string; label: string }[] = [

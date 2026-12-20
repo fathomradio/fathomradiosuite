@@ -5,6 +5,7 @@
 
 import type { BusView, SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
+import type { MessageKind } from "./messages.ts"
 
 export type Problem = { field: string; message: string }
 
@@ -168,6 +169,13 @@ export type CallFiles = { checkPartial: number | null; callHistory: number | nul
 
 export type QslRoute = "bureau" | "direct" | "manager" | "electronic"
 
+/** What became of a function-key message. */
+export type MessageSent =
+  | { kind: "sent"; requestId: string }
+  | { kind: "noStation" }
+  | { kind: "oldStation" }
+  | { kind: "refused"; problem: string }
+
 export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "pota"
 
 /** One upload target in the Sync settings. Every target starts off. */
@@ -319,6 +327,14 @@ export interface Backend {
    * radio to tune, so the page copies the frequency into the entry line.
    */
   qsy(spot: SpotRow): Promise<"sent" | "copied">
+  /**
+   * A function key. `sent`: the station relays it to the app that sends for
+   * the station owner, which decides whether it goes on the air. The logger
+   * keys nothing.
+   */
+  sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null): Promise<MessageSent>
+  /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
+  stopMessages(requestId: string | null): Promise<boolean>
 }
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown }
@@ -391,5 +407,7 @@ async function tauriBackend(): Promise<Backend> {
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
+    sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
+    stopMessages: (requestId) => invoke("stop_messages", { requestId }),
   }
 }

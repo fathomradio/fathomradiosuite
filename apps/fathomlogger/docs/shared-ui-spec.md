@@ -118,6 +118,8 @@ The call field is focused when the window opens and after every successful log.
 | `Ctrl+F` | Log search |
 | `Alt+Up` / `Alt+Down` | Previous and next spot |
 | `Ctrl+Enter` | QSY to the selected spot. This sends a bus request. It does not open a COM port |
+| `F1`–`F8` | Ask the station to send that key's message: CW text for CW, a recording for phone. This sends a bus request. The logger never keys the radio |
+| `Esc` after a message | Stop the message. A second `Esc` clears the entry line as usual |
 
 A dupe (same call, band, and mode in the open contest, or the same call inside the operator's dupe window for a general log) is drawn in muted ink with a strike, before Enter. Enter on a dupe does not log it unless the operator confirms. A new multiplier is foam. A needed award entity on a spot is amber.
 

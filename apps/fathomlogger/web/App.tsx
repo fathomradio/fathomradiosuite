@@ -42,6 +42,17 @@ import {
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
 import { queueLine } from "./sync.ts"
+import {
+  DEFAULT_MESSAGES,
+  fillMessage,
+  keyStrip,
+  MESSAGE_KEYS,
+  messageKindFor,
+  readMessages,
+  saveMessages,
+  type MessageKind,
+  type Messages,
+} from "./messages.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
@@ -93,7 +104,12 @@ const KEYS: [string, string][] = [
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
+  ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
+  ["Esc after a message", "Stop the message, before clearing the line"],
 ]
+
+/** How long after a message Esc stops it rather than clearing the line. */
+const STOP_WINDOW_MS = 60_000
 
 const THEME_KEY = "fathomlogger.theme"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
@@ -132,6 +148,9 @@ export function App({ backend }: { backend: Backend }) {
   const [historyPath, setHistoryPath] = useState<string | null>(() => localStorage.getItem(HISTORY_KEY))
   const aidsSeq = useRef(0)
   const [digitalMode, setDigitalMode] = useState("")
+  const [messages, setMessages] = useState<Messages>(() => readMessages(localStorage))
+  /** The last message handed to the station, for Esc to stop. */
+  const lastMessage = useRef<{ id: string; at: number } | null>(null)
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
@@ -293,6 +312,55 @@ export function App({ backend }: { backend: Backend }) {
     focusCall()
   }
 
+  const sendKey = async (key: string) => {
+    const kind = messageKindFor(line.mode)
+    if (!kind) {
+      setStatus(`No function-key messages for ${line.mode || "this mode"}`)
+      return
+    }
+    const set = messages[kind]
+    const message = set.keys.find((k) => k.key === key)
+    if (!message || !message.text.trim()) {
+      setStatus(`${key} has no ${kind === "cw" ? "CW" : "voice"} message`)
+      return
+    }
+    const filled =
+      kind === "cw"
+        ? fillMessage(message.text, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: line.exchangeSent }, set.cut)
+        : { text: message.text.trim() }
+    if ("problem" in filled) {
+      setStatus(`${key}: ${filled.problem}`)
+      return
+    }
+    try {
+      const sent = await backend.sendMessage(kind, filled.text, `${key} ${message.label}`, kind === "cw" ? set.wpm : null)
+      if (sent.kind === "sent") {
+        lastMessage.current = { id: sent.requestId, at: Date.now() }
+        setStatus(`${key} to the station: ${filled.text}`)
+      } else if (sent.kind === "noStation") setStatus(`No station on this computer; ${key} was not sent`)
+      else if (sent.kind === "oldStation") setStatus(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
+      else setStatus(`${key}: ${sent.problem}`)
+    } catch (e) {
+      setStatus(String(e))
+    }
+  }
+
+  /** Stop the last message if it is recent. True when there was one to stop. */
+  const stopMessage = () => {
+    const last = lastMessage.current
+    if (!last || Date.now() - last.at > STOP_WINDOW_MS) return false
+    lastMessage.current = null
+    backend.stopMessages(null).then(
+      (sent) => setStatus(sent ? "Asked the station to stop the message" : "No station to stop the message"),
+      (e) => setStatus(String(e)),
+    )
+    return true
+  }
+  const sendKeyRef = useRef(sendKey)
+  sendKeyRef.current = sendKey
+  const stopMessageRef = useRef(stopMessage)
+  stopMessageRef.current = stopMessage
+
   const focusCall = () => {
     callRef.current?.focus()
     callRef.current?.select()
@@ -339,6 +407,7 @@ export function App({ backend }: { backend: Backend }) {
     } else if (e.key === "Escape" && !keys && !drawer) {
       e.preventDefault()
       e.stopPropagation()
+      if (stopMessage()) return
       if (confirmDupe) {
         setConfirmDupe(false)
         setStatus("Not logged")
@@ -365,8 +434,15 @@ export function App({ backend }: { backend: Backend }) {
           setQuery("")
           refresh("")
           focusCall()
-        } else return
+        } else if (!stopMessageRef.current()) return
         e.preventDefault()
+        return
+      }
+      if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Browsers give F1 and F5 meanings of their own; here they are message keys.
+        e.preventDefault()
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || awards) return
+        if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
@@ -410,7 +486,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting, qslOpen])
+  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -594,6 +670,12 @@ export function App({ backend }: { backend: Backend }) {
               )}
             </div>
           )}
+          {messageKindFor(line.mode) && (
+            <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
+              {keyStrip(messages[messageKindFor(line.mode)!])}
+              {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
+            </p>
+          )}
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
@@ -754,6 +836,13 @@ export function App({ backend }: { backend: Backend }) {
               Spots from suite apps on the station bus
             </label>
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
+            <MessagesSection
+              messages={messages}
+              onChange={(next) => {
+                saveMessages(localStorage, next)
+                setMessages(next)
+              }}
+            />
             <h3 className="mb-2 text-sm font-medium">Call files</h3>
             <p className="mb-2 text-xs text-muted">
               Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
@@ -1426,6 +1515,89 @@ function SplitTable({ label, split, empty }: { label: string; split: AwardSplit;
  * the logbook first; a refused value leaves the stored profile as it was.
  * Contacts already logged keep the profile they were signed with.
  */
+/**
+ * The function-key messages, one set for CW and one for phone. CW text is a
+ * template filled from the entry line; a voice message names a recording the
+ * sending app plays. Saved as they are typed.
+ */
+function MessagesSection({ messages, onChange }: { messages: Messages; onChange: (next: Messages) => void }) {
+  const [kind, setKind] = useState<MessageKind>("cw")
+  // Remounts the speed field after a reset, which it does not otherwise follow.
+  const [resets, setResets] = useState(0)
+  const set = messages[kind]
+  const put = (next: Partial<typeof set>) => onChange({ ...messages, [kind]: { ...set, ...next } })
+  return (
+    <section aria-label="Messages" className="mb-6">
+      <h3 className="mb-2 text-sm font-medium">Messages</h3>
+      <p className="mb-2 text-xs text-muted">
+        F1 to F8 ask the station to send these. The app that sends for the station owner keys the radio, if it can; the logger never does. CW text can use{" "}
+        <span className="font-mono">{"{MYCALL} {CALL} {RST} {EXCH}"}</span>. A voice message is the name of a recording. Esc stops a message.
+      </p>
+      <div role="group" aria-label="Message set" className="mb-2 flex gap-2">
+        {(["cw", "voice"] as const).map((k) => (
+          <Button key={k} size="sm" aria-pressed={kind === k} variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)}>
+            {k === "cw" ? "CW" : "Voice"}
+          </Button>
+        ))}
+      </div>
+      <ul className="mb-2 flex flex-col gap-1">
+        {set.keys.map((k, i) => (
+          <li key={k.key} className="flex items-center gap-2">
+            <span className="w-6 font-mono text-xs text-amber">{k.key}</span>
+            <input
+              aria-label={`${k.key} label`}
+              className={cn(FIELD, "w-24 font-sans")}
+              value={k.label}
+              onChange={(e) => put({ keys: set.keys.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })}
+            />
+            <input
+              aria-label={`${k.key} ${kind === "cw" ? "text" : "recording"}`}
+              className={cn(FIELD, "min-w-0 flex-1")}
+              value={k.text}
+              onChange={(e) => put({ keys: set.keys.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        {kind === "cw" && (
+          <>
+            <label className="flex items-center gap-2">
+              Speed
+              <input
+                key={resets}
+                aria-label="CW speed in wpm"
+                inputMode="numeric"
+                placeholder="keyer's"
+                className={cn(FIELD, "w-20")}
+                defaultValue={set.wpm ?? ""}
+                onChange={(e) => {
+                  const wpm = Number(e.target.value)
+                  put({ wpm: e.target.value.trim() && Number.isInteger(wpm) && wpm >= 5 && wpm <= 60 ? wpm : null })
+                }}
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={set.cut} onChange={(e) => put({ cut: e.target.checked })} />
+              Cut numbers (5NN, T for 0)
+            </label>
+          </>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            onChange({ ...messages, [kind]: DEFAULT_MESSAGES[kind] })
+            setResets((n) => n + 1)
+          }}
+        >
+          Reset {kind === "cw" ? "CW" : "voice"} messages
+        </Button>
+      </div>
+    </section>
+  )
+}
+
 /**
  * One switch per upload target, all off until the operator turns one on.
  * Contacts saved while a target is on wait in the queue, and a corrected

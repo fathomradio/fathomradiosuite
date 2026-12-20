@@ -291,6 +291,8 @@ The shared `Bus` distributes `SuiteEvent` messages in process. The [station clie
 | `hello` | A peer is up, with its version |
 | `rig_state` | Frequency, mode, and radio name from the owner |
 | `qsy` | A request that the owner tune |
+| `message_request` | A request that the owner send a CW message or play a recorded one (API 1.7) |
+| `message_stop` | Stop a message request (API 1.7) |
 | `qso_logged` | A `QsoNotice` with contact details and an optional ADIF record |
 
 A notice carries callsign, frequency in Hz, mode, grid, UTC time and reports. Its `adif` field is empty when the sender lacks a lossless record.
@@ -346,6 +348,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 - Takes the dial from `rig_state` and staleness from `cat_health`. When a radio is open (`radio` is not `none`) and the reading is not stale, the entry line's frequency and mode come from it and become read-only; its owner gets the amber ring.
 - Puts `spot` events into an `Aggregator` as `SpotSource::Suite`, only while the operator has turned bus spots on in the drawer (off by default, remembered in the page). Rows older than 30 minutes go; each row is marked a dupe by the entry line's rule.
 - Sends `qsy` for Ctrl+Enter on a spot, only when a radio is open. With none, the page copies the call, frequency and mode into the entry line and nothing is sent.
+- Sends `message_request` for F1 to F8, only when the station speaks API 1.7. The page fills the CW template from the entry line, or names a recording for phone; `send_message` checks it with `MessageRequest::problem` and refuses with no station or an older one, so nothing waits to go out later. A request that has waited in the link's channel for more than 2 s, such as across a reconnect, is dropped, never sent late. Esc within a minute of a message sends `message_stop` for every message the logger asked for. The station relays both; the app that sends for the station owner decides whether to key, under its own lease.
 
 It sends nothing else after its hello: no claim, no dial or split request, no PTT. On exit it sends `bye`.
 
