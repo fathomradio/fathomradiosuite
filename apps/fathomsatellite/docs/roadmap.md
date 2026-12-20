@@ -24,6 +24,31 @@ Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot obser
 
 Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. Hand one reviewed contact with satellite, band pair and UTC to Logger.
 
+## Feature-gap audit
+
+Refs [suite roadmap audit](https://github.com/fathomradio/fathom/issues/64). These items are planning only. Nothing is implemented until priorities are set.
+
+- [Rotator path planning #20](https://github.com/fathomradio/fathomsatellite/issues/20): plan, as a preview, the rotator route for passes that cross a cable wrap, dead spot or azimuth limit. The station owner decides whether any motion happens.
+- [Doppler calibration and tuning strategy #21](https://github.com/fathomradio/fathomsatellite/issues/21): add frequency calibration offsets to the Doppler preview, which S012 already plans to retain as manual offsets, and let the preview choose which side of the link stays fixed at the satellite. The choice of strategy is the new part. Display only.
+
+### Planned coverage without an issue
+
+These acceptance rows in [operating-coverage.md](operating-coverage.md) are planned, but no GitHub issue tracks them yet. Whether to link them from issues is still open.
+
+- S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources.
+- S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export.
+- S007 and S019: pass announcements.
+- S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling.
+- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording.
+- S016: satellite fields for Logger.
+- S017 and S021: eclipse and optical visibility.
+
+### Low priority
+
+- Simulated time control. Every CLI command already takes an explicit start time.
+- Alpha-5 catalog numbers above 99,999. First check whether the `sgp4` crate already parses them.
+- Sun and Moon pointing checks, as a calibration aid for the station owner.
+
 ## Release evidence
 
 Track the [satellite operation acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 22 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
