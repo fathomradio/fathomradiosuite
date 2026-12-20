@@ -27,7 +27,13 @@ pub trait LogbookStore: Send {
     /// Edit, delete or restore a contact, recording the change as a new
     /// revision with the values before and after. Editing or deleting a
     /// deleted contact, or restoring one that is not deleted, is refused.
-    fn change_qso(&mut self, change: &QsoChange) -> Result<Changed, StoreError>;
+    fn change_qso(&mut self, change: &QsoChange) -> Result<Changed, StoreError> {
+        let mut done = self.change_qsos(std::slice::from_ref(change))?;
+        Ok(done.pop().unwrap_or(Changed::Unchanged))
+    }
+    /// Several changes, all or none: when one is refused nothing is stored.
+    /// The answers are in the order of `changes`.
+    fn change_qsos(&mut self, changes: &[QsoChange]) -> Result<Vec<Changed>, StoreError>;
     /// Every recorded change to a contact, oldest first.
     fn revisions(&self, id: QsoId) -> Result<Vec<QsoRevision>, StoreError>;
     /// Deleted contacts, most recently deleted first, for undo.
@@ -84,6 +90,46 @@ pub struct MemoryLogbook {
 }
 
 impl MemoryLogbook {
+    fn change_one(&mut self, change: &QsoChange) -> Result<Changed, StoreError> {
+        let id = change.id();
+        let revision = self.revisions.iter().filter(|r| r.qso == id).count() as u32 + 2;
+        let live = self.qsos.iter().position(|q| q.id == Some(id));
+        let hidden = self.hidden.iter().position(|q| q.id == Some(id));
+        let (before, after) = match (change, live, hidden) {
+            (QsoChange::Update(_, qso), Some(at), _) => {
+                qso.validate()
+                    .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
+                let mut next = (**qso).clone();
+                next.id = Some(id);
+                if next == self.qsos[at] {
+                    return Ok(Changed::Unchanged);
+                }
+                let before = std::mem::replace(&mut self.qsos[at], next.clone());
+                (before, Some(next))
+            }
+            (QsoChange::Delete(_), Some(at), _) => {
+                let gone = self.qsos.remove(at);
+                self.hidden.push(gone.clone());
+                (gone, None)
+            }
+            (QsoChange::Restore(_), None, Some(at)) => {
+                let back = self.hidden.remove(at);
+                self.qsos.push(back.clone());
+                (back.clone(), Some(back))
+            }
+            _ => return Err(refused(change)),
+        };
+        self.revisions.push(QsoRevision {
+            qso: id,
+            revision,
+            kind: change.kind(),
+            at_ms: now_ms(),
+            before,
+            after,
+        });
+        Ok(Changed::Revision(revision))
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -148,44 +194,20 @@ impl LogbookStore for MemoryLogbook {
         Ok(self.qsos.iter().find(|qso| qso.id == Some(id)).cloned())
     }
 
-    fn change_qso(&mut self, change: &QsoChange) -> Result<Changed, StoreError> {
-        let id = change.id();
-        let revision = self.revisions.iter().filter(|r| r.qso == id).count() as u32 + 2;
-        let live = self.qsos.iter().position(|q| q.id == Some(id));
-        let hidden = self.hidden.iter().position(|q| q.id == Some(id));
-        let (before, after) = match (change, live, hidden) {
-            (QsoChange::Update(_, qso), Some(at), _) => {
-                qso.validate()
-                    .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
-                let mut next = (**qso).clone();
-                next.id = Some(id);
-                if next == self.qsos[at] {
-                    return Ok(Changed::Unchanged);
+    fn change_qsos(&mut self, changes: &[QsoChange]) -> Result<Vec<Changed>, StoreError> {
+        let saved = (self.qsos.clone(), self.hidden.clone(), self.revisions.len());
+        let mut done = Vec::with_capacity(changes.len());
+        for change in changes {
+            match self.change_one(change) {
+                Ok(changed) => done.push(changed),
+                Err(e) => {
+                    (self.qsos, self.hidden) = (saved.0, saved.1);
+                    self.revisions.truncate(saved.2);
+                    return Err(e);
                 }
-                let before = std::mem::replace(&mut self.qsos[at], next.clone());
-                (before, Some(next))
             }
-            (QsoChange::Delete(_), Some(at), _) => {
-                let gone = self.qsos.remove(at);
-                self.hidden.push(gone.clone());
-                (gone, None)
-            }
-            (QsoChange::Restore(_), None, Some(at)) => {
-                let back = self.hidden.remove(at);
-                self.qsos.push(back.clone());
-                (back.clone(), Some(back))
-            }
-            _ => return Err(refused(change)),
-        };
-        self.revisions.push(QsoRevision {
-            qso: id,
-            revision,
-            kind: change.kind(),
-            at_ms: now_ms(),
-            before,
-            after,
-        });
-        Ok(Changed::Revision(revision))
+        }
+        Ok(done)
     }
 
     fn revisions(&self, id: QsoId) -> Result<Vec<QsoRevision>, StoreError> {
@@ -295,8 +317,8 @@ enum Job {
         ack: Sender<Result<Option<Qso>, StoreError>>,
     },
     Change {
-        change: Box<QsoChange>,
-        ack: Sender<Result<Changed, StoreError>>,
+        changes: Vec<QsoChange>,
+        ack: Sender<Result<Vec<Changed>, StoreError>>,
     },
     Revisions {
         id: QsoId,
@@ -365,9 +387,15 @@ impl LogbookHandle {
 
     /// Edit, delete or restore a contact. See [`LogbookStore::change_qso`].
     pub fn change_qso(&self, change: &QsoChange) -> Result<Changed, StoreError> {
+        let mut done = self.change_qsos(std::slice::from_ref(change))?;
+        Ok(done.pop().unwrap_or(Changed::Unchanged))
+    }
+
+    /// Several changes, all or none. See [`LogbookStore::change_qsos`].
+    pub fn change_qsos(&self, changes: &[QsoChange]) -> Result<Vec<Changed>, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::Change {
-            change: Box::new(change.clone()),
+            changes: changes.to_vec(),
             ack,
         })?;
         recv(rx)
@@ -486,8 +514,8 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             Job::Get { id, ack } => {
                 let _ = ack.send(store.get_qso(id));
             }
-            Job::Change { change, ack } => {
-                let _ = ack.send(store.change_qso(&change));
+            Job::Change { changes, ack } => {
+                let _ = ack.send(store.change_qsos(&changes));
             }
             Job::Revisions { id, ack } => {
                 let _ = ack.send(store.revisions(id));

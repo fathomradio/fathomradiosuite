@@ -86,6 +86,19 @@ export type ContactView = { id: number; edit: ContactEdit; history: HistoryRow[]
 
 export type Edited = { kind: "saved"; row: Row } | { kind: "unchanged" } | { kind: "refused"; problem: Problem }
 
+/** One correction for many contacts. Empty text clears, except band and mode. */
+export type BulkFix =
+  | { kind: "band"; band: string }
+  | { kind: "mode"; mode: string }
+  | { kind: "stationCall"; call: string }
+  | { kind: "operator"; call: string }
+  | { kind: "myRef"; reference: string }
+  | { kind: "shiftTime"; minutes: number }
+
+export type Corrected =
+  | { kind: "saved"; changed: number; unchanged: number }
+  | { kind: "refused"; problem: Problem; call: string }
+
 export type Profile = {
   call: string
   grid: string | null
@@ -167,6 +180,10 @@ export interface Backend {
   restoreContact(id: number): Promise<Row>
   /** Deleted contacts, most recently deleted first. */
   deletedContacts(): Promise<Row[]>
+  /** One correction for every contact in `ids`, all or none. */
+  correctContacts(ids: number[], fix: BulkFix): Promise<Corrected>
+  /** Groups of contacts with the same call, band and mode within `minutes`. */
+  findDuplicates(minutes: number): Promise<Row[][]>
   importAdif(): Promise<string | null>
   exportAdif(): Promise<string | null>
   /** The station bus as the shell sees it now. */
@@ -216,6 +233,8 @@ async function tauriBackend(): Promise<Backend> {
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
     deletedContacts: () => invoke("deleted_contacts"),
+    correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
+    findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
     async importAdif() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("import_adif", { path }) : null

@@ -57,6 +57,32 @@ fn is_park_or_summit(sig: &Option<String>) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("POTA") || s.eq_ignore_ascii_case("SOTA"))
 }
 
+/// Set a contact's park list or summit from `raw`. Empty clears a POTA or
+/// SOTA reference and leaves another program's `SIG` alone.
+pub(crate) fn set_reference(
+    raw: &str,
+    field: &'static str,
+    sig: &mut Option<String>,
+    info: &mut Option<String>,
+) -> Result<(), EntryProblem> {
+    match reference(raw).map_err(|message| EntryProblem { field, message })? {
+        Some(Reference::Parks(parks)) => {
+            *sig = Some("POTA".into());
+            *info = Some(parks);
+        }
+        Some(Reference::Summit(summit)) => {
+            *sig = Some("SOTA".into());
+            *info = Some(summit);
+        }
+        None if is_park_or_summit(sig) => {
+            *sig = None;
+            *info = None;
+        }
+        None => {}
+    }
+    Ok(())
+}
+
 impl ContactEdit {
     pub fn from_qso(qso: &Qso) -> Self {
         let text = |v: &Option<String>| v.clone().unwrap_or_default();
@@ -149,30 +175,8 @@ impl ContactEdit {
             .map_err(|e| problem("grid", e.to_string()))?;
         qso.state = text(&self.state).map(|s| s.to_ascii_uppercase());
 
-        let set_ref = |raw: &str,
-                       field: &'static str,
-                       sig: &mut Option<String>,
-                       info: &mut Option<String>|
-         -> Result<(), EntryProblem> {
-            match reference(raw).map_err(|m| problem(field, m))? {
-                Some(Reference::Parks(parks)) => {
-                    *sig = Some("POTA".into());
-                    *info = Some(parks);
-                }
-                Some(Reference::Summit(summit)) => {
-                    *sig = Some("SOTA".into());
-                    *info = Some(summit);
-                }
-                None if is_park_or_summit(sig) => {
-                    *sig = None;
-                    *info = None;
-                }
-                None => {}
-            }
-            Ok(())
-        };
-        set_ref(&self.their_ref, "theirRef", &mut qso.sig, &mut qso.sig_info)?;
-        set_ref(&self.my_ref, "myRef", &mut qso.my_sig, &mut qso.my_sig_info)?;
+        set_reference(&self.their_ref, "theirRef", &mut qso.sig, &mut qso.sig_info)?;
+        set_reference(&self.my_ref, "myRef", &mut qso.my_sig, &mut qso.my_sig_info)?;
 
         qso.validate().map_err(|e| {
             let message = e.to_string();

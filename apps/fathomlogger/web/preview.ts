@@ -9,6 +9,7 @@ import type {
   Backend,
   Check,
   ContactEdit,
+  Corrected,
   ContestSetup,
   ContestView,
   HistoryRow,
@@ -204,7 +205,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total }
   }
 
-  return {
+  const backend: Backend = {
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile }),
     // The preview's contacts carry no entity, state or zone, so only parks count.
@@ -369,6 +370,47 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return plain(r)
     },
     deletedContacts: async () => deleted.map(plain),
+    async correctContacts(ids, fix): Promise<Corrected> {
+      const out: [number, ContactEdit][] = []
+      for (const id of ids) {
+        const r = stored(id)
+        const edit = editOf(r)
+        if (fix.kind === "band") Object.assign(edit, { band: fix.band, mhz: band(parseFrequency(r.mhz)) === fix.band ? r.mhz : "" })
+        else if (fix.kind === "mode") edit.mode = fix.mode
+        else if (fix.kind === "myRef") edit.myRef = fix.reference
+        else if (fix.kind === "shiftTime") {
+          const at = new Date(`${r.date}T${r.time.slice(0, 2)}:${r.time.slice(2, 4)}:00Z`)
+          const iso = new Date(at.getTime() + fix.minutes * 60_000).toISOString()
+          Object.assign(edit, { date: iso.slice(0, 10), time: iso.slice(11, 13) + iso.slice(14, 16) })
+        } else continue // The preview keeps no station call or operator per contact.
+        if (fix.kind === "band" && !BANDS.some(([b]) => b === fix.band))
+          return { kind: "refused", call: r.call, problem: { field: "band", message: `${fix.band} is not a band` } }
+        out.push([id, edit])
+      }
+      let changed = 0
+      for (const [id, edit] of out) {
+        const result = await backend.editContact(id, edit)
+        if (result.kind === "refused") return { kind: "refused", call: stored(id).call, problem: result.problem }
+        if (result.kind === "saved") changed++
+      }
+      return { kind: "saved", changed, unchanged: ids.length - changed }
+    },
+    async findDuplicates(minutes) {
+      const at = (r: Stored) => Date.parse(`${r.date}T${r.time.slice(0, 2)}:${r.time.slice(2, 4)}:00Z`)
+      const sorted = [...rows].sort((a, b) => a.call.localeCompare(b.call) || a.band.localeCompare(b.band) || a.mode.localeCompare(b.mode) || at(a) - at(b))
+      const groups: Stored[][] = []
+      let run: Stored[] = []
+      for (const r of sorted) {
+        const p = run[run.length - 1]
+        if (!p || p.call !== r.call || p.band !== r.band || p.mode !== r.mode || at(r) - at(p) > minutes * 60_000) {
+          if (run.length > 1) groups.push(run)
+          run = []
+        }
+        run.push(r)
+      }
+      if (run.length > 1) groups.push(run)
+      return groups.sort((a, b) => at(a[0]) - at(b[0])).map((g) => g.map(plain))
+    },
     importAdif: async () => "Import works in the window, not the preview",
     exportAdif: async () => "Export works in the window, not the preview",
     busView: async () => bus,
@@ -383,4 +425,5 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     qsy: async () => "copied",
   }
+  return backend
 }

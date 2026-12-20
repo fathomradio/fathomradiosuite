@@ -9,6 +9,7 @@
 mod activity;
 mod adif_field;
 mod band;
+mod bulk;
 mod callsign;
 mod contest;
 mod edit;
@@ -31,6 +32,7 @@ mod worked;
 pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
 pub use adif_field::{app_field, AdifField, UserDef};
 pub use band::Band;
+pub use bulk::{find_duplicates, BulkFix};
 pub use callsign::Callsign;
 pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
 pub use edit::ContactEdit;

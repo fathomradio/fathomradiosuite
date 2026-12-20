@@ -64,3 +64,40 @@ test("Ctrl+Z restores the most recent delete", () => {
   assert.equal(undoTarget([]), null);
   assert.equal(undoTarget([3, 7]), 7);
 });
+
+test("the correction form refuses what the logbook could not use", async () => {
+  const { fixFrom, correctedNote } = await import("./contacts.ts");
+  assert.deepEqual(fixFrom("band", " 40m "), { kind: "band", band: "40M" });
+  assert.match(fixFrom("mode", "") as string, /Type a mode/);
+  assert.deepEqual(fixFrom("operator", ""), { kind: "operator", call: "" });
+  assert.deepEqual(fixFrom("shiftTime", "-60"), { kind: "shiftTime", minutes: -60 });
+  assert.match(fixFrom("shiftTime", "1.5") as string, /whole minutes/);
+  assert.match(fixFrom("shiftTime", "0") as string, /whole minutes/);
+  assert.equal(correctedNote({ kind: "saved", changed: 2, unchanged: 1 }), "Corrected 2 contacts; 1 already had it");
+  assert.equal(correctedNote({ kind: "saved", changed: 0, unchanged: 1 }), "Nothing changed; 1 contact already had it");
+});
+
+test("the preview corrects many contacts and finds duplicates", async () => {
+  let t = Date.parse("2026-12-20T19:51:00Z");
+  const backend = previewBackend(() => new Date(t));
+  const ids: number[] = [];
+  for (const call of ["N0CALL", "K1ABC", "N0CALL"]) {
+    const logged = await backend.log(line(call), true);
+    if (logged.kind === "saved") ids.push(logged.row.id);
+    t += 60_000;
+  }
+  const groups = await backend.findDuplicates(2);
+  assert.deepEqual(
+    groups.map((g) => g.map((r) => r.id)),
+    [[ids[0], ids[2]]],
+  );
+  assert.deepEqual(await backend.correctContacts(ids, { kind: "myRef", reference: "US-9998" }), {
+    kind: "saved",
+    changed: 3,
+    unchanged: 0,
+  });
+  const refused = await backend.correctContacts(ids, { kind: "band", band: "11M" });
+  assert.equal(refused.kind, "refused");
+  await backend.correctContacts(ids, { kind: "shiftTime", minutes: 60 });
+  assert.ok((await backend.search("")).every((r) => r.time.startsWith("20")));
+});

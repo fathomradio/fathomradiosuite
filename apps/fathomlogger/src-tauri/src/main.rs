@@ -13,14 +13,14 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::{ContactEdit, EntryLine, ProfileEdit, QslSource};
+use fathomlogger_core::{BulkFix, ContactEdit, EntryLine, ProfileEdit, QslSource};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
 use desk::{
-    AwardBoard, CabrilloHeader, Check, ContactView, ContestSetup, ContestView, Desk, Edited, Info,
-    Logged, Row,
+    AwardBoard, CabrilloHeader, Check, ContactView, ContestSetup, ContestView, Corrected, Desk,
+    Edited, Info, Logged, Row,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -141,6 +141,24 @@ fn restore_contact(
     let row = desk.restore_contact(id);
     renew_needs(&app, &desk, &link);
     row
+}
+
+#[tauri::command]
+fn correct_contacts(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    ids: Vec<i64>,
+    fix: BulkFix,
+) -> Result<Corrected, String> {
+    let done = desk.correct(&ids, &fix);
+    renew_needs(&app, &desk, &link);
+    done
+}
+
+#[tauri::command]
+fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
+    desk.duplicates(minutes)
 }
 
 #[tauri::command]
@@ -278,6 +296,8 @@ fn main() {
             delete_contact,
             restore_contact,
             deleted_contacts,
+            correct_contacts,
+            find_duplicates,
             search_log,
             import_adif,
             export_adif,

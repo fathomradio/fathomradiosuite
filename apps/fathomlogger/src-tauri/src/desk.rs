@@ -11,10 +11,10 @@ use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, ChangeKind, Changed as Revised,
-    ContactEdit, ContestRules, ContestSession, EntryLine, LogbookHandle, Multiplier, ProfileEdit,
-    QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate,
-    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, find_duplicates, mhz_string, spawn_logbook, utc_from_ms, BulkFix,
+    ChangeKind, Changed as Revised, ContactEdit, ContestRules, ContestSession, EntryLine,
+    LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
+    SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -366,6 +366,16 @@ pub enum Edited {
     Refused {
         problem: Problem,
     },
+}
+
+/// What happened to a correction across many contacts.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Corrected {
+    /// `changed` contacts got a new revision; the rest already had the value.
+    Saved { changed: usize, unchanged: usize },
+    /// The fix does not fit the contact with `call`. Nothing was stored.
+    Refused { problem: Problem, call: String },
 }
 
 /// What happened when Enter was pressed.
@@ -827,6 +837,53 @@ impl Desk {
             .map_err(err)?
             .map(|q| Row::from(&q))
             .ok_or_else(|| "the restored contact is not readable".into())
+    }
+
+    /// Apply one correction to every contact in `ids`, all or none.
+    pub fn correct(&self, ids: &[i64], fix: &BulkFix) -> Result<Corrected, String> {
+        let _changed = self.writing();
+        let mut changes = Vec::new();
+        for &id in ids {
+            let stored = self
+                .logbook
+                .get_qso(QsoId(id))
+                .map_err(err)?
+                .ok_or("a contact to correct is no longer in the log")?;
+            match fix.apply(&stored) {
+                Ok(next) if next == stored => {}
+                Ok(next) => changes.push(QsoChange::Update(QsoId(id), Box::new(next))),
+                Err(p) => {
+                    return Ok(Corrected::Refused {
+                        problem: Problem {
+                            field: p.field.to_string(),
+                            message: p.message,
+                        },
+                        call: stored.call.as_str().to_string(),
+                    })
+                }
+            }
+        }
+        let done = self.logbook.change_qsos(&changes).map_err(err)?;
+        let changed = done
+            .iter()
+            .filter(|c| matches!(c, Revised::Revision(_)))
+            .count();
+        Ok(Corrected::Saved {
+            changed,
+            unchanged: ids.len() - changed,
+        })
+    }
+
+    /// Contacts that look logged twice: the same call, band and mode within
+    /// `minutes`. Oldest group first; each group oldest first.
+    pub fn duplicates(&self, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
+        let qsos = self.logbook.contacts().map_err(err)?;
+        let by_id: std::collections::HashMap<_, _> =
+            qsos.iter().filter_map(|q| Some((q.id?, q))).collect();
+        Ok(find_duplicates(&qsos, minutes)
+            .into_iter()
+            .map(|group| group.iter().map(|id| Row::from(by_id[id])).collect())
+            .collect())
     }
 
     /// Deleted contacts, most recently deleted first.
@@ -1465,6 +1522,75 @@ mod tests {
         };
         assert_ne!(again.id, row.id);
         assert_eq!(desk.deleted_contacts(10).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bulk_correction_is_all_or_none_and_duplicates_are_found() {
+        let dir = scratch("bulk");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut ids = Vec::new();
+        for (call, time) in [
+            ("N0CALL", "194400"),
+            ("K1ABC", "194600"),
+            ("N0CALL", "194700"),
+        ] {
+            let Logged::Saved { row } = desk.log(&line(call), true, at(time)).unwrap() else {
+                panic!("expected a save");
+            };
+            ids.push(row.id);
+        }
+        // The first and third are the same call, band and mode three minutes apart.
+        let groups = desk.duplicates(10).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(
+            groups[0].iter().map(|r| r.id).collect::<Vec<_>>(),
+            [ids[0], ids[2]]
+        );
+
+        let park = BulkFix::MyRef {
+            reference: "US-9998".into(),
+        };
+        assert_eq!(
+            desk.correct(&ids, &park).unwrap(),
+            Corrected::Saved {
+                changed: 3,
+                unchanged: 0
+            }
+        );
+        assert_eq!(
+            desk.correct(&ids, &park).unwrap(),
+            Corrected::Saved {
+                changed: 0,
+                unchanged: 3
+            }
+        );
+        assert!(desk
+            .search("", 10)
+            .unwrap()
+            .iter()
+            .all(|r| r.my_ref == "US-9998"));
+
+        let Corrected::Refused { problem, .. } = desk
+            .correct(&ids, &BulkFix::Band { band: "11M".into() })
+            .unwrap()
+        else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(problem.field, "band");
+
+        // Moving the clock an hour changes every contact once.
+        let later = BulkFix::ShiftTime { minutes: 60 };
+        assert!(matches!(
+            desk.correct(&ids, &later).unwrap(),
+            Corrected::Saved { changed: 3, .. }
+        ));
+        assert!(desk
+            .search("", 10)
+            .unwrap()
+            .iter()
+            .all(|r| r.time.starts_with("20")));
+        assert_eq!(desk.contact(ids[1]).unwrap().history.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

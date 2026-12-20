@@ -21,7 +21,17 @@ import {
   type ProfileEdit,
   type Row,
 } from "./api.ts"
-import { CONTACT_FIELDS, deletedNote, editedNote, restoredNote, undoTarget } from "./contacts.ts"
+import {
+  CONTACT_FIELDS,
+  correctedNote,
+  deletedNote,
+  editedNote,
+  FIX_KINDS,
+  fixFrom,
+  restoredNote,
+  undoTarget,
+  type FixKind,
+} from "./contacts.ts"
 import { checkNote, MULTIPLIERS, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
@@ -92,6 +102,7 @@ export function App({ backend }: { backend: Backend }) {
   const [drawer, setDrawer] = useState(false)
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
+  const [correcting, setCorrecting] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
@@ -301,7 +312,7 @@ export function App({ backend }: { backend: Backend }) {
         return
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
-        if (keys || drawer || contactId !== null) return
+        if (keys || drawer || contactId !== null || correcting) return
         const id = undoTarget(undo)
         e.preventDefault()
         if (id === null) setStatus("Nothing deleted to restore")
@@ -341,7 +352,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId])
+  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -421,6 +432,9 @@ export function App({ backend }: { backend: Backend }) {
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
             Awards
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>
+            Correct
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
             ?
@@ -523,6 +537,25 @@ export function App({ backend }: { backend: Backend }) {
             }}
             onDeleted={(row) => {
               setContactId(null)
+              setUndo((u) => [...u, row.id])
+              setStatus(deletedNote(row))
+              changed()
+            }}
+          />
+        </Layer>
+      )}
+
+      {correcting && (
+        <Layer label="Correct contacts" onClose={() => setCorrecting(false)}>
+          <CorrectPanel
+            backend={backend}
+            rows={rows}
+            searching={searching && !!query.trim()}
+            onChanged={(said) => {
+              setStatus(said)
+              changed()
+            }}
+            onDeleted={(row) => {
               setUndo((u) => [...u, row.id])
               setStatus(deletedNote(row))
               changed()
@@ -1217,6 +1250,151 @@ function ProfileForm({
         ) : null}
       </div>
     </form>
+  )
+}
+
+/**
+ * One correction for the contacts the log shows (narrow them with a search
+ * first), and a finder for contacts logged twice.
+ */
+function CorrectPanel({
+  backend,
+  rows,
+  searching,
+  onChanged,
+  onDeleted,
+}: {
+  backend: Backend
+  rows: Row[]
+  searching: boolean
+  onChanged: (said: string) => void
+  onDeleted: (row: Row) => void
+}) {
+  const [kind, setKind] = useState<FixKind>("band")
+  const [value, setValue] = useState("")
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const [minutes, setMinutes] = useState("2")
+  const [groups, setGroups] = useState<Row[][] | null>(null)
+  const findDupes = async () => {
+    const m = Number(minutes)
+    if (!Number.isInteger(m) || m < 0) {
+      setSaid({ ok: false, text: "Type whole minutes for the duplicate window" })
+      return
+    }
+    try {
+      setGroups(await backend.findDuplicates(m))
+    } catch (e) {
+      setSaid({ ok: false, text: String(e) })
+    }
+  }
+  const hint = FIX_KINDS.find(([k]) => k === kind)?.[2]
+  const n = rows.length
+  return (
+    <div className="flex flex-col gap-3">
+      <form
+        aria-label="Bulk correction"
+        className="flex flex-col gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const fix = fixFrom(kind, value)
+          if (typeof fix === "string") {
+            setSaid({ ok: false, text: fix })
+            return
+          }
+          try {
+            const result = await backend.correctContacts(
+              rows.map((r) => r.id),
+              fix,
+            )
+            const text = correctedNote(result)
+            setSaid({ ok: result.kind === "saved", text })
+            if (result.kind === "saved" && result.changed) onChanged(text)
+          } catch (error) {
+            setSaid({ ok: false, text: String(error) })
+          }
+        }}
+      >
+        <p className="text-sm text-muted">
+          {searching
+            ? `Applies to the ${n} contacts the search shows.`
+            : `Applies to the ${n} contacts the log shows. Search with Ctrl+F first to narrow them.`}{" "}
+          Each change is a revision the contact's history lists.
+        </p>
+        <div className="flex items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            Change
+            <select
+              aria-label="Change"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as FixKind)
+                setSaid(null)
+              }}
+              className={cn(FIELD, "font-sans")}
+            >
+              {FIX_KINDS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
+            To
+            <input aria-label="To" value={value} placeholder={hint} onChange={(e) => setValue(e.target.value)} className={FIELD} />
+          </label>
+          <Button size="sm" type="submit" disabled={!n}>
+            Apply to {n}
+          </Button>
+        </div>
+        {said ? (
+          <p role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>
+            {said.text}
+          </p>
+        ) : null}
+      </form>
+      <h3 className="text-sm font-medium">Duplicates</h3>
+      <div className="flex items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Same call, band and mode within minutes
+          <input aria-label="Duplicate window, minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={cn(FIELD, "w-20")} />
+        </label>
+        <Button size="sm" variant="outline" onClick={findDupes}>
+          Find
+        </Button>
+      </div>
+      {groups === null ? null : groups.length ? (
+        <ul aria-label="Duplicates" className="flex max-h-60 flex-col gap-2 overflow-auto text-sm">
+          {groups.map((g) => (
+            <li key={g[0].id} className="rounded-md border border-line p-2">
+              {g.map((r) => (
+                <div key={r.id} className="flex items-center justify-between gap-2">
+                  <span className="font-mono">
+                    {r.call} {r.date} {r.time} {r.band} {r.mode} {r.comment}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      try {
+                        onDeleted(await backend.deleteContact(r.id))
+                        await findDupes()
+                      } catch (e) {
+                        setSaid({ ok: false, text: String(e) })
+                      }
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted">No duplicates.</p>
+      )}
+    </div>
   )
 }
 
