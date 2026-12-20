@@ -275,6 +275,8 @@ struct Client {
     // Grants are broadcast. Only the requesting connection owns the grant.
     last_grant: Option<u64>,
     dead: bool,
+    /// Said bye or was turned away: nothing more from it is handled.
+    left: bool,
 }
 
 fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
@@ -294,10 +296,17 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             match clients[index].session.drain() {
                 Ok(events) => {
                     for event in events {
-                        on_event(index, event, &mut clients, &mut world);
-                        if clients[index].dead {
+                        // A client that went away mid-batch (a failed write to
+                        // it, such as the echo of its own spot) still gets its
+                        // remaining reports relayed. Nothing that controls the
+                        // radio runs for it.
+                        if clients[index].left {
                             break;
                         }
+                        if clients[index].dead && !is_report(&event) {
+                            continue;
+                        }
+                        on_event(index, event, &mut clients, &mut world);
                     }
                 }
                 Err(_) => {
@@ -407,6 +416,7 @@ fn accept(server: &Server, clients: &mut Vec<Client>) {
                     api: ApiVersion::ORIGINAL,
                     last_grant: None,
                     dead: false,
+                    left: false,
                 });
             }
             Err(err) if would_block(&err) => break,
@@ -446,6 +456,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 );
                 clients[index].session.silence();
                 clients[index].dead = true;
+                clients[index].left = true;
                 return;
             }
             let client = if client.is_empty() {
@@ -483,6 +494,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
         SuiteEvent::Bye { .. } => {
             clients[index].session.silence();
             clients[index].dead = true;
+            clients[index].left = true;
         }
         SuiteEvent::Claim { peer, .. } => {
             send_one(
@@ -1034,6 +1046,15 @@ fn broadcast(clients: &mut [Client], event: &SuiteEvent) {
             client.dead = true;
         }
     }
+}
+
+/// Events that only report something heard or logged. They are safe to
+/// relay for a client whose connection has already closed.
+fn is_report(event: &SuiteEvent) -> bool {
+    matches!(
+        event,
+        SuiteEvent::Spot { .. } | SuiteEvent::QsoLogged { .. } | SuiteEvent::MapObservation { .. }
+    )
 }
 
 /// Send to clients that announced `since` or later; older clients would not
