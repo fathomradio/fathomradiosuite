@@ -82,6 +82,8 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | Hellschreiber | Feld-Hell timing (122.5 baud). Slow, FM, FSK, Duplo, and PSK Hell are the same family. Original font | `hell` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
 
+Keyboard transmit macros are planned with these modes. A macro is a saved message. When the operator triggers it, station and contact fields are substituted, including callsign, report, name, grid, and time. A macro runs only on that operator action. Automatic sending and scheduled sending stay out. This is separate from the SSTV card field substitution already listed on the operating checklist.
+
 ## Image
 
 Analog SSTV timings come from the published mode tables (Martin, Scottie, Robot, PD, Wraase, AVT, Pasokon, and the VIS code list those tables use). MMSSTV and QSSTV are not the source of the constants. Phase 4 transcribes the tables into our own constants and locks them with vectors this tree generates. This document does not repeat line timings that have not been transcribed yet.
@@ -124,6 +126,18 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 
 HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile format and waits until HF WEFAX is in tree; it is not a separate catalog row yet.
 
+## Digital voice
+
+The contributor guide already assigns digital voice to this repository. Nothing in the compiling catalog or in the phases below has planned it until this inventory row and phase 10.
+
+The codec may be written only from the BSD-2-Clause RADE codec or from published descriptions. The LGPL GUI and the legacy-mode code are not inputs, not even as a reference while typing. A later compiling catalog row waits until that public source is named in the mode's module docs. This inventory row is documentation only.
+
+Receive comes first. Transmit waits until receive has a golden vector and an operator-started transmit path exists. Passive receive never keys the radio.
+
+| Mode | What is public | Catalog id | Status |
+| --- | --- | --- | --- |
+| FreeDV | Digital voice. BSD-2-Clause RADE codec, or a published description of the on-air format | `freedv` | Planned |
+
 ## Phases
 
 The [operating checklist](operating-coverage.md) supplies the submode, signal and workflow acceptance cases for these phases. Include satellite packet and telemetry, WWV and WWVH timing, and recording alongside utility reception. The beacon scheduler is simulation-only under the non-goals below.
@@ -140,8 +154,22 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
 | 8 | HamDRM with an open image codec | OFDM vector from the published parameter set |
 | 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
+| 10 | FreeDV digital voice, receive first. Transmit only after a receive vector and an operator-started transmit path | Receive vector first. Encoder WAV and expected sidecar once the encoder exists |
 
 A phase can start before the previous one is finished when the traits it needs are already there. It does not skip the golden vector.
+
+## Pending decisions
+
+These items are not planned work. They stay held until the maintainer decides. A mode still needs a public specification, paper, or standard before it can get a catalog row.
+
+- Outbound logging of completed contacts to outside loggers over the widely used weak-signal decoder UDP logging protocol. Ownership is undecided. The question overlaps the logger repository's L006 to L008. Log storage and ADIF stay with the logger repository.
+- Throb and ThrobX keyboard modes, and SSTV FSKID callsign identification. Neither is a catalog row until a public specification exists apart from any one program.
+- FT contest message formats and Fox/Hound.
+- EME Doppler tracking.
+- RX/TX text capture.
+- Winlink position reports.
+- Structured message forms.
+- Split operation.
 
 ## Non-goals
 
