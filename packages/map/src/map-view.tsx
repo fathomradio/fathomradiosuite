@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
@@ -17,6 +17,7 @@ import {
   type Point,
   type Projection,
 } from "./projection.ts"
+import { WHOLE_MAP, keyMove, viewBox, viewToMap, zoomAt, type ViewState } from "./view.ts"
 import { describeRow, formatBearing, formatDistance, type StationRow } from "./stations.ts"
 
 /** Projected units are scaled to this many SVG units. */
@@ -40,6 +41,10 @@ export interface MapViewProps {
   selectedKey?: string
   /** Selection only highlights. Tuning, pointing and logging are separate actions. */
   onSelect?: (row: StationRow) => void
+  /** Zoom and centre. Omit to let the map keep its own. */
+  view?: ViewState
+  /** Called when the operator zooms or pans by wheel or keyboard. */
+  onViewChange?: (view: ViewState) => void
   distanceUnit?: "km" | "mi"
   label?: string
   className?: string
@@ -69,11 +74,21 @@ export function MapView({
   rangeRingsKm = [],
   selectedKey,
   onSelect,
+  view: controlledView,
+  onViewChange,
   distanceUnit = "km",
   label = "Station map",
   className,
 }: MapViewProps) {
   const [cursor, setCursor] = useState<Cursor>()
+  const [ownView, setOwnView] = useState<ViewState>(WHOLE_MAP)
+  const view = controlledView ?? ownView
+  const setView = (next: ViewState) => {
+    if (!controlledView) setOwnView(next)
+    onViewChange?.(next)
+  }
+  // Pins and markers keep their screen size as the map zooms.
+  const px = 1 / view.zoom
   const line = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S)
   const utcMs = utc?.getTime()
 
@@ -107,21 +122,49 @@ export function MapView({
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
     const svg = event.currentTarget
     const box = svg.getBoundingClientRect()
-    const q: Point = {
-      x: ((event.clientX - box.left) / box.width) * 2 - 1,
-      y: ((event.clientY - box.top) / box.height) * 2 - 1,
-    }
+    const q: Point = viewToMap(view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
     const position = unproject(projection, q)
     if (!position) return setCursor(undefined)
     setCursor(home ? { position, ...fromHome(home, position) } : { position })
   }
 
+  // Wheel zoom needs a non-passive listener so the page does not scroll too.
+  const svgRef = useRef<SVGSVGElement>(null)
+  const wheelRef = useRef<(event: WheelEvent) => void>(undefined)
+  useEffect(() => {
+    wheelRef.current = (event: WheelEvent) => {
+      const svg = svgRef.current
+      if (!svg) return
+      event.preventDefault()
+      const box = svg.getBoundingClientRect()
+      const anchor = viewToMap(view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
+      setView(zoomAt(view, event.deltaY < 0 ? 1.25 : 0.8, anchor))
+    }
+  })
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const listener = (event: WheelEvent) => wheelRef.current?.(event)
+    svg.addEventListener("wheel", listener, { passive: false })
+    return () => svg.removeEventListener("wheel", listener)
+  }, [])
+
+  function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
+    const next = keyMove(view, event.key)
+    if (!next) return
+    event.preventDefault()
+    setView(next)
+  }
+
   return (
     <figure className={["flex flex-col gap-1", className].filter(Boolean).join(" ")}>
       <svg
-        viewBox={`${-S} ${-S} ${2 * S} ${2 * S}`}
+        viewBox={viewBox(view, S)}
         role="img"
-        aria-label={`${label}. ${rows.length} stations; the station list has the same entries.`}
+        tabIndex={0}
+        aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Arrow keys pan, plus and minus zoom, 0 shows the whole map.`}
+        ref={svgRef}
+        onKeyDown={onKeyDown}
         className="h-auto w-full bg-abyss text-foam"
         onPointerMove={onPointerMove}
         onPointerLeave={() => setCursor(undefined)}
@@ -131,15 +174,16 @@ export function MapView({
         </clipPath>
         <g clipPath="url(#fathom-map-frame)" fill="none" strokeLinejoin="round">
           {shade.map((s, i) => (
-            <path key={i} d={s.d} fill="black" stroke="none" opacity={0.12 * s.level} />
+            <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fill="black" stroke="none" opacity={0.12 * s.level} />
           ))}
-          <path d={base.graticule} stroke="var(--color-line)" strokeWidth={0.6} />
-          <path d={base.parallels} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="6 4" />
-          <path d={base.coast} stroke="currentColor" strokeWidth={1} opacity={0.8} />
-          <path d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={0.6} />
-          <path d={rings} stroke="var(--color-amber)" strokeWidth={0.8} strokeDasharray="3 3" />
+          <path vectorEffect="non-scaling-stroke" d={base.graticule} stroke="var(--color-line)" strokeWidth={0.6} />
+          <path vectorEffect="non-scaling-stroke" d={base.parallels} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="6 4" />
+          <path vectorEffect="non-scaling-stroke" d={base.coast} stroke="currentColor" strokeWidth={1} opacity={0.8} />
+          <path vectorEffect="non-scaling-stroke" d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={0.6} />
+          <path vectorEffect="non-scaling-stroke" d={rings} stroke="var(--color-amber)" strokeWidth={0.8} strokeDasharray="3 3" />
           {selectedPath ? (
             <path
+              vectorEffect="non-scaling-stroke"
               d={toPathData(selectedPath.flatMap((run) => projectLine(projection, run)), S)}
               stroke="var(--color-amber)"
               strokeWidth={2}
@@ -153,6 +197,7 @@ export function MapView({
             if (loc.kind === "area") {
               return (
                 <path
+                  vectorEffect="non-scaling-stroke"
                   key={row.key}
                   d={line(boxOutline(loc.bounds, 0.5)) + "Z"}
                   fill="currentColor"
@@ -169,10 +214,11 @@ export function MapView({
             if (!q) return null
             return (
               <circle
+                vectorEffect="non-scaling-stroke"
                 key={row.key}
                 cx={q.x * S}
                 cy={q.y * S}
-                r={isSelected ? 6 : 4}
+                r={(isSelected ? 6 : 4) * px}
                 fill={isSelected ? "var(--color-amber)" : "currentColor"}
                 fillOpacity={row.fresh ? 1 : 0.4}
                 strokeDasharray={row.observation.predicted ? "2 2" : undefined}
@@ -185,7 +231,8 @@ export function MapView({
           })}
           {homePoint ? (
             <path
-              d={`M${homePoint.x * S - 6} ${homePoint.y * S}h12M${homePoint.x * S} ${homePoint.y * S - 6}v12`}
+              vectorEffect="non-scaling-stroke"
+              d={`M${homePoint.x * S - 6 * px} ${homePoint.y * S}h${12 * px}M${homePoint.x * S} ${homePoint.y * S - 6 * px}v${12 * px}`}
               stroke="var(--color-amber)"
               strokeWidth={2}
             >

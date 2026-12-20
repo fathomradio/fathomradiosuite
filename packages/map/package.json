@@ -8,7 +8,8 @@
     "./coastline": "./src/coastline.ts",
     "./geo": "./src/geo.ts",
     "./projection": "./src/projection.ts",
-    "./stations": "./src/stations.ts"
+    "./stations": "./src/stations.ts",
+    "./view": "./src/view.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
