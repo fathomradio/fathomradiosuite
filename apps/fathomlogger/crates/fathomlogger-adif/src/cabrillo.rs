@@ -52,6 +52,25 @@ pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
     Ok(out)
 }
 
+/// `CATEGORY-MODE` for a set of contacts: the one mode they share, or `MIXED`.
+pub fn category_mode(qsos: &[Qso]) -> &'static str {
+    let mut modes = qsos
+        .iter()
+        .filter_map(|q| q.mode.as_ref())
+        .map(|mode| match mode.cabrillo() {
+            "PH" => "SSB",
+            "RY" => "RTTY",
+            "DG" => "DIGITAL",
+            other => other,
+        });
+    let first = modes.next().unwrap_or("MIXED");
+    if modes.all(|mode| mode == first) {
+        first
+    } else {
+        "MIXED"
+    }
+}
+
 fn push(out: &mut String, key: &str, value: &str) {
     out.push_str(key);
     out.push_str(": ");

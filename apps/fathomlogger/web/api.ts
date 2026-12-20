@@ -25,7 +25,29 @@ export type Row = {
   comment: string
 }
 
-export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean }
+/** What a contact on the entry line would add to the contest. */
+export type ContestCheck = { points: number; newMultiplier: boolean }
+
+/** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
+export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
+
+export type Multiplier = "none" | "dxcc" | "state" | "grid"
+
+/**
+ * The contest the entry line logs into. Its contacts carry `id` as `CONTEST_ID`;
+ * the session is those from `since` (a UTC day) on.
+ */
+export type ContestSetup = { id: string; points: number; multiplier: Multiplier; since: string | null }
+
+export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number }
+
+/** Cabrillo categories for an export. The call and grid come from the station profile. */
+export type CabrilloHeader = {
+  categoryOperator: string
+  categoryBand: string
+  categoryPower: string
+  operators: string | null
+}
 
 export type Logged =
   | { kind: "saved"; row: Row }
@@ -95,8 +117,14 @@ export interface Backend {
   saveProfile(edit: ProfileEdit): Promise<Info>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
-  check(line: EntryFields): Promise<Check>
-  log(line: EntryFields, confirmDupe: boolean): Promise<Logged>
+  /** The readouts for the line, scored against `contest` when one is running. */
+  check(line: EntryFields, contest?: ContestSetup | null): Promise<Check>
+  /** Log the line, into `contest` when one is running. */
+  log(line: EntryFields, confirmDupe: boolean, contest?: ContestSetup | null): Promise<Logged>
+  /** The live score of a contest session. */
+  contestScore(setup: ContestSetup): Promise<ContestView>
+  /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
+  exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
   search(query: string, limit?: number): Promise<Row[]>
   importAdif(): Promise<string | null>
   exportAdif(): Promise<string | null>
@@ -133,8 +161,14 @@ async function tauriBackend(): Promise<Backend> {
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
     awards: (sources) => invoke("awards", { sources }),
-    check: (line) => invoke("check_entry", { line }),
-    log: (line, confirmDupe) => invoke("log_entry", { line, confirmDupe }),
+    check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
+    log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),
+    contestScore: (setup) => invoke("contest_score", { setup }),
+    async exportCabrillo(setup, header) {
+      const name = `${setup.id.toLowerCase()}.log`
+      const path = await dialog.save({ defaultPath: name, filters: [{ name: "Cabrillo", extensions: ["log", "cbr"] }] })
+      return path ? invoke("export_cabrillo", { setup, header, path }) : null
+    },
     search: (query, limit) => invoke("search_log", { query, limit }),
     async importAdif() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })

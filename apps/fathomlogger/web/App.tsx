@@ -2,7 +2,24 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
-import { profileFields, type AwardBoard, type AwardRow, type AwardSplit, type QslSource, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
+import {
+  profileFields,
+  type AwardBoard,
+  type AwardRow,
+  type AwardSplit,
+  type QslSource,
+  type Backend,
+  type CabrilloHeader,
+  type Check,
+  type ContestSetup,
+  type ContestView,
+  type Info,
+  type Multiplier,
+  type Profile,
+  type ProfileEdit,
+  type Row,
+} from "./api.ts"
+import { checkNote, MULTIPLIERS, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -70,6 +87,9 @@ export function App({ backend }: { backend: Backend }) {
   const [drawer, setDrawer] = useState(false)
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
+  const [contestOpen, setContestOpen] = useState(false)
+  const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
+  const [score, setScore] = useState<ContestView | null>(null)
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
@@ -96,11 +116,31 @@ export function App({ backend }: { backend: Backend }) {
   // Ask the logbook about the line after every change. Older answers are dropped.
   useEffect(() => {
     const seq = ++checkSeq.current
-    backend.check(line).then(
+    backend.check(line, contest).then(
       (c) => seq === checkSeq.current && setCheck(c),
       (e) => seq === checkSeq.current && setStatus(String(e)),
     )
-  }, [backend, line])
+  }, [backend, line, contest])
+
+  // The contest score, after each contact and whenever the setup changes.
+  useEffect(() => {
+    if (!contest) return setScore(null)
+    let live = true
+    backend.contestScore(contest).then(
+      (v) => live && setScore(v),
+      (e) => live && setStatus(String(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, contest, rows])
+
+  const runContest = (setup: ContestSetup | null) => {
+    saveContest(localStorage, setup)
+    setContest(setup)
+    setConfirmDupe(false)
+    setStatus(setup ? `Logging into ${setup.id}` : "Contest stopped; contacts log without a contest")
+  }
 
   useEffect(() => {
     if (searching) refresh(query)
@@ -168,7 +208,7 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const submit = async () => {
-    const result = await backend.log(line, confirmDupe)
+    const result = await backend.log(line, confirmDupe, contest)
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
       setLine(nextLine(line))
@@ -334,6 +374,9 @@ export function App({ backend }: { backend: Backend }) {
           {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
+            {contest ? `Contest: ${contest.id}` : "Contest"}
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
             Awards
           </Button>
@@ -379,9 +422,16 @@ export function App({ backend }: { backend: Backend }) {
             </span>
           ) : line.call && problemFor("call") ? (
             <span className="text-muted">{problemFor("call")?.message}</span>
+          ) : check?.contest && line.call ? (
+            <span className={check.contest.newMultiplier ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
           ) : null}
           {status && <span className="ml-3">{status}</span>}
         </p>
+        {contest && (
+          <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
+            {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
+          </p>
+        )}
       </section>
 
       {searching && (
@@ -417,6 +467,20 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </tbody>
           </table>
+        </Layer>
+      )}
+
+      {contestOpen && (
+        <Layer label="Contest" onClose={() => setContestOpen(false)}>
+          <ContestPanel
+            backend={backend}
+            contest={contest}
+            score={score}
+            onRun={(setup) => {
+              runContest(setup)
+              setContestOpen(false)
+            }}
+          />
         </Layer>
       )}
 
@@ -630,6 +694,171 @@ function SpotPane({
         </div>
       )}
     </section>
+  )
+}
+
+const CABRILLO_KEY = "fathomlogger.cabrillo"
+const CATEGORY_OPERATORS = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+const CATEGORY_BANDS = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "432"]
+const CATEGORY_POWERS = ["HIGH", "LOW", "QRP"]
+
+function readCabrillo(): CabrilloHeader {
+  const fallback: CabrilloHeader = { categoryOperator: "SINGLE-OP", categoryBand: "ALL", categoryPower: "LOW", operators: null }
+  try {
+    return { ...fallback, ...(JSON.parse(localStorage.getItem(CABRILLO_KEY) ?? "{}") as Partial<CabrilloHeader>) }
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * Start, change or stop the contest the entry line logs into, and export it
+ * as Cabrillo. The logbook scores the session: contacts carrying the contest
+ * id as CONTEST_ID from the first day on.
+ */
+function ContestPanel({
+  backend,
+  contest,
+  score,
+  onRun,
+}: {
+  backend: Backend
+  contest: ContestSetup | null
+  score: ContestView | null
+  onRun: (setup: ContestSetup | null) => void
+}) {
+  const today = new Date().toISOString().slice(0, 10)
+  const [form, setForm] = useState({
+    id: contest?.id ?? "",
+    points: String(contest?.points ?? 1),
+    multiplier: contest?.multiplier ?? ("none" as Multiplier),
+    since: contest ? (contest.since ?? "") : today,
+  })
+  const [header, setHeader] = useState<CabrilloHeader>(readCabrillo)
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const label = "flex flex-col gap-1 text-xs text-muted"
+  const pick = (name: keyof CabrilloHeader, text: string, options: string[]) => (
+    <label className={label}>
+      {text}
+      <select
+        name={`cabrillo-${name}`}
+        className={FIELD}
+        value={header[name] ?? ""}
+        onChange={(e) => setHeader({ ...header, [name]: e.target.value })}
+      >
+        {options.map((o) => (
+          <option key={o}>{o}</option>
+        ))}
+      </select>
+    </label>
+  )
+  return (
+    <div className="flex flex-col gap-4 text-sm">
+      <form
+        aria-label="Contest setup"
+        className="grid grid-cols-2 gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const setup = setupFrom(form)
+          if (typeof setup === "string") setSaid({ ok: false, text: setup })
+          else onRun(setup)
+        }}
+      >
+        <label className={label}>
+          Contest id (CONTEST_ID)
+          <input
+            name="contest-id"
+            className={cn(FIELD, "uppercase")}
+            placeholder="ARRL-SS-CW"
+            value={form.id}
+            onChange={(e) => setForm({ ...form, id: e.target.value })}
+          />
+        </label>
+        <label className={label}>
+          From (UTC day)
+          <input name="contest-since" className={FIELD} placeholder="YYYY-MM-DD" value={form.since} onChange={(e) => setForm({ ...form, since: e.target.value })} />
+        </label>
+        <label className={label}>
+          Points per contact
+          <input name="contest-points" inputMode="numeric" className={FIELD} value={form.points} onChange={(e) => setForm({ ...form, points: e.target.value })} />
+        </label>
+        <label className={label}>
+          Multiplier
+          <select
+            name="contest-multiplier"
+            className={FIELD}
+            value={form.multiplier}
+            onChange={(e) => setForm({ ...form, multiplier: e.target.value as Multiplier })}
+          >
+            {MULTIPLIERS.map(([m, text]) => (
+              <option key={m} value={m}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="col-span-2 flex items-center gap-2">
+          <Button type="submit" size="sm">
+            {contest ? "Update" : "Start"}
+          </Button>
+          {contest && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onRun(null)}>
+              Stop
+            </Button>
+          )}
+          {said && (
+            <span role={said.ok ? "status" : "alert"} className={said.ok ? "text-muted" : undefined}>
+              {said.text}
+            </span>
+          )}
+        </div>
+      </form>
+      <p className="text-xs text-muted">
+        A dupe is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
+        received exchange when the contact has none. A DXCC multiplier needs the entity in the record, which contacts
+        typed here do not have until callsign lookup is added.
+      </p>
+      {contest && (
+        <section aria-label="Cabrillo export" className="flex flex-col gap-2 border-t border-line pt-3">
+          <h3 className="text-sm font-medium">Cabrillo</h3>
+          <p className="font-mono text-xs text-muted">{score ? scoreLine(contest.id, score, contest.multiplier) : "Counting…"}</p>
+          <div className="grid grid-cols-3 gap-2">
+            {pick("categoryOperator", "Operator", CATEGORY_OPERATORS)}
+            {pick("categoryBand", "Band", CATEGORY_BANDS)}
+            {pick("categoryPower", "Power", CATEGORY_POWERS)}
+          </div>
+          {header.categoryOperator === "MULTI-OP" && (
+            <label className={label}>
+              Operators, space separated
+              <input
+                name="cabrillo-operators"
+                className={cn(FIELD, "uppercase")}
+                value={header.operators ?? ""}
+                onChange={(e) => setHeader({ ...header, operators: e.target.value.toUpperCase() || null })}
+              />
+            </label>
+          )}
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                localStorage.setItem(CABRILLO_KEY, JSON.stringify(header))
+                try {
+                  const text = await backend.exportCabrillo(contest, header)
+                  if (text) setSaid({ ok: true, text })
+                } catch (error) {
+                  setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) })
+                }
+              }}
+            >
+              Export Cabrillo…
+            </Button>
+            <span className="text-xs text-muted">The call and grid come from the station profile.</span>
+          </div>
+        </section>
+      )}
+    </div>
   )
 }
 

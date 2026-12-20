@@ -96,6 +96,8 @@ Acceptance: a contest fixture and a POTA activation fixture produce the score an
 
 Status: the window's Awards dialog shows worked and confirmed counts for DXCC, WAS, WAZ, grids, IOTA and POTA from the whole log. The operator picks which confirmations count (paper card, LoTW, eQSL; card and LoTW by default), read from `QSL_RCVD`, `LOTW_QSL_RCVD` and `EQSL_QSL_RCVD`. The dialog also counts every award per band and per mode group (CW, phone, digital), and VUCC band by band from 6 m up with satellite contacts (`PROP_MODE` `SAT`) apart, taking every square of a `VUCC_GRIDS` grid-line contact. Still open: the contest session view.
 
+The Contest dialog starts a session by `CONTEST_ID`, points per contact, a multiplier (none, DXCC entity, US state or grid square) and a first UTC day. While it runs, the entry line marks a contest dupe (same call, band and mode anywhere in the session) and says what the contact would add before Enter, the window shows the live score, new contacts carry the `CONTEST_ID`, and the session exports as Cabrillo with the claimed score. State and grid multipliers are read from the received exchange when the record has none. DXCC multipliers need the entity in the record, so typed contacts count only after callsign lookup lands.
+
 ## Phase 4 — Spots
 
 Listeners, still off until enabled, feeding `Aggregator`.

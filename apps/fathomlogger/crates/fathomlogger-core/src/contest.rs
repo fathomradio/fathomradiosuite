@@ -1,18 +1,27 @@
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
+use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::qso::Qso;
+use crate::was::is_us_state;
 
 /// How a contest turns contacts into a score. The entry path runs this in memory
 /// so a keystroke never waits on disk.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContestRules {
-    pub id: &'static str,
+    /// The ADIF `CONTEST_ID` the session's contacts carry.
+    pub id: String,
     pub points_per_qso: u32,
     pub multiplier: Multiplier,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What counts as a multiplier, once per contest. A state or grid comes from
+/// the record, or else from the received exchange when that is a US state or
+/// a Maidenhead locator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Multiplier {
     None,
     Dxcc,
@@ -50,8 +59,8 @@ impl ContestSession {
         }
     }
 
-    pub fn rules(&self) -> ContestRules {
-        self.rules
+    pub fn rules(&self) -> &ContestRules {
+        &self.rules
     }
 
     pub fn qsos(&self) -> &[Qso] {
@@ -104,6 +113,12 @@ impl ContestSession {
         }
     }
 
+    /// The earlier contact `qso` would repeat: same call, band and mode.
+    pub fn dupe_of(&self, qso: &Qso) -> Option<&Qso> {
+        let key = dupe_key(qso);
+        self.qsos.iter().find(|logged| dupe_key(logged) == key)
+    }
+
     fn dupe_keys(&self) -> BTreeSet<String> {
         self.qsos.iter().map(dupe_key).collect()
     }
@@ -135,8 +150,16 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
     match kind {
         Multiplier::None => None,
         Multiplier::Dxcc => qso.dxcc.map(|n| n.to_string()),
-        Multiplier::State => qso.state.as_ref().map(|s| s.to_ascii_uppercase()),
-        Multiplier::Grid => qso.grid.as_ref().map(|g| g.square().to_string()),
+        Multiplier::State => qso
+            .state
+            .as_deref()
+            .or_else(|| qso.srx.as_deref().map(str::trim).filter(|s| is_us_state(s)))
+            .map(str::to_ascii_uppercase),
+        Multiplier::Grid => qso
+            .grid
+            .clone()
+            .or_else(|| qso.srx.as_deref().and_then(|s| Grid::parse(s).ok()))
+            .map(|g| g.square().to_string()),
     }
 }
 
@@ -164,7 +187,7 @@ mod tests {
     #[test]
     fn same_call_on_another_band_is_not_a_dupe_and_scores_a_new_entity() {
         let rules = ContestRules {
-            id: "TEST",
+            id: "TEST".into(),
             points_per_qso: 1,
             multiplier: Multiplier::Dxcc,
         };
@@ -184,5 +207,34 @@ mod tests {
         assert_eq!(score.dupes, 1);
         assert_eq!(score.multipliers, 2);
         assert_eq!(score.total, 4);
+    }
+
+    #[test]
+    fn takes_a_state_or_grid_multiplier_from_the_received_exchange() {
+        let rules = |multiplier| ContestRules {
+            id: "TEST".into(),
+            points_per_qso: 2,
+            multiplier,
+        };
+        let mut states = ContestSession::new(rules(Multiplier::State));
+        let mut ma = qso("K1ABC", Band::M40, 291);
+        ma.srx = Some("ma".into());
+        assert!(states.log(ma.clone()).new_multiplier);
+        let mut also_ma = qso("W1AMXY", Band::M40, 291);
+        also_ma.srx = Some("MA".into());
+        assert!(!states.check(&also_ma).new_multiplier);
+        // A serial number is not a state.
+        let mut serial = qso("K1AMXT", Band::M40, 291);
+        serial.srx = Some("001".into());
+        assert!(!states.check(&serial).new_multiplier);
+        assert_eq!(states.dupe_of(&ma).map(|q| q.call.as_str()), Some("K1ABC"));
+        assert!(states.dupe_of(&also_ma).is_none());
+
+        let mut grids = ContestSession::new(rules(Multiplier::Grid));
+        let mut fn31 = qso("K1ABC", Band::M2, 291);
+        fn31.srx = Some("FN31pr".into());
+        grids.log(fn31);
+        assert_eq!(grids.score().multipliers, 1);
+        assert_eq!(grids.score().total, 2);
     }
 }

@@ -3,7 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
-import type { AwardBoard, AwardRow, Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
+import type { AwardBoard, AwardRow, Backend, Check, ContestSetup, ContestView, Logged, Problem, Profile, Row } from "./api.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency } from "./entry.ts"
@@ -64,7 +64,7 @@ function previewSpots(at: number): SpotRow[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
-  const rows: (Row & { at: number })[] = []
+  const rows: (Row & { at: number; contest: string | null })[] = []
   let profile: Profile | null = null
   let next = 1
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
@@ -102,10 +102,59 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     )
   }
 
-  const check = async (line: EntryFields): Promise<Check> => {
+  /** The session's contacts, oldest first. */
+  const session = (c: ContestSetup) =>
+    rows
+      .filter((r) => r.contest === c.id && (!c.since || r.date >= c.since.replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")))
+      .reverse()
+
+  // The preview knows no entities, so a DXCC multiplier never counts here.
+  const multiplierOf = (c: ContestSetup, exchange: string): string | null => {
+    const x = exchange.trim().toUpperCase()
+    if (c.multiplier === "state") return /^[A-Z]{2}$/.test(x) ? x : null
+    if (c.multiplier === "grid") return /^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(x) ? x.slice(0, 4) : null
+    return null
+  }
+
+  const sameSlot = (r: Row, line: Pick<EntryFields, "call" | "freqHz" | "mode">) =>
+    r.call === line.call.trim() && r.band === band(line.freqHz) && r.mode === line.mode.trim().toUpperCase()
+
+  const check = async (line: EntryFields, contest?: ContestSetup | null): Promise<Check> => {
     const p = problems(line)
-    const dupe = p.length ? null : dupeOf(line)
-    return { band: band(line.freqHz), dupe, problems: p, ready: !p.length && !dupe }
+    if (!contest || p.length) {
+      const dupe = p.length ? null : dupeOf(line)
+      return { band: band(line.freqHz), dupe, problems: p, ready: !p.length && !dupe, contest: null }
+    }
+    const earlier = session(contest)
+    const dupe = earlier.find((r) => sameSlot(r, line)) ?? null
+    const mult = multiplierOf(contest, line.exchangeRcvd)
+    const newMultiplier = !dupe && mult !== null && !earlier.some((r) => multiplierOf(contest, r.exchangeRcvd) === mult)
+    return {
+      band: band(line.freqHz),
+      dupe,
+      problems: p,
+      ready: !dupe,
+      contest: { points: dupe ? 0 : contest.points, newMultiplier },
+    }
+  }
+
+  const contestScore = async (c: ContestSetup): Promise<ContestView> => {
+    const seen = new Set<string>()
+    const mults = new Set<string>()
+    let dupes = 0
+    for (const r of session(c)) {
+      const key = `${r.call}|${r.band}|${r.mode}`
+      if (seen.has(key)) {
+        dupes++
+        continue
+      }
+      seen.add(key)
+      const m = multiplierOf(c, r.exchangeRcvd)
+      if (m) mults.add(m)
+    }
+    const points = seen.size * c.points
+    const total = c.multiplier === "none" ? points : points * mults.size
+    return { qsos: seen.size, dupes, points, multipliers: mults.size, total }
   }
 
   return {
@@ -170,8 +219,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { path: "preview (not saved)", profile }
     },
     check,
-    async log(line, confirmDupe): Promise<Logged> {
-      const c = await check(line)
+    contestScore,
+    exportCabrillo: async () => "Cabrillo export works in the window, not the preview",
+    async log(line, confirmDupe, contest): Promise<Logged> {
+      const c = await check(line, contest)
       if (c.problems.length) return { kind: "refused", problem: c.problems[0] }
       if (c.dupe && !confirmDupe) return { kind: "dupe", of: c.dupe }
       const at = now()
@@ -192,6 +243,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         theirRef: line.theirRef,
         myRef: line.myRef,
         comment: line.comment.trim(),
+        contest: contest?.id ?? null,
       }
       rows.unshift(row)
       showBus()
