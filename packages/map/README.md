@@ -2,7 +2,7 @@
 
 [Planned map layers and interactions](../../docs/map-coverage.md) · [Suite operating coverage](../../docs/roadmap.md#operating-coverage)
 
-FathomMap for the suite ([fathom#27](https://github.com/fathomradio/fathom/issues/27)). This first part supplies geometry and the station list. A rendered base map and overlays come later.
+FathomMap for the suite ([fathom#27](https://github.com/fathomradio/fathom/issues/27)). It supplies geometry, projections, an SVG map view and the station list. A licensed base layer and opt-in overlays come later.
 
 Everything works offline. Nothing in the package downloads, sends coordinates, needs an account, tunes a radio or keys a transmitter.
 
@@ -11,8 +11,9 @@ Everything works offline. Nothing in the package downloads, sends coordinates, n
 | Import | Contents | DOM |
 | --- | --- | --- |
 | `@fathom/map/geo` | Maidenhead parsing and encoding (2 to 8 characters), range, short and long path bearings, great-circle polylines split at the antimeridian, destination point, subsolar point, sun elevation, daylight test and terminator | No |
+| `@fathom/map/projection` | Mercator and home-centred azimuthal equidistant projection with inverse, line splitting at the map edge and antipode, graticule, major parallels, Maidenhead field and square lines, range rings and night shading by twilight level | No |
 | `@fathom/map/stations` | The `MapObservation` input, location resolution, station rows, formatting and list keyboard movement | No |
-| `@fathom/map` | All of the above and the `StationList` React component | Yes |
+| `@fathom/map` | All of the above, the `MapView` SVG component and the `StationList` React component | Yes |
 
 Headless processes such as station services import the first two entries.
 
@@ -23,7 +24,10 @@ Headless processes such as station services import the first two entries.
 - **Rows.** There is one row per layer and source ID, keeping the newest report. Located rows sort nearest first. Unknown locations follow, sorted by label.
 - **Bearings.** These are degrees true, measured on a sphere with a mean radius of 6371.0088 km. Coincident points, antipodes and an origin on a pole return no bearing, with a reason.
 - **Greyline.** The sun position uses the Astronomical Almanac low-precision formula, accurate to about 0.01° for 1950–2050. `isDaylight` works in polar day and night. `terminator` is correct at the equinoxes.
-- **Selection.** `StationList` reports a selection and nothing else. Tuning and opening a log draft are separate, explicit actions in the app.
+- **Projection.** Mercator spans −1 to 1 on both axes, clipped at ±85.0511°. The azimuthal view is a unit disk centred on home; distance from the centre is range and the angle is the bearing, so the antipode is the rim and has no single point. From a pole, longitude sets the angle.
+- **Night.** `nightShade` samples sun elevation on a grid and returns runs at civil (0°), nautical (−6°), astronomical (−12°) and full night (−18°). Each cell is tested on its own, so polar day and night need no special case.
+- **Map view.** `MapView` draws the graticule, Maidenhead fields, night shading, range rings, pins for points, outlines for locator cells, and the great-circle path from home to the selected row. The caption shows the cursor coordinates, locator, range and bearing. It has no base layer yet and fetches nothing. The SVG is labelled as an image. `StationList` is the keyboard view of the same rows.
+- **Selection.** `MapView` and `StationList` report a selection and nothing else. Tuning and opening a log draft are separate, explicit actions in the app.
 - **Accessibility.** The list is a `listbox`. Arrow keys, Home, End, Page Up and Page Down move between rows. Enter or Space selects a row. Each row has a spoken label that includes freshness, prediction and unknown location, so colour is never the only cue.
 
 ## Checks

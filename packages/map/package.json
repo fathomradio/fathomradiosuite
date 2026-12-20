@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./geo": "./src/geo.ts",
+    "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts"
   },
   "scripts": {
