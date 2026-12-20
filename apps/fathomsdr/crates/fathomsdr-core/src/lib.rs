@@ -1,5 +1,6 @@
 //! Validate virtual receivers against the usable bandwidth of a complex I/Q
-//! source, and read and write timestamped I/Q recordings.
+//! source, turn passbands into audio, scan memories with measured signal
+//! detection, and read and write timestamped I/Q recordings.
 //!
 //! Everything here is receive-only. Nothing opens a device or sends a
 //! command to one.
@@ -8,6 +9,7 @@ mod fanout;
 mod receiver;
 mod recording;
 mod samples;
+mod scan;
 mod stream;
 mod writer;
 
@@ -15,6 +17,7 @@ pub use fanout::{Delivery, Fanout, Subscriber};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use samples::{decode, encode, Iq};
+pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Squelch};
 pub use stream::{Block, BlockReader, StreamError};
 pub use writer::{RecordingWriter, Tuning};
 

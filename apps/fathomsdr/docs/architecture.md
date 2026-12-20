@@ -56,6 +56,23 @@ The mixer moves the passband centre to 0 Hz. The total decimation is the input r
 
 `process_block` follows the stream: a sample-rate change is an error, a new capture centre rebuilds the receiver on the same dial, and a discontinuity resets filter state. A passband outside the new capture is an error and leaves the receiver unchanged.
 
+## Detection and scanning
+
+`NoiseFloor` measures the capture's noise density. It averages 16 Blackman-windowed spectra of 1024 points and takes the median bin. That ignores signals while they fill less than half the capture. The median is corrected to the mean for 16-frame averages. At high rates it analyses at most about 100 frames a second. A retune or gap restarts it.
+
+Each receiver reports the mean power of its filtered passband (`take_power`), its noise bandwidth (`noise_bandwidth_hz`, from the last filter stage) and how long its filters take to fill (`settle_samples`). Passband SNR is power over density times noise bandwidth. A carrier at a known SNR reads within a dB on AM, both sidebands and CW. `Squelch` opens at one SNR and closes below a lower one.
+
+`Scanner` steps through `Memory` entries (a label, a `ReceiverConfig` and a lockout flag) on one capture, one receiver at a time. All timing is in samples, so a recording scans the same way every time.
+
+| Step | Behaviour |
+| --- | --- |
+| Tune | Build the receiver, then wait for its filters to settle before measuring. A memory that does not fit the capture is reported once as `Unavailable` and skipped until the capture changes. Locked-out memories are skipped. |
+| Dwell | Measure in windows (20 ms by default). If the squelch does not open within the dwell (150 ms), move on. |
+| Open | Stay, and pass the receiver's audio through, until the squelch closes. |
+| Hang | Stay muted for the hang time (1.5 s) in case the signal returns, then move on. |
+
+A new capture centre or a gap restarts the floor and the current memory, and closes an open squelch. Events (`Tuned`, `Opened` with the SNR, `Closed`, `Unavailable`) carry the sample where they happened. Audio rates can differ between memories, so `Tuned` gives each memory's rate.
+
 ## Planned receive pipeline
 
 ```text
