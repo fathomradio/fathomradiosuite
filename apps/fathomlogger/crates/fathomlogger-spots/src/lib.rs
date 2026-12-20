@@ -31,6 +31,20 @@ pub enum NeedKind {
     Pota,
 }
 
+impl NeedKind {
+    /// What the spot would add, in words for a badge.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dxcc => "new entity",
+            Self::Was => "new state",
+            Self::Vucc => "new grid",
+            Self::Waz => "new zone",
+            Self::Iota => "new island",
+            Self::Pota => "new park",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub source: SpotSource,
@@ -132,6 +146,13 @@ impl Aggregator {
                 needs,
             });
             self.spots.len() - 1
+        }
+    }
+
+    /// Recompute every row's needs, after the log changed.
+    pub fn renew_needs(&mut self, worked: &WorkedSet) {
+        for row in &mut self.spots {
+            row.needs = needs_for(&row.spot, worked);
         }
     }
 
@@ -247,5 +268,21 @@ mod tests {
         worked.parks.insert("US-9998".into());
         let needs = needs_for(&spot(SpotSource::PskReporter, 14_025_000, 0), &worked);
         assert!(needs.is_empty());
+    }
+
+    #[test]
+    fn needs_follow_the_log() {
+        let mut agg = Aggregator::new(60_000, 500);
+        agg.ingest(
+            spot(SpotSource::Suite, 14_025_000, 0),
+            &WorkedSet::default(),
+        );
+        assert!(agg.spots()[0].needs.contains(&NeedKind::Vucc));
+        // The grid is logged: the row is no longer needed for it.
+        let mut worked = WorkedSet::default();
+        worked.grids.insert("FN31".into());
+        agg.renew_needs(&worked);
+        assert!(!agg.spots()[0].needs.contains(&NeedKind::Vucc));
+        assert_eq!(NeedKind::Vucc.label(), "new grid");
     }
 }

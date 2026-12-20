@@ -82,6 +82,9 @@ pub struct SpotRow {
     pub heard_ms: i64,
     /// Worked on this band and mode inside the dupe window.
     pub dupe: bool,
+    /// What working it would add that the log does not have yet, such as
+    /// "new grid". Empty when nothing is new or nothing is known.
+    pub needs: Vec<String>,
 }
 
 /// What the page asks the link to send.
@@ -106,6 +109,8 @@ pub enum Note {
 pub struct Bus {
     view: BusView,
     spots: Aggregator,
+    /// What the log has worked, for the spots' needs.
+    worked: WorkedSet,
     cat_stale: bool,
 }
 
@@ -117,6 +122,7 @@ impl Bus {
                 ..BusView::default()
             },
             spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
+            worked: WorkedSet::default(),
             cat_stale: false,
         }
     }
@@ -203,7 +209,7 @@ impl Bus {
                         iota: None,
                         park: None,
                     },
-                    &WorkedSet::default(),
+                    &self.worked,
                 );
                 self.refresh_spots(now_ms);
             }
@@ -219,6 +225,27 @@ impl Bus {
         }
         self.refresh_spots(now_ms);
         true
+    }
+
+    /// Use what the log has now worked. True when any spot's needs changed.
+    pub fn set_worked(&mut self, worked: WorkedSet, now_ms: i64) -> bool {
+        if worked == self.worked {
+            return false;
+        }
+        self.worked = worked;
+        self.spots.renew_needs(&self.worked);
+        let before = self.view.spots.clone();
+        self.refresh_spots(now_ms);
+        // Carry each surviving row's dupe flag across the rebuild.
+        for row in &mut self.view.spots {
+            row.dupe = before.iter().any(|old| {
+                old.dupe
+                    && old.call == row.call
+                    && old.freq_hz == row.freq_hz
+                    && old.heard_ms == row.heard_ms
+            });
+        }
+        self.view.spots != before
     }
 
     /// Mark the spots worked inside the dupe window, one flag per row in order.
@@ -249,6 +276,7 @@ impl Bus {
                 comment: row.spot.comment.clone(),
                 heard_ms: row.spot.spotted_at_ms,
                 dupe: false,
+                needs: row.needs.iter().map(|n| n.label().to_string()).collect(),
             })
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.heard_ms));
@@ -363,8 +391,12 @@ pub fn run(
                 if let Some(said) = desk.ingest(&event) {
                     notify(Note::Logged(said));
                 }
+                // Read before locking: a rebuild after a new contact scans the log.
+                let worked = desk.worked().ok();
                 let mut b = lock(&bus);
-                if b.apply(&event, desk::now_ms()) {
+                let now = desk::now_ms();
+                let renewed = worked.is_some_and(|w| b.set_worked(w, now));
+                if b.apply(&event, now) || renewed {
                     if matches!(event, SuiteEvent::Spot { .. }) {
                         mark_dupes(&mut b, &desk);
                     }
@@ -443,6 +475,28 @@ mod tests {
                 ..RigSnapshot::default()
             },
         }
+    }
+
+    #[test]
+    fn spots_say_what_they_would_add_until_the_log_has_it() {
+        let mut bus = Bus::new(true);
+        let mut event = spot("K1ABC", 14_025_000, 1_000);
+        if let SuiteEvent::Spot { spot } = &mut event {
+            spot.grid = "FN31".into();
+        }
+        assert!(bus.apply(&event, 1_000));
+        assert_eq!(bus.view().spots[0].needs, ["new grid"]);
+        bus.mark_dupes(&[true]);
+
+        let mut worked = WorkedSet::default();
+        worked.grids.insert("FN31".into());
+        assert!(bus.set_worked(worked.clone(), 2_000));
+        let row = &bus.view().spots[0];
+        assert!(row.needs.is_empty(), "{row:?}");
+        // The rebuild keeps the row's dupe flag.
+        assert!(row.dupe);
+        // The same set again changes nothing.
+        assert!(!bus.set_worked(worked, 2_000));
     }
 
     #[test]

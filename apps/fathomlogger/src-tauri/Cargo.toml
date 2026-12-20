@@ -19,6 +19,7 @@ fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }
 fathomlogger-ipc = { path = "../crates/fathomlogger-ipc" }
 fathomlogger-spots = { path = "../crates/fathomlogger-spots" }
+fathomlogger-awards = { path = "../crates/fathomlogger-awards" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

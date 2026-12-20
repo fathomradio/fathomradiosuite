@@ -813,6 +813,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathomlogger-awards"
+version = "0.1.0"
+dependencies = [
+ "fathomlogger-core",
+]
+
+[[package]]
 name = "fathomlogger-core"
 version = "0.1.0"
 dependencies = [
@@ -840,6 +847,7 @@ name = "fathomlogger-desktop"
 version = "0.1.0"
 dependencies = [
  "fathomlogger-adif",
+ "fathomlogger-awards",
  "fathomlogger-core",
  "fathomlogger-db",
  "fathomlogger-ipc",
