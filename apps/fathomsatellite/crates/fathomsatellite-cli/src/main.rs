@@ -1,12 +1,13 @@
 use fathomsatellite_core::{
-    downlink_hz, import_omm_json, import_tle, Observer, Pass, PassEnd, PassStart, Predictor,
-    SearchOptions,
+    downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
+    Observer, Pass, PassEnd, PassStart, Predictor, SearchOptions,
 };
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
   fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
   fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS]
+  fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
 
 ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.";
 
@@ -27,6 +28,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("Offline preview | {phase:?} | downlink {received} Hz");
         }
         [cmd, rest @ ..] if cmd == "passes" => passes(rest)?,
+        [cmd, rest @ ..] if cmd == "track" => track(rest)?,
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -70,18 +72,7 @@ fn passes(args: &[String]) -> Result<(), String> {
     if !(0.0..=240.0).contains(&hours) || hours == 0.0 {
         return Err("hours must be greater than 0 and at most 240".into());
     }
-    let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
-    let import = if file.ends_with(".json") {
-        import_omm_json(&text, file, start)
-    } else {
-        import_tle(&text, file, start)
-    };
-    for rejected in &import.rejected {
-        eprintln!("{file}: skipped {rejected}");
-    }
-    if import.sets.is_empty() {
-        return Err(format!("{file}: no usable element sets"));
-    }
+    let sets = load(file, start)?;
     let options = SearchOptions {
         clock_uncertainty_s: clock,
         ..SearchOptions::default()
@@ -89,7 +80,7 @@ fn passes(args: &[String]) -> Result<(), String> {
     let start = start as f64;
     let end = start + hours * 3600.0;
     let mut lines = Vec::new();
-    for set in import.sets {
+    for set in sets {
         let label = format!("{} {}", set.name().unwrap_or("unnamed"), set.catalog_id());
         let predictor = Predictor::new(set).map_err(|err| format!("{label}: {err}"))?;
         let search = predictor
@@ -116,6 +107,89 @@ fn passes(args: &[String]) -> Result<(), String> {
                 pass.peak.azimuth_deg,
                 pass.end_look.azimuth_deg,
             ));
+        }
+    }
+    println!("{}", lines.join("\n"));
+    Ok(())
+}
+
+/// Read element sets from `file`, reporting skipped records on stderr.
+fn load(file: &str, imported_at: i64) -> Result<Vec<ElementSet>, String> {
+    let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
+    let import = if file.ends_with(".json") {
+        import_omm_json(&text, file, imported_at)
+    } else {
+        import_tle(&text, file, imported_at)
+    };
+    for rejected in &import.rejected {
+        eprintln!("{file}: skipped {rejected}");
+    }
+    if import.sets.is_empty() {
+        return Err(format!("{file}: no usable element sets"));
+    }
+    Ok(import.sets)
+}
+
+fn track(args: &[String]) -> Result<(), String> {
+    let (file, start, minutes, step, mask) = match args {
+        [f, s, m, st] => (f, s, m, st, "0"),
+        [f, s, m, st, mask] => (f, s, m, st, mask.as_str()),
+        _ => return Err(USAGE.into()),
+    };
+    let number = |text: &str, what: &str| -> Result<f64, String> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {what}"))
+    };
+    let start: i64 = start.parse().map_err(|_| "invalid start time")?;
+    let minutes = number(minutes, "minutes")?;
+    if !(minutes > 0.0 && minutes <= 1440.0) {
+        return Err("minutes must be greater than 0 and at most 1440".into());
+    }
+    let step = number(step, "step")?;
+    let mask = number(mask, "mask")?;
+    if !(0.0..=60.0).contains(&mask) {
+        return Err("mask must be between 0 and 60 degrees".into());
+    }
+    let sets = load(file, start)?;
+    let start = start as f64;
+    let mut lines = Vec::new();
+    for set in sets {
+        let label = format!("{} {}", set.name().unwrap_or("unnamed"), set.catalog_id());
+        let predictor = Predictor::new(set).map_err(|err| format!("{label}: {err}"))?;
+        let points = predictor
+            .ground_track(start, start + minutes * 60.0, step)
+            .map_err(|err| format!("{label}: {err}"))?;
+        let grounds: Vec<_> = points.iter().map(|p| p.ground).collect();
+        let pieces = split_at_antimeridian(&grounds);
+        lines.push(format!(
+            "{label} | {} points | {} pieces",
+            points.len(),
+            pieces.len()
+        ));
+        let mut next = points.iter();
+        for (i, piece) in pieces.iter().enumerate() {
+            if i > 0 {
+                lines.push(format!(
+                    "  crosses 180° at lat {:.2}",
+                    piece[0].latitude_deg
+                ));
+            }
+            // Pieces after the first start with an interpolated crossing.
+            let real = if i == 0 { piece.len() } else { piece.len() - 1 };
+            let real = if i + 1 < pieces.len() { real - 1 } else { real };
+            for sub in next.by_ref().take(real) {
+                let footprint = Footprint::new(sub, mask, 8);
+                lines.push(format!(
+                    "  {} lat {:.2} lon {:.2} alt {:.0} km | footprint {:.0} km",
+                    utc(sub.utc),
+                    sub.ground.latitude_deg,
+                    sub.ground.longitude_deg,
+                    sub.altitude_km,
+                    footprint.radius_km,
+                ));
+            }
         }
     }
     println!("{}", lines.join("\n"));
