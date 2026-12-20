@@ -174,6 +174,19 @@ impl Qso {
         qso.sig_info = optional(fields, "SIG_INFO").map(str::to_string);
         qso.my_sig = optional(fields, "MY_SIG").map(|s| s.trim().to_ascii_uppercase());
         qso.my_sig_info = optional(fields, "MY_SIG_INFO").map(str::to_string);
+        // A file with only the POTA-specific field still names the park.
+        if qso.sig.is_none() {
+            if let Some(parks) = optional(fields, "POTA_REF") {
+                qso.sig = Some("POTA".into());
+                qso.sig_info = Some(parks.to_string());
+            }
+        }
+        if qso.my_sig.is_none() {
+            if let Some(parks) = optional(fields, "MY_POTA_REF") {
+                qso.my_sig = Some("POTA".into());
+                qso.my_sig_info = Some(parks.to_string());
+            }
+        }
         qso.comment = optional(fields, "COMMENT").map(str::to_string);
         qso.name = optional(fields, "NAME").map(str::to_string);
         qso.contest_id = optional(fields, "CONTEST_ID").map(str::to_string);
@@ -315,8 +328,38 @@ impl Qso {
             "STX" => self.stx.clone(),
             "SRX" => self.srx.clone(),
             "TX_PWR" => self.tx_pwr.clone(),
+            "POTA_REF" => self.pota_ref(&self.sig, &self.sig_info, "SIG", "POTA_REF"),
+            "MY_POTA_REF" => {
+                self.pota_ref(&self.my_sig, &self.my_sig_info, "MY_SIG", "MY_POTA_REF")
+            }
             _ => None,
         }
+    }
+}
+
+impl Qso {
+    /// `POTA_REF` (or `MY_POTA_REF`) follows the park list in `SIG_INFO` while
+    /// `SIG` is POTA, so both field sets always name the same parks. When the
+    /// file used `SIG` for another program, its own `POTA_REF` is kept as read.
+    fn pota_ref(
+        &self,
+        sig: &Option<String>,
+        info: &Option<String>,
+        sig_name: &str,
+        ref_name: &str,
+    ) -> Option<String> {
+        if sig
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("POTA"))
+        {
+            return info.clone();
+        }
+        let other = field(&self.adif_fields, sig_name)
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("POTA"));
+        other
+            .then(|| field(&self.adif_fields, ref_name).map(str::to_string))
+            .flatten()
     }
 }
 
@@ -345,8 +388,10 @@ const KNOWN: &[&str] = &[
     "TX_PWR",
     "SIG",
     "SIG_INFO",
+    "POTA_REF",
     "MY_SIG",
     "MY_SIG_INFO",
+    "MY_POTA_REF",
     "NAME",
     "COMMENT",
 ];
@@ -386,6 +431,15 @@ fn equivalent(name: &str, original: &str, canonical: &str) -> bool {
                 == Some(canonical)
         }
         "FREQ" => parse_mhz_to_hz(original).ok() == parse_mhz_to_hz(canonical).ok(),
+        "SIG_INFO" | "MY_SIG_INFO" | "POTA_REF" | "MY_POTA_REF" => {
+            let squash = |s: &str| {
+                s.chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+                    .to_ascii_uppercase()
+            };
+            squash(original) == squash(canonical)
+        }
         "DXCC" | "CQZ" | "ITUZ" => {
             original.trim().parse::<u32>().ok() == canonical.parse::<u32>().ok()
         }
@@ -545,5 +599,96 @@ mod tests {
         let again = Qso::from_fields(&fields).unwrap();
         assert_eq!(again.call.as_str(), "N0CALL");
         assert_eq!(again.freq_hz, Some(14_025_000));
+    }
+
+    fn get(fields: &[AdifField], name: &str) -> Option<String> {
+        fields
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.value.clone())
+    }
+
+    fn record(extra: &[(&str, &str)]) -> Vec<AdifField> {
+        let mut fields = vec![
+            AdifField::new("CALL", "K1ABC"),
+            AdifField::new("QSO_DATE", "20261217"),
+            AdifField::new("TIME_ON", "194400"),
+        ];
+        fields.extend(extra.iter().map(|(n, v)| AdifField::new(*n, *v)));
+        fields
+    }
+
+    #[test]
+    fn writes_both_pota_field_sets_and_keeps_them_in_step() {
+        let mut qso = Qso::new(
+            Callsign::parse("K1ABC").unwrap(),
+            UtcDate::parse_adif("20261217").unwrap(),
+            UtcTime::parse_adif("194400").unwrap(),
+        );
+        qso.sig = Some("POTA".into());
+        qso.sig_info = Some("US-9998".into());
+        qso.my_sig = Some("POTA".into());
+        qso.my_sig_info = Some("US-9997,US-9996".into());
+        let fields = qso.to_fields();
+        assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
+        assert_eq!(
+            get(&fields, "MY_POTA_REF").as_deref(),
+            Some("US-9997,US-9996")
+        );
+
+        // An edit to the park list moves both fields; clearing it removes both.
+        let mut stored = Qso::from_fields(&fields).unwrap();
+        stored.sig_info = Some("US-9995".into());
+        let edited = stored.to_fields();
+        assert_eq!(get(&edited, "SIG_INFO").as_deref(), Some("US-9995"));
+        assert_eq!(get(&edited, "POTA_REF").as_deref(), Some("US-9995"));
+        stored.sig = None;
+        stored.sig_info = None;
+        let cleared = stored.to_fields();
+        assert_eq!(get(&cleared, "SIG"), None);
+        assert_eq!(get(&cleared, "POTA_REF"), None);
+    }
+
+    #[test]
+    fn reads_a_park_from_pota_ref_alone_and_keeps_another_programs_sig() {
+        let only = Qso::from_fields(&record(&[
+            ("POTA_REF", "US-9998"),
+            ("MY_POTA_REF", "US-9997"),
+        ]))
+        .unwrap();
+        assert_eq!(only.sig.as_deref(), Some("POTA"));
+        assert_eq!(only.sig_info.as_deref(), Some("US-9998"));
+        assert_eq!(only.my_sig_info.as_deref(), Some("US-9997"));
+        let fields = only.to_fields();
+        assert_eq!(get(&fields, "SIG").as_deref(), Some("POTA"));
+        assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
+
+        // SIG names another program: its POTA_REF stays exactly as read.
+        let both = Qso::from_fields(&record(&[
+            ("SIG", "WWFF"),
+            ("SIG_INFO", "KFF-9998"),
+            ("POTA_REF", "US-9998"),
+        ]))
+        .unwrap();
+        assert_eq!(both.sig.as_deref(), Some("WWFF"));
+        let fields = both.to_fields();
+        assert_eq!(get(&fields, "SIG_INFO").as_deref(), Some("KFF-9998"));
+        assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
+    }
+
+    #[test]
+    fn an_unchanged_park_list_keeps_its_original_spacing() {
+        let qso = Qso::from_fields(&record(&[
+            ("SIG", "POTA"),
+            ("SIG_INFO", "US-9998, US-9997"),
+            ("POTA_REF", "us-9998,us-9997"),
+        ]))
+        .unwrap();
+        let fields = qso.to_fields();
+        assert_eq!(
+            get(&fields, "SIG_INFO").as_deref(),
+            Some("US-9998, US-9997")
+        );
+        assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("us-9998,us-9997"));
     }
 }
