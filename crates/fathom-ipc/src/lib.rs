@@ -28,8 +28,8 @@ pub use diag::{ApiVersion, CatHealth, ClientReport, LeaseReport, StationReport};
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, MapNotice, QsoNotice, QsyRequest, RigHub, RigSnapshot,
-    SpotNotice,
+    AudioDirection, AudioMeta, Bus, MapNotice, PointRequest, QsoNotice, QsyRequest, RigHub,
+    RigSnapshot, SpotNotice,
 };
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use wsjtx::WsjtxMessage;
@@ -322,6 +322,13 @@ pub enum SuiteEvent {
     MapObservation {
         /// The item.
         observation: MapNotice,
+    },
+    /// Ask the station owner to point an antenna. The station relays it to
+    /// 1.6 clients and never moves anything itself; a rotator controller run
+    /// by the owner decides. API 1.6.
+    PointRequest {
+        /// What to point at, and who asked.
+        request: PointRequest,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

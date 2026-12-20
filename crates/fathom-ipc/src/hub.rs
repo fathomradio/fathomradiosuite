@@ -188,6 +188,61 @@ fn on_globe(lat: f64, lon: f64) -> bool {
         && (-180.0..=180.0).contains(&lon)
 }
 
+/// A request to point an antenna, from an explicit operator action such as
+/// a "Point here" button (station API 1.6). Selecting an item on the map
+/// never sends one. The station relays it and moves nothing; whoever runs
+/// the rotator for the station owner decides whether and when to act.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointRequest {
+    /// Stable ID from the requester, the same on a retry.
+    pub request_id: String,
+    /// What to point at, such as a call, grid or satellite name.
+    pub target: String,
+    /// Bearing from the station, degrees clockwise from true north, 0 to <360.
+    pub azimuth_deg: f64,
+    /// Elevation above the horizon, degrees, for an az/el rotator. `None`
+    /// for azimuth only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elevation_deg: Option<f64>,
+    /// The target's position, when known. Both or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lat: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lon: Option<f64>,
+    /// The azimuth is the long path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub long_path: bool,
+    /// The asking client's id. The station sets it from the connection and
+    /// ignores what the sender wrote.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl PointRequest {
+    /// Why the request should not be sent, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.request_id.trim().is_empty() || self.target.trim().is_empty() {
+            return Some("point request needs a request_id and a target");
+        }
+        if !(self.azimuth_deg.is_finite() && (0.0..360.0).contains(&self.azimuth_deg)) {
+            return Some("point request azimuth must be at least 0 and under 360");
+        }
+        if self
+            .elevation_deg
+            .is_some_and(|e| !(e.is_finite() && (-90.0..=90.0).contains(&e)))
+        {
+            return Some("point request elevation must be between -90 and 90");
+        }
+        match (self.lat, self.lon) {
+            (None, None) => None,
+            (Some(lat), Some(lon)) if on_globe(lat, lon) => None,
+            (Some(_), Some(_)) => Some("point request coordinate is out of range"),
+            _ => Some("point request needs both latitude and longitude"),
+        }
+    }
+}
+
 /// A contact notice. `adif` is the lossless record when the sender has one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QsoNotice {

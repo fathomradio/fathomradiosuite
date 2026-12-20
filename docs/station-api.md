@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.5`.
+The station and each client announce an API version, `major.minor`. The current version is `1.6`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -19,8 +19,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.3 | `map_observation`; see [Map observations](#map-observations) |
 | 1.4 | Peers `fathom_satellite` and `fathom_sdr`; see [Peer names](#peer-names) |
 | 1.5 | `path` and `footprint_km` on map observations; see [Map observations](#map-observations) |
+| 1.6 | `point_request`; see [Pointing requests](#pointing-requests) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas.
 
 ## Event identity
 
@@ -64,6 +65,22 @@ From 1.3 an app publishes items for FathomMap as `{"type": "map_observation", "o
 | `footprint_km` | From 1.5. Radius of a coverage circle around `lat` and `lon`, in kilometres along the ground, above 0 and at most 20015 |
 
 A position comes only from what the source reported or from a locator. A callsign never places an item. The station answers a notice with an empty `event_id`, `layer`, `label` or `source`, half a coordinate, a coordinate or path point out of range, a path over 1024 points, or a footprint without a position or out of range with a `fault` to the sender and relays nothing. `MapNotice::problem` gives the same answer before sending. A 1.3 or 1.4 reader ignores `path` and `footprint_km` and still shows the point.
+
+## Pointing requests
+
+From 1.6 an app can ask the station owner to point an antenna with `{"type": "point_request", "request": {...}}`. Send one only from an explicit operator action, such as FathomMap's `PointButton`. Selecting an item never sends one.
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | Stable identity, required. A retry keeps it |
+| `target` | What to point at, required, such as a call, grid or satellite name |
+| `azimuth_deg` | Bearing from the station, degrees from true north, at least 0 and under 360 |
+| `elevation_deg` | Elevation for an az/el rotator, −90 to 90. Absent for azimuth only |
+| `lat`, `lon` | The target's position, when known. Both or neither |
+| `long_path` | The azimuth is the long path |
+| `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
+
+The station never moves equipment for a request. It relays the request to every client that announced 1.6 or later, including the sender. A rotator controller run by the station owner decides whether and when to act. Older clients never receive it. A request with an empty `request_id` or `target`, an azimuth or elevation out of range, or a bad or half coordinate gets a `fault` back to the sender and is relayed to no one. `PointRequest::problem` gives the same answer before sending.
 
 ## CAT health
 

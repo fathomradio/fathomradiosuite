@@ -744,6 +744,25 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             ),
         },
+        // Relayed only. The station never moves equipment for a request; the
+        // sender's id comes from its connection, not from the request.
+        SuiteEvent::PointRequest { mut request } => match request.problem() {
+            None => {
+                request.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::PointRequest { request },
+                    ApiVersion::POINTING,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::DiagnosticsRequest { .. } => {
             let mut report = report(clients, world);
             // Leave out clients whose names the asking client cannot read.
