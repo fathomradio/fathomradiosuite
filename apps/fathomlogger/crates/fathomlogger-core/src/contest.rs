@@ -24,6 +24,8 @@ pub struct ContestRules {
     /// A rover may work a station again from each new location: its own
     /// county (`MY_CNTY`) or, without one, its own grid square.
     pub rover: bool,
+    /// The band-change limits for the entry's category.
+    pub band_limits: Vec<BandChangeLimit>,
 }
 
 impl ContestRules {
@@ -42,6 +44,7 @@ impl ContestRules {
             },
             dupe: DupeScope::BandMode,
             rover: false,
+            band_limits: Vec::new(),
         }
     }
 
@@ -102,6 +105,35 @@ pub enum DupeScope {
     Contest,
 }
 
+/// A limit on band changes, such as a multi-operator category's changes per
+/// clock hour or a single operator's minutes on a band before changing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BandChangeLimit {
+    /// The Cabrillo `CATEGORY-OPERATOR` values it binds, such as `MULTI-OP`.
+    /// Empty binds every category.
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// The most band changes in one UTC clock hour.
+    #[serde(default)]
+    pub per_hour: Option<u32>,
+    /// Minutes the station stays on a band before it may change again.
+    #[serde(default)]
+    pub minutes_on_band: Option<u32>,
+}
+
+impl BandChangeLimit {
+    /// Whether the limit binds an entry in `category`.
+    pub fn binds(&self, category: Option<&str>) -> bool {
+        self.categories.is_empty()
+            || category.is_some_and(|c| {
+                self.categories
+                    .iter()
+                    .any(|k| k.trim().eq_ignore_ascii_case(c.trim()))
+            })
+    }
+}
+
 /// A contest's rules as a file the operator loads, so a new contest needs
 /// no release. Unknown keys are refused, so a misspelt rule is not ignored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +161,9 @@ pub struct ContestDefinition {
     /// The shortest off period, in minutes, for on time.
     #[serde(default)]
     pub off_minutes: Option<u32>,
+    /// Band-change limits, each for some or every category.
+    #[serde(default)]
+    pub band_changes: Vec<BandChangeLimit>,
 }
 
 fn one() -> u32 {
@@ -155,9 +190,31 @@ impl ContestDefinition {
         if self.off_minutes == Some(0) {
             return Err("offMinutes must be at least 1".into());
         }
+        for limit in &self.band_changes {
+            if limit.per_hour.is_none() && limit.minutes_on_band.is_none() {
+                return Err("a band-change limit needs perHour or minutesOnBand".into());
+            }
+            if limit.minutes_on_band == Some(0) {
+                return Err("minutesOnBand must be at least 1".into());
+            }
+        }
         Ok(())
     }
 
+    /// The rules for an entry in `category`, its Cabrillo `CATEGORY-OPERATOR`.
+    pub fn rules_for(&self, category: Option<&str>) -> ContestRules {
+        ContestRules {
+            band_limits: self
+                .band_changes
+                .iter()
+                .filter(|l| l.binds(category))
+                .cloned()
+                .collect(),
+            ..self.rules()
+        }
+    }
+
+    /// The rules with no band-change limit.
     pub fn rules(&self) -> ContestRules {
         ContestRules {
             id: self.id.trim().to_ascii_uppercase(),
@@ -166,6 +223,7 @@ impl ContestDefinition {
             multipliers: self.multipliers.clone(),
             dupe: self.dupe,
             rover: self.rover,
+            band_limits: Vec::new(),
         }
     }
 }
@@ -175,6 +233,9 @@ pub struct EntryPreview {
     pub dupe: bool,
     pub points: u32,
     pub new_multiplier: bool,
+    /// The band-change limit logging the contact would break, worded for
+    /// the operator. The logbook still logs it; the sponsor judges.
+    pub band_change: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,7 +276,66 @@ impl ContestSession {
             dupe,
             points: if dupe { 0 } else { self.rules.points(qso) },
             new_multiplier,
+            band_change: self.band_change_warning(qso),
         }
+    }
+
+    /// The limit `qso` would break by changing band, if any. Dupes count:
+    /// they were transmissions on the band.
+    pub fn band_change_warning(&self, qso: &Qso) -> Option<String> {
+        if self.rules.band_limits.is_empty() {
+            return None;
+        }
+        let band = qso.band?;
+        let at = minute_of(qso);
+        let mut before: Vec<&Qso> = self
+            .qsos
+            .iter()
+            .filter(|q| q.band.is_some() && minute_of(q) <= at)
+            .collect();
+        before.sort_by_key(|q| minute_of(q));
+        let last = before.last()?;
+        if last.band == Some(band) {
+            return None;
+        }
+        for limit in &self.rules.band_limits {
+            if let Some(stay) = limit.minutes_on_band {
+                // When the station arrived on the band it is leaving.
+                let arrived = before
+                    .iter()
+                    .rev()
+                    .take_while(|q| q.band == last.band)
+                    .last()
+                    .map(|q| minute_of(q))
+                    .unwrap_or(at);
+                if at - arrived < i64::from(stay) {
+                    let free = arrived + i64::from(stay);
+                    return Some(format!(
+                        "{stay}-minute rule: on {} since {}, so change band at {} or later",
+                        last.band
+                            .map(|b| b.as_adif().to_ascii_lowercase())
+                            .unwrap_or_default(),
+                        clock(arrived),
+                        clock(free),
+                    ));
+                }
+            }
+            if let Some(most) = limit.per_hour {
+                let hour = at.div_euclid(60);
+                let earlier = before
+                    .windows(2)
+                    .filter(|w| w[0].band != w[1].band && minute_of(w[1]).div_euclid(60) == hour)
+                    .count() as u32;
+                if earlier >= most {
+                    return Some(format!(
+                        "band change {} in the {:02}00 hour; the limit is {most}",
+                        earlier + 1,
+                        hour.rem_euclid(24),
+                    ));
+                }
+            }
+        }
+        None
     }
 
     pub fn log(&mut self, qso: Qso) -> EntryPreview {
@@ -313,6 +433,18 @@ impl ContestSession {
         }
         keys.iter().any(|k| !known.contains(k))
     }
+}
+
+fn minute_of(qso: &Qso) -> i64 {
+    qso.qso_date.julian_day() * 24 * 60
+        + i64::from(qso.time_on.hour()) * 60
+        + i64::from(qso.time_on.minute())
+}
+
+/// `1912` for a minute count.
+fn clock(minute: i64) -> String {
+    let m = minute.rem_euclid(24 * 60);
+    format!("{:02}{:02}", m / 60, m % 60)
 }
 
 /// Where a rover is: its own county, or else its own grid square.
@@ -470,6 +602,7 @@ mod tests {
             dupe: DupeScope::Band,
             rover: true,
             off_minutes: Some(30),
+            band_changes: Vec::new(),
         }
     }
 
@@ -483,6 +616,74 @@ mod tests {
         assert!(def.check().unwrap_err().contains("not SSB"));
         let mut def = example_definition();
         def.off_minutes = Some(0);
+        assert!(def.check().is_err());
+    }
+
+    #[test]
+    fn band_change_limits_bind_by_category_and_warn_before_logging() {
+        let mut def = example_definition();
+        def.band_changes = vec![
+            BandChangeLimit {
+                categories: vec!["SINGLE-OP".into()],
+                per_hour: None,
+                minutes_on_band: Some(10),
+            },
+            BandChangeLimit {
+                categories: vec!["multi-op".into()],
+                per_hour: Some(2),
+                minutes_on_band: None,
+            },
+        ];
+        def.check().unwrap();
+        assert!(def.rules_for(None).band_limits.is_empty());
+        assert_eq!(def.rules_for(Some("MULTI-OP")).band_limits.len(), 1);
+
+        let at = |call: &str, band: Band, time: &str| {
+            let mut q = qso(call, band, 0);
+            q.time_on = crate::UtcTime::parse_adif(time).unwrap();
+            q
+        };
+        let mut single = ContestSession::new(def.rules_for(Some("SINGLE-OP")));
+        single.log(at("K1ABC", Band::M40, "190200"));
+        single.log(at("K1ABD", Band::M40, "190500"));
+        let early = single.check(&at("W1AMXY", Band::M20, "191000"));
+        assert_eq!(
+            early.band_change.as_deref(),
+            Some("10-minute rule: on 40m since 1902, so change band at 1912 or later")
+        );
+        assert!(single
+            .check(&at("W1AMXY", Band::M40, "191000"))
+            .band_change
+            .is_none());
+        assert!(single
+            .check(&at("W1AMXY", Band::M20, "191200"))
+            .band_change
+            .is_none());
+
+        let mut multi = ContestSession::new(def.rules_for(Some("MULTI-OP")));
+        for (call, band, time) in [
+            ("K1ABC", Band::M40, "185900"),
+            ("K1ABD", Band::M20, "190100"),
+            ("K1AMXT", Band::M40, "190200"),
+        ] {
+            assert!(multi.log(at(call, band, time)).band_change.is_none());
+        }
+        let third = multi.check(&at("W1AMXY", Band::M20, "190300"));
+        assert_eq!(
+            third.band_change.as_deref(),
+            Some("band change 3 in the 1900 hour; the limit is 2")
+        );
+        // A new hour starts the count again.
+        assert!(multi
+            .check(&at("W1AMXY", Band::M20, "200000"))
+            .band_change
+            .is_none());
+
+        def.band_changes = vec![BandChangeLimit {
+            categories: Vec::new(),
+            per_hour: None,
+            minutes_on_band: None,
+        }];
         assert!(def.check().is_err());
     }
 }

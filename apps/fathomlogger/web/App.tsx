@@ -39,7 +39,7 @@ import {
 } from "./contacts.ts"
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
-import { checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -539,7 +539,7 @@ export function App({ backend }: { backend: Backend }) {
             ) : line.call && problemFor("call") ? (
               <span className="text-muted">{problemFor("call")?.message}</span>
             ) : check?.contest && line.call ? (
-              <span className={check.contest.newMultiplier ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
+              <span className={check.contest.newMultiplier || check.contest.bandChange ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
             ) : null}
             {status && <span className="ml-3">{status}</span>}
           </p>
@@ -1055,7 +1055,11 @@ function ContestPanel({
         name={`cabrillo-${name}`}
         className={FIELD}
         value={header[name] ?? ""}
-        onChange={(e) => setHeader({ ...header, [name]: e.target.value })}
+        onChange={(e) => {
+          setHeader({ ...header, [name]: e.target.value })
+          // The operator category picks the definition's band-change limits.
+          if (name === "categoryOperator" && contest) onRun({ ...contest, category: e.target.value })
+        }}
       >
         {options.map((o) => (
           <option key={o}>{o}</option>
@@ -1072,7 +1076,7 @@ function ContestPanel({
           e.preventDefault()
           const setup = setupFrom(form)
           if (typeof setup === "string") setSaid({ ok: false, text: setup })
-          else onRun(setup)
+          else onRun({ ...setup, category: header.categoryOperator })
         }}
       >
         <label className={label}>
@@ -1132,6 +1136,7 @@ function ContestPanel({
             <>
               <span aria-label="Contest definition" className="font-mono text-muted">
                 {definitionNote(form.definition)}
+                {bandLimitNote(form.definition, header.categoryOperator) && ` · ${header.categoryOperator}: ${bandLimitNote(form.definition, header.categoryOperator)}`}
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, definition: null })}>
                 Clear definition

@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { ContestCheck, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
+import type { BandChangeLimit, ContestCheck, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -39,6 +39,19 @@ export function definitionNote(d: ContestDefinition): string {
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null].filter(Boolean).join(" · ")
 }
 
+/** The limits that bind an entry in `category`, worded: `10 min on a band before changing · 8 band changes an hour`. */
+export function bandLimitNote(d: ContestDefinition, category: string | null | undefined): string | null {
+  const binds = (l: BandChangeLimit) => !l.categories.length || (!!category && l.categories.some((c) => c.trim().toUpperCase() === category.trim().toUpperCase()))
+  const words = (d.bandChanges ?? [])
+    .filter(binds)
+    .flatMap((l) => [
+      l.minutesOnBand ? `${l.minutesOnBand} min on a band before changing` : null,
+      l.perHour ? `${l.perHour} band change${l.perHour === 1 ? "" : "s"} an hour` : null,
+    ])
+    .filter(Boolean)
+  return words.length ? words.join(" · ") : null
+}
+
 function looksLikeDefinition(d: unknown): d is ContestDefinition {
   const x = d as Partial<ContestDefinition> | null
   return !!x && typeof x.id === "string" && typeof x.pointsPerQso === "number" && Array.isArray(x.multipliers) && typeof x.points === "object"
@@ -54,8 +67,9 @@ export function readContest(store: Store): ContestSetup | null {
     const multiplier = MULTIPLIERS.some(([m]) => m === saved.multiplier) ? saved.multiplier! : "none"
     const points = Number.isInteger(saved.points) && saved.points! >= 0 ? saved.points! : 1
     const offMinutes = Number.isInteger(saved.offMinutes) && saved.offMinutes! > 0 ? saved.offMinutes! : null
-    const definition = looksLikeDefinition(saved.definition) ? saved.definition : null
-    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null, offMinutes, definition }
+    const definition = looksLikeDefinition(saved.definition) ? { ...saved.definition, bandChanges: saved.definition.bandChanges ?? [] } : null
+    const category = typeof saved.category === "string" ? saved.category : null
+    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null, offMinutes, definition, category }
   } catch {
     return null
   }
@@ -103,7 +117,8 @@ export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies:
 
 /** What logging the line would add, before Enter: `+2 pts, new multiplier`. */
 export function checkNote(c: ContestCheck): string {
-  return `+${c.points} pt${c.points === 1 ? "" : "s"}${c.newMultiplier ? ", new multiplier" : ""}`
+  const note = `+${c.points} pt${c.points === 1 ? "" : "s"}${c.newMultiplier ? ", new multiplier" : ""}`
+  return c.bandChange ? `${note} · ${c.bandChange}` : note
 }
 
 /** `6 in 10 min · 14 in 60 min · on 1h05 · 2 breaks · 3 band changes`. */

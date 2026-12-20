@@ -26,7 +26,15 @@ export type Row = {
 }
 
 /** What a contact on the entry line would add to the contest. */
-export type ContestCheck = { points: number; newMultiplier: boolean }
+export type ContestCheck = {
+  points: number
+  newMultiplier: boolean
+  /** The band-change limit logging would break. A warning: the contact still logs. */
+  bandChange?: string | null
+}
+
+/** A band-change limit for some Cabrillo CATEGORY-OPERATOR values, or for all when `categories` is empty. */
+export type BandChangeLimit = { categories: string[]; perHour: number | null; minutesOnBand: number | null }
 
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
@@ -50,6 +58,7 @@ export type ContestDefinition = {
   dupe: "band-mode" | "band" | "contest"
   rover: boolean
   offMinutes: number | null
+  bandChanges: BandChangeLimit[]
 }
 
 /**
@@ -65,6 +74,8 @@ export type ContestSetup = {
   offMinutes?: number | null
   /** Rules loaded from a file. When set they replace `points` and `multiplier`. */
   definition?: ContestDefinition | null
+  /** The entry's Cabrillo CATEGORY-OPERATOR, which picks the definition's band-change limits. */
+  category?: string | null
 }
 
 /** Rate and time readouts. Dupes count: they were time on the air. */

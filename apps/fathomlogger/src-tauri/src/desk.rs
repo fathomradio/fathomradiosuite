@@ -94,6 +94,10 @@ pub struct ContestSetup {
     /// `multiplier`.
     #[serde(default)]
     pub definition: Option<ContestDefinition>,
+    /// The entry's Cabrillo `CATEGORY-OPERATOR`, which picks the
+    /// definition's band-change limits.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 impl ContestSetup {
@@ -101,7 +105,7 @@ impl ContestSetup {
         match &self.definition {
             Some(definition) => ContestRules {
                 id,
-                ..definition.rules()
+                ..definition.rules_for(self.category.as_deref())
             },
             None => ContestRules::simple(id, self.points, self.multiplier),
         }
@@ -167,6 +171,8 @@ pub struct CabrilloHeader {
 pub struct ContestCheck {
     pub points: u32,
     pub new_multiplier: bool,
+    /// The band-change limit the contact would break. A warning only.
+    pub band_change: Option<String>,
 }
 
 struct Changed<'a>(&'a Desk);
@@ -812,6 +818,7 @@ impl Desk {
                 scored = Some(ContestCheck {
                     points: preview.points,
                     new_multiplier: preview.new_multiplier,
+                    band_change: preview.band_change,
                 });
             }
         }
@@ -1619,6 +1626,7 @@ mod tests {
             since: None,
             off_minutes: None,
             definition: Some(sprint),
+            category: None,
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_rcvd: state.into(),
@@ -1636,6 +1644,27 @@ mod tests {
             .check_in(&other_band, at("194500"), Some(&setup))
             .unwrap();
         assert!(again.dupe.is_some(), "{again:?}");
+        // A single operator who arrived on 20 m at 1944 must stay ten minutes.
+        let single = ContestSetup {
+            category: Some("SINGLE-OP".into()),
+            ..setup.clone()
+        };
+        let early = desk
+            .check_in(
+                &EntryLine {
+                    freq_hz: Some(7_025_000),
+                    ..entry("K1AMXT", "CT")
+                },
+                at("194500"),
+                Some(&single),
+            )
+            .unwrap();
+        let warned = early.contest.unwrap().band_change.unwrap_or_default();
+        assert!(warned.contains("1954"), "{warned}");
+        assert!(
+            early.ready,
+            "a band-change warning does not hold the contact"
+        );
         desk.log_in(&entry("W1AMXY", "CT"), false, at("194600"), Some(&setup))
             .unwrap();
         let score = desk.contest(&setup, at("194900")).unwrap();
@@ -1655,6 +1684,7 @@ mod tests {
             since: Some("2026-12-17".into()),
             off_minutes: Some(30),
             definition: None,
+            category: None,
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_sent: "1".into(),
