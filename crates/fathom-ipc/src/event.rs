@@ -210,6 +210,65 @@ mod tests {
     }
 
     #[test]
+    fn message_request_json_and_problems() {
+        let json = r#"{"type":"message_request","request":{"request_id":"m1",
+            "kind":"cw","text":"K1ABC 5NN MA","label":"F2"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        let crate::SuiteEvent::MessageRequest { request } = event else {
+            panic!("not a message request");
+        };
+        assert_eq!(request.problem(), None);
+        assert_eq!(request.kind, crate::MessageKind::Cw);
+        let text = serde_json::to_string(&request).unwrap();
+        assert!(!text.contains("client") && !text.contains("wpm"), "{text}");
+        let with = |text: &str| crate::MessageRequest {
+            text: text.into(),
+            ..request.clone()
+        };
+        assert_eq!(with("CQ TEST <AR>").problem(), None);
+        assert_eq!(
+            with(" ").problem(),
+            Some("message request needs a request_id and text")
+        );
+        assert_eq!(
+            with("CQ\u{7}").problem(),
+            Some("message request text has a control character")
+        );
+        assert_eq!(
+            with("73 ☺").problem(),
+            Some("message request text has a character CW cannot send")
+        );
+        assert_eq!(
+            with(&"E".repeat(201)).problem(),
+            Some("message request text is longer than 200 characters")
+        );
+        // A voice request names a recording, so CW's alphabet does not apply.
+        let voice = crate::MessageRequest {
+            kind: crate::MessageKind::Voice,
+            text: "cq_ssb ☺".into(),
+            ..request.clone()
+        };
+        assert_eq!(voice.problem(), None);
+        let fast = crate::MessageRequest {
+            wpm: Some(61),
+            ..request
+        };
+        assert_eq!(
+            fast.problem(),
+            Some("message request speed must be 5 to 60 wpm")
+        );
+        let stop: crate::SuiteEvent =
+            serde_json::from_str(r#"{"type":"message_stop","stop":{}}"#).unwrap();
+        assert_eq!(
+            stop,
+            crate::SuiteEvent::MessageStop {
+                stop: crate::MessageStop::default()
+            }
+        );
+        assert!(crate::ApiVersion::POINTING < crate::ApiVersion::MESSAGES);
+    }
+
+    #[test]
     fn map_notice_shapes() {
         let json = r#"{"event_id":"pass:25544:1","layer":"satellite","label":"ISS",
             "lat":51.0,"lon":179.0,"footprint_km":2200.0,

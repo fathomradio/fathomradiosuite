@@ -243,6 +243,86 @@ impl PointRequest {
     }
 }
 
+/// What a [`MessageRequest`] asks the owner to play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    /// Send `text` in Morse.
+    #[default]
+    Cw,
+    /// Play the recorded message named by `text`.
+    Voice,
+}
+
+/// A request to send a CW message or play a recorded voice message, from an
+/// explicit operator action such as a contest function key (station API
+/// 1.7). The station relays it and keys nothing. The app that sends for the
+/// station owner decides whether to act, and then takes the PTT lease like
+/// any other transmission.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageRequest {
+    /// Stable ID from the requester, the same on a retry.
+    pub request_id: String,
+    pub kind: MessageKind,
+    /// For CW, the text with any substitution already done. For voice, the
+    /// recorded message's name, such as `cq` or `f2`.
+    pub text: String,
+    /// CW speed in words per minute, 5 to 60. `None` keeps the sender's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wpm: Option<u16>,
+    /// The key or button that asked, such as `F2`, for the owner's display.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// The asking client's id. The station sets it from the connection and
+    /// ignores what the sender wrote.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl MessageRequest {
+    /// Longest `text`, in characters.
+    pub const MAX_TEXT: usize = 200;
+
+    /// Why the request should not be sent, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.request_id.trim().is_empty() || self.text.trim().is_empty() {
+            return Some("message request needs a request_id and text");
+        }
+        if self.text.chars().count() > Self::MAX_TEXT {
+            return Some("message request text is longer than 200 characters");
+        }
+        if self.text.chars().any(char::is_control) {
+            return Some("message request text has a control character");
+        }
+        if self.kind == MessageKind::Cw && !self.text.chars().all(sendable_in_cw) {
+            return Some("message request text has a character CW cannot send");
+        }
+        if self.wpm.is_some_and(|w| !(5..=60).contains(&w)) {
+            return Some("message request speed must be 5 to 60 wpm");
+        }
+        None
+    }
+}
+
+/// Letters, digits, space, the punctuation Morse has, and `<` `>` around a
+/// prosign such as `<AR>`.
+fn sendable_in_cw(c: char) -> bool {
+    c.is_ascii_alphanumeric() || " .,?/=+-'():;@\"!&_$<>".contains(c)
+}
+
+/// Stop a [`MessageRequest`] (station API 1.7). The owner stops sending at
+/// once and drops anything queued behind it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageStop {
+    /// The request to stop. Empty stops every request from this client.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub request_id: String,
+    /// The asking client's id, set by the station.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
 /// A contact notice. `adif` is the lossless record when the sender has one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QsoNotice {

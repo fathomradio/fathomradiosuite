@@ -28,8 +28,8 @@ pub use diag::{ApiVersion, CatHealth, ClientReport, LeaseReport, StationReport};
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, MapNotice, PointRequest, QsoNotice, QsyRequest, RigHub,
-    RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, MapNotice, MessageKind, MessageRequest, MessageStop,
+    PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
 };
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use wsjtx::WsjtxMessage;
@@ -329,6 +329,19 @@ pub enum SuiteEvent {
     PointRequest {
         /// What to point at, and who asked.
         request: PointRequest,
+    },
+    /// Ask the station owner to send a CW message or play a recorded one.
+    /// The station relays it to 1.7 clients and keys nothing; the app that
+    /// sends for the owner takes the PTT lease. API 1.7.
+    MessageRequest {
+        /// What to send, and who asked.
+        request: MessageRequest,
+    },
+    /// Stop a message request, or every one from the sender. Relayed to 1.7
+    /// clients. API 1.7.
+    MessageStop {
+        /// Which request, and who asked.
+        stop: MessageStop,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.6`.
+The station and each client announce an API version, `major.minor`. The current version is `1.7`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -20,8 +20,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.4 | Peers `fathom_satellite` and `fathom_sdr`; see [Peer names](#peer-names) |
 | 1.5 | `path` and `footprint_km` on map observations; see [Map observations](#map-observations) |
 | 1.6 | `point_request`; see [Pointing requests](#pointing-requests) |
+| 1.7 | `message_request` and `message_stop`; see [Message requests](#message-requests) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages.
 
 ## Event identity
 
@@ -81,6 +82,23 @@ From 1.6 an app can ask the station owner to point an antenna with `{"type": "po
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
 
 The station never moves equipment for a request. It relays the request to every client that announced 1.6 or later, including the sender. A rotator controller run by the station owner decides whether and when to act. Older clients never receive it. A request with an empty `request_id` or `target`, an azimuth or elevation out of range, or a bad or half coordinate gets a `fault` back to the sender and is relayed to no one. `PointRequest::problem` gives the same answer before sending.
+
+## Message requests
+
+From 1.7 an app can ask the station owner to send a CW message or play a recorded voice message with `{"type": "message_request", "request": {...}}`. Send one only from an explicit operator action, such as a contest function key.
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | Stable identity, required. A retry keeps it |
+| `kind` | `cw` (the default) or `voice` |
+| `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq` |
+| `wpm` | CW speed, 5 to 60. Absent keeps the sender's own |
+| `label` | The key or button that asked, such as `F2`, for the owner's display |
+| `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
+
+`{"type": "message_stop", "stop": {"request_id": "..."}}` stops that request, or with no `request_id` every request from the sender. The owner stops at once and drops anything queued behind it.
+
+The station keys nothing for a request. It relays requests and stops to every client that announced 1.7 or later, including the sender. Older clients never receive them. The app that sends for the station owner decides whether to act. It takes the PTT lease like any other transmission, under the key guard and watchdog, and releases it when the message ends or stops. The station keeps no queue, so a client that connects later never sees an earlier request. An owner never resumes a message after a reconnect. A request with an empty `request_id` or `text`, text that is too long, has a control character or, for CW, has a character Morse cannot send, or a speed out of range gets a `fault` back to the sender and is relayed to no one. `MessageRequest::problem` gives the same answer before sending.
 
 ## CAT health
 
