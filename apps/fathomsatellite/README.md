@@ -31,6 +31,8 @@ ISS (ZARYA) 25544 | 1 passes
 
 The arguments are the elements file, the observer's latitude, longitude and height in metres, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the centre of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text or, with a `.json` name, OMM JSON. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. Nothing is downloaded. You choose when elements are refreshed.
 
+Add `--publish` to send each pass to `fathom-stationd` (default `127.0.0.1:7311`, loopback only) for FathomMap. Each pass becomes a station API 1.4 `map_observation` on the `satellite` layer, marked as a prediction. It is placed at the point below the satellite at maximum elevation, at that time, and keyed by catalog number and acquisition second, so publishing the same search again replaces it. With no station running, the output ends with `not published:` and the reason. Publishing never tunes, points or keys anything. Building the CLI needs read access to the [Fathom foundation](https://github.com/fathomradio/fathom) for `fathom-ipc`.
+
 ### Draw a ground track
 
 ```sh

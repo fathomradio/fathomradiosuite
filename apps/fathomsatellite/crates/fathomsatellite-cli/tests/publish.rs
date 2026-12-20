@@ -1,0 +1,113 @@
+//! `passes --publish` sends each predicted pass to a station on loopback as a
+//! map observation. A fake station built from `fathom-ipc` stands in for
+//! `fathom-stationd`.
+
+use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use fathom_ipc::{ApiVersion, MapNotice, Server, SuiteEvent, SuitePeer};
+
+fn fake_station() -> (
+    std::net::SocketAddr,
+    mpsc::Receiver<(SuitePeer, Vec<MapNotice>)>,
+) {
+    let server = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = server.local_addr().unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut session = server.accept().unwrap();
+        let Some(SuiteEvent::Hello { peer, .. }) =
+            session.recv_timeout(Duration::from_secs(5)).unwrap()
+        else {
+            panic!("expected hello");
+        };
+        session
+            .send(&SuiteEvent::Welcome {
+                version: "test".into(),
+                api: Some(ApiVersion::CURRENT),
+            })
+            .unwrap();
+        let mut got = Vec::new();
+        // Read until the client closes.
+        while let Ok(event) = session.recv_timeout(Duration::from_secs(5)) {
+            match event {
+                Some(SuiteEvent::MapObservation { observation }) => got.push(observation),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        tx.send((peer, got)).unwrap();
+    });
+    (addr, rx)
+}
+
+#[test]
+fn passes_are_published_as_predicted_map_observations() {
+    let (addr, rx) = fake_station();
+    let out = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args([
+            "passes",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/iss-2008.tle"),
+            "41.5",
+            "-73",
+            "0",
+            "1222000000",
+            "12",
+            "10",
+            "--clock-uncertainty",
+            "0.5",
+            "--publish",
+            &addr.to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.ends_with(&format!("published 1 passes to the station at {addr}\n")),
+        "{text}"
+    );
+
+    let (peer, got) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(peer, SuitePeer::FathomSatellite);
+    assert_eq!(got.len(), 1);
+    let pass = &got[0];
+    assert_eq!(pass.event_id, "pass:25544:1222039053");
+    assert_eq!(pass.layer, "satellite");
+    assert_eq!(pass.label, "ISS (ZARYA) max 49°");
+    assert!(pass.predicted && pass.problem().is_none());
+    // Peak at 2008-09-21T23:20:24Z.
+    assert_eq!(pass.utc_ms.map(|ms| (ms + 500) / 1000), Some(1_222_039_224));
+    // The ISS at peak is within a few hundred km of the observer in FN31.
+    let (lat, lon) = (pass.lat.unwrap(), pass.lon.unwrap());
+    assert!(
+        (lat - 41.5).abs() < 8.0 && (lon + 73.0).abs() < 10.0,
+        "{lat} {lon}"
+    );
+}
+
+#[test]
+fn a_public_station_address_is_refused() {
+    let out = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args([
+            "passes",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/iss-2008.tle"),
+            "41.5",
+            "-73",
+            "0",
+            "1222000000",
+            "1",
+            "--publish",
+            "192.0.2.1:7311",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not loopback"));
+}
