@@ -1227,9 +1227,10 @@ function readAwardView(): AwardView {
 
 const CELL = "pr-6"
 
-/** `worked / confirmed`, or worked alone where QSLs do not apply. */
-function workedConfirmed(worked: number, confirmed: number | null): string {
-  return confirmed === null ? String(worked) : `${worked} / ${confirmed}`
+/** `worked / confirmed`, with `· N granted` when a credit report granted any, or worked alone where QSLs do not apply. */
+function workedConfirmed(worked: number, confirmed: number | null, granted: number | null = null): string {
+  const base = confirmed === null ? String(worked) : `${worked} / ${confirmed}`
+  return granted ? `${base} · ${granted} granted` : base
 }
 
 /**
@@ -1303,8 +1304,8 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
       )}
       <p className="text-xs text-muted">
         {view === "total"
-          ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. POTA credit comes from log uploads, so parks show worked only."
-          : "Each cell is worked / confirmed. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}
+          ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. Granted is credit a sponsor's report gave (CREDIT_GRANTED); import the report as ADIF. POTA credit comes from log uploads, so parks show worked only."
+          : "Each cell is worked / confirmed, plus any granted by a credit report. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}
       </p>
     </div>
   )
@@ -1315,7 +1316,7 @@ function AwardTable({ label, rows, first = "Award" }: { label: string; rows: Awa
     <table aria-label={label} className="tabular-nums">
       <thead className="text-left text-xs text-muted">
         <tr>
-          {[first, "Worked", "Confirmed", "Required"].map((h) => (
+          {[first, "Worked", "Confirmed", "Granted", "Required"].map((h) => (
             <th key={h} scope="col" className={`${CELL} font-medium`}>
               {h}
             </th>
@@ -1330,6 +1331,7 @@ function AwardTable({ label, rows, first = "Award" }: { label: string; rows: Awa
             </th>
             <td className={CELL}>{r.worked}</td>
             <td className={CELL}>{r.confirmed ?? "n/a"}</td>
+            <td className={CELL}>{r.granted ?? "n/a"}</td>
             <td className={CELL}>{r.total ?? ""}</td>
           </tr>
         ))}
@@ -1363,7 +1365,7 @@ function SplitTable({ label, split, empty }: { label: string; split: AwardSplit;
               </th>
               {r.cells.map((c, i) => (
                 <td key={split.columns[i]} className={CELL}>
-                  {workedConfirmed(c.worked, c.confirmed)}
+                  {workedConfirmed(c.worked, c.confirmed, c.granted)}
                 </td>
               ))}
             </tr>

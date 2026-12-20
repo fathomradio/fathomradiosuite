@@ -200,6 +200,9 @@ pub struct AwardRow {
     /// `None` where confirmation does not apply, such as POTA, whose
     /// credit comes from log uploads rather than QSLs.
     pub confirmed: Option<usize>,
+    /// Slots a sponsor's credit report granted (`CREDIT_GRANTED`). `None`
+    /// where ADIF names no credit for the award.
+    pub granted: Option<usize>,
     /// What the award needs, when it has a fixed number.
     pub total: Option<usize>,
 }
@@ -211,6 +214,8 @@ pub struct Count {
     pub worked: usize,
     /// `None` where confirmation does not apply.
     pub confirmed: Option<usize>,
+    /// `None` where ADIF names no credit for the award in this column.
+    pub granted: Option<usize>,
 }
 
 /// One award across the columns of a breakdown.
@@ -518,6 +523,7 @@ impl Desk {
             Count {
                 worked: p.worked,
                 confirmed: confirmable.then_some(p.confirmed),
+                granted: p.granted,
             }
         };
         let row = |(name, award, confirmable): (&'static str, AwardId, bool)| {
@@ -526,6 +532,7 @@ impl Desk {
                 name,
                 worked: c.worked,
                 confirmed: c.confirmed,
+                granted: c.granted,
                 // VUCC counts 6 m and up, band by band; the grid row counts every band.
                 total: (award != AwardId::Vucc)
                     .then(|| tracker.progress(award).total)
@@ -556,6 +563,7 @@ impl Desk {
                     name: v.band.label(),
                     worked: v.worked,
                     confirmed: Some(v.confirmed),
+                    granted: Some(v.granted),
                     total: Some(v.total),
                 })
                 .collect(),
@@ -2008,6 +2016,44 @@ mod tests {
             .unwrap()
             .is_empty());
         assert!(desk.contacts_with("K1ABC", Some("Dec 17"), None).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_imported_credit_report_shows_granted_credit() {
+        let dir = scratch("credit");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let record = |extra: &str| {
+            format!(
+                "<ADIF_VER:5>3.1.4<EOH><CALL:5>K1ABC<QSO_DATE:8>20261217<TIME_ON:6>194400\
+                 <BAND:3>20M<MODE:2>CW<DXCC:3>291<STATE:2>MA<LOTW_QSL_RCVD:1>Y{extra}<EOR>\n"
+            )
+        };
+        let log = dir.join("log.adi");
+        std::fs::write(&log, record("")).unwrap();
+        desk.import(&log).unwrap();
+        let row = |name: &str| {
+            desk.awards(&[QslSource::Lotw])
+                .unwrap()
+                .rows
+                .into_iter()
+                .find(|r| r.name == name)
+                .unwrap()
+        };
+        assert_eq!(
+            (row("DXCC entities").confirmed, row("DXCC entities").granted),
+            (Some(1), Some(0))
+        );
+
+        // The sponsor's report is the same contact with CREDIT_GRANTED.
+        let report = dir.join("credit.adi");
+        std::fs::write(&report, record("<CREDIT_GRANTED:15>DXCC:lotw,WAS:c")).unwrap();
+        let said = desk.import(&report).unwrap();
+        assert!(said.contains("1 filled in"), "{said}");
+        assert_eq!(row("DXCC entities").granted, Some(1));
+        assert_eq!(row("US states (WAS)").granted, Some(1));
+        assert_eq!(row("Grids (all bands)").granted, None);
+        assert_eq!(row("Parks hunted (POTA)").granted, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

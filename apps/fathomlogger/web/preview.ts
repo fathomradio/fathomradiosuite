@@ -216,15 +216,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     // The preview's contacts carry no entity, state or zone, so only parks count.
     awards: async (): Promise<AwardBoard> => {
       const parks = new Set(rows.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : [])))
-      const row = (name: string, total: number | null = null): AwardRow => ({ name, worked: 0, confirmed: 0, total })
+      const row = (name: string, total: number | null = null): AwardRow => ({ name, worked: 0, confirmed: 0, granted: null, total })
       const summary = [
         row("DXCC entities"),
         row("US states (WAS)", 50),
         row("CQ zones (WAZ)", 40),
         row("Grids (all bands)"),
         row("Islands (IOTA)"),
-        { name: "Parks hunted (POTA)", worked: parks.size, confirmed: null, total: null },
-        { name: "Parks activated (POTA)", worked: 0, confirmed: null, total: null },
+        { name: "Parks hunted (POTA)", worked: parks.size, confirmed: null, granted: null, total: null },
+        { name: "Parks activated (POTA)", worked: 0, confirmed: null, granted: null, total: null },
       ]
       // Split the same way: only parks count, and only on the band or mode they were worked on.
       const split = (key: (r: Row) => string, order: string[]) => {
@@ -237,7 +237,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
               const here = rows.filter((r) => key(r) === c)
               const hunted = here.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : []))
               const worked = s.name === "Parks hunted (POTA)" ? new Set(hunted).size : 0
-              return { worked, confirmed: s.confirmed === null ? null : 0 }
+              return { worked, confirmed: s.confirmed === null ? null : 0, granted: null }
             }),
           })),
         }

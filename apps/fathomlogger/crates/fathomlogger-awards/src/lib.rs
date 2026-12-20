@@ -3,6 +3,11 @@
 //! Confirmation is a flag the caller sets from a QSL, LoTW, or an equivalent
 //! match. A later unconfirmed copy of the same slot does not clear a confirmation.
 //!
+//! A slot is also counted granted when a contact for it carries the award's
+//! credit in `CREDIT_GRANTED`, as a sponsor's credit report writes it. The
+//! credit names are the ADIF Credit enumeration for each award and scope;
+//! where ADIF names none, there is no granted count.
+//!
 //! Every award is counted over the whole log, and again per band and per mode
 //! group (CW, phone, digital) for endorsements. VUCC is counted per band from
 //! 6 m up, with satellite contacts counted on their own.
@@ -40,6 +45,9 @@ pub struct AwardProgress {
     pub award: AwardId,
     pub worked: usize,
     pub confirmed: usize,
+    /// Slots a sponsor granted credit for. None where ADIF names no credit
+    /// for this award and scope.
+    pub granted: Option<usize>,
     pub total: Option<usize>,
 }
 
@@ -84,63 +92,120 @@ pub struct VuccProgress {
     pub band: VuccBand,
     pub worked: usize,
     pub confirmed: usize,
+    /// `VUCC_BAND`, or `VUCC_SAT` for satellite, in `CREDIT_GRANTED`.
+    pub granted: usize,
     pub total: usize,
+}
+
+/// The ADIF credits that grant `award` in `scope`.
+pub fn credits(award: AwardId, scope: Scope) -> &'static [&'static str] {
+    use fathomlogger_core::ModeFamily as F;
+    match (award, scope) {
+        (AwardId::Dxcc, Scope::All) => &["DXCC"],
+        (AwardId::Dxcc, Scope::Band(_)) => &["DXCC_BAND"],
+        (AwardId::Dxcc, Scope::Mode(_)) => &["DXCC_MODE"],
+        (AwardId::Was, Scope::All) => &["WAS"],
+        (AwardId::Was, Scope::Band(_)) => &["WAS_BAND"],
+        (AwardId::Was, Scope::Mode(_)) => &["WAS_MODE"],
+        (AwardId::Waz, Scope::All) => &["CQWAZ_MIXED"],
+        (AwardId::Waz, Scope::Band(Band::M160)) => &["CQWAZ_160M"],
+        (AwardId::Waz, Scope::Mode(F::Cw)) => &["CQWAZ_CW"],
+        (AwardId::Waz, Scope::Mode(F::Phone)) => &["CQWAZ_PHONE"],
+        (AwardId::Iota, Scope::All) => &["IOTA"],
+        _ => &[],
+    }
+}
+
+/// Whether `qso` carries any of `names` in `CREDIT_GRANTED`, a list such
+/// as `DXCC:card&lotw,WAS`. The medium after the colon does not matter.
+fn granted(qso: &Qso, names: &[&str]) -> bool {
+    !names.is_empty()
+        && qso.adif_value("CREDIT_GRANTED").is_some_and(|list| {
+            list.split(',').any(|credit| {
+                let name = credit.split(':').next().unwrap_or("").trim();
+                names.iter().any(|n| n.eq_ignore_ascii_case(name))
+            })
+        })
+}
+
+/// One slot: confirmed by a chosen source, granted by a sponsor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Mark {
+    confirmed: bool,
+    granted: bool,
 }
 
 /// The slots of every award, for one scope.
 #[derive(Clone, Debug, Default)]
 struct Slots {
-    dxcc: BTreeMap<u16, bool>,
-    states: BTreeMap<String, bool>,
-    grids: BTreeMap<String, bool>,
-    zones: BTreeMap<u8, bool>,
-    iota: BTreeMap<String, bool>,
-    hunter_parks: BTreeMap<String, bool>,
-    activator_parks: BTreeMap<String, bool>,
+    scope: Option<Scope>,
+    dxcc: BTreeMap<u16, Mark>,
+    states: BTreeMap<String, Mark>,
+    grids: BTreeMap<String, Mark>,
+    zones: BTreeMap<u8, Mark>,
+    iota: BTreeMap<String, Mark>,
+    hunter_parks: BTreeMap<String, Mark>,
+    activator_parks: BTreeMap<String, Mark>,
 }
 
 impl Slots {
+    fn with_scope(scope: Scope) -> Self {
+        Self {
+            scope: Some(scope),
+            ..Self::default()
+        }
+    }
+
     fn observe(&mut self, qso: &Qso, squares: &[String], confirmed: bool) {
+        let scope = self.scope.unwrap_or(Scope::All);
+        let at = |award| Mark {
+            confirmed,
+            granted: granted(qso, credits(award, scope)),
+        };
+        let none = Mark {
+            confirmed,
+            granted: false,
+        };
         if let Some(entity) = qso.dxcc {
-            mark(&mut self.dxcc, entity, confirmed);
+            mark(&mut self.dxcc, entity, at(AwardId::Dxcc));
         }
         if let Some(state) = qso.state.as_deref() {
             let us = qso.dxcc.is_none() || qso.dxcc == Some(USA_DXCC);
             if us && is_us_state(state) {
-                mark(&mut self.states, state.to_ascii_uppercase(), confirmed);
+                mark(
+                    &mut self.states,
+                    state.to_ascii_uppercase(),
+                    at(AwardId::Was),
+                );
             }
         }
         for square in squares {
-            mark(&mut self.grids, square.clone(), confirmed);
+            mark(&mut self.grids, square.clone(), none);
         }
         if let Some(zone) = qso.cqz {
             if (1..=40).contains(&zone) {
-                mark(&mut self.zones, zone, confirmed);
+                mark(&mut self.zones, zone, at(AwardId::Waz));
             }
         }
         if let Some(iota) = qso.iota.as_deref() {
             if iota_ok(iota) {
-                mark(&mut self.iota, iota.to_ascii_uppercase(), confirmed);
+                mark(&mut self.iota, iota.to_ascii_uppercase(), at(AwardId::Iota));
             }
         }
         if let Ok(activity) = qso.activity() {
             if let Some(pota) = activity.pota {
                 for park in pota.their_parks {
-                    mark(&mut self.hunter_parks, park.as_str().to_string(), confirmed);
+                    mark(&mut self.hunter_parks, park.as_str().to_string(), none);
                 }
                 for park in pota.my_parks {
-                    mark(
-                        &mut self.activator_parks,
-                        park.as_str().to_string(),
-                        confirmed,
-                    );
+                    mark(&mut self.activator_parks, park.as_str().to_string(), none);
                 }
             }
         }
     }
 
     fn progress(&self, award: AwardId) -> AwardProgress {
-        let ((worked, confirmed), total) = match award {
+        let ((worked, confirmed, granted), total) = match award {
             AwardId::Dxcc => (counts(&self.dxcc), None),
             AwardId::Was => (counts(&self.states), Some(US_STATES.len())),
             AwardId::Vucc => (counts(&self.grids), Some(VUCC_BASIC)),
@@ -149,10 +214,12 @@ impl Slots {
             AwardId::PotaHunter => (counts(&self.hunter_parks), None),
             AwardId::PotaActivator => (counts(&self.activator_parks), None),
         };
+        let scope = self.scope.unwrap_or(Scope::All);
         AwardProgress {
             award,
             worked,
             confirmed,
+            granted: (!credits(award, scope).is_empty()).then_some(granted),
             total,
         }
     }
@@ -163,7 +230,7 @@ pub struct AwardTracker {
     all: Slots,
     bands: BTreeMap<Band, Slots>,
     modes: BTreeMap<ModeFamily, Slots>,
-    vucc: BTreeMap<VuccBand, BTreeMap<String, bool>>,
+    vucc: BTreeMap<VuccBand, BTreeMap<String, Mark>>,
 }
 
 impl AwardTracker {
@@ -177,19 +244,27 @@ impl AwardTracker {
         if let Some(band) = qso.band {
             self.bands
                 .entry(band)
-                .or_default()
+                .or_insert_with(|| Slots::with_scope(Scope::Band(band)))
                 .observe(qso, &squares, confirmed);
         }
         if let Some(mode) = &qso.mode {
             self.modes
                 .entry(mode.family())
-                .or_default()
+                .or_insert_with(|| Slots::with_scope(Scope::Mode(mode.family())))
                 .observe(qso, &squares, confirmed);
         }
         if let Some(vucc) = vucc_band(qso) {
+            let credit: &[&str] = match vucc {
+                VuccBand::Satellite => &["VUCC_SAT"],
+                VuccBand::Band(_) => &["VUCC_BAND"],
+            };
+            let here = Mark {
+                confirmed,
+                granted: granted(qso, credit),
+            };
             let slots = self.vucc.entry(vucc).or_default();
             for square in &squares {
-                mark(slots, square.clone(), confirmed);
+                mark(slots, square.clone(), here);
             }
         }
     }
@@ -207,7 +282,10 @@ impl AwardTracker {
             Scope::Band(band) => self.bands.get(&band),
             Scope::Mode(mode) => self.modes.get(&mode),
         };
-        slots.map_or_else(|| Slots::default().progress(award), |s| s.progress(award))
+        slots.map_or_else(
+            || Slots::with_scope(scope).progress(award),
+            |s| s.progress(award),
+        )
     }
 
     /// Bands with at least one contact, lowest first.
@@ -228,11 +306,12 @@ impl AwardTracker {
         self.vucc
             .iter()
             .map(|(band, slots)| {
-                let (worked, confirmed) = counts(slots);
+                let (worked, confirmed, granted) = counts(slots);
                 VuccProgress {
                     band: *band,
                     worked,
                     confirmed,
+                    granted,
                     total: band.total(),
                 }
             })
@@ -285,16 +364,18 @@ fn vucc_band(qso: &Qso) -> Option<VuccBand> {
     }
 }
 
-fn mark<K: Ord>(map: &mut BTreeMap<K, bool>, key: K, confirmed: bool) {
-    let slot = map.entry(key).or_insert(false);
-    if confirmed {
-        *slot = true;
-    }
+/// A later contact can confirm or grant a slot, never undo either.
+fn mark<K: Ord>(map: &mut BTreeMap<K, Mark>, key: K, seen: Mark) {
+    let slot = map.entry(key).or_default();
+    slot.confirmed |= seen.confirmed;
+    slot.granted |= seen.granted;
 }
 
-fn counts<K: Ord>(map: &BTreeMap<K, bool>) -> (usize, usize) {
-    let confirmed = map.values().filter(|flag| **flag).count();
-    (map.len(), confirmed)
+/// Worked, confirmed and granted slots.
+fn counts<K: Ord>(map: &BTreeMap<K, Mark>) -> (usize, usize, usize) {
+    let confirmed = map.values().filter(|m| m.confirmed).count();
+    let granted = map.values().filter(|m| m.granted).count();
+    (map.len(), confirmed, granted)
 }
 
 #[cfg(test)]
@@ -425,5 +506,56 @@ mod tests {
 
         // The all-band grid count takes the corner squares as well.
         assert_eq!(tracker.progress(AwardId::Vucc).worked, 6);
+    }
+
+    #[test]
+    fn a_credit_report_marks_slots_granted_per_award_and_scope() {
+        let mut tracker = AwardTracker::new();
+        let mut granted_dxcc = qso();
+        granted_dxcc.dxcc = Some(USA_DXCC);
+        granted_dxcc.state = Some("MA".into());
+        granted_dxcc.cqz = Some(5);
+        granted_dxcc.adif_fields = vec![AdifField::new(
+            "CREDIT_GRANTED",
+            "dxcc:lotw, DXCC_BAND:card,WAS_MODE",
+        )];
+        tracker.observe(&granted_dxcc, true);
+        let mut later = qso();
+        later.dxcc = Some(USA_DXCC);
+        later.state = Some("NH".into());
+        tracker.observe(&later, false);
+
+        let dxcc = tracker.progress(AwardId::Dxcc);
+        assert_eq!((dxcc.worked, dxcc.confirmed, dxcc.granted), (1, 1, Some(1)));
+        let was = tracker.progress(AwardId::Was);
+        assert_eq!(
+            (was.worked, was.granted),
+            (2, Some(0)),
+            "WAS_MODE is not mixed WAS"
+        );
+        let was_cw = tracker.progress_in(AwardId::Was, Scope::Mode(ModeFamily::Cw));
+        assert_eq!(was_cw.granted, Some(1));
+        assert_eq!(
+            tracker
+                .progress_in(AwardId::Dxcc, Scope::Band(Band::M20))
+                .granted,
+            Some(1)
+        );
+        assert_eq!(
+            tracker
+                .progress_in(AwardId::Dxcc, Scope::Mode(ModeFamily::Cw))
+                .granted,
+            Some(0)
+        );
+        // ADIF names no grid or POTA credit, and no WAZ credit for 20 m.
+        assert_eq!(tracker.progress(AwardId::Vucc).granted, None);
+        assert_eq!(tracker.progress(AwardId::PotaHunter).granted, None);
+        assert_eq!(
+            tracker
+                .progress_in(AwardId::Waz, Scope::Band(Band::M20))
+                .granted,
+            None
+        );
+        assert_eq!(tracker.progress(AwardId::Waz).granted, Some(0));
     }
 }

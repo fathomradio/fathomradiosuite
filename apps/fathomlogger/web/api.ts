@@ -159,10 +159,11 @@ export type Profile = {
 export type QslSource = "card" | "lotw" | "eqsl"
 
 /** One line of the award dashboard. `confirmed` is null where QSLs do not apply. */
-export type AwardRow = { name: string; worked: number; confirmed: number | null; total: number | null }
+/** `granted` counts slots a sponsor's credit report granted (`CREDIT_GRANTED`); null where ADIF names no credit. */
+export type AwardRow = { name: string; worked: number; confirmed: number | null; granted: number | null; total: number | null }
 
 /** Worked and confirmed counts in one cell of a breakdown. */
-export type AwardCount = { worked: number; confirmed: number | null }
+export type AwardCount = { worked: number; confirmed: number | null; granted: number | null }
 
 /** Awards counted per band or per mode group. Columns are only those the log has contacts on. */
 export type AwardSplit = { columns: string[]; rows: { name: string; cells: AwardCount[] }[] }
