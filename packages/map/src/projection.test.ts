@@ -9,6 +9,8 @@ import {
   maidenheadLines,
   nightShade,
   project,
+  projectionChoiceId,
+  projectionChoices,
   projectLine,
   rangeRings,
   toPathData,
@@ -114,4 +116,32 @@ test("night shade covers polar night and leaves polar day clear", () => {
   const eq = at(1)
   assert.ok(eq.every((r) => r.west >= 90 || r.east <= -90))
   assert.ok(nightShade(solstice, 5).every((r) => r.east - r.west <= 30))
+})
+
+test("projection choices need a home for the home-based views", () => {
+  const none = projectionChoices(undefined)
+  assert.deepEqual(
+    none.map((c) => [c.id, c.projection?.kind, c.unavailable]),
+    [
+      ["mercator", "mercator", undefined],
+      ["mercator-home", undefined, "Set a home locator first"],
+      ["azimuthal", undefined, "Set a home locator first"],
+    ],
+  )
+  assert.equal(projectionChoices({ lat: 95, lon: 0 })[2].projection, undefined)
+
+  const pacific = { lat: -41.3, lon: 174.8 }
+  const [flat, centred, azi] = projectionChoices(pacific)
+  assert.equal(projectionChoiceId(flat.projection!), "mercator")
+  assert.equal(projectionChoiceId(centred.projection!), "mercator-home")
+  assert.equal(projectionChoiceId(azi.projection!), "azimuthal")
+  // Centred on home, home sits in the middle and the date line no longer splits the Pacific.
+  close(project(centred.projection!, pacific)!.x, 0, 1e-12)
+  const across = projectLine(centred.projection!, [
+    { lat: -20, lon: 170 },
+    { lat: -20, lon: -170 },
+  ])
+  assert.equal(across.length, 1)
+  // Home on the prime meridian still reads back as the home-centred choice.
+  assert.equal(projectionChoiceId(projectionChoices({ lat: 51.5, lon: 0 })[1].projection!), "mercator-home")
 })

@@ -13,6 +13,7 @@ import {
   EARTH_RADIUS_KM,
   centralAngle,
   destination,
+  isValidPosition,
   normalizeLon,
   path,
   solarElevation,
@@ -219,4 +220,45 @@ export function boxOutline(b: { south: number; west: number; north: number; east
 export function fromHome(home: LatLon, p: LatLon): { distanceKm: number; bearing: number | undefined } {
   const r = path(home, p)
   return { distanceKm: centralAngle(home, p) * EARTH_RADIUS_KM, bearing: r.bearing }
+}
+
+export interface ProjectionChoice {
+  id: "mercator" | "mercator-home" | "azimuthal"
+  label: string
+  /** `undefined` when the choice needs a home position that is not set. */
+  projection: Projection | undefined
+  /** Why the choice is unavailable, when it is. */
+  unavailable?: string
+}
+
+/**
+ * The projections the operator can switch between. Both home-based views
+ * need a valid home; without one they are offered but disabled with a
+ * reason. Switching projection changes what the projected coordinates mean,
+ * so callers reset the view to the whole map.
+ */
+export function projectionChoices(home: LatLon | undefined): ProjectionChoice[] {
+  const valid = isValidPosition(home)
+  const need = valid ? undefined : "Set a home locator first"
+  return [
+    { id: "mercator", label: "Mercator", projection: { kind: "mercator" } },
+    {
+      id: "mercator-home",
+      label: "Mercator centred on home",
+      projection: valid ? { kind: "mercator", centerLon: normalizeLon(home.lon) } : undefined,
+      ...(need ? { unavailable: need } : {}),
+    },
+    {
+      id: "azimuthal",
+      label: "Azimuthal from home",
+      projection: valid ? { kind: "azimuthal", home: { lat: home.lat, lon: normalizeLon(home.lon) } } : undefined,
+      ...(need ? { unavailable: need } : {}),
+    },
+  ]
+}
+
+/** Which choice a projection is, for showing the current selection. */
+export function projectionChoiceId(projection: Projection): ProjectionChoice["id"] {
+  if (projection.kind === "azimuthal") return "azimuthal"
+  return projection.centerLon === undefined ? "mercator" : "mercator-home"
 }
