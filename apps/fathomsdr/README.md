@@ -33,6 +33,29 @@ capture 1 | sample 64 | 7100000 Hz | gain 20.0 dB | discontinuity | 32 samples |
 
 Recordings use [SigMF](https://sigmf.org), as described in the [recording format](docs/architecture.md#recording-format). The synthetic example has a tone, then a retune one second later whose first three samples overload the converter. The data file is the metadata path ending in `.sigmf-data` unless you pass it as a second argument. The command rejects recordings that are truncated or missing a declared capture.
 
+### Scan memories
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- scan examples/scan-net.sigmf-meta 7094000:3000:am 7100000:3000:am 7106000:3000:am --hang 0.5 --tunes
+```
+
+```text
+24000 samples/s | 3 memories | dwell 0.15 s | hang 0.5 s | open 8.0 dB, close 5.0 dB
+0.000 s | tune RX 1 7094000 Hz AM 3000 Hz
+0.164 s | tune RX 2 7100000 Hz AM 3000 Hz
+0.329 s | tune RX 3 7106000 Hz AM 3000 Hz
+0.493 s | tune RX 1 7094000 Hz AM 3000 Hz
+0.658 s | tune RX 2 7100000 Hz AM 3000 Hz
+0.822 s | tune RX 3 7106000 Hz AM 3000 Hz
+0.847 s | open RX 3 7106000 Hz AM 3000 Hz | SNR 18.9 dB
+1.227 s | close RX 3
+1.727 s | tune RX 1 7094000 Hz AM 3000 Hz
+1.891 s | tune RX 2 7100000 Hz AM 3000 Hz
+end 2.000 s | 8 tunes | 0.38 s of audio
+```
+
+Each memory is `FREQ_HZ:WIDTH_HZ:MODE`, where the mode is `am`, `fm`, `usb`, `lsb` or `cw`. The scanner listens on each memory for the dwell, stops when a signal rises 8 dB over the measured noise floor, and moves on once the signal has been gone for the hang time. The synthetic recording holds noise and an AM carrier on 7.106 MHz from 0.5 to 1.2 s. The scan had just left that memory when the carrier came up, so it stops on the next visit. `--tunes` lists every stop; without it only openings, closings and skipped memories are printed. `--dwell`, `--open` and `--close` change the other settings. A memory outside the recording's bandwidth is reported once and skipped. See [detection and scanning](docs/architecture.md#detection-and-scanning).
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
