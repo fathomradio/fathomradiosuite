@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { ContestCheck, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
+import type { ContestCheck, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -10,7 +10,39 @@ export const MULTIPLIERS: readonly (readonly [Multiplier, string])[] = [
   ["dxcc", "DXCC entity"],
   ["state", "US state"],
   ["grid", "Grid square"],
+  ["county", "County"],
+  ["exchange", "Each exchange"],
 ]
+
+const MULTIPLIER_WORDS: Record<Multiplier, string> = {
+  none: "none",
+  dxcc: "DXCC",
+  state: "state",
+  grid: "grid",
+  county: "county",
+  exchange: "exchange",
+}
+
+/** Whether the setup's score multiplies the points. */
+export function multiplied(setup: ContestSetup): boolean {
+  return setup.definition ? setup.definition.multipliers.length > 0 : setup.multiplier !== "none"
+}
+
+/** `Example QSO party · CW 2, DG 2, else 1 pt · county per band · dupe per band · rover`. */
+export function definitionNote(d: ContestDefinition): string {
+  const groups = Object.entries(d.points).map(([g, p]) => `${g} ${p}`)
+  const points = groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
+  const mults = d.multipliers.length
+    ? d.multipliers.map((m) => (m.per === "contest" ? MULTIPLIER_WORDS[m.kind] : `${MULTIPLIER_WORDS[m.kind]} per ${m.per}`)).join(" + ")
+    : "no multiplier"
+  const dupe = d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station"
+  return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null].filter(Boolean).join(" · ")
+}
+
+function looksLikeDefinition(d: unknown): d is ContestDefinition {
+  const x = d as Partial<ContestDefinition> | null
+  return !!x && typeof x.id === "string" && typeof x.pointsPerQso === "number" && Array.isArray(x.multipliers) && typeof x.points === "object"
+}
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">
 
@@ -22,7 +54,8 @@ export function readContest(store: Store): ContestSetup | null {
     const multiplier = MULTIPLIERS.some(([m]) => m === saved.multiplier) ? saved.multiplier! : "none"
     const points = Number.isInteger(saved.points) && saved.points! >= 0 ? saved.points! : 1
     const offMinutes = Number.isInteger(saved.offMinutes) && saved.offMinutes! > 0 ? saved.offMinutes! : null
-    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null, offMinutes }
+    const definition = looksLikeDefinition(saved.definition) ? saved.definition : null
+    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null, offMinutes, definition }
   } catch {
     return null
   }
@@ -44,6 +77,7 @@ export function setupFrom(form: {
   multiplier: Multiplier
   since: string
   offMinutes?: string
+  definition?: ContestDefinition | null
 }): ContestSetup | string {
   const id = form.id.trim().toUpperCase()
   if (!id) return "Name the contest, such as ARRL-SS-CW"
@@ -56,14 +90,14 @@ export function setupFrom(form: {
   const offMinutes = off ? Number(off) : null
   if (offMinutes !== null && !(Number.isInteger(offMinutes) && offMinutes > 0))
     return `The shortest off period must be whole minutes, not ${off}`
-  return { id, points, multiplier: form.multiplier, since: since || null, offMinutes }
+  return { id, points, multiplier: form.multiplier, since: since || null, offMinutes, definition: form.definition ?? null }
 }
 
 /** `TEST-SPRINT · 12 contacts · 24 pts × 8 = 192`. */
-export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplier: Multiplier): string {
+export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies: boolean): string {
   const contacts = `${v.qsos} contact${v.qsos === 1 ? "" : "s"}`
   const dupes = v.dupes ? ` (+${v.dupes} dupe${v.dupes === 1 ? "" : "s"})` : ""
-  const score = multiplier === "none" ? `${v.total} pts` : `${v.points} pts × ${v.multipliers} = ${v.total}`
+  const score = !multiplies ? `${v.total} pts` : `${v.points} pts × ${v.multipliers} = ${v.total}`
   return `${id} · ${contacts}${dupes} · ${score}`
 }
 

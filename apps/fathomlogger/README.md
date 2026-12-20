@@ -17,7 +17,7 @@ This repository is the engine and the contract for that logger. The desktop wind
 - Stores QSOs in SQLite with WAL, FTS5 search, and ordered schema migrations.
 - Parses and writes ADIF 3.1.x, keeping application-defined and user-defined fields and the original text of a field that was not edited.
 - Writes Cabrillo 3.0 for a contest export.
-- Scores a contest in memory (dupe by call, band, and mode; multipliers by DXCC entity, state, or grid).
+- Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
 - Merges spots from a telnet cluster, the RBN, POTA, SOTA, and PSK Reporter, marks needed entities, and builds a one-click QSY.

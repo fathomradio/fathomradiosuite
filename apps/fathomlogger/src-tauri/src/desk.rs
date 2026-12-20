@@ -13,9 +13,10 @@ use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, qsl_cards, spawn_logbook,
     utc_from_ms, BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit,
-    ContestRates, ContestRules, ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier,
-    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
-    SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    ContestDefinition, ContestRates, ContestRules, ContestSession, EntryLine, HistoryHint,
+    LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId,
+    QsoRevision, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -88,9 +89,24 @@ pub struct ContestSetup {
     /// readout. None when the contest has no off-time rule.
     #[serde(default)]
     pub off_minutes: Option<u32>,
+    /// Rules loaded from a contest definition file. When set, its points,
+    /// multipliers, dupe rule and rover rule replace `points` and
+    /// `multiplier`.
+    #[serde(default)]
+    pub definition: Option<ContestDefinition>,
 }
 
 impl ContestSetup {
+    fn rules(&self, id: String) -> ContestRules {
+        match &self.definition {
+            Some(definition) => ContestRules {
+                id,
+                ..definition.rules()
+            },
+            None => ContestRules::simple(id, self.points, self.multiplier),
+        }
+    }
+
     fn id(&self) -> Result<String, String> {
         let id = self.id.trim().to_ascii_uppercase();
         if id.is_empty() {
@@ -587,6 +603,18 @@ impl Desk {
     /// Read the operator's check-partial and call history files. `None`
     /// forgets a file. Nothing is downloaded; a file that cannot be read is
     /// refused and the one loaded before stays.
+    /// Read a contest definition file: JSON naming the contest's points,
+    /// multipliers, dupe rule and whether rovers may work a station again.
+    pub fn load_contest_definition(&self, file: &Path) -> Result<ContestDefinition, String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let definition: ContestDefinition =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        definition
+            .check()
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        Ok(definition)
+    }
+
     pub fn load_call_files(
         &self,
         check_partial: Option<&Path>,
@@ -645,11 +673,7 @@ impl Desk {
         let since = setup.since()?;
         let mut cache = self.contest.lock().unwrap_or_else(|p| p.into_inner());
         if cache.as_ref().is_none_or(|(cached, _)| cached != setup) {
-            let mut session = ContestSession::new(ContestRules {
-                id: id.clone(),
-                points_per_qso: setup.points,
-                multiplier: setup.multiplier,
-            });
+            let mut session = ContestSession::new(setup.rules(id.clone()));
             for qso in self.logbook.contacts().map_err(err)? {
                 if setup.includes(&qso, &id, since) {
                     session.log(qso);
@@ -1570,6 +1594,57 @@ mod tests {
     }
 
     #[test]
+    fn a_contest_definition_file_replaces_the_simple_rules() {
+        let dir = scratch("definition");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/contests");
+        let sprint = desk
+            .load_contest_definition(&examples.join("example-sprint.json"))
+            .unwrap();
+        assert_eq!(sprint.id, "EXAMPLE-SPRINT");
+        let party = desk
+            .load_contest_definition(&examples.join("example-qso-party.json"))
+            .unwrap();
+        assert_eq!(party.off_minutes, Some(30));
+
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, r#"{"id": "X", "multiplers": []}"#).unwrap();
+        let refused = desk.load_contest_definition(&bad).unwrap_err();
+        assert!(refused.contains("multiplers"), "{refused}");
+
+        let setup = ContestSetup {
+            id: sprint.id.clone(),
+            points: 5,
+            multiplier: Multiplier::None,
+            since: None,
+            off_minutes: None,
+            definition: Some(sprint),
+        };
+        let entry = |call: &str, state: &str| EntryLine {
+            exchange_rcvd: state.into(),
+            ..line(call)
+        };
+        desk.log_in(&entry("K1ABC", "MA"), false, at("194400"), Some(&setup))
+            .unwrap();
+        // The sprint's dupe rule covers the whole contest, so another band is
+        // still a dupe.
+        let other_band = EntryLine {
+            freq_hz: Some(7_025_000),
+            ..entry("K1ABC", "MA")
+        };
+        let again = desk
+            .check_in(&other_band, at("194500"), Some(&setup))
+            .unwrap();
+        assert!(again.dupe.is_some(), "{again:?}");
+        desk.log_in(&entry("W1AMXY", "CT"), false, at("194600"), Some(&setup))
+            .unwrap();
+        let score = desk.contest(&setup, at("194900")).unwrap();
+        // One point each from the definition, not the setup's five.
+        assert_eq!((score.qsos, score.points), (2, 2));
+        assert!(score.multipliers >= 2, "{score:?}");
+    }
+
+    #[test]
     fn a_contest_session_scores_marks_dupes_and_exports_cabrillo() {
         let dir = scratch("contest");
         let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
@@ -1579,6 +1654,7 @@ mod tests {
             multiplier: Multiplier::State,
             since: Some("2026-12-17".into()),
             off_minutes: Some(30),
+            definition: None,
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_sent: "1".into(),

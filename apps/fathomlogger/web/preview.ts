@@ -400,6 +400,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       throw new Error("Check-partial and call history files load in the window, not the preview")
     },
     pickFile: async () => null,
+    loadContestDefinition: async () => {
+      throw new Error("Contest definitions load in the window, not the preview")
+    },
     async qslQueue(route, perCard) {
       const waiting = rows
         .filter((r) => qsl.get(r.id)?.sent === "Q" && (!route || qsl.get(r.id)?.route === route))

@@ -1,0 +1,31 @@
+# Contest definitions
+
+A contest definition is a JSON file that tells FathomLogger how a contest scores. Load one from the Contest dialog with **Load definition…**. The window then scores, checks dupes and counts multipliers by the file, and a new contest needs no release.
+
+The files in [`contests/`](contests/) are fictional examples. Copy one and change it to match a sponsor's published rules.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `id` | The ADIF `CONTEST_ID` the contacts carry, one word. | required |
+| `name` | The contest's name, shown in the dialog. | none |
+| `exchange` | What the contest exchanges, for the operator to read. | none |
+| `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
+| `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
+| `multipliers` | A list of `{ "kind": …, "per": … }`. | none |
+| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. | `band-mode` |
+| `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). | `false` |
+| `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
+
+A multiplier `kind` is one of:
+
+- `dxcc`: the DXCC entity;
+- `state`: the US state, from the record or else from the received exchange;
+- `grid`: the four-character grid square, from the record or else from the received exchange;
+- `county`: `CNTY`, or else the received exchange;
+- `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
+
+`per` is `contest` (the default), `band` or `mode`: where the same multiplier counts again.
+
+The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points.
+
+An unknown key refuses the whole file, so a misspelt rule is never ignored.

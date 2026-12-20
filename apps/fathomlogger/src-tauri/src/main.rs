@@ -13,7 +13,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::{BulkFix, ContactEdit, EntryLine, ProfileEdit, QslRoute, QslSource};
+use fathomlogger_core::{
+    BulkFix, ContactEdit, ContestDefinition, EntryLine, ProfileEdit, QslRoute, QslSource,
+};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
@@ -164,6 +166,14 @@ fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<R
 #[tauri::command]
 fn call_aids(desk: State<'_, Arc<Desk>>, typed: String) -> Result<CallAids, String> {
     desk.call_aids(&typed)
+}
+
+#[tauri::command]
+fn load_contest_definition(
+    desk: State<'_, Arc<Desk>>,
+    file: PathBuf,
+) -> Result<ContestDefinition, String> {
+    desk.load_contest_definition(&file)
 }
 
 #[tauri::command]
@@ -361,6 +371,7 @@ fn main() {
             import_cabrillo,
             call_aids,
             load_call_files,
+            load_contest_definition,
             correct_contacts,
             find_duplicates,
             search_log,

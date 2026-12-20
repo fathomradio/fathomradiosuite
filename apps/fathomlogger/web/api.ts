@@ -31,7 +31,26 @@ export type ContestCheck = { points: number; newMultiplier: boolean }
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
-export type Multiplier = "none" | "dxcc" | "state" | "grid"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange"
+
+/** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
+export type MultiplierScope = "contest" | "band" | "mode"
+
+/**
+ * A contest's rules from a definition file (docs/contest-definitions.md).
+ * `points` is keyed by Cabrillo mode group: CW, PH, FM, RY or DG.
+ */
+export type ContestDefinition = {
+  id: string
+  name: string | null
+  exchange: string[]
+  pointsPerQso: number
+  points: Record<string, number>
+  multipliers: { kind: Multiplier; per: MultiplierScope }[]
+  dupe: "band-mode" | "band" | "contest"
+  rover: boolean
+  offMinutes: number | null
+}
 
 /**
  * The contest the entry line logs into. Its contacts carry `id` as `CONTEST_ID`;
@@ -44,6 +63,8 @@ export type ContestSetup = {
   since: string | null
   /** The contest's shortest off period in minutes, for on time. Absent or null: no rule. */
   offMinutes?: number | null
+  /** Rules loaded from a file. When set they replace `points` and `multiplier`. */
+  definition?: ContestDefinition | null
 }
 
 /** Rate and time readouts. Dupes count: they were time on the air. */
@@ -232,6 +253,8 @@ export interface Backend {
   callAids(typed: string): Promise<CallAids>
   /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
   loadCallFiles(checkPartial: string | null, callHistory: string | null): Promise<CallFiles>
+  /** Pick and read a contest definition file; null when the operator cancels. */
+  loadContestDefinition(): Promise<ContestDefinition | null>
   /** Ask the operator for a file. Null when they cancel. */
   pickFile(kind: "checkPartial" | "callHistory"): Promise<string | null>
   /** Cards waiting to go out, by `route` when given, at most `perCard` contacts each. */
@@ -297,6 +320,10 @@ async function tauriBackend(): Promise<Backend> {
     deletedContacts: () => invoke("deleted_contacts"),
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
+    async loadContestDefinition() {
+      const file = await dialog.open({ multiple: false, directory: false, filters: [{ name: "Contest definition", extensions: ["json"] }] })
+      return typeof file === "string" ? invoke("load_contest_definition", { file }) : null
+    },
     async pickFile(kind) {
       const filters =
         kind === "checkPartial" ? [{ name: "Check partial", extensions: ["scp", "SCP", "txt"] }] : [{ name: "Call history", extensions: ["txt", "csv"] }]

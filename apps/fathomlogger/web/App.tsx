@@ -39,7 +39,7 @@ import {
 } from "./contacts.ts"
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
-import { checkNote, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -593,7 +593,7 @@ export function App({ backend }: { backend: Backend }) {
           )}
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
-              {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
+              {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
               {score ? <span className="ml-3">{rateLine(score.rates)}</span> : null}
             </p>
           )}
@@ -1033,7 +1033,18 @@ function ContestPanel({
     multiplier: contest?.multiplier ?? ("none" as Multiplier),
     since: contest ? (contest.since ?? "") : today,
     offMinutes: contest?.offMinutes ? String(contest.offMinutes) : "",
+    definition: contest?.definition ?? null,
   })
+  const loadDefinition = () =>
+    backend.loadContestDefinition().then(
+      (d) => {
+        if (!d) return
+        setForm({ ...form, id: d.id, definition: d, offMinutes: d.offMinutes ? String(d.offMinutes) : form.offMinutes })
+        setSaid({ ok: true, text: `Loaded ${d.name ?? d.id}` })
+      },
+      (e) => setSaid({ ok: false, text: String(e) }),
+    )
+  const ruled = form.definition !== null
   const [header, setHeader] = useState<CabrilloHeader>(readCabrillo)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const label = "flex flex-col gap-1 text-xs text-muted"
@@ -1080,13 +1091,21 @@ function ContestPanel({
         </label>
         <label className={label}>
           Points per contact
-          <input name="contest-points" inputMode="numeric" className={FIELD} value={form.points} onChange={(e) => setForm({ ...form, points: e.target.value })} />
+          <input
+            name="contest-points"
+            inputMode="numeric"
+            className={FIELD}
+            disabled={ruled}
+            value={form.points}
+            onChange={(e) => setForm({ ...form, points: e.target.value })}
+          />
         </label>
         <label className={label}>
           Multiplier
           <select
             name="contest-multiplier"
             className={FIELD}
+            disabled={ruled}
             value={form.multiplier}
             onChange={(e) => setForm({ ...form, multiplier: e.target.value as Multiplier })}
           >
@@ -1108,6 +1127,23 @@ function ContestPanel({
             onChange={(e) => setForm({ ...form, offMinutes: e.target.value })}
           />
         </label>
+        <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs">
+          {form.definition ? (
+            <>
+              <span aria-label="Contest definition" className="font-mono text-muted">
+                {definitionNote(form.definition)}
+              </span>
+              <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, definition: null })}>
+                Clear definition
+              </Button>
+            </>
+          ) : (
+            <span className="text-muted">Or load the contest's rules from a definition file.</span>
+          )}
+          <Button type="button" size="sm" variant="outline" onClick={loadDefinition}>
+            Load definition…
+          </Button>
+        </div>
         <div className="col-span-2 flex items-center gap-2">
           <Button type="submit" size="sm">
             {contest ? "Update" : "Start"}
@@ -1125,7 +1161,7 @@ function ContestPanel({
         </div>
       </form>
       <p className="text-xs text-muted">
-        A dupe is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
+        Without a definition, a dupe is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
         received exchange when the contact has none. A DXCC multiplier needs the entity in the record, which contacts
         typed here do not have until callsign lookup is added.
       </p>
@@ -1158,7 +1194,7 @@ function ContestPanel({
       {contest && (
         <section aria-label="Cabrillo export" className="flex flex-col gap-2 border-t border-line pt-3">
           <h3 className="text-sm font-medium">Cabrillo</h3>
-          <p className="font-mono text-xs text-muted">{score ? scoreLine(contest.id, score, contest.multiplier) : "Counting…"}</p>
+          <p className="font-mono text-xs text-muted">{score ? scoreLine(contest.id, score, multiplied(contest)) : "Counting…"}</p>
           <div className="grid grid-cols-3 gap-2">
             {pick("categoryOperator", "Operator", CATEGORY_OPERATORS)}
             {pick("categoryBand", "Band", CATEGORY_BANDS)}

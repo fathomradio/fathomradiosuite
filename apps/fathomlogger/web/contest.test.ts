@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
-import { checkNote, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
+import { checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
 import { previewBackend } from "./preview.ts";
 
 function memory() {
@@ -15,7 +16,7 @@ function memory() {
 
 test("the form refuses a setup the logbook could not use", () => {
   const form = { id: " test-sprint ", points: "2", multiplier: "state" as const, since: "2026-12-20" };
-  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null });
+  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null, definition: null });
   assert.equal((setupFrom({ ...form, offMinutes: "30" }) as { offMinutes: number }).offMinutes, 30);
   assert.match(setupFrom({ ...form, offMinutes: "half" }) as string, /whole minutes/);
   assert.match(setupFrom({ ...form, id: "" }) as string, /Name the contest/);
@@ -36,10 +37,27 @@ test("the setup survives a restart and a stop forgets it", () => {
   assert.equal(readContest(store), null);
 });
 
+test("a loaded definition survives a restart and says how it scores", () => {
+  const store = memory();
+  const definition = JSON.parse(readFileSync(new URL("../docs/contests/example-qso-party.json", import.meta.url), "utf8"));
+  // The window fills the defaults the file leaves out.
+  const full = { name: null, exchange: [], pointsPerQso: 1, points: {}, multipliers: [], dupe: "band-mode", rover: false, offMinutes: null, ...definition };
+  saveContest(store, { id: full.id, points: 1, multiplier: "none", since: null, definition: full });
+  const back = readContest(store)!;
+  assert.equal(back.definition?.id, "EXAMPLE-QP");
+  assert.ok(multiplied(back));
+  assert.equal(definitionNote(full), "Example QSO party · CW 2, DG 2, else 1 pt · county per band · dupe per band · rover");
+  const sprint = { ...full, name: null, id: "EXAMPLE-SPRINT", points: {}, multipliers: [], dupe: "contest" as const, rover: false };
+  assert.equal(definitionNote(sprint), "EXAMPLE-SPRINT · 1 pt · no multiplier · one contact per station");
+  assert.ok(!multiplied({ ...back, definition: sprint }));
+  store.setItem("fathomlogger.contest", JSON.stringify({ ...back, definition: { id: "X" } }));
+  assert.equal(readContest(store)?.definition, null);
+});
+
 test("the readouts say what the score is made of", () => {
   const view = { qsos: 12, dupes: 1, points: 24, multipliers: 8, total: 192 };
-  assert.equal(scoreLine("TEST", view, "state"), "TEST · 12 contacts (+1 dupe) · 24 pts × 8 = 192");
-  assert.equal(scoreLine("TEST", { ...view, dupes: 0, total: 24 }, "none"), "TEST · 12 contacts · 24 pts");
+  assert.equal(scoreLine("TEST", view, true), "TEST · 12 contacts (+1 dupe) · 24 pts × 8 = 192");
+  assert.equal(scoreLine("TEST", { ...view, dupes: 0, total: 24 }, false), "TEST · 12 contacts · 24 pts");
   assert.equal(checkNote({ points: 1, newMultiplier: true }), "+1 pt, new multiplier");
   assert.equal(checkNote({ points: 0, newMultiplier: false }), "+0 pts");
 });

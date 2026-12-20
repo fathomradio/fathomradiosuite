@@ -38,7 +38,10 @@ pub use band::Band;
 pub use bulk::{find_duplicates, BulkFix};
 pub use callaids::{CallHistory, CheckPartial, HistoryHint};
 pub use callsign::Callsign;
-pub use contest::{ContestRules, ContestScore, ContestSession, EntryPreview, Multiplier};
+pub use contest::{
+    ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope, EntryPreview,
+    Multiplier, MultiplierRule, MultiplierScope,
+};
 pub use edit::ContactEdit;
 pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
