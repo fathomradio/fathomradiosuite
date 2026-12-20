@@ -36,7 +36,8 @@ impl ApiVersion {
     /// 1.3 adds [`SuiteEvent::MapObservation`](crate::SuiteEvent::MapObservation).
     /// 1.4 adds the peers [`SuitePeer::FathomSatellite`] and [`SuitePeer::FathomSdr`].
     /// 1.5 adds `path` and `footprint_km` to map observations.
-    pub const CURRENT: Self = Self { major: 1, minor: 5 };
+    /// 1.6 adds [`SuiteEvent::PointRequest`](crate::SuiteEvent::PointRequest).
+    pub const CURRENT: Self = Self { major: 1, minor: 6 };
 
     /// What a peer speaks when its hello or welcome carries no version.
     pub const ORIGINAL: Self = Self { major: 1, minor: 0 };
@@ -55,6 +56,9 @@ impl ApiVersion {
 
     /// The first version whose map observations carry a path and footprint.
     pub const SHAPES: Self = Self { major: 1, minor: 5 };
+
+    /// The first version with antenna pointing requests.
+    pub const POINTING: Self = Self { major: 1, minor: 6 };
 
     /// `major.minor`.
     #[must_use]
@@ -275,7 +279,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.5");
+        assert_eq!(current.to_string(), "1.6");
     }
 
     #[test]

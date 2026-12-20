@@ -158,6 +158,58 @@ mod tests {
     }
 
     #[test]
+    fn point_request_json_and_problems() {
+        let json = r#"{"type":"point_request","request":{"request_id":"p1",
+            "target":"K1ABC","azimuth_deg":49.6}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        let crate::SuiteEvent::PointRequest { request } = event else {
+            panic!("not a point request");
+        };
+        assert_eq!(request.problem(), None);
+        assert_eq!(request.elevation_deg, None);
+        let text = serde_json::to_string(&request).unwrap();
+        assert!(
+            !text.contains("client") && !text.contains("long_path"),
+            "{text}"
+        );
+        for (bad, why) in [
+            (
+                f64::NAN,
+                "point request azimuth must be at least 0 and under 360",
+            ),
+            (
+                -0.5,
+                "point request azimuth must be at least 0 and under 360",
+            ),
+        ] {
+            let r = crate::PointRequest {
+                azimuth_deg: bad,
+                ..request.clone()
+            };
+            assert_eq!(r.problem(), Some(why));
+        }
+        let r = crate::PointRequest {
+            elevation_deg: Some(f64::NAN),
+            ..request.clone()
+        };
+        assert_eq!(
+            r.problem(),
+            Some("point request elevation must be between -90 and 90")
+        );
+        let r = crate::PointRequest {
+            lat: Some(0.0),
+            lon: Some(181.0),
+            ..request
+        };
+        assert_eq!(
+            r.problem(),
+            Some("point request coordinate is out of range")
+        );
+        // A 1.5 reader sees an event it does not know.
+        assert!(crate::ApiVersion::SHAPES < crate::ApiVersion::POINTING);
+    }
+
+    #[test]
     fn map_notice_shapes() {
         let json = r#"{"event_id":"pass:25544:1","layer":"satellite","label":"ISS",
             "lat":51.0,"lon":179.0,"footprint_km":2200.0,

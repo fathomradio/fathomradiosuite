@@ -9,6 +9,7 @@
     "./geo": "./src/geo.ts",
     "./moon": "./src/moon.ts",
     "./overlays": "./src/overlays.ts",
+    "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts",
     "./view": "./src/view.ts"
