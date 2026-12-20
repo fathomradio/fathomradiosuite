@@ -19,7 +19,7 @@ N0CALL-3>APZ001,WIDE2-2 position 41.75000 -72.50000 FN31sr ±0.3 m symbol /> \"c
 N0CALL-1>APZ001 status \"monitoring the local net\"
 N0CALL-1>APZ001 message to N0CALL-9 \"hello from the hill\" (id 12)
 N0CALL-9>APZ001 ack to N0CALL-1 for 12
-N0CALL-5>APZ001 Mic-E report, not decoded yet
+N0CALL-5>TQ3T5P Mic-E En Route position 41.57500 -72.76250 FN31on ±9 m symbol /> 36 kn course 270 \"mobile on the net\"
 port 0: unreadable frame: address field is incomplete
 frames 8, duplicates 1, unreadable 1, dropped 0
 ";

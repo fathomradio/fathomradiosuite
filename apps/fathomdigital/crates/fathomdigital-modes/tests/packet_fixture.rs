@@ -7,7 +7,11 @@ use fathomdigital_modes::packet::{kiss, Aprs, Frame, Message, Receiver};
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/aprs-sample.kiss");
 
 fn ui(source: &str, path: &[&str], info: &[u8]) -> Vec<u8> {
-    let frame = Frame::ui(source, "APZ001", path, info).unwrap();
+    ui_to(source, "APZ001", path, info)
+}
+
+fn ui_to(source: &str, dest: &str, path: &[&str], info: &[u8]) -> Vec<u8> {
+    let frame = Frame::ui(source, dest, path, info).unwrap();
     kiss::encode(0, kiss::DATA, &frame.encode())
 }
 
@@ -52,7 +56,13 @@ fn build() -> Vec<u8> {
     out.extend(ui("N0CALL-1", &[], b">171945zmonitoring the local net"));
     out.extend(ui("N0CALL-1", &[], b":N0CALL-9 :hello from the hill{12"));
     out.extend(ui("N0CALL-9", &[], b":N0CALL-1 :ack12"));
-    out.extend(ui("N0CALL-5", &[], b"`not decoded yet"));
+    // Mic-E: 41 34.50N 072 45.75W, En Route, 36 kn, course 270.
+    out.extend(ui_to(
+        "N0CALL-5",
+        "TQ3T5P",
+        &[],
+        b"`dIgoZb>/mobile on the net",
+    ));
     out.extend(kiss::encode(0, kiss::DATA, &[0x9C, 0x60])); // cut short
     out
 }
