@@ -174,17 +174,23 @@ impl Qso {
         qso.sig_info = optional(fields, "SIG_INFO").map(str::to_string);
         qso.my_sig = optional(fields, "MY_SIG").map(|s| s.trim().to_ascii_uppercase());
         qso.my_sig_info = optional(fields, "MY_SIG_INFO").map(str::to_string);
-        // A file with only the POTA-specific field still names the park.
-        if qso.sig.is_none() {
-            if let Some(parks) = optional(fields, "POTA_REF") {
-                qso.sig = Some("POTA".into());
-                qso.sig_info = Some(parks.to_string());
+        // A file with only the POTA- or SOTA-specific field still names the
+        // park or summit. POTA wins when a record carries both.
+        for (program, their, mine) in [
+            ("POTA", "POTA_REF", "MY_POTA_REF"),
+            ("SOTA", "SOTA_REF", "MY_SOTA_REF"),
+        ] {
+            if qso.sig.is_none() {
+                if let Some(reference) = optional(fields, their) {
+                    qso.sig = Some(program.into());
+                    qso.sig_info = Some(reference.to_string());
+                }
             }
-        }
-        if qso.my_sig.is_none() {
-            if let Some(parks) = optional(fields, "MY_POTA_REF") {
-                qso.my_sig = Some("POTA".into());
-                qso.my_sig_info = Some(parks.to_string());
+            if qso.my_sig.is_none() {
+                if let Some(reference) = optional(fields, mine) {
+                    qso.my_sig = Some(program.into());
+                    qso.my_sig_info = Some(reference.to_string());
+                }
             }
         }
         qso.comment = optional(fields, "COMMENT").map(str::to_string);
@@ -328,9 +334,11 @@ impl Qso {
             "STX" => self.stx.clone(),
             "SRX" => self.srx.clone(),
             "TX_PWR" => self.tx_pwr.clone(),
-            "POTA_REF" => self.pota_ref(&self.sig, &self.sig_info, "SIG", "POTA_REF"),
-            "MY_POTA_REF" => {
-                self.pota_ref(&self.my_sig, &self.my_sig_info, "MY_SIG", "MY_POTA_REF")
+            "POTA_REF" | "SOTA_REF" => {
+                self.program_ref(&name[..4], &self.sig, &self.sig_info, "SIG", name)
+            }
+            "MY_POTA_REF" | "MY_SOTA_REF" => {
+                self.program_ref(&name[3..7], &self.my_sig, &self.my_sig_info, "MY_SIG", name)
             }
             _ => None,
         }
@@ -338,11 +346,13 @@ impl Qso {
 }
 
 impl Qso {
-    /// `POTA_REF` (or `MY_POTA_REF`) follows the park list in `SIG_INFO` while
-    /// `SIG` is POTA, so both field sets always name the same parks. When the
-    /// file used `SIG` for another program, its own `POTA_REF` is kept as read.
-    fn pota_ref(
+    /// `POTA_REF` and `SOTA_REF` (and their `MY_` forms) follow `SIG_INFO`
+    /// while `SIG` names their `program`, so both field sets always name the
+    /// same parks or summit. When the file used `SIG` for another program,
+    /// its own program field is kept as read.
+    fn program_ref(
         &self,
+        program: &str,
         sig: &Option<String>,
         info: &Option<String>,
         sig_name: &str,
@@ -350,13 +360,13 @@ impl Qso {
     ) -> Option<String> {
         if sig
             .as_deref()
-            .is_some_and(|s| s.eq_ignore_ascii_case("POTA"))
+            .is_some_and(|s| s.eq_ignore_ascii_case(program))
         {
             return info.clone();
         }
         let other = field(&self.adif_fields, sig_name)
             .map(str::trim)
-            .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("POTA"));
+            .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case(program));
         other
             .then(|| field(&self.adif_fields, ref_name).map(str::to_string))
             .flatten()
@@ -389,9 +399,11 @@ const KNOWN: &[&str] = &[
     "SIG",
     "SIG_INFO",
     "POTA_REF",
+    "SOTA_REF",
     "MY_SIG",
     "MY_SIG_INFO",
     "MY_POTA_REF",
+    "MY_SOTA_REF",
     "NAME",
     "COMMENT",
 ];
@@ -431,7 +443,7 @@ fn equivalent(name: &str, original: &str, canonical: &str) -> bool {
                 == Some(canonical)
         }
         "FREQ" => parse_mhz_to_hz(original).ok() == parse_mhz_to_hz(canonical).ok(),
-        "SIG_INFO" | "MY_SIG_INFO" | "POTA_REF" | "MY_POTA_REF" => {
+        "SIG_INFO" | "MY_SIG_INFO" | "POTA_REF" | "MY_POTA_REF" | "SOTA_REF" | "MY_SOTA_REF" => {
             let squash = |s: &str| {
                 s.chars()
                     .filter(|c| !c.is_whitespace())
@@ -690,5 +702,43 @@ mod tests {
             Some("US-9998, US-9997")
         );
         assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("us-9998,us-9997"));
+    }
+
+    #[test]
+    fn writes_both_sota_field_sets_and_reads_a_summit_from_sota_ref_alone() {
+        let mut qso = Qso::new(
+            Callsign::parse("K1ABC").unwrap(),
+            UtcDate::parse_adif("20261217").unwrap(),
+            UtcTime::parse_adif("194400").unwrap(),
+        );
+        qso.sig = Some("SOTA".into());
+        qso.sig_info = Some("W1/HA-001".into());
+        qso.my_sig = Some("POTA".into());
+        qso.my_sig_info = Some("US-9998".into());
+        let fields = qso.to_fields();
+        assert_eq!(get(&fields, "SOTA_REF").as_deref(), Some("W1/HA-001"));
+        assert_eq!(get(&fields, "POTA_REF"), None);
+        assert_eq!(get(&fields, "MY_POTA_REF").as_deref(), Some("US-9998"));
+        assert_eq!(get(&fields, "MY_SOTA_REF"), None);
+
+        let only = Qso::from_fields(&record(&[("MY_SOTA_REF", "W1/HA-002")])).unwrap();
+        assert_eq!(only.my_sig.as_deref(), Some("SOTA"));
+        assert_eq!(only.my_sig_info.as_deref(), Some("W1/HA-002"));
+        let fields = only.to_fields();
+        assert_eq!(get(&fields, "MY_SIG").as_deref(), Some("SOTA"));
+        assert_eq!(get(&fields, "MY_SOTA_REF").as_deref(), Some("W1/HA-002"));
+
+        // A park-to-summit record keeps the summit's field as read: SIG
+        // names the park, so SOTA_REF is another program's.
+        let both = Qso::from_fields(&record(&[
+            ("SIG", "POTA"),
+            ("SIG_INFO", "US-9998"),
+            ("POTA_REF", "US-9998"),
+            ("SOTA_REF", "W1/HA-001"),
+        ]))
+        .unwrap();
+        let fields = both.to_fields();
+        assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
+        assert_eq!(get(&fields, "SOTA_REF").as_deref(), Some("W1/HA-001"));
     }
 }

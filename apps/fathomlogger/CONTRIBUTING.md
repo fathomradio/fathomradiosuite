@@ -13,7 +13,7 @@ Format with `cargo fmt --all`. Name changes to ADIF, the SQLite schema, contest 
 
 ## Suite
 
-Keep the SQLite log (WAL and FTS5) behind `spawn_logbook`. This repository also owns lossless ADIF 3.1.x, awards, the spot aggregator, sync queue, WSJT-X UDP codec and real-time worked-before and needed index. Dual-write POTA as `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`.
+Keep the SQLite log (WAL and FTS5) behind `spawn_logbook`. This repository also owns lossless ADIF 3.1.x, awards, the spot aggregator, sync queue, WSJT-X UDP codec and real-time worked-before and needed index. Dual-write POTA as `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`. Dual-write SOTA the same way with `SOTA_REF` / `MY_SOTA_REF`.
 
 Keep DSP, modems and decoders in their [operating apps](https://github.com/fathomradio/fathom#suite). Reuse the shared crates, UI, waterfall and `fathom-stationd` from `fathom`.
 
@@ -125,7 +125,7 @@ cargo run -p fathomlogger-cli -- help
 
 ## Testing
 
-- **ADIF.** A round trip must keep application-defined and user-defined fields, and the original text of a field whose value did not change. POTA stays lossless in both `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`.
+- **ADIF.** A round trip must keep application-defined and user-defined fields, and the original text of a field whose value did not change. POTA stays lossless in both `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`. SOTA does the same with `SOTA_REF` / `MY_SOTA_REF`.
 - **Storage.** New schema changes get a new migration. The WAL test must still see `journal_mode=wal`.
 - **Scoring.** Contest dupes and award credits need a fixture QSO, not a hand-waved total.
 - **Sync.** Queue tests drive a fake clock. Do not sleep on wall time.
