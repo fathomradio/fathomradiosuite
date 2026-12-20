@@ -243,6 +243,7 @@ pub struct OutgoingBroadcast {
     next: u64,
     total: u64,
     sequence: u8,
+    size: u64,
 }
 
 impl OutgoingBroadcast {
@@ -272,6 +273,7 @@ impl OutgoingBroadcast {
             next: 0,
             total,
             sequence: 0,
+            size: request.contents.len() as u64,
         })
     }
 
@@ -285,6 +287,25 @@ impl OutgoingBroadcast {
     #[must_use]
     pub fn file_id(&self) -> u32 {
         self.sender.file_id()
+    }
+
+    /// Bytes in the file, before any compression.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Progress as bytes of the file: the share of the planned data
+    /// packets taken so far, applied to [`size`](Self::size). It reaches
+    /// the size when the last over is taken. Repair packets count, so this
+    /// says how far sending has got, not what any receiver holds.
+    #[must_use]
+    pub fn bytes_sent(&self) -> u64 {
+        if self.total == 0 {
+            return self.size;
+        }
+        (u128::from(self.size) * u128::from(self.next.min(self.total)) / u128::from(self.total))
+            as u64
     }
 
     /// Whether every over has been taken.

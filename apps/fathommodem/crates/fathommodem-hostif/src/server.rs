@@ -470,6 +470,8 @@ struct Client {
     station: usize,
     kind: PortKind,
     writer: SyncSender<Vec<u8>>,
+    /// Whether this native client asked for `transfer` events.
+    transfers: bool,
 }
 
 /// Per-station state of the host side.
@@ -596,6 +598,7 @@ impl Hub {
                         station,
                         kind,
                         writer,
+                        transfers: false,
                     },
                 );
             }
@@ -612,7 +615,7 @@ impl Hub {
                 let (station, kind) = (c.station, c.kind);
                 let reply = match kind {
                     PortKind::Command => Self::line(&self.command(station, &line)),
-                    _ => Self::json_line(&self.native(station, &line)),
+                    _ => Self::json_line(&self.native(station, client, &line)),
                 };
                 self.send_to(client, reply);
             }
@@ -724,7 +727,7 @@ impl Hub {
     }
 
     /// Run one native API line; returns the reply.
-    fn native(&mut self, station: usize, line: &str) -> String {
+    fn native(&mut self, station: usize, client: ClientId, line: &str) -> String {
         let (request, id) = match native::parse_request(line) {
             Ok(r) => r,
             Err(e) => return native::error(e.id.as_ref(), &e.message),
@@ -795,6 +798,12 @@ impl Hub {
                 self.net.engine_mut(station).disconnect();
                 Ok(Vec::new())
             }
+            Request::Transfers(on) => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.transfers = on;
+                }
+                Ok(vec![("on".into(), on.into())])
+            }
             Request::Broadcast {
                 name,
                 data,
@@ -822,6 +831,19 @@ impl Hub {
         for station in 0..self.net.len() {
             for event in self.net.engine_mut(station).take_events() {
                 self.event(station, &event);
+            }
+            for transfer in self.net.engine_mut(station).take_transfers() {
+                let line = Self::json_line(&native::transfer_event(&transfer));
+                let ids: Vec<ClientId> = self
+                    .clients
+                    .iter()
+                    .filter(|(_, c)| c.station == station && c.kind == PortKind::Native)
+                    .filter(|(_, c)| c.transfers)
+                    .map(|(&id, _)| id)
+                    .collect();
+                for id in ids {
+                    self.send_to(id, line.clone());
+                }
             }
         }
     }

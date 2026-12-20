@@ -21,12 +21,16 @@
 //! | `disconnect`|                                            | ends the session once all is through  |
 //! | `broadcast` | `name`, `text` or `base64`, `compress`     | a file to every station               |
 //! | `abort`     |                                            | drops the session or broadcast        |
+//! | `transfers` | `on`                                       | whether this client gets `transfer` events |
 //!
 //! A reply is `{"reply": op, "id": ...}` with any results, or
 //! `{"reply": "error", "id": ..., "error": text}`. Events are
 //! `{"event": name, ...}`: `state`, `connected`, `disconnected`,
 //! `failed`, `aborted`, `received`, `delivered`, `acknowledged`,
 //! `turn`, `datagram`, `file`, `sent`, `mode` and `identified`.
+//! A client that asks with `transfers` also gets `transfer` events:
+//! progress reports without any data, described in [`crate::transfer`].
+//! Clients that do not ask see exactly what they saw before.
 //!
 //! In a session, data goes both ways: `received` events carry the
 //! other station's data in order, as it arrives, whichever station
@@ -41,6 +45,7 @@ use fathommodem_link::{Callsign, FailReason};
 use crate::base64;
 use crate::engine::{Addressee, HostEvent, LinkState};
 use crate::json::{object, Value};
+use crate::transfer::Transfer;
 
 /// A request from a native client.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +96,8 @@ pub enum Request {
     Disconnect,
     /// Drop the session or broadcast under way.
     Abort,
+    /// Whether this client gets `transfer` events.
+    Transfers(bool),
 }
 
 impl Request {
@@ -109,6 +116,7 @@ impl Request {
             Self::Connect { .. } => "connect",
             Self::Write(_) => "write",
             Self::Disconnect => "disconnect",
+            Self::Transfers(_) => "transfers",
         }
     }
 }
@@ -201,6 +209,12 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
         },
         "write" => Request::Write(payload(&value).map_err(fail)?),
         "disconnect" => Request::Disconnect,
+        "transfers" => Request::Transfers(
+            value
+                .get("on")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| fail("expected on".to_string()))?,
+        ),
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,
@@ -272,6 +286,14 @@ fn reason(reason: FailReason) -> &'static str {
         FailReason::LinkLost => "link_lost",
         FailReason::Idle => "idle",
     }
+}
+
+/// The `transfer` event line for `transfer`.
+#[must_use]
+pub fn transfer_event(transfer: &Transfer) -> String {
+    let mut all = vec![("event".to_string(), Value::from("transfer"))];
+    all.extend(transfer.fields());
+    Value::Object(all).to_json()
 }
 
 /// The event line for `event`, with `id` for the request that caused it.
@@ -402,6 +424,11 @@ mod tests {
             parse_request(r#"{"op":"listen","on":false}"#).unwrap().0,
             Request::Listen(false)
         );
+        assert_eq!(
+            parse_request(r#"{"op":"transfers","on":true}"#).unwrap().0,
+            Request::Transfers(true)
+        );
+        assert!(parse_request(r#"{"op":"transfers"}"#).is_err());
         assert_eq!(
             parse_request(r#"{"op":"connect","to":"K1AMXT"}"#)
                 .unwrap()
