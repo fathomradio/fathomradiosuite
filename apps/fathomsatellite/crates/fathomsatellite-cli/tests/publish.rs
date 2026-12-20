@@ -90,6 +90,20 @@ fn passes_are_published_as_predicted_map_observations() {
         (lat - 41.5).abs() < 8.0 && (lon + 73.0).abs() < 10.0,
         "{lat} {lon}"
     );
+    // The ground track runs from AOS to LOS, all of it within sight of FN31.
+    assert!(
+        (100..=130).contains(&pass.path.len()),
+        "{}",
+        pass.path.len()
+    );
+    assert!(pass
+        .path
+        .iter()
+        .all(|&[a, o]| (a - 41.5).abs() < 25.0 && (o + 73.0).abs() < 30.0));
+    assert_ne!(pass.path.first(), pass.path.last());
+    // The ISS near 350 km sees about 2,100 km to the horizon in every direction.
+    let km = pass.footprint_km.unwrap();
+    assert!((1_900.0..2_400.0).contains(&km), "{km}");
 }
 
 #[test]
