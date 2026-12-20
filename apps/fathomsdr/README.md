@@ -56,6 +56,8 @@ end 2.000 s | 8 tunes | 0.38 s of audio
 
 Each memory is `FREQ_HZ:WIDTH_HZ:MODE`, where the mode is `am`, `fm`, `usb`, `lsb` or `cw`. The scanner listens on each memory for the dwell, stops when a signal rises 8 dB over the measured noise floor, and moves on once the signal has been gone for the hang time. The synthetic recording holds noise and an AM carrier on 7.106 MHz from 0.5 to 1.2 s. The scan had just left that memory when the carrier came up, so it stops on the next visit. `--tunes` lists every stop; without it only openings, closings and skipped memories are printed. `--dwell`, `--open` and `--close` change the other settings. A memory outside the recording's bandwidth is reported once and skipped. See [detection and scanning](docs/architecture.md#detection-and-scanning).
 
+Add a Maidenhead grid as a fourth field, such as `7106000:3000:am:FN31`, to place a memory on the map. With `--publish [127.0.0.1:7311]` the scan sends each opening on a memory with a grid to `fathom-stationd` as an `sdr` map observation, then prints how many it sent. Memories without a grid are never published, the station address must be on loopback, and publishing sends nothing to a radio. A station older than API 1.4 refuses the hello and the scan still prints its report.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.

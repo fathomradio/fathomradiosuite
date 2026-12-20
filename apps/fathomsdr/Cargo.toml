@@ -11,3 +11,6 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[workspace.dependencies]
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "58e819afa722a437f6a483a9e9537dfc46f1f618" }
