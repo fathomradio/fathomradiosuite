@@ -9,11 +9,98 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use fathom_ipc::{MapNotice, Session, StationLink, SuiteEvent};
 use fathomdigital_modes::packet::aprs::maidenhead;
 use fathomdigital_modes::packet::{Aprs, Message, Position, Receiver, Report, Unreadable};
-use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
+use fathomdigital_rig::{default_kiss, station, TncEndpoint, TncKind};
 
-pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N]\n";
+pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--publish [127.0.0.1:7311]]\n";
+
+/// Where positions go: nowhere, or the station as map observations.
+#[derive(Default)]
+struct Publisher {
+    session: Option<Session>,
+    sent: u64,
+}
+
+impl Publisher {
+    fn open(addr: std::net::SocketAddr, out: &mut dyn Write) -> Result<Self, String> {
+        match station(addr).map_err(|e| format!("station at {addr}: {e}"))? {
+            StationLink::Live(session) => {
+                writeln!(out, "publishing APRS positions to the station at {addr}")
+                    .map_err(io_err)?;
+                Ok(Self {
+                    session: Some(session),
+                    sent: 0,
+                })
+            }
+            StationLink::Standalone { reason } => {
+                writeln!(out, "not publishing: {reason}").map_err(io_err)?;
+                Ok(Self::default())
+            }
+        }
+    }
+
+    fn report(&mut self, report: &Report) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let Some(observation) = map_notice(report) else {
+            return;
+        };
+        if session
+            .send(&SuiteEvent::MapObservation { observation })
+            .is_ok()
+        {
+            self.sent += 1;
+        } else {
+            // The station went away; keep monitoring without it.
+            self.session = None;
+        }
+    }
+}
+
+/// The map observation for a position report, or `None` for anything else
+/// and for duplicates. Each station is one map item: the ID is its source
+/// address, so a new beacon replaces the last one.
+pub fn map_notice(report: &Report) -> Option<MapNotice> {
+    if report.duplicate {
+        return None;
+    }
+    let p = match report.aprs.as_ref()?.as_ref().ok()? {
+        Aprs::Position(p) | Aprs::MicE { position: p, .. } => p,
+        _ => return None,
+    };
+    let source = report.frame.source.to_string();
+    Some(MapNotice {
+        event_id: format!("aprs:{source}"),
+        layer: "aprs".into(),
+        label: source,
+        utc_ms: (report.heard_at_ms > 0).then_some(report.heard_at_ms),
+        lat: Some(p.lat),
+        lon: Some(p.lon),
+        precision_km: Some(p.precision_m / 1000.0),
+        locator: String::new(),
+        freq_hz: None,
+        predicted: false,
+        source: "fathomdigital".into(),
+    })
+}
+
+/// Split off a trailing `--publish [ADDR]`.
+fn publish_flag(args: &[String]) -> Result<(&[String], Option<std::net::SocketAddr>), String> {
+    let Some(at) = args.iter().position(|a| a == "--publish") else {
+        return Ok((args, None));
+    };
+    let addr = match &args[at + 1..] {
+        [] => std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, fathom_ipc::DEFAULT_PORT)),
+        [a] => a
+            .parse()
+            .map_err(|_| format!("--publish: {a} is not an address"))?,
+        _ => return Err(USAGE.into()),
+    };
+    Ok((&args[..at], Some(addr)))
+}
 
 #[derive(Default)]
 struct Tally {
@@ -24,13 +111,18 @@ struct Tally {
 
 /// Run the monitor, writing lines to `out` as frames arrive.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    let (args, publish) = publish_flag(args)?;
+    let mut publisher = match publish {
+        Some(addr) => Publisher::open(addr, out)?,
+        None => Publisher::default(),
+    };
     match args {
         [file] if !file.starts_with("--") => {
             let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
             let mut rx = Receiver::new();
             let mut tally = Tally::default();
-            emit(&mut rx, &bytes, 0, &mut tally, out)?;
-            summary(&rx, &tally, out)
+            emit(&mut rx, &bytes, 0, &mut tally, &mut publisher, out)?;
+            summary(&rx, &tally, &publisher, out)
         }
         [flag, rest @ ..] if flag == "--kiss" => {
             let (addr, rest) = match rest.first() {
@@ -50,13 +142,18 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
                 }
                 None => default_kiss(),
             };
-            listen(endpoint, seconds, out)
+            listen(endpoint, seconds, &mut publisher, out)
         }
         _ => Err(USAGE.into()),
     }
 }
 
-fn listen(endpoint: TncEndpoint, seconds: Option<u64>, out: &mut dyn Write) -> Result<(), String> {
+fn listen(
+    endpoint: TncEndpoint,
+    seconds: Option<u64>,
+    publisher: &mut Publisher,
+    out: &mut dyn Write,
+) -> Result<(), String> {
     let addr = endpoint.addr;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))
         .map_err(|e| format!("KISS TNC at {addr}: {e}"))?;
@@ -74,7 +171,7 @@ fn listen(endpoint: TncEndpoint, seconds: Option<u64>, out: &mut dyn Write) -> R
                 writeln!(out, "the TNC closed the connection").map_err(io_err)?;
                 break;
             }
-            Ok(n) => emit(&mut rx, &buf[..n], now_ms(), &mut tally, out)?,
+            Ok(n) => emit(&mut rx, &buf[..n], now_ms(), &mut tally, publisher, out)?,
             Err(e)
                 if matches!(
                     e.kind(),
@@ -83,7 +180,7 @@ fn listen(endpoint: TncEndpoint, seconds: Option<u64>, out: &mut dyn Write) -> R
             Err(e) => return Err(format!("KISS TNC at {addr}: {e}")),
         }
     }
-    summary(&rx, &tally, out)
+    summary(&rx, &tally, publisher, out)
 }
 
 fn emit(
@@ -91,6 +188,7 @@ fn emit(
     bytes: &[u8],
     now: i64,
     tally: &mut Tally,
+    publisher: &mut Publisher,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     for result in rx.push(bytes, now) {
@@ -100,6 +198,7 @@ fn emit(
                 if report.duplicate {
                     tally.duplicates += 1;
                 }
+                publisher.report(&report);
                 describe(&report)
             }
             Err(Unreadable { port, error }) => {
@@ -112,7 +211,12 @@ fn emit(
     Ok(())
 }
 
-fn summary(rx: &Receiver, t: &Tally, out: &mut dyn Write) -> Result<(), String> {
+fn summary(
+    rx: &Receiver,
+    t: &Tally,
+    publisher: &Publisher,
+    out: &mut dyn Write,
+) -> Result<(), String> {
     writeln!(
         out,
         "frames {}, duplicates {}, unreadable {}, dropped {}",
@@ -121,7 +225,11 @@ fn summary(rx: &Receiver, t: &Tally, out: &mut dyn Write) -> Result<(), String> 
         t.unreadable,
         rx.dropped()
     )
-    .map_err(io_err)
+    .map_err(io_err)?;
+    if publisher.sent > 0 || publisher.session.is_some() {
+        writeln!(out, "published {} map observations", publisher.sent).map_err(io_err)?;
+    }
+    Ok(())
 }
 
 /// One line for a report: monitor header, then what the frame says.
