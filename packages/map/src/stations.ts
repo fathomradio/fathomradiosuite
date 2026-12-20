@@ -40,6 +40,10 @@ export interface MapObservation {
   predicted?: boolean
   /** The publishing app, shown as the source. */
   source?: string
+  /** A line to draw with the item, such as a satellite ground track. */
+  path?: LatLon[]
+  /** Radius of a coverage circle around `position`, kilometres along the ground. */
+  footprintKm?: number
 }
 
 export type MapLocation =

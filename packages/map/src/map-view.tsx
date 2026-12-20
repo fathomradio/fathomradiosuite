@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
-import { overlay } from "./overlays.ts"
+import { observationShapes, overlay } from "./overlays.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
@@ -190,6 +190,33 @@ export function MapView({
               strokeWidth={2}
             />
           ) : null}
+          {rows.map((row) => {
+            const { path, footprint } = observationShapes(row.observation)
+            if (path.length < 2 && !footprint) return null
+            const color = overlay(row.observation.layer)?.color ?? "currentColor"
+            const dash = row.observation.predicted ? "4 3" : undefined
+            const opacity = row.fresh ? 0.9 : 0.4
+            return (
+              <g key={`shape:${row.key}`} stroke={color} strokeOpacity={opacity} pointerEvents="none">
+                {path.length > 1 ? (
+                  <path
+                    vectorEffect="non-scaling-stroke"
+                    d={toPathData(projectLine(projection, path), S)}
+                    strokeWidth={row.key === selectedKey ? 2 : 1.2}
+                    strokeDasharray={dash}
+                  />
+                ) : null}
+                {footprint ? (
+                  <path
+                    vectorEffect="non-scaling-stroke"
+                    d={toPathData(projectLine(projection, footprint), S)}
+                    strokeWidth={1}
+                    strokeDasharray="1 3"
+                  />
+                ) : null}
+              </g>
+            )
+          })}
           {rows.map((row) => {
             const loc = row.location
             if (loc.kind === "unknown") return null
