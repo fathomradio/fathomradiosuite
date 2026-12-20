@@ -18,6 +18,7 @@ import type {
   Profile,
   Row,
 } from "./api.ts"
+import { ratesOf } from "./contest.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency, parseFrequency } from "./entry.ts"
@@ -202,7 +203,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     }
     const points = seen.size * c.points
     const total = c.multiplier === "none" ? points : points * mults.size
-    return { qsos: seen.size, dupes, points, multipliers: mults.size, total }
+    const rates = ratesOf(session(c), now(), c.offMinutes ?? null)
+    return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
   const backend: Backend = {

@@ -35,7 +35,7 @@ import {
   type FixKind,
 } from "./contacts.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
-import { checkNote, MULTIPLIERS, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { checkNote, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -183,7 +183,9 @@ export function App({ backend }: { backend: Backend }) {
 
   const suggested = expectedExchange(aids.history, contest)
 
-  // The contest score, after each contact and whenever the setup changes.
+  // The contest score, after each contact, whenever the setup changes, and
+  // each minute so the rates stay current.
+  const minute = clock.slice(0, 5)
   useEffect(() => {
     if (!contest) return setScore(null)
     let live = true
@@ -194,7 +196,7 @@ export function App({ backend }: { backend: Backend }) {
     return () => {
       live = false
     }
-  }, [backend, contest, rows])
+  }, [backend, contest, rows, minute])
 
   const runContest = (setup: ContestSetup | null) => {
     saveContest(localStorage, setup)
@@ -582,6 +584,7 @@ export function App({ backend }: { backend: Backend }) {
         {contest && (
           <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
             {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
+            {score ? <span className="ml-3">{rateLine(score.rates)}</span> : null}
           </p>
         )}
       </section>
@@ -978,6 +981,7 @@ function ContestPanel({
     points: String(contest?.points ?? 1),
     multiplier: contest?.multiplier ?? ("none" as Multiplier),
     since: contest ? (contest.since ?? "") : today,
+    offMinutes: contest?.offMinutes ? String(contest.offMinutes) : "",
   })
   const [header, setHeader] = useState<CabrilloHeader>(readCabrillo)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
@@ -1042,6 +1046,17 @@ function ContestPanel({
             ))}
           </select>
         </label>
+        <label className={label}>
+          Shortest off period, minutes
+          <input
+            name="contest-off"
+            inputMode="numeric"
+            className={FIELD}
+            placeholder="none"
+            value={form.offMinutes}
+            onChange={(e) => setForm({ ...form, offMinutes: e.target.value })}
+          />
+        </label>
         <div className="col-span-2 flex items-center gap-2">
           <Button type="submit" size="sm">
             {contest ? "Update" : "Start"}
@@ -1063,6 +1078,32 @@ function ContestPanel({
         received exchange when the contact has none. A DXCC multiplier needs the entity in the record, which contacts
         typed here do not have until callsign lookup is added.
       </p>
+      {contest && score && score.rates.byHour.length > 0 && (
+        <section aria-label="Rate by hour" className="flex flex-col gap-2 border-t border-line pt-3">
+          <h3 className="text-sm font-medium">Rate</h3>
+          <p className="font-mono text-xs text-muted">{rateLine(score.rates)}</p>
+          <table className="w-full font-mono text-xs">
+            <thead className="text-left text-muted">
+              <tr>
+                <th scope="col" className="font-medium">
+                  Hour (UTC)
+                </th>
+                <th scope="col" className="text-right font-medium">
+                  Contacts
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {score.rates.byHour.map((h) => (
+                <tr key={h.hour}>
+                  <td>{h.hour}</td>
+                  <td className="text-right">{h.qsos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {contest && (
         <section aria-label="Cabrillo export" className="flex flex-col gap-2 border-t border-line pt-3">
           <h3 className="text-sm font-medium">Cabrillo</h3>

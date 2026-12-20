@@ -74,7 +74,7 @@ fn check_entry(
 
 #[tauri::command]
 fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<ContestView, String> {
-    desk.contest(&setup)
+    desk.contest(&setup, desk::now())
 }
 
 #[tauri::command]

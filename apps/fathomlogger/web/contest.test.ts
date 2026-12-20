@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checkNote, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
+import { checkNote, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
 import { previewBackend } from "./preview.ts";
 
 function memory() {
@@ -15,7 +15,9 @@ function memory() {
 
 test("the form refuses a setup the logbook could not use", () => {
   const form = { id: " test-sprint ", points: "2", multiplier: "state" as const, since: "2026-12-20" };
-  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20" });
+  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null });
+  assert.equal((setupFrom({ ...form, offMinutes: "30" }) as { offMinutes: number }).offMinutes, 30);
+  assert.match(setupFrom({ ...form, offMinutes: "half" }) as string, /whole minutes/);
   assert.match(setupFrom({ ...form, id: "" }) as string, /Name the contest/);
   assert.match(setupFrom({ ...form, id: "ARRL SS" }) as string, /without spaces/);
   assert.match(setupFrom({ ...form, points: "1.5" }) as string, /whole number/);
@@ -55,5 +57,20 @@ test("the preview scores a contest and keeps its dupes for the whole session", a
   assert.equal((await backend.log({ ...line, call: "W1AMXY" }, false, setup)).kind, "saved");
   // The same call, band and mode is a dupe for the rest of the contest.
   assert.equal((await backend.check(line, setup)).dupe?.call, "K1ABC");
-  assert.deepEqual(await backend.contestScore(setup), { qsos: 2, dupes: 0, points: 4, multipliers: 1, total: 4 });
+  const { rates, ...score } = await backend.contestScore(setup);
+  assert.deepEqual(score, { qsos: 2, dupes: 0, points: 4, multipliers: 1, total: 4 });
+  assert.equal(rates.last10, 2);
+  assert.equal(rates.onMinutes, null, "no off-time rule was set");
+});
+
+test("the preview's rates agree with a hand count", () => {
+  const row = (time: string, band: string) => ({ date: "2026-12-17", time, band });
+  const rows = [row("1902", "40M"), row("1800", "20M"), row("1805", "20M"), row("1810", "20M"), row("1900", "40M"), row("1904", "20M"), row("1955", "20M")];
+  const r = ratesOf(rows, new Date("2026-12-17T19:59:00Z"), 30);
+  assert.deepEqual(
+    { ...r, byHour: r.byHour.map((h) => `${h.hour}:${h.qsos}`) },
+    { last10: 1, last60: 4, byHour: ["2026-12-17 18:3", "2026-12-17 19:4"], onMinutes: 14, offPeriods: 2, bandChanges: 2 },
+  );
+  assert.equal(rateLine(r), "1 in 10 min · 4 in 60 min · on 0h14, 2 breaks · 2 band changes");
+  assert.equal(ratesOf(rows, new Date("2026-12-17T19:59:00Z"), null).onMinutes, null);
 });

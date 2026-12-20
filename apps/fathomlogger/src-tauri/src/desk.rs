@@ -11,11 +11,11 @@ use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, find_duplicates, mhz_string, spawn_logbook, utc_from_ms, BulkFix,
-    CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit, ContestRules,
-    ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso,
-    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
-    DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, spawn_logbook, utc_from_ms,
+    BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit, ContestRates,
+    ContestRules, ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier, ProfileEdit,
+    QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate,
+    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -84,6 +84,10 @@ pub struct ContestSetup {
     pub multiplier: Multiplier,
     /// First UTC day, `2026-12-20` or `20261220`. None counts every year.
     pub since: Option<String>,
+    /// The contest's shortest off period, in minutes, for the on-time
+    /// readout. None when the contest has no off-time rule.
+    #[serde(default)]
+    pub off_minutes: Option<u32>,
 }
 
 impl ContestSetup {
@@ -126,6 +130,7 @@ pub struct ContestView {
     pub points: u64,
     pub multipliers: usize,
     pub total: u64,
+    pub rates: ContestRates,
 }
 
 /// The Cabrillo categories the operator picks for an export. The call,
@@ -628,15 +633,21 @@ impl Desk {
     }
 
     /// The live score of the session.
-    pub fn contest(&self, setup: &ContestSetup) -> Result<ContestView, String> {
+    pub fn contest(
+        &self,
+        setup: &ContestSetup,
+        now: (UtcDate, UtcTime),
+    ) -> Result<ContestView, String> {
         self.with_session(setup, |session| {
             let score = session.score();
+            let rates = contest_rates(session.qsos(), now, setup.off_minutes);
             ContestView {
                 qsos: score.qsos,
                 dupes: score.dupes,
                 points: score.points,
                 multipliers: score.multipliers,
                 total: score.total,
+                rates,
             }
         })
     }
@@ -1426,6 +1437,7 @@ mod tests {
             points: 2,
             multiplier: Multiplier::State,
             since: Some("2026-12-17".into()),
+            off_minutes: Some(30),
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_sent: "1".into(),
@@ -1465,7 +1477,7 @@ mod tests {
             .unwrap();
         assert!(new_state.contest.unwrap().new_multiplier);
 
-        let score = desk.contest(&setup).unwrap();
+        let score = desk.contest(&setup, at("194900")).unwrap();
         assert_eq!(
             (
                 score.qsos,
@@ -1476,12 +1488,21 @@ mod tests {
             ),
             (2, 0, 4, 1, 4)
         );
+        // 1944 and 1945, one minute apart, both inside the last ten minutes.
+        assert_eq!(
+            (
+                score.rates.last10,
+                score.rates.on_minutes,
+                score.rates.by_hour.len()
+            ),
+            (2, Some(1), 1)
+        );
         // Contacts before `since` belong to an earlier running.
         let later = ContestSetup {
             since: Some("20261218".into()),
             ..setup.clone()
         };
-        assert_eq!(desk.contest(&later).unwrap().qsos, 0);
+        assert_eq!(desk.contest(&later, at("194900")).unwrap().qsos, 0);
 
         let header = CabrilloHeader {
             category_operator: "SINGLE-OP".into(),

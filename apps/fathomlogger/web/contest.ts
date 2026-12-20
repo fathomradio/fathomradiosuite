@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { ContestCheck, ContestSetup, ContestView, Multiplier } from "./api.ts"
+import type { ContestCheck, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -21,7 +21,8 @@ export function readContest(store: Store): ContestSetup | null {
     if (!saved || typeof saved.id !== "string" || !saved.id.trim()) return null
     const multiplier = MULTIPLIERS.some(([m]) => m === saved.multiplier) ? saved.multiplier! : "none"
     const points = Number.isInteger(saved.points) && saved.points! >= 0 ? saved.points! : 1
-    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null }
+    const offMinutes = Number.isInteger(saved.offMinutes) && saved.offMinutes! > 0 ? saved.offMinutes! : null
+    return { id: saved.id, points, multiplier, since: typeof saved.since === "string" ? saved.since : null, offMinutes }
   } catch {
     return null
   }
@@ -42,6 +43,7 @@ export function setupFrom(form: {
   points: string
   multiplier: Multiplier
   since: string
+  offMinutes?: string
 }): ContestSetup | string {
   const id = form.id.trim().toUpperCase()
   if (!id) return "Name the contest, such as ARRL-SS-CW"
@@ -50,11 +52,15 @@ export function setupFrom(form: {
   if (!form.points.trim() || !Number.isInteger(points) || points < 0) return `Points per contact must be a whole number, not ${form.points}`
   const since = form.since.trim()
   if (since && !/^\d{4}-?\d{2}-?\d{2}$/.test(since)) return `${since} is not a date (YYYY-MM-DD)`
-  return { id, points, multiplier: form.multiplier, since: since || null }
+  const off = (form.offMinutes ?? "").trim()
+  const offMinutes = off ? Number(off) : null
+  if (offMinutes !== null && !(Number.isInteger(offMinutes) && offMinutes > 0))
+    return `The shortest off period must be whole minutes, not ${off}`
+  return { id, points, multiplier: form.multiplier, since: since || null, offMinutes }
 }
 
 /** `TEST-SPRINT · 12 contacts · 24 pts × 8 = 192`. */
-export function scoreLine(id: string, v: ContestView, multiplier: Multiplier): string {
+export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplier: Multiplier): string {
   const contacts = `${v.qsos} contact${v.qsos === 1 ? "" : "s"}`
   const dupes = v.dupes ? ` (+${v.dupes} dupe${v.dupes === 1 ? "" : "s"})` : ""
   const score = multiplier === "none" ? `${v.total} pts` : `${v.points} pts × ${v.multipliers} = ${v.total}`
@@ -64,4 +70,48 @@ export function scoreLine(id: string, v: ContestView, multiplier: Multiplier): s
 /** What logging the line would add, before Enter: `+2 pts, new multiplier`. */
 export function checkNote(c: ContestCheck): string {
   return `+${c.points} pt${c.points === 1 ? "" : "s"}${c.newMultiplier ? ", new multiplier" : ""}`
+}
+
+/** `6 in 10 min · 14 in 60 min · on 1h05 · 2 breaks · 3 band changes`. */
+export function rateLine(r: ContestRates): string {
+  const on =
+    r.onMinutes === null
+      ? null
+      : `on ${Math.floor(r.onMinutes / 60)}h${String(r.onMinutes % 60).padStart(2, "0")}, ${r.offPeriods} break${r.offPeriods === 1 ? "" : "s"}`
+  const bands = `${r.bandChanges} band change${r.bandChanges === 1 ? "" : "s"}`
+  return [`${r.last10} in 10 min`, `${r.last60} in 60 min`, on, bands].filter(Boolean).join(" · ")
+}
+
+/**
+ * The same readouts the logbook gives, for the preview: contacts by start
+ * minute, breaks of at least `offMinutes` left out of on time.
+ */
+export function ratesOf(rows: { date: string; time: string; band: string }[], now: Date, offMinutes: number | null): ContestRates {
+  const minute = (r: { date: string; time: string }) => Date.parse(`${r.date}T${r.time.slice(0, 2)}:${r.time.slice(2, 4)}:00Z`) / 60_000
+  const order = [...rows].sort((a, b) => minute(a) - minute(b))
+  const t = Math.floor(now.getTime() / 60_000)
+  const within = (m: number) => order.filter((r) => minute(r) <= t && t - minute(r) < m).length
+  const byHour: ContestRates["byHour"] = []
+  let on = 0
+  let offPeriods = 0
+  let bandChanges = 0
+  order.forEach((r, i) => {
+    const hour = `${r.date} ${r.time.slice(0, 2)}`
+    const last = byHour[byHour.length - 1]
+    if (last?.hour === hour) last.qsos++
+    else byHour.push({ hour, qsos: 1 })
+    if (i === 0) return
+    const gap = minute(r) - minute(order[i - 1])
+    if (offMinutes !== null && gap >= offMinutes) offPeriods++
+    else on += gap
+    if (r.band && order[i - 1].band && r.band !== order[i - 1].band) bandChanges++
+  })
+  return {
+    last10: within(10),
+    last60: within(60),
+    byHour,
+    onMinutes: offMinutes === null ? null : on,
+    offPeriods: offMinutes === null ? 0 : offPeriods,
+    bandChanges,
+  }
 }

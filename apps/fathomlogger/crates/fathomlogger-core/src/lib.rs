@@ -21,6 +21,7 @@ mod grid;
 mod handoff;
 mod mode;
 mod qso;
+mod rates;
 mod refs;
 mod revision;
 mod search;
@@ -50,6 +51,7 @@ pub use handoff::{
 };
 pub use mode::{Mode, ModeFamily};
 pub use qso::{QslSource, Qso, QsoId};
+pub use rates::{contest_rates, ContestRates, HourCount};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
 pub use search::search_tokens;

@@ -37,9 +37,27 @@ export type Multiplier = "none" | "dxcc" | "state" | "grid"
  * The contest the entry line logs into. Its contacts carry `id` as `CONTEST_ID`;
  * the session is those from `since` (a UTC day) on.
  */
-export type ContestSetup = { id: string; points: number; multiplier: Multiplier; since: string | null }
+export type ContestSetup = {
+  id: string
+  points: number
+  multiplier: Multiplier
+  since: string | null
+  /** The contest's shortest off period in minutes, for on time. Absent or null: no rule. */
+  offMinutes?: number | null
+}
 
-export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number }
+/** Rate and time readouts. Dupes count: they were time on the air. */
+export type ContestRates = {
+  last10: number
+  last60: number
+  /** `2026-12-17 19`, oldest first. */
+  byHour: { hour: string; qsos: number }[]
+  onMinutes: number | null
+  offPeriods: number
+  bandChanges: number
+}
+
+export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number; rates: ContestRates }
 
 /** Cabrillo categories for an export. The call and grid come from the station profile. */
 export type CabrilloHeader = {
