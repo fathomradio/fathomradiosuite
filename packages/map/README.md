@@ -12,10 +12,11 @@ Everything works offline. Nothing in the package downloads, sends coordinates, n
 | --- | --- | --- |
 | `@fathom/map/geo` | Maidenhead parsing and encoding (2 to 8 characters), range, short and long path bearings, great-circle polylines split at the antimeridian, destination point, subsolar point, sun elevation, daylight test and terminator | No |
 | `@fathom/map/coastline` | Natural Earth 1:110m coastlines bundled as polylines (about 37 kB), with attribution text | No |
+| `@fathom/map/overlays` | Overlay catalogue (worked, DX spots, APRS, satellite, SDR, parks, summits), per-layer visibility, age and count limits, tolerant settings parsing, and conversion of station `spot` and `qso_logged` events to observations | No |
 | `@fathom/map/projection` | Mercator and home-centred azimuthal equidistant projection with inverse, line splitting at the map edge and antipode, graticule, major parallels, Maidenhead field and square lines, range rings and night shading by twilight level | No |
 | `@fathom/map/stations` | The `MapObservation` input, location resolution, station rows, formatting and list keyboard movement | No |
 | `@fathom/map/view` | Zoom and pan state, keyboard moves, and six saved views with tolerant parsing of stored JSON | No |
-| `@fathom/map` | All of the above, the `MapView` SVG component and the `StationList` React component | Yes |
+| `@fathom/map` | All of the above, the `MapView` SVG component, the `OverlayPanel` toggles and the `StationList` React component | Yes |
 
 Headless processes such as station services import the first two entries.
 
@@ -30,6 +31,7 @@ Headless processes such as station services import the first two entries.
 - **Night.** `nightShade` samples sun elevation on a grid and returns runs at civil (0°), nautical (−6°), astronomical (−12°) and full night (−18°). Each cell is tested on its own, so polar day and night need no special case.
 - **Map view.** `MapView` draws the graticule, Maidenhead fields, night shading, range rings, pins for points, outlines for locator cells, and the great-circle path from home to the selected row. The caption shows the cursor coordinates, locator, range and bearing. Its base layer is the bundled coastline and it fetches nothing. The SVG is labelled as an image. `StationList` is the keyboard view of the same rows.
 - **Navigation.** The map takes focus. Arrow keys pan by a fifth of the view, + and − zoom by two, and 0 shows the whole map. The wheel zooms about the cursor without scrolling the page. Zoom runs from 1 to 64 and the view stays inside the map. Pass `view` and `onViewChange` to control it. Up to six saved views store the projection, zoom and centre. Unreadable stored views become empty slots.
+- **Overlays.** Every overlay starts hidden. `applyOverlays` keeps visible layers only, drops items past the layer's age limit, and keeps the newest `maxCount`. An item with an unreadable time is kept unless its layer has an age limit. `observationFromEvent` turns a station `spot` into the `spots` layer and `qso_logged` into `worked`, located only by grid. Events from 1.0 and 1.1 peers get a derived ID. Parks and summits need an installed list with a documented license; `OverlayPanel` says so when they are turned on with no data. Stored settings that cannot be read fall back to all overlays off.
 - **Selection.** `MapView` and `StationList` report a selection and nothing else. Tuning and opening a log draft are separate, explicit actions in the app.
 - **Accessibility.** The list is a `listbox`. Arrow keys, Home, End, Page Up and Page Down move between rows. Enter or Space selects a row. Each row has a spoken label that includes freshness, prediction and unknown location, so colour is never the only cue.
 
