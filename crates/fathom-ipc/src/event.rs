@@ -114,4 +114,46 @@ mod tests {
         // FNV-1a of the empty input is the offset basis: pins the algorithm.
         assert_eq!(derived_event_id("x", &[]), "x-cbf29ce484222325");
     }
+
+    #[test]
+    fn map_notice_json_and_problems() {
+        let json = r#"{"type":"map_observation","observation":{"event_id":"sat-1",
+            "layer":"satellite","label":"AO-91 pass","utc_ms":1797782400000,
+            "locator":"FN31","predicted":true,"source":"fathomsatellite"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        let crate::SuiteEvent::MapObservation { observation } = event else {
+            panic!("not a map observation");
+        };
+        assert_eq!(observation.lat, None);
+        assert!(observation.predicted);
+        assert_eq!(observation.problem(), None);
+        // Absent options stay absent when written back.
+        let back = serde_json::to_string(&crate::SuiteEvent::MapObservation {
+            observation: observation.clone(),
+        })
+        .unwrap();
+        assert!(!back.contains("lat") && !back.contains("freq_hz"), "{back}");
+
+        let mut bad = observation.clone();
+        bad.lat = Some(91.0);
+        bad.lon = Some(0.0);
+        assert_eq!(
+            bad.problem(),
+            Some("map observation coordinate is out of range")
+        );
+        bad.lat = Some(f64::NAN);
+        assert_eq!(
+            bad.problem(),
+            Some("map observation coordinate is out of range")
+        );
+        let mut bad = observation.clone();
+        bad.event_id = " ".into();
+        assert_eq!(bad.problem(), Some("map observation needs an event_id"));
+        let mut bad = observation;
+        bad.label = String::new();
+        assert_eq!(
+            bad.problem(),
+            Some("map observation needs a layer, a label and a source")
+        );
+    }
 }

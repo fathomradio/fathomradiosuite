@@ -84,6 +84,75 @@ pub struct SpotNotice {
     pub utc_ms: Option<i64>,
 }
 
+/// One item for FathomMap: a packet position, a satellite pass, a receiver
+/// observation (station API 1.3). The station relays it unchanged to 1.3
+/// clients. A position comes only from what the source reported or a
+/// Maidenhead locator; never from a callsign.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MapNotice {
+    /// Stable ID from the publisher, the same on every retry or replay.
+    pub event_id: String,
+    /// Map layer, such as `aprs`, `satellite` or `sdr`.
+    pub layer: String,
+    /// Text to show, usually a callsign or object name.
+    pub label: String,
+    /// UTC of the observation, milliseconds since 1970. `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_ms: Option<i64>,
+    /// Reported latitude, degrees north.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lat: Option<f64>,
+    /// Reported longitude, degrees east.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lon: Option<f64>,
+    /// Uncertainty of the position, kilometres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precision_km: Option<f64>,
+    /// Maidenhead locator. Empty when none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub locator: String,
+    /// Frequency in hertz, shown only. Selecting an item never tunes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freq_hz: Option<u64>,
+    /// A prediction, such as a satellite pass, rather than something heard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub predicted: bool,
+    /// The publishing app, such as `fathomsatellite`, shown as the source.
+    /// A string rather than a [`SuitePeer`] so apps without a peer name can
+    /// publish and older readers never meet an unknown peer.
+    pub source: String,
+}
+
+impl MapNotice {
+    /// Why the notice should not be sent, if anything: an empty ID, layer or
+    /// label, half a coordinate, or a coordinate out of range.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.event_id.trim().is_empty() {
+            return Some("map observation needs an event_id");
+        }
+        if self.layer.trim().is_empty()
+            || self.label.trim().is_empty()
+            || self.source.trim().is_empty()
+        {
+            return Some("map observation needs a layer, a label and a source");
+        }
+        match (self.lat, self.lon) {
+            (None, None) => None,
+            (Some(lat), Some(lon))
+                if lat.is_finite()
+                    && lon.is_finite()
+                    && (-90.0..=90.0).contains(&lat)
+                    && (-180.0..=180.0).contains(&lon) =>
+            {
+                None
+            }
+            (Some(_), Some(_)) => Some("map observation coordinate is out of range"),
+            _ => Some("map observation needs both latitude and longitude"),
+        }
+    }
+}
+
 /// A contact notice. `adif` is the lossless record when the sender has one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QsoNotice {

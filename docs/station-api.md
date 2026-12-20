@@ -4,9 +4,9 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.2`.
+The station and each client announce an API version, `major.minor`. The current version is `1.3`.
 
-- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 2}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
+- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 3}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
 - A minor version only adds events and fields. The station sends a 1.1 event only to clients that announced 1.1 or later, so a 1.0 client never sees one. A field added to an existing event is optional, and older peers ignore it.
 - `fathom-ipc` skips an event whose `type` it does not know, rather than failing the read. `SuiteEvent` is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm.
@@ -16,8 +16,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.0 | `hello`, `welcome`, `bye`, rig state, claims, dial and split, the PTT lease, spots, QSOs, audio, faults |
 | 1.1 | `api` in `hello` and `welcome`; `cat_health`; `diagnostics_request` and `diagnostics` |
 | 1.2 | `event_id` and `utc_ms` in `spot` and `qso_logged`; see [Event identity](#event-identity) |
+| 1.3 | `map_observation`; see [Map observations](#map-observations) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required.
 
 ## Event identity
 
@@ -34,6 +35,25 @@ A receiver that stores events, such as a logger, keys on `event_id` so a replay 
 - `fathom_ipc::derived_event_id(namespace, parts)` gives a stable id from the fields that define the event, for a source that can send the same event twice. `fathom-stationd` derives the id of a WSJT-X contact from call, date, start time and mode, so the `QSO Logged` and `Logged ADIF` datagrams for one contact share an id.
 
 A station built before 1.2 drops both fields when it relays an event.
+
+## Map observations
+
+From 1.3 an app publishes items for FathomMap as `{"type": "map_observation", "observation": {...}}`. The station relays each one unchanged to every client that announced 1.3 or later, including the sender. Older clients never receive it.
+
+| Field | Meaning |
+| --- | --- |
+| `event_id` | Stable identity, required. A replay or retry keeps it, so the map keeps one item |
+| `layer` | Map layer, required: `aprs`, `satellite`, `sdr`, or another overlay name |
+| `label` | Text to show, required, usually a call or object name |
+| `source` | Publishing app, required, such as `fathomsatellite`. A string, not a peer, so older readers never meet an unknown peer name |
+| `utc_ms` | UTC milliseconds of the observation. Absent when unknown; the map then shows the item as stale |
+| `lat`, `lon` | Reported position in degrees. Both or neither |
+| `precision_km` | Uncertainty of the position |
+| `locator` | Maidenhead locator, drawn as its cell when there is no position |
+| `freq_hz` | Frequency, shown only. Selecting an item never tunes |
+| `predicted` | A prediction, such as a satellite pass, rather than something heard |
+
+A position comes only from what the source reported or from a locator. A callsign never places an item. The station answers a notice with an empty `event_id`, `layer`, `label` or `source`, half a coordinate, or a coordinate out of range with a `fault` to the sender and relays nothing. `MapNotice::problem` gives the same answer before sending.
 
 ## CAT health
 

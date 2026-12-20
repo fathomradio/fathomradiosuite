@@ -28,7 +28,8 @@ pub use diag::{ApiVersion, CatHealth, ClientReport, LeaseReport, StationReport};
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, MapNotice, QsoNotice, QsyRequest, RigHub, RigSnapshot,
+    SpotNotice,
 };
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use wsjtx::WsjtxMessage;
@@ -300,6 +301,11 @@ pub enum SuiteEvent {
     Diagnostics {
         /// What the station knows about itself.
         report: Box<StationReport>,
+    },
+    /// An item for FathomMap. Relayed only to 1.3 clients. API 1.3.
+    MapObservation {
+        /// The item.
+        observation: MapNotice,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]
