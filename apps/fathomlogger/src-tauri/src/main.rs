@@ -18,7 +18,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
-use desk::{AwardRow, Check, Desk, Info, Logged, Row};
+use desk::{AwardBoard, Check, Desk, Info, Logged, Row};
 
 /// Rows the log table shows when nothing is searched.
 const RECENT: usize = 200;
@@ -56,7 +56,7 @@ fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, S
 }
 
 #[tauri::command]
-fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<Vec<AwardRow>, String> {
+fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<AwardBoard, String> {
     desk.awards(&sources)
 }
 

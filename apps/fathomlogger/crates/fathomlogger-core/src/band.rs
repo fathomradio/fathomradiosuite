@@ -6,7 +6,8 @@ use crate::error::DomainError;
 ///
 /// Ranges are the union of the common regional allocations so a logged QSO is not
 /// rejected for being legal in another ITU region. They are not a transmitting check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Bands order by frequency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Band {
     M160,
     M80,
@@ -51,6 +52,9 @@ impl Band {
         let (low, high) = self.range_hz();
         (low..=high).contains(&hz)
     }
+
+    /// Every band, lowest first.
+    pub const ALL: [Band; 13] = ALL;
 
     pub fn from_hz(hz: u64) -> Option<Self> {
         ALL.into_iter().find(|band| band.contains_hz(hz))

@@ -65,6 +65,18 @@ impl Mode {
         }
     }
 
+    /// The award mode group. RTTY and the keyboard and weak-signal modes are
+    /// digital; AM, FM and sideband are phone. An unknown token counts as
+    /// digital unless it is `DIGITALVOICE`, which awards treat as phone.
+    pub fn family(&self) -> ModeFamily {
+        match self {
+            Self::Cw => ModeFamily::Cw,
+            Self::Ssb | Self::Usb | Self::Lsb | Self::Fm | Self::Am => ModeFamily::Phone,
+            Self::Other(token) if token == "DIGITALVOICE" => ModeFamily::Phone,
+            _ => ModeFamily::Digital,
+        }
+    }
+
     /// Cabrillo QSO-line mode: `CW`, `PH`, `FM`, `RY`, or `DG`.
     pub fn cabrillo(&self) -> &'static str {
         match self {
@@ -81,6 +93,27 @@ impl Mode {
             | Self::Vara
             | Self::Packet
             | Self::Other(_) => "DG",
+        }
+    }
+}
+
+/// The CW, phone and digital groups that awards endorse separately.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModeFamily {
+    Cw,
+    Phone,
+    Digital,
+}
+
+impl ModeFamily {
+    pub const ALL: [ModeFamily; 3] = [Self::Cw, Self::Phone, Self::Digital];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cw => "CW",
+            Self::Phone => "Phone",
+            Self::Digital => "Digital",
         }
     }
 }
@@ -108,5 +141,16 @@ mod tests {
         assert_eq!(Mode::parse("hell").as_adif(), "HELL");
         assert_eq!(Mode::parse("FT8").cabrillo(), "DG");
         assert_eq!(Mode::Cw.cabrillo(), "CW");
+    }
+
+    #[test]
+    fn groups_modes_the_way_awards_endorse_them() {
+        assert_eq!(Mode::parse("CWR").family(), ModeFamily::Cw);
+        assert_eq!(Mode::Usb.family(), ModeFamily::Phone);
+        assert_eq!(Mode::Fm.family(), ModeFamily::Phone);
+        assert_eq!(Mode::parse("DIGITALVOICE").family(), ModeFamily::Phone);
+        assert_eq!(Mode::Rtty.family(), ModeFamily::Digital);
+        assert_eq!(Mode::Ft8.family(), ModeFamily::Digital);
+        assert_eq!(Mode::parse("HELL").family(), ModeFamily::Digital);
     }
 }
