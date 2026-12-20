@@ -370,6 +370,31 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return plain(r)
     },
     deletedContacts: async () => deleted.map(plain),
+    async callAids(typed) {
+      const t = typed.trim().toUpperCase()
+      const calls = [...new Set(rows.map((r) => r.call))].sort()
+      const oneApart = (a: string, b: string) => {
+        if (Math.abs(a.length - b.length) > 1 || a === b) return false
+        if (a.length === b.length) return [...a].filter((c, i) => c !== b[i]).length === 1
+        const [s, l] = a.length < b.length ? [a, b] : [b, a]
+        let i = 0
+        while (i < s.length && s[i] === l[i]) i++
+        return s.slice(i) === l.slice(i + 1)
+      }
+      const latest = rows.find((r) => r.call === t)
+      const sent = rows.find((r) => r.call === t && r.exchangeRcvd && !/^\d+$/.test(r.exchangeRcvd))
+      return {
+        matches: t.length < 2 ? [] : [...calls.filter((c) => c === t), ...calls.filter((c) => c !== t && c.includes(t))].slice(0, 12),
+        neighbours: t.length < 3 ? [] : calls.filter((c) => oneApart(t, c)).slice(0, 8),
+        history: latest
+          ? { call: t, name: latest.name || null, state: latest.state || null, grid: latest.grid || null, zone: null, exchange: sent?.exchangeRcvd ?? null }
+          : null,
+      }
+    },
+    loadCallFiles: async () => {
+      throw new Error("Check-partial and call history files load in the window, not the preview")
+    },
+    pickFile: async () => null,
     async correctContacts(ids, fix): Promise<Corrected> {
       const out: [number, ContactEdit][] = []
       for (const id of ids) {

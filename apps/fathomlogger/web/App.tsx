@@ -10,6 +10,8 @@ import {
   type QslSource,
   type Backend,
   type CabrilloHeader,
+  type CallAids,
+  type CallFiles,
   type Check,
   type ContactEdit,
   type ContactView,
@@ -32,6 +34,7 @@ import {
   undoTarget,
   type FixKind,
 } from "./contacts.ts"
+import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
 import { checkNote, MULTIPLIERS, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
@@ -80,6 +83,7 @@ const KEYS: [string, string][] = [
   ["Arrow keys", "Move through the log when it is focused"],
   ["Enter in the log", "Open the selected contact to correct or delete it (or double-click it)"],
   ["Ctrl+Z", "Restore the contact deleted last (when not typing in a field)"],
+  ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
 ]
@@ -114,6 +118,11 @@ export function App({ backend }: { backend: Backend }) {
   /** Contacts deleted this session, oldest first, for Ctrl+Z. */
   const [undo, setUndo] = useState<number[]>([])
   const [deletedRows, setDeletedRows] = useState<Row[]>([])
+  const [aids, setAids] = useState<CallAids>(NO_AIDS)
+  const [callFiles, setCallFiles] = useState<CallFiles>({ checkPartial: null, callHistory: null })
+  const [scpPath, setScpPath] = useState<string | null>(() => localStorage.getItem(SCP_KEY))
+  const [historyPath, setHistoryPath] = useState<string | null>(() => localStorage.getItem(HISTORY_KEY))
+  const aidsSeq = useRef(0)
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
@@ -141,6 +150,38 @@ export function App({ backend }: { backend: Backend }) {
       (e) => seq === checkSeq.current && setStatus(String(e)),
     )
   }, [backend, line, contest])
+
+  // Check partial, N+1 and call history for the call as it is typed.
+  useEffect(() => {
+    const seq = ++aidsSeq.current
+    if (line.call.trim().length < 2) return setAids(NO_AIDS)
+    backend.callAids(line.call).then(
+      (a) => seq === aidsSeq.current && setAids(a),
+      () => seq === aidsSeq.current && setAids(NO_AIDS),
+    )
+  }, [backend, line.call, rows])
+
+  // The operator's files, read again whenever the choice changes.
+  useEffect(() => {
+    if (!scpPath && !historyPath) return setCallFiles({ checkPartial: null, callHistory: null })
+    backend.loadCallFiles(scpPath, historyPath).then(setCallFiles, (e) => setStatus(String(e)))
+  }, [backend, scpPath, historyPath])
+
+  const chooseFile = async (kind: "checkPartial" | "callHistory") => {
+    const path = await backend.pickFile(kind)
+    if (!path) return
+    localStorage.setItem(kind === "checkPartial" ? SCP_KEY : HISTORY_KEY, path)
+    if (kind === "checkPartial") setScpPath(path)
+    else setHistoryPath(path)
+  }
+
+  const forgetFile = (kind: "checkPartial" | "callHistory") => {
+    localStorage.removeItem(kind === "checkPartial" ? SCP_KEY : HISTORY_KEY)
+    if (kind === "checkPartial") setScpPath(null)
+    else setHistoryPath(null)
+  }
+
+  const suggested = expectedExchange(aids.history, contest)
 
   // The contest score, after each contact and whenever the setup changes.
   useEffect(() => {
@@ -275,6 +316,12 @@ export function App({ backend }: { backend: Backend }) {
   const onEntryKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     // Ctrl+Enter is the QSY key, handled for the whole window.
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return
+    if (e.altKey && e.key.toLowerCase() === "e") {
+      e.preventDefault()
+      if (suggested) edit("exchangeRcvd", suggested)
+      else setStatus("No call history for this call")
+      return
+    }
     if (e.key === "Enter") {
       e.preventDefault()
       submit()
@@ -465,6 +512,7 @@ export function App({ backend }: { backend: Backend }) {
                   field === "comment" && "font-sans",
                 )}
                 value={line[field]}
+                placeholder={field === "exchangeRcvd" && suggested ? suggested : undefined}
                 onChange={(e) => edit(field, e.target.value)}
                 onKeyDown={onEntryKey}
               />
@@ -483,6 +531,54 @@ export function App({ backend }: { backend: Backend }) {
           ) : null}
           {status && <span className="ml-3">{status}</span>}
         </p>
+        {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history) && (
+          <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
+            {aids.matches.length > 0 && (
+              <span aria-label="Check partial">
+                Check:{" "}
+                {aids.matches.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    tabIndex={-1}
+                    className={cn("mr-2 hover:text-ink", c === line.call.trim().toUpperCase() && "text-ink")}
+                    onClick={() => {
+                      edit("call", c)
+                      focusCall()
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </span>
+            )}
+            {aids.neighbours.length > 0 && (
+              <span aria-label="One character away">
+                N+1:{" "}
+                {aids.neighbours.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    tabIndex={-1}
+                    className="mr-2 text-amber hover:text-ink"
+                    onClick={() => {
+                      edit("call", c)
+                      focusCall()
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </span>
+            )}
+            {aids.history && (
+              <span aria-label="Call history">
+                Last time: {historyLine(aids.history)}
+                {suggested && !line.exchangeRcvd ? " · Alt+E uses it" : ""}
+              </span>
+            )}
+          </div>
+        )}
         {contest && (
           <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
             {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
@@ -627,7 +723,36 @@ export function App({ backend }: { backend: Backend }) {
             />
             Spots from suite apps on the station bus
           </label>
-          <h3 className="mb-2 text-sm font-medium">ADIF</h3>
+          <h3 className="mb-2 text-sm font-medium">Call files</h3>
+          <p className="mb-2 text-xs text-muted">
+            Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
+          </p>
+          {(
+            [
+              ["checkPartial", "Check partial (MASTER.SCP)", scpPath, callFiles.checkPartial],
+              ["callHistory", "Call history", historyPath, callFiles.callHistory],
+            ] as const
+          ).map(([kind, label, path, count]) => (
+            <div key={kind} className="mb-2 flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0">
+                {label}
+                <span className="block truncate text-xs text-muted" title={path ?? undefined}>
+                  {fileNote(path, count)}
+                </span>
+              </span>
+              <span className="flex shrink-0 gap-1">
+                <Button size="sm" variant="outline" onClick={() => chooseFile(kind)}>
+                  Choose…
+                </Button>
+                {path ? (
+                  <Button size="sm" variant="ghost" onClick={() => forgetFile(kind)}>
+                    Forget
+                  </Button>
+                ) : null}
+              </span>
+            </div>
+          ))}
+          <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
           <div className="mb-2 flex gap-2">
             <Button
               size="sm"

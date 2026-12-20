@@ -12,9 +12,10 @@ use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
     build_qso, check_entry, find_duplicates, mhz_string, spawn_logbook, utc_from_ms, BulkFix,
-    ChangeKind, Changed as Revised, ContactEdit, ContestRules, ContestSession, EntryLine,
-    LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
-    SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit, ContestRules,
+    ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso,
+    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -44,6 +45,31 @@ pub struct Desk {
     /// The contest session last asked for, with its contacts. Cleared with
     /// the worked cache.
     contest: Mutex<Option<(ContestSetup, ContestSession)>>,
+    /// Calls and exchanges from the log for the call aids. Cleared with the
+    /// worked cache.
+    from_log: Mutex<Option<(CheckPartial, CallHistory)>>,
+    /// The operator's check-partial and call history files, when chosen.
+    files: Mutex<(Option<CheckPartial>, Option<CallHistory>)>,
+}
+
+/// Help for the call being typed. See [`Desk::call_aids`].
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallAids {
+    /// Calls containing what was typed, the exact call first.
+    pub matches: Vec<String>,
+    /// Calls one character away.
+    pub neighbours: Vec<String>,
+    /// What the station sent before, from the log, then the history file.
+    pub history: Option<HistoryHint>,
+}
+
+/// How many calls each file gave, or none when no file is chosen.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallFiles {
+    pub check_partial: Option<usize>,
+    pub call_history: Option<usize>,
 }
 
 /// The contest the window is logging, as the operator set it up. The
@@ -433,6 +459,8 @@ impl Desk {
             path: path.to_path_buf(),
             worked: Mutex::new(None),
             contest: Mutex::new(None),
+            from_log: Mutex::new(None),
+            files: Mutex::new((None, None)),
         })
     }
 
@@ -519,6 +547,57 @@ impl Desk {
     fn log_changed(&self) {
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.from_log.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Read the operator's check-partial and call history files. `None`
+    /// forgets a file. Nothing is downloaded; a file that cannot be read is
+    /// refused and the one loaded before stays.
+    pub fn load_call_files(
+        &self,
+        check_partial: Option<&Path>,
+        call_history: Option<&Path>,
+    ) -> Result<CallFiles, String> {
+        let read =
+            |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+        let scp = check_partial
+            .map(|p| read(p).map(|t| CheckPartial::parse(&t)))
+            .transpose()?;
+        let history = call_history
+            .map(|p| {
+                read(p).and_then(|t| {
+                    CallHistory::parse(&t).map_err(|e| format!("{}: {e}", p.display()))
+                })
+            })
+            .transpose()?;
+        let view = CallFiles {
+            check_partial: scp.as_ref().map(CheckPartial::len),
+            call_history: history.as_ref().map(CallHistory::len),
+        };
+        *self.files.lock().unwrap_or_else(|p| p.into_inner()) = (scp, history);
+        Ok(view)
+    }
+
+    /// Matches, one-character neighbours and history for the call being
+    /// typed, from the log and the operator's files. Never changes the call.
+    pub fn call_aids(&self, typed: &str) -> Result<CallAids, String> {
+        let mut cache = self.from_log.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.is_none() {
+            let qsos = self.logbook.contacts().map_err(err)?;
+            let calls = CheckPartial::from_calls(qsos.iter().map(|q| q.call.as_str()));
+            *cache = Some((calls, CallHistory::from_log(&qsos)));
+        }
+        let (log_calls, log_history) = cache.as_ref().expect("filled above");
+        let files = self.files.lock().unwrap_or_else(|p| p.into_inner());
+        let calls = match &files.0 {
+            Some(scp) => scp.union(log_calls),
+            None => log_calls.clone(),
+        };
+        Ok(CallAids {
+            matches: calls.matches(typed, 12),
+            neighbours: calls.neighbours(typed, 8),
+            history: log_history.hint(typed, files.1.as_ref()),
+        })
     }
 
     /// Run `f` on the session for `setup`, reading it from the log only when
@@ -1591,6 +1670,76 @@ mod tests {
             .iter()
             .all(|r| r.time.starts_with("20")));
         assert_eq!(desk.contact(ids[1]).unwrap().history.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn call_aids_come_from_the_log_and_the_operators_files() {
+        let dir = scratch("aids");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut known = line("K1ABC");
+        known.exchange_rcvd = "1D EMA".into();
+        assert!(matches!(
+            desk.log(&known, false, at("194400")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        let aids = desk.call_aids("1AB").unwrap();
+        assert_eq!(aids.matches, ["K1ABC"]);
+        assert_eq!(
+            desk.call_aids("K1ABC")
+                .unwrap()
+                .history
+                .unwrap()
+                .exchange
+                .as_deref(),
+            Some("1D EMA")
+        );
+
+        std::fs::write(dir.join("MASTER.SCP"), "# fictional\nK1ABD\nW1AMXY\n").unwrap();
+        std::fs::write(
+            dir.join("history.txt"),
+            "!!Order!!,Call,Name,State\nW1AMXY,Sam,CT\n",
+        )
+        .unwrap();
+        let files = desk
+            .load_call_files(
+                Some(&dir.join("MASTER.SCP")),
+                Some(&dir.join("history.txt")),
+            )
+            .unwrap();
+        assert_eq!(
+            (files.check_partial, files.call_history),
+            (Some(2), Some(1))
+        );
+        assert_eq!(desk.call_aids("1AB").unwrap().matches, ["K1ABC", "K1ABD"]);
+        assert_eq!(
+            desk.call_aids("K1ABX").unwrap().neighbours,
+            ["K1ABC", "K1ABD"]
+        );
+        assert_eq!(
+            desk.call_aids("w1amxy")
+                .unwrap()
+                .history
+                .unwrap()
+                .state
+                .as_deref(),
+            Some("CT")
+        );
+
+        // A new contact is in the aids at once.
+        assert!(matches!(
+            desk.log(&line("K1AMXT"), false, at("194600")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        assert_eq!(desk.call_aids("AMX").unwrap().matches, ["K1AMXT", "W1AMXY"]);
+        assert!(desk
+            .load_call_files(Some(&dir.join("missing")), None)
+            .is_err());
+        assert_eq!(
+            desk.call_aids("W1AMXY").unwrap().matches,
+            ["W1AMXY"],
+            "the old file stays"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

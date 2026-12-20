@@ -99,6 +99,23 @@ export type Corrected =
   | { kind: "saved"; changed: number; unchanged: number }
   | { kind: "refused"; problem: Problem; call: string }
 
+/** What a station sent before, offered as a suggestion. */
+export type HistoryHint = {
+  call: string
+  name: string | null
+  state: string | null
+  grid: string | null
+  zone: number | null
+  /** The received exchange, when it was not a serial number. */
+  exchange: string | null
+}
+
+/** Help for the call being typed. Nothing here changes the entry line. */
+export type CallAids = { matches: string[]; neighbours: string[]; history: HistoryHint | null }
+
+/** How many calls each chosen file gave. */
+export type CallFiles = { checkPartial: number | null; callHistory: number | null }
+
 export type Profile = {
   call: string
   grid: string | null
@@ -180,6 +197,12 @@ export interface Backend {
   restoreContact(id: number): Promise<Row>
   /** Deleted contacts, most recently deleted first. */
   deletedContacts(): Promise<Row[]>
+  /** Check-partial matches, one-character neighbours and history for a typed call. */
+  callAids(typed: string): Promise<CallAids>
+  /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
+  loadCallFiles(checkPartial: string | null, callHistory: string | null): Promise<CallFiles>
+  /** Ask the operator for a file. Null when they cancel. */
+  pickFile(kind: "checkPartial" | "callHistory"): Promise<string | null>
   /** One correction for every contact in `ids`, all or none. */
   correctContacts(ids: number[], fix: BulkFix): Promise<Corrected>
   /** Groups of contacts with the same call, band and mode within `minutes`. */
@@ -233,6 +256,14 @@ async function tauriBackend(): Promise<Backend> {
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
     deletedContacts: () => invoke("deleted_contacts"),
+    callAids: (typed) => invoke("call_aids", { typed }),
+    loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
+    async pickFile(kind) {
+      const filters =
+        kind === "checkPartial" ? [{ name: "Check partial", extensions: ["scp", "SCP", "txt"] }] : [{ name: "Call history", extensions: ["txt", "csv"] }]
+      const path = await dialog.open({ multiple: false, directory: false, filters })
+      return typeof path === "string" ? path : null
+    },
     correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
     findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
     async importAdif() {

@@ -19,8 +19,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
 use desk::{
-    AwardBoard, CabrilloHeader, Check, ContactView, ContestSetup, ContestView, Corrected, Desk,
-    Edited, Info, Logged, Row,
+    AwardBoard, CabrilloHeader, CallAids, CallFiles, Check, ContactView, ContestSetup, ContestView,
+    Corrected, Desk, Edited, Info, Logged, Row,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -162,6 +162,20 @@ fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<R
 }
 
 #[tauri::command]
+fn call_aids(desk: State<'_, Arc<Desk>>, typed: String) -> Result<CallAids, String> {
+    desk.call_aids(&typed)
+}
+
+#[tauri::command]
+fn load_call_files(
+    desk: State<'_, Arc<Desk>>,
+    check_partial: Option<PathBuf>,
+    call_history: Option<PathBuf>,
+) -> Result<CallFiles, String> {
+    desk.load_call_files(check_partial.as_deref(), call_history.as_deref())
+}
+
+#[tauri::command]
 fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
     desk.deleted_contacts(RECENT)
 }
@@ -296,6 +310,8 @@ fn main() {
             delete_contact,
             restore_contact,
             deleted_contacts,
+            call_aids,
+            load_call_files,
             correct_contacts,
             find_duplicates,
             search_log,
