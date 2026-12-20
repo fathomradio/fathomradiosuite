@@ -2,7 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
-import { profileFields, type AwardRow, type QslSource, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
+import { profileFields, type AwardBoard, type AwardRow, type AwardSplit, type QslSource, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -646,18 +646,40 @@ function readQslSources(): QslSource[] {
   return QSL_SOURCES.map(([s]) => s).filter((s) => saved.includes(s))
 }
 
+const AWARD_VIEW_KEY = "fathomlogger.awards.view"
+type AwardView = "total" | "band" | "mode"
+const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
+  ["total", "Whole log"],
+  ["band", "By band"],
+  ["mode", "By mode"],
+]
+
+function readAwardView(): AwardView {
+  const saved = localStorage.getItem(AWARD_VIEW_KEY)
+  return AWARD_VIEWS.some(([v]) => v === saved) ? (saved as AwardView) : "total"
+}
+
+const CELL = "pr-6"
+
+/** `worked / confirmed`, or worked alone where QSLs do not apply. */
+function workedConfirmed(worked: number, confirmed: number | null): string {
+  return confirmed === null ? String(worked) : `${worked} / ${confirmed}`
+}
+
 /**
- * Worked and confirmed counts from the whole log. A slot is confirmed when
- * any contact for it was confirmed by a source the operator counts.
+ * Worked and confirmed counts from the whole log, per band or per mode group.
+ * A slot is confirmed when any contact for it was confirmed by a source the
+ * operator counts. VUCC is counted band by band from 6 m up.
  */
 function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) {
   const [sources, setSources] = useState<QslSource[]>(readQslSources)
-  const [rows, setRows] = useState<AwardRow[] | null>(null)
+  const [view, setView] = useState<AwardView>(readAwardView)
+  const [board, setBoard] = useState<AwardBoard | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     backend.awards(sources).then(
-      (r) => live && setRows(r),
+      (b) => live && setBoard(b),
       (e) => live && setProblem(String(e)),
     )
     return () => {
@@ -668,6 +690,10 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
     const next = QSL_SOURCES.map(([s]) => s).filter((s) => (s === source ? on : sources.includes(s)))
     localStorage.setItem(QSL_KEY, next.join(","))
     setSources(next)
+  }
+  const choose = (next: AwardView) => {
+    localStorage.setItem(AWARD_VIEW_KEY, next)
+    setView(next)
   }
   return (
     <div className="flex flex-col gap-3 text-sm">
@@ -680,38 +706,104 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
           </label>
         ))}
       </fieldset>
+      <fieldset className="flex flex-wrap gap-3">
+        <legend className="mb-1 text-xs text-muted">Show</legend>
+        {AWARD_VIEWS.map(([v, label]) => (
+          <label key={v} className="flex items-center gap-1">
+            <input type="radio" name="award-view" checked={view === v} onChange={() => choose(v)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       {problem ? <p role="alert">{problem}</p> : null}
-      {rows ? (
-        <table aria-label="Award progress" className="tabular-nums">
-          <thead className="text-left text-xs text-muted">
-            <tr>
-              {["Award", "Worked", "Confirmed", "Required"].map((h) => (
-                <th key={h} scope="col" className="pr-6 font-medium">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.name} className="border-t border-line">
-                <th scope="row" className="py-1 pr-6 text-left font-normal">
-                  {r.name}
-                </th>
-                <td className="pr-6">{r.worked}</td>
-                <td className="pr-6">{r.confirmed ?? "n/a"}</td>
-                <td className="pr-6">{r.total ?? ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
+      {!board ? (
         <p className="text-muted">Counting…</p>
+      ) : view === "total" ? (
+        <>
+          <AwardTable label="Award progress" rows={board.rows} />
+          <h3 className="mt-2 text-xs font-medium text-muted">VUCC, 6 m and up</h3>
+          {board.vucc.length ? (
+            <AwardTable label="VUCC by band" rows={board.vucc} first="Band" />
+          ) : (
+            <p className="text-muted">No contacts with a grid on 6 m and up yet.</p>
+          )}
+        </>
+      ) : (
+        <SplitTable
+          label={view === "band" ? "Awards by band" : "Awards by mode"}
+          split={view === "band" ? board.byBand : board.byMode}
+          empty={view === "band" ? "No contacts with a band yet." : "No contacts with a mode yet."}
+        />
       )}
       <p className="text-xs text-muted">
-        Counted from the whole log. Grids count every band; VUCC counts 6 m and up band by band. POTA credit comes from
-        log uploads, so parks show worked only.
+        {view === "total"
+          ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. POTA credit comes from log uploads, so parks show worked only."
+          : "Each cell is worked / confirmed. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}
       </p>
+    </div>
+  )
+}
+
+function AwardTable({ label, rows, first = "Award" }: { label: string; rows: AwardRow[]; first?: string }) {
+  return (
+    <table aria-label={label} className="tabular-nums">
+      <thead className="text-left text-xs text-muted">
+        <tr>
+          {[first, "Worked", "Confirmed", "Required"].map((h) => (
+            <th key={h} scope="col" className={`${CELL} font-medium`}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name} className="border-t border-line">
+            <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
+              {r.name}
+            </th>
+            <td className={CELL}>{r.worked}</td>
+            <td className={CELL}>{r.confirmed ?? "n/a"}</td>
+            <td className={CELL}>{r.total ?? ""}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function SplitTable({ label, split, empty }: { label: string; split: AwardSplit; empty: string }) {
+  if (!split.columns.length) return <p className="text-muted">{empty}</p>
+  return (
+    <div className="overflow-x-auto">
+      <table aria-label={label} className="tabular-nums whitespace-nowrap">
+        <thead className="text-left text-xs text-muted">
+          <tr>
+            <th scope="col" className={`${CELL} font-medium`}>
+              Award
+            </th>
+            {split.columns.map((c) => (
+              <th key={c} scope="col" className={`${CELL} font-medium`}>
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {split.rows.map((r) => (
+            <tr key={r.name} className="border-t border-line">
+              <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
+                {r.name}
+              </th>
+              {r.cells.map((c, i) => (
+                <td key={split.columns[i]} className={CELL}>
+                  {workedConfirmed(c.worked, c.confirmed)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

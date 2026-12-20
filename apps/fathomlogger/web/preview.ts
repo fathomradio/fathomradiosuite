@@ -3,7 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
-import type { AwardRow, Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
+import type { AwardBoard, AwardRow, Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency } from "./entry.ts"
@@ -30,6 +30,12 @@ const DUPE_MINUTES = 30
 function band(hz: number | null): string | null {
   if (hz === null) return null
   return BANDS.find(([, lo, hi]) => hz >= lo && hz <= hi)?.[0] ?? null
+}
+
+/** The award mode group, as the logbook groups modes. */
+function modeGroup(r: Row): string {
+  if (r.mode === "CW") return "CW"
+  return ["SSB", "USB", "LSB", "AM", "FM", "DIGITALVOICE"].includes(r.mode) ? "Phone" : "Digital"
 }
 
 /**
@@ -106,10 +112,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile }),
     // The preview's contacts carry no entity, state or zone, so only parks count.
-    awards: async () => {
+    awards: async (): Promise<AwardBoard> => {
       const parks = new Set(rows.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : [])))
       const row = (name: string, total: number | null = null): AwardRow => ({ name, worked: 0, confirmed: 0, total })
-      return [
+      const summary = [
         row("DXCC entities"),
         row("US states (WAS)", 50),
         row("CQ zones (WAZ)", 40),
@@ -118,6 +124,28 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         { name: "Parks hunted (POTA)", worked: parks.size, confirmed: null, total: null },
         { name: "Parks activated (POTA)", worked: 0, confirmed: null, total: null },
       ]
+      // Split the same way: only parks count, and only on the band or mode they were worked on.
+      const split = (key: (r: Row) => string, order: string[]) => {
+        const columns = order.filter((c) => rows.some((r) => key(r) === c))
+        return {
+          columns,
+          rows: summary.map((s) => ({
+            name: s.name,
+            cells: columns.map((c) => {
+              const here = rows.filter((r) => key(r) === c)
+              const hunted = here.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : []))
+              const worked = s.name === "Parks hunted (POTA)" ? new Set(hunted).size : 0
+              return { worked, confirmed: s.confirmed === null ? null : 0 }
+            }),
+          })),
+        }
+      }
+      return {
+        rows: summary,
+        vucc: [],
+        byBand: split((r) => r.band, BANDS.map(([b]) => b)),
+        byMode: split(modeGroup, ["CW", "Phone", "Digital"]),
+      }
     },
     saveProfile: async (edit) => {
       const call = edit.call.trim().toUpperCase()

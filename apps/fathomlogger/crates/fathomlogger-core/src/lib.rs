@@ -41,7 +41,7 @@ pub use handoff::{
     draft_from_spot, reconcile, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, Reconcile,
     RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
 };
-pub use mode::Mode;
+pub use mode::{Mode, ModeFamily};
 pub use qso::{QslSource, Qso, QsoId};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use search::search_tokens;

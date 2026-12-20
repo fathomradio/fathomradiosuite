@@ -94,7 +94,7 @@ Workflows on top of the same QSO.
 
 Acceptance: a contest fixture and a POTA activation fixture produce the score and the park credits the engine tests already describe, shown in the window.
 
-Status: the window's Awards dialog shows worked and confirmed counts for DXCC, WAS, WAZ, grids, IOTA and POTA from the whole log. The operator picks which confirmations count (paper card, LoTW, eQSL; card and LoTW by default), read from `QSL_RCVD`, `LOTW_QSL_RCVD` and `EQSL_QSL_RCVD`. Still open: VUCC by band (the grid row counts every band), per-band and per-mode breakdowns, and the contest session view.
+Status: the window's Awards dialog shows worked and confirmed counts for DXCC, WAS, WAZ, grids, IOTA and POTA from the whole log. The operator picks which confirmations count (paper card, LoTW, eQSL; card and LoTW by default), read from `QSL_RCVD`, `LOTW_QSL_RCVD` and `EQSL_QSL_RCVD`. The dialog also counts every award per band and per mode group (CW, phone, digital), and VUCC band by band from 6 m up with satellite contacts (`PROP_MODE` `SAT`) apart, taking every square of a `VUCC_GRIDS` grid-line contact. Still open: the contest session view.
 
 ## Phase 4 — Spots
 

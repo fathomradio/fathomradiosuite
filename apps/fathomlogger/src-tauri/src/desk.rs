@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
-use fathomlogger_awards::{AwardId, AwardTracker};
+use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
     build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle,
     ProfileEdit, QslSource, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
@@ -17,6 +17,18 @@ use fathomlogger_core::{
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
 use serde::Serialize;
+
+/// The dashboard's awards, in order, and whether QSLs confirm them. POTA
+/// credit comes from log uploads rather than QSLs.
+const AWARDS: [(&str, AwardId, bool); 7] = [
+    ("DXCC entities", AwardId::Dxcc, true),
+    ("US states (WAS)", AwardId::Was, true),
+    ("CQ zones (WAZ)", AwardId::Waz, true),
+    ("Grids (all bands)", AwardId::Vucc, true),
+    ("Islands (IOTA)", AwardId::Iota, true),
+    ("Parks hunted (POTA)", AwardId::PotaHunter, false),
+    ("Parks activated (POTA)", AwardId::PotaActivator, false),
+];
 
 /// Contacts read for the dupe check: enough for any dupe window in a run.
 const DUPE_SCAN: usize = 500;
@@ -78,6 +90,45 @@ pub struct AwardRow {
     pub confirmed: Option<usize>,
     /// What the award needs, when it has a fixed number.
     pub total: Option<usize>,
+}
+
+/// Worked and confirmed counts in one cell of a breakdown.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Count {
+    pub worked: usize,
+    /// `None` where confirmation does not apply.
+    pub confirmed: Option<usize>,
+}
+
+/// One award across the columns of a breakdown.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitRow {
+    pub name: &'static str,
+    pub cells: Vec<Count>,
+}
+
+/// Awards counted per band or per mode group. `columns` lists only the
+/// bands or groups the log has contacts on.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Split {
+    pub columns: Vec<String>,
+    pub rows: Vec<SplitRow>,
+}
+
+/// Everything the award dashboard shows.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AwardBoard {
+    /// Each award over the whole log.
+    pub rows: Vec<AwardRow>,
+    /// VUCC grid squares per band from 6 m up, then satellite. Only bands
+    /// with a contact that carries a grid appear.
+    pub vucc: Vec<AwardRow>,
+    pub by_band: Split,
+    pub by_mode: Split,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -215,33 +266,68 @@ impl Desk {
     }
 
     /// Award progress from the whole log, counting a slot confirmed when any
-    /// contact for it was confirmed by one of `sources`.
-    pub fn awards(&self, sources: &[QslSource]) -> Result<Vec<AwardRow>, String> {
+    /// contact for it was confirmed by one of `sources`, with the same counts
+    /// per band, per mode group and for VUCC band by band.
+    pub fn awards(&self, sources: &[QslSource]) -> Result<AwardBoard, String> {
         let mut tracker = AwardTracker::new();
         for qso in self.logbook.contacts().map_err(err)? {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
-        let row = |name, award, confirmable: bool| {
-            let p = tracker.progress(award);
-            AwardRow {
-                name,
+        let count = |award, confirmable: bool, scope| {
+            let p = tracker.progress_in(award, scope);
+            Count {
                 worked: p.worked,
                 confirmed: confirmable.then_some(p.confirmed),
-                total: p.total,
             }
         };
-        let mut grids = row("Grids (all bands)", AwardId::Vucc, true);
-        // VUCC counts 6 m and up, band by band; this row counts every band.
-        grids.total = None;
-        Ok(vec![
-            row("DXCC entities", AwardId::Dxcc, true),
-            row("US states (WAS)", AwardId::Was, true),
-            row("CQ zones (WAZ)", AwardId::Waz, true),
-            grids,
-            row("Islands (IOTA)", AwardId::Iota, true),
-            row("Parks hunted (POTA)", AwardId::PotaHunter, false),
-            row("Parks activated (POTA)", AwardId::PotaActivator, false),
-        ])
+        let row = |(name, award, confirmable): (&'static str, AwardId, bool)| {
+            let c = count(award, confirmable, Scope::All);
+            AwardRow {
+                name,
+                worked: c.worked,
+                confirmed: c.confirmed,
+                // VUCC counts 6 m and up, band by band; the grid row counts every band.
+                total: (award != AwardId::Vucc)
+                    .then(|| tracker.progress(award).total)
+                    .flatten(),
+            }
+        };
+        let split = |columns: Vec<String>, scopes: Vec<Scope>| Split {
+            columns,
+            rows: AWARDS
+                .iter()
+                .map(|&(name, award, confirmable)| SplitRow {
+                    name,
+                    cells: scopes
+                        .iter()
+                        .map(|&scope| count(award, confirmable, scope))
+                        .collect(),
+                })
+                .collect(),
+        };
+        let bands = tracker.bands();
+        let modes = tracker.modes();
+        Ok(AwardBoard {
+            rows: AWARDS.iter().copied().map(row).collect(),
+            vucc: tracker
+                .vucc()
+                .into_iter()
+                .map(|v| AwardRow {
+                    name: v.band.label(),
+                    worked: v.worked,
+                    confirmed: Some(v.confirmed),
+                    total: Some(v.total),
+                })
+                .collect(),
+            by_band: split(
+                bands.iter().map(|b| b.as_adif().to_string()).collect(),
+                bands.into_iter().map(Scope::Band).collect(),
+            ),
+            by_mode: split(
+                modes.iter().map(|m| m.label().to_string()).collect(),
+                modes.into_iter().map(Scope::Mode).collect(),
+            ),
+        })
     }
 
     fn log_changed(&self) {
@@ -723,7 +809,8 @@ mod tests {
 
         let find =
             |rows: &[AwardRow], name: &str| rows.iter().find(|r| r.name == name).cloned().unwrap();
-        let rows = desk.awards(&[QslSource::Card, QslSource::Lotw]).unwrap();
+        let board = desk.awards(&[QslSource::Card, QslSource::Lotw]).unwrap();
+        let rows = board.rows.clone();
         let dxcc = find(&rows, "DXCC entities");
         assert_eq!(
             (dxcc.worked, dxcc.confirmed, dxcc.total),
@@ -739,12 +826,61 @@ mod tests {
         assert_eq!(find(&rows, "Grids (all bands)").total, None);
 
         // Counting eQSL confirms Canada too; counting nothing confirms nothing.
-        let with_eqsl = desk.awards(&QslSource::ALL).unwrap();
+        let with_eqsl = desk.awards(&QslSource::ALL).unwrap().rows;
         assert_eq!(find(&with_eqsl, "DXCC entities").confirmed, Some(2));
         assert_eq!(find(&with_eqsl, "CQ zones (WAZ)").confirmed, Some(2));
         assert_eq!(
-            find(&desk.awards(&[]).unwrap(), "DXCC entities").confirmed,
+            find(&desk.awards(&[]).unwrap().rows, "DXCC entities").confirmed,
             Some(0)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn awards_break_down_by_band_mode_group_and_vucc_band() {
+        let dir = scratch("award-split");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let adif = dir.join("in.adi");
+        let rec = |call: &str, time: &str, band: &str, mode: &str, extra: &str| {
+            format!(
+                "<CALL:{}>{call}<QSO_DATE:8>20261217<TIME_ON:6>{time}<BAND:{}>{band}<MODE:{}>{mode}<DXCC:3>291{extra}<EOR>\n",
+                call.len(),
+                band.len(),
+                mode.len()
+            )
+        };
+        let text = [
+            "<ADIF_VER:5>3.1.4<EOH>\n".to_string(),
+            rec("K1ABC", "120000", "20m", "CW", "<LOTW_QSL_RCVD:1>Y"),
+            rec("W1AMXY", "121000", "40m", "SSB", ""),
+            rec(
+                "K1AMXT",
+                "122000",
+                "6m",
+                "FT8",
+                "<GRIDSQUARE:4>FN31<QSL_RCVD:1>Y",
+            ),
+        ]
+        .concat();
+        std::fs::write(&adif, text).unwrap();
+        desk.import(&adif).unwrap();
+
+        let board = desk.awards(&[QslSource::Card, QslSource::Lotw]).unwrap();
+        assert_eq!(board.by_band.columns, ["40M", "20M", "6M"]);
+        let dxcc = &board.by_band.rows[0];
+        assert_eq!(dxcc.name, "DXCC entities");
+        let cells: Vec<_> = dxcc.cells.iter().map(|c| (c.worked, c.confirmed)).collect();
+        assert_eq!(cells, [(1, Some(0)), (1, Some(1)), (1, Some(1))]);
+
+        assert_eq!(board.by_mode.columns, ["CW", "Phone", "Digital"]);
+        let parks = board.by_mode.rows.last().unwrap();
+        assert_eq!(parks.cells[0].confirmed, None);
+
+        assert_eq!(board.vucc.len(), 1);
+        let six = &board.vucc[0];
+        assert_eq!(
+            (six.name, six.worked, six.confirmed, six.total),
+            ("6 m", 1, Some(1), Some(100))
         );
         let _ = std::fs::remove_dir_all(dir);
     }

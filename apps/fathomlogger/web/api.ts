@@ -47,6 +47,18 @@ export type QslSource = "card" | "lotw" | "eqsl"
 /** One line of the award dashboard. `confirmed` is null where QSLs do not apply. */
 export type AwardRow = { name: string; worked: number; confirmed: number | null; total: number | null }
 
+/** Worked and confirmed counts in one cell of a breakdown. */
+export type AwardCount = { worked: number; confirmed: number | null }
+
+/** Awards counted per band or per mode group. Columns are only those the log has contacts on. */
+export type AwardSplit = { columns: string[]; rows: { name: string; cells: AwardCount[] }[] }
+
+/**
+ * The award dashboard: each award over the whole log, VUCC per band from 6 m up
+ * (then satellite), and the same awards per band and per mode group.
+ */
+export type AwardBoard = { rows: AwardRow[]; vucc: AwardRow[]; byBand: AwardSplit; byMode: AwardSplit }
+
 export type ProfilePlace = { kind: "home" } | { kind: "parks"; refs: string } | { kind: "summit"; refs: string }
 
 /** A profile change, checked by the logbook. An empty string clears a field. */
@@ -82,7 +94,7 @@ export interface Backend {
   /** Change or start the station profile. Rejects with the reason a value was refused. */
   saveProfile(edit: ProfileEdit): Promise<Info>
   /** Award progress from the whole log, counting confirmations from `sources`. */
-  awards(sources: QslSource[]): Promise<AwardRow[]>
+  awards(sources: QslSource[]): Promise<AwardBoard>
   check(line: EntryFields): Promise<Check>
   log(line: EntryFields, confirmDupe: boolean): Promise<Logged>
   search(query: string, limit?: number): Promise<Row[]>

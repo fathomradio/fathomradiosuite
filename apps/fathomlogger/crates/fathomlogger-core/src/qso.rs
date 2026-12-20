@@ -91,6 +91,16 @@ impl Qso {
         })
     }
 
+    /// The value of a field kept in the lossless record, by ADIF name in any
+    /// case. Blank values read as absent.
+    pub fn adif_value(&self, name: &str) -> Option<&str> {
+        self.adif_fields
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(name))
+            .map(|f| f.value.trim())
+            .filter(|v| !v.is_empty())
+    }
+
     /// Confirmed by any of `sources`.
     pub fn confirmed_by_any(&self, sources: &[QslSource]) -> bool {
         sources.iter().any(|s| self.confirmed_by(*s))
