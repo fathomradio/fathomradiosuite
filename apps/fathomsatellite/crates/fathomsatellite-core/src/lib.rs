@@ -2,13 +2,14 @@
 //! data, pass prediction from imported orbital elements, and ground tracks,
 //! footprints and pass alerts for map and list views, and Doppler previews
 //! for linear transponders, and armed receive tracking that stops for good on
-//! any loss.
+//! any loss, and reviewed contact handoff to Logger.
 //!
 //! The library performs no I/O and reads no clock. Callers pass element text,
 //! the observer and UTC times explicitly.
 
 mod elements;
 mod geometry;
+mod handoff;
 mod predict;
 mod track;
 mod tracking;
@@ -19,6 +20,7 @@ pub use elements::{
     ImportError,
 };
 pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
+pub use handoff::{ContactDraft, ContactHandoff, HandoffError, HandoffQueue};
 pub use predict::{
     PassEnd, PassSearch, PassStart, PredictedPass, Predictor, PropagationError, SearchOptions,
     State, Warning,
