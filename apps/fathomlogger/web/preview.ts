@@ -18,8 +18,11 @@ import type {
   Problem,
   Profile,
   Row,
+  SyncTarget,
+  TargetView,
 } from "./api.ts"
 import { ratesOf } from "./contest.ts"
+import { queuedNote, SYNC_TARGETS } from "./sync.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency, parseFrequency } from "./entry.ts"
@@ -119,6 +122,25 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const plain = ({ at: _at, contest: _c, name: _n, grid: _g, state: _s, ...row }: Stored): Row => row
   let profile: Profile | null = null
   let next = 1
+  // The preview's upload queue: which contacts wait for each switched-on target.
+  const syncOn = new Set<SyncTarget>()
+  const waiting = new Map<SyncTarget, Set<number>>(SYNC_TARGETS.map(([t]) => [t, new Set<number>()]))
+  const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
+  const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
+    for (const t of targets) if (takes(t, r)) waiting.get(t)!.add(r.id)
+  }
+  const syncStatus = async (): Promise<TargetView[]> =>
+    SYNC_TARGETS.map(([target, name, what]) => ({
+      target,
+      name,
+      takes: what,
+      on: syncOn.has(target),
+      waiting: waiting.get(target)!.size,
+      sent: 0,
+      failed: 0,
+      conflicts: 0,
+      lastError: null,
+    }))
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"] }
   const busListeners = new Set<(view: BusView) => void>()
   const showBus = () => {
@@ -302,6 +324,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         state: "",
       }
       rows.unshift(row)
+      queueRow(row, syncOn)
       showBus()
       return { kind: "saved", row }
     },
@@ -360,6 +383,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const r = stored(id)
       rows.splice(rows.indexOf(r), 1)
       deleted.unshift(r)
+      for (const ids of waiting.values()) ids.delete(id)
       record(id, "delete")
       showBus()
       return plain(r)
@@ -369,12 +393,25 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       if (!r) throw new Error("that contact is not deleted")
       deleted.splice(deleted.indexOf(r), 1)
       rows.push(r)
+      queueRow(r, syncOn)
       rows.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b.id - a.id)
       record(id, "restore")
       showBus()
       return plain(r)
     },
     deletedContacts: async () => deleted.map(plain),
+    syncStatus,
+    async setSyncTarget(target, on) {
+      if (on) syncOn.add(target)
+      else syncOn.delete(target)
+      return syncStatus()
+    },
+    async queueEarlier(target) {
+      const before = waiting.get(target)!.size
+      for (const r of rows) queueRow(r, [target])
+      return queuedNote(SYNC_TARGETS.find(([t]) => t === target)![1], waiting.get(target)!.size - before)
+    },
+    retryFailed: syncStatus,
     async callAids(typed) {
       const t = typed.trim().toUpperCase()
       const calls = [...new Set(rows.map((r) => r.call))].sort()

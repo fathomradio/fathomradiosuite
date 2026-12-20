@@ -10,6 +10,7 @@ use crate::qso::{Qso, QsoId};
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
 use crate::search::search_tokens;
 use crate::station::StationProfile;
+use crate::sync_job::{SyncJob, SyncTarget};
 
 /// Persistence for the log. The UI never calls this on its own thread.
 /// [`spawn_logbook`] owns the implementation and answers over a channel.
@@ -48,6 +49,17 @@ pub trait LogbookStore: Send {
     /// Keep each declaration whose name is new. A name already stored keeps its
     /// first declaration; the names whose offered declaration differs are returned.
     fn add_user_defs(&mut self, defs: &[UserDef]) -> Result<Vec<String>, StoreError>;
+    /// Upload targets the operator switched on, each with when, in ms.
+    fn sync_targets(&self) -> Result<Vec<(SyncTarget, i64)>, StoreError>;
+    /// Switch `target` on from `since_ms`, or off with `None`. Its jobs stay.
+    fn set_sync_target(
+        &mut self,
+        target: SyncTarget,
+        since_ms: Option<i64>,
+    ) -> Result<(), StoreError>;
+    fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError>;
+    /// Save `save` and delete the jobs `remove` names, all or none.
+    fn save_sync_jobs(&mut self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError>;
 }
 
 /// Why a store refuses `change`: the contact is unknown, already deleted, or
@@ -87,6 +99,8 @@ pub struct MemoryLogbook {
     user_defs: Vec<UserDef>,
     next_qso: i64,
     next_profile: i64,
+    sync_targets: Vec<(SyncTarget, i64)>,
+    sync_jobs: Vec<SyncJob>,
 }
 
 impl MemoryLogbook {
@@ -300,6 +314,38 @@ impl LogbookStore for MemoryLogbook {
     fn add_user_defs(&mut self, defs: &[UserDef]) -> Result<Vec<String>, StoreError> {
         Ok(merge_user_defs(&mut self.user_defs, defs))
     }
+
+    fn sync_targets(&self) -> Result<Vec<(SyncTarget, i64)>, StoreError> {
+        Ok(self.sync_targets.clone())
+    }
+
+    fn set_sync_target(
+        &mut self,
+        target: SyncTarget,
+        since_ms: Option<i64>,
+    ) -> Result<(), StoreError> {
+        self.sync_targets.retain(|(t, _)| *t != target);
+        if let Some(since) = since_ms {
+            self.sync_targets.push((target, since));
+        }
+        Ok(())
+    }
+
+    fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {
+        Ok(self.sync_jobs.clone())
+    }
+
+    fn save_sync_jobs(&mut self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError> {
+        self.sync_jobs.retain(|j| !remove.contains(&j.id));
+        for job in save {
+            match self.sync_jobs.iter_mut().find(|j| j.id == job.id) {
+                Some(stored) => *stored = job.clone(),
+                None => self.sync_jobs.push(job.clone()),
+            }
+        }
+        self.sync_jobs.sort_by_key(|j| j.id);
+        Ok(())
+    }
 }
 
 enum Job {
@@ -349,6 +395,22 @@ enum Job {
     AddUserDefs {
         defs: Vec<UserDef>,
         ack: Sender<Result<Vec<String>, StoreError>>,
+    },
+    SyncTargets {
+        ack: Sender<Result<Vec<(SyncTarget, i64)>, StoreError>>,
+    },
+    SetSyncTarget {
+        target: SyncTarget,
+        since_ms: Option<i64>,
+        ack: Sender<Result<(), StoreError>>,
+    },
+    SyncJobs {
+        ack: Sender<Result<Vec<SyncJob>, StoreError>>,
+    },
+    SaveSyncJobs {
+        save: Vec<SyncJob>,
+        remove: Vec<i64>,
+        ack: Sender<Result<(), StoreError>>,
     },
     Shutdown,
 }
@@ -465,6 +527,43 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    pub fn sync_targets(&self) -> Result<Vec<(SyncTarget, i64)>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SyncTargets { ack })?;
+        recv(rx)
+    }
+
+    pub fn set_sync_target(
+        &self,
+        target: SyncTarget,
+        since_ms: Option<i64>,
+    ) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SetSyncTarget {
+            target,
+            since_ms,
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    pub fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SyncJobs { ack })?;
+        recv(rx)
+    }
+
+    /// Save `save` and delete the jobs `remove` names, all or none.
+    pub fn save_sync_jobs(&self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SaveSyncJobs {
+            save: save.to_vec(),
+            remove: remove.to_vec(),
+            ack,
+        })?;
+        recv(rx)
+    }
+
     pub fn shutdown(mut self) {
         let _ = self.tx.send(Job::Shutdown);
         if let Some(handle) = self.join.take() {
@@ -540,6 +639,22 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::AddUserDefs { defs, ack } => {
                 let _ = ack.send(store.add_user_defs(&defs));
+            }
+            Job::SyncTargets { ack } => {
+                let _ = ack.send(store.sync_targets());
+            }
+            Job::SetSyncTarget {
+                target,
+                since_ms,
+                ack,
+            } => {
+                let _ = ack.send(store.set_sync_target(target, since_ms));
+            }
+            Job::SyncJobs { ack } => {
+                let _ = ack.send(store.sync_jobs());
+            }
+            Job::SaveSyncJobs { save, remove, ack } => {
+                let _ = ack.send(store.save_sync_jobs(&save, &remove));
             }
         }
     }

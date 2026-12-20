@@ -8,7 +8,6 @@ readme = "../../README.md"
 
 [dependencies]
 fathomlogger-core = { workspace = true }
-serde = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

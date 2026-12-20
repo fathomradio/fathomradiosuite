@@ -1,0 +1,31 @@
+// Words for the Sync settings. The logbook keeps the switches and the queue;
+// nothing here uploads.
+
+import type { SyncTarget, TargetView } from "./api.ts"
+
+/** The upload targets, in the order the settings show them, with what each takes. */
+export const SYNC_TARGETS: readonly (readonly [SyncTarget, string, string])[] = [
+  ["lotw", "LoTW", "every contact"],
+  ["qrz", "QRZ Logbook", "every contact"],
+  ["club_log", "Club Log", "every contact"],
+  ["eqsl", "eQSL", "every contact"],
+  ["pota", "POTA", "park activations"],
+]
+
+const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** `2 waiting · 5 sent · 1 failed · 1 conflict`, or `Nothing queued`. */
+export function queueLine(t: TargetView): string {
+  const parts = [
+    t.waiting ? `${t.waiting} waiting` : null,
+    t.sent ? `${t.sent} sent` : null,
+    t.failed ? `${t.failed} failed` : null,
+    t.conflicts ? counted(t.conflicts, "conflict") : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join(" · ") : "Nothing queued"
+}
+
+/** What queueing earlier contacts did. */
+export function queuedNote(name: string, queued: number): string {
+  return queued ? `Queued ${counted(queued, "contact")} for ${name}` : `Every contact ${name} takes is already queued or sent`
+}

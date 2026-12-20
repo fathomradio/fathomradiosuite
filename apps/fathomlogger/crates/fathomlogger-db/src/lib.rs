@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/005_qso_reviews.sql"),
     include_str!("../sql/006_user_defs.sql"),
     include_str!("../sql/007_qso_revisions.sql"),
+    include_str!("../sql/008_sync_targets.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -224,49 +225,7 @@ impl SqliteLogbook {
     }
 
     pub fn save_sync_job(&self, job: &SyncJob) -> Result<(), StoreError> {
-        let (qso_id, callsign) = match &job.subject {
-            SyncSubject::Qso(id) => (Some(id.0), None),
-            SyncSubject::Call(call) => (None, Some(call.as_str().to_string())),
-        };
-        let conflict = match &job.conflict {
-            Some(note) => Some(serde_json::to_string(note).map_err(json)?),
-            None => None,
-        };
-        self.conn
-            .execute(
-                "INSERT INTO sync_jobs (
-                    id, target, qso_id, callsign, state, attempts, max_attempts,
-                    next_attempt_ms, started_at_ms, last_error, payload, conflict_json
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-                 ON CONFLICT(id) DO UPDATE SET
-                    target = excluded.target,
-                    qso_id = excluded.qso_id,
-                    callsign = excluded.callsign,
-                    state = excluded.state,
-                    attempts = excluded.attempts,
-                    max_attempts = excluded.max_attempts,
-                    next_attempt_ms = excluded.next_attempt_ms,
-                    started_at_ms = excluded.started_at_ms,
-                    last_error = excluded.last_error,
-                    payload = excluded.payload,
-                    conflict_json = excluded.conflict_json",
-                params![
-                    job.id,
-                    job.target.as_str(),
-                    qso_id,
-                    callsign,
-                    job.state.as_str(),
-                    job.attempts,
-                    job.max_attempts,
-                    job.next_attempt_ms,
-                    job.started_at_ms,
-                    job.last_error,
-                    job.payload,
-                    conflict,
-                ],
-            )
-            .map_err(sql)?;
-        Ok(())
+        save_job(&self.conn, job)
     }
 
     pub fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {
@@ -426,6 +385,51 @@ fn write(conn: &Connection, qso: &Qso, existing: Option<QsoId>) -> Result<QsoId,
         Some(id) => Err(StoreError::Storage(format!("unknown contact {}", id.0))),
         None => Ok(QsoId(conn.last_insert_rowid())),
     }
+}
+
+fn save_job(conn: &Connection, job: &SyncJob) -> Result<(), StoreError> {
+    let (qso_id, callsign) = match &job.subject {
+        SyncSubject::Qso(id) => (Some(id.0), None),
+        SyncSubject::Call(call) => (None, Some(call.as_str().to_string())),
+    };
+    let conflict = match &job.conflict {
+        Some(note) => Some(serde_json::to_string(note).map_err(json)?),
+        None => None,
+    };
+    conn.execute(
+        "INSERT INTO sync_jobs (
+                id, target, qso_id, callsign, state, attempts, max_attempts,
+                next_attempt_ms, started_at_ms, last_error, payload, conflict_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET
+                target = excluded.target,
+                qso_id = excluded.qso_id,
+                callsign = excluded.callsign,
+                state = excluded.state,
+                attempts = excluded.attempts,
+                max_attempts = excluded.max_attempts,
+                next_attempt_ms = excluded.next_attempt_ms,
+                started_at_ms = excluded.started_at_ms,
+                last_error = excluded.last_error,
+                payload = excluded.payload,
+                conflict_json = excluded.conflict_json",
+        params![
+            job.id,
+            job.target.as_str(),
+            qso_id,
+            callsign,
+            job.state.as_str(),
+            job.attempts,
+            job.max_attempts,
+            job.next_attempt_ms,
+            job.started_at_ms,
+            job.last_error,
+            job.payload,
+            conflict,
+        ],
+    )
+    .map_err(sql)?;
+    Ok(())
 }
 
 impl LogbookStore for SqliteLogbook {
@@ -733,6 +737,62 @@ impl LogbookStore for SqliteLogbook {
             )
             .optional()
             .map_err(sql)
+    }
+
+    fn sync_targets(&self) -> Result<Vec<(SyncTarget, i64)>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT target, enabled_at_ms FROM sync_targets ORDER BY target")
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(sql)?;
+        let mut targets = Vec::new();
+        for row in rows {
+            let (name, since) = row.map_err(sql)?;
+            let target = SyncTarget::parse(&name)
+                .ok_or_else(|| StoreError::Storage(format!("unknown sync target {name}")))?;
+            targets.push((target, since));
+        }
+        Ok(targets)
+    }
+
+    fn set_sync_target(
+        &mut self,
+        target: SyncTarget,
+        since_ms: Option<i64>,
+    ) -> Result<(), StoreError> {
+        match since_ms {
+            Some(since) => self.conn.execute(
+                "INSERT INTO sync_targets (target, enabled_at_ms) VALUES (?1, ?2)
+                 ON CONFLICT(target) DO UPDATE SET enabled_at_ms = excluded.enabled_at_ms",
+                params![target.as_str(), since],
+            ),
+            None => self.conn.execute(
+                "DELETE FROM sync_targets WHERE target = ?1",
+                params![target.as_str()],
+            ),
+        }
+        .map_err(sql)?;
+        Ok(())
+    }
+
+    fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {
+        SqliteLogbook::sync_jobs(self)
+    }
+
+    fn save_sync_jobs(&mut self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        for id in remove {
+            tx.execute("DELETE FROM sync_jobs WHERE id = ?1", params![id])
+                .map_err(sql)?;
+        }
+        for job in save {
+            save_job(&tx, job)?;
+        }
+        tx.commit().map_err(sql)
     }
 }
 
@@ -1409,6 +1469,40 @@ mod tests {
         assert_eq!(loaded.jobs()[0].state, SyncState::RetryWait);
         assert_eq!(loaded.jobs()[0].attempts, 1);
         assert_eq!(loaded.due(1_010), vec![id]);
+    }
+
+    #[test]
+    fn target_switches_and_job_batches_survive_a_restart() {
+        let file = TempDb::new();
+        let mut db = file.open();
+        assert!(LogbookStore::sync_targets(&db).unwrap().is_empty());
+        db.set_sync_target(SyncTarget::Lotw, Some(5)).unwrap();
+        db.set_sync_target(SyncTarget::Qrz, Some(6)).unwrap();
+        db.set_sync_target(SyncTarget::Qrz, None).unwrap();
+        let mut queue = SyncQueue::new();
+        let done = queue.refresh(
+            SyncTarget::Lotw,
+            &[(QsoId(1), Some("a".into())), (QsoId(2), Some("b".into()))],
+            0,
+        );
+        let saved: Vec<_> = done
+            .saved
+            .iter()
+            .map(|id| queue.job(*id).unwrap().clone())
+            .collect();
+        db.save_sync_jobs(&saved, &[]).unwrap();
+        let gone = queue.refresh(SyncTarget::Lotw, &[(QsoId(2), None)], 1);
+        db.save_sync_jobs(&[], &gone.withdrawn).unwrap();
+        drop(db);
+
+        let db = file.open();
+        assert_eq!(
+            LogbookStore::sync_targets(&db).unwrap(),
+            vec![(SyncTarget::Lotw, 5)]
+        );
+        let jobs = LogbookStore::sync_jobs(&db).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].subject, SyncSubject::Qso(QsoId(1)));
     }
 
     #[test]

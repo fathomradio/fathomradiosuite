@@ -15,11 +15,12 @@ use fathomlogger_core::{
     utc_from_ms, BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit,
     ContestDefinition, ContestRates, ContestRules, ContestSession, EntryLine, HistoryHint,
     LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId,
-    QsoRevision, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
-    DEFAULT_DUPE_MINUTES,
+    QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime,
+    WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
+use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
 /// The dashboard's awards, in order, and whether QSLs confirm them. POTA
@@ -51,6 +52,71 @@ pub struct Desk {
     from_log: Mutex<Option<(CheckPartial, CallHistory)>>,
     /// The operator's check-partial and call history files, when chosen.
     files: Mutex<(Option<CheckPartial>, Option<CallHistory>)>,
+    /// The upload queue, read from `sync_jobs` on first use. Every change
+    /// goes through this lock and is saved before it is released.
+    sync: Mutex<Option<SyncQueue>>,
+}
+
+/// The upload targets the Sync settings offer, in order, and what each takes.
+const UPLOAD_TARGETS: &[(SyncTarget, &str, &str)] = &[
+    (SyncTarget::Lotw, "LoTW", "every contact"),
+    (SyncTarget::Qrz, "QRZ Logbook", "every contact"),
+    (SyncTarget::ClubLog, "Club Log", "every contact"),
+    (SyncTarget::Eqsl, "eQSL", "every contact"),
+    (SyncTarget::Pota, "POTA", "park activations"),
+];
+
+/// One upload target in the Sync settings.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetView {
+    pub target: SyncTarget,
+    pub name: String,
+    /// What the target takes: every contact, or park activations.
+    pub takes: String,
+    pub on: bool,
+    /// Waiting to be sent, including those waiting to retry.
+    pub waiting: usize,
+    pub sent: usize,
+    pub failed: usize,
+    /// Held until the operator resolves them.
+    pub conflicts: usize,
+    pub last_error: Option<String>,
+}
+
+/// Fields that record confirmations and upload status. A change to them is
+/// not a change to the contact, so it does not send it again.
+fn status_field(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    ["QSL_", "QSLRDATE", "QSLSDATE", "LOTW_", "EQSL_", "DCL_"]
+        .iter()
+        .any(|p| name.starts_with(p))
+        || name.contains("_QSO_UPLOAD")
+        || name.contains("_QSO_DOWNLOAD")
+}
+
+/// The ADIF record `target` would receive for `qso`, or `None` when it does
+/// not take the contact.
+fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
+    if target == SyncTarget::Pota {
+        let activates = qso
+            .activity()
+            .ok()
+            .and_then(|a| a.pota)
+            .is_some_and(|p| !p.my_parks.is_empty());
+        if !activates {
+            return None;
+        }
+    }
+    let record = qso
+        .to_fields()
+        .into_iter()
+        .filter(|f| !status_field(&f.name))
+        .collect();
+    Some(fathomlogger_adif::write(&AdifFile {
+        header: Vec::new(),
+        records: vec![record],
+    }))
 }
 
 /// Help for the call being typed. See [`Desk::call_aids`].
@@ -514,6 +580,7 @@ impl Desk {
             contest: Mutex::new(None),
             from_log: Mutex::new(None),
             files: Mutex::new((None, None)),
+            sync: Mutex::new(None),
         })
     }
 
@@ -606,9 +673,6 @@ impl Desk {
         *self.from_log.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
-    /// Read the operator's check-partial and call history files. `None`
-    /// forgets a file. Nothing is downloaded; a file that cannot be read is
-    /// refused and the one loaded before stays.
     /// Read a contest definition file: JSON naming the contest's points,
     /// multipliers, dupe rule and whether rovers may work a station again.
     pub fn load_contest_definition(&self, file: &Path) -> Result<ContestDefinition, String> {
@@ -621,6 +685,9 @@ impl Desk {
         Ok(definition)
     }
 
+    /// Read the operator's check-partial and call history files. `None`
+    /// forgets a file. Nothing is downloaded; a file that cannot be read is
+    /// refused and the one loaded before stays.
     pub fn load_call_files(
         &self,
         check_partial: Option<&Path>,
@@ -762,6 +829,165 @@ impl Desk {
         Changed(self)
     }
 
+    /// Bring every switched-on target's queue in line with the contacts in
+    /// `ids`. Saving the log never waits on this and never fails because of
+    /// it: a contact that missed its queue is found by
+    /// [`Desk::queue_earlier`].
+    fn queue_uploads(&self, ids: &[QsoId]) {
+        if let Err(e) = self.try_queue_uploads(ids) {
+            eprintln!("fathomlogger: upload queue not updated: {e}");
+        }
+    }
+
+    fn try_queue_uploads(&self, ids: &[QsoId]) -> Result<usize, String> {
+        let targets: Vec<SyncTarget> = self
+            .logbook
+            .sync_targets()
+            .map_err(err)?
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect();
+        if targets.is_empty() || ids.is_empty() {
+            return Ok(0);
+        }
+        let mut contacts = Vec::with_capacity(ids.len());
+        for &id in ids {
+            contacts.push((id, self.logbook.get_qso(id).map_err(err)?));
+        }
+        self.refresh_queue(&targets, &contacts)
+    }
+
+    /// Refresh `targets` for `contacts` (`None`: deleted) and save the jobs
+    /// that changed, all or none. Returns how many were queued.
+    fn refresh_queue(
+        &self,
+        targets: &[SyncTarget],
+        contacts: &[(QsoId, Option<Qso>)],
+    ) -> Result<usize, String> {
+        let mut guard = self.sync.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.is_none() {
+            *guard = Some(SyncQueue::load(self.logbook.sync_jobs().map_err(err)?));
+        }
+        let queue = guard.as_mut().expect("loaded above");
+        let (mut save, mut remove, mut queued) = (Vec::new(), Vec::new(), 0);
+        for &target in targets {
+            let items: Vec<_> = contacts
+                .iter()
+                .map(|(id, q)| (*id, q.as_ref().and_then(|q| upload_payload(q, target))))
+                .collect();
+            let done = queue.refresh(target, &items, now_ms());
+            save.extend(done.saved.iter().filter_map(|id| queue.job(*id).cloned()));
+            remove.extend(done.withdrawn);
+            queued += done.queued;
+        }
+        if let Err(e) = self.logbook.save_sync_jobs(&save, &remove) {
+            // Read the queue again from the file next time.
+            *guard = None;
+            return Err(err(e));
+        }
+        Ok(queued)
+    }
+
+    /// The upload targets with their switches and queue counts.
+    pub fn sync_status(&self) -> Result<Vec<TargetView>, String> {
+        let on = self.logbook.sync_targets().map_err(err)?;
+        let jobs = self.logbook.sync_jobs().map_err(err)?;
+        Ok(UPLOAD_TARGETS
+            .iter()
+            .map(|&(target, name, takes)| {
+                let mine: Vec<_> = jobs.iter().filter(|j| j.target == target).collect();
+                let count = |states: &[SyncState]| {
+                    mine.iter().filter(|j| states.contains(&j.state)).count()
+                };
+                TargetView {
+                    target,
+                    name: name.into(),
+                    takes: takes.into(),
+                    on: on.iter().any(|(t, _)| *t == target),
+                    waiting: count(&[
+                        SyncState::Pending,
+                        SyncState::RetryWait,
+                        SyncState::InFlight,
+                    ]),
+                    sent: count(&[SyncState::Succeeded]),
+                    failed: count(&[SyncState::Failed]),
+                    conflicts: count(&[SyncState::Conflict]),
+                    last_error: mine
+                        .iter()
+                        .rev()
+                        .find(|j| j.state != SyncState::Succeeded)
+                        .and_then(|j| j.last_error.clone()),
+                }
+            })
+            .collect())
+    }
+
+    /// Switch an upload target on or off. Only contacts saved after it is
+    /// switched on are queued; [`Desk::queue_earlier`] adds the rest. Off
+    /// keeps the target's queue for when it is switched on again.
+    pub fn set_sync_target(&self, target: SyncTarget, on: bool) -> Result<Vec<TargetView>, String> {
+        if !UPLOAD_TARGETS.iter().any(|(t, _, _)| *t == target) {
+            return Err("that is not an upload target".into());
+        }
+        self.logbook
+            .set_sync_target(target, on.then(now_ms))
+            .map_err(err)?;
+        self.sync_status()
+    }
+
+    /// Queue every contact in the log that `target` takes and has not
+    /// received as it now is. Running it twice queues nothing new.
+    pub fn queue_earlier(&self, target: SyncTarget) -> Result<String, String> {
+        let name = UPLOAD_TARGETS
+            .iter()
+            .find(|(t, _, _)| *t == target)
+            .map(|(_, n, _)| *n)
+            .ok_or("that is not an upload target")?;
+        let contacts: Vec<_> = self
+            .logbook
+            .contacts()
+            .map_err(err)?
+            .into_iter()
+            .filter_map(|q| q.id.map(|id| (id, Some(q))))
+            .collect();
+        let queued = self.refresh_queue(&[target], &contacts)?;
+        Ok(match queued {
+            0 => format!("Every contact {name} takes is already queued or sent"),
+            1 => format!("Queued 1 contact for {name}"),
+            n => format!("Queued {n} contacts for {name}"),
+        })
+    }
+
+    /// Send `target`'s failed jobs again from their first attempt.
+    pub fn retry_failed(&self, target: SyncTarget) -> Result<Vec<TargetView>, String> {
+        {
+            let mut guard = self.sync.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.is_none() {
+                *guard = Some(SyncQueue::load(self.logbook.sync_jobs().map_err(err)?));
+            }
+            let queue = guard.as_mut().expect("loaded above");
+            let failed: Vec<i64> = queue
+                .jobs()
+                .iter()
+                .filter(|j| j.target == target && j.state == SyncState::Failed)
+                .map(|j| j.id)
+                .collect();
+            let now = now_ms();
+            for &id in &failed {
+                queue.retry(id, now).map_err(|e| e.to_string())?;
+            }
+            let save: Vec<_> = failed
+                .iter()
+                .filter_map(|id| queue.job(*id).cloned())
+                .collect();
+            if let Err(e) = self.logbook.save_sync_jobs(&save, &[]) {
+                *guard = None;
+                return Err(err(e));
+            }
+        }
+        self.sync_status()
+    }
+
     pub fn info(&self) -> Result<Info, String> {
         Ok(Info {
             path: self.path.display().to_string(),
@@ -900,6 +1126,7 @@ impl Desk {
                 }
             }
         };
+        self.queue_uploads(&[id]);
         let mut stored = qso;
         stored.id = Some(id);
         Ok(Logged::Saved {
@@ -956,9 +1183,12 @@ impl Desk {
             .map_err(err)?
         {
             Revised::Unchanged => Ok(Edited::Unchanged),
-            Revised::Revision(_) => Ok(Edited::Saved {
-                row: Box::new(Row::from(&next)),
-            }),
+            Revised::Revision(_) => {
+                self.queue_uploads(&[QsoId(id)]);
+                Ok(Edited::Saved {
+                    row: Box::new(Row::from(&next)),
+                })
+            }
         }
     }
 
@@ -974,6 +1204,7 @@ impl Desk {
         self.logbook
             .change_qso(&QsoChange::Delete(QsoId(id)))
             .map_err(err)?;
+        self.queue_uploads(&[QsoId(id)]);
         Ok(Row::from(&qso))
     }
 
@@ -982,6 +1213,7 @@ impl Desk {
         self.logbook
             .change_qso(&QsoChange::Restore(QsoId(id)))
             .map_err(err)?;
+        self.queue_uploads(&[QsoId(id)]);
         self.logbook
             .get_qso(QsoId(id))
             .map_err(err)?
@@ -1014,10 +1246,17 @@ impl Desk {
             }
         }
         let done = self.logbook.change_qsos(&changes).map_err(err)?;
-        let changed = done
+        let changed_ids: Vec<QsoId> = changes
             .iter()
-            .filter(|c| matches!(c, Revised::Revision(_)))
-            .count();
+            .zip(&done)
+            .filter(|(_, c)| matches!(c, Revised::Revision(_)))
+            .filter_map(|(change, _)| match change {
+                QsoChange::Update(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        self.queue_uploads(&changed_ids);
+        let changed = changed_ids.len();
         Ok(Corrected::Saved {
             changed,
             unchanged: ids.len() - changed,
@@ -1151,8 +1390,9 @@ impl Desk {
     pub fn ingest(&self, event: &SuiteEvent) -> Option<String> {
         let outcome =
             fathomlogger_ipc::ingest(event, |key, qso| self.logbook.insert_qso_once(key, qso))?;
-        if matches!(outcome, Ingested::Stored { .. } | Ingested::Filled { .. }) {
+        if let Ingested::Stored { id, .. } | Ingested::Filled { id, .. } = &outcome {
             self.log_changed();
+            self.queue_uploads(&[*id]);
         }
         match outcome {
             Ingested::Stored { call, .. } => Some(format!("Stored {call} from the bus")),
@@ -1238,18 +1478,26 @@ impl Desk {
     /// Store imported contacts once each and say what happened.
     fn store_imported(&self, qsos: &[Qso]) -> Result<String, String> {
         let (mut new, mut same, mut filled, mut held) = (0, 0, 0, 0);
+        let mut stored = Vec::new();
         for qso in qsos {
             match self
                 .logbook
                 .insert_qso_once(&SourceKey::fingerprint(qso), qso)
                 .map_err(err)?
             {
-                Saved::Inserted(_) => new += 1,
-                Saved::Filled(_) => filled += 1,
+                Saved::Inserted(id) => {
+                    new += 1;
+                    stored.push(id);
+                }
+                Saved::Filled(id) => {
+                    filled += 1;
+                    stored.push(id);
+                }
                 Saved::AlreadyStored { differs: false, .. } => same += 1,
                 Saved::AlreadyStored { differs: true, .. } => held += 1,
             }
         }
+        self.queue_uploads(&stored);
         let mut text = format!(
             "Imported {} contacts: {new} new, {same} already in the log",
             qsos.len()
@@ -1281,6 +1529,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathomlogger_core::SyncSubject;
     use fathomlogger_core::{Callsign, Grid};
 
     fn at(time: &str) -> (UtcDate, UtcTime) {
@@ -1598,6 +1847,89 @@ mod tests {
             ("6 m", 1, Some(1), Some(100))
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn switched_on_targets_queue_new_corrected_and_imported_contacts() {
+        let dir = scratch("sync");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let saved = |logged: Logged| match logged {
+            Logged::Saved { row } => row.id,
+            other => panic!("{other:?}"),
+        };
+        let before = saved(desk.log(&line("K1ABC"), false, at("190000")).unwrap());
+        // Every target starts off, and nothing is queued while it is.
+        let off = desk.sync_status().unwrap();
+        assert_eq!(off.len(), 5);
+        assert!(off.iter().all(|t| !t.on && t.waiting == 0));
+
+        desk.set_sync_target(SyncTarget::Lotw, true).unwrap();
+        desk.set_sync_target(SyncTarget::Pota, true).unwrap();
+        let after = saved(desk.log(&line("W1AMXY"), false, at("190100")).unwrap());
+        let lotw = |desk: &Desk| {
+            desk.sync_status()
+                .unwrap()
+                .into_iter()
+                .find(|t| t.target == SyncTarget::Lotw)
+                .unwrap()
+        };
+        assert_eq!(lotw(&desk).waiting, 1, "only the contact after the switch");
+        // POTA takes park activations only.
+        let pota = desk.sync_status().unwrap()[4].clone();
+        assert_eq!((pota.target, pota.waiting), (SyncTarget::Pota, 0));
+
+        // Earlier contacts join on request, once.
+        assert_eq!(
+            desk.queue_earlier(SyncTarget::Lotw).unwrap(),
+            "Queued 1 contact for LoTW"
+        );
+        assert!(desk
+            .queue_earlier(SyncTarget::Lotw)
+            .unwrap()
+            .starts_with("Every contact"));
+        assert_eq!(lotw(&desk).waiting, 2);
+
+        // A correction updates the waiting job rather than adding one.
+        let mut edit = desk.contact(after).unwrap().edit;
+        edit.comment = "corrected".into();
+        assert!(matches!(
+            desk.edit_contact(after, &edit).unwrap(),
+            Edited::Saved { .. }
+        ));
+        let jobs = desk.logbook.sync_jobs().unwrap();
+        let job = jobs
+            .iter()
+            .find(|j| j.subject == SyncSubject::Qso(QsoId(after)))
+            .unwrap();
+        assert!(job.payload.contains("corrected"), "{}", job.payload);
+        assert_eq!(lotw(&desk).waiting, 2);
+
+        // Marking a card sent is not a change to the contact.
+        desk.mark_qsl(&[after], &QslAction::Sent, at("190500").0)
+            .unwrap();
+        assert_eq!(desk.logbook.sync_jobs().unwrap().len(), 2);
+
+        // A deleted contact's waiting job is withdrawn; restoring queues it again.
+        desk.delete_contact(before).unwrap();
+        assert_eq!(lotw(&desk).waiting, 1);
+        desk.restore_contact(before).unwrap();
+        assert_eq!(lotw(&desk).waiting, 2);
+
+        // An imported contact is queued too.
+        let file = dir.join("import.adi");
+        std::fs::write(
+            &file,
+            "<CALL:5>K1ABD<QSO_DATE:8>20261217<TIME_ON:4>1910<BAND:3>20m<MODE:2>CW<EOR>",
+        )
+        .unwrap();
+        desk.import(&file).unwrap();
+        assert_eq!(lotw(&desk).waiting, 3);
+
+        // Off keeps the queue for later.
+        desk.set_sync_target(SyncTarget::Lotw, false).unwrap();
+        let paused = lotw(&desk);
+        assert!(!paused.on && paused.waiting == 3);
+        assert!(desk.retry_failed(SyncTarget::Lotw).is_ok());
     }
 
     #[test]

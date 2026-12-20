@@ -7,110 +7,25 @@
 
 #![forbid(unsafe_code)]
 
-use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
 use thiserror::Error;
 
-use fathomlogger_core::{Callsign, QsoId};
+use fathomlogger_core::QsoId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncTarget {
-    Lotw,
-    Qrz,
-    ClubLog,
-    Eqsl,
-    Pota,
-    CallsignLookup,
-}
+pub use fathomlogger_core::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 
-impl SyncTarget {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Lotw => "lotw",
-            Self::Qrz => "qrz",
-            Self::ClubLog => "clublog",
-            Self::Eqsl => "eqsl",
-            Self::Pota => "pota",
-            Self::CallsignLookup => "callsign_lookup",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        Some(match raw {
-            "lotw" => Self::Lotw,
-            "qrz" => Self::Qrz,
-            "clublog" => Self::ClubLog,
-            "eqsl" => Self::Eqsl,
-            "pota" => Self::Pota,
-            "callsign_lookup" => Self::CallsignLookup,
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SyncSubject {
-    Qso(QsoId),
-    Call(Callsign),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncState {
-    Pending,
-    InFlight,
-    Succeeded,
-    RetryWait,
-    Conflict,
-    Failed,
-}
-
-impl SyncState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::InFlight => "in_flight",
-            Self::Succeeded => "succeeded",
-            Self::RetryWait => "retry_wait",
-            Self::Conflict => "conflict",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        Some(match raw {
-            "pending" => Self::Pending,
-            "in_flight" => Self::InFlight,
-            "succeeded" => Self::Succeeded,
-            "retry_wait" => Self::RetryWait,
-            "conflict" => Self::Conflict,
-            "failed" => Self::Failed,
-            _ => return None,
-        })
-    }
-}
-
-/// Both sides of a record the remote log refused to merge automatically.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConflictNote {
-    pub summary: String,
-    pub remote: String,
-    pub local: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncJob {
-    pub id: i64,
-    pub target: SyncTarget,
-    pub subject: SyncSubject,
-    pub state: SyncState,
-    pub attempts: u32,
-    pub max_attempts: u32,
-    pub next_attempt_ms: i64,
-    pub started_at_ms: Option<i64>,
-    pub last_error: Option<String>,
-    pub payload: String,
-    pub conflict: Option<ConflictNote>,
+/// What [`SyncQueue::refresh`] did: the jobs to save and the ones to remove.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refreshed {
+    /// Jobs added or given a new payload.
+    pub saved: Vec<i64>,
+    /// Jobs taken out before they were sent.
+    pub withdrawn: Vec<i64>,
+    /// How many of `saved` are new.
+    pub queued: usize,
+    /// Contacts left behind a conflict.
+    pub held: usize,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -294,6 +209,83 @@ impl SyncQueue {
         reaped
     }
 
+    /// Bring `target`'s jobs in line with contacts as they now are. Each item
+    /// is a contact and what to send for it, or `None` when it is deleted or
+    /// the target does not take it.
+    ///
+    /// - A contact with no job gets one.
+    /// - A waiting job takes the new payload.
+    /// - A sent, failed or in-flight job is followed by a new job when the
+    ///   payload changed, so a corrected contact goes out again.
+    /// - A conflict is left for the operator; nothing is stacked behind it.
+    /// - `None` withdraws waiting jobs. A sent job stays: the remote log has it.
+    ///
+    /// Running it again with the same contacts changes nothing.
+    pub fn refresh(
+        &mut self,
+        target: SyncTarget,
+        items: &[(QsoId, Option<String>)],
+        now_ms: i64,
+    ) -> Refreshed {
+        let mut latest: HashMap<QsoId, usize> = HashMap::new();
+        for (i, job) in self.jobs.iter().enumerate() {
+            if let (true, SyncSubject::Qso(id)) = (job.target == target, &job.subject) {
+                latest.insert(*id, i);
+            }
+        }
+        let mut done = Refreshed::default();
+        let mut withdraw = Vec::new();
+        for (qso, payload) in items {
+            let found = latest.get(qso).copied();
+            let Some(payload) = payload else {
+                withdraw.extend(
+                    self.jobs
+                        .iter()
+                        .filter(|j| {
+                            j.target == target
+                                && j.subject == SyncSubject::Qso(*qso)
+                                && matches!(j.state, SyncState::Pending | SyncState::RetryWait)
+                        })
+                        .map(|j| j.id),
+                );
+                continue;
+            };
+            match found.map(|i| &mut self.jobs[i]) {
+                Some(job) if job.payload == *payload => {}
+                Some(job) if matches!(job.state, SyncState::Pending | SyncState::RetryWait) => {
+                    job.payload = payload.clone();
+                    done.saved.push(job.id);
+                }
+                Some(job) if job.state == SyncState::Conflict => done.held += 1,
+                _ => {
+                    let id = self.enqueue(target, SyncSubject::Qso(*qso), payload.clone(), now_ms);
+                    latest.insert(*qso, self.jobs.len() - 1);
+                    done.saved.push(id);
+                    done.queued += 1;
+                }
+            }
+        }
+        self.jobs.retain(|j| !withdraw.contains(&j.id));
+        done.withdrawn = withdraw;
+        done
+    }
+
+    /// Send a failed job again from the first attempt, by the operator's choice.
+    pub fn retry(&mut self, id: i64, now_ms: i64) -> Result<(), SyncError> {
+        let job = self.job_mut(id)?;
+        if job.state != SyncState::Failed {
+            return Err(self.bad(id, "retry"));
+        }
+        job.state = SyncState::Pending;
+        job.attempts = 0;
+        job.next_attempt_ms = now_ms;
+        Ok(())
+    }
+
+    pub fn job(&self, id: i64) -> Option<&SyncJob> {
+        self.jobs.iter().find(|job| job.id == id)
+    }
+
     fn job_mut(&mut self, id: i64) -> Result<&mut SyncJob, SyncError> {
         self.jobs
             .iter_mut()
@@ -315,6 +307,7 @@ impl SyncQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathomlogger_core::{Callsign, QsoId};
 
     #[test]
     fn retry_backs_off_then_a_conflict_is_held() {
@@ -374,5 +367,81 @@ mod tests {
         queue.fail_transient(id, 0, "rejected").unwrap();
         assert_eq!(queue.jobs()[0].state, SyncState::Failed);
         assert!(queue.due(10_000).is_empty());
+    }
+
+    #[test]
+    fn refresh_queues_once_follows_corrections_and_withdraws_deleted_contacts() {
+        let mut queue = SyncQueue::with_policy(1_000, 1, 5_000);
+        let a = QsoId(1);
+        let b = QsoId(2);
+        let first = queue.refresh(
+            SyncTarget::Lotw,
+            &[(a, Some("a1".into())), (b, Some("b1".into()))],
+            0,
+        );
+        assert_eq!((first.queued, first.saved.len()), (2, 2));
+        // The same contacts again change nothing.
+        assert_eq!(
+            queue.refresh(SyncTarget::Lotw, &[(a, Some("a1".into()))], 1),
+            Refreshed::default()
+        );
+        // Another target keeps its own jobs.
+        assert_eq!(
+            queue
+                .refresh(SyncTarget::Qrz, &[(a, Some("a1".into()))], 1)
+                .queued,
+            1
+        );
+
+        // A waiting job takes the corrected payload in place.
+        let fixed = queue.refresh(SyncTarget::Lotw, &[(a, Some("a2".into()))], 2);
+        assert_eq!((fixed.queued, fixed.saved.len()), (0, 1));
+        assert_eq!(queue.job(fixed.saved[0]).unwrap().payload, "a2");
+
+        // A sent contact corrected later goes out again as a new job.
+        let sent = fixed.saved[0];
+        queue.begin(sent, 2).unwrap();
+        queue.succeed(sent).unwrap();
+        let again = queue.refresh(SyncTarget::Lotw, &[(a, Some("a3".into()))], 3);
+        assert_eq!(again.queued, 1);
+        assert_ne!(again.saved[0], sent);
+        assert_eq!(queue.job(sent).unwrap().payload, "a2");
+
+        // A deleted contact's waiting job is withdrawn; the sent one stays.
+        let gone = queue.refresh(SyncTarget::Lotw, &[(a, None), (b, None)], 4);
+        assert_eq!(gone.withdrawn.len(), 2);
+        assert!(queue.job(sent).is_some());
+        assert!(queue.job(again.saved[0]).is_none());
+
+        // A conflict holds the contact until the operator resolves it.
+        let c = QsoId(3);
+        let id = queue
+            .refresh(SyncTarget::Lotw, &[(c, Some("c1".into()))], 5)
+            .saved[0];
+        queue.begin(id, 5).unwrap();
+        queue
+            .conflict(
+                id,
+                ConflictNote {
+                    summary: "band differs".into(),
+                    remote: "20M".into(),
+                    local: "40M".into(),
+                },
+            )
+            .unwrap();
+        let held = queue.refresh(SyncTarget::Lotw, &[(c, Some("c2".into()))], 6);
+        assert_eq!((held.held, held.queued), (1, 0));
+
+        // A failed job goes again only when the operator retries it.
+        let d = QsoId(4);
+        let id = queue
+            .refresh(SyncTarget::Eqsl, &[(d, Some("d1".into()))], 7)
+            .saved[0];
+        queue.begin(id, 7).unwrap();
+        queue.fail_transient(id, 7, "offline").unwrap();
+        assert_eq!(queue.job(id).unwrap().state, SyncState::Failed);
+        assert!(queue.retry(id, 8).is_ok());
+        assert!(queue.due(8).contains(&id));
+        assert!(queue.retry(id, 8).is_err());
     }
 }

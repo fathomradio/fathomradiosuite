@@ -168,6 +168,24 @@ export type CallFiles = { checkPartial: number | null; callHistory: number | nul
 
 export type QslRoute = "bureau" | "direct" | "manager" | "electronic"
 
+export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "pota"
+
+/** One upload target in the Sync settings. Every target starts off. */
+export type TargetView = {
+  target: SyncTarget
+  name: string
+  /** What the target takes: every contact, or park activations. */
+  takes: string
+  on: boolean
+  /** Waiting to be sent, including those waiting to retry. */
+  waiting: number
+  sent: number
+  failed: number
+  /** Held until the operator resolves them. */
+  conflicts: number
+  lastError: string | null
+}
+
 /** One card to print: a station, its manager, the route and its contacts. */
 export type CardView = { call: string; via: string | null; route: QslRoute; rows: Row[] }
 
@@ -260,6 +278,12 @@ export interface Backend {
   restoreContact(id: number): Promise<Row>
   /** Deleted contacts, most recently deleted first. */
   deletedContacts(): Promise<Row[]>
+  syncStatus(): Promise<TargetView[]>
+  /** Switch a target on or off. On queues contacts saved from then on; off keeps the queue. */
+  setSyncTarget(target: SyncTarget, on: boolean): Promise<TargetView[]>
+  /** Queue every contact the target takes that it has not received as it now is. */
+  queueEarlier(target: SyncTarget): Promise<string>
+  retryFailed(target: SyncTarget): Promise<TargetView[]>
   /** Check-partial matches, one-character neighbours and history for a typed call. */
   callAids(typed: string): Promise<CallAids>
   /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
@@ -329,6 +353,10 @@ async function tauriBackend(): Promise<Backend> {
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
     deletedContacts: () => invoke("deleted_contacts"),
+    syncStatus: () => invoke("sync_status"),
+    setSyncTarget: (target, on) => invoke("set_sync_target", { target, on }),
+    queueEarlier: (target) => invoke("queue_earlier", { target }),
+    retryFailed: (target) => invoke("retry_failed", { target }),
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
     async loadContestDefinition() {

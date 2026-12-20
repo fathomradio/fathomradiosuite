@@ -25,6 +25,8 @@ import {
   type Profile,
   type ProfileEdit,
   type Row,
+  type SyncTarget,
+  type TargetView,
 } from "./api.ts"
 import {
   CONTACT_FIELDS,
@@ -39,6 +41,7 @@ import {
 } from "./contacts.ts"
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
+import { queueLine } from "./sync.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
@@ -750,6 +753,7 @@ export function App({ backend }: { backend: Backend }) {
               />
               Spots from suite apps on the station bus
             </label>
+            <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
             <h3 className="mb-2 text-sm font-medium">Call files</h3>
             <p className="mb-2 text-xs text-muted">
               Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
@@ -1422,6 +1426,64 @@ function SplitTable({ label, split, empty }: { label: string; split: AwardSplit;
  * the logbook first; a refused value leaves the stored profile as it was.
  * Contacts already logged keep the profile they were signed with.
  */
+/**
+ * One switch per upload target, all off until the operator turns one on.
+ * Contacts saved while a target is on wait in the queue, and a corrected
+ * contact is queued again. The uploaders come with Phase 5's transports.
+ */
+function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: number; onSaid: (text: string) => void }) {
+  const [targets, setTargets] = useState<TargetView[]>([])
+  useEffect(() => {
+    backend.syncStatus().then(setTargets, (e) => onSaid(String(e)))
+  }, [backend, logged, onSaid])
+  const run = (work: Promise<TargetView[]>) => work.then(setTargets, (e) => onSaid(String(e)))
+  const queue = (target: SyncTarget) =>
+    backend.queueEarlier(target).then(
+      (said) => {
+        onSaid(said)
+        return run(backend.syncStatus())
+      },
+      (e) => onSaid(String(e)),
+    )
+  return (
+    <section aria-label="Sync" className="mb-6">
+      <h3 className="mb-2 text-sm font-medium">Sync</h3>
+      <p className="mb-2 text-xs text-muted">
+        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent yet: the uploaders are still to come.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {targets.map((t) => (
+          <li key={t.target} className="text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" role="switch" aria-checked={t.on} checked={t.on} onChange={(e) => run(backend.setSyncTarget(t.target, e.target.checked))} />
+                {t.name}
+                <span className="text-xs text-muted">{t.takes}</span>
+              </label>
+              <span className="flex shrink-0 gap-1">
+                {t.on && (
+                  <Button size="sm" variant="ghost" onClick={() => queue(t.target)}>
+                    Queue earlier
+                  </Button>
+                )}
+                {t.failed > 0 && (
+                  <Button size="sm" variant="ghost" onClick={() => run(backend.retryFailed(t.target))}>
+                    Retry failed
+                  </Button>
+                )}
+              </span>
+            </div>
+            <p className="font-mono text-xs text-muted" aria-label={`${t.name} queue`}>
+              {queueLine(t)}
+              {t.lastError ? ` · last error: ${t.lastError}` : ""}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function ProfileForm({
   backend,
   profile,

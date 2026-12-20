@@ -159,6 +159,10 @@ awards and export skip it while the fingerprint still blocks a replayed
 import. Restore clears the mark. Replicating these revisions, and
 resolving competing ones, still needs the sync rules above.
 
+Version 8 adds `sync_targets`: one row per upload target the operator
+switched on, with when. A target with no row is off. It also indexes
+`sync_jobs` by target and contact.
+
 ### Migrations
 
 `schema_migrations(version, applied_at)` records applied scripts. `sql/001_init.sql` is version 1. Opening a database applies any missing version inside a transaction and records it. Opening twice is a no-op the second time. A later schema change is a new file, never an edit to a shipped script.
@@ -273,6 +277,8 @@ Time is a millisecond clock the caller passes in. Tests do not sleep.
 - `reap` returns an `InFlight` job whose worker did not report before `started_at + lease`. The attempt counter stays put, because the try did not finish.
 
 `SqliteLogbook::save_sync_job` and `sync_jobs` persist that state. The payload is the ADIF (or the call, for a lookup) the worker will send. The log row is not edited by a failed upload.
+
+The job types live in `fathomlogger-core`, so `LogbookStore` can keep them; `fathomlogger-sync` re-exports them with the queue. The desk keeps one `SyncQueue`, read from `sync_jobs` on first use, behind a lock. After every write that stores, corrects, deletes or restores contacts it calls `SyncQueue::refresh` for each switched-on target. Refresh compares the ADIF the target would receive, without confirmation and upload-status fields, with the contact's latest job. It adds a job, updates a waiting one, or follows a sent or failed one with a new job. It leaves a conflict for the operator and withdraws waiting jobs for a deleted contact. The changed jobs are saved in one transaction (`save_sync_jobs`). Refresh is idempotent, so **Queue earlier** can run over the whole log to catch a contact whose queueing failed. A failure to queue never fails the save, because the log is the authority.
 
 ## Suite bus and the radio
 

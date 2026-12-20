@@ -15,6 +15,7 @@ use std::thread::{self, JoinHandle};
 
 use fathomlogger_core::{
     BulkFix, ContactEdit, ContestDefinition, EntryLine, ProfileEdit, QslRoute, QslSource,
+    SyncTarget,
 };
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
@@ -22,7 +23,7 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, Note, Request};
 use desk::{
     AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView, ContestSetup,
-    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row,
+    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -166,6 +167,30 @@ fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<R
 #[tauri::command]
 fn call_aids(desk: State<'_, Arc<Desk>>, typed: String) -> Result<CallAids, String> {
     desk.call_aids(&typed)
+}
+
+#[tauri::command]
+fn sync_status(desk: State<'_, Arc<Desk>>) -> Result<Vec<TargetView>, String> {
+    desk.sync_status()
+}
+
+#[tauri::command]
+fn set_sync_target(
+    desk: State<'_, Arc<Desk>>,
+    target: SyncTarget,
+    on: bool,
+) -> Result<Vec<TargetView>, String> {
+    desk.set_sync_target(target, on)
+}
+
+#[tauri::command]
+fn queue_earlier(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<String, String> {
+    desk.queue_earlier(target)
+}
+
+#[tauri::command]
+fn retry_failed(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<Vec<TargetView>, String> {
+    desk.retry_failed(target)
 }
 
 #[tauri::command]
@@ -372,6 +397,10 @@ fn main() {
             call_aids,
             load_call_files,
             load_contest_definition,
+            sync_status,
+            set_sync_target,
+            queue_earlier,
+            retry_failed,
             correct_contacts,
             find_duplicates,
             search_log,
