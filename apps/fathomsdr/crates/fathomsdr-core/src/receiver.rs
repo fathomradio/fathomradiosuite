@@ -200,6 +200,10 @@ pub struct VirtualReceiver {
     previous: Iq,
     carrier: f32,
     carrier_alpha: f32,
+    /// Sum of |s|² of filtered passband samples since the last
+    /// [`VirtualReceiver::take_power`], and how many.
+    power_sum: f64,
+    power_count: u64,
 }
 
 impl VirtualReceiver {
@@ -281,6 +285,8 @@ impl VirtualReceiver {
             previous: [0.0; 2],
             carrier: 0.0,
             carrier_alpha,
+            power_sum: 0.0,
+            power_count: 0,
         })
     }
 
@@ -298,6 +304,39 @@ impl VirtualReceiver {
         self.stages.iter().map(|s| s.factor).product()
     }
 
+    /// Noise bandwidth of the filter chain, Hz: white noise of density N
+    /// per Hz comes out of the passband with power N times this.
+    ///
+    /// The last stage sets it; the earlier, wider stages are flat across
+    /// its band.
+    pub fn noise_bandwidth_hz(&self) -> f64 {
+        let last = self.stages.last().expect("at least one stage");
+        let rate_in = self.audio_rate * last.factor as f64;
+        let gain: f64 = last.taps.iter().map(|&t| f64::from(t).powi(2)).sum();
+        rate_in * gain
+    }
+
+    /// Input samples before the filters have filled after a tune or reset,
+    /// so their output no longer depends on the zeros they started with.
+    pub fn settle_samples(&self) -> u64 {
+        let mut rate_factor = 1u64;
+        let mut total = 0u64;
+        for stage in &self.stages {
+            total += stage.taps.len() as u64 * rate_factor;
+            rate_factor *= stage.factor as u64;
+        }
+        total
+    }
+
+    /// Mean power of the filtered passband since the last call, as |s|²
+    /// in full-scale units (a full-scale carrier is 1.0). `None` when no
+    /// output sample was produced.
+    pub fn take_power(&mut self) -> Option<f64> {
+        let count = std::mem::take(&mut self.power_count);
+        let sum = std::mem::take(&mut self.power_sum);
+        (count > 0).then(|| sum / count as f64)
+    }
+
     /// Clear every filter and the demodulator, as after a gap.
     pub fn reset(&mut self) {
         self.mixer.reset();
@@ -309,6 +348,8 @@ impl VirtualReceiver {
         }
         self.previous = [0.0; 2];
         self.carrier = 0.0;
+        self.power_sum = 0.0;
+        self.power_count = 0;
     }
 
     /// Turn input samples into audio, appended to `audio`.
@@ -326,6 +367,8 @@ impl VirtualReceiver {
                 }
             }
             if out {
+                self.power_sum += f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
+                self.power_count += 1;
                 audio.push(self.demodulate(s));
             }
         }
