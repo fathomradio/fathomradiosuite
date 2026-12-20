@@ -78,6 +78,8 @@ frames 8, duplicates 1, unreadable 1, dropped 0
 
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 
+Add `--publish` to send each APRS position, including Mic-E, to `fathom-stationd` (default `127.0.0.1:7311`) as a station API 1.3 `map_observation` on the `aprs` layer, for FathomMap. Each station is one map item, keyed by its source address, so a new beacon replaces the last. Duplicates, status reports and messages are not sent. With no station running, the monitor says so and carries on. Publishing goes to the station only; nothing is ever written to the TNC.
+
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
 
 ## Docs

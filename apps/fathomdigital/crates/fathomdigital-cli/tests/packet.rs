@@ -88,3 +88,67 @@ fn a_tnc_off_loopback_is_refused() {
     assert!(!out.status.success());
     assert!(!String::from_utf8_lossy(&out.stderr).is_empty());
 }
+
+/// Positions from the fixture reach a 1.3 station client as map observations:
+/// one per station, no duplicates, nothing for status or messages.
+#[test]
+fn positions_are_published_to_the_station_as_map_observations() {
+    use fathom_ipc::{open, ConnectOptions, StationLink, SuiteEvent, SuitePeer};
+    use std::time::Instant;
+
+    let station = fathom_stationd::start_with(
+        fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        },
+        None,
+    )
+    .unwrap();
+    let StationLink::Live(mut map) = open(&ConnectOptions {
+        addr: station.addr(),
+        peer: SuitePeer::FathomLogger,
+        version: "0.1.0".into(),
+        client: "map".into(),
+        timeout: Duration::from_secs(2),
+    })
+    .unwrap() else {
+        panic!("station did not answer");
+    };
+
+    let addr = station.addr().to_string();
+    let out = digital(&["packet", FIXTURE, "--publish", &addr]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with(&format!(
+        "publishing APRS positions to the station at {addr}\n"
+    )));
+    assert!(text.ends_with("published 4 map observations\n"), "{text}");
+
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while got.len() < 4 && Instant::now() < deadline {
+        if let Some(SuiteEvent::MapObservation { observation }) =
+            map.recv_timeout(Duration::from_millis(50)).unwrap()
+        {
+            got.push(observation);
+        }
+    }
+    let ids: Vec<_> = got.iter().map(|o| o.event_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "aprs:N0CALL-9",
+            "aprs:N0CALL-7",
+            "aprs:N0CALL-3",
+            "aprs:N0CALL-5"
+        ]
+    );
+    assert!(got
+        .iter()
+        .all(|o| o.layer == "aprs" && o.source == "fathomdigital" && o.problem().is_none()));
+    let mic_e = &got[3];
+    assert_eq!((mic_e.lat, mic_e.lon), (Some(41.575), Some(-72.7625)));
+    // A file has no reception time, so none is claimed.
+    assert_eq!(mic_e.utc_ms, None);
+    assert_eq!(got[1].precision_km, Some(0.926));
+}
