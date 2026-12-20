@@ -1,6 +1,6 @@
 # Map and propagation coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/27)
+[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/27) · [Sunrise, twilight and greyline windows](https://github.com/fathomradio/fathom/issues/65)
 
 The existing [map package](../packages/map/README.md) supplies geometry and an accessible station list. Finish the renderer, layer behavior, reports and display controls here. Logger owns award decisions. Digital and CW own decoded evidence. FathomMap never opens a network connection or moves equipment.
 
@@ -39,6 +39,8 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **M026** Show current solar flux, sunspots, A and K indices, band conditions, solar imagery with half-hour refresh and a changing Kp indicator with storm warning above five.
 - [ ] **M027** Merge authorized reciprocal spot reports and local observations. Identify the reporting network and distinguish operator-shared, observed and inferred positions. Support opt-in participation with revocation.
 - [ ] **M028** Show grid labels, contents, contributing stations and exact precision. Toggle cell width for pins, reset to north and home, and distinguish mobile objects from fixed observations.
+- [ ] **M029** Show sunrise, sunset and civil, nautical and astronomical twilight times for a position and UTC date. Compute them locally. Handle polar day and polar night explicitly. Keep the values available to headless clients. Opening the map must not require a network.
+- [ ] **M030** Show upcoming greyline windows between two positions: the times when both ends are near the terminator, looking ahead a configurable number of days. Compute them locally. Opening the map must not require a network.
 
 ## Acceptance exercise
 
