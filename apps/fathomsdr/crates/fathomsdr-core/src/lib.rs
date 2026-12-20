@@ -10,6 +10,7 @@ mod fanout;
 mod negotiate;
 mod receiver;
 mod recording;
+mod replay;
 mod samples;
 mod scan;
 mod stream;
@@ -22,6 +23,7 @@ pub use negotiate::{
 };
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
+pub use replay::{Replay, ReplayBuffer};
 pub use samples::{decode, encode, Iq};
 pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Squelch};
 pub use stream::{Block, BlockReader, StreamError};
