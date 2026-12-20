@@ -67,6 +67,34 @@ export function viewToMap(view: ViewState, fx: number, fy: number): Point {
 }
 
 /** SVG viewBox for the view, with projected units scaled by `scale`. */
+/**
+ * A drag or pinch. `from` and `to` are the pointers' positions as fractions
+ * of the map's box (0 to 1 across and down) when the gesture started and
+ * now; `start` is the view when it started. One pointer keeps the map point
+ * under it under it. Two pointers zoom by the change in their spacing and
+ * keep the map point under their midpoint under the midpoint. Anything else
+ * leaves the view alone.
+ */
+export function gestureView(start: ViewState, from: readonly Point[], to: readonly Point[]): ViewState {
+  if (from.length !== to.length || from.length < 1 || from.length > 2) return start
+  const mid = (ps: readonly Point[]) => ({
+    x: ps.reduce((a, p) => a + p.x, 0) / ps.length,
+    y: ps.reduce((a, p) => a + p.y, 0) / ps.length,
+  })
+  const spread = (ps: readonly Point[]) => (ps.length === 2 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0)
+  const m0 = mid(from)
+  const m1 = mid(to)
+  const d0 = spread(from)
+  const d1 = spread(to)
+  const factor = d0 > 1e-3 && d1 > 1e-3 ? d1 / d0 : 1
+  const zoom = clamp(start.zoom * factor, MIN_ZOOM, MAX_ZOOM)
+  const held = viewToMap(start, m0.x, m0.y)
+  return clampView({
+    zoom,
+    center: { x: held.x - (m1.x * 2 - 1) / zoom, y: held.y - (m1.y * 2 - 1) / zoom },
+  })
+}
+
 export function viewBox(view: ViewState, scale: number): string {
   const half = scale / view.zoom
   const f = (v: number) => Number(v.toFixed(3))

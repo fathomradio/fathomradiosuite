@@ -5,6 +5,7 @@ import {
   MAX_ZOOM,
   WHOLE_MAP,
   clampView,
+  gestureView,
   keyMove,
   panBy,
   parseSavedViews,
@@ -71,4 +72,40 @@ test("six saved views survive a round trip and bad data", () => {
   )
   assert.deepEqual(damaged, [undefined, undefined, undefined, undefined, undefined, undefined])
   assert.equal(parseSavedViews("not json").length, 6)
+})
+
+test("drag keeps the grabbed point under the pointer", () => {
+  const start = { zoom: 4, center: { x: 0.2, y: -0.1 } }
+  const grabbed = viewToMap(start, 0.3, 0.6)
+  const moved = gestureView(start, [{ x: 0.3, y: 0.6 }], [{ x: 0.5, y: 0.4 }])
+  assert.equal(moved.zoom, 4)
+  const under = viewToMap(moved, 0.5, 0.4)
+  assert.ok(Math.abs(under.x - grabbed.x) < 1e-12 && Math.abs(under.y - grabbed.y) < 1e-12)
+  // No movement, no change; the whole map cannot be dragged off.
+  assert.deepEqual(gestureView(start, [{ x: 0.3, y: 0.6 }], [{ x: 0.3, y: 0.6 }]), clampView(start))
+  assert.deepEqual(gestureView(WHOLE_MAP, [{ x: 0.5, y: 0.5 }], [{ x: 0.9, y: 0.1 }]), WHOLE_MAP)
+})
+
+test("pinch zooms about the midpoint and stays in range", () => {
+  const start = { zoom: 2, center: { x: 0, y: 0 } }
+  const from = [
+    { x: 0.4, y: 0.5 },
+    { x: 0.6, y: 0.5 },
+  ]
+  const to = [
+    { x: 0.3, y: 0.5 },
+    { x: 0.7, y: 0.5 },
+  ]
+  const held = viewToMap(start, 0.5, 0.5)
+  const zoomed = gestureView(start, from, to)
+  assert.ok(Math.abs(zoomed.zoom - 4) < 1e-12)
+  const under = viewToMap(zoomed, 0.5, 0.5)
+  assert.ok(Math.abs(under.x - held.x) < 1e-12 && Math.abs(under.y - held.y) < 1e-12)
+  // Pinching in past the whole map stops at zoom 1; past the limit at MAX_ZOOM.
+  assert.equal(gestureView(start, to, from).zoom, 1)
+  assert.equal(gestureView({ zoom: 60, center: { x: 0, y: 0 } }, from, to).zoom, MAX_ZOOM)
+  // Two fingers on one spot, or three fingers, change nothing.
+  const same = [from[0], from[0]]
+  assert.equal(gestureView(start, same, to).zoom, 2)
+  assert.deepEqual(gestureView(start, [...from, from[0]], [...to, to[0]]), start)
 })
