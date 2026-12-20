@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
+import { overlay } from "./overlays.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
@@ -193,6 +194,7 @@ export function MapView({
             const loc = row.location
             if (loc.kind === "unknown") return null
             const isSelected = row.key === selectedKey
+            const color = overlay(row.observation.layer)?.color ?? "currentColor"
             const select = () => onSelect?.(row)
             if (loc.kind === "area") {
               return (
@@ -200,9 +202,9 @@ export function MapView({
                   vectorEffect="non-scaling-stroke"
                   key={row.key}
                   d={line(boxOutline(loc.bounds, 0.5)) + "Z"}
-                  fill="currentColor"
+                  fill={color}
                   fillOpacity={row.fresh ? 0.25 : 0.1}
-                  stroke={isSelected ? "var(--color-amber)" : "currentColor"}
+                  stroke={isSelected ? "var(--color-amber)" : color}
                   strokeWidth={isSelected ? 2 : 1}
                   onClick={select}
                 >
@@ -219,7 +221,7 @@ export function MapView({
                 cx={q.x * S}
                 cy={q.y * S}
                 r={(isSelected ? 6 : 4) * px}
-                fill={isSelected ? "var(--color-amber)" : "currentColor"}
+                fill={isSelected ? "var(--color-amber)" : color}
                 fillOpacity={row.fresh ? 1 : 0.4}
                 strokeDasharray={row.observation.predicted ? "2 2" : undefined}
                 stroke="var(--color-ink)"

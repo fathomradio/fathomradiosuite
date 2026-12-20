@@ -1,0 +1,107 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  OVERLAYS,
+  applyOverlays,
+  defaultOverlaySettings,
+  observationFromEvent,
+  parseOverlaySettings,
+} from "./overlays.ts"
+import { buildStationList, type MapObservation } from "./stations.ts"
+
+const now = Date.parse("2026-12-20T15:00:00Z")
+const min = 60_000
+
+function obs(layer: string, id: string, ageMin: number | undefined): MapObservation {
+  return {
+    sourceId: id,
+    layer,
+    label: "K1ABC",
+    locator: "FN42",
+    observedAt: ageMin === undefined ? "not a time" : now - ageMin * min,
+  }
+}
+
+test("every overlay starts hidden", () => {
+  const s = defaultOverlaySettings()
+  assert.ok(OVERLAYS.every((o) => s[o.id].visible === false))
+  assert.deepEqual(applyOverlays([obs("spots", "a", 1)], s, now), [])
+})
+
+test("age limit, count limit and unknown times", () => {
+  const s = defaultOverlaySettings()
+  s.spots = { visible: true, maxAgeMinutes: 30, maxCount: 2 }
+  s.worked = { visible: true }
+  const out = applyOverlays(
+    [
+      obs("spots", "old", 31),
+      obs("spots", "a", 5),
+      obs("spots", "b", 1),
+      obs("spots", "c", 10),
+      obs("spots", "untimed", undefined),
+      obs("worked", "w-untimed", undefined),
+      obs("aprs", "hidden", 1),
+    ],
+    s,
+    now,
+  )
+  assert.deepEqual(
+    out.map((o) => o.sourceId),
+    ["b", "a", "w-untimed"],
+  )
+})
+
+test("stored settings are read tolerantly", () => {
+  const s = parseOverlaySettings(
+    JSON.stringify({
+      spots: { visible: true, maxAgeMinutes: 10, maxCount: 50 },
+      aprs: { visible: "yes", maxAgeMinutes: -5 },
+      worked: { visible: true, maxAgeMinutes: null },
+      unknown: { visible: true },
+    }),
+  )
+  assert.deepEqual(s.spots, { visible: true, maxAgeMinutes: 10, maxCount: 50 })
+  assert.deepEqual(s.aprs, { visible: false, maxAgeMinutes: 60, maxCount: undefined })
+  assert.equal(s.worked.maxAgeMinutes, undefined)
+  assert.equal("unknown" in s, false)
+  assert.deepEqual(parseOverlaySettings("{"), defaultOverlaySettings())
+})
+
+test("station spot events become observations located only by grid", () => {
+  const o = observationFromEvent({
+    type: "spot",
+    spot: { call: "K1ABC", freq_hz: 7_030_000, mode: "CW", grid: "FN42", event_id: "e1", utc_ms: now, peer: "fathom_cw" },
+  })!
+  assert.deepEqual(o, {
+    sourceId: "e1",
+    observedAt: now,
+    layer: "spots",
+    label: "K1ABC",
+    locator: "FN42",
+    frequencyHz: 7_030_000,
+  })
+  // A 1.1 spot: no id, no time, no grid. It stays listed, unlocated and stale.
+  const old = observationFromEvent({
+    type: "spot",
+    spot: { call: "W1AMXY", freq_hz: 14_025_000, grid: "", peer: "fathom_cw" },
+  })!
+  assert.equal(old.sourceId, "spot:fathom_cw:W1AMXY:14025000:")
+  assert.equal(old.locator, undefined)
+  const [row] = buildStationList([old], { now })
+  assert.equal(row.location.kind, "unknown")
+  assert.equal(row.fresh, false)
+})
+
+test("logged contacts use utc_ms, then time_on", () => {
+  const a = observationFromEvent({
+    type: "qso_logged",
+    qso: { call: "N0CALL", freq_hz: 7_030_000, grid: "FN31", time_on: "20261220 144500" },
+  })!
+  assert.equal(a.layer, "worked")
+  assert.equal(a.observedAt, Date.parse("2026-12-20T14:45:00Z"))
+  assert.equal(a.sourceId, "qso:N0CALL:7030000:20261220 144500")
+  const bad = observationFromEvent({ type: "qso_logged", qso: { call: "N0CALL", time_on: "20261340 250000" } })!
+  assert.ok(Number.isNaN(bad.observedAt as number))
+  assert.equal(observationFromEvent({ type: "hello" }), undefined)
+})
