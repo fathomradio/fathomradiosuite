@@ -400,8 +400,7 @@ impl ContestSession {
             .multipliers
             .iter()
             .enumerate()
-            .filter_map(|(i, rule)| {
-                let key = multiplier_key(qso, rule.kind)?;
+            .flat_map(|(i, rule)| {
                 let scope = match rule.per {
                     MultiplierScope::Contest => String::new(),
                     MultiplierScope::Band => qso
@@ -414,7 +413,9 @@ impl ContestSession {
                         .map(|m| m.cabrillo().to_string())
                         .unwrap_or_default(),
                 };
-                Some(format!("{i}|{scope}|{key}"))
+                multiplier_keys(qso, rule.kind)
+                    .into_iter()
+                    .map(move |key| format!("{i}|{scope}|{key}"))
             })
             .collect()
     }
@@ -457,6 +458,41 @@ fn rover_place(qso: &Qso) -> String {
                 .map(|g| g.square().to_string())
         })
         .unwrap_or_default()
+}
+
+/// Each multiplier of `kind` the contact counts for. A station on a county
+/// or grid line sends both, such as `ESS/MID` or `FN31/FN42`, and counts
+/// for each.
+fn multiplier_keys(qso: &Qso, kind: Multiplier) -> Vec<String> {
+    let received = || qso.srx.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let line = |text: &str| -> Vec<String> {
+        text.split(['/', ','])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_uppercase)
+            .collect()
+    };
+    match kind {
+        Multiplier::County => {
+            // ADIF writes CNTY as `MA,Middlesex`: the state is not a county.
+            if let Some(cnty) = qso.adif_value("CNTY") {
+                let county = cnty.split_once(',').map_or(cnty, |(_, c)| c);
+                return line(county);
+            }
+            received().map(line).unwrap_or_default()
+        }
+        Multiplier::Grid if qso.grid.is_none() => received()
+            .map(|s| {
+                let squares: Vec<String> = line(s)
+                    .iter()
+                    .filter_map(|g| Grid::parse(g).ok())
+                    .map(|g| g.square().to_string())
+                    .collect();
+                squares
+            })
+            .unwrap_or_default(),
+        _ => multiplier_key(qso, kind).into_iter().collect(),
+    }
 }
 
 fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
@@ -685,5 +721,32 @@ mod tests {
             minutes_on_band: None,
         }];
         assert!(def.check().is_err());
+    }
+
+    #[test]
+    fn a_county_or_grid_line_counts_for_each_side() {
+        let rules = |kind| ContestRules::simple("TEST", 1, kind);
+        let mut counties = ContestSession::new(rules(Multiplier::County));
+        let mut on_line = qso("K1ABC", Band::M40, 0);
+        on_line.srx = Some("ess/mid".into());
+        let preview = counties.log(on_line);
+        assert!(preview.new_multiplier);
+        // MID is already counted from the line, so it is not new.
+        let mut mid = qso("K1ABD", Band::M40, 0);
+        mid.srx = Some("MID".into());
+        assert!(!counties.check(&mid).new_multiplier);
+        counties.log(mid);
+        // A CNTY field names the state first; only the county counts.
+        let mut recorded = qso("W1AMXY", Band::M40, 0);
+        recorded.adif_fields = vec![crate::AdifField::new("CNTY", "MA,Worcester")];
+        counties.log(recorded);
+        let score = counties.score();
+        assert_eq!((score.multipliers, score.total), (3, 9));
+
+        let mut grids = ContestSession::new(rules(Multiplier::Grid));
+        let mut corner = qso("K1AMXT", Band::M6, 0);
+        corner.srx = Some("FN31/FN42".into());
+        grids.log(corner);
+        assert_eq!(grids.score().multipliers, 2);
     }
 }

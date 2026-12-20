@@ -22,8 +22,10 @@ A multiplier `kind` is one of:
 - `dxcc`: the DXCC entity;
 - `state`: the US state, from the record or else from the received exchange;
 - `grid`: the four-character grid square, from the record or else from the received exchange;
-- `county`: `CNTY`, or else the received exchange;
+- `county`: the county in `CNTY` (ADIF writes `MA,Middlesex`; the state is left out), or else the received exchange;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
+
+A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
 `per` is `contest` (the default), `band` or `mode`: where the same multiplier counts again.
 
