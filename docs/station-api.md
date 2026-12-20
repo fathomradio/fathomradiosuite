@@ -4,9 +4,9 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.3`.
+The station and each client announce an API version, `major.minor`. The current version is `1.4`.
 
-- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 3}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
+- The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
 - A minor version only adds events and fields. The station sends a 1.1 event only to clients that announced 1.1 or later, so a 1.0 client never sees one. A field added to an existing event is optional, and older peers ignore it.
 - `fathom-ipc` skips an event whose `type` it does not know, rather than failing the read. `SuiteEvent` is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm.
@@ -17,8 +17,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.1 | `api` in `hello` and `welcome`; `cat_health`; `diagnostics_request` and `diagnostics` |
 | 1.2 | `event_id` and `utc_ms` in `spot` and `qso_logged`; see [Event identity](#event-identity) |
 | 1.3 | `map_observation`; see [Map observations](#map-observations) |
+| 1.4 | Peers `fathom_satellite` and `fathom_sdr`; see [Peer names](#peer-names) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`.
 
 ## Event identity
 
@@ -35,6 +36,12 @@ A receiver that stores events, such as a logger, keys on `event_id` so a replay 
 - `fathom_ipc::derived_event_id(namespace, parts)` gives a stable id from the fields that define the event, for a source that can send the same event twice. `fathom-stationd` derives the id of a WSJT-X contact from call, date, start time and mode, so the `QSO Logged` and `Logged ADIF` datagrams for one contact share an id.
 
 A station built before 1.2 drops both fields when it relays an event.
+
+## Peer names
+
+A peer name a reader does not know makes it fail on the whole frame, and a failed diagnostics report drops its connection. From 1.4 the station checks each event before sending it. An event that names a peer newer than the client's API, such as a spot from `fathom_satellite` sent to a 1.2 client, is not sent to that client. A diagnostics report for an older client leaves out clients it could not name. `SuitePeer::since` gives the first version that knows each name, and `SuiteEvent::readable_by` makes the same check before sending.
+
+A 1.4 app that says hello to a station older than 1.4 is not understood and runs standalone. Satellite and SDR need a 1.4 station.
 
 ## Map observations
 

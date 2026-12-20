@@ -745,7 +745,10 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             ),
         },
         SuiteEvent::DiagnosticsRequest { .. } => {
-            let report = report(clients, world);
+            let mut report = report(clients, world);
+            // Leave out clients whose names the asking client cannot read.
+            let api = clients[index].api;
+            report.clients.retain(|c| api.supports(c.peer.since()));
             send_one(
                 clients,
                 index,
@@ -1026,7 +1029,7 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
 }
 
 fn send_one(clients: &mut [Client], index: usize, event: &SuiteEvent) {
-    if clients[index].dead {
+    if clients[index].dead || !event.readable_by(clients[index].api) {
         return;
     }
     if clients[index].session.send(event).is_err() {
@@ -1038,7 +1041,7 @@ fn send_one(clients: &mut [Client], index: usize, event: &SuiteEvent) {
 fn broadcast(clients: &mut [Client], event: &SuiteEvent) {
     for client in clients.iter_mut() {
         // Welcome and the current snapshot must precede any live updates.
-        if client.dead || client.id.is_empty() {
+        if client.dead || client.id.is_empty() || !event.readable_by(client.api) {
             continue;
         }
         if client.session.send(event).is_err() {
@@ -1061,7 +1064,11 @@ fn is_report(event: &SuiteEvent) -> bool {
 /// know the event.
 fn broadcast_since(clients: &mut [Client], event: &SuiteEvent, since: ApiVersion) {
     for client in clients.iter_mut() {
-        if client.dead || client.id.is_empty() || !client.api.supports(since) {
+        if client.dead
+            || client.id.is_empty()
+            || !client.api.supports(since)
+            || !event.readable_by(client.api)
+        {
             continue;
         }
         if client.session.send(event).is_err() {

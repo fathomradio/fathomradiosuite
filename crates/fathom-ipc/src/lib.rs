@@ -62,6 +62,10 @@ pub enum SuitePeer {
     Station,
     /// A program speaking the WSJT-X UDP protocol.
     WsjtX,
+    /// Satellite tracking app. API 1.4.
+    FathomSatellite,
+    /// SDR receiver app. API 1.4.
+    FathomSdr,
 }
 
 impl SuitePeer {
@@ -75,6 +79,18 @@ impl SuitePeer {
             Self::FathomLogger => "fathomlogger",
             Self::Station => "fathom-stationd",
             Self::WsjtX => "wsjt-x",
+            Self::FathomSatellite => "fathomsatellite",
+            Self::FathomSdr => "fathomsdr",
+        }
+    }
+
+    /// The first API version whose readers know this name. An older reader
+    /// fails on the whole frame, so the station never sends it one.
+    #[must_use]
+    pub fn since(self) -> ApiVersion {
+        match self {
+            Self::FathomSatellite | Self::FathomSdr => ApiVersion::PEERS,
+            _ => ApiVersion::ORIGINAL,
         }
     }
 }
@@ -310,6 +326,29 @@ pub enum SuiteEvent {
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]
     Unknown,
+}
+
+impl SuiteEvent {
+    /// Whether a reader speaking `api` knows every peer name in this event.
+    /// A reader that meets an unknown name fails on the whole frame, so the
+    /// station does not send it such an event.
+    #[must_use]
+    pub fn readable_by(&self, api: ApiVersion) -> bool {
+        let known = |peer: &SuitePeer| api.supports(peer.since());
+        match self {
+            Self::Hello { peer, .. } | Self::Claim { peer, .. } | Self::Release { peer, .. } => {
+                known(peer)
+            }
+            Self::ClaimDenied { owner, peer } => known(owner) && known(peer),
+            Self::Dial { source, .. } => known(source),
+            Self::RigState { snapshot } => known(&snapshot.owner),
+            Self::Spot { spot } => known(&spot.peer),
+            Self::Diagnostics { report } => {
+                known(&report.rig.owner) && report.clients.iter().all(|c| known(&c.peer))
+            }
+            _ => true,
+        }
+    }
 }
 
 /// A frame, a hub rule, or a JSON value this crate would not accept.
