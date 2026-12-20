@@ -156,4 +156,24 @@ mod tests {
             Some("map observation needs a layer, a label and a source")
         );
     }
+
+    #[test]
+    fn new_peer_names_are_unreadable_before_1_4() {
+        use crate::{ApiVersion, SuiteEvent, SuitePeer};
+        let claim = |peer| SuiteEvent::Claim {
+            peer,
+            client: "c".into(),
+        };
+        let old = ApiVersion::new(1, 3);
+        assert!(claim(SuitePeer::FathomCw).readable_by(old));
+        assert!(!claim(SuitePeer::FathomSatellite).readable_by(old));
+        assert!(!claim(SuitePeer::FathomSdr).readable_by(old));
+        assert!(claim(SuitePeer::FathomSdr).readable_by(ApiVersion::CURRENT));
+        assert!(SuiteEvent::Fault { text: "x".into() }.readable_by(ApiVersion::ORIGINAL));
+        assert_eq!(SuitePeer::FathomSdr.as_str(), "fathomsdr");
+        assert_eq!(
+            serde_json::to_string(&SuitePeer::FathomSatellite).unwrap(),
+            "\"fathom_satellite\""
+        );
+    }
 }
