@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dotLabel, dotState, moveSpot, NO_BUS, rigDial, type BusView } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -34,4 +34,14 @@ test("spot selection stays inside the list", () => {
   assert.equal(moveSpot(2, 1, 3), 2)
   assert.equal(moveSpot(0, -1, 3), 0)
   assert.equal(moveSpot(1, 1, 0), -1)
+})
+
+test("new arrivals cannot redirect a selected spot", () => {
+  const spot = { call: "K1ABC", freqHz: 7024000, heardMs: 100, mode: "CW", band: "40m",
+    mhz: "7.024", sources: ["suite"], reporter: "W1AMXY", comment: "", dupe: false, needs: [] }
+  const selected = spotKey(spot)
+  const newer = { ...spot, heardMs: 200 }
+  assert.equal([newer, spot].findIndex(s => spotKey(s) === selected), 1)
+  assert.notEqual(spotKey({ ...spot, freqHz: 7025000 }), selected)
+  assert.notEqual(spotKey({ ...spot, call: "K1AMXT" }), selected)
 })

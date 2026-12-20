@@ -4,7 +4,7 @@ FathomLogger is the local-first ham radio logbook and shack command center in th
 
 FathomLogger shares the [suite UI contract](docs/shared-ui-spec.md) and station bus with FathomCW, FathomDigital and FathomModem. The bus lets them follow the same radio without opening its COM port twice. See the [suite map](https://github.com/fathomradio/fathom#suite) for repository ownership.
 
-This repository is the engine and the contract for that logger. The desktop window is specified and not built yet. See [docs/roadmap.md](docs/roadmap.md).
+This repository contains the logbook engine, CLI and desktop window. See [docs/roadmap.md](docs/roadmap.md).
 
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
@@ -23,6 +23,20 @@ This repository is the engine and the contract for that logger. The desktop wind
 - Merges spots from a telnet cluster, the RBN, POTA, SOTA, and PSK Reporter, marks needed entities, and builds a one-click QSY.
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
+
+## DX cluster
+
+In the desktop window, open Settings → Spots, enter a trusted cluster's
+`host:port` and your callsign, and choose **Connect**. The connection sends
+your callsign in plain text. Use a callsign-only server that accepts a queued
+login and line-oriented `DX de` reports. Passwords and Telnet option negotiation
+are unsupported. Disconnect in Settings. The app never reconnects automatically.
+
+Filter reports by band and mode, or clear the list. To report a station, enter
+its call and frequency on the entry line and choose **Post spot…**. Review the
+destination, call and frequency, optionally add a public comment, then choose
+**Send public spot**. Your log comment stays private. A successful write does
+not confirm publication. The logger never retries a post.
 
 ## Local FathomCW spots
 

@@ -321,6 +321,10 @@ export interface Backend {
   /** Hear contacts another app handed to the logbook. */
   onLogged(listen: (said: string) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
+  connectCluster(endpoint: string, login: string): Promise<void>
+  disconnectCluster(): Promise<void>
+  postSpot(session: number, call: string, freqHz: number, note: string): Promise<void>
+  clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
   /**
    * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
@@ -405,6 +409,10 @@ async function tauriBackend(): Promise<Backend> {
     busView: () => invoke("bus_view"),
     onBus: (handler) => listen<BusView>("bus", (e) => handler(e.payload)),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
+    connectCluster: (endpoint, login) => invoke("connect_cluster", { endpoint, login }),
+    disconnectCluster: () => invoke("disconnect_cluster"),
+    postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
+    clearSpots: () => invoke("clear_spots"),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),

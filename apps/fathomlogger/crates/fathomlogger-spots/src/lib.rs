@@ -122,6 +122,23 @@ impl Aggregator {
         before - self.spots.len()
     }
 
+    /// Keep reports from other feeds when one source is turned off.
+    pub fn remove_source(&mut self, source: SpotSource) {
+        self.spots.retain_mut(|row| {
+            row.sources.remove(&source);
+            row.spot.source != source
+        });
+    }
+
+    /// Bound a live feed even when every incoming call is different.
+    pub fn keep_latest(&mut self, limit: usize) {
+        if self.spots.len() > limit {
+            self.spots
+                .select_nth_unstable_by_key(limit, |row| std::cmp::Reverse(row.spot.spotted_at_ms));
+            self.spots.truncate(limit);
+        }
+    }
+
     pub fn ingest(&mut self, spot: Spot, worked: &WorkedSet) -> usize {
         if let Some(index) = self.find_match(&spot) {
             let row = &mut self.spots[index];
@@ -245,6 +262,23 @@ mod tests {
 
         agg.ingest(spot(SpotSource::Pota, 14_040_000, 2_000), &worked);
         assert_eq!(agg.spots().len(), 2);
+    }
+
+    #[test]
+    fn feed_limits_keep_the_newest_reports() {
+        let mut agg = Aggregator::default();
+        for (source, hz, at) in [
+            (SpotSource::Suite, 14_025_000, 3),
+            (SpotSource::TelnetDxCluster, 14_040_000, 2),
+            (SpotSource::Suite, 14_030_000, 1),
+        ] {
+            agg.ingest(spot(source, hz, at), &WorkedSet::default());
+        }
+        agg.keep_latest(2);
+        assert_eq!(agg.spots().len(), 2);
+        agg.remove_source(SpotSource::TelnetDxCluster);
+        assert_eq!(agg.spots().len(), 1);
+        assert_eq!(agg.spots()[0].spot.spotted_at_ms, 3);
     }
 
     #[test]

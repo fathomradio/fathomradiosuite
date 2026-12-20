@@ -54,7 +54,7 @@ import {
   type Messages,
 } from "./messages.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
-import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, spotKey, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
   nextLine,
@@ -137,7 +137,16 @@ export function App({ backend }: { backend: Backend }) {
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
-  const [spotSel, setSpotSel] = useState(-1)
+  const [selectedSpot, selectSpot] = useState<string | null>(null)
+  const [spotBand, setSpotBand] = useState("")
+  const [spotMode, setSpotMode] = useState("")
+  const spots = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode))
+  const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
+  const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
+  const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
+  const [publicNote, setPublicNote] = useState("")
+  const [posting, setPosting] = useState(false)
+  const [postError, setPostError] = useState("")
   const [contactId, setContactId] = useState<number | null>(null)
   /** Contacts deleted this session, oldest first, for Ctrl+Z. */
   const [undo, setUndo] = useState<number[]>([])
@@ -292,8 +301,9 @@ export function App({ backend }: { backend: Backend }) {
   }, [dialKey])
 
   useEffect(() => {
-    setSpotSel((i) => (i >= bus.spots.length ? bus.spots.length - 1 : i))
-  }, [bus.spots.length])
+    if (spotSel < 0) selectSpot(null)
+    if (post && post.session !== bus.clusterSession) setPost(null)
+  }, [spotSel, post, bus.clusterSession])
 
   const qsyTo = async (spot: SpotRow) => {
     const how = await backend.qsy(spot)
@@ -426,6 +436,7 @@ export function App({ backend }: { backend: Backend }) {
   // Window-wide keys. Letters type into the call field unless a field has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (post || (drawer && typingIn(e.target) && e.key !== "Escape")) return
       if (e.key === "Escape") {
         if (keys) setKeys(false)
         else if (drawer) setDrawer(false)
@@ -461,12 +472,12 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer) {
         e.preventDefault()
-        setSpotSel((i) => moveSpot(i, e.key === "ArrowDown" ? 1 : -1, bus.spots.length))
+        setSpotSel(moveSpot(spotSel, e.key === "ArrowDown" ? 1 : -1, spots.length))
         return
       }
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer) {
         e.preventDefault()
-        const spot = bus.spots[spotSel]
+        const spot = spots[spotSel]
         if (spot) qsyTo(spot)
         else setStatus("Select a spot first with Alt+Down")
         return
@@ -486,7 +497,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
+  }, [keys, drawer, searching, refresh, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -700,9 +711,53 @@ export function App({ backend }: { backend: Backend }) {
 
         <div className="flex min-h-0 flex-1">
           <LogTable rows={rows} onOpen={setContactId} />
-          {bus.spotsOn && <SpotPane spots={bus.spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+          {(bus.spotsOn || bus.cluster) && (
+            <div className="flex min-h-0 flex-col border-l border-line">
+              <div className="flex items-center gap-2 px-2 py-1">
+                <select aria-label="Spot band" className={FIELD} value={spotBand} onChange={e => setSpotBand(e.target.value)}>
+                  <option value="">All bands</option>
+                  {[...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort().map(b => <option key={b}>{b}</option>)}
+                </select>
+                <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => setSpotMode(e.target.value)}>
+                  <option value="">All modes</option>
+                  {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(Boolean).sort().map(m => <option key={m}>{m}</option>)}
+                </select>
+                <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
+                {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
+                  onClick={() => {
+                    if (!bus.cluster || !line.freqHz) return
+                    setPublicNote("")
+                    setPostError("")
+                    setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
+                  }}>Post spot…</Button>}
+              </div>
+              <SpotPane spots={spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
+            </div>
+          )}
         </div>
 
+        {post && (
+          <Layer label="Post a public spot" onClose={() => setPost(null)}>
+            <p className="mb-3 text-sm">{post.call} · {formatFrequency(post.hz)} MHz via {post.cluster}</p>
+            <label className="text-sm">Public comment (optional)
+              <input className={cn(FIELD, "my-2 w-full")} maxLength={30} value={publicNote} onChange={e => setPublicNote(e.target.value)} />
+            </label>
+            {postError && <p role="alert" className="mb-2 text-sm text-amber">{postError}</p>}
+            <Button disabled={posting} onClick={async () => {
+              setPosting(true)
+              try {
+                await backend.postSpot(post.session, post.call, post.hz, publicNote)
+                setStatus(`Sent ${post.call} to the cluster. Publication unconfirmed.`)
+                setPost(null)
+              } catch (e) {
+                setPostError(String(e))
+                setStatus(String(e))
+              } finally {
+                setPosting(false)
+              }
+            }}>Send public spot</Button>
+          </Layer>
+        )}
         {keys && (
           <Layer label="Key reference" onClose={() => setKeys(false)}>
             <table className="text-sm">
@@ -835,6 +890,7 @@ export function App({ backend }: { backend: Backend }) {
               />
               Spots from suite apps on the station bus
             </label>
+            <ClusterSettings backend={backend} cluster={bus.cluster} />
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
             <MessagesSection
               messages={messages}
@@ -1027,6 +1083,38 @@ function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void 
   )
 }
 
+function ClusterSettings({ backend, cluster }: { backend: Backend; cluster: string | null }) {
+  const [endpoint, setEndpoint] = useState("")
+  const [login, setLogin] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  return (
+    <section className="mb-6 space-y-2 text-sm">
+      <h4 className="font-medium">DX cluster</h4>
+      {cluster ? (
+        <>
+          <p className="break-all">{cluster}</p>
+          <Button size="sm" variant="outline" onClick={() => backend.disconnectCluster()}>Disconnect</Button>
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-muted">Connect sends your callsign in plain text for this session. Use a trusted callsign-only cluster.</p>
+          <input aria-label="Cluster host and port" className={cn(FIELD,"w-full")} placeholder="host:port" value={endpoint} onChange={e => setEndpoint(e.target.value)} />
+          <input aria-label="Cluster callsign" className={cn(FIELD,"w-full")} placeholder="Your callsign" value={login} onChange={e => setLogin(e.target.value)} />
+          <Button size="sm" variant="outline" disabled={backend.preview || busy || !endpoint || !login} onClick={async () => {
+            setBusy(true)
+            setError("")
+            try { await backend.connectCluster(endpoint, login) }
+            catch (e) { setError(String(e)) }
+            finally { setBusy(false) }
+          }}>{busy ? "Connecting…" : "Connect"}</Button>
+          {error && <p role="alert">{error}</p>}
+        </>
+      )}
+    </section>
+  )
+}
+
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
 function SpotPane({
   spots,
@@ -1059,7 +1147,7 @@ function SpotPane({
             <tbody>
               {spots.map((s, i) => (
                 <tr
-                  key={`${s.call}-${s.freqHz}`}
+                  key={spotKey(s)}
                   aria-selected={i === selected}
                   onClick={() => onSelect(i)}
                   onDoubleClick={() => onQsy(s)}

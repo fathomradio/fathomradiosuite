@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bus;
+mod cluster;
 mod desk;
 
 use std::path::PathBuf;
@@ -391,6 +392,60 @@ fn stop_messages(link: State<'_, Link>, request_id: Option<String>) -> bool {
         .is_ok()
 }
 
+#[tauri::command]
+async fn connect_cluster(
+    app: tauri::AppHandle,
+    endpoint: String,
+    login: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let link = app.state::<Link>();
+        let desk = app.state::<Arc<Desk>>().inner().clone();
+        let handle = app.clone();
+        app.state::<cluster::Cluster>()
+            .connect(&endpoint, &login, link.bus.clone(), move |b| {
+                bus::mark_dupes(b, &desk);
+                let _ = handle.emit("bus", b.view());
+            })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn disconnect_cluster(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
+    cluster: State<'_, cluster::Cluster>,
+) {
+    cluster.disconnect(&link.bus, |b| {
+        let _ = app.emit("bus", b.view());
+    });
+}
+
+#[tauri::command]
+async fn post_spot(
+    session: u32,
+    app: tauri::AppHandle,
+    call: String,
+    freq_hz: u64,
+    note: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<cluster::Cluster>()
+            .post(session, &call, freq_hz, &note)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn clear_spots(app: tauri::AppHandle, link: State<'_, Link>) {
+    let mut b = link.bus();
+    b.clear_spots();
+    let _ = app.emit("bus", b.view());
+}
+
 fn main() {
     let path = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
@@ -413,6 +468,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(desk.clone())
         .manage(link)
+        .manage(cluster::Cluster::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             let link = app.state::<Link>();
@@ -460,6 +516,10 @@ fn main() {
             search_log,
             import_adif,
             export_adif,
+            connect_cluster,
+            disconnect_cluster,
+            post_spot,
+            clear_spots,
             bus_view,
             set_bus_spots,
             qsy
@@ -470,6 +530,8 @@ fn main() {
         if let RunEvent::Exit = event {
             // Say goodbye to the station before the process ends.
             let link = app.state::<Link>();
+            app.state::<cluster::Cluster>()
+                .disconnect(&link.bus, |_| {});
             link.stop.store(true, Ordering::Relaxed);
             let thread = link.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
             if let Some(thread) = thread {

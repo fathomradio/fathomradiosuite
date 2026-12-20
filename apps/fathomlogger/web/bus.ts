@@ -24,13 +24,15 @@ export type BusView = {
   peers: string[]
   owner: string | null
   rig: RigView | null
+  clusterSession: number
+  cluster: string | null
   spotsOn: boolean
   spots: SpotRow[]
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
 }
 
-export const NO_BUS: BusView = { connected: false, peers: [], owner: null, rig: null, spotsOn: false, spots: [], messages: false }
+export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, spots: [], messages: false }
 
 /** The top bar's dots, left to right, as the UI spec lists them. */
 export const PEERS: { id: string; label: string }[] = [
@@ -65,4 +67,9 @@ export function moveSpot(selected: number, step: number, count: number): number 
   if (count === 0) return -1
   if (selected < 0) return step > 0 ? 0 : count - 1
   return Math.max(0, Math.min(count - 1, selected + step))
+}
+
+/** Keep keyboard selection on the same report through incoming spots and filters. */
+export function spotKey(s: SpotRow) {
+  return `${s.call}-${s.freqHz}-${s.heardMs}`
 }

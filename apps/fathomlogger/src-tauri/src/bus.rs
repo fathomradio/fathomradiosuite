@@ -59,6 +59,8 @@ pub struct BusView {
     pub rig: Option<RigView>,
     /// Bus spots are a source like any other: off until the operator turns them on.
     pub spots_on: bool,
+    pub cluster: Option<String>,
+    pub cluster_session: u32,
     pub spots: Vec<SpotRow>,
     /// The station relays message requests (API 1.7).
     pub messages: bool,
@@ -224,12 +226,45 @@ impl Bus {
         }
     }
 
-    /// Turn bus spots on or off. Off empties the list.
+    pub fn cluster_status(&mut self, label: Option<String>, session: u32) {
+        self.view.cluster_session = session;
+        self.view.cluster = label;
+        if self.view.cluster.is_none() {
+            self.remove_feed(SpotSource::TelnetDxCluster);
+        }
+    }
+
+    pub fn cluster_spot(&mut self, spot: Spot, now: i64) -> bool {
+        if self.view.cluster.is_none() || now - spot.spotted_at_ms > SPOT_WINDOW_MS {
+            return false;
+        }
+        self.spots.ingest(spot, &self.worked);
+        self.spots.keep_latest(MAX_SPOTS);
+        self.refresh_spots(now);
+        true
+    }
+
+    pub fn clear_spots(&mut self) {
+        self.spots = Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ);
+        self.view.spots.clear();
+    }
+
+    fn remove_feed(&mut self, source: SpotSource) {
+        self.spots.remove_source(source);
+        self.view.spots.retain_mut(|row| {
+            let name = source_name(source);
+            row.sources.retain(|s| s != name);
+            self.spots
+                .spots()
+                .iter()
+                .any(|r| r.spot.call.as_str() == row.call && r.spot.freq_hz == row.freq_hz)
+        });
+    }
+
     pub fn set_spots(&mut self, on: bool) {
         self.view.spots_on = on;
         if !on {
-            self.spots = Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ);
-            self.view.spots.clear();
+            self.remove_feed(SpotSource::Suite);
         }
     }
 
@@ -287,6 +322,7 @@ impl Bus {
                     },
                     &self.worked,
                 );
+                self.spots.keep_latest(MAX_SPOTS);
                 self.refresh_spots(now_ms);
             }
             _ => {}
@@ -373,7 +409,7 @@ fn source_name(source: SpotSource) -> &'static str {
 }
 
 /// Fill the spot rows' dupe flags from the logbook.
-fn mark_dupes(bus: &mut Bus, desk: &Desk) {
+pub fn mark_dupes(bus: &mut Bus, desk: &Desk) {
     let spots: Vec<_> = bus
         .view
         .spots
@@ -481,6 +517,7 @@ pub fn run(
                     Ok(None) => {
                         let mut b = lock(&bus);
                         if b.expire(desk::now_ms()) {
+                            mark_dupes(&mut b, &desk);
                             show(&b);
                         }
                         continue;
@@ -505,6 +542,13 @@ pub fn run(
             let mut b = lock(&bus);
             b.set_connected(false);
             show(&b);
+        }
+        {
+            let mut b = lock(&bus);
+            if b.expire(desk::now_ms()) {
+                mark_dupes(&mut b, &desk);
+                show(&b);
+            }
         }
         // Absent or dropped: wait, but notice a stop quickly.
         let until = Instant::now() + RETRY;

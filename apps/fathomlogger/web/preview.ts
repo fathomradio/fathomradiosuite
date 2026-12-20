@@ -534,6 +534,13 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return () => busListeners.delete(listen)
     },
     onLogged: async () => () => {},
+    async connectCluster() { throw Error("Clusters require the desktop app") },
+    async disconnectCluster() {},
+    async postSpot() { throw Error("The preview sends nothing") },
+    async clearSpots() {
+      bus = { ...bus, spots: [] }
+      showBus()
+    },
     async setBusSpots(on) {
       bus = { ...bus, spotsOn: on, spots: on ? previewSpots(now().getTime()) : [] }
       showBus()
