@@ -19,7 +19,7 @@ import {
   type Point,
   type Projection,
 } from "./projection.ts"
-import { WHOLE_MAP, keyMove, viewBox, viewToMap, zoomAt, type ViewState } from "./view.ts"
+import { WHOLE_MAP, gestureView, keyMove, viewBox, viewToMap, zoomAt, type ViewState } from "./view.ts"
 import { describeRow, formatBearing, formatDistance, type StationRow } from "./stations.ts"
 
 /** Projected units are scaled to this many SVG units. */
@@ -131,10 +131,48 @@ export function MapView({
   }, [moon, utcMs, projection, home])
   const round = projection.kind === "azimuthal"
 
+  // Drag and pinch. A press becomes a gesture only after it moves a few
+  // pixels, so a click still selects a marker.
+  const pointers = useRef(new Map<number, Point>())
+  const gesture = useRef<{ start: ViewState; from: Map<number, Point>; moved: boolean }>(undefined)
+  function fraction(event: PointerEvent<SVGSVGElement>): Point {
+    const box = event.currentTarget.getBoundingClientRect()
+    return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height }
+  }
+  function restartGesture() {
+    gesture.current =
+      pointers.current.size > 0 ? { start: view, from: new Map(pointers.current), moved: false } : undefined
+  }
+  function onPointerDown(event: PointerEvent<SVGSVGElement>) {
+    if (event.pointerType === "mouse" && event.button !== 0) return
+    pointers.current.set(event.pointerId, fraction(event))
+    restartGesture()
+  }
+  function onPointerEnd(event: PointerEvent<SVGSVGElement>) {
+    if (!pointers.current.delete(event.pointerId)) return
+    restartGesture()
+  }
+  function drag(event: PointerEvent<SVGSVGElement>) {
+    const g = gesture.current
+    if (!g || !pointers.current.has(event.pointerId)) return
+    pointers.current.set(event.pointerId, fraction(event))
+    const ids = [...g.from.keys()].filter((id) => pointers.current.has(id))
+    const from = ids.map((id) => g.from.get(id) as Point)
+    const to = ids.map((id) => pointers.current.get(id) as Point)
+    if (!g.moved) {
+      const box = event.currentTarget.getBoundingClientRect()
+      const px = Math.max(...from.map((f, i) => Math.hypot((to[i].x - f.x) * box.width, (to[i].y - f.y) * box.height)))
+      if (px < 4) return
+      g.moved = true
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    }
+    setView(gestureView(g.start, from, to))
+  }
+
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
-    const svg = event.currentTarget
-    const box = svg.getBoundingClientRect()
-    const q: Point = viewToMap(view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
+    drag(event)
+    const at = fraction(event)
+    const q: Point = viewToMap(view, at.x, at.y)
     const position = unproject(projection, q)
     if (!position) return setCursor(undefined)
     setCursor(home ? { position, ...fromHome(home, position) } : { position })
@@ -174,12 +212,20 @@ export function MapView({
         viewBox={viewBox(view, S)}
         role="img"
         tabIndex={0}
-        aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Arrow keys pan, plus and minus zoom, 0 shows the whole map.`}
+        aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Drag or arrow keys pan; pinch, wheel, plus and minus zoom; 0 shows the whole map.`}
         ref={svgRef}
         onKeyDown={onKeyDown}
         className="h-auto w-full bg-abyss text-foam"
+        style={{ touchAction: "none" }}
+        onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => setCursor(undefined)}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onPointerLeave={(event) => {
+          setCursor(undefined)
+          // A press that leaves before it became a drag will not see its release.
+          if (!gesture.current?.moved) onPointerEnd(event)
+        }}
       >
         <clipPath id="fathom-map-frame">
           {round ? <circle r={S} /> : <rect x={-S} y={-S} width={2 * S} height={2 * S} />}

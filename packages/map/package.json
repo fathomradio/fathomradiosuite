@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./coastline": "./src/coastline.ts",
     "./geo": "./src/geo.ts",
+    "./moon": "./src/moon.ts",
     "./overlays": "./src/overlays.ts",
     "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts",
