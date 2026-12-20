@@ -5,12 +5,14 @@
 //! command to one.
 
 mod fanout;
+mod receiver;
 mod recording;
 mod samples;
 mod stream;
 mod writer;
 
 pub use fanout::{Delivery, Fanout, Subscriber};
+pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use samples::{decode, encode, Iq};
 pub use stream::{Block, BlockReader, StreamError};
