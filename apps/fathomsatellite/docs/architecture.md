@@ -30,6 +30,12 @@ Observer (WGS84, mask) + UTC window -> Predictor::passes -> PassSearch (passes, 
 - **Warnings.** Elements up to 3 days old are fresh, 3 to 14 days are aging, and older sets are stale. An epoch more than a day in the future is flagged, because it suggests a wrong clock or wrong data. An unknown clock, or one less accurate than 1 s, is flagged too.
 - **Tracks and alerts.** `Predictor::ground_track` gives the WGS84 point below the satellite at fixed steps. `split_at_antimeridian` cuts lines where they cross ±180°, interpolating the crossing latitude. `Footprint` is the area that sees the satellite above a mask, on a sphere of mean Earth radius, and says when it covers a pole. `AlertBook` keeps one AOS and one LOS alert per pass, keyed by the caller's observer label, catalog ID and kind, never by coordinates. A repeated search adds nothing. New elements move a pass's alerts or withdraw them when the pass is gone. Map display itself waits for FathomMap (fathomradio/fathom#27).
 
+## Doppler and transponder preview
+
+`Transponder::new(uplink, downlink)` describes a linear transponder: the uplink's low end comes down on the downlink's first frequency, so a downlink given high to low is inverting. Both passbands must have the same width. `downlink_for` and `uplink_for` map a frequency at the satellite across the passband, and are exact inverses.
+
+`Predictor::doppler_preview` holds one downlink frequency fixed at the satellite. It samples a time window with the same step and length limits as ground tracks. At each time it gives the elevation, the range rate, the downlink heard on the ground (`heard_hz`, frequency × (1 − v/c)) and the ground uplink that arrives on the matching uplink (`sent_hz`, frequency ÷ (1 − v/c)). Positive v is receding. Tests close the loop: what the station would send arrives on the chosen uplink, crosses the transponder, and comes down where the station listens. The model is first order and excludes station calibration and relativistic terms. The 12 km/s bound still applies. These are display values. Nothing in the library tunes or keys a radio. An uplink figure needs the station owner's authorization before any equipment uses it.
+
 ## Planned data flow
 
 | Component | Input and output | Failure behavior |

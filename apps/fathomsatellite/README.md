@@ -51,6 +51,31 @@ ISS (ZARYA) 25544 | 7 points | 2 pieces
 
 The arguments are the elements file, the start in Unix seconds, the minutes to cover, the step in seconds and an optional mask in degrees. Each line is the point below the satellite, its height above the WGS84 ellipsoid, and the ground radius of the area that sees it above the mask. The track is split where it crosses the antimeridian, so a map does not draw a line across the world. No observer is needed.
 
+### Preview Doppler through a transponder
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- doppler examples/iss-2008.tle 41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 60
+```
+
+```text
+ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder
+  at the satellite: down 435850000 Hz, up 145950000 Hz
+  2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435860106 Hz (+10106) | up 145946616 Hz (-3384)
+  2008-09-21T23:16:31Z el 4.2 rate -6.89 km/s | down 435860024 Hz (+10024) | up 145946643 Hz (-3357)
+  2008-09-21T23:17:31Z el 9.8 rate -6.73 km/s | down 435859786 Hz (+9786) | up 145946723 Hz (-3277)
+  2008-09-21T23:18:31Z el 18.4 rate -6.26 km/s | down 435859104 Hz (+9104) | up 145946952 Hz (-3048)
+  2008-09-21T23:19:31Z el 34.1 rate -4.60 km/s | down 435856689 Hz (+6689) | up 145947760 Hz (-2240)
+  2008-09-21T23:20:31Z el 48.6 rate +0.77 km/s | down 435848885 Hz (-1115) | up 145950373 Hz (+373)
+  2008-09-21T23:21:31Z el 29.7 rate +5.20 km/s | down 435842437 Hz (-7563) | up 145952533 Hz (+2533)
+  2008-09-21T23:22:31Z el 16.1 rate +6.42 km/s | down 435840665 Hz (-9335) | up 145953126 Hz (+3126)
+  2008-09-21T23:23:31Z el 8.4 rate +6.79 km/s | down 435840135 Hz (-9865) | up 145953303 Hz (+3303)
+  2008-09-21T23:24:31Z el 3.2 rate +6.92 km/s | down 435839946 Hz (-10054) | up 145953367 Hz (+3367)
+  2008-09-21T23:25:18Z el 0.0 rate +6.95 km/s | down 435839890 Hz (-10110) | up 145953385 Hz (+3385)
+Preview only: nothing tunes or keys a radio.
+```
+
+The arguments are the elements file, the observer's latitude, longitude and height, the start in Unix seconds, the hours to search, the transponder's uplink passband (low to high), its downlink passband, the downlink frequency to listen on at the satellite, and an optional step in seconds. The uplink's low end comes down on the first downlink frequency, so a downlink written high to low is an inverting transponder. This one is made up, and the ISS has no linear transponder. The output covers the first pass above the horizon. It holds one frequency fixed at the satellite, the usual way to work a linear transponder. Each line gives the downlink heard on the ground and the uplink that would arrive on the matching frequency, with their shifts. The model is first order and excludes station calibration. It is a preview: nothing is tuned or keyed, and these figures must never be sent to a radio as an uplink without the station owner's authorization.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
