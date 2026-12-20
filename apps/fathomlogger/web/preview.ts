@@ -3,7 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
-import type { Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
+import type { AwardRow, Backend, Check, Logged, Problem, Profile, Row } from "./api.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency } from "./entry.ts"
@@ -105,6 +105,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   return {
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile }),
+    // The preview's contacts carry no entity, state or zone, so only parks count.
+    awards: async () => {
+      const parks = new Set(rows.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : [])))
+      const row = (name: string, total: number | null = null): AwardRow => ({ name, worked: 0, confirmed: 0, total })
+      return [
+        row("DXCC entities"),
+        row("US states (WAS)", 50),
+        row("CQ zones (WAZ)", 40),
+        row("Grids (all bands)"),
+        row("Islands (IOTA)"),
+        { name: "Parks hunted (POTA)", worked: parks.size, confirmed: null, total: null },
+        { name: "Parks activated (POTA)", worked: 0, confirmed: null, total: null },
+      ]
+    },
     saveProfile: async (edit) => {
       const call = edit.call.trim().toUpperCase()
       if (!call) throw new Error("the station call cannot be empty")

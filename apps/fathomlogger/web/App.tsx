@@ -2,7 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
-import { profileFields, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
+import { profileFields, type AwardRow, type QslSource, type Backend, type Check, type Info, type Profile, type ProfileEdit, type Row } from "./api.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -69,6 +69,7 @@ export function App({ backend }: { backend: Backend }) {
   const [query, setQuery] = useState("")
   const [drawer, setDrawer] = useState(false)
   const [keys, setKeys] = useState(false)
+  const [awards, setAwards] = useState(false)
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
@@ -265,7 +266,7 @@ export function App({ backend }: { backend: Backend }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
         <span className="font-semibold">Fathom Logger</span>
         {backend.preview && (
           <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
@@ -332,12 +333,17 @@ export function App({ backend }: { backend: Backend }) {
         <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
           {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
         </span>
-        <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
-          ?
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
-          Settings
-        </Button>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
+            Awards
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
+            ?
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
+            Settings
+          </Button>
+        </div>
       </header>
 
       <section aria-label="Entry line" className="border-b border-line px-4 py-3">
@@ -411,6 +417,12 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </tbody>
           </table>
+        </Layer>
+      )}
+
+      {awards && (
+        <Layer label="Awards" onClose={() => setAwards(false)}>
+          <AwardsPanel backend={backend} logged={rows.length} />
         </Layer>
       )}
 
@@ -618,6 +630,89 @@ function SpotPane({
         </div>
       )}
     </section>
+  )
+}
+
+const QSL_KEY = "fathomlogger.awards.qsl"
+const QSL_SOURCES: readonly (readonly [QslSource, string])[] = [
+  ["card", "Paper card"],
+  ["lotw", "LoTW"],
+  ["eqsl", "eQSL"],
+]
+
+/** The confirmation sources the operator counts, card and LoTW by default. */
+function readQslSources(): QslSource[] {
+  const saved = (localStorage.getItem(QSL_KEY) ?? "card,lotw").split(",")
+  return QSL_SOURCES.map(([s]) => s).filter((s) => saved.includes(s))
+}
+
+/**
+ * Worked and confirmed counts from the whole log. A slot is confirmed when
+ * any contact for it was confirmed by a source the operator counts.
+ */
+function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) {
+  const [sources, setSources] = useState<QslSource[]>(readQslSources)
+  const [rows, setRows] = useState<AwardRow[] | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    backend.awards(sources).then(
+      (r) => live && setRows(r),
+      (e) => live && setProblem(String(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, sources, logged])
+  const toggle = (source: QslSource, on: boolean) => {
+    const next = QSL_SOURCES.map(([s]) => s).filter((s) => (s === source ? on : sources.includes(s)))
+    localStorage.setItem(QSL_KEY, next.join(","))
+    setSources(next)
+  }
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <fieldset className="flex flex-wrap gap-3">
+        <legend className="mb-1 text-xs text-muted">Count confirmations from</legend>
+        {QSL_SOURCES.map(([source, label]) => (
+          <label key={source} className="flex items-center gap-1">
+            <input type="checkbox" checked={sources.includes(source)} onChange={(e) => toggle(source, e.target.checked)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {problem ? <p role="alert">{problem}</p> : null}
+      {rows ? (
+        <table aria-label="Award progress" className="tabular-nums">
+          <thead className="text-left text-xs text-muted">
+            <tr>
+              {["Award", "Worked", "Confirmed", "Required"].map((h) => (
+                <th key={h} scope="col" className="pr-6 font-medium">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className="border-t border-line">
+                <th scope="row" className="py-1 pr-6 text-left font-normal">
+                  {r.name}
+                </th>
+                <td className="pr-6">{r.worked}</td>
+                <td className="pr-6">{r.confirmed ?? "n/a"}</td>
+                <td className="pr-6">{r.total ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-muted">Counting…</p>
+      )}
+      <p className="text-xs text-muted">
+        Counted from the whole log. Grids count every band; VUCC counts 6 m and up band by band. POTA credit comes from
+        log uploads, so parks show worked only.
+      </p>
+    </div>
   )
 }
 
