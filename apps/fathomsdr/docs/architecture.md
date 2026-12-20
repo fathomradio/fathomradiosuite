@@ -75,6 +75,10 @@ A new capture centre or a gap restarts the floor and the current memory, and clo
 
 `fathomsdr scan` runs the scanner over a SigMF recording and prints the events. `examples/scan-net` is its synthetic test recording, and the core test `the_scan_example_is_reproducible` rebuilds it from a description, to within one 8-bit step. Set `FATHOMSDR_WRITE_EXAMPLES=1` to rewrite it.
 
+## Replay
+
+`ReplayBuffer` keeps the newest blocks up to a sample budget, unchanged, so a replay carries the original epoch, centre, rate, gain and UTC. `latest` returns whole blocks from the newest epoch and stops at a retune, a gap or a flagged discontinuity. A `Replay` is a separate type from a live `Delivery`, so re-decoding a selection is not reported as a new live observation.
+
 ## Planned receive pipeline
 
 ```text
