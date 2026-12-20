@@ -13,12 +13,12 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::{EntryLine, ProfileEdit};
+use fathomlogger_core::{EntryLine, ProfileEdit, QslSource};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
-use desk::{Check, Desk, Info, Logged, Row};
+use desk::{AwardRow, Check, Desk, Info, Logged, Row};
 
 /// Rows the log table shows when nothing is searched.
 const RECENT: usize = 200;
@@ -53,6 +53,11 @@ fn logbook_info(desk: State<'_, Arc<Desk>>) -> Result<Info, String> {
 #[tauri::command]
 fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, String> {
     desk.save_profile(&edit)
+}
+
+#[tauri::command]
+fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<Vec<AwardRow>, String> {
+    desk.awards(&sources)
 }
 
 #[tauri::command]
@@ -193,6 +198,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             logbook_info,
             save_profile,
+            awards,
             check_entry,
             log_entry,
             search_log,

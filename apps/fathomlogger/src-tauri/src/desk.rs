@@ -8,10 +8,10 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
-use fathomlogger_awards::AwardTracker;
+use fathomlogger_awards::{AwardId, AwardTracker};
 use fathomlogger_core::{
     build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle,
-    ProfileEdit, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
+    ProfileEdit, QslSource, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
     DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
@@ -65,6 +65,19 @@ pub struct Profile {
     pub operator: Option<String>,
     pub antenna: Option<String>,
     pub rig: Option<String>,
+}
+
+/// One line of the award dashboard.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AwardRow {
+    pub name: &'static str,
+    pub worked: usize,
+    /// `None` where confirmation does not apply, such as POTA, whose
+    /// credit comes from log uploads rather than QSLs.
+    pub confirmed: Option<usize>,
+    /// What the award needs, when it has a fixed number.
+    pub total: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -199,6 +212,36 @@ impl Desk {
         let worked = tracker.worked_set();
         *cache = Some(worked.clone());
         Ok(worked)
+    }
+
+    /// Award progress from the whole log, counting a slot confirmed when any
+    /// contact for it was confirmed by one of `sources`.
+    pub fn awards(&self, sources: &[QslSource]) -> Result<Vec<AwardRow>, String> {
+        let mut tracker = AwardTracker::new();
+        for qso in self.logbook.contacts().map_err(err)? {
+            tracker.observe(&qso, qso.confirmed_by_any(sources));
+        }
+        let row = |name, award, confirmable: bool| {
+            let p = tracker.progress(award);
+            AwardRow {
+                name,
+                worked: p.worked,
+                confirmed: confirmable.then_some(p.confirmed),
+                total: p.total,
+            }
+        };
+        let mut grids = row("Grids (all bands)", AwardId::Vucc, true);
+        // VUCC counts 6 m and up, band by band; this row counts every band.
+        grids.total = None;
+        Ok(vec![
+            row("DXCC entities", AwardId::Dxcc, true),
+            row("US states (WAS)", AwardId::Was, true),
+            row("CQ zones (WAZ)", AwardId::Waz, true),
+            grids,
+            row("Islands (IOTA)", AwardId::Iota, true),
+            row("Parks hunted (POTA)", AwardId::PotaHunter, false),
+            row("Parks activated (POTA)", AwardId::PotaActivator, false),
+        ])
     }
 
     fn log_changed(&self) {
@@ -641,6 +684,67 @@ mod tests {
             desk.worked().unwrap().parks.contains("US-9998"),
             "{:?}",
             desk.worked()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn awards_count_worked_and_confirmed_by_the_chosen_sources() {
+        let dir = scratch("awards");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let adif = dir.join("in.adi");
+        let rec = |call: &str, time: &str, extra: &str| {
+            format!(
+                "<CALL:{}>{call}<QSO_DATE:8>20261217<TIME_ON:6>{time}<BAND:3>20m<MODE:2>CW{extra}<EOR>\n",
+                call.len()
+            )
+        };
+        let text = [
+            "<ADIF_VER:5>3.1.4<EOH>\n".to_string(),
+            rec(
+                "K1ABC",
+                "120000",
+                "<DXCC:3>291<STATE:2>MA<CQZ:1>5<LOTW_QSL_RCVD:1>Y",
+            ),
+            rec(
+                "W1AMXY",
+                "121000",
+                "<DXCC:3>291<STATE:2>CT<CQZ:1>5<QSL_RCVD:1>R",
+            ),
+            rec(
+                "K1AMXT",
+                "122000",
+                "<DXCC:1>1<CQZ:1>4<EQSL_QSL_RCVD:1>Y<SIG:4>POTA<SIG_INFO:7>US-9998",
+            ),
+        ]
+        .concat();
+        std::fs::write(&adif, text).unwrap();
+        desk.import(&adif).unwrap();
+
+        let find =
+            |rows: &[AwardRow], name: &str| rows.iter().find(|r| r.name == name).cloned().unwrap();
+        let rows = desk.awards(&[QslSource::Card, QslSource::Lotw]).unwrap();
+        let dxcc = find(&rows, "DXCC entities");
+        assert_eq!(
+            (dxcc.worked, dxcc.confirmed, dxcc.total),
+            (2, Some(1), None)
+        );
+        let was = find(&rows, "US states (WAS)");
+        assert_eq!(
+            (was.worked, was.confirmed, was.total),
+            (2, Some(1), Some(50))
+        );
+        let parks = find(&rows, "Parks hunted (POTA)");
+        assert_eq!((parks.worked, parks.confirmed), (1, None));
+        assert_eq!(find(&rows, "Grids (all bands)").total, None);
+
+        // Counting eQSL confirms Canada too; counting nothing confirms nothing.
+        let with_eqsl = desk.awards(&QslSource::ALL).unwrap();
+        assert_eq!(find(&with_eqsl, "DXCC entities").confirmed, Some(2));
+        assert_eq!(find(&with_eqsl, "CQ zones (WAZ)").confirmed, Some(2));
+        assert_eq!(
+            find(&desk.awards(&[]).unwrap(), "DXCC entities").confirmed,
+            Some(0)
         );
         let _ = std::fs::remove_dir_all(dir);
     }

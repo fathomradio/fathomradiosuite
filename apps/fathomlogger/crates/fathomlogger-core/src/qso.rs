@@ -56,7 +56,46 @@ pub struct Qso {
     pub adif_fields: Vec<AdifField>,
 }
 
+/// Where a confirmation came from, read from the ADIF record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QslSource {
+    /// `QSL_RCVD`: a paper card.
+    Card,
+    /// `LOTW_QSL_RCVD`.
+    Lotw,
+    /// `EQSL_QSL_RCVD`.
+    Eqsl,
+}
+
+impl QslSource {
+    pub const ALL: [QslSource; 3] = [Self::Card, Self::Lotw, Self::Eqsl];
+
+    fn field(self) -> &'static str {
+        match self {
+            Self::Card => "QSL_RCVD",
+            Self::Lotw => "LOTW_QSL_RCVD",
+            Self::Eqsl => "EQSL_QSL_RCVD",
+        }
+    }
+}
+
 impl Qso {
+    /// Whether the record says this source confirmed the contact: `Y`, or
+    /// `V` (verified), in its `*_QSL_RCVD` field. Anything else, including
+    /// `R` (requested), is not a confirmation.
+    pub fn confirmed_by(&self, source: QslSource) -> bool {
+        self.adif_fields.iter().any(|f| {
+            f.name.eq_ignore_ascii_case(source.field())
+                && matches!(f.value.trim().to_ascii_uppercase().as_str(), "Y" | "V")
+        })
+    }
+
+    /// Confirmed by any of `sources`.
+    pub fn confirmed_by_any(&self, sources: &[QslSource]) -> bool {
+        sources.iter().any(|s| self.confirmed_by(*s))
+    }
+
     pub fn new(call: Callsign, qso_date: UtcDate, time_on: UtcTime) -> Self {
         Self {
             id: None,
@@ -418,6 +457,23 @@ mod tests {
         qso.grid = Some(Grid::parse("FN31").unwrap());
         qso.comment = Some("ridge trail".into());
         qso
+    }
+
+    #[test]
+    fn confirmations_come_from_the_record() {
+        let mut qso = sample();
+        assert!(!qso.confirmed_by_any(&QslSource::ALL));
+        qso.adif_fields = vec![
+            AdifField::new("qsl_rcvd", "R"),
+            AdifField::new("LOTW_QSL_RCVD", " y "),
+            AdifField::new("EQSL_QSL_RCVD", "V"),
+        ];
+        // A request is not a confirmation; case and spaces do not matter.
+        assert!(!qso.confirmed_by(QslSource::Card));
+        assert!(qso.confirmed_by(QslSource::Lotw));
+        assert!(qso.confirmed_by(QslSource::Eqsl));
+        assert!(!qso.confirmed_by_any(&[QslSource::Card]));
+        assert!(qso.confirmed_by_any(&[QslSource::Card, QslSource::Lotw]));
     }
 
     #[test]

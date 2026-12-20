@@ -42,6 +42,11 @@ export type Profile = {
   rig: string | null
 }
 
+export type QslSource = "card" | "lotw" | "eqsl"
+
+/** One line of the award dashboard. `confirmed` is null where QSLs do not apply. */
+export type AwardRow = { name: string; worked: number; confirmed: number | null; total: number | null }
+
 export type ProfilePlace = { kind: "home" } | { kind: "parks"; refs: string } | { kind: "summit"; refs: string }
 
 /** A profile change, checked by the logbook. An empty string clears a field. */
@@ -76,6 +81,8 @@ export interface Backend {
   info(): Promise<Info>
   /** Change or start the station profile. Rejects with the reason a value was refused. */
   saveProfile(edit: ProfileEdit): Promise<Info>
+  /** Award progress from the whole log, counting confirmations from `sources`. */
+  awards(sources: QslSource[]): Promise<AwardRow[]>
   check(line: EntryFields): Promise<Check>
   log(line: EntryFields, confirmDupe: boolean): Promise<Logged>
   search(query: string, limit?: number): Promise<Row[]>
@@ -113,6 +120,7 @@ async function tauriBackend(): Promise<Backend> {
     preview: false,
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
+    awards: (sources) => invoke("awards", { sources }),
     check: (line) => invoke("check_entry", { line }),
     log: (line, confirmDupe) => invoke("log_entry", { line, confirmDupe }),
     search: (query, limit) => invoke("search_log", { query, limit }),

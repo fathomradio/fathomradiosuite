@@ -42,7 +42,7 @@ pub use handoff::{
     RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
 };
 pub use mode::Mode;
-pub use qso::{Qso, QsoId};
+pub use qso::{QslSource, Qso, QsoId};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use search::search_tokens;
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
