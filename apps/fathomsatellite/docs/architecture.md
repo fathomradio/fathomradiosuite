@@ -53,6 +53,20 @@ Start with a recorded pass and a simulated rotator. Progress from preview to exp
 
 The station owner checks antenna sharing, slew limits, cable wrap, end stops and lease expiration. A pass alert, approaching acquisition or clicking a map marker cannot authorize motion or transmission. Clock jumps, stale elements, owner loss, local stop and pass end invalidate armed actions. Stop motion safely, release the lease and require fresh approval. Test all transitions against a fake station before connecting equipment.
 
+## Receive tracking
+
+`ReceiveTracker` turns a prediction into receive-only requests for the station owner: `Point` the antenna and `TuneReceiver` to the predicted downlink (`heard_hz`), then `Stop` and `Release` the lease. It never asks for an uplink or transmission. It holds no clock or connection. On every `tick`, the caller passes UTC, a monotonic clock, the clock's known uncertainty, whether the owner is connected, and the time of the rotator's last position report.
+
+| Step | Rule |
+| --- | --- |
+| Arm | Needs an operator `Approval` for this satellite's pass that has not armed before, a `Lease` lasting past LOS, elements neither stale nor future-dated, a clock uncertainty known and within the limit (1 s by default), and the owner connected. A refusal changes nothing. |
+| Wait | Nothing is requested before AOS. The station is still watched, so a loss while armed stops it too. |
+| Track | From AOS, point when the target has moved a step (1° by default) and inside the antenna's azimuth and elevation limits. Retune when the downlink has moved a step (10 Hz). Tuning continues while the target is outside the pointing limits. |
+| Stop | Owner lost, UTC stepping more than 2 s against the monotonic clock, the clock untrusted, the elements going stale, rotator telemetry older than 10 s while tracking, a propagation failure, a local stop, a revoked lease, or LOS. Each sends `Stop` and `Release` once. |
+| After | Nothing resumes, whatever the conditions. Tracking again needs a new approval. |
+
+Tests run the tracker through the 2008 ISS pass over FN31 with a simulated station, and stop it once for each cause.
+
 ## Verification strategy
 
 Keep deterministic fixtures for invalid intervals, exact acquisition and loss, overlapping passes, Doppler sign and overflow. Add independently sourced orbital reference vectors, high-latitude observers, date-line crossings, grazing passes, continuous visibility, stale clocks and recorded equipment replies as the corresponding modules land. Report simulated and on-air results separately.
