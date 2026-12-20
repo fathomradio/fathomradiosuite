@@ -1,16 +1,18 @@
 use fathomsatellite_core::{
     downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
-    Observer, Pass, PassEnd, PassStart, Predictor, SearchOptions, Transponder,
+    Observer, Pass, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
 };
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
   fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
-  fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS]
+  fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS] [--publish [127.0.0.1:7311]]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
 
 ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
+passes --publish sends each pass to fathom-stationd on loopback as a
+predicted map observation. Nothing is tuned or pointed.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
 downlink high to low for an inverting transponder.";
 
@@ -41,9 +43,26 @@ fn run(args: &[String]) -> Result<(), String> {
 fn passes(args: &[String]) -> Result<(), String> {
     let mut positional = Vec::new();
     let mut clock = None;
-    let mut iter = args.iter();
+    let mut publish = None;
+    let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
-        if arg == "--clock-uncertainty" {
+        if arg == "--publish" {
+            let addr = match iter.peek() {
+                Some(a) if !a.starts_with("--") => {
+                    let a = iter.next().expect("peeked");
+                    a.parse::<std::net::SocketAddr>()
+                        .map_err(|_| format!("--publish: {a} is not an address"))?
+                }
+                _ => std::net::SocketAddr::from((
+                    std::net::Ipv4Addr::LOCALHOST,
+                    fathom_ipc::DEFAULT_PORT,
+                )),
+            };
+            if !addr.ip().is_loopback() {
+                return Err(format!("--publish: {addr} is not loopback"));
+            }
+            publish = Some(addr);
+        } else if arg == "--clock-uncertainty" {
             let value = iter.next().ok_or("--clock-uncertainty needs seconds")?;
             let seconds: f64 = value.parse().map_err(|_| "invalid clock uncertainty")?;
             if !seconds.is_finite() || seconds < 0.0 {
@@ -84,6 +103,7 @@ fn passes(args: &[String]) -> Result<(), String> {
     let start = start as f64;
     let end = start + hours * 3600.0;
     let mut lines = Vec::new();
+    let mut notices = Vec::new();
     for set in sets {
         let label = format!("{} {}", set.name().unwrap_or("unnamed"), set.catalog_id());
         let predictor = Predictor::new(set).map_err(|err| format!("{label}: {err}"))?;
@@ -95,6 +115,9 @@ fn passes(args: &[String]) -> Result<(), String> {
             lines.push(format!("  warning: {warning}"));
         }
         for pass in &search.passes {
+            if publish.is_some() {
+                notices.push(pass_notice(&predictor, set_name(&label), pass)?);
+            }
             let begin = match pass.start {
                 PassStart::Acquired(t) => format!("AOS {}", utc(t)),
                 PassStart::AlreadyVisible(t) => format!("visible at {}", utc(t)),
@@ -114,7 +137,78 @@ fn passes(args: &[String]) -> Result<(), String> {
         }
     }
     println!("{}", lines.join("\n"));
+    if let Some(addr) = publish {
+        println!("{}", publish_notices(addr, notices)?);
+    }
     Ok(())
+}
+
+/// The name part of `NAME CATALOG`.
+fn set_name(label: &str) -> &str {
+    label.rsplit_once(' ').map_or(label, |(name, _)| name)
+}
+
+/// A predicted pass for FathomMap: the point below the satellite at the
+/// highest elevation, at that time. The ID names the satellite and the
+/// acquisition second, so publishing the same search again replaces it.
+fn pass_notice(
+    predictor: &Predictor,
+    name: &str,
+    pass: &PredictedPass,
+) -> Result<fathom_ipc::MapNotice, String> {
+    let begin = match pass.start {
+        PassStart::Acquired(t) | PassStart::AlreadyVisible(t) => t,
+    };
+    let sub = predictor
+        .ground_track(pass.peak_utc, pass.peak_utc, 1.0)
+        .map_err(|e| format!("{name}: {e:?}"))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("{name}: no point at the peak"))?;
+    Ok(fathom_ipc::MapNotice {
+        event_id: format!("pass:{}:{}", pass.catalog_id, begin.round() as i64),
+        layer: "satellite".into(),
+        label: format!("{name} max {:.0}°", pass.peak.elevation_deg),
+        utc_ms: Some((pass.peak_utc * 1000.0).round() as i64),
+        lat: Some(sub.ground.latitude_deg),
+        lon: Some(sub.ground.longitude_deg),
+        precision_km: None,
+        locator: String::new(),
+        freq_hz: None,
+        predicted: true,
+        source: "fathomsatellite".into(),
+    })
+}
+
+/// Send the notices to the station. A station that is not running is not
+/// an error: the predictions are already printed.
+fn publish_notices(
+    addr: std::net::SocketAddr,
+    notices: Vec<fathom_ipc::MapNotice>,
+) -> Result<String, String> {
+    let options = fathom_ipc::ConnectOptions {
+        addr,
+        peer: fathom_ipc::SuitePeer::FathomSatellite,
+        version: env!("CARGO_PKG_VERSION").into(),
+        client: "fathomsatellite".into(),
+        timeout: std::time::Duration::from_secs(2),
+    };
+    let mut session = match fathom_ipc::open(&options).map_err(|e| e.to_string())? {
+        fathom_ipc::StationLink::Live(session) => session,
+        fathom_ipc::StationLink::Standalone { reason } => {
+            return Ok(format!("not published: {reason}"))
+        }
+    };
+    let count = notices.len();
+    for observation in notices {
+        if let Some(problem) = observation.problem() {
+            return Err(problem.into());
+        }
+        session
+            .send(&fathom_ipc::SuiteEvent::MapObservation { observation })
+            .map_err(|e| format!("station at {addr}: {e}"))?;
+    }
+    Ok(format!("published {count} passes to the station at {addr}"))
 }
 
 /// Ground frequencies through the first pass in the window, holding
