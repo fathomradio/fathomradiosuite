@@ -2,6 +2,7 @@ import "./styles.css"
 
 export * from "./coastline.ts"
 export * from "./geo.ts"
+export * from "./moon.ts"
 export * from "./overlays.ts"
 export * from "./projection.ts"
 export * from "./stations.ts"
