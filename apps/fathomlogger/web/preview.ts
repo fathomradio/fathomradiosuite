@@ -439,6 +439,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return groups.sort((a, b) => at(a[0]) - at(b[0])).map((g) => g.map(plain))
     },
     importAdif: async () => "Import works in the window, not the preview",
+    importCabrillo: async () => "Cabrillo import works in the window, not the preview",
     exportAdif: async () => "Export works in the window, not the preview",
     busView: async () => bus,
     async onBus(listen) {

@@ -123,6 +123,7 @@ export function App({ backend }: { backend: Backend }) {
   const [scpPath, setScpPath] = useState<string | null>(() => localStorage.getItem(SCP_KEY))
   const [historyPath, setHistoryPath] = useState<string | null>(() => localStorage.getItem(HISTORY_KEY))
   const aidsSeq = useRef(0)
+  const [digitalMode, setDigitalMode] = useState("")
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
@@ -777,6 +778,21 @@ export function App({ backend }: { backend: Backend }) {
               variant="outline"
               onClick={async () => {
                 try {
+                  const said = await backend.importCabrillo(digitalMode || null)
+                  if (said) setStatus(said)
+                  refresh("")
+                } catch (e) {
+                  setStatus(String(e))
+                }
+              }}
+            >
+              Import Cabrillo…
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
                   const said = await backend.exportAdif()
                   if (said) setStatus(said)
                 } catch (e) {
@@ -804,6 +820,15 @@ export function App({ backend }: { backend: Backend }) {
           ) : (
             <p className="mb-6 text-sm text-muted">None. Deleted contacts stay in the logbook file until restored.</p>
           )}
+          <label className="mb-2 flex items-center gap-2 text-xs text-muted">
+            Cabrillo DG lines are
+            <select aria-label="Mode for Cabrillo DG lines" className={cn(FIELD, "h-7 font-sans")} value={digitalMode} onChange={(e) => setDigitalMode(e.target.value)}>
+              <option value="">not imported (ask)</option>
+              {["FT8", "FT4", "PSK", "OLIVIA", "MSK144"].map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
           <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
         </Layer>
       )}

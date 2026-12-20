@@ -1059,8 +1059,39 @@ impl Desk {
             )
         })?;
         let differ = self.logbook.add_user_defs(&adif.user_defs()).map_err(err)?;
+        let mut text = self.store_imported(&qsos)?;
+        if !differ.is_empty() {
+            text.push_str(&format!(
+                ". Kept the earlier declaration of {}",
+                differ.join(", ")
+            ));
+        }
+        Ok(text)
+    }
+
+    /// Import a Cabrillo log. `digital` is the ADIF mode for `DG` lines,
+    /// which do not say which digital mode they were. Contacts already in
+    /// the log, by the same fingerprint as an ADIF import, are not added
+    /// twice; a line that cannot be read refuses the whole file.
+    pub fn import_cabrillo(&self, file: &Path, digital: Option<&str>) -> Result<String, String> {
+        let _changed = self.writing();
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let log = fathomlogger_adif::read_cabrillo(&text, digital)
+            .map_err(|e| format!("{e}, so nothing was imported"))?;
+        let mut said = self.store_imported(&log.qsos)?;
+        if let Some(contest) = &log.contest {
+            said.push_str(&format!(" for {contest}"));
+        }
+        if log.excluded > 0 {
+            said.push_str(&format!(". Left out {} X-QSO lines", log.excluded));
+        }
+        Ok(said)
+    }
+
+    /// Store imported contacts once each and say what happened.
+    fn store_imported(&self, qsos: &[Qso]) -> Result<String, String> {
         let (mut new, mut same, mut filled, mut held) = (0, 0, 0, 0);
-        for qso in &qsos {
+        for qso in qsos {
             match self
                 .logbook
                 .insert_qso_once(&SourceKey::fingerprint(qso), qso)
@@ -1081,12 +1112,6 @@ impl Desk {
         }
         if held > 0 {
             text.push_str(&format!(", {held} held for review"));
-        }
-        if !differ.is_empty() {
-            text.push_str(&format!(
-                ". Kept the earlier declaration of {}",
-                differ.join(", ")
-            ));
         }
         Ok(text)
     }
@@ -1761,6 +1786,38 @@ mod tests {
             ["W1AMXY"],
             "the old file stays"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cabrillo_log_imports_once() {
+        let dir = scratch("cabrillo-in");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let file = dir.join("sprint.log");
+        std::fs::write(
+            &file,
+            "START-OF-LOG: 3.0\nCONTEST: TEST-SPRINT\nCALLSIGN: N0CALL\n\
+             QSO: 14025 CW 2026-12-17 1944 N0CALL 599 1 K1ABC 579 MA\n\
+             QSO: 14030 DG 2026-12-17 1950 N0CALL FN31 W1AMXY FN42\n\
+             X-QSO: 14030 CW 2026-12-17 1955 N0CALL 599 3 K1AMXT 599 NH\nEND-OF-LOG:\n",
+        )
+        .unwrap();
+        let refused = desk.import_cabrillo(&file, None).unwrap_err();
+        assert!(refused.contains("nothing was imported"), "{refused}");
+        assert!(desk.search("", 10).unwrap().is_empty());
+
+        let said = desk.import_cabrillo(&file, Some("FT8")).unwrap();
+        assert_eq!(
+            said,
+            "Imported 2 contacts: 2 new, 0 already in the log for TEST-SPRINT. Left out 1 X-QSO lines"
+        );
+        let again = desk.import_cabrillo(&file, Some("FT8")).unwrap();
+        assert!(again.contains("0 new, 2 already in the log"), "{again}");
+        let rows = desk.search("", 10).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .any(|r| r.mode == "FT8" && r.exchange_rcvd == "FN42"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

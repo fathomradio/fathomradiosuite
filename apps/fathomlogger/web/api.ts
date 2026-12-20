@@ -226,6 +226,8 @@ export interface Backend {
   /** Groups of contacts with the same call, band and mode within `minutes`. */
   findDuplicates(minutes: number): Promise<Row[][]>
   importAdif(): Promise<string | null>
+  /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
+  importCabrillo(digital: string | null): Promise<string | null>
   exportAdif(): Promise<string | null>
   /** The station bus as the shell sees it now. */
   busView(): Promise<BusView>
@@ -287,6 +289,10 @@ async function tauriBackend(): Promise<Backend> {
     async importAdif() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("import_adif", { path }) : null
+    },
+    async importCabrillo(digital) {
+      const path = await dialog.open({ multiple: false, directory: false, filters: [{ name: "Cabrillo", extensions: ["log", "cbr", "txt"] }] })
+      return typeof path === "string" ? invoke("import_cabrillo", { path, digital }) : null
     },
     async exportAdif() {
       const path = await dialog.save({ defaultPath: "fathomlogger.adi", filters: adif })

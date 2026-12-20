@@ -53,7 +53,7 @@ crates/fathomlogger-awards   DXCC, WAS, VUCC, WAZ, IOTA, POTA
 crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
-crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, validate
+crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, from-cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract
 ```
 
@@ -82,6 +82,7 @@ cargo run -p fathomlogger-cli -- search log.sqlite N0CALL
 cargo run -p fathomlogger-cli -- export log.sqlite backup.adi
 cargo run -p fathomlogger-cli -- check-adif log.adi
 cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST --operator SINGLE-OP --band ALL --power LOW
+cargo run -p fathomlogger-cli -- from-cabrillo contest.log --digital FT8 > contest.adi
 ```
 
 `cargo deny check` enforces the license list in [deny.toml](deny.toml) when cargo-deny is installed. New dependencies must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, or the Unicode data licenses named there.

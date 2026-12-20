@@ -176,6 +176,19 @@ fn load_call_files(
 }
 
 #[tauri::command]
+fn import_cabrillo(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    path: PathBuf,
+    digital: Option<String>,
+) -> Result<String, String> {
+    let said = desk.import_cabrillo(&path, digital.as_deref());
+    renew_needs(&app, &desk, &link);
+    said
+}
+
+#[tauri::command]
 fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
     desk.deleted_contacts(RECENT)
 }
@@ -310,6 +323,7 @@ fn main() {
             delete_contact,
             restore_contact,
             deleted_contacts,
+            import_cabrillo,
             call_aids,
             load_call_files,
             correct_contacts,

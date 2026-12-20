@@ -67,9 +67,31 @@ fn run(args: Vec<String>) -> Result<String, String> {
             Ok(format!("records: {}", qsos.len()))
         }
         Some("cabrillo") => cabrillo(iter.collect()),
+        Some("from-cabrillo") => from_cabrillo(iter.collect()),
         Some("validate") => validate(iter.collect()),
         Some(other) => Err(format!("unknown command `{other}`\n{}", help())),
     }
+}
+
+/// A Cabrillo log as ADIF on standard output.
+fn from_cabrillo(args: Vec<String>) -> Result<String, String> {
+    let usage = "usage: fathomlogger from-cabrillo FILE [--digital MODE]";
+    let mut path = None;
+    let mut digital = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--digital" => digital = Some(args.next().ok_or(usage)?),
+            _ if path.is_none() => path = Some(arg),
+            _ => return Err(usage.into()),
+        }
+    }
+    let path = path.ok_or(usage)?;
+    let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+    let log = fathomlogger_adif::read_cabrillo(&text, digital.as_deref())?;
+    Ok(fathomlogger_adif::write(
+        &fathomlogger_adif::AdifFile::export(&log.qsos, env!("CARGO_PKG_VERSION"), &[]),
+    ))
 }
 
 fn cabrillo(args: Vec<String>) -> Result<String, String> {
@@ -77,7 +99,10 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         .first()
         .filter(|arg| !arg.starts_with("--"))
         .cloned()
-        .ok_or("usage: fathomlogger cabrillo FILE --call CALL --contest CONTEST")?;
+        .ok_or(
+            "usage: fathomlogger from-cabrillo FILE [--digital MODE]
+fathomlogger cabrillo FILE --call CALL --contest CONTEST",
+        )?;
     let flags = parse_flags(
         &args[1..],
         &[
@@ -308,6 +333,22 @@ mod tests {
         assert!(!cabrillo.contains("CLAIMED-SCORE:"));
         assert!(cabrillo.contains("CATEGORY-POWER: HIGH"));
         assert!(cabrillo.contains("QSO: 14025 CW 2026-12-17 1944 N0CALL 599 001 K1AMXT 599 002"));
+
+        // The Cabrillo log reads back as the same contact in ADIF.
+        let log = path.with_extension("log");
+        fs::write(&log, &cabrillo).unwrap();
+        let adif = run(vec!["from-cabrillo".into(), log.display().to_string()]).unwrap();
+        let back = fathomlogger_adif::parse(&adif).unwrap().qsos().unwrap();
+        assert_eq!(back.len(), 1);
+        assert_eq!(
+            (
+                back[0].call.as_str(),
+                back[0].stx.as_deref(),
+                back[0].srx.as_deref()
+            ),
+            ("K1AMXT", Some("001"), Some("002"))
+        );
+        let _ = fs::remove_file(log);
         let _ = fs::remove_file(path);
     }
 
