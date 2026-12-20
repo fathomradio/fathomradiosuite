@@ -19,7 +19,7 @@ pub mod kiss;
 
 use std::collections::VecDeque;
 
-pub use aprs::{Aprs, AprsError, Message, Position};
+pub use aprs::{parse_frame, Aprs, AprsError, Message, Position};
 pub use ax25::{Address, Ax25Error, Frame, Kind};
 pub use kiss::{KissDecoder, KissFrame};
 
@@ -83,7 +83,9 @@ impl Receiver {
             error,
         })?;
         let duplicate = self.seen(&frame, now_ms);
-        let aprs = frame.is_ui_text().then(|| aprs::parse(&frame.info));
+        let aprs = frame
+            .is_ui_text()
+            .then(|| aprs::parse_frame(&frame.dest.call, &frame.info));
         Ok(Report {
             heard_at_ms: now_ms,
             port: k.port,

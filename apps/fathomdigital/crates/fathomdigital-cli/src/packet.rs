@@ -10,7 +10,7 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathomdigital_modes::packet::aprs::maidenhead;
-use fathomdigital_modes::packet::{Aprs, Message, Receiver, Report, Unreadable};
+use fathomdigital_modes::packet::{Aprs, Message, Position, Receiver, Report, Unreadable};
 use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
 
 pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N]\n";
@@ -140,26 +140,23 @@ pub fn describe(r: &Report) -> String {
         Some(Err(e)) => {
             let _ = write!(line, "APRS not readable: {e}");
         }
-        Some(Ok(Aprs::Position(p))) => {
-            let _ = write!(
-                line,
-                "position {:.5} {:.5} {} ±{} m symbol {}{}",
-                p.lat,
-                p.lon,
-                maidenhead(p.lat, p.lon),
-                if p.precision_m < 1.0 {
-                    format!("{:.1}", p.precision_m)
-                } else {
-                    format!("{:.0}", p.precision_m)
-                },
-                p.symbol.0,
-                p.symbol.1
-            );
-            if let Some(t) = &p.timestamp {
-                let _ = write!(line, " at {t}");
+        Some(Ok(Aprs::Position(p))) => write_position(&mut line, p),
+        Some(Ok(Aprs::MicE {
+            position,
+            status,
+            speed_knots,
+            course_deg,
+        })) => {
+            let mut position = position.clone();
+            let comment = std::mem::take(&mut position.comment);
+            let _ = write!(line, "Mic-E {status} ");
+            write_position(&mut line, &position);
+            let _ = write!(line, " {speed_knots} kn");
+            if let Some(c) = course_deg {
+                let _ = write!(line, " course {c}");
             }
-            if !p.comment.is_empty() {
-                let _ = write!(line, " {:?}", p.comment);
+            if !comment.is_empty() {
+                let _ = write!(line, " {comment:?}");
             }
         }
         Some(Ok(Aprs::Status { text, .. })) => {
@@ -196,4 +193,27 @@ fn now_ms() -> i64 {
 
 fn io_err(e: io::Error) -> String {
     e.to_string()
+}
+
+fn write_position(line: &mut String, p: &Position) {
+    let _ = write!(
+        line,
+        "position {:.5} {:.5} {} ±{} m symbol {}{}",
+        p.lat,
+        p.lon,
+        maidenhead(p.lat, p.lon),
+        if p.precision_m < 1.0 {
+            format!("{:.1}", p.precision_m)
+        } else {
+            format!("{:.0}", p.precision_m)
+        },
+        p.symbol.0,
+        p.symbol.1
+    );
+    if let Some(t) = &p.timestamp {
+        let _ = write!(line, " at {t}");
+    }
+    if !p.comment.is_empty() {
+        let _ = write!(line, " {:?}", p.comment);
+    }
 }

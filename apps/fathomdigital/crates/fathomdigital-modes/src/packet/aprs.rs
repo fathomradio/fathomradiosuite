@@ -4,7 +4,8 @@
 //! The first byte of the information field is the data type. This module
 //! reads positions (uncompressed, with position ambiguity, and compressed),
 //! status reports and messages, including acknowledgements and rejections.
-//! Mic-E, objects, items, raw NMEA and third-party traffic are recognised and
+//! Mic-E positions are decoded by [`parse_frame`], which also reads the
+//! destination address that carries their latitude. Objects, items, raw NMEA and third-party traffic are recognised and
 //! reported as not yet decoded, so the station still appears in a list
 //! without a position.
 
@@ -42,6 +43,15 @@ pub enum Aprs {
         text: String,
     },
     Message(Message),
+    /// A Mic-E report: position, the sender's status message and motion.
+    MicE {
+        position: Position,
+        /// Standard or custom Mic-E message, such as `En Route`.
+        status: &'static str,
+        speed_knots: u16,
+        /// `None` when the sender reports no course.
+        course_deg: Option<u16>,
+    },
     /// A known data type this module does not decode yet.
     NotDecoded {
         kind: &'static str,
@@ -134,6 +144,147 @@ pub fn parse(info: &[u8]) -> Result<Aprs, AprsError> {
             kind: "third-party",
         },
         other => Aprs::Other { data_type: other },
+    })
+}
+
+/// Decode an information field with the AX.25 destination call (without
+/// SSID), which Mic-E needs. Other data types read as [`parse`].
+pub fn parse_frame(dest: &str, info: &[u8]) -> Result<Aprs, AprsError> {
+    match info.first() {
+        Some(b'`' | b'\'') if info.is_ascii() => mic_e(dest, info),
+        _ => parse(info),
+    }
+}
+
+const STANDARD_MESSAGES: [&str; 8] = [
+    "Emergency",
+    "Priority",
+    "Special",
+    "Committed",
+    "Returning",
+    "In Service",
+    "En Route",
+    "Off Duty",
+];
+const CUSTOM_MESSAGES: [&str; 8] = [
+    "Emergency",
+    "Custom-6",
+    "Custom-5",
+    "Custom-4",
+    "Custom-3",
+    "Custom-2",
+    "Custom-1",
+    "Custom-0",
+];
+
+/// Mic-E (chapter 10): latitude, message bits, hemisphere and longitude
+/// offset in the destination; longitude, speed, course and symbol in the
+/// first eight bytes after the data type.
+fn mic_e(dest: &str, info: &[u8]) -> Result<Aprs, AprsError> {
+    let d = dest.as_bytes();
+    if d.len() != 6 {
+        return Err(AprsError::Malformed("Mic-E destination"));
+    }
+    if info.len() < 9 {
+        return Err(AprsError::Truncated);
+    }
+    let bad = AprsError::Malformed("Mic-E destination");
+    // (digit or blank, message bit: 0 none, 1 standard, 2 custom, flag set)
+    let mut lat = String::with_capacity(8);
+    let (mut standard, mut custom, mut bits, mut flags) = (false, false, 0usize, [false; 3]);
+    for (i, &c) in d.iter().enumerate() {
+        let (digit, kind) = match c {
+            b'0'..=b'9' => (c, 0),
+            b'L' => (b' ', 0),
+            b'P'..=b'Y' => (c - b'P' + b'0', 1),
+            b'Z' => (b' ', 1),
+            b'A'..=b'J' if i < 3 => (c - b'A' + b'0', 2),
+            b'K' if i < 3 => (b' ', 2),
+            _ => return Err(bad),
+        };
+        if i < 3 {
+            bits = bits << 1 | usize::from(kind != 0);
+            standard |= kind == 1;
+            custom |= kind == 2;
+        } else {
+            flags[i - 3] = kind != 0;
+        }
+        if i == 4 {
+            lat.push('.');
+        }
+        lat.push(char::from(digit));
+    }
+    let [north, offset, west] = flags;
+    lat.push(if north { 'N' } else { 'S' });
+    let ambiguity = ambiguity_of(&lat)?;
+    let lat = degrees(&lat, 2, ambiguity, b'N', b'S', 90.0)?;
+
+    let v = |i: usize| {
+        u16::from(info[i])
+            .checked_sub(28)
+            .ok_or(AprsError::Malformed("Mic-E longitude"))
+    };
+    let mut deg = v(1)? + if offset { 100 } else { 0 };
+    if (180..=189).contains(&deg) {
+        deg -= 80;
+    } else if (190..=199).contains(&deg) {
+        deg -= 190;
+    }
+    let mut min = v(2)?;
+    if min >= 60 {
+        min -= 60;
+    }
+    let hundredths = v(3)?;
+    if deg > 179 || hundredths > 99 {
+        return Err(AprsError::Malformed("Mic-E longitude"));
+    }
+    let mut lon: Vec<u8> = format!(
+        "{deg:03}{min:02}.{hundredths:02}{}",
+        if west { 'W' } else { 'E' }
+    )
+    .into_bytes();
+    for &i in &[7, 6, 4, 3][..usize::from(ambiguity)] {
+        lon[i] = b' ';
+    }
+    let lon = degrees(
+        std::str::from_utf8(&lon).map_err(|_| AprsError::NotText)?,
+        3,
+        ambiguity,
+        b'E',
+        b'W',
+        180.0,
+    )?;
+
+    let (sp, dc, se) = (v(4)?, v(5)?, v(6)?);
+    let mut speed = sp * 10 + dc / 10;
+    if speed >= 800 {
+        speed -= 800;
+    }
+    let mut course = (dc % 10) * 100 + se;
+    if course >= 400 {
+        course -= 400;
+    }
+    let status = match (standard, custom) {
+        (true, true) => "Unknown",
+        (false, true) => CUSTOM_MESSAGES[bits],
+        _ => STANDARD_MESSAGES[bits],
+    };
+    let resolution_min = [0.01, 0.1, 1.0, 10.0, 60.0][usize::from(ambiguity)];
+    Ok(Aprs::MicE {
+        position: Position {
+            lat,
+            lon,
+            symbol: (char::from(info[8]), char::from(info[7])),
+            precision_m: resolution_min * METRES_PER_MINUTE / 2.0,
+            ambiguity,
+            compressed: false,
+            messaging: false,
+            timestamp: None,
+            comment: String::from_utf8_lossy(&info[9..]).into_owned(),
+        },
+        status,
+        speed_knots: speed,
+        course_deg: (1..=360).contains(&course).then_some(course),
     })
 }
 
@@ -493,9 +644,83 @@ mod tests {
     #[test]
     fn other_data_types_are_named_not_guessed() {
         assert_eq!(parse(b"`abc").unwrap(), Aprs::NotDecoded { kind: "Mic-E" });
+        assert_eq!(
+            parse_frame("APZ001", b";OBJ").unwrap(),
+            Aprs::NotDecoded { kind: "object" }
+        );
         assert_eq!(parse(b";OBJ").unwrap(), Aprs::NotDecoded { kind: "object" });
         assert_eq!(parse(b"Tx").unwrap(), Aprs::Other { data_type: 'T' });
         assert_eq!(parse(b""), Err(AprsError::NotText));
         assert_eq!(parse(&[b'>', 0xC3]), Err(AprsError::NotText));
+    }
+
+    #[test]
+    fn mic_e_position_message_and_motion() {
+        // 41 34.50N 072 45.75W, En Route, 36 kn, course 270, symbol />.
+        let Aprs::MicE {
+            position: p,
+            status,
+            speed_knots,
+            course_deg,
+        } = parse_frame("TQ3T5P", b"`dIgoZb>/mobile").unwrap()
+        else {
+            panic!()
+        };
+        assert!((p.lat - 41.575).abs() < 1e-9);
+        assert!((p.lon + 72.7625).abs() < 1e-9);
+        assert_eq!(
+            (status, speed_knots, course_deg),
+            ("En Route", 36, Some(270))
+        );
+        assert_eq!(p.symbol, ('/', '>'));
+        assert_eq!(p.comment, "mobile");
+    }
+
+    #[test]
+    fn mic_e_hemispheres_offset_and_messages() {
+        // 33 51.00S 151 12.00E: south, +100 offset, east; all bits clear.
+        let Aprs::MicE {
+            position: p,
+            status,
+            course_deg,
+            ..
+        } = parse_frame("3351P0", b"`O(\x1c\x1c\x1c\x1c>/").unwrap()
+        else {
+            panic!()
+        };
+        assert!((p.lat + 33.85).abs() < 1e-9);
+        assert!((p.lon - 151.2).abs() < 1e-9);
+        assert_eq!((status, course_deg), ("Emergency", None));
+        // Custom bits, and a mix of custom and standard.
+        let status = |dest| match parse_frame(dest, b"`dIg\x1c\x1c\x1c>/").unwrap() {
+            Aprs::MicE { status, .. } => status,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(status("EBDT5P"), "Custom-0");
+        assert_eq!(status("TB3T5P"), "Unknown");
+        assert_eq!(status("PPPT5P"), "Off Duty");
+    }
+
+    #[test]
+    fn mic_e_ambiguity_and_errors() {
+        let Aprs::MicE { position: p, .. } = parse_frame("TQ3TLZ", b"`dIgoZb>/").unwrap() else {
+            panic!()
+        };
+        assert_eq!(p.ambiguity, 2);
+        assert!((p.lat - (41.0 + 34.5 / 60.0)).abs() < 1e-9);
+        assert!((p.lon + (72.0 + 45.5 / 60.0)).abs() < 1e-9);
+        assert_eq!(
+            parse_frame("TQ3T5", b"`dIgoZb>/"),
+            Err(AprsError::Malformed("Mic-E destination"))
+        );
+        assert_eq!(
+            parse_frame("TQ3A5P", b"`dIgoZb>/"),
+            Err(AprsError::Malformed("Mic-E destination"))
+        );
+        assert_eq!(parse_frame("TQ3T5P", b"`dIgo"), Err(AprsError::Truncated));
+        assert_eq!(
+            parse_frame("TQZT5P", b"`dIgoZb>/"),
+            Err(AprsError::Malformed("latitude"))
+        );
     }
 }
