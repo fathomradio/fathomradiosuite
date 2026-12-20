@@ -121,7 +121,7 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         category_operator,
         category_band,
         category_power,
-        category_mode: category_mode(&qsos),
+        category_mode: fathomlogger_adif::category_mode(&qsos),
         claimed_score,
         operators: flags.get("--operators").copied(),
         grid: grid.as_ref().map(fathomlogger_core::Grid::as_str),
@@ -129,24 +129,6 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
         qsos: &qsos,
     })
-}
-
-fn category_mode(qsos: &[Qso]) -> &'static str {
-    let mut modes = qsos
-        .iter()
-        .filter_map(|q| q.mode.as_ref())
-        .map(|mode| match mode.cabrillo() {
-            "PH" => "SSB",
-            "RY" => "RTTY",
-            "DG" => "DIGITAL",
-            other => other,
-        });
-    let first = modes.next().unwrap_or("MIXED");
-    if modes.all(|mode| mode == first) {
-        first
-    } else {
-        "MIXED"
-    }
 }
 
 fn validate(args: Vec<String>) -> Result<String, String> {
@@ -288,10 +270,10 @@ mod tests {
         )
         .unwrap();
         let mut qsos = file.qsos().unwrap();
-        assert_eq!(category_mode(&qsos), "CW");
+        assert_eq!(fathomlogger_adif::category_mode(&qsos), "CW");
         qsos.push(qsos[0].clone());
         qsos[1].mode = Some(Mode::Ssb);
-        assert_eq!(category_mode(&qsos), "MIXED");
+        assert_eq!(fathomlogger_adif::category_mode(&qsos), "MIXED");
     }
 
     #[test]

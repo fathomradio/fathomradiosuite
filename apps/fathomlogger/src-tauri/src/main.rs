@@ -18,7 +18,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
-use desk::{AwardBoard, Check, Desk, Info, Logged, Row};
+use desk::{AwardBoard, CabrilloHeader, Check, ContestSetup, ContestView, Desk, Info, Logged, Row};
 
 /// Rows the log table shows when nothing is searched.
 const RECENT: usize = 200;
@@ -61,8 +61,27 @@ fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<AwardBo
 }
 
 #[tauri::command]
-fn check_entry(desk: State<'_, Arc<Desk>>, line: EntryLine) -> Result<Check, String> {
-    desk.check(&line, desk::now())
+fn check_entry(
+    desk: State<'_, Arc<Desk>>,
+    line: EntryLine,
+    contest: Option<ContestSetup>,
+) -> Result<Check, String> {
+    desk.check_in(&line, desk::now(), contest.as_ref())
+}
+
+#[tauri::command]
+fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<ContestView, String> {
+    desk.contest(&setup)
+}
+
+#[tauri::command]
+fn export_cabrillo(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    header: CabrilloHeader,
+    path: PathBuf,
+) -> Result<String, String> {
+    desk.export_cabrillo(&setup, &header, &path)
 }
 
 #[tauri::command]
@@ -72,8 +91,9 @@ fn log_entry(
     link: State<'_, Link>,
     line: EntryLine,
     confirm_dupe: bool,
+    contest: Option<ContestSetup>,
 ) -> Result<Logged, String> {
-    let logged = desk.log(&line, confirm_dupe, desk::now());
+    let logged = desk.log_in(&line, confirm_dupe, desk::now(), contest.as_ref());
     renew_needs(&app, &desk, &link);
     logged
 }
@@ -199,6 +219,8 @@ fn main() {
             logbook_info,
             save_profile,
             awards,
+            contest_score,
+            export_cabrillo,
             check_entry,
             log_entry,
             search_log,

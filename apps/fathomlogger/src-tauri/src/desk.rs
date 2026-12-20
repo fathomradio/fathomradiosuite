@@ -8,15 +8,16 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
+use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle,
-    ProfileEdit, QslSource, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
-    DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, ContestRules, ContestSession,
+    EntryLine, LogbookHandle, Multiplier, ProfileEdit, QslSource, Qso, Saved, SourceKey,
+    StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The dashboard's awards, in order, and whether QSLs confirm them. POTA
 /// credit comes from log uploads rather than QSLs.
@@ -39,6 +40,85 @@ pub struct Desk {
     /// What the log has worked, for marking spots needed. Cleared whenever a
     /// contact is stored, rebuilt on the next read.
     worked: Mutex<Option<WorkedSet>>,
+    /// The contest session last asked for, with its contacts. Cleared with
+    /// the worked cache.
+    contest: Mutex<Option<(ContestSetup, ContestSession)>>,
+}
+
+/// The contest the window is logging, as the operator set it up. The
+/// session is the contacts carrying `id` as their `CONTEST_ID` from `since`
+/// on, so last year's running of the same contest stays out.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContestSetup {
+    /// The ADIF `CONTEST_ID`, such as `ARRL-SS-CW`.
+    pub id: String,
+    pub points: u32,
+    pub multiplier: Multiplier,
+    /// First UTC day, `2026-12-20` or `20261220`. None counts every year.
+    pub since: Option<String>,
+}
+
+impl ContestSetup {
+    fn id(&self) -> Result<String, String> {
+        let id = self.id.trim().to_ascii_uppercase();
+        if id.is_empty() {
+            return Err("name the contest first".into());
+        }
+        Ok(id)
+    }
+
+    fn since(&self) -> Result<Option<UtcDate>, String> {
+        let Some(raw) = self
+            .since
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(None);
+        };
+        UtcDate::parse_adif(&raw.replace('-', ""))
+            .map(Some)
+            .map_err(|_| format!("{raw} is not a date"))
+    }
+
+    fn includes(&self, qso: &Qso, id: &str, since: Option<UtcDate>) -> bool {
+        qso.contest_id
+            .as_deref()
+            .is_some_and(|c| c.trim().eq_ignore_ascii_case(id))
+            && since.is_none_or(|day| qso.qso_date >= day)
+    }
+}
+
+/// The live score of a contest session.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContestView {
+    pub qsos: usize,
+    pub dupes: usize,
+    pub points: u64,
+    pub multipliers: usize,
+    pub total: u64,
+}
+
+/// The Cabrillo categories the operator picks for an export. The call,
+/// grid and claimed score come from the profile and the session.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CabrilloHeader {
+    pub category_operator: String,
+    pub category_band: String,
+    pub category_power: String,
+    /// The other operators of a multi-operator entry, space separated.
+    pub operators: Option<String>,
+}
+
+/// What a contact on the entry line would bring to the contest.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContestCheck {
+    pub points: u32,
+    pub new_multiplier: bool,
 }
 
 struct Changed<'a>(&'a Desk);
@@ -146,6 +226,9 @@ pub struct Check {
     pub dupe: Option<Row>,
     pub problems: Vec<Problem>,
     pub ready: bool,
+    /// Only while a contest is set up. `dupe` is then the contest's dupe:
+    /// the same call, band and mode anywhere in the session.
+    pub contest: Option<ContestCheck>,
 }
 
 /// One contact in the log table.
@@ -232,6 +315,13 @@ fn profile_view(p: &StationProfile) -> Profile {
     }
 }
 
+/// Write beside `file`, then rename, so a failed write leaves no half file.
+fn write_atomically(file: &Path, text: &str) -> Result<(), String> {
+    let partial = file.with_extension("partial");
+    std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
+    std::fs::rename(&partial, file).map_err(|e| format!("{}: {e}", file.display()))
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -247,6 +337,7 @@ impl Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
             worked: Mutex::new(None),
+            contest: Mutex::new(None),
         })
     }
 
@@ -332,6 +423,93 @@ impl Desk {
 
     fn log_changed(&self) {
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Run `f` on the session for `setup`, reading it from the log only when
+    /// the setup or the log changed since the last call.
+    fn with_session<R>(
+        &self,
+        setup: &ContestSetup,
+        f: impl FnOnce(&ContestSession) -> R,
+    ) -> Result<R, String> {
+        let id = setup.id()?;
+        let since = setup.since()?;
+        let mut cache = self.contest.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.as_ref().is_none_or(|(cached, _)| cached != setup) {
+            let mut session = ContestSession::new(ContestRules {
+                id: id.clone(),
+                points_per_qso: setup.points,
+                multiplier: setup.multiplier,
+            });
+            for qso in self.logbook.contacts().map_err(err)? {
+                if setup.includes(&qso, &id, since) {
+                    session.log(qso);
+                }
+            }
+            *cache = Some((setup.clone(), session));
+        }
+        let (_, session) = cache.as_ref().expect("filled above");
+        Ok(f(session))
+    }
+
+    /// The live score of the session.
+    pub fn contest(&self, setup: &ContestSetup) -> Result<ContestView, String> {
+        self.with_session(setup, |session| {
+            let score = session.score();
+            ContestView {
+                qsos: score.qsos,
+                dupes: score.dupes,
+                points: score.points,
+                multipliers: score.multipliers,
+                total: score.total,
+            }
+        })
+    }
+
+    /// Write the session to `file` as Cabrillo 3.0, every contact in the
+    /// order logged, dupes included for the sponsor to judge. The call and
+    /// grid come from the station profile.
+    pub fn export_cabrillo(
+        &self,
+        setup: &ContestSetup,
+        header: &CabrilloHeader,
+        file: &Path,
+    ) -> Result<String, String> {
+        let profile = self
+            .logbook
+            .default_profile()
+            .map_err(err)?
+            .ok_or("set the station call in Settings first")?;
+        let id = setup.id()?;
+        let text = self.with_session(setup, |session| {
+            let qsos = session.qsos();
+            write_cabrillo(&CabrilloLog {
+                callsign: profile.call.as_str(),
+                contest: &id,
+                category_operator: header.category_operator.trim(),
+                category_band: header.category_band.trim(),
+                category_power: header.category_power.trim(),
+                category_mode: category_mode(qsos),
+                claimed_score: Some(session.score().total),
+                operators: header
+                    .operators
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|o| !o.is_empty()),
+                grid: profile.grid.as_ref().map(|g| g.as_str()),
+                name: None,
+                created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
+                qsos,
+            })
+            .map(|text| (text, qsos.len()))
+        })??;
+        let (text, count) = text;
+        write_atomically(file, &text)?;
+        Ok(format!(
+            "Exported {count} {id} contacts to {}",
+            file.display()
+        ))
     }
 
     /// Clears the worked cache when dropped, on every way out of a write,
@@ -366,15 +544,42 @@ impl Desk {
         self.logbook.search("", DUPE_SCAN).map_err(err)
     }
 
+    #[cfg(test)]
     pub fn check(&self, line: &EntryLine, at: (UtcDate, UtcTime)) -> Result<Check, String> {
+        self.check_in(line, at, None)
+    }
+
+    /// The readouts for the entry line. In a contest the dupe is the
+    /// contest's, and the check says what the contact would score.
+    pub fn check_in(
+        &self,
+        line: &EntryLine,
+        at: (UtcDate, UtcTime),
+        contest: Option<&ContestSetup>,
+    ) -> Result<Check, String> {
         let recent = self.recent_for_dupes()?;
         let check = check_entry(line, &recent, at, DEFAULT_DUPE_MINUTES);
-        let dupe = check
+        let mut dupe = check
             .dupe_of
             .and_then(|id| recent.iter().find(|q| q.id == Some(id)))
             .map(Row::from);
+        let mut scored = None;
+        if let (Some(setup), true) = (contest, check.problems.is_empty()) {
+            if let Ok(mut qso) = build_qso(line, None, at) {
+                qso.contest_id = Some(setup.id()?);
+                let (of, preview) = self.with_session(setup, |session| {
+                    (session.dupe_of(&qso).map(Row::from), session.check(&qso))
+                })?;
+                dupe = of;
+                scored = Some(ContestCheck {
+                    points: preview.points,
+                    new_multiplier: preview.new_multiplier,
+                });
+            }
+        }
         Ok(Check {
-            ready: check.ready(),
+            ready: check.problems.is_empty() && dupe.is_none(),
+            contest: scored,
             band: check.band.map(|b| b.as_adif().to_string()),
             dupe,
             problems: check
@@ -389,14 +594,27 @@ impl Desk {
     }
 
     /// Log the entry line. A dupe is stored only with `confirm_dupe`.
+    #[cfg(test)]
     pub fn log(
         &self,
         line: &EntryLine,
         confirm_dupe: bool,
         at: (UtcDate, UtcTime),
     ) -> Result<Logged, String> {
+        self.log_in(line, confirm_dupe, at, None)
+    }
+
+    /// Log the entry line, into `contest` when one is set up: the contact
+    /// carries its `CONTEST_ID`, and a contest dupe needs `confirm_dupe`.
+    pub fn log_in(
+        &self,
+        line: &EntryLine,
+        confirm_dupe: bool,
+        at: (UtcDate, UtcTime),
+        contest: Option<&ContestSetup>,
+    ) -> Result<Logged, String> {
         let _changed = self.writing();
-        let check = self.check(line, at)?;
+        let check = self.check_in(line, at, contest)?;
         if let Some(problem) = check.problems.into_iter().next() {
             return Ok(Logged::Refused { problem });
         }
@@ -404,7 +622,7 @@ impl Desk {
             return Ok(Logged::Dupe { of });
         }
         let profile = self.logbook.default_profile().map_err(err)?;
-        let qso = match build_qso(line, profile.as_ref(), at) {
+        let mut qso = match build_qso(line, profile.as_ref(), at) {
             Ok(qso) => qso,
             Err(p) => {
                 return Ok(Logged::Refused {
@@ -415,6 +633,9 @@ impl Desk {
                 })
             }
         };
+        if let Some(setup) = contest {
+            qso.contest_id = Some(setup.id()?);
+        }
         // Register the fingerprint too, so importing this log's own export
         // later finds the contact instead of adding it again.
         let id = match self
@@ -552,9 +773,7 @@ impl Desk {
         let defs = self.logbook.user_defs().map_err(err)?;
         let text =
             fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs));
-        let partial = file.with_extension("partial");
-        std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
-        std::fs::rename(&partial, file).map_err(|e| format!("{}: {e}", file.display()))?;
+        write_atomically(file, &text)?;
         Ok(format!(
             "Exported {} contacts to {}",
             qsos.len(),
@@ -882,6 +1101,102 @@ mod tests {
             (six.name, six.worked, six.confirmed, six.total),
             ("6 m", 1, Some(1), Some(100))
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_contest_session_scores_marks_dupes_and_exports_cabrillo() {
+        let dir = scratch("contest");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let setup = ContestSetup {
+            id: "test-sprint".into(),
+            points: 2,
+            multiplier: Multiplier::State,
+            since: Some("2026-12-17".into()),
+        };
+        let entry = |call: &str, state: &str| EntryLine {
+            exchange_sent: "1".into(),
+            exchange_rcvd: state.into(),
+            ..line(call)
+        };
+
+        // A contact outside the contest is not a contest dupe.
+        desk.log(&line("K1ABC"), false, at("190000")).unwrap();
+        let first = desk
+            .check_in(&entry("K1ABC", "MA"), at("194400"), Some(&setup))
+            .unwrap();
+        assert!(first.ready && first.dupe.is_none(), "{first:?}");
+        let scored = first.contest.unwrap();
+        assert!(scored.new_multiplier && scored.points == 2);
+        assert!(matches!(
+            desk.log_in(&entry("K1ABC", "MA"), false, at("194400"), Some(&setup))
+                .unwrap(),
+            Logged::Saved { .. }
+        ));
+        desk.log_in(&entry("W1AMXY", "MA"), false, at("194500"), Some(&setup))
+            .unwrap();
+
+        // An hour later the same call, band and mode is still a contest dupe.
+        let again = desk
+            .check_in(&entry("K1ABC", "MA"), at("204400"), Some(&setup))
+            .unwrap();
+        assert_eq!(again.dupe.map(|r| r.call).as_deref(), Some("K1ABC"));
+        assert!(!again.ready);
+        assert!(matches!(
+            desk.log_in(&entry("K1ABC", "MA"), false, at("204400"), Some(&setup))
+                .unwrap(),
+            Logged::Dupe { .. }
+        ));
+        let new_state = desk
+            .check_in(&entry("K1AMXT", "CT"), at("204500"), Some(&setup))
+            .unwrap();
+        assert!(new_state.contest.unwrap().new_multiplier);
+
+        let score = desk.contest(&setup).unwrap();
+        assert_eq!(
+            (
+                score.qsos,
+                score.dupes,
+                score.points,
+                score.multipliers,
+                score.total
+            ),
+            (2, 0, 4, 1, 4)
+        );
+        // Contacts before `since` belong to an earlier running.
+        let later = ContestSetup {
+            since: Some("20261218".into()),
+            ..setup.clone()
+        };
+        assert_eq!(desk.contest(&later).unwrap().qsos, 0);
+
+        let header = CabrilloHeader {
+            category_operator: "SINGLE-OP".into(),
+            category_band: "ALL".into(),
+            category_power: "LOW".into(),
+            operators: None,
+        };
+        let out = dir.join("sprint.log");
+        assert!(
+            desk.export_cabrillo(&setup, &header, &out).is_err(),
+            "needs a call"
+        );
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            grid: Some("FN31".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        let said = desk.export_cabrillo(&setup, &header, &out).unwrap();
+        assert!(
+            said.starts_with("Exported 2 TEST-SPRINT contacts"),
+            "{said}"
+        );
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("CONTEST: TEST-SPRINT"), "{text}");
+        assert!(text.contains("CLAIMED-SCORE: 4"), "{text}");
+        assert!(text.contains("GRID-LOCATOR: FN31"), "{text}");
+        assert_eq!(text.matches("\nQSO: ").count(), 2, "{text}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

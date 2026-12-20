@@ -11,7 +11,7 @@ mod cabrillo;
 use fathomlogger_core::{AdifField, DomainError, Qso, UserDef};
 use thiserror::Error;
 
-pub use cabrillo::{write_cabrillo, CabrilloLog};
+pub use cabrillo::{category_mode, write_cabrillo, CabrilloLog};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdifError {
