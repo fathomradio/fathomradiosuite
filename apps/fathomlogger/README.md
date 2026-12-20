@@ -34,6 +34,18 @@ call and `operator:K1AMXT` for the person operating. Dates and minutes also
 accept `YYYYMMDD` and `HHMM`. Each filter can appear once. Empty or repeated
 filters return no contacts. The window shows the newest 200 matches.
 
+## Offline map
+
+Choose **Map** to see the current search results and filtered spots. The map
+uses reported grids only. Unknown locations stay in the keyboard list. Set a
+profile grid for distance and bearing. The confirmation sources selected in
+Awards separate worked and confirmed contacts.
+
+Select a grid or list row to review it. **Open contact** opens a saved entry.
+**Draft** copies a spot to an empty line for review without tuning or saving.
+Check **Log reported grid** only after verifying the locator for that call.
+Use **Back to log** to return to the table. No download or account is needed.
+
 ## DX cluster
 
 In the desktop window, open Settings → Spots, enter a trusted cluster's

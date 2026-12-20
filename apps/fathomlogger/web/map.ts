@@ -1,0 +1,26 @@
+import { buildStationList, type MapObservation } from "@fathom/map/stations"
+import { parseLocator } from "@fathom/map/geo"
+import type { Row, QslSource } from "./api.ts"
+import { spotKey, type SpotRow } from "./bus.ts"
+
+export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number) {
+  const home = grid ? parseLocator(grid)?.center : undefined
+  const observations: MapObservation[] = contacts.map(row => {
+    const confirmed = row.confirmations?.some(source => sources.includes(source))
+    return {
+      sourceId: String(row.id),
+      label: row.call,
+      observedAt: `${row.date}T${row.time.slice(0, 2)}:${row.time.slice(2, 4)}:00Z`,
+      layer: confirmed ? "confirmed" : "worked",
+      locator: row.grid || undefined,
+      source: [row.band, row.mode].filter(Boolean).join(" "),
+    }
+  })
+  for (const spot of spots) {
+    observations.push({
+      sourceId: spotKey(spot), layer: "spots", label: spot.call, observedAt: spot.heardMs,
+      locator: spot.grid || undefined, frequencyHz: spot.freqHz, source: spot.reporter,
+    })
+  }
+  return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }
+}

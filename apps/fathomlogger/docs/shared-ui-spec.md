@@ -137,6 +137,8 @@ POTA and SOTA references are typed into the comment-side fields for "my referenc
 
 The spot list is a second pane, same row height and mono calls as the log. Columns: call, frequency, mode, source marks, comment. Needed entities use amber text. Worked entities stay ink. Dupes are muted.
 
+**Map** uses the same selection for the map and keyboard station list. The log and spot filters still apply. Selecting a grid leaves the radio and log alone. Use **Open contact** for a saved record or **Draft** for a spot.
+
 Select a report and choose **Draft** to fill an empty entry without tuning. The source and UTC stay visible while reviewing. **Hold dial** also freezes automatic updates for manual entry. Frequency and mode stay editable. **Release hold**, saving or clearing resumes following a fresh dial. Tuning is unavailable during the hold.
 
 `Ctrl+Enter` on a row publishes `SuiteEvent::Qsy` for the radio owner. If no peer owns the radio, the frequency is copied into the entry line and nothing is transmitted. FathomLogger does not key the radio.

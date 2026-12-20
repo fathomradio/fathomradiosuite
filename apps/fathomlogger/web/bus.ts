@@ -5,6 +5,7 @@
 export type RigView = { freqHz: number; mode: string; stale: boolean }
 
 export type SpotRow = {
+  grid?: string | null
   call: string
   freqHz: number
   mhz: string

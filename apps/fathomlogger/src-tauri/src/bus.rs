@@ -78,6 +78,7 @@ pub struct RigView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpotRow {
+    pub grid: Option<String>,
     pub call: String,
     pub freq_hz: u64,
     pub mhz: String,
@@ -374,6 +375,7 @@ impl Bus {
             .spots()
             .iter()
             .map(|row| SpotRow {
+                grid: row.spot.grid.as_ref().map(|g| g.as_str().to_string()),
                 call: row.spot.call.as_str().to_string(),
                 freq_hz: row.spot.freq_hz,
                 mhz: mhz_string(row.spot.freq_hz),
@@ -628,6 +630,7 @@ mod tests {
             spot.grid = "FN31".into();
         }
         assert!(bus.apply(&event, 1_000));
+        assert_eq!(bus.view().spots[0].grid.as_deref(), Some("FN31"));
         assert_eq!(bus.view().spots[0].needs, ["new grid"]);
         bus.mark_dupes(&[true]);
 

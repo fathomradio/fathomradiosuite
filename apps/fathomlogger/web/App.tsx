@@ -1,5 +1,6 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
+import { LogMap } from "./LogMap.tsx"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
@@ -141,11 +142,13 @@ export function App({ backend }: { backend: Backend }) {
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const [bus, setBus] = useState<BusView>(NO_BUS)
+  const [mapOpen, setMapOpen] = useState(false)
   const [selectedSpot, selectSpot] = useState<string | null>(null)
+  const [useGrid, setUseGrid] = useState(false)
   const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
   const [spotBand, setSpotBand] = useState("")
   const [spotMode, setSpotMode] = useState("")
-  const spots = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode))
+  const spots = useMemo(() => bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode)), [bus.spots, spotBand, spotMode])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
@@ -279,8 +282,20 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     let live = true
     const stops: (() => void)[] = []
-    backend.busView().then((v) => live && setBus(v))
-    backend.onBus((v) => live && setBus(v)).then((stop) => (live ? stops.push(stop) : stop()))
+    // Subscribe before restoring the feed. A late snapshot must never
+    // replace a newer event, including the first spots after startup.
+    let version = 0
+    backend.onBus(v => {
+      version++
+      if (live) setBus(v)
+    }).then(async stop => {
+      if (!live) return stop()
+      stops.push(stop)
+      if (localStorage.getItem(BUS_SPOTS_KEY) === "on") await backend.setBusSpots(true)
+      const requested = version
+      const view = await backend.busView()
+      if (live && requested === version) setBus(view)
+    }).catch(error => live && setStatus(String(error)))
     backend
       .onLogged((said) => {
         if (!live) return
@@ -288,7 +303,6 @@ export function App({ backend }: { backend: Backend }) {
         refresh()
       })
       .then((stop) => (live ? stops.push(stop) : stop()))
-    if (localStorage.getItem(BUS_SPOTS_KEY) === "on") backend.setBusSpots(true)
     return () => {
       live = false
       stops.forEach((stop) => stop())
@@ -316,6 +330,8 @@ export function App({ backend }: { backend: Backend }) {
       setStatus("Save or clear the current entry before drafting a spot")
       return
     }
+    setMapOpen(false)
+    setUseGrid(false)
     setCapture(spot)
     setLine(draft)
     setFreqText(formatFrequency(draft.freqHz))
@@ -401,13 +417,16 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const edit = (field: EntryField, value: string) => {
+    if (field === "call") setUseGrid(false)
     setLine((old) => ({ ...old, [field]: normalize(field, value) }))
     setConfirmDupe(false)
     setClearArmed(false)
   }
 
+  const offeredGrid = capture && capture !== "manual" && capture.call === line.call.trim() ? capture.grid : null
   const submit = async () => {
-    const result = await backend.log(line, confirmDupe, contest)
+    const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
+    const result = await backend.log(reviewed, confirmDupe, contest)
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
       setCapture(null)
@@ -463,6 +482,8 @@ export function App({ backend }: { backend: Backend }) {
   // Window-wide keys. Letters type into the call field unless a field has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const inMap = mapOpen && e.target instanceof Element && e.target.closest("[data-log-map]")
+      if (inMap && e.key !== "Escape" && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) return
       if (post || (drawer && typingIn(e.target) && e.key !== "Escape")) return
       if (e.key === "Escape") {
         if (keys) setKeys(false)
@@ -496,12 +517,12 @@ export function App({ backend }: { backend: Backend }) {
         setTimeout(() => searchRef.current?.focus(), 0)
         return
       }
-      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer) {
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer && !mapOpen) {
         e.preventDefault()
         setSpotSel(moveSpot(spotSel, e.key === "ArrowDown" ? 1 : -1, spots.length))
         return
       }
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer && !mapOpen) {
         e.preventDefault()
         const spot = spots[spotSel]
         if (spot) qsyTo(spot)
@@ -523,7 +544,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -612,6 +633,9 @@ export function App({ backend }: { backend: Backend }) {
             {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
           </span>
           <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="sm" aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
+              {mapOpen ? "Back to log" : "Map"}
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
               {contest ? `Contest: ${contest.id}` : "Contest"}
             </Button>
@@ -665,6 +689,12 @@ export function App({ backend }: { backend: Backend }) {
               <span className="mr-3 font-mono text-xs text-muted">
                 Spot · {capture.call} · {capture.reporter} · {utcClock(new Date(capture.heardMs))} UTC
               </span>
+            )}
+            {offeredGrid && (
+              <label className="mr-3 inline-flex items-center gap-1 text-xs">
+                <input type="checkbox" checked={useGrid} onChange={e => setUseGrid(e.target.checked)} />
+                Log reported grid {offeredGrid}
+              </label>
             )}
             {dupe && !confirmDupe ? (
               <span className="text-muted">
@@ -754,8 +784,11 @@ export function App({ backend }: { backend: Backend }) {
         )}
 
         <div className="flex min-h-0 flex-1">
-          <LogTable rows={rows} onOpen={setContactId} />
-          {(bus.spotsOn || bus.cluster) && (
+          {mapOpen ? (
+            <LogMap contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
+              selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
+          ) : <LogTable rows={rows} onOpen={setContactId} />}
+          {!mapOpen && (bus.spotsOn || bus.cluster) && (
             <div className="flex min-h-0 flex-col border-l border-line">
               <div className="flex flex-wrap items-center gap-2 px-2 py-1">
                 <select aria-label="Spot band" className={FIELD} value={spotBand} onChange={e => setSpotBand(e.target.value)}>

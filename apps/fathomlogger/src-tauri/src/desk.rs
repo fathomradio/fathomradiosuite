@@ -360,6 +360,8 @@ pub struct Check {
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
+    pub grid: Option<String>,
+    pub confirmations: Vec<QslSource>,
     pub id: i64,
     /// `2026-12-17`
     pub date: String,
@@ -383,6 +385,11 @@ impl Row {
         let date = qso.qso_date.to_adif();
         let opt = |v: &Option<String>| v.clone().unwrap_or_default();
         Row {
+            grid: qso.grid.as_ref().map(|g| g.as_str().to_string()),
+            confirmations: QslSource::ALL
+                .into_iter()
+                .filter(|source| qso.confirmed_by(*source))
+                .collect(),
             id: qso.id.map_or(0, |id| id.0),
             date: format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..8]),
             time: qso.time_on.to_adif()[..4].to_string(),
@@ -1558,6 +1565,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reviewed_spot_grid_reaches_the_log_and_worked_set() {
+        let dir = scratch("spot-grid");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut draft = line("K1ABC");
+        draft.grid = Some(Grid::parse("FN31").unwrap());
+        assert!(matches!(
+            desk.log(&draft, false, at("194400")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        assert_eq!(
+            desk.search("FN31", 10).unwrap()[0].grid.as_deref(),
+            Some("FN31")
+        );
+        assert!(desk.worked().unwrap().grids.contains("FN31"));
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_run_logs_refuses_and_asks_about_dupes() {
         let dir = scratch("run");
         let desk = Desk::open(&dir.join("nested/log.sqlite")).unwrap();
@@ -2437,6 +2463,9 @@ mod tests {
             route: QslRoute::Direct,
         };
         assert_eq!(desk.mark_qsl(&forty, &direct, day).unwrap(), 1);
+        let mapped = desk.search("band:40m", 10).unwrap();
+        assert_eq!(mapped[0].grid.as_deref(), Some("FN42"));
+        assert_eq!(mapped[0].confirmations, [QslSource::Card]);
         // The award dashboard counts it under the paper card source.
         let grids = |sources: &[QslSource]| {
             let board = desk.awards(sources).unwrap();

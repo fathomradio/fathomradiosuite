@@ -1,0 +1,38 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { previewBackend } from "./preview.ts"
+import { nextLine } from "./entry.ts"
+import { logMap } from "./map.ts"
+import { spotKey } from "./bus.ts"
+
+const now = Date.UTC(2026, 11, 17, 19, 44)
+
+test("map uses only reported grids and keeps unknown spots selectable", async () => {
+  const backend = previewBackend(() => new Date(now))
+  await backend.setBusSpots(true)
+  const spots = (await backend.busView()).spots
+  const { rows } = logMap([], spots, [], "FN31", now)
+  assert.equal(rows.length, spots.length)
+  assert.equal(rows[0].location.kind, "area")
+  assert.equal(rows[0].distanceKm, 0)
+  assert.equal(rows[0].observation.sourceId, spotKey(spots[1]))
+  assert.equal(rows[1].location.kind, "unknown")
+  assert.equal(rows[1].distanceKm, undefined)
+  assert.equal(logMap([], spots, [], null, now).rows[0].distanceKm, undefined)
+  assert.equal((await backend.search("")).length, 0)
+})
+
+test("the same call keeps its contact and spot separate with the chosen QSL sources", async () => {
+  const backend = previewBackend(() => new Date(now))
+  await backend.setBusSpots(true)
+  const spots = (await backend.busView()).spots
+  await backend.log({ ...nextLine({ mode: "CW", freqHz: 7024000, myRef: "" }), call: spots[1].call }, false)
+  const [saved] = await backend.search("")
+  const contact = { ...saved, grid: "FN31", confirmations: ["lotw" as const] }
+  const { rows } = logMap([contact], spots, ["lotw"], null, now)
+  assert.equal(rows.length, 4)
+  const confirmed = rows.find(row => row.observation.layer === "confirmed")!
+  assert.equal(confirmed.observedAt, now)
+  assert.equal(confirmed.observation.sourceId, String(saved.id))
+  assert.equal(logMap([contact], [], ["card"], null, now).rows[0].observation.layer, "worked")
+})

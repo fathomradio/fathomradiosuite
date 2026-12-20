@@ -27,6 +27,8 @@ pub const DEFAULT_DUPE_MINUTES: u32 = 30;
 #[serde(default, rename_all = "camelCase")]
 pub struct EntryLine {
     pub call: String,
+    /// The other station’s grid, only when reviewed by the operator.
+    pub grid: Option<crate::Grid>,
     pub rst_sent: String,
     pub rst_rcvd: String,
     pub exchange_sent: String,
@@ -175,6 +177,7 @@ pub fn build_qso(
     let problem = |field, message: String| EntryProblem { field, message };
     let call = Callsign::parse(line.call.trim()).map_err(|e| problem("call", e.to_string()))?;
     let mut qso = Qso::new(call, at.0, at.1);
+    qso.grid = line.grid.clone();
     qso.freq_hz = line.freq_hz;
     qso.band = line.freq_hz.and_then(Band::from_hz);
     qso.mode = Some(Mode::parse(line.mode.trim()));

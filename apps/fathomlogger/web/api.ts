@@ -10,6 +10,8 @@ import type { MessageKind } from "./messages.ts"
 export type Problem = { field: string; message: string }
 
 export type Row = {
+  grid?: string | null
+  confirmations?: QslSource[]
   id: number
   date: string
   time: string

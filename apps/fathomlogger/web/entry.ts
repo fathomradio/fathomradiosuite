@@ -3,6 +3,7 @@
 // shape what the operator typed.
 
 export type EntryFields = {
+  grid?: string
   call: string
   rstSent: string
   rstRcvd: string

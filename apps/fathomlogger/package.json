@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     ".foundation/packages/theme",
-    ".foundation/packages/ui"
+    ".foundation/packages/ui",
+    ".foundation/packages/map"
   ],
   "scripts": {
     "foundation": "node web/foundation.mjs",
@@ -15,6 +16,7 @@
     "build": "vite build --config web/vite.config.ts"
   },
   "dependencies": {
+    "@fathom/map": "*",
     "@fathom/theme": "*",
     "@fathom/ui": "*",
     "@tauri-apps/api": "^2.13.0",

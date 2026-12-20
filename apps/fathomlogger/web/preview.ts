@@ -77,7 +77,7 @@ function previewSpots(at: number): SpotRow[] {
   })
   return [
     spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA"),
-    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), needs: ["new grid"] },
+    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", needs: ["new grid"] },
     spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"),
   ]
 }
@@ -119,7 +119,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     if (!r) throw new Error("that contact is not in the log")
     return r
   }
-  const plain = ({ station: _station, operator: _operator, at: _at, contest: _c, name: _n, grid: _g, state: _s, ...row }: Stored): Row => row
+  const plain = ({ station: _station, operator: _operator, at: _at, contest: _c, name: _n, grid, state: _s, ...row }: Stored): Row => ({
+    ...row, grid: grid || null, confirmations: qsl.get(row.id)?.rcvd ? ["card"] : [],
+  })
   let profile: Profile | null = null
   let next = 1
   // The preview's upload queue: which contacts wait for each switched-on target.
@@ -322,7 +324,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         comment: line.comment.trim(),
         contest: contest?.id ?? null,
         name: "",
-        grid: "",
+        grid: line.grid ?? "",
         state: "",
       }
       rows.unshift(row)
