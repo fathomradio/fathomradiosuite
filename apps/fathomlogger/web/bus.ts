@@ -15,6 +15,8 @@ export type SpotRow = {
   comment: string
   heardMs: number
   dupe: boolean
+  /** What working it would add that the log lacks, such as "new grid". */
+  needs: string[]
 }
 
 export type BusView = {
