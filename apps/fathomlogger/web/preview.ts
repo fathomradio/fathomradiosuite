@@ -10,6 +10,7 @@ import type {
   Check,
   ContactEdit,
   Corrected,
+  QslRoute,
   ContestSetup,
   ContestView,
   HistoryRow,
@@ -84,6 +85,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
   const history = new Map<number, HistoryRow[]>()
+  /** Card state per contact: QSL_SENT, its route, and whether a card came. */
+  const qsl = new Map<number, { sent: "Q" | "N" | "Y"; route: QslRoute; rcvd: boolean }>()
   const record = (id: number, kind: HistoryRow["kind"], changes: string[] = []) => {
     const list = history.get(id) ?? []
     const iso = now().toISOString()
@@ -397,6 +400,50 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       throw new Error("Check-partial and call history files load in the window, not the preview")
     },
     pickFile: async () => null,
+    async qslQueue(route, perCard) {
+      const waiting = rows
+        .filter((r) => qsl.get(r.id)?.sent === "Q" && (!route || qsl.get(r.id)?.route === route))
+        .sort((a, b) => a.call.localeCompare(b.call) || (a.date + a.time).localeCompare(b.date + b.time))
+      const cards: { call: string; via: string | null; route: QslRoute; rows: Row[] }[] = []
+      for (const r of waiting) {
+        const last = cards[cards.length - 1]
+        const via = qsl.get(r.id)!.route
+        if (last && last.call === r.call && last.route === via && last.rows.length < perCard) last.rows.push(plain(r))
+        else cards.push({ call: r.call, via: null, route: via, rows: [plain(r)] })
+      }
+      return cards
+    },
+    async contactsWith(call, from, to) {
+      const day = (d: string | null) => {
+        if (!d?.trim()) return null
+        if (!/^\d{4}-?\d{2}-?\d{2}$/.test(d.trim())) throw new Error(`${d} is not a date (YYYY-MM-DD)`)
+        return d.trim().replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")
+      }
+      const [lo, hi] = [day(from), day(to)]
+      return rows
+        .filter((r) => r.call === call.trim().toUpperCase() && (!lo || r.date >= lo) && (!hi || r.date <= hi))
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+        .map(plain)
+    },
+    async markQsl(ids, action) {
+      let changed = 0
+      for (const id of ids) {
+        stored(id)
+        const was = qsl.get(id) ?? { sent: "N" as const, route: "bureau" as QslRoute, rcvd: false }
+        let next = was
+        if (action.kind === "queue" && was.sent !== "Y" && (was.sent !== "Q" || was.route !== action.route))
+          next = { ...was, sent: "Q", route: action.route }
+        else if (action.kind === "unqueue" && was.sent === "Q") next = { ...was, sent: "N" }
+        else if (action.kind === "sent" && was.sent !== "Y") next = { ...was, sent: "Y" }
+        else if (action.kind === "received" && !was.rcvd) next = { ...was, rcvd: true }
+        if (next !== was) {
+          qsl.set(id, next)
+          record(id, "edit", [`QSL: ${action.kind}`])
+          changed++
+        }
+      }
+      return changed
+    },
     async correctContacts(ids, fix): Promise<Corrected> {
       const out: [number, ContactEdit][] = []
       for (const id of ids) {

@@ -20,6 +20,7 @@ mod freq;
 mod grid;
 mod handoff;
 mod mode;
+mod qsl;
 mod qso;
 mod rates;
 mod refs;
@@ -50,6 +51,7 @@ pub use handoff::{
     RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
 };
 pub use mode::{Mode, ModeFamily};
+pub use qsl::{qsl_cards, QslCard, QslMark, QslRoute};
 pub use qso::{QslSource, Qso, QsoId};
 pub use rates::{contest_rates, ContestRates, HourCount};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};

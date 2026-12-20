@@ -13,14 +13,14 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fathomlogger_core::{BulkFix, ContactEdit, EntryLine, ProfileEdit, QslSource};
+use fathomlogger_core::{BulkFix, ContactEdit, EntryLine, ProfileEdit, QslRoute, QslSource};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, Note, Request};
 use desk::{
-    AwardBoard, CabrilloHeader, CallAids, CallFiles, Check, ContactView, ContestSetup, ContestView,
-    Corrected, Desk, Edited, Info, Logged, Row,
+    AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView, ContestSetup,
+    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -189,6 +189,38 @@ fn import_cabrillo(
 }
 
 #[tauri::command]
+fn qsl_queue(
+    desk: State<'_, Arc<Desk>>,
+    route: Option<QslRoute>,
+    per_card: usize,
+) -> Result<Vec<CardView>, String> {
+    desk.qsl_queue(route, per_card)
+}
+
+#[tauri::command]
+fn contacts_with(
+    desk: State<'_, Arc<Desk>>,
+    call: String,
+    from: Option<String>,
+    to: Option<String>,
+) -> Result<Vec<Row>, String> {
+    desk.contacts_with(&call, from.as_deref(), to.as_deref())
+}
+
+#[tauri::command]
+fn mark_qsl(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    ids: Vec<i64>,
+    action: QslAction,
+) -> Result<usize, String> {
+    let done = desk.mark_qsl(&ids, &action, desk::now().0);
+    renew_needs(&app, &desk, &link);
+    done
+}
+
+#[tauri::command]
 fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
     desk.deleted_contacts(RECENT)
 }
@@ -323,6 +355,9 @@ fn main() {
             delete_contact,
             restore_contact,
             deleted_contacts,
+            qsl_queue,
+            contacts_with,
+            mark_qsl,
             import_cabrillo,
             call_aids,
             load_call_files,

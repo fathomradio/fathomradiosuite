@@ -1,6 +1,7 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { createPortal } from "react-dom"
 
 import {
   profileFields,
@@ -11,6 +12,8 @@ import {
   type Backend,
   type CabrilloHeader,
   type CallAids,
+  type CardView,
+  type QslRoute,
   type CallFiles,
   type Check,
   type ContactEdit,
@@ -34,6 +37,7 @@ import {
   undoTarget,
   type FixKind,
 } from "./contacts.ts"
+import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
 import { checkNote, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
@@ -107,6 +111,7 @@ export function App({ backend }: { backend: Backend }) {
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
   const [correcting, setCorrecting] = useState(false)
+  const [qslOpen, setQslOpen] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
@@ -362,7 +367,7 @@ export function App({ backend }: { backend: Backend }) {
         return
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
-        if (keys || drawer || contactId !== null || correcting) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen) return
         const id = undoTarget(undo)
         e.preventDefault()
         if (id === null) setStatus("Nothing deleted to restore")
@@ -402,437 +407,458 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting])
+  }, [keys, drawer, searching, refresh, bus.spots, spotSel, undo, restore, contactId, correcting, qslOpen])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
-        <span className="font-semibold">Fathom Logger</span>
-        {backend.preview && (
-          <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
-            Preview
-          </span>
-        )}
-        <span className="font-mono text-sm" aria-label="UTC time">
-          {clock} UTC
-        </span>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          MHz
-          <input
-            name="freq"
-            readOnly={!!dial}
-            title={dial ? "From the radio" : undefined}
-            aria-label="Frequency in MHz"
-            aria-invalid={problemFor("freqHz") ? true : undefined}
-            className={cn(FIELD, "w-28")}
-            value={freqText}
-            onChange={(e) => {
-              setFreqText(e.target.value)
-              setLine((old) => ({ ...old, freqHz: parseFrequency(e.target.value) }))
-            }}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          Mode
-          <input
-            name="mode"
-            readOnly={!!dial}
-            title={dial ? "From the radio" : undefined}
-            aria-label="Mode"
-            className={cn(FIELD, "w-20 uppercase")}
-            value={line.mode}
-            onChange={(e) => {
-              const mode = e.target.value.toUpperCase()
-              setLine((old) => ({ ...nextLine({ ...old, mode }), ...old, mode }))
-            }}
-          />
-        </label>
-        <span className="font-mono text-sm" aria-label="Band">
-          {check?.band ?? "—"}
-        </span>
-        <ul aria-label="Suite apps" className="flex items-center gap-3">
-          {PEERS.map((p) => {
-            const state = dotState(bus, p.id)
-            return (
-              <li key={p.id} className="flex items-center gap-1 text-xs text-muted" title={dotLabel(p.label, state)}>
-                <span
-                  role="img"
-                  aria-label={dotLabel(p.label, state)}
-                  data-state={state}
-                  className={cn(
-                    "inline-block size-2.5 rounded-full",
-                    state === "absent" ? "bg-line" : "bg-ink",
-                    state === "owner" && "ring-2 ring-amber ring-offset-1 ring-offset-panel",
-                  )}
-                />
-                {p.label}
-              </li>
-            )
-          })}
-        </ul>
-        <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
-          {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
-            {contest ? `Contest: ${contest.id}` : "Contest"}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
-            Awards
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>
-            Correct
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
-            ?
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
-            Settings
-          </Button>
-        </div>
-      </header>
-
-      <section aria-label="Entry line" className="border-b border-line px-4 py-3">
-        <div className="flex flex-wrap items-end gap-2">
-          {TAB_ORDER.map((field) => (
-            <label key={field} className={cn("flex flex-col gap-1 text-xs text-muted", WIDTHS[field])}>
-              {LABELS[field]}
-              <input
-                ref={(el) => {
-                  fieldRefs.current[field] = el
-                  if (field === "call") callRef.current = el
-                }}
-                name={field}
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={line[field] && problemFor(field) ? true : undefined}
-                className={cn(
-                  FIELD,
-                  field === "call" && dupe && "text-muted line-through",
-                  field === "comment" && "font-sans",
-                )}
-                value={line[field]}
-                placeholder={field === "exchangeRcvd" && suggested ? suggested : undefined}
-                onChange={(e) => edit(field, e.target.value)}
-                onKeyDown={onEntryKey}
-              />
-            </label>
-          ))}
-        </div>
-        <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
-          {dupe && !confirmDupe ? (
-            <span className="text-muted">
-              Dupe: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
+    <>
+      <div className="flex h-full flex-col print:hidden">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
+          <span className="font-semibold">Fathom Logger</span>
+          {backend.preview && (
+            <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
+              Preview
             </span>
-          ) : line.call && problemFor("call") ? (
-            <span className="text-muted">{problemFor("call")?.message}</span>
-          ) : check?.contest && line.call ? (
-            <span className={check.contest.newMultiplier ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
-          ) : null}
-          {status && <span className="ml-3">{status}</span>}
-        </p>
-        {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history) && (
-          <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
-            {aids.matches.length > 0 && (
-              <span aria-label="Check partial">
-                Check:{" "}
-                {aids.matches.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    tabIndex={-1}
-                    className={cn("mr-2 hover:text-ink", c === line.call.trim().toUpperCase() && "text-ink")}
-                    onClick={() => {
-                      edit("call", c)
-                      focusCall()
-                    }}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </span>
-            )}
-            {aids.neighbours.length > 0 && (
-              <span aria-label="One character away">
-                N+1:{" "}
-                {aids.neighbours.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    tabIndex={-1}
-                    className="mr-2 text-amber hover:text-ink"
-                    onClick={() => {
-                      edit("call", c)
-                      focusCall()
-                    }}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </span>
-            )}
-            {aids.history && (
-              <span aria-label="Call history">
-                Last time: {historyLine(aids.history)}
-                {suggested && !line.exchangeRcvd ? " · Alt+E uses it" : ""}
-              </span>
-            )}
-          </div>
-        )}
-        {contest && (
-          <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
-            {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
-            {score ? <span className="ml-3">{rateLine(score.rates)}</span> : null}
-          </p>
-        )}
-      </section>
-
-      {searching && (
-        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
-          <input
-            ref={searchRef}
-            aria-label="Search the log"
-            placeholder="Call, park, grid or comment"
-            className={cn(FIELD, "w-80 font-sans")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <span className="text-xs text-muted">Esc closes the search</span>
-        </div>
-      )}
-
-      <div className="flex min-h-0 flex-1">
-        <LogTable rows={rows} onOpen={setContactId} />
-        {bus.spotsOn && <SpotPane spots={bus.spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
-      </div>
-
-      {keys && (
-        <Layer label="Key reference" onClose={() => setKeys(false)}>
-          <table className="text-sm">
-            <tbody>
-              {KEYS.map(([key, what]) => (
-                <tr key={key}>
-                  <th scope="row" className="pr-6 text-left font-mono font-normal text-amber">
-                    {key}
-                  </th>
-                  <td className="py-1">{what}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Layer>
-      )}
-
-      {contactId !== null && (
-        <Layer label="Contact" onClose={() => setContactId(null)}>
-          <ContactPanel
-            backend={backend}
-            id={contactId}
-            onSaved={(said) => {
-              setStatus(said)
-              changed()
-            }}
-            onDeleted={(row) => {
-              setContactId(null)
-              setUndo((u) => [...u, row.id])
-              setStatus(deletedNote(row))
-              changed()
-            }}
-          />
-        </Layer>
-      )}
-
-      {correcting && (
-        <Layer label="Correct contacts" onClose={() => setCorrecting(false)}>
-          <CorrectPanel
-            backend={backend}
-            rows={rows}
-            searching={searching && !!query.trim()}
-            onChanged={(said) => {
-              setStatus(said)
-              changed()
-            }}
-            onDeleted={(row) => {
-              setUndo((u) => [...u, row.id])
-              setStatus(deletedNote(row))
-              changed()
-            }}
-          />
-        </Layer>
-      )}
-
-      {contestOpen && (
-        <Layer label="Contest" onClose={() => setContestOpen(false)}>
-          <ContestPanel
-            backend={backend}
-            contest={contest}
-            score={score}
-            onRun={(setup) => {
-              runContest(setup)
-              setContestOpen(false)
-            }}
-          />
-        </Layer>
-      )}
-
-      {awards && (
-        <Layer label="Awards" onClose={() => setAwards(false)}>
-          <AwardsPanel backend={backend} logged={rows.length} />
-        </Layer>
-      )}
-
-      {drawer && (
-        <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
-          <h3 className="mb-2 text-sm font-medium">Theme</h3>
-          <div role="group" aria-label="Theme" className="mb-6 flex gap-2">
-            {THEMES.map((name) => (
-              <Button
-                key={name}
-                size="sm"
-                aria-pressed={theme === name}
-                variant={theme === name ? "default" : "outline"}
-                onClick={() => {
-                  localStorage.setItem(THEME_KEY, name)
-                  setTheme(applyTheme(name))
-                }}
-              >
-                {name[0].toUpperCase() + name.slice(1)}
-              </Button>
-            ))}
-          </div>
-          <h3 className="mb-2 text-sm font-medium">Station</h3>
-          <ProfileForm backend={backend} profile={info?.profile ?? null} onSaved={setInfo} />
-          <h3 className="mb-2 text-sm font-medium">Radio</h3>
-          <p className="mb-6 text-sm text-muted">
-            {!bus.connected
-              ? "No station on this computer. Frequency and mode come from the entry line."
-              : bus.owner
-                ? `Owned by ${bus.owner}${bus.rig ? `, ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not answering)" : ""}` : ""}. The logger never keys it.`
-                : "None. The station has no radio open."}
-          </p>
-          <h3 className="mb-2 text-sm font-medium">Spots</h3>
-          <label className="mb-6 flex items-center gap-2 text-sm">
+          )}
+          <span className="font-mono text-sm" aria-label="UTC time">
+            {clock} UTC
+          </span>
+          <label className="flex items-center gap-2 text-sm text-muted">
+            MHz
             <input
-              type="checkbox"
-              role="switch"
-              aria-checked={bus.spotsOn}
-              checked={bus.spotsOn}
+              name="freq"
+              readOnly={!!dial}
+              title={dial ? "From the radio" : undefined}
+              aria-label="Frequency in MHz"
+              aria-invalid={problemFor("freqHz") ? true : undefined}
+              className={cn(FIELD, "w-28")}
+              value={freqText}
               onChange={(e) => {
-                localStorage.setItem(BUS_SPOTS_KEY, e.target.checked ? "on" : "off")
-                backend.setBusSpots(e.target.checked)
+                setFreqText(e.target.value)
+                setLine((old) => ({ ...old, freqHz: parseFrequency(e.target.value) }))
               }}
             />
-            Spots from suite apps on the station bus
           </label>
-          <h3 className="mb-2 text-sm font-medium">Call files</h3>
-          <p className="mb-2 text-xs text-muted">
-            Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
-          </p>
-          {(
-            [
-              ["checkPartial", "Check partial (MASTER.SCP)", scpPath, callFiles.checkPartial],
-              ["callHistory", "Call history", historyPath, callFiles.callHistory],
-            ] as const
-          ).map(([kind, label, path, count]) => (
-            <div key={kind} className="mb-2 flex items-center justify-between gap-2 text-sm">
-              <span className="min-w-0">
-                {label}
-                <span className="block truncate text-xs text-muted" title={path ?? undefined}>
-                  {fileNote(path, count)}
-                </span>
-              </span>
-              <span className="flex shrink-0 gap-1">
-                <Button size="sm" variant="outline" onClick={() => chooseFile(kind)}>
-                  Choose…
-                </Button>
-                {path ? (
-                  <Button size="sm" variant="ghost" onClick={() => forgetFile(kind)}>
-                    Forget
-                  </Button>
-                ) : null}
-              </span>
-            </div>
-          ))}
-          <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
-          <div className="mb-2 flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  const said = await backend.importAdif()
-                  if (said) setStatus(said)
-                  refresh("")
-                } catch (e) {
-                  setStatus(String(e))
-                }
+          <label className="flex items-center gap-2 text-sm text-muted">
+            Mode
+            <input
+              name="mode"
+              readOnly={!!dial}
+              title={dial ? "From the radio" : undefined}
+              aria-label="Mode"
+              className={cn(FIELD, "w-20 uppercase")}
+              value={line.mode}
+              onChange={(e) => {
+                const mode = e.target.value.toUpperCase()
+                setLine((old) => ({ ...nextLine({ ...old, mode }), ...old, mode }))
               }}
-            >
-              Import…
+            />
+          </label>
+          <span className="font-mono text-sm" aria-label="Band">
+            {check?.band ?? "—"}
+          </span>
+          <ul aria-label="Suite apps" className="flex items-center gap-3">
+            {PEERS.map((p) => {
+              const state = dotState(bus, p.id)
+              return (
+                <li key={p.id} className="flex items-center gap-1 text-xs text-muted" title={dotLabel(p.label, state)}>
+                  <span
+                    role="img"
+                    aria-label={dotLabel(p.label, state)}
+                    data-state={state}
+                    className={cn(
+                      "inline-block size-2.5 rounded-full",
+                      state === "absent" ? "bg-line" : "bg-ink",
+                      state === "owner" && "ring-2 ring-amber ring-offset-1 ring-offset-panel",
+                    )}
+                  />
+                  {p.label}
+                </li>
+              )
+            })}
+          </ul>
+          <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
+            {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
+              {contest ? `Contest: ${contest.id}` : "Contest"}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  const said = await backend.importCabrillo(digitalMode || null)
-                  if (said) setStatus(said)
-                  refresh("")
-                } catch (e) {
-                  setStatus(String(e))
-                }
-              }}
-            >
-              Import Cabrillo…
+            <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
+              Awards
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  const said = await backend.exportAdif()
-                  if (said) setStatus(said)
-                } catch (e) {
-                  setStatus(String(e))
-                }
-              }}
-            >
-              Export…
+            <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>
+              Correct
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>
+              QSL
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
+              ?
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
+              Settings
             </Button>
           </div>
-          <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>
-          {deletedRows.length ? (
-            <ul aria-label="Recently deleted" className="mb-6 flex flex-col gap-1 text-sm">
-              {deletedRows.slice(0, 20).map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2">
-                  <span className="font-mono">
-                    {r.call} {r.date} {r.time} {r.band} {r.mode}
-                  </span>
-                  <Button size="sm" variant="outline" onClick={() => restore(r.id)}>
-                    Restore
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mb-6 text-sm text-muted">None. Deleted contacts stay in the logbook file until restored.</p>
+        </header>
+
+        <section aria-label="Entry line" className="border-b border-line px-4 py-3">
+          <div className="flex flex-wrap items-end gap-2">
+            {TAB_ORDER.map((field) => (
+              <label key={field} className={cn("flex flex-col gap-1 text-xs text-muted", WIDTHS[field])}>
+                {LABELS[field]}
+                <input
+                  ref={(el) => {
+                    fieldRefs.current[field] = el
+                    if (field === "call") callRef.current = el
+                  }}
+                  name={field}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={line[field] && problemFor(field) ? true : undefined}
+                  className={cn(
+                    FIELD,
+                    field === "call" && dupe && "text-muted line-through",
+                    field === "comment" && "font-sans",
+                  )}
+                  value={line[field]}
+                  placeholder={field === "exchangeRcvd" && suggested ? suggested : undefined}
+                  onChange={(e) => edit(field, e.target.value)}
+                  onKeyDown={onEntryKey}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
+            {dupe && !confirmDupe ? (
+              <span className="text-muted">
+                Dupe: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
+              </span>
+            ) : line.call && problemFor("call") ? (
+              <span className="text-muted">{problemFor("call")?.message}</span>
+            ) : check?.contest && line.call ? (
+              <span className={check.contest.newMultiplier ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
+            ) : null}
+            {status && <span className="ml-3">{status}</span>}
+          </p>
+          {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history) && (
+            <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
+              {aids.matches.length > 0 && (
+                <span aria-label="Check partial">
+                  Check:{" "}
+                  {aids.matches.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      tabIndex={-1}
+                      className={cn("mr-2 hover:text-ink", c === line.call.trim().toUpperCase() && "text-ink")}
+                      onClick={() => {
+                        edit("call", c)
+                        focusCall()
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {aids.neighbours.length > 0 && (
+                <span aria-label="One character away">
+                  N+1:{" "}
+                  {aids.neighbours.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      tabIndex={-1}
+                      className="mr-2 text-amber hover:text-ink"
+                      onClick={() => {
+                        edit("call", c)
+                        focusCall()
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {aids.history && (
+                <span aria-label="Call history">
+                  Last time: {historyLine(aids.history)}
+                  {suggested && !line.exchangeRcvd ? " · Alt+E uses it" : ""}
+                </span>
+              )}
+            </div>
           )}
-          <label className="mb-2 flex items-center gap-2 text-xs text-muted">
-            Cabrillo DG lines are
-            <select aria-label="Mode for Cabrillo DG lines" className={cn(FIELD, "h-7 font-sans")} value={digitalMode} onChange={(e) => setDigitalMode(e.target.value)}>
-              <option value="">not imported (ask)</option>
-              {["FT8", "FT4", "PSK", "OLIVIA", "MSK144"].map((m) => (
-                <option key={m}>{m}</option>
+          {contest && (
+            <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
+              {score ? scoreLine(contest.id, score, contest.multiplier) : `${contest.id} · counting…`}
+              {score ? <span className="ml-3">{rateLine(score.rates)}</span> : null}
+            </p>
+          )}
+        </section>
+
+        {searching && (
+          <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+            <input
+              ref={searchRef}
+              aria-label="Search the log"
+              placeholder="Call, park, grid or comment"
+              className={cn(FIELD, "w-80 font-sans")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <span className="text-xs text-muted">Esc closes the search</span>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1">
+          <LogTable rows={rows} onOpen={setContactId} />
+          {bus.spotsOn && <SpotPane spots={bus.spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+        </div>
+
+        {keys && (
+          <Layer label="Key reference" onClose={() => setKeys(false)}>
+            <table className="text-sm">
+              <tbody>
+                {KEYS.map(([key, what]) => (
+                  <tr key={key}>
+                    <th scope="row" className="pr-6 text-left font-mono font-normal text-amber">
+                      {key}
+                    </th>
+                    <td className="py-1">{what}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Layer>
+        )}
+
+        {contactId !== null && (
+          <Layer label="Contact" onClose={() => setContactId(null)}>
+            <ContactPanel
+              backend={backend}
+              id={contactId}
+              onSaved={(said) => {
+                setStatus(said)
+                changed()
+              }}
+              onDeleted={(row) => {
+                setContactId(null)
+                setUndo((u) => [...u, row.id])
+                setStatus(deletedNote(row))
+                changed()
+              }}
+            />
+          </Layer>
+        )}
+
+        {qslOpen && (
+          <Layer label="QSL cards" onClose={() => setQslOpen(false)}>
+            <QslPanel
+              backend={backend}
+              rows={rows}
+              station={info?.profile?.call ?? null}
+              onChanged={(said) => {
+                setStatus(said)
+                changed()
+              }}
+            />
+          </Layer>
+        )}
+
+        {correcting && (
+          <Layer label="Correct contacts" onClose={() => setCorrecting(false)}>
+            <CorrectPanel
+              backend={backend}
+              rows={rows}
+              searching={searching && !!query.trim()}
+              onChanged={(said) => {
+                setStatus(said)
+                changed()
+              }}
+              onDeleted={(row) => {
+                setUndo((u) => [...u, row.id])
+                setStatus(deletedNote(row))
+                changed()
+              }}
+            />
+          </Layer>
+        )}
+
+        {contestOpen && (
+          <Layer label="Contest" onClose={() => setContestOpen(false)}>
+            <ContestPanel
+              backend={backend}
+              contest={contest}
+              score={score}
+              onRun={(setup) => {
+                runContest(setup)
+                setContestOpen(false)
+              }}
+            />
+          </Layer>
+        )}
+
+        {awards && (
+          <Layer label="Awards" onClose={() => setAwards(false)}>
+            <AwardsPanel backend={backend} logged={rows.length} />
+          </Layer>
+        )}
+
+        {drawer && (
+          <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
+            <h3 className="mb-2 text-sm font-medium">Theme</h3>
+            <div role="group" aria-label="Theme" className="mb-6 flex gap-2">
+              {THEMES.map((name) => (
+                <Button
+                  key={name}
+                  size="sm"
+                  aria-pressed={theme === name}
+                  variant={theme === name ? "default" : "outline"}
+                  onClick={() => {
+                    localStorage.setItem(THEME_KEY, name)
+                    setTheme(applyTheme(name))
+                  }}
+                >
+                  {name[0].toUpperCase() + name.slice(1)}
+                </Button>
               ))}
-            </select>
-          </label>
-          <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
-        </Layer>
-      )}
-    </div>
+            </div>
+            <h3 className="mb-2 text-sm font-medium">Station</h3>
+            <ProfileForm backend={backend} profile={info?.profile ?? null} onSaved={setInfo} />
+            <h3 className="mb-2 text-sm font-medium">Radio</h3>
+            <p className="mb-6 text-sm text-muted">
+              {!bus.connected
+                ? "No station on this computer. Frequency and mode come from the entry line."
+                : bus.owner
+                  ? `Owned by ${bus.owner}${bus.rig ? `, ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not answering)" : ""}` : ""}. The logger never keys it.`
+                  : "None. The station has no radio open."}
+            </p>
+            <h3 className="mb-2 text-sm font-medium">Spots</h3>
+            <label className="mb-6 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={bus.spotsOn}
+                checked={bus.spotsOn}
+                onChange={(e) => {
+                  localStorage.setItem(BUS_SPOTS_KEY, e.target.checked ? "on" : "off")
+                  backend.setBusSpots(e.target.checked)
+                }}
+              />
+              Spots from suite apps on the station bus
+            </label>
+            <h3 className="mb-2 text-sm font-medium">Call files</h3>
+            <p className="mb-2 text-xs text-muted">
+              Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
+            </p>
+            {(
+              [
+                ["checkPartial", "Check partial (MASTER.SCP)", scpPath, callFiles.checkPartial],
+                ["callHistory", "Call history", historyPath, callFiles.callHistory],
+              ] as const
+            ).map(([kind, label, path, count]) => (
+              <div key={kind} className="mb-2 flex items-center justify-between gap-2 text-sm">
+                <span className="min-w-0">
+                  {label}
+                  <span className="block truncate text-xs text-muted" title={path ?? undefined}>
+                    {fileNote(path, count)}
+                  </span>
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  <Button size="sm" variant="outline" onClick={() => chooseFile(kind)}>
+                    Choose…
+                  </Button>
+                  {path ? (
+                    <Button size="sm" variant="ghost" onClick={() => forgetFile(kind)}>
+                      Forget
+                    </Button>
+                  ) : null}
+                </span>
+              </div>
+            ))}
+            <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
+            <div className="mb-2 flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const said = await backend.importAdif()
+                    if (said) setStatus(said)
+                    refresh("")
+                  } catch (e) {
+                    setStatus(String(e))
+                  }
+                }}
+              >
+                Import…
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const said = await backend.importCabrillo(digitalMode || null)
+                    if (said) setStatus(said)
+                    refresh("")
+                  } catch (e) {
+                    setStatus(String(e))
+                  }
+                }}
+              >
+                Import Cabrillo…
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const said = await backend.exportAdif()
+                    if (said) setStatus(said)
+                  } catch (e) {
+                    setStatus(String(e))
+                  }
+                }}
+              >
+                Export…
+              </Button>
+            </div>
+            <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>
+            {deletedRows.length ? (
+              <ul aria-label="Recently deleted" className="mb-6 flex flex-col gap-1 text-sm">
+                {deletedRows.slice(0, 20).map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-2">
+                    <span className="font-mono">
+                      {r.call} {r.date} {r.time} {r.band} {r.mode}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => restore(r.id)}>
+                      Restore
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mb-6 text-sm text-muted">None. Deleted contacts stay in the logbook file until restored.</p>
+            )}
+            <label className="mb-2 flex items-center gap-2 text-xs text-muted">
+              Cabrillo DG lines are
+              <select aria-label="Mode for Cabrillo DG lines" className={cn(FIELD, "h-7 font-sans")} value={digitalMode} onChange={(e) => setDigitalMode(e.target.value)}>
+                <option value="">not imported (ask)</option>
+                {["FT8", "FT4", "PSK", "OLIVIA", "MSK144"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
+          </Layer>
+        )}
+      </div>
+      {/* Print views render here, so paper starts at the top of the first page. */}
+      <div id="print-area" className="hidden print:block" />
+    </>
   )
 }
 
@@ -1441,6 +1467,286 @@ function ProfileForm({
         ) : null}
       </div>
     </form>
+  )
+}
+
+/**
+ * Paper cards: queue the contacts the log shows, print one card or label
+ * per station, mark them sent once the print is confirmed, and record cards
+ * that arrive. Each change is a revision in the contact's history.
+ */
+function QslPanel({
+  backend,
+  rows,
+  station,
+  onChanged,
+}: {
+  backend: Backend
+  rows: Row[]
+  station: string | null
+  onChanged: (said: string) => void
+}) {
+  const [queueRoute, setQueueRoute] = useState<QslRoute>("bureau")
+  const [filter, setFilter] = useState<QslRoute | "">("")
+  const [perCard, setPerCard] = useState("6")
+  const [layout, setLayout] = useState<QslLayout>(() => (localStorage.getItem(QSL_LAYOUT_KEY) === "cards" ? "cards" : "labels"))
+  const [cards, setCards] = useState<CardView[]>([])
+  const [printed, setPrinted] = useState(false)
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const [got, setGot] = useState({ call: "", from: "", to: "", route: "bureau" as QslRoute })
+  const [found, setFound] = useState<Row[] | null>(null)
+  const fail = (e: unknown) => setSaid({ ok: false, text: e instanceof Error ? e.message : String(e) })
+
+  const load = useCallback(async () => {
+    const n = perCardFrom(perCard)
+    if (typeof n === "string") return setSaid({ ok: false, text: n })
+    try {
+      setCards(await backend.qslQueue(filter || null, n))
+    } catch (e) {
+      fail(e)
+    }
+  }, [backend, filter, perCard])
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const mark = async (ids: number[], action: Parameters<Backend["markQsl"]>[1], text: (n: number) => string) => {
+    try {
+      const n = await backend.markQsl(ids, action)
+      setSaid({ ok: true, text: text(n) })
+      if (n) onChanged(text(n))
+      await load()
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const label = "flex flex-col gap-1 text-xs text-muted"
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+
+  return (
+    <div className="flex max-h-[70vh] flex-col gap-4 overflow-auto text-sm">
+      <section aria-label="Queue cards" className="flex items-end gap-2">
+        <label className={label}>
+          Queue the {rows.length} contacts the log shows, by
+          <select aria-label="Queue route" value={queueRoute} onChange={(e) => setQueueRoute(e.target.value as QslRoute)} className={cn(FIELD, "font-sans")}>
+            {ROUTES.map(([r, name]) => (
+              <option key={r} value={r}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!rows.length}
+          onClick={() =>
+            mark(
+              rows.map((r) => r.id),
+              { kind: "queue", route: queueRoute },
+              (n) => `Queued ${plural(n, "contact")} for ${routeName(queueRoute).toLowerCase()} cards`,
+            )
+          }
+        >
+          Queue
+        </Button>
+      </section>
+
+      <section aria-label="Cards to send" className="flex flex-col gap-2 border-t border-line pt-3">
+        <h3 className="font-medium">To send · {queueNote(cards)}</h3>
+        <div className="flex items-end gap-2">
+          <label className={label}>
+            Route
+            <select aria-label="Route" value={filter} onChange={(e) => setFilter(e.target.value as QslRoute | "")} className={cn(FIELD, "font-sans")}>
+              <option value="">All</option>
+              {ROUTES.map(([r, name]) => (
+                <option key={r} value={r}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Contacts per card
+            <input aria-label="Contacts per card" value={perCard} onChange={(e) => setPerCard(e.target.value)} className={cn(FIELD, "w-16")} />
+          </label>
+          <label className={label}>
+            Layout
+            <select
+              aria-label="Layout"
+              value={layout}
+              onChange={(e) => {
+                const v = e.target.value as QslLayout
+                localStorage.setItem(QSL_LAYOUT_KEY, v)
+                setLayout(v)
+              }}
+              className={cn(FIELD, "font-sans")}
+            >
+              <option value="labels">Labels, 3 across</option>
+              <option value="cards">One card per page</option>
+            </select>
+          </label>
+          <Button
+            size="sm"
+            disabled={!cards.length}
+            onClick={() => {
+              window.print()
+              setPrinted(true)
+            }}
+          >
+            Print…
+          </Button>
+        </div>
+        {printed && cards.length > 0 && (
+          <div role="group" aria-label="Confirm the print" className="flex items-center gap-2 rounded-md border border-line p-2">
+            <span>Did the {plural(cards.length, "card")} print?</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                setPrinted(false)
+                mark(cardIds(cards), { kind: "sent" }, (n) => `Marked ${plural(n, "contact")} sent`)
+              }}
+            >
+              Mark {plural(cardIds(cards).length, "contact")} sent
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPrinted(false)}>
+              Not yet
+            </Button>
+          </div>
+        )}
+        <ul aria-label="Cards" className="flex flex-col gap-1">
+          {cards.map((c) => (
+            <li key={`${c.call}-${c.rows[0].id}`} className="flex items-center justify-between gap-2">
+              <span className="font-mono">
+                {cardTo(c)} · {routeName(c.route)} · {c.rows.map((r) => `${r.date} ${r.band} ${r.mode}`).join(", ")}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  mark(
+                    c.rows.map((r) => r.id),
+                    { kind: "unqueue" },
+                    (n) => `Took ${plural(n, "contact")} out of the queue`,
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-label="Cards received" className="flex flex-col gap-2 border-t border-line pt-3">
+        <h3 className="font-medium">Received</h3>
+        <form
+          className="flex items-end gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            try {
+              setFound(await backend.contactsWith(got.call, got.from || null, got.to || null))
+            } catch (error) {
+              fail(error)
+            }
+          }}
+        >
+          <label className={label}>
+            Call
+            <input aria-label="Received call" value={got.call} onChange={(e) => setGot({ ...got, call: e.target.value })} className={cn(FIELD, "w-28 uppercase")} />
+          </label>
+          <label className={label}>
+            From
+            <input aria-label="From day" placeholder="YYYY-MM-DD" value={got.from} onChange={(e) => setGot({ ...got, from: e.target.value })} className={cn(FIELD, "w-28")} />
+          </label>
+          <label className={label}>
+            To
+            <input aria-label="To day" placeholder="YYYY-MM-DD" value={got.to} onChange={(e) => setGot({ ...got, to: e.target.value })} className={cn(FIELD, "w-28")} />
+          </label>
+          <label className={label}>
+            By
+            <select aria-label="Received route" value={got.route} onChange={(e) => setGot({ ...got, route: e.target.value as QslRoute })} className={cn(FIELD, "font-sans")}>
+              {ROUTES.map(([r, name]) => (
+                <option key={r} value={r}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button size="sm" variant="outline" type="submit">
+            Find
+          </Button>
+        </form>
+        {found && (
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs">{found.length ? found.map((r) => `${r.date} ${r.time} ${r.band} ${r.mode}`).join(", ") : "No contacts"}</span>
+            {found.length > 0 && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  mark(
+                    found.map((r) => r.id),
+                    { kind: "received", route: got.route },
+                    (n) => `Recorded a card for ${plural(n, "contact")}`,
+                  )
+                  setFound(null)
+                }}
+              >
+                Mark {plural(found.length, "contact")} received
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {said && (
+        <p role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>
+          {said.text}
+        </p>
+      )}
+
+      {createPortal(<QslPrint cards={cards} layout={layout} station={station} />, document.getElementById("print-area") ?? document.body)}
+    </div>
+  )
+}
+
+/** What Print puts on paper. Hidden on screen. */
+function QslPrint({ cards, layout, station }: { cards: CardView[]; layout: QslLayout; station: string | null }) {
+  return (
+    <div className={cn("bg-white text-black", layout === "labels" && "grid grid-cols-3 gap-2")}>
+      {cards.map((c) => (
+        <article
+          key={`${c.call}-${c.rows[0].id}`}
+          className={cn("border border-black p-2 text-xs", layout === "cards" && "break-after-page")}
+        >
+          <p className="text-base font-bold">To: {cardTo(c)}</p>
+          {station && <p>From: {station}</p>}
+          <table className="mt-1 w-full font-mono">
+            <thead>
+              <tr>
+                {["Date", "UTC", "Band", "Mode", "RST"].map((h) => (
+                  <th key={h} className="text-left">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {c.rows.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.date}</td>
+                  <td>{r.time}</td>
+                  <td>{r.band}</td>
+                  <td>{r.mode}</td>
+                  <td>{r.rstSent}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1">Via {routeName(c.route).toLowerCase()} · TNX QSO</p>
+        </article>
+      ))}
+    </div>
   )
 }
 

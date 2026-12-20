@@ -11,11 +11,11 @@ use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{AwardId, AwardTracker, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, spawn_logbook, utc_from_ms,
-    BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit, ContestRates,
-    ContestRules, ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier, ProfileEdit,
-    QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, UtcDate,
-    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, qsl_cards, spawn_logbook,
+    utc_from_ms, BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit,
+    ContestRates, ContestRules, ContestSession, EntryLine, HistoryHint, LogbookHandle, Multiplier,
+    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
+    SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -407,6 +407,27 @@ pub enum Corrected {
     Saved { changed: usize, unchanged: usize },
     /// The fix does not fit the contact with `call`. Nothing was stored.
     Refused { problem: Problem, call: String },
+}
+
+/// One QSL card to print: the station, its manager, the route and the
+/// contacts on it, oldest first.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardView {
+    pub call: String,
+    pub via: Option<String>,
+    pub route: QslRoute,
+    pub rows: Vec<Row>,
+}
+
+/// What the window asks for. The desk adds today's UTC date.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum QslAction {
+    Queue { route: QslRoute },
+    Unqueue,
+    Sent,
+    Received { route: QslRoute },
 }
 
 /// What happened when Enter was pressed.
@@ -974,6 +995,93 @@ impl Desk {
             .into_iter()
             .map(|group| group.iter().map(|id| Row::from(by_id[id])).collect())
             .collect())
+    }
+
+    /// Cards waiting to go out, by `route` when given, at most `per_card`
+    /// contacts to a card.
+    pub fn qsl_queue(
+        &self,
+        route: Option<QslRoute>,
+        per_card: usize,
+    ) -> Result<Vec<CardView>, String> {
+        let qsos = self.logbook.contacts().map_err(err)?;
+        Ok(qsl_cards(&qsos, route, per_card)
+            .into_iter()
+            .map(|card| CardView {
+                call: card.call,
+                via: card.via,
+                route: card.route,
+                rows: card.qsos.into_iter().map(Row::from).collect(),
+            })
+            .collect())
+    }
+
+    /// Contacts with exactly `call` from `from` to `to` (UTC days, either
+    /// end open), oldest first, for recording a received card.
+    pub fn contacts_with(
+        &self,
+        call: &str,
+        from: Option<&str>,
+        to: Option<&str>,
+    ) -> Result<Vec<Row>, String> {
+        let day = |raw: Option<&str>| -> Result<Option<UtcDate>, String> {
+            raw.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    UtcDate::parse_adif(&s.replace('-', ""))
+                        .map_err(|_| format!("{s} is not a date (YYYY-MM-DD)"))
+                })
+                .transpose()
+        };
+        let (from, to) = (day(from)?, day(to)?);
+        let call = call.trim().to_ascii_uppercase();
+        let mut found: Vec<Qso> = self
+            .logbook
+            .contacts()
+            .map_err(err)?
+            .into_iter()
+            .filter(|q| q.call.as_str() == call)
+            .filter(|q| from.is_none_or(|d| q.qso_date >= d) && to.is_none_or(|d| q.qso_date <= d))
+            .collect();
+        found.sort_by_key(|q| (q.qso_date, q.time_on));
+        Ok(found.iter().map(Row::from).collect())
+    }
+
+    /// Queue, unqueue, or mark sent or received, all or none. Each changed
+    /// contact gets a revision. Returns how many changed.
+    pub fn mark_qsl(
+        &self,
+        ids: &[i64],
+        action: &QslAction,
+        today: UtcDate,
+    ) -> Result<usize, String> {
+        let _changed = self.writing();
+        let mark = match action {
+            QslAction::Queue { route } => QslMark::Queue { route: *route },
+            QslAction::Unqueue => QslMark::Unqueue,
+            QslAction::Sent => QslMark::Sent { date: today },
+            QslAction::Received { route } => QslMark::Received {
+                date: today,
+                route: *route,
+            },
+        };
+        let mut changes = Vec::new();
+        for &id in ids {
+            let stored = self
+                .logbook
+                .get_qso(QsoId(id))
+                .map_err(err)?
+                .ok_or("a contact is no longer in the log")?;
+            let next = mark.apply(&stored);
+            if next != stored {
+                changes.push(QsoChange::Update(QsoId(id), Box::new(next)));
+            }
+        }
+        let done = self.logbook.change_qsos(&changes).map_err(err)?;
+        Ok(done
+            .iter()
+            .filter(|c| matches!(c, Revised::Revision(_)))
+            .count())
     }
 
     /// Deleted contacts, most recently deleted first.
@@ -1818,6 +1926,88 @@ mod tests {
         assert!(rows
             .iter()
             .any(|r| r.mode == "FT8" && r.exchange_rcvd == "FN42"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn three_contacts_make_one_card_marked_sent_and_a_received_card_counts() {
+        let dir = scratch("qsl");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut ids = Vec::new();
+        for time in ["194400", "194600", "194800"] {
+            let mut l = line("K1ABC");
+            l.freq_hz = Some(if time == "194600" {
+                7_030_000
+            } else {
+                14_025_000
+            });
+            let Logged::Saved { row } = desk.log(&l, true, at(time)).unwrap() else {
+                panic!("expected a save");
+            };
+            ids.push(row.id);
+        }
+        let day = UtcDate::parse_adif("20261220").unwrap();
+        let bureau = QslAction::Queue {
+            route: QslRoute::Bureau,
+        };
+        assert_eq!(desk.mark_qsl(&ids, &bureau, day).unwrap(), 3);
+        assert_eq!(
+            desk.mark_qsl(&ids, &bureau, day).unwrap(),
+            0,
+            "already queued"
+        );
+        let cards = desk.qsl_queue(None, 6).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!((cards[0].call.as_str(), cards[0].rows.len()), ("K1ABC", 3));
+
+        assert_eq!(desk.mark_qsl(&ids, &QslAction::Sent, day).unwrap(), 3);
+        assert!(desk.qsl_queue(None, 6).unwrap().is_empty());
+        let file = dir.join("out.adi");
+        desk.export(&file).unwrap();
+        let back = fathomlogger_adif::parse(&std::fs::read_to_string(&file).unwrap())
+            .unwrap()
+            .qsos()
+            .unwrap();
+        assert!(back.iter().all(|q| q.adif_value("QSL_SENT") == Some("Y")
+            && q.adif_value("QSLSDATE") == Some("20261220")));
+
+        // A card arrives for the 40 m contact only, which carries a grid.
+        let mut edit = desk.contact(ids[1]).unwrap().edit;
+        edit.grid = "FN42".into();
+        assert!(matches!(
+            desk.edit_contact(ids[1], &edit).unwrap(),
+            Edited::Saved { .. }
+        ));
+        let found = desk
+            .contacts_with("k1abc", Some("2026-12-17"), Some("2026-12-17"))
+            .unwrap();
+        assert_eq!(found.len(), 3);
+        let forty: Vec<i64> = found
+            .iter()
+            .filter(|r| r.band == "40M")
+            .map(|r| r.id)
+            .collect();
+        let direct = QslAction::Received {
+            route: QslRoute::Direct,
+        };
+        assert_eq!(desk.mark_qsl(&forty, &direct, day).unwrap(), 1);
+        // The award dashboard counts it under the paper card source.
+        let grids = |sources: &[QslSource]| {
+            let board = desk.awards(sources).unwrap();
+            let row = board
+                .rows
+                .into_iter()
+                .find(|r| r.name.starts_with("Grids"))
+                .unwrap();
+            (row.worked, row.confirmed)
+        };
+        assert_eq!(grids(&[QslSource::Card]), (1, Some(1)));
+        assert_eq!(grids(&[QslSource::Lotw]), (1, Some(0)));
+        assert!(desk
+            .contacts_with("K1ABC", Some("2026-12-18"), None)
+            .unwrap()
+            .is_empty());
+        assert!(desk.contacts_with("K1ABC", Some("Dec 17"), None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

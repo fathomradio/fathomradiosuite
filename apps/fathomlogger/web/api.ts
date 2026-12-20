@@ -134,6 +134,18 @@ export type CallAids = { matches: string[]; neighbours: string[]; history: Histo
 /** How many calls each chosen file gave. */
 export type CallFiles = { checkPartial: number | null; callHistory: number | null }
 
+export type QslRoute = "bureau" | "direct" | "manager" | "electronic"
+
+/** One card to print: a station, its manager, the route and its contacts. */
+export type CardView = { call: string; via: string | null; route: QslRoute; rows: Row[] }
+
+/** The logbook adds today's UTC date to sent and received. */
+export type QslAction =
+  | { kind: "queue"; route: QslRoute }
+  | { kind: "unqueue" }
+  | { kind: "sent" }
+  | { kind: "received"; route: QslRoute }
+
 export type Profile = {
   call: string
   grid: string | null
@@ -221,6 +233,12 @@ export interface Backend {
   loadCallFiles(checkPartial: string | null, callHistory: string | null): Promise<CallFiles>
   /** Ask the operator for a file. Null when they cancel. */
   pickFile(kind: "checkPartial" | "callHistory"): Promise<string | null>
+  /** Cards waiting to go out, by `route` when given, at most `perCard` contacts each. */
+  qslQueue(route: QslRoute | null, perCard: number): Promise<CardView[]>
+  /** Contacts with exactly `call` between two UTC days, either end open. */
+  contactsWith(call: string, from: string | null, to: string | null): Promise<Row[]>
+  /** Queue, unqueue, or mark cards sent or received, all or none. Resolves to how many changed. */
+  markQsl(ids: number[], action: QslAction): Promise<number>
   /** One correction for every contact in `ids`, all or none. */
   correctContacts(ids: number[], fix: BulkFix): Promise<Corrected>
   /** Groups of contacts with the same call, band and mode within `minutes`. */
@@ -284,6 +302,9 @@ async function tauriBackend(): Promise<Backend> {
       const path = await dialog.open({ multiple: false, directory: false, filters })
       return typeof path === "string" ? path : null
     },
+    qslQueue: (route, perCard) => invoke("qsl_queue", { route, perCard }),
+    contactsWith: (call, from, to) => invoke("contacts_with", { call, from, to }),
+    markQsl: (ids, action) => invoke("mark_qsl", { ids, action }),
     correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
     findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
     async importAdif() {
