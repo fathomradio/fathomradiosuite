@@ -8,7 +8,7 @@ import {
   observationFromEvent,
   parseOverlaySettings,
 } from "./overlays.ts"
-import { buildStationList, type MapObservation } from "./stations.ts"
+import { buildStationList, describeRow, type MapObservation } from "./stations.ts"
 
 const now = Date.parse("2026-12-20T15:00:00Z")
 const min = 60_000
@@ -104,4 +104,45 @@ test("logged contacts use utc_ms, then time_on", () => {
   const bad = observationFromEvent({ type: "qso_logged", qso: { call: "N0CALL", time_on: "20261340 250000" } })!
   assert.ok(Number.isNaN(bad.observedAt as number))
   assert.equal(observationFromEvent({ type: "hello" }), undefined)
+})
+
+test("1.3 map observations keep position, prediction and source", () => {
+  const o = observationFromEvent({
+    type: "map_observation",
+    observation: {
+      event_id: "aprs-1",
+      layer: "aprs",
+      label: "N0CALL-9",
+      source: "fathomdigital",
+      utc_ms: now,
+      lat: 41.5,
+      lon: -73,
+      precision_km: 0.02,
+      freq_hz: 144_390_000,
+    },
+  })!
+  assert.deepEqual(o, {
+    sourceId: "aprs-1",
+    observedAt: now,
+    layer: "aprs",
+    label: "N0CALL-9",
+    position: { lat: 41.5, lon: -73 },
+    precisionKm: 0.02,
+    locator: undefined,
+    frequencyHz: 144_390_000,
+    source: "fathomdigital",
+  })
+  const pass = observationFromEvent({
+    type: "map_observation",
+    observation: { event_id: "sat-1", layer: "satellite", label: "AO-91", source: "fathomsatellite", locator: "FN31", predicted: true },
+  })!
+  assert.equal(pass.predicted, true)
+  assert.equal(pass.position, undefined)
+  const [row] = buildStationList([pass], { now })
+  assert.equal(row.location.kind, "area")
+  assert.match(describeRow(row), /^AO-91, predicted, grid FN31, .*layer satellite, from fathomsatellite$/)
+  assert.equal(
+    observationFromEvent({ type: "map_observation", observation: { event_id: "", layer: "aprs", label: "x", source: "y" } }),
+    undefined,
+  )
 })

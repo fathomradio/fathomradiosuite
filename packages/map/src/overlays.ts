@@ -166,11 +166,27 @@ export function applyOverlays(
   return out
 }
 
-/** A `spot` or `qso_logged` event from the station bus (station API 1.0–1.2). */
+/** A `spot`, `qso_logged` (station API 1.0–1.2) or `map_observation` (1.3) event. */
 export type StationEvent =
   | { type: "spot"; spot: StationNotice & { snr?: number; comment?: string; peer?: string } }
   | { type: "qso_logged"; qso: StationNotice & { time_on?: string } }
+  | { type: "map_observation"; observation: MapNoticeJson }
   | { type: string }
+
+/** The `observation` of a 1.3 `map_observation` event. */
+export interface MapNoticeJson {
+  event_id: string
+  layer: string
+  label: string
+  source: string
+  utc_ms?: number
+  lat?: number
+  lon?: number
+  precision_km?: number
+  locator?: string
+  freq_hz?: number
+  predicted?: boolean
+}
 
 interface StationNotice {
   call: string
@@ -208,6 +224,23 @@ export function observationFromEvent(event: StationEvent): MapObservation | unde
       label: s.call,
       locator: s.grid || undefined,
       frequencyHz: s.freq_hz || undefined,
+    }
+  }
+  if (event.type === "map_observation" && "observation" in event) {
+    const m = event.observation
+    if (!m.event_id || !m.layer || !m.label) return undefined
+    const hasPosition = typeof m.lat === "number" && typeof m.lon === "number"
+    return {
+      sourceId: m.event_id,
+      observedAt: typeof m.utc_ms === "number" ? m.utc_ms : Number.NaN,
+      layer: m.layer,
+      label: m.label,
+      ...(hasPosition ? { position: { lat: m.lat as number, lon: m.lon as number } } : {}),
+      ...(typeof m.precision_km === "number" ? { precisionKm: m.precision_km } : {}),
+      locator: m.locator || undefined,
+      frequencyHz: m.freq_hz || undefined,
+      ...(m.predicted ? { predicted: true } : {}),
+      source: m.source,
     }
   }
   if (event.type === "qso_logged" && "qso" in event) {

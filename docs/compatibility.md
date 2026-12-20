@@ -9,7 +9,7 @@ Foundation commit `a100b5e8cf53a58c114fe10ba254b2f31008754c`, once the app PRs b
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`) | `1.2`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`) | `1.3`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 

@@ -38,6 +38,8 @@ export interface MapObservation {
   frequencyHz?: number
   /** True for predictions, which are labelled apart from observations. */
   predicted?: boolean
+  /** The publishing app, shown as the source. */
+  source?: string
 }
 
 export type MapLocation =
@@ -194,6 +196,7 @@ export function describeRow(row: StationRow): string {
   if (o.frequencyHz !== undefined && Number.isFinite(o.frequencyHz)) parts.push(`${(o.frequencyHz / 1e3).toFixed(1)} kHz`)
   parts.push(row.fresh ? formatAge(row.ageSeconds) + " ago" : `stale, ${formatAge(row.ageSeconds)}`)
   parts.push(`layer ${o.layer}`)
+  if (o.source) parts.push(`from ${o.source}`)
   return parts.join(", ")
 }
 

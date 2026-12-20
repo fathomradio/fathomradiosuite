@@ -722,6 +722,16 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
         | SuiteEvent::QsoLogged { .. }
         | SuiteEvent::Audio { .. }
         | SuiteEvent::ClearDecodes { .. } => broadcast(clients, &event),
+        SuiteEvent::MapObservation { ref observation } => match observation.problem() {
+            None => broadcast_since(clients, &event, ApiVersion::MAP),
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::DiagnosticsRequest { .. } => {
             let report = report(clients, world);
             send_one(
@@ -1017,6 +1027,20 @@ fn broadcast(clients: &mut [Client], event: &SuiteEvent) {
     for client in clients.iter_mut() {
         // Welcome and the current snapshot must precede any live updates.
         if client.dead || client.id.is_empty() {
+            continue;
+        }
+        if client.session.send(event).is_err() {
+            client.session.silence();
+            client.dead = true;
+        }
+    }
+}
+
+/// Send to clients that announced `since` or later; older clients would not
+/// know the event.
+fn broadcast_since(clients: &mut [Client], event: &SuiteEvent, since: ApiVersion) {
+    for client in clients.iter_mut() {
+        if client.dead || client.id.is_empty() || !client.api.supports(since) {
             continue;
         }
         if client.session.send(event).is_err() {
