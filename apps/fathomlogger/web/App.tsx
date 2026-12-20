@@ -581,7 +581,7 @@ function SpotPane({
           <table role="grid" aria-label="Spot list" className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
               <tr>
-                {["Call", "MHz", "Mode", "Source", "Comment"].map((h) => (
+                {["Call", "MHz", "Mode", "Needed", "Source", "Comment"].map((h) => (
                   <th key={h} scope="col" className="px-3 py-1 font-medium">
                     {h}
                   </th>
@@ -600,6 +600,13 @@ function SpotPane({
                   <td className={cn("px-3 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}</td>
                   <td className="px-3 py-1 font-mono">{s.mhz}</td>
                   <td className="px-3 py-1 font-mono">{s.mode}</td>
+                  <td className="px-3 py-1 text-xs">
+                    {s.needs.map((n) => (
+                      <span key={n} className="mr-1 rounded border border-line px-1">
+                        {n}
+                      </span>
+                    ))}
+                  </td>
                   <td className="px-3 py-1 text-xs" title={`Heard by ${s.reporter}`}>
                     {s.sources.join(" ")}
                   </td>

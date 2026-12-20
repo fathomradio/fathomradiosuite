@@ -62,11 +62,30 @@ fn check_entry(desk: State<'_, Arc<Desk>>, line: EntryLine) -> Result<Check, Str
 
 #[tauri::command]
 fn log_entry(
+    app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
     line: EntryLine,
     confirm_dupe: bool,
 ) -> Result<Logged, String> {
-    desk.log(&line, confirm_dupe, desk::now())
+    let logged = desk.log(&line, confirm_dupe, desk::now());
+    renew_needs(&app, &desk, &link);
+    logged
+}
+
+/// After the log changed, recompute what each spot would add and show it.
+fn renew_needs(app: &tauri::AppHandle, desk: &Desk, link: &Link) {
+    let Ok(worked) = desk.worked() else {
+        return;
+    };
+    let view = {
+        let mut bus = link.bus();
+        if !bus.set_worked(worked, desk::now_ms()) {
+            return;
+        }
+        bus.view().clone()
+    };
+    let _ = app.emit("bus", view);
 }
 
 #[tauri::command]
@@ -79,8 +98,15 @@ fn search_log(
 }
 
 #[tauri::command]
-fn import_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
-    desk.import(&path)
+fn import_adif(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    path: PathBuf,
+) -> Result<String, String> {
+    let imported = desk.import(&path);
+    renew_needs(&app, &desk, &link);
+    imported
 }
 
 #[tauri::command]

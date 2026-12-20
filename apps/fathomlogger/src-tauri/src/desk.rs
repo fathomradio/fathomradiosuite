@@ -4,12 +4,15 @@
 //! Kept free of Tauri so the tests run without a WebView.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
+use fathomlogger_awards::AwardTracker;
 use fathomlogger_core::{
     build_qso, check_entry, mhz_string, spawn_logbook, utc_from_ms, EntryLine, LogbookHandle,
-    ProfileEdit, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, DEFAULT_DUPE_MINUTES,
+    ProfileEdit, Qso, Saved, SourceKey, StationProfile, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -21,6 +24,17 @@ const DUPE_SCAN: usize = 500;
 pub struct Desk {
     logbook: LogbookHandle,
     path: PathBuf,
+    /// What the log has worked, for marking spots needed. Cleared whenever a
+    /// contact is stored, rebuilt on the next read.
+    worked: Mutex<Option<WorkedSet>>,
+}
+
+struct Changed<'a>(&'a Desk);
+
+impl Drop for Changed<'_> {
+    fn drop(&mut self) {
+        self.0.log_changed();
+    }
 }
 
 pub fn now_ms() -> i64 {
@@ -168,7 +182,33 @@ impl Desk {
         Ok(Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
+            worked: Mutex::new(None),
         })
+    }
+
+    /// Everything worked in the log, for marking spots needed.
+    pub fn worked(&self) -> Result<WorkedSet, String> {
+        let mut cache = self.worked.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(worked) = cache.as_ref() {
+            return Ok(worked.clone());
+        }
+        let mut tracker = AwardTracker::new();
+        for qso in self.logbook.contacts().map_err(err)? {
+            tracker.observe(&qso, false);
+        }
+        let worked = tracker.worked_set();
+        *cache = Some(worked.clone());
+        Ok(worked)
+    }
+
+    fn log_changed(&self) {
+        *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Clears the worked cache when dropped, on every way out of a write,
+    /// so a rebuild that raced the write cannot outlive it.
+    fn writing(&self) -> Changed<'_> {
+        Changed(self)
     }
 
     pub fn info(&self) -> Result<Info, String> {
@@ -226,6 +266,7 @@ impl Desk {
         confirm_dupe: bool,
         at: (UtcDate, UtcTime),
     ) -> Result<Logged, String> {
+        let _changed = self.writing();
         let check = self.check(line, at)?;
         if let Some(problem) = check.problems.into_iter().next() {
             return Ok(Logged::Refused { problem });
@@ -289,6 +330,9 @@ impl Desk {
     pub fn ingest(&self, event: &SuiteEvent) -> Option<String> {
         let outcome =
             fathomlogger_ipc::ingest(event, |key, qso| self.logbook.insert_qso_once(key, qso))?;
+        if matches!(outcome, Ingested::Stored { .. } | Ingested::Filled { .. }) {
+            self.log_changed();
+        }
         match outcome {
             Ingested::Stored { call, .. } => Some(format!("Stored {call} from the bus")),
             Ingested::Filled { call, .. } => Some(format!("Completed {call} from the bus")),
@@ -329,6 +373,7 @@ impl Desk {
     /// Import an ADIF file the way `fathomlogger import` does: all records
     /// valid or nothing stored, each contact once under its fingerprint.
     pub fn import(&self, file: &Path) -> Result<String, String> {
+        let _changed = self.writing();
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let adif = fathomlogger_adif::parse(&text).map_err(err)?;
         let qsos = adif.valid_qsos().map_err(|errors| {
@@ -559,6 +604,44 @@ mod tests {
             Some("N0CALL")
         );
         assert_eq!(qso.my_sig_info.as_deref(), Some("US-9998"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_worked_set_follows_the_log() {
+        use fathomlogger_ipc::{QsoNotice, SuiteEvent};
+        let dir = scratch("worked");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        assert!(desk.worked().unwrap().grids.is_empty());
+        // A contact from another app brings its grid; the cache sees it.
+        let said = desk.ingest(&SuiteEvent::QsoLogged {
+            qso: QsoNotice {
+                call: "K1ABC".into(),
+                freq_hz: 14_025_000,
+                mode: "CW".into(),
+                grid: "FN31".into(),
+                time_on: "20261217 194400".into(),
+                rst_sent: "599".into(),
+                rst_rcvd: "579".into(),
+                adif: String::new(),
+                event_id: "cw-1".into(),
+                utc_ms: None,
+            },
+        });
+        assert!(said.is_some_and(|s| s.starts_with("Stored")));
+        assert!(desk.worked().unwrap().grids.contains("FN31"));
+        // A contact from the entry line also clears the cache.
+        let mut park = line("W1AMXY");
+        park.their_ref = "US-9998".into();
+        assert!(matches!(
+            desk.log(&park, false, at("195000")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        assert!(
+            desk.worked().unwrap().parks.contains("US-9998"),
+            "{:?}",
+            desk.worked()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
