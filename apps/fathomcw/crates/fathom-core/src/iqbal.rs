@@ -172,6 +172,37 @@ impl IqBalancer {
     }
 }
 
+/// Correct a whole recording: measure all of it first, then correct all
+/// of it, so the start is corrected too. Returns the corrected Q and the
+/// estimate; Q is returned unchanged when the estimate is implausible.
+#[must_use]
+pub fn balance_recording(
+    i: &[f32],
+    q: &[f32],
+    sample_rate: u32,
+) -> (Vec<f32>, Option<IqImbalance>) {
+    let n = i.len().min(q.len());
+    let mut bal = IqBalancer::new(sample_rate);
+    bal.set_enabled(false);
+    let mut scratch = q[..n].to_vec();
+    for (ci, cq) in i[..n].chunks(4096).zip(scratch.chunks_mut(4096)) {
+        bal.process(ci, cq);
+    }
+    let estimate = bal.estimate();
+    bal.set_enabled(true);
+    let mut out = q[..n].to_vec();
+    for (ci, cq) in i[..n].chunks(4096).zip(out.chunks_mut(4096)) {
+        bal.process(ci, cq);
+    }
+    (
+        out,
+        estimate.map(|e| IqImbalance {
+            correcting: bal.estimate().is_some_and(|after| after.correcting),
+            ..e
+        }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,6 +348,27 @@ mod tests {
         let mut again = q[..4_800].to_vec();
         bal.process(&i[..4_800], &mut again);
         assert_eq!(again, q[..4_800]);
+    }
+
+    #[test]
+    fn a_whole_recording_is_corrected_from_its_first_sample() {
+        let (i, q) = tone(3_000.0, 1.122, 5.0, 1.0);
+        let (fixed, est) = balance_recording(&i, &q, RATE);
+        let est = est.unwrap();
+        assert!(est.correcting);
+        // (1 + 2g cos φ + g²) / (1 − 2g cos φ + g²) for 1 dB and 5°.
+        assert!((est.image_rejection_db - 22.83).abs() < 0.2, "{est:?}");
+        // The first 0.1 s is corrected too, unlike a live corrector that
+        // is still warming up.
+        let head = 4_800;
+        let after = db(power_at(&i[..head], &fixed[..head], 3_000.0))
+            - db(power_at(&i[..head], &fixed[..head], -3_000.0));
+        assert!(after > 50.0, "{after}");
+        // Implausible input comes back unchanged.
+        let (i, q) = tone(3_000.0, 2.0, 2.0, 1.0);
+        let (same, est) = balance_recording(&i, &q, RATE);
+        assert_eq!(same, q);
+        assert!(!est.unwrap().correcting);
     }
 
     #[test]

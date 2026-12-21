@@ -107,3 +107,45 @@ fn a_weak_station_under_the_image_is_read_after_correction() {
         assert!(loud[0].callsigns.iter().any(|c| c == "K1AMXT"));
     }
 }
+
+#[test]
+fn the_live_monitor_measures_and_corrects_only_when_asked() {
+    use fathom_core::{Monitor, MonitorConfig};
+    let (i, q) = mismatched(1.122, 5.0, true);
+    let config = MonitorConfig {
+        complex: true,
+        ..MonitorConfig::audio(RATE)
+    };
+    // Off by default: measured, not applied.
+    let mut off = Monitor::new(config.clone());
+    for (ci, cq) in i.chunks(800).zip(q.chunks(800)) {
+        off.push_iq(ci, cq);
+    }
+    let est = off.iq_imbalance().unwrap();
+    assert!(!est.correcting);
+    // 22.8 dB for a steady signal; the last half second of keyed CW and
+    // noise moves the running estimate a little.
+    assert!((20.0..27.0).contains(&est.image_rejection_db), "{est:?}");
+    assert!((est.phase_deg - 5.0).abs() < 1.0, "{est:?}");
+
+    let mut on = Monitor::new(config);
+    on.set_iq_balance(true);
+    for (ci, cq) in i.chunks(800).zip(q.chunks(800)) {
+        on.push_iq(ci, cq);
+    }
+    assert!(on.iq_imbalance().unwrap().correcting);
+    // A retune starts the measurement again.
+    on.set_dial_khz(7_031.0);
+    assert_eq!(on.iq_imbalance(), None);
+}
+
+#[test]
+fn a_recording_corrected_whole_reads_the_weak_station() {
+    let (i, q) = mismatched(1.122, 5.0, true);
+    let (fixed, est) = fathom_core::balance_recording(&i, &q, RATE);
+    assert!(est.unwrap().correcting);
+    let clean = analyze_iq(&i, &fixed, RATE, &options());
+    let weak = near(&clean.channels, -OFFSET_HZ);
+    assert_eq!(weak.len(), 1);
+    assert!(weak[0].text.contains("K8AXLR"), "{:?}", weak[0].text);
+}

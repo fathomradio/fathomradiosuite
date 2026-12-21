@@ -14,6 +14,7 @@ use crate::detect::{
     aggregate_frame, choose_fft_size, display_layout, mag_db, noise_floor, scale_db,
 };
 use crate::detect::{fft_plan, hann_window};
+use crate::iqbal::{IqBalancer, IqImbalance};
 use crate::spot::Spot;
 use crate::tune::Tune;
 use crate::workers::Workers;
@@ -119,6 +120,9 @@ pub struct Monitor {
     blanker: NoiseBlanker,
     /// Centre-line removal for I/Q input.
     dc: DcBlocker,
+    /// I/Q gain and phase correction. Measures always; corrects only when
+    /// turned on.
+    iq_balance: IqBalancer,
     /// Spectrum columns on. A decoder whose waterfall comes from elsewhere
     /// turns them off and skips an FFT per hop.
     columns_enabled: bool,
@@ -162,6 +166,11 @@ impl Monitor {
             band: (0.0, 0.0),
             blanker: NoiseBlanker::new(cfg.sample_rate, cfg.noise_blanker),
             dc: DcBlocker::new(cfg.sample_rate),
+            iq_balance: {
+                let mut b = IqBalancer::new(cfg.sample_rate);
+                b.set_enabled(false);
+                b
+            },
             columns_enabled: true,
             col_db: (-150.0, -104.0),
             workers: Workers::new(cfg.workers),
@@ -206,6 +215,7 @@ impl Monitor {
         let mut q = q[..n].to_vec();
         // Before the blanker, so the centre line does not lift its average.
         self.dc.process(&mut i, &mut q);
+        self.iq_balance.process(&i, &mut q);
         self.blanker.process_iq(&mut i, &mut q);
         self.push(&i, Some(&q))
     }
@@ -214,6 +224,19 @@ impl Monitor {
     pub fn set_noise_blanker(&mut self, level: BlankerLevel) {
         self.cfg.noise_blanker = level;
         self.blanker.set_level(level);
+    }
+
+    /// Turn I/Q gain and phase correction on or off. It is off by default;
+    /// measurement runs either way, for [`Monitor::iq_imbalance`].
+    pub fn set_iq_balance(&mut self, on: bool) {
+        self.iq_balance.set_enabled(on);
+    }
+
+    /// The I/Q mismatch measured so far, for diagnostics. `None` before
+    /// any I/Q input.
+    #[must_use]
+    pub fn iq_imbalance(&self) -> Option<IqImbalance> {
+        self.iq_balance.estimate()
     }
 
     #[must_use]
@@ -239,6 +262,8 @@ impl Monitor {
             return;
         }
         self.cfg.dial_khz = dial_khz;
+        // The mismatch can change with frequency: measure afresh.
+        self.iq_balance.reset();
         let tune = self.cfg.tune;
         // RF is linear in the audio offset: rf = base(dial) + slope * offset.
         let slope = tune.rf_hz(0.0, 1.0) - tune.rf_hz(0.0, 0.0);

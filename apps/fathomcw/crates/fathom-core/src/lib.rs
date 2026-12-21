@@ -43,7 +43,7 @@ pub use generate::{
     demo_recording, render_audio, render_iq, ExpectedStation, Fist, Station, MIX_PEAK,
 };
 pub use ingest::{load_offline, Recording, SampleLayout};
-pub use iqbal::{IqBalancer, IqImbalance};
+pub use iqbal::{balance_recording, IqBalancer, IqImbalance};
 pub use monitor::{Monitor, MonitorConfig, MonitorUpdate};
 pub use morse::{decode_morse, encode_morse};
 pub use practice::{

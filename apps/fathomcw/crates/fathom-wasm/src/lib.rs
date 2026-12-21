@@ -251,6 +251,23 @@ impl LiveDecoder {
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.inner.set_sensitivity(sensitivity);
     }
+    /// I/Q gain and phase correction for I/Q input, off by default.
+    pub fn set_iq_balance(&mut self, on: bool) {
+        self.inner.set_iq_balance(on);
+    }
+
+    /// Image rejection of the uncorrected I/Q input in dB, or NaN before
+    /// any I/Q input.
+    pub fn iq_image_rejection_db(&self) -> f32 {
+        self.inner
+            .iq_imbalance()
+            .map_or(f32::NAN, |e| e.image_rejection_db)
+    }
+
+    /// True while the I/Q correction is being applied.
+    pub fn iq_balance_active(&self) -> bool {
+        self.inner.iq_imbalance().is_some_and(|e| e.correcting)
+    }
 }
 
 /// Waterfall rows for the screen, apart from the decoder. FFT size, window
@@ -317,6 +334,11 @@ impl SpectrumEngine {
     /// Forget buffered audio after the radio moved.
     pub fn clear(&mut self) {
         self.inner.clear();
+    }
+
+    /// I/Q gain and phase correction for the drawn rows, off by default.
+    pub fn set_iq_balance(&mut self, on: bool) {
+        self.inner.set_iq_balance(on);
     }
 
     pub fn set_noise_blanker(&mut self, level: &str) -> Result<(), JsValue> {

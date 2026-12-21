@@ -11,6 +11,7 @@
 
 use crate::blanker::{BlankerLevel, NoiseBlanker};
 use crate::dc::DcBlocker;
+use crate::iqbal::{IqBalancer, IqImbalance};
 use fathom_dsp::{Complex32, Fft};
 
 /// dB per byte step in a display row.
@@ -294,6 +295,8 @@ pub struct DisplayFft {
     blanker: NoiseBlanker,
     /// Centre-line removal for I/Q input.
     dc: DcBlocker,
+    /// I/Q gain and phase correction, off until turned on.
+    iq_balance: IqBalancer,
     nr: NoiseReducer,
     /// Band, in row Hz, whose peak SNR is measured on each row.
     snr_band: Option<(f32, f32)>,
@@ -372,6 +375,11 @@ impl DisplayFft {
             },
             blanker: NoiseBlanker::new(rate, BlankerLevel::Off),
             dc: DcBlocker::new(rate),
+            iq_balance: {
+                let mut b = IqBalancer::new(rate);
+                b.set_enabled(false);
+                b
+            },
             nr: NoiseReducer::new(
                 out_bins,
                 rate as f32 * group as f32 / fft_size as f32,
@@ -468,8 +476,20 @@ impl DisplayFft {
         &self.snr
     }
 
+    /// Turn I/Q gain and phase correction on or off; off by default.
+    pub fn set_iq_balance(&mut self, on: bool) {
+        self.iq_balance.set_enabled(on);
+    }
+
+    /// The I/Q mismatch measured so far.
+    #[must_use]
+    pub fn iq_imbalance(&self) -> Option<IqImbalance> {
+        self.iq_balance.estimate()
+    }
+
     /// Forget the audio so far, after the radio moved.
     pub fn clear(&mut self) {
+        self.iq_balance.reset();
         self.hist_i.fill(0.0);
         self.hist_q.fill(0.0);
         self.since_row = 0.0;
@@ -493,6 +513,7 @@ impl DisplayFft {
         let mut q = q[..n].to_vec();
         // Before the blanker, so the centre line does not lift its average.
         self.dc.process(&mut i, &mut q);
+        self.iq_balance.process(&i, &mut q);
         self.blanker.process_iq(&mut i, &mut q);
         self.push(&i, Some(&q))
     }
