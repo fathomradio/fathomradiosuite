@@ -1077,7 +1077,10 @@ fn relay_spot(
     mode: String,
     snr: i32,
 ) {
-    let call = message.split_whitespace().next().unwrap_or("").to_string();
+    // A decode with no callsign in it, such as free text, names no station.
+    let Some(call) = wsjtx::sender_call(&message) else {
+        return;
+    };
     broadcast(
         clients,
         &SuiteEvent::Spot {

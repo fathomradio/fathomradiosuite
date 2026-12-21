@@ -705,6 +705,66 @@ pub fn decode(bytes: &[u8]) -> Result<WsjtxMessage, CodecError> {
     Ok(message)
 }
 
+/// The station that sent a standard decode, from its text.
+///
+/// In `CQ K1ABC FN31`, `CQ POTA K1ABC FN31` and `QRZ K1ABC` the sender is the
+/// first callsign after the prefix. In a directed message such as
+/// `K1ABC N0CALL FN31` the first word is the station being called and the
+/// sender is the second. Angle brackets around a hashed call are removed.
+/// Grids, reports, `RRR`, `RR73` and `73` are never calls. Free text with no
+/// callsign gives `None`.
+#[must_use]
+pub fn sender_call(text: &str) -> Option<String> {
+    let words: Vec<&str> = text
+        .split_whitespace()
+        .map(|word| word.trim_start_matches('<').trim_end_matches('>'))
+        .collect();
+    let first = words.first()?;
+    if matches!(first.to_ascii_uppercase().as_str(), "CQ" | "QRZ" | "DE") {
+        return words[1..]
+            .iter()
+            .find(|word| looks_like_call(word))
+            .map(|word| word.to_ascii_uppercase());
+    }
+    match words.get(1) {
+        Some(second) if looks_like_call(second) => Some(second.to_ascii_uppercase()),
+        _ => words
+            .iter()
+            .find(|word| looks_like_call(word))
+            .map(|word| word.to_ascii_uppercase()),
+    }
+}
+
+fn looks_like_call(word: &str) -> bool {
+    let upper = word.to_ascii_uppercase();
+    if !(3..=20).contains(&upper.len())
+        || !upper.chars().all(|c| c.is_ascii_alphanumeric() || c == '/')
+        || upper.starts_with('/')
+        || upper.ends_with('/')
+        || upper == "RR73"
+        || is_grid(&upper)
+    {
+        return false;
+    }
+    upper.split('/').any(|part| {
+        (3..=10).contains(&part.len())
+            && part.chars().any(|c| c.is_ascii_digit())
+            && part.chars().any(|c| c.is_ascii_alphabetic())
+    })
+}
+
+fn is_grid(word: &str) -> bool {
+    let b = word.as_bytes();
+    let field = |c: u8| (b'A'..=b'R').contains(&c);
+    let sub = |c: u8| (b'A'..=b'X').contains(&c);
+    (b.len() == 4 || b.len() == 6)
+        && field(b[0])
+        && field(b[1])
+        && b[2].is_ascii_digit()
+        && b[3].is_ascii_digit()
+        && (b.len() == 4 || (sub(b[4]) && sub(b[5])))
+}
+
 /// Bind a UDP socket. `addr` must be loopback.
 ///
 /// # Errors
@@ -1363,6 +1423,31 @@ mod tests {
         assert!(Color::rgb(1, 2, 3).is_valid());
         assert!(!Color::INVALID.is_valid());
         assert_eq!(Color::rgb(0xff, 0, 0).red, 0xffff);
+    }
+
+    #[test]
+    fn the_sender_is_found_in_standard_messages() {
+        let cases = [
+            ("CQ K1ABC FN31", Some("K1ABC")),
+            ("CQ POTA K1ABC FN31", Some("K1ABC")),
+            ("CQ DX K1AMXT", Some("K1AMXT")),
+            ("QRZ W1AMXY", Some("W1AMXY")),
+            ("K1ABC N0CALL FN31", Some("N0CALL")),
+            ("K1ABC N0CALL -12", Some("N0CALL")),
+            ("K1ABC N0CALL R-07", Some("N0CALL")),
+            ("K1ABC N0CALL RR73", Some("N0CALL")),
+            ("K1ABC N0CALL 73", Some("N0CALL")),
+            ("<K1AMXT> N0CALL", Some("N0CALL")),
+            ("K1ABC <N0CALL/P>", Some("N0CALL/P")),
+            ("k1abc n0call fn31", Some("N0CALL")),
+            ("K1ABC/QRP", Some("K1ABC/QRP")),
+            ("CQ FN31", None),
+            ("TNX BOB 73 GL", None),
+            ("", None),
+        ];
+        for (text, want) in cases {
+            assert_eq!(sender_call(text).as_deref(), want, "{text:?}");
+        }
     }
 
     #[test]

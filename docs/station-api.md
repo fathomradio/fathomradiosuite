@@ -45,10 +45,10 @@ When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback 
 | Type | Station action |
 | --- | --- |
 | Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. |
-| Decode (2) | `spot` event with a fresh id. |
+| Decode (2) | `spot` event with a fresh id. `call` is the station that sent the decode: the call after `CQ`, `QRZ` or `DE` and any modifier, else the second word of a directed message. A decode with no callsign, such as free text, is not relayed. |
 | Clear (3) | `clear_decodes` event. |
 | QSO Logged (5), Logged ADIF (12) | `qso_logged` event with the shared contact id. |
-| Reply (4) | `spot` event with a fresh id, quoting the decode a companion picked, for the operator to review. It starts no contact and no transmission. |
+| Reply (4) | `spot` event with a fresh id, quoting the decode a companion picked, for the operator to review. `call` follows the Decode rule. It starts no contact and no transmission. |
 | Heartbeat (0), Close (6) | None. |
 | Replay (7), Halt Tx (8), Free Text (9), Location (11), Highlight Callsign (13), Switch Configuration (14), Configure (15) | None. They ask a decoder program to change its own state, and the station is not that program. A Free Text with `send` set sends nothing. |
 | Any other type | None. |

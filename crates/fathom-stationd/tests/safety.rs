@@ -509,6 +509,8 @@ fn datagrams_sent_to_a_decoder_never_key_or_tune_and_a_reply_is_only_a_spot() {
     };
     assert_eq!(spot.peer, SuitePeer::WsjtX);
     assert_eq!(spot.comment, "K1ABC N0CALL FN31");
+    // The sender of a directed message is the second call.
+    assert_eq!(spot.call, "N0CALL");
 
     thread::sleep(Duration::from_millis(200));
     let state = rig.state();
