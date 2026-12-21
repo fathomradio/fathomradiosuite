@@ -39,7 +39,8 @@ impl ApiVersion {
     /// 1.6 adds [`SuiteEvent::PointRequest`](crate::SuiteEvent::PointRequest).
     /// 1.7 adds [`SuiteEvent::MessageRequest`](crate::SuiteEvent::MessageRequest)
     /// and [`SuiteEvent::MessageStop`](crate::SuiteEvent::MessageStop).
-    pub const CURRENT: Self = Self { major: 1, minor: 7 };
+    /// 1.8 adds [`StationReport::clock`].
+    pub const CURRENT: Self = Self { major: 1, minor: 8 };
 
     /// What a peer speaks when its hello or welcome carries no version.
     pub const ORIGINAL: Self = Self { major: 1, minor: 0 };
@@ -168,6 +169,50 @@ pub struct StationReport {
     pub audio: Vec<AudioMeta>,
     /// Why audio is not open, when it was asked for.
     pub audio_fault: Option<String>,
+    /// The station's clock against a reference, when one is configured.
+    /// Absent before 1.8 and when the station has no reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<ClockReport>,
+}
+
+/// Where the station's clock reference comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockSource {
+    /// No reference: the computer's own clock is all there is.
+    #[default]
+    System,
+    /// Time sentences from a GPS receiver.
+    Gps,
+    /// An offset the operator entered.
+    Manual,
+}
+
+/// The station's clock against its reference.
+///
+/// It never carries a position. A GPS receiver's latitude and longitude are
+/// not read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockReport {
+    /// Where the reference comes from.
+    pub source: ClockSource,
+    /// Reference time minus the computer's clock, in milliseconds. Positive
+    /// means the computer is behind. `None` until the reference has given
+    /// a time.
+    pub offset_ms: Option<i64>,
+    /// How sure the offset is, in milliseconds either way.
+    pub uncertainty_ms: Option<u64>,
+    /// Milliseconds since the reference last gave a valid time.
+    pub age_ms: Option<u64>,
+    /// The reference has not given a valid time for too long. The offset
+    /// shown is the last one known.
+    pub stale: bool,
+    /// Satellites the receiver reports using, when it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub satellites: Option<u8>,
+    /// What the operator should know, such as why there is no time yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl StationReport {
@@ -217,6 +262,11 @@ impl StationReport {
         Self {
             radio_reason: self.cat.radio.clone(),
             audio_fault: self.audio_fault.as_ref().map(|_| "(redacted)".into()),
+            // The note can name the receiver's device path.
+            clock: self.clock.as_ref().map(|clock| ClockReport {
+                note: clock.note.as_ref().map(|_| "(redacted)".into()),
+                ..clock.clone()
+            }),
             clients,
             lease,
             audio,
@@ -273,6 +323,15 @@ mod tests {
                 sample_format: "f32".into(),
             }],
             audio_fault: None,
+            clock: Some(ClockReport {
+                source: ClockSource::Gps,
+                offset_ms: Some(-240),
+                uncertainty_ms: Some(500),
+                age_ms: Some(800),
+                stale: false,
+                satellites: Some(7),
+                note: Some("NMEA on /dev/ttyACM0 without PPS".into()),
+            }),
         }
     }
 
@@ -284,7 +343,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.7");
+        assert_eq!(current.to_string(), "1.8");
     }
 
     #[test]
@@ -292,7 +351,14 @@ mod tests {
         let full = report();
         let red = full.redacted();
         let json = serde_json::to_string(&red).unwrap();
-        for secret in ["shack-pc", "127.0.0.1", "4532", "serial 0042", "USB Audio"] {
+        for secret in [
+            "shack-pc",
+            "127.0.0.1",
+            "4532",
+            "serial 0042",
+            "USB Audio",
+            "ttyACM0",
+        ] {
             assert!(!json.contains(secret), "{secret} in {json}");
         }
         assert_eq!(red.clients[0].client, "fathomlogger-1");
@@ -303,5 +369,23 @@ mod tests {
         assert_eq!(red.cat, full.cat);
         assert_eq!(red.clients[1].version, "0.2.0");
         assert_eq!(red.audio[0].sample_rate_hz, 48_000);
+    }
+
+    #[test]
+    fn the_clock_keeps_its_numbers_when_redacted_and_is_optional() {
+        let red = report().redacted();
+        let clock = red.clock.unwrap();
+        assert_eq!(clock.offset_ms, Some(-240));
+        assert_eq!(clock.source, ClockSource::Gps);
+        assert_eq!(clock.satellites, Some(7));
+
+        let mut old = serde_json::to_value(report()).unwrap();
+        old.as_object_mut().unwrap().remove("clock");
+        let parsed: StationReport = serde_json::from_value(old).unwrap();
+        assert_eq!(parsed.clock, None);
+        let json = serde_json::to_string(&parsed).unwrap();
+        assert!(!json.contains("clock"), "{json}");
+        let manual = serde_json::to_string(&ClockSource::Manual).unwrap();
+        assert_eq!(manual, "\"manual\"");
     }
 }

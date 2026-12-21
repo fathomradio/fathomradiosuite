@@ -362,3 +362,50 @@ fn a_client_waiting_to_send_hello_gets_no_dial_broadcast() {
     assert!(!closed);
     assert!(events.is_empty(), "before hello: {events:?}");
 }
+
+#[test]
+fn the_report_carries_the_clock_reference() {
+    let fake = FakeRigctld::start();
+    let manual = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        clock: fathom_stationd::ClockConfig::Manual { offset_ms: -1200 },
+        rig: RigOptions {
+            passive_rx: true,
+            backend: Backend::Rigctld { addr: fake.addr() },
+        },
+        ..Config::default()
+    })
+    .unwrap();
+    let mut watch = session(manual.addr(), SuitePeer::FathomLogger, "clock-watch");
+    let clock = watch
+        .report(Duration::from_secs(2))
+        .unwrap()
+        .clock
+        .expect("a configured clock is reported");
+    assert_eq!(clock.source, fathom_ipc::ClockSource::Manual);
+    assert_eq!(clock.offset_ms, Some(-1200));
+
+    let missing = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        clock: fathom_stationd::ClockConfig::Gps {
+            device: "/dev/fathom-no-such-gps".into(),
+            baud: 9600,
+        },
+        ..Config::default()
+    })
+    .unwrap();
+    let mut watch = session(missing.addr(), SuitePeer::FathomLogger, "clock-watch");
+    let report = watch.report(Duration::from_secs(2)).unwrap();
+    let clock = report.clock.clone().expect("a configured GPS is reported");
+    assert_eq!(clock.source, fathom_ipc::ClockSource::Gps);
+    assert_eq!(clock.offset_ms, None);
+    assert!(clock.stale);
+    assert!(clock.note.unwrap().contains("did not open"));
+    // The support bundle keeps the state and drops the device path.
+    let redacted = serde_json::to_string(&report.redacted()).unwrap();
+    assert!(!redacted.contains("fathom-no-such-gps"), "{redacted}");
+
+    let none = station(&fake, false);
+    let mut watch = session(none.addr(), SuitePeer::FathomLogger, "clock-watch");
+    assert_eq!(watch.report(Duration::from_secs(2)).unwrap().clock, None);
+}

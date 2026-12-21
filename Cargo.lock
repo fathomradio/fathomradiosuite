@@ -345,6 +345,7 @@ dependencies = [
  "fathom-ipc",
  "fathom-rig",
  "libc",
+ "serial2",
 ]
 
 [[package]]

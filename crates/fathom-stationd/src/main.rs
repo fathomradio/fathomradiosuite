@@ -10,7 +10,7 @@ use std::time::Duration;
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
-use fathom_stationd::{start, Config};
+use fathom_stationd::{start, ClockConfig, Config};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
@@ -130,6 +130,31 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 rigctld = Some(parse_addr(&value(&args, &mut index, "--rigctld")?)?);
             }
             "--cat" => cat = Some(fathom_rig::parse_link(&value(&args, &mut index, arg)?)?),
+            "--gps" => {
+                let text = value(&args, &mut index, arg)?;
+                let (device, baud) = match text.rsplit_once(',') {
+                    Some((device, baud)) => (
+                        device.to_string(),
+                        baud.parse::<u32>()
+                            .ok()
+                            .filter(|baud| *baud > 0)
+                            .ok_or("bad GPS baud rate")?,
+                    ),
+                    None => (text, 9600),
+                };
+                if device.trim().is_empty() {
+                    return Err("--gps needs a serial device".into());
+                }
+                set_clock(&mut config, ClockConfig::Gps { device, baud })?;
+            }
+            "--clock-offset-ms" => {
+                let offset_ms = value(&args, &mut index, arg)?
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|ms| ms.abs() <= 86_400_000)
+                    .ok_or("clock offset must be milliseconds within one day")?;
+                set_clock(&mut config, ClockConfig::Manual { offset_ms })?;
+            }
             "--manage-rigctld" => manage = true,
             "--model" => {
                 model = Some(
@@ -223,6 +248,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     Ok(Some(config))
 }
 
+fn set_clock(config: &mut Config, clock: ClockConfig) -> Result<(), String> {
+    if config.clock != ClockConfig::None {
+        return Err("choose either --gps or --clock-offset-ms".into());
+    }
+    config.clock = clock;
+    Ok(())
+}
+
 fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
     *index += 1;
     args.get(*index)
@@ -258,6 +291,9 @@ PTT is not sent, and the rigctl t command is not sent.
   --cat-bridge ADDR    Local TCP bridge instead of serial for native CAT
   --civ-address HEX    IC-7300 device address, default 94
   --arm-tx             Allow PTT. Default is passive receive
+  --gps DEVICE[,BAUD]  Report clock offset from GPS NMEA time. Baud 9600 by
+                       default. Only time and fix are read, never position
+  --clock-offset-ms N  Report an offset entered by hand instead
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --audio              Open the default capture and playback devices
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
@@ -316,5 +352,26 @@ mod tests {
             .contains("loopback"));
         assert!(args("--cat rigctld:127.0.0.1:4532 --rigctld 127.0.0.1:4532").is_err());
         assert!(args("--native k3 --cat-bridge 127.0.0.1:7000 --cat none").is_err());
+        assert_eq!(
+            args("--gps /dev/ttyACM0").unwrap().clock,
+            ClockConfig::Gps {
+                device: "/dev/ttyACM0".into(),
+                baud: 9600
+            }
+        );
+        assert_eq!(
+            args("--gps /dev/ttyACM0,4800").unwrap().clock,
+            ClockConfig::Gps {
+                device: "/dev/ttyACM0".into(),
+                baud: 4800
+            }
+        );
+        assert_eq!(
+            args("--clock-offset-ms -250").unwrap().clock,
+            ClockConfig::Manual { offset_ms: -250 }
+        );
+        assert!(args("--gps /dev/ttyACM0 --clock-offset-ms 5").is_err());
+        assert!(args("--clock-offset-ms 99999999999").is_err());
+        assert!(args("--gps /dev/ttyACM0,0").is_err());
     }
 }

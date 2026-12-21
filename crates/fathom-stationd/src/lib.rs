@@ -16,6 +16,7 @@
 //! transmitter.
 
 mod arbiter;
+pub mod clock;
 mod radio;
 mod serve;
 mod signal;
@@ -57,6 +58,30 @@ pub struct Config {
     ///
     /// Datagrams are published on the bus. They do not tune and they do not key.
     pub wsjtx: Option<SocketAddr>,
+    /// The clock reference reported in diagnostics. None by default.
+    pub clock: ClockConfig,
+}
+
+/// Where the station's clock reference comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ClockConfig {
+    /// No reference. Diagnostics carry no clock.
+    #[default]
+    None,
+    /// An offset the operator entered: reference minus the computer's
+    /// clock, in milliseconds.
+    Manual {
+        /// Milliseconds. Positive means the computer is behind.
+        offset_ms: i64,
+    },
+    /// NMEA time sentences from a GPS receiver on a serial port. Only time
+    /// and fix quality are read, never the position.
+    Gps {
+        /// Serial device, such as `/dev/ttyACM0`.
+        device: String,
+        /// Bits per second. 9600 is the usual default.
+        baud: u32,
+    },
 }
 
 impl Default for Config {
@@ -73,6 +98,7 @@ impl Default for Config {
             audio_input: None,
             audio_output: None,
             wsjtx: None,
+            clock: ClockConfig::None,
         }
     }
 }

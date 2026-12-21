@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: MIT
+
+//! The station's clock against a reference: GPS time sentences, or an
+//! offset the operator entered.
+//!
+//! A GPS receiver sends NMEA 0183 lines. Only time and fix quality are read:
+//! `RMC` and `ZDA` for the UTC time, `GGA` for the fix and the satellite
+//! count. Latitude and longitude are never parsed or kept. A line with a bad
+//! checksum is ignored.
+//!
+//! Without a pulse-per-second line, an NMEA time is the start of a second
+//! and the sentence arrives some time after it, so the offset is good to
+//! about half a second. The offset reported is the median of the last few,
+//! which drops a late sentence.
+
+use std::io::BufRead;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use fathom_ipc::{ClockReport, ClockSource};
+
+/// Offsets kept for the median.
+const KEEP: usize = 9;
+/// How sure an NMEA offset is without PPS, in milliseconds either way.
+const NMEA_UNCERTAINTY_MS: u64 = 500;
+/// Time without a valid sentence before the reference is stale.
+pub const STALE_AFTER: Duration = Duration::from_secs(10);
+
+/// What one NMEA line says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sentence {
+    /// A UTC time, in milliseconds since the Unix epoch. `valid` is false
+    /// when the receiver marks it as not from a fix.
+    Time {
+        /// Milliseconds since 1970-01-01 UTC.
+        utc_ms: i64,
+        /// The receiver vouches for it.
+        valid: bool,
+    },
+    /// Fix quality and satellites in use.
+    Fix {
+        /// `GGA` quality: 0 is no fix.
+        quality: u8,
+        /// Satellites in use.
+        satellites: u8,
+    },
+}
+
+/// Read one NMEA line. `None` for anything else, a bad checksum, or a
+/// sentence this module does not read.
+#[must_use]
+pub fn parse_nmea(line: &str) -> Option<Sentence> {
+    let line = line.trim();
+    let body = line.strip_prefix('$')?;
+    let (body, sum) = body.split_once('*')?;
+    let sum = u8::from_str_radix(sum.get(..2)?, 16).ok()?;
+    if body.bytes().fold(0_u8, |acc, b| acc ^ b) != sum {
+        return None;
+    }
+    let fields: Vec<&str> = body.split(',').collect();
+    let kind = fields.first()?.get(2..)?;
+    match kind {
+        // $xxRMC,hhmmss.ss,A,lat,N,lon,E,speed,course,ddmmyy,...
+        "RMC" => {
+            let time = time_of_day_ms(fields.get(1)?)?;
+            let date = fields.get(9)?;
+            let day = date.get(0..2)?.parse().ok()?;
+            let month = date.get(2..4)?.parse().ok()?;
+            let year = 2000 + date.get(4..6)?.parse::<i64>().ok()?;
+            Some(Sentence::Time {
+                utc_ms: days_from_civil(year, month, day)? * 86_400_000 + time,
+                valid: *fields.get(2)? == "A",
+            })
+        }
+        // $xxZDA,hhmmss.ss,dd,mm,yyyy,zh,zm
+        "ZDA" => {
+            let time = time_of_day_ms(fields.get(1)?)?;
+            let day = fields.get(2)?.parse().ok()?;
+            let month = fields.get(3)?.parse().ok()?;
+            let year = fields.get(4)?.parse().ok()?;
+            Some(Sentence::Time {
+                utc_ms: days_from_civil(year, month, day)? * 86_400_000 + time,
+                // ZDA has no status field; the fix from GGA says whether to trust it.
+                valid: true,
+            })
+        }
+        // $xxGGA,time,lat,N,lon,E,quality,satellites,...
+        "GGA" => Some(Sentence::Fix {
+            quality: fields.get(6)?.parse().ok()?,
+            satellites: fields.get(7)?.parse().unwrap_or(0),
+        }),
+        _ => None,
+    }
+}
+
+/// `hhmmss` or `hhmmss.sss` as milliseconds into the day.
+fn time_of_day_ms(text: &str) -> Option<i64> {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    if whole.len() != 6 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i64 = whole[0..2].parse().ok()?;
+    let minutes: i64 = whole[2..4].parse().ok()?;
+    let seconds: i64 = whole[4..6].parse().ok()?;
+    if hours > 23 || minutes > 59 || seconds > 60 {
+        return None;
+    }
+    let mut millis = 0_i64;
+    let mut scale = 100;
+    for digit in frac.bytes().take(3) {
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        millis += i64::from(digit - b'0') * scale;
+        scale /= 10;
+    }
+    Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + millis)
+}
+
+/// Days from 1970-01-01 to a proleptic Gregorian date.
+fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=days_in_month).contains(&day) {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
+/// The computer's clock in milliseconds since the Unix epoch.
+#[must_use]
+pub fn system_ms() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(since) => i64::try_from(since.as_millis()).unwrap_or(i64::MAX),
+        Err(before) => -i64::try_from(before.duration().as_millis()).unwrap_or(i64::MAX),
+    }
+}
+
+/// The reference and what it has said so far. Callers pass the times, so
+/// tests need no clock.
+#[derive(Debug)]
+pub struct ClockState {
+    source: ClockSource,
+    offsets: Vec<i64>,
+    last_valid: Option<Instant>,
+    fix: Option<(u8, u8)>,
+    manual_ms: Option<i64>,
+    note: Option<String>,
+    stale_after: Duration,
+}
+
+impl ClockState {
+    /// A GPS reference with nothing heard yet.
+    #[must_use]
+    pub fn gps() -> Self {
+        Self {
+            source: ClockSource::Gps,
+            offsets: Vec::new(),
+            last_valid: None,
+            fix: None,
+            manual_ms: None,
+            note: Some("waiting for GPS time".into()),
+            stale_after: STALE_AFTER,
+        }
+    }
+
+    /// An offset the operator entered: reference minus the computer's
+    /// clock, in milliseconds.
+    #[must_use]
+    pub fn manual(offset_ms: i64) -> Self {
+        Self {
+            source: ClockSource::Manual,
+            manual_ms: Some(offset_ms),
+            note: Some("entered by the operator".into()),
+            ..Self::gps()
+        }
+    }
+
+    /// Wait longer or shorter before calling the reference stale.
+    #[must_use]
+    pub fn stale_after(mut self, wait: Duration) -> Self {
+        self.stale_after = wait;
+        self
+    }
+
+    /// Take one NMEA line that arrived when the computer's clock read
+    /// `local_ms` and the monotonic clock read `now`.
+    pub fn observe(&mut self, line: &str, local_ms: i64, now: Instant) {
+        match parse_nmea(line) {
+            Some(Sentence::Fix {
+                quality,
+                satellites,
+            }) => self.fix = Some((quality, satellites)),
+            Some(Sentence::Time { utc_ms, valid }) => {
+                let fixed = self.fix.is_none_or(|(quality, _)| quality > 0);
+                if !valid || !fixed {
+                    self.note = Some("the GPS receiver has no fix".into());
+                    return;
+                }
+                if self.offsets.len() == KEEP {
+                    self.offsets.remove(0);
+                }
+                self.offsets.push(utc_ms - local_ms);
+                self.last_valid = Some(now);
+                self.note = Some("NMEA time without PPS".into());
+            }
+            None => {}
+        }
+    }
+
+    /// Say why there is no time, such as a device that would not open.
+    pub fn set_note(&mut self, note: impl Into<String>) {
+        self.note = Some(note.into());
+    }
+
+    /// The report at `now`.
+    #[must_use]
+    pub fn report(&self, now: Instant) -> ClockReport {
+        if let Some(offset) = self.manual_ms {
+            return ClockReport {
+                source: ClockSource::Manual,
+                offset_ms: Some(offset),
+                uncertainty_ms: None,
+                age_ms: None,
+                stale: false,
+                satellites: None,
+                note: self.note.clone(),
+            };
+        }
+        let age = self.last_valid.map(|at| now.saturating_duration_since(at));
+        ClockReport {
+            source: self.source,
+            offset_ms: median(&self.offsets),
+            uncertainty_ms: (!self.offsets.is_empty()).then_some(NMEA_UNCERTAINTY_MS),
+            age_ms: age.map(|age| u64::try_from(age.as_millis()).unwrap_or(u64::MAX)),
+            stale: age.is_none_or(|age| age > self.stale_after),
+            satellites: self.fix.map(|(_, satellites)| satellites),
+            note: self.note.clone(),
+        }
+    }
+}
+
+fn median(values: &[i64]) -> Option<i64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    let mid = sorted.len() / 2;
+    Some(if sorted.len() % 2 == 1 {
+        sorted[mid]
+    } else {
+        (sorted[mid - 1] + sorted[mid]) / 2
+    })
+}
+
+/// Read NMEA lines from `input` on a thread until it ends, feeding `state`.
+///
+/// # Panics
+///
+/// The operating system would not start a thread.
+pub fn follow(input: impl BufRead + Send + 'static, state: Arc<Mutex<ClockState>>) {
+    thread::Builder::new()
+        .name("fathom-clock".into())
+        .spawn(move || {
+            for line in input.lines() {
+                let Ok(line) = line else { break };
+                let mut state = state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.observe(&line, system_ms(), Instant::now());
+            }
+            state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .set_note("the GPS receiver stopped sending");
+        })
+        .expect("clock thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Append the checksum to a sentence body.
+    fn nmea(body: &str) -> String {
+        let sum = body.bytes().fold(0_u8, |acc, b| acc ^ b);
+        format!("${body}*{sum:02X}")
+    }
+
+    // 2026-12-21 14:03:07.500 UTC.
+    const AT: i64 = 1_797_861_787_500;
+
+    #[test]
+    fn reads_time_from_rmc_and_zda() {
+        let rmc = nmea("GPRMC,140307.50,A,0000.000,N,00000.000,E,0.0,0.0,211226,,,A");
+        assert_eq!(
+            parse_nmea(&rmc),
+            Some(Sentence::Time {
+                utc_ms: AT,
+                valid: true
+            })
+        );
+        let zda = nmea("GNZDA,140307.5,21,12,2026,00,00");
+        assert_eq!(
+            parse_nmea(&zda),
+            Some(Sentence::Time {
+                utc_ms: AT,
+                valid: true
+            })
+        );
+        let void = nmea("GPRMC,140307.50,V,,,,,,,211226,,,N");
+        assert_eq!(
+            parse_nmea(&void),
+            Some(Sentence::Time {
+                utc_ms: AT,
+                valid: false
+            })
+        );
+    }
+
+    #[test]
+    fn reads_the_fix_and_not_the_position() {
+        let gga = nmea("GPGGA,140307.00,0000.000,N,00000.000,E,1,07,1.0,0.0,M,0.0,M,,");
+        assert_eq!(
+            parse_nmea(&gga),
+            Some(Sentence::Fix {
+                quality: 1,
+                satellites: 7
+            })
+        );
+    }
+
+    #[test]
+    fn bad_lines_are_ignored() {
+        let rmc = nmea("GPRMC,140307.50,A,0000.000,N,00000.000,E,0.0,0.0,211226,,,A");
+        let broken = rmc.replace("140307", "140308");
+        assert_eq!(parse_nmea(&broken), None);
+        assert_eq!(parse_nmea("GPRMC,140307.50,A"), None);
+        assert_eq!(parse_nmea(&nmea("GPGSV,3,1,11")), None);
+        assert_eq!(parse_nmea(&nmea("GPRMC,250000,A,,,,,,,211226,,,A")), None);
+        assert_eq!(parse_nmea(&nmea("GNZDA,140307,31,02,2026,00,00")), None);
+        assert_eq!(parse_nmea(&nmea("GNZDA,140307,29,02,2026,00,00")), None);
+        assert!(parse_nmea(&nmea("GNZDA,140307,29,02,2028,00,00")).is_some());
+        assert_eq!(parse_nmea(""), None);
+    }
+
+    #[test]
+    fn the_offset_is_the_median_and_goes_stale() {
+        let start = Instant::now();
+        let mut state = ClockState::gps().stale_after(Duration::from_secs(10));
+        let report = state.report(start);
+        assert_eq!(report.offset_ms, None);
+        assert!(report.stale);
+        assert!(report.note.unwrap().contains("waiting"));
+
+        state.observe(
+            &nmea("GPGGA,140307.00,0000.000,N,00000.000,E,1,07,1.0,0.0,M,0.0,M,,"),
+            0,
+            start,
+        );
+        // The computer is 240 ms behind; one sentence arrives 900 ms late.
+        for (n, late) in [0, 0, 900, 0, 0].into_iter().enumerate() {
+            let utc = AT + 1000 * i64::try_from(n).unwrap();
+            let line = nmea(&format!(
+                "GNZDA,{},21,12,2026,00,00",
+                format_time(utc - days_from_civil(2026, 12, 21).unwrap() * 86_400_000)
+            ));
+            state.observe(&line, utc - 240 + late, start);
+        }
+        let report = state.report(start + Duration::from_secs(2));
+        assert_eq!(report.source, ClockSource::Gps);
+        assert_eq!(report.offset_ms, Some(240));
+        assert_eq!(report.satellites, Some(7));
+        assert_eq!(report.age_ms, Some(2000));
+        assert!(!report.stale);
+
+        let later = state.report(start + Duration::from_secs(11));
+        assert!(later.stale);
+        assert_eq!(later.offset_ms, Some(240));
+    }
+
+    /// The inverse of `days_from_civil`.
+    fn civil_from_days(days: i64) -> (i64, i64, i64) {
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        (year, month, day)
+    }
+
+    #[test]
+    fn dates_round_trip() {
+        for days in [0, 59, 365, 10_957, 20_808, 20_819] {
+            let (y, m, d) = civil_from_days(days);
+            assert_eq!(days_from_civil(y, m, d), Some(days));
+        }
+    }
+
+    fn format_time(ms_of_day: i64) -> String {
+        let seconds = ms_of_day / 1000;
+        format!(
+            "{:02}{:02}{:02}.{:03}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60,
+            ms_of_day % 1000
+        )
+    }
+
+    #[test]
+    fn no_fix_gives_no_offset() {
+        let start = Instant::now();
+        let mut state = ClockState::gps();
+        state.observe(&nmea("GPGGA,140307.00,,,,,0,00,,,M,,M,,"), 0, start);
+        state.observe(&nmea("GNZDA,140307.5,21,12,2026,00,00"), AT, start);
+        let report = state.report(start);
+        assert_eq!(report.offset_ms, None);
+        assert!(report.note.unwrap().contains("no fix"));
+    }
+
+    #[test]
+    fn a_manual_offset_is_reported_as_entered() {
+        let report = ClockState::manual(-1500).report(Instant::now());
+        assert_eq!(report.source, ClockSource::Manual);
+        assert_eq!(report.offset_ms, Some(-1500));
+        assert!(!report.stale);
+    }
+
+    #[test]
+    fn a_followed_stream_feeds_the_state_and_says_when_it_ends() {
+        let state = Arc::new(Mutex::new(ClockState::gps()));
+        let now_line = {
+            let ms = system_ms();
+            let (year, month, day) = civil_from_days(ms.div_euclid(86_400_000));
+            nmea(&format!(
+                "GNZDA,{},{day:02},{month:02},{year},00,00",
+                format_time(ms.rem_euclid(86_400_000))
+            ))
+        };
+        follow(
+            std::io::Cursor::new(format!("{now_line}\r\n")),
+            Arc::clone(&state),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let report = state.lock().unwrap().report(Instant::now());
+            if report.note.as_deref() == Some("the GPS receiver stopped sending") {
+                assert!(report.offset_ms.unwrap().abs() < 1000, "{report:?}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "{report:?}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

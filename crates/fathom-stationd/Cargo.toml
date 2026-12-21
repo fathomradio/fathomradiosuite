@@ -12,6 +12,7 @@ fathom-audio = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true, features = ["native"] }
 libc = { workspace = true }
+serial2 = "0.2.41"
 
 [dev-dependencies]
 fathom-ipc = { workspace = true }

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.7`.
+The station and each client announce an API version, `major.minor`. The current version is `1.8`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -21,8 +21,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.5 | `path` and `footprint_km` on map observations; see [Map observations](#map-observations) |
 | 1.6 | `point_request`; see [Pointing requests](#pointing-requests) |
 | 1.7 | `message_request` and `message_stop`; see [Message requests](#message-requests) |
+| 1.8 | `clock` in the diagnostics report; see [Clock reference](#clock-reference) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
 ## Event identity
 
@@ -143,6 +144,30 @@ The report holds:
 - the audio streams, and why audio is not open when that applies.
 
 `StationReport::redacted` is the form for a support bundle. Client ids become `{application}-{n}`, audio device names are dropped, and the open reason, which can hold an address or a device path, becomes the radio name. Versions, timings and states stay. The report holds no tokens, logs or locations.
+
+## Clock reference
+
+From 1.8 the report can carry `clock`, the station's clock against a reference. It is absent when the station has none, which is the default, and in reports from older stations.
+
+```json
+{"source": "gps", "offset_ms": -240, "uncertainty_ms": 500, "age_ms": 800, "stale": false, "satellites": 7, "note": "NMEA time without PPS"}
+```
+
+- `source` is `gps`, `manual` or `system`.
+- `offset_ms` is the reference minus the computer's clock. A positive value means the computer is behind. It is absent until the reference gives a time.
+- `stale` is true when the reference has not given a valid time for 10 seconds. The last offset is kept.
+- `satellites` and `note` are optional.
+
+`fathom-stationd --gps /dev/ttyACM0[,BAUD]` reads NMEA from a receiver. The baud rate is 9600 by default.
+- It uses `RMC` and `ZDA` time, but only while `GGA` reports a fix.
+- Lines with a bad checksum are ignored.
+- The offset is the median of the last nine sentences. Without a pulse-per-second line it is good to about half a second, which `uncertainty_ms` says.
+- Latitude and longitude are never parsed or kept.
+- A receiver that does not open is still reported, with the reason as its note.
+
+`--clock-offset-ms N` reports an offset the operator measured instead.
+
+The station only reports the offset. It never sets the computer's clock. The redacted report keeps the numbers and replaces the note, which can name a device path.
 
 ## Sample client
 

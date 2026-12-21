@@ -21,10 +21,12 @@ use fathom_ipc::{
 use fathom_rig::ptt::Ptt;
 
 use crate::arbiter::{Arbiter, AuthError};
+use crate::clock::{self, ClockState};
 use crate::radio::{Radio, RadioPtt};
 use crate::signal;
 use crate::tx::{KeyView, Tx};
 use crate::worker::{Done, Job, Worker};
+use crate::ClockConfig;
 use crate::Config;
 
 const MAX_CLIENTS: usize = 16;
@@ -156,6 +158,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         None => None,
     };
     let wsjtx_addr = wsjtx.as_ref().map(UdpSocket::local_addr).transpose()?;
+    let clock = start_clock(&config.clock);
     let audio_config = config.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
@@ -188,6 +191,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 max_key,
                 radio_reason,
                 cat,
+                clock,
             };
             run(server, stop_thread, world);
         })?;
@@ -230,6 +234,34 @@ struct World {
     max_key: Duration,
     radio_reason: String,
     cat: CatTrack,
+    /// The clock reference, when one is configured.
+    clock: Option<Arc<Mutex<ClockState>>>,
+}
+
+/// Start following the configured clock reference. A GPS receiver that
+/// will not open is still reported, with the reason as its note.
+fn start_clock(config: &ClockConfig) -> Option<Arc<Mutex<ClockState>>> {
+    match config {
+        ClockConfig::None => None,
+        ClockConfig::Manual { offset_ms } => {
+            Some(Arc::new(Mutex::new(ClockState::manual(*offset_ms))))
+        }
+        ClockConfig::Gps { device, baud } => {
+            let state = Arc::new(Mutex::new(ClockState::gps()));
+            match serial2::SerialPort::open(device, *baud) {
+                Ok(mut port) => {
+                    // A quiet receiver must not end the reader: wait long.
+                    let _ = port.set_read_timeout(Duration::from_secs(3600));
+                    clock::follow(std::io::BufReader::new(port), Arc::clone(&state));
+                }
+                Err(err) => state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .set_note(format!("{device} did not open: {err}")),
+            }
+            Some(state)
+        }
+    }
 }
 
 /// When the radio last answered a poll.
@@ -841,6 +873,12 @@ fn report(clients: &[Client], world: &World) -> StationReport {
             .collect(),
         audio: world.audio.clone(),
         audio_fault: world.audio_fault.clone(),
+        clock: world.clock.as_ref().map(|clock| {
+            clock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .report(now)
+        }),
     }
 }
 
