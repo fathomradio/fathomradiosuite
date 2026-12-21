@@ -150,3 +150,121 @@ fn invalid_scans_fail_without_partial_output() {
         assert!(!output.stderr.is_empty(), "{args}");
     }
 }
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("fathomsdr-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+const AUDIO: &str = "7106000 Hz AM 3000 Hz | 8000 Hz audio | squelch open 8.0 dB, close 5.0 dB
+0.524 s | open | SNR 18.8 dB
+1.224 s | close";
+
+#[test]
+fn documented_audio() {
+    let dir = scratch("audio");
+    let wav = dir.join("net.wav");
+    let output = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .args(["audio", &example("scan-net.sigmf-meta"), "7106000:3000:am"])
+        .arg(&wav)
+        .arg("--squelch")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (events, summary) = stdout.trim().rsplit_once('\n').unwrap();
+    assert_eq!(events, AUDIO);
+    assert!(
+        summary.starts_with("wrote 0.70 s of audio in 1 run | complete | "),
+        "{summary}"
+    );
+    let bytes = std::fs::read(&wav).unwrap();
+    assert_eq!(&bytes[0..4], b"RIFF");
+    assert_eq!(bytes.len(), 44 + 2 * 5600);
+    let log: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("net.json")).unwrap()).unwrap();
+    assert_eq!(log["samples"], 5600);
+    assert_eq!(log["spans"][0]["utc"], "2026-01-01T00:00:00.524458333Z");
+
+    // Never overwrites, and refuses a name that is not .wav.
+    for target in [wav.clone(), dir.join("net.mp3")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+            .args(["audio", &example("scan-net.sigmf-meta"), "7106000:3000:am"])
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(std::fs::read(&wav).unwrap(), bytes);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+const SCHEDULE: &str = "source 2026-01-01T00:00:00Z to 2026-01-01T00:00:02Z
+plan beacon-1 | 2026-01-01T00:00:00Z | 0.500 s | 7100000 Hz
+plan net-1 | 2026-01-01T00:00:00.400000000Z | 1.000 s | any frequency
+plan beacon-2 | 2026-01-01T00:00:01Z | 0.500 s | 7100000 Hz
+plan ft8-1 | 2026-01-01T00:00:01.250000000Z | 1.000 s | 14074000 Hz
+conflict beacon-2 and ft8-1 | overlap from 2026-01-01T00:00:01.250000000Z on different frequencies";
+
+const SCHEDULE_RESULT: &str = "beacon-1 | 12000 samples | 1 captures | complete
+net-1 | 24000 samples | 1 captures | complete
+beacon-2 | 12000 samples | 1 captures | complete
+ft8-1 | 0 samples | 0 captures | missed: no samples in the window; source tuned to 7100000 Hz for part of the window";
+
+#[test]
+fn documented_schedule() {
+    let dir = scratch("schedule");
+    let out = dir.join("out");
+    let run = |check: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fathomsdr"));
+        cmd.args([
+            "schedule",
+            &example("scan-net.sigmf-meta"),
+            &example("net.schedule"),
+        ])
+        .arg(&out);
+        if check {
+            cmd.arg("--check");
+        }
+        cmd.output().unwrap()
+    };
+    let output = run(true);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), SCHEDULE);
+    assert!(!out.exists(), "--check writes nothing");
+
+    let output = run(false);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        format!("{SCHEDULE}\n{SCHEDULE_RESULT}")
+    );
+    // The copy keeps the source bytes: net-1 is 0.4 s to 1.4 s of ci8.
+    let source = std::fs::read(example("scan-net.sigmf-data")).unwrap();
+    assert_eq!(
+        std::fs::read(out.join("net-1.sigmf-data")).unwrap(),
+        &source[19_200..67_200]
+    );
+    assert!(!out.join("ft8-1.sigmf-data").exists());
+    let inspect = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .arg("inspect")
+        .arg(out.join("beacon-2.sigmf-meta"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(inspect.stdout).unwrap().trim(),
+        "ci8 | 24000 samples/s | 1 captures | 12000 samples\n\
+         capture 0 | sample 0 | 7100000 Hz | gain 20.0 dB | start | 12000 samples | clipped 0"
+    );
+
+    // A second run refuses before writing anything.
+    let before = std::fs::read(out.join("net-1.sigmf-data")).unwrap();
+    let output = run(false);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(std::fs::read(out.join("net-1.sigmf-data")).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

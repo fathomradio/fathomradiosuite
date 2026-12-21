@@ -77,6 +77,31 @@ A new capture centre or a gap restarts the floor and the current memory, and clo
 
 `fathomsdr scan` runs the scanner over a SigMF recording and prints the events. `examples/scan-net` is its synthetic test recording, and the core test `the_scan_example_is_reproducible` rebuilds it from a description, to within one 8-bit step. Set `FATHOMSDR_WRITE_EXAMPLES=1` to rewrite it.
 
+## Audio recordings
+
+`Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.
+
+`WavWriter` writes mono 16-bit PCM WAV at the receiver's audio rate, which must be a whole number of samples per second. Audio beyond ±1.0 is clipped. The header sizes are patched when the file is finished.
+
+Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, version 1:
+
+| Field | Meaning |
+| --- | --- |
+| `audio_rate` | Audio samples per second. |
+| `samples` | Audio samples in the file. |
+| `complete` | `false` when capture samples were lost or the passband was unavailable at any point. |
+| `receiver` | `dial_hz`, `bandwidth_hz`, `mode` (`am`, `fm`, `usb`, `lsb`, `cw`), and `deviation_hz` for FM or `pitch_hz` for CW. |
+| `squelch` | `open_db` and `close_db`, or `null` when ungated. |
+| `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
+
+## Scheduled recordings
+
+A `Schedule` holds entries of `NAME START SECONDS`, optionally `every=SECONDS` with `count=N` for a recurring entry and `center=HZ` for the centre frequency the recording needs. Names are letters, digits, `-` and `_`, and are unique. A recurring entry may not overlap itself. `occurrences` lists the occurrences that overlap a time window. `conflicts` lists overlapping occurrences whose entries need different centres, since one source cannot serve both.
+
+`ScheduledRecorder` follows timed blocks from a source that is already running and copies each occurrence's samples into its own SigMF recording, in the source's datatype so values are kept exactly. Time comes from the blocks, never a wall clock, so a source always gives the same recordings. It writes a new segment on every retune and marks a discontinuity after a loss. Samples tuned to the wrong centre or at another sample rate are left out. Each finished occurrence reports its issues: missed, started late, ended early, samples lost, another frequency or rate, or untimed blocks. Lateness and earliness under one sample period are ignored. The scheduler never starts, stops or retunes a source. Live recording from hardware waits on [#2](https://github.com/fathomradio/fathomsdr/issues/2).
+
+`fathomsdr schedule` applies a schedule file to a recording over the recording's span. It prints the plan and conflicts first, and `--check` stops there. It refuses before writing anything if an output already exists.
+
 ## Replay
 
 `ReplayBuffer` keeps the newest blocks up to a sample budget, unchanged, so a replay carries the original epoch, centre, rate, gain and UTC. `latest` returns whole blocks from the newest epoch and stops at a retune, a gap or a flagged discontinuity. A `Replay` is a separate type from a live `Delivery`, so re-decoding a selection is not reported as a new live observation.

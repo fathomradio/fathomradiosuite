@@ -12,6 +12,8 @@
 
 Start with a documented recording format and RTL-SDR. Specify sample rate, center frequency, UTC, I/Q order, gain and discontinuities. Verify clipping, retunes, backpressure and removal with fixtures before enabling Airspy, SDRplay or HackRF adapters. Do not expose transmit functions.
 
+[Receiver audio and scheduled I/Q recordings (#20)](https://github.com/fathomradio/fathomsdr/issues/20) work from recordings and other running sources. They gain live hardware input with this milestone.
+
 ## 3. Build a multi-receiver workspace with replay and scanning
 
 [Implementation issue #3](https://github.com/fathomradio/fathomsdr/issues/3)

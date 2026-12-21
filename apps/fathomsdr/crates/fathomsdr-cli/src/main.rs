@@ -1,6 +1,7 @@
 use fathomsdr_core::{
-    BlockReader, Capture, Channel, Demod, Memory, ReceiverConfig, Recording, ScanConfig, ScanEvent,
-    Scanner,
+    format_utc, AudioLog, BlockReader, Capture, Channel, Demod, ListenEvent, Listener, Memory,
+    ReceiverConfig, Recording, ScanConfig, ScanEvent, Scanner, Schedule, ScheduledRecorder,
+    Squelch, WavWriter,
 };
 use std::process::ExitCode;
 const USAGE: &str = "Usage:
@@ -9,11 +10,20 @@ const USAGE: &str = "Usage:
   fathomsdr scan RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE[:GRID] [...]
       [--dwell SECONDS] [--hang SECONDS] [--open DB] [--close DB] [--tunes]
       [--publish [127.0.0.1:7311]]
+  fathomsdr audio RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE OUT.wav
+      [--squelch] [--open DB] [--close DB]
+  fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
 --publish sends each opening on a memory with a GRID to fathom-stationd
-on loopback for FathomMap. Memories without one are never published.";
+on loopback for FathomMap. Memories without one are never published.
+
+audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
+--squelch keeps only audio heard while a signal holds the squelch open.
+schedule copies each window in SCHEDULE into its own recording in
+OUT_DIR. Each SCHEDULE line is NAME START SECONDS [every=SECONDS]
+[count=N] [center=HZ]. --check lists the plan without writing.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -42,6 +52,8 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta] if cmd == "inspect" => inspect(meta, None)?,
         [cmd, meta, data] if cmd == "inspect" => inspect(meta, Some(data))?,
         [cmd, meta, rest @ ..] if cmd == "scan" => scan(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -397,6 +409,281 @@ fn inspect(meta: &str, data: Option<&String>) -> Result<(), String> {
         lines.push(format!(
             "capture {index} | sample {} | {hz} | {gain} | {joins} | {samples} samples | clipped {clipped}",
             segment.sample_start
+        ));
+    }
+    println!("{}", lines.join("\n"));
+    Ok(())
+}
+
+/// A `--flag` and its value, if it takes one.
+type Flag<'a> = (&'a str, Option<&'a str>);
+
+/// Split positional arguments from `--flags`, keeping each flag's value.
+fn split_flags<'a>(
+    args: &'a [String],
+    with_value: &[&str],
+    bare: &[&str],
+) -> Result<(Vec<&'a String>, Vec<Flag<'a>>), String> {
+    let mut positional = Vec::new();
+    let mut flags = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if with_value.contains(&arg.as_str()) {
+            let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
+            flags.push((arg.as_str(), Some(value.as_str())));
+        } else if bare.contains(&arg.as_str()) {
+            flags.push((arg.as_str(), None));
+        } else if arg.starts_with("--") {
+            return Err(format!("unknown option {arg}\n{USAGE}"));
+        } else {
+            positional.push(arg);
+        }
+    }
+    Ok((positional, flags))
+}
+
+fn number(flag: &str, value: Option<&str>) -> Result<f64, String> {
+    value
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| format!("{flag} needs a number"))
+}
+
+/// Seconds since the start of the capture, for printing.
+fn at(sample: u64, rate: f64) -> String {
+    format!("{:.3} s", sample as f64 / rate)
+}
+
+/// Write one receiver's audio and its timing sidecar.
+fn audio(meta: &str, args: &[String]) -> Result<(), String> {
+    let (positional, flags) = split_flags(args, &["--open", "--close"], &["--squelch"])?;
+    let (data, mem, out) = match positional.as_slice() {
+        [mem, out] => (None, *mem, *out),
+        [data, mem, out] => (Some(*data), *mem, *out),
+        _ => return Err(USAGE.into()),
+    };
+    let base = out
+        .strip_suffix(".wav")
+        .ok_or("the audio file name must end in .wav")?;
+    let log_path = format!("{base}.json");
+    let (memory, grid) = memory(mem, 0)?;
+    if grid.is_some() {
+        return Err("audio takes FREQ_HZ:WIDTH_HZ:MODE without a grid".into());
+    }
+    let mut gate: Option<(f64, f64)> = None;
+    for (flag, value) in flags {
+        let g = gate.get_or_insert((8.0, 5.0));
+        match flag {
+            "--open" => g.0 = number(flag, value)?,
+            "--close" => g.1 = number(flag, value)?,
+            _ => {}
+        }
+    }
+    let squelch = gate.map(|(open, close)| Squelch::new(open, close));
+    let (recording, data_path) = open_recording(meta, data)?;
+    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
+    let rate = recording.sample_rate;
+    let config = memory.config;
+    let mut listener = Listener::new(config, squelch);
+    // Find the audio rate from the first tuning before creating files.
+    let probe = fathomsdr_core::VirtualReceiver::new(
+        config,
+        recording.segments[0].frequency_hz.unwrap_or(f64::NAN),
+        rate,
+    );
+    let audio_rate = match probe {
+        Ok(rx) => rx.audio_rate(),
+        Err(err) => return Err(format!("{mem}: {err}")),
+    };
+    if (audio_rate - audio_rate.round()).abs() > 1e-6 {
+        return Err(format!(
+            "the audio rate {audio_rate} Hz is not a whole number; choose a capture rate that divides evenly"
+        ));
+    }
+    let audio_rate = audio_rate.round() as u32;
+    let wav_file = std::fs::File::create_new(out).map_err(|err| format!("{out}: {err}"))?;
+    let mut wav = WavWriter::new(std::io::BufWriter::new(wav_file), audio_rate)
+        .map_err(|err| format!("{out}: {err}"))?;
+    let mut lines = vec![format!(
+        "{} Hz {} {} Hz | {audio_rate} Hz audio | {}",
+        config.dial_hz,
+        mode_name(config.demod),
+        config.bandwidth_hz,
+        squelch.map_or_else(
+            || "no squelch".to_owned(),
+            |s| format!(
+                "squelch open {:.1} dB, close {:.1} dB",
+                s.open_db, s.close_db
+            )
+        )
+    )];
+    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
+    let mut buf = Vec::new();
+    for block in reader {
+        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+        buf.clear();
+        let events = listener
+            .process_block(&block, &mut buf)
+            .map_err(|err| format!("{data_path}: {err}"))?;
+        if listener
+            .audio_rate()
+            .is_some_and(|r| r.round() as u32 != audio_rate)
+        {
+            return Err(format!(
+                "{data_path}: the capture changed sample rate; record each rate separately"
+            ));
+        }
+        wav.write(&buf).map_err(|err| format!("{out}: {err}"))?;
+        for event in events {
+            lines.push(match event {
+                ListenEvent::Opened { at_sample, snr_db } => {
+                    format!("{} | open | SNR {snr_db:.1} dB", at(at_sample, rate))
+                }
+                ListenEvent::Closed { at_sample } => format!("{} | close", at(at_sample, rate)),
+                ListenEvent::Unavailable { at_sample, error } => {
+                    format!("{} | unavailable | {error}", at(at_sample, rate))
+                }
+            });
+        }
+    }
+    wav.finish().map_err(|err| format!("{out}: {err}"))?;
+    let log = AudioLog::from_listener(&listener, audio_rate);
+    std::fs::write(&log_path, log.to_json()).map_err(|err| format!("{log_path}: {err}"))?;
+    lines.push(format!(
+        "wrote {:.2} s of audio in {} | {} | {out} and {log_path}",
+        log.samples as f64 / f64::from(audio_rate),
+        match log.spans.len() {
+            1 => "1 run".to_owned(),
+            n => format!("{n} runs"),
+        },
+        if log.complete {
+            "complete"
+        } else {
+            "incomplete: samples lost or passband unavailable"
+        }
+    ));
+    println!("{}", lines.join("\n"));
+    Ok(())
+}
+
+/// The UTC span a recording covers, from its segment times and data size.
+fn recording_span(recording: &Recording, data_path: &str) -> Result<(i128, i128), String> {
+    let bytes = std::fs::metadata(data_path)
+        .map_err(|err| format!("{data_path}: {err}"))?
+        .len();
+    let total = bytes / recording.datatype.sample_bytes() as u64;
+    let first = recording.segments[0].utc_ns.ok_or_else(|| {
+        format!("{data_path}: the recording has no start time to schedule against")
+    })?;
+    let (end, from) = recording
+        .segments
+        .iter()
+        .rev()
+        .find_map(|s| s.utc_ns.map(|t| (t, s.sample_start)))
+        .expect("the first segment is timed");
+    let tail = total.saturating_sub(from) as f64 / recording.sample_rate;
+    Ok((first, end + (tail * 1e9).round() as i128))
+}
+
+fn utc(ns: i128) -> String {
+    format_utc(ns).unwrap_or_else(|| ns.to_string())
+}
+
+/// Copy scheduled windows of a recording into separate recordings.
+fn schedule(meta: &str, args: &[String]) -> Result<(), String> {
+    let (positional, flags) = split_flags(args, &[], &["--check"])?;
+    let check = !flags.is_empty();
+    let (data, plan_path, dir) = match positional.as_slice() {
+        [plan, dir] => (None, *plan, *dir),
+        [data, plan, dir] => (Some(*data), *plan, *dir),
+        _ => return Err(USAGE.into()),
+    };
+    let text = std::fs::read_to_string(plan_path).map_err(|err| format!("{plan_path}: {err}"))?;
+    let plan = Schedule::parse(&text).map_err(|err| format!("{plan_path}: {err}"))?;
+    let (recording, data_path) = open_recording(meta, data)?;
+    let (from, to) = recording_span(&recording, &data_path)?;
+    let name = |o: &fathomsdr_core::Occurrence| {
+        format!("{}-{}", plan.entries()[o.entry].name, o.index + 1)
+    };
+    let mut lines = vec![format!("source {} to {}", utc(from), utc(to))];
+    let occurrences = plan.occurrences(from, to);
+    for o in &occurrences {
+        let e = &plan.entries()[o.entry];
+        lines.push(format!(
+            "plan {} | {} | {:.3} s | {}",
+            name(o),
+            utc(o.start_ns),
+            (o.end_ns - o.start_ns) as f64 / 1e9,
+            e.center_hz
+                .map_or_else(|| "any frequency".to_owned(), |hz| format!("{hz} Hz"))
+        ));
+    }
+    for c in plan.conflicts(from, to) {
+        lines.push(format!(
+            "conflict {} and {} | overlap from {} on different frequencies",
+            name(&c.first),
+            name(&c.second),
+            utc(c.second.start_ns)
+        ));
+    }
+    if check {
+        println!("{}", lines.join("\n"));
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;
+    let dir_path = std::path::Path::new(dir);
+    let data_of = |o: &fathomsdr_core::Occurrence| dir_path.join(format!("{}.sigmf-data", name(o)));
+    // Refuse before writing anything if an output already exists.
+    for o in &occurrences {
+        for path in [data_of(o), dir_path.join(format!("{}.sigmf-meta", name(o)))] {
+            if path.exists() {
+                return Err(format!("{}: already exists", path.display()));
+            }
+        }
+    }
+    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
+    let datatype = recording.datatype;
+    let mut recorder = ScheduledRecorder::new(plan.clone(), datatype, from, to, |o| {
+        let path = data_of(o);
+        std::fs::File::create_new(&path)
+            .map(std::io::BufWriter::new)
+            .map_err(|err| std::io::Error::new(err.kind(), format!("{}: {err}", path.display())))
+    });
+    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
+    let mut outcomes = Vec::new();
+    for block in reader {
+        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+        outcomes.extend(recorder.process_block(&block).map_err(|e| e.to_string())?);
+    }
+    outcomes.extend(recorder.finish().map_err(|e| e.to_string())?);
+    outcomes.sort_by_key(|o| (o.occurrence.start_ns, o.occurrence.entry));
+    for outcome in outcomes {
+        let label = name(&outcome.occurrence);
+        let status = if outcome.issues.is_empty() {
+            "complete".to_owned()
+        } else {
+            outcome
+                .issues
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        if let Some((_, written)) = &outcome.recording {
+            let meta_path = dir_path.join(format!("{label}.sigmf-meta"));
+            let text = written
+                .to_sigmf_meta()
+                .map_err(|err| format!("{}: {err}", meta_path.display()))?;
+            std::fs::write(&meta_path, text)
+                .map_err(|err| format!("{}: {err}", meta_path.display()))?;
+        }
+        lines.push(format!(
+            "{label} | {} samples | {} captures | {status}",
+            outcome.samples,
+            outcome
+                .recording
+                .as_ref()
+                .map_or(0, |(_, r)| r.segments.len())
         ));
     }
     println!("{}", lines.join("\n"));

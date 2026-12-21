@@ -58,6 +58,42 @@ Each memory is `FREQ_HZ:WIDTH_HZ:MODE`, where the mode is `am`, `fm`, `usb`, `ls
 
 Add a Maidenhead grid as a fourth field, such as `7106000:3000:am:FN31`, to place a memory on the map. With `--publish [127.0.0.1:7311]` the scan sends each opening on a memory with a grid to `fathom-stationd` as an `sdr` map observation, then prints how many it sent. Memories without a grid are never published, the station address must be on loopback, and publishing sends nothing to a radio. A station older than API 1.4 refuses the hello and the scan still prints its report.
 
+### Record receiver audio
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- audio examples/scan-net.sigmf-meta 7106000:3000:am net.wav --squelch
+```
+
+```text
+7106000 Hz AM 3000 Hz | 8000 Hz audio | squelch open 8.0 dB, close 5.0 dB
+0.524 s | open | SNR 18.8 dB
+1.224 s | close
+wrote 0.70 s of audio in 1 run | complete | net.wav and net.json
+```
+
+The receiver's audio goes to a mono 16-bit WAV file. `--squelch` keeps only what is heard while a signal holds the squelch open, and `--open` and `--close` change its thresholds. The squelch opens a little after the carrier starts at 0.5 s because the noise floor is first measured about 0.68 s into the capture. `net.json` gives the audio rate, receiver, squelch and, for each continuous run, where it starts in the file and the capture's UTC at that point. It also says whether any samples were lost. Existing files are never overwritten. See [audio recordings](docs/architecture.md#audio-recordings).
+
+### Schedule recordings
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- schedule examples/scan-net.sigmf-meta examples/net.schedule out
+```
+
+```text
+source 2026-01-01T00:00:00Z to 2026-01-01T00:00:02Z
+plan beacon-1 | 2026-01-01T00:00:00Z | 0.500 s | 7100000 Hz
+plan net-1 | 2026-01-01T00:00:00.400000000Z | 1.000 s | any frequency
+plan beacon-2 | 2026-01-01T00:00:01Z | 0.500 s | 7100000 Hz
+plan ft8-1 | 2026-01-01T00:00:01.250000000Z | 1.000 s | 14074000 Hz
+conflict beacon-2 and ft8-1 | overlap from 2026-01-01T00:00:01.250000000Z on different frequencies
+beacon-1 | 12000 samples | 1 captures | complete
+net-1 | 24000 samples | 1 captures | complete
+beacon-2 | 12000 samples | 1 captures | complete
+ft8-1 | 0 samples | 0 captures | missed: no samples in the window; source tuned to 7100000 Hz for part of the window
+```
+
+Each line of [`examples/net.schedule`](examples/net.schedule) is `NAME START SECONDS`, with optional `every=SECONDS` and `count=N` to repeat it and `center=HZ` for the frequency it needs. Every window the source covers is copied, with its original samples, into `out/NAME-N.sigmf-meta` and `.sigmf-data`. A window the source covered only in part is still written and says why. The third beacon falls after the source ends and is not listed. `ft8` needs 14.074 MHz, so it conflicts with `beacon-2` and gets nothing from a capture on 7.1 MHz. Add `--check` to print the plan without writing. The scheduler never starts or retunes a receiver. See [scheduled recordings](docs/architecture.md#scheduled-recordings).
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.

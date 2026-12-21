@@ -1,22 +1,27 @@
 //! Validate virtual receivers against the usable bandwidth of a complex I/Q
 //! source, turn passbands into audio, scan memories with measured signal
-//! detection, read and write timestamped I/Q recordings, and negotiate
-//! versioned streams for local clients.
+//! detection, read and write timestamped I/Q recordings, record receiver
+//! audio and scheduled I/Q windows, and negotiate versioned streams for
+//! local clients.
 //!
 //! Everything here is receive-only. Nothing opens a device or sends a
 //! command to one.
 
 mod fanout;
+mod listen;
 mod negotiate;
 mod receiver;
 mod recording;
 mod replay;
 mod samples;
 mod scan;
+mod schedule;
 mod stream;
+mod wav;
 mod writer;
 
 pub use fanout::{Delivery, Fanout, Subscriber};
+pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
 pub use negotiate::{
     negotiate, Agreement, Continuity, NegotiationError, Payload, Step, StreamOffer, StreamRequest,
     MAX_QUEUE_BLOCKS, STREAM_VERSIONS,
@@ -26,7 +31,11 @@ pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segme
 pub use replay::{Replay, ReplayBuffer};
 pub use samples::{decode, encode, Iq};
 pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Squelch};
+pub use schedule::{
+    Conflict, Entry, Issue, Occurrence, Outcome, Schedule, ScheduleError, ScheduledRecorder,
+};
 pub use stream::{Block, BlockReader, StreamError};
+pub use wav::WavWriter;
 pub use writer::{RecordingWriter, Tuning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
