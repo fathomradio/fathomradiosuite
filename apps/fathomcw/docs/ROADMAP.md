@@ -60,7 +60,7 @@ Refs fathomradio/fathom#64
 
 - **I/Q balance** ([#167](https://github.com/fathomradio/fathomcw/issues/167)). Estimate and correct gain and phase imbalance in quadrature I/Q input, so mirror images of strong signals are reduced before the display and decoder.
 - **Network SDR inputs and several bands** ([#168](https://github.com/fathomradio/fathomcw/issues/168)). Add receive-only network SDR I/Q inputs, and skim several bands behind one telnet port.
-- **CW learning practice and sending controls** ([#169](https://github.com/fathomradio/fathomcw/issues/169)). Add learning practice beyond contest scenarios, plus sending controls: transmit speed, Farnsworth transmit timing, prosigns, and pause and abort.
+- **CW learning practice and sending controls** ([#169](https://github.com/fathomradio/fathomcw/issues/169)). The sending controls are in `fathom-core` as `Sender`: transmit speed with a default to return to, Farnsworth timing, typed prosigns in angle brackets, pause at a character boundary and an immediate abort that clears the queue. It produces key timing only; a keyer still needs the station owner's lease, separate arming and a local stop. Learning practice beyond contest scenarios is still open and comes later in the suite priority order.
 
 ### Low priority display items
 

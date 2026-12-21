@@ -143,7 +143,7 @@ pub fn decode_morse(pattern: &str) -> String {
 }
 
 #[must_use]
-fn pattern_for(ch: char) -> Option<&'static str> {
+pub(crate) fn pattern_for(ch: char) -> Option<&'static str> {
     TABLE.iter().find(|(_, c)| *c == ch).map(|(p, _)| *p)
 }
 

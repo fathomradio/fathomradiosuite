@@ -23,6 +23,7 @@ mod monitor;
 mod morse;
 mod practice;
 mod quality;
+mod send;
 mod spot;
 mod tune;
 mod wav;
@@ -48,6 +49,7 @@ pub use practice::{
     score_practice_chunked, PracticeCopy,
 };
 pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
+pub use send::{SendError, SendEvent, SendSpeed, Sender, MIN_EFFECTIVE_WPM, SEND_WPM_RANGE};
 pub use spot::{
     activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix,
     parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality, Spot,
