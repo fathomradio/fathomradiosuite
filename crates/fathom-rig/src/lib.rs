@@ -19,6 +19,9 @@
 //! radio cannot be reached, so the receiver keeps running. A non-loopback
 //! address is an error: CAT stays on loopback.
 //!
+//! [`Link::read`] and [`Link::tune`] read and move any open radio the same
+//! way. [`CatWatch`] polls one on its own thread for apps that show the dial.
+//!
 //! [`install_tx_release`] arms the panic hook and, on Unix, SIGINT and
 //! SIGTERM. Those paths call [`shutdown`], which unkeys every transmitter
 //! and stops every `rigctld` this process started.
@@ -37,6 +40,7 @@ pub mod ptt;
 pub mod qsy;
 pub mod rigctld;
 mod signal;
+pub mod watch;
 pub mod xmlrpc;
 
 pub use hamlib::{DynamicHamlib, HamlibOptions};
@@ -46,6 +50,7 @@ pub use ptt::{release_all, KeyGuard, Ptt, PttSwitch};
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 pub use rigctld::{Client as RigctldClient, Managed, RigctldConfig};
 pub use signal::install_tx_release;
+pub use watch::{CatSnapshot, CatState, CatWatch};
 pub use xmlrpc::XmlRpcCat;
 
 /// Time allowed to connect to a CAT socket.
@@ -119,6 +124,184 @@ pub enum Link {
     XmlRpc(XmlRpcCat),
     /// A dynamically loaded Hamlib.
     Hamlib(DynamicHamlib),
+}
+
+/// One passive read of the radio: the dial and, when it answers, the mode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    /// Dial frequency in hertz.
+    pub frequency_hz: u64,
+    /// Mode name, when the radio reported one.
+    pub mode: Option<String>,
+    /// Passband in hertz, on transports that report it.
+    pub passband_hz: Option<i64>,
+}
+
+impl Link {
+    /// True when a radio is open, false for [`Link::Standalone`].
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !matches!(self, Self::Standalone { .. })
+    }
+
+    /// A short name for the transport, safe to show the operator.
+    #[must_use]
+    pub fn transport(&self) -> &'static str {
+        match self {
+            Self::Standalone { .. } => "standalone",
+            Self::Rigctld {
+                managed: Some(_), ..
+            } => "managed rigctld",
+            Self::Rigctld { .. } => "rigctld",
+            Self::Kenwood(_) => "kenwood",
+            Self::XmlRpc(_) => "xml-rpc",
+            Self::Hamlib(_) => "hamlib",
+        }
+    }
+
+    /// Read the dial, then the mode. A mode that cannot be read is `None`.
+    ///
+    /// This only reads. It never sends PTT or the rigctl `t` command.
+    ///
+    /// # Errors
+    ///
+    /// No radio is open, or the dial could not be read.
+    pub fn read(&mut self) -> Result<Reading, String> {
+        match self {
+            Self::Standalone { reason } => Err(reason.clone()),
+            Self::Rigctld { client, .. } => {
+                let hz = client.frequency().map_err(|err| err.to_string())?;
+                let (mode, passband) = match client.mode() {
+                    Ok((mode, passband)) => (Some(mode), Some(passband)),
+                    Err(_) => (None, None),
+                };
+                Ok(Reading {
+                    frequency_hz: dial_hz(hz)?,
+                    mode,
+                    passband_hz: passband,
+                })
+            }
+            Self::Kenwood(radio) => Ok(Reading {
+                frequency_hz: radio.frequency_hz().map_err(|err| err.to_string())?,
+                mode: radio.mode().ok(),
+                passband_hz: None,
+            }),
+            Self::XmlRpc(radio) => Ok(Reading {
+                frequency_hz: dial_hz(radio.frequency_hz()?)?,
+                mode: radio.mode().ok(),
+                passband_hz: None,
+            }),
+            Self::Hamlib(radio) => Ok(Reading {
+                frequency_hz: dial_hz(radio.frequency_hz()?)?,
+                mode: radio.mode_name().ok(),
+                passband_hz: None,
+            }),
+        }
+    }
+
+    /// Read only the mode.
+    ///
+    /// # Errors
+    ///
+    /// No radio is open, or the mode could not be read.
+    pub fn mode(&mut self) -> Result<String, String> {
+        match self {
+            Self::Standalone { reason } => Err(reason.clone()),
+            Self::Rigctld { client, .. } => client
+                .mode()
+                .map(|(mode, _)| mode)
+                .map_err(|err| err.to_string()),
+            Self::Kenwood(radio) => radio.mode().map_err(|err| err.to_string()),
+            Self::XmlRpc(radio) => radio.mode(),
+            Self::Hamlib(radio) => radio.mode_name(),
+        }
+    }
+
+    /// Read only the dial, in hertz.
+    ///
+    /// # Errors
+    ///
+    /// No radio is open, or the dial could not be read.
+    pub fn frequency_hz(&mut self) -> Result<u64, String> {
+        match self {
+            Self::Standalone { reason } => Err(reason.clone()),
+            Self::Rigctld { client, .. } => {
+                dial_hz(client.frequency().map_err(|err| err.to_string())?)
+            }
+            Self::Kenwood(radio) => radio.frequency_hz().map_err(|err| err.to_string()),
+            Self::XmlRpc(radio) => dial_hz(radio.frequency_hz()?),
+            Self::Hamlib(radio) => dial_hz(radio.frequency_hz()?),
+        }
+    }
+
+    /// Set the dial, then the mode when one is given.
+    ///
+    /// Passive receive may tune. This never sends PTT or the rigctl `t`
+    /// command.
+    ///
+    /// # Errors
+    ///
+    /// No radio is open, the transport cannot set a mode, or the radio
+    /// refused.
+    pub fn tune(&mut self, hz: u64, mode: Option<&str>) -> Result<(), String> {
+        if hz == 0 {
+            return Err("frequency must be above zero".into());
+        }
+        if let Some(mode) = mode {
+            if mode.is_empty() || !mode.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err(format!("mode {mode:?} is not a mode name"));
+            }
+        }
+        match self {
+            Self::Standalone { reason } => Err(reason.clone()),
+            Self::Rigctld { client, .. } => {
+                client.set_frequency(hz).map_err(|err| err.to_string())?;
+                if let Some(mode) = mode {
+                    let reply = client
+                        .command(&format!("M {mode} 0"), 1)
+                        .map_err(|err| err.to_string())?;
+                    if let Some(line) = reply.first() {
+                        if line.starts_with("RPRT") && line.trim() != "RPRT 0" {
+                            return Err(format!("radio refused mode {mode}: {line}"));
+                        }
+                    }
+                }
+                Ok(())
+            }
+            Self::Kenwood(radio) => {
+                radio.set_frequency_hz(hz).map_err(|err| err.to_string())?;
+                match mode {
+                    Some(mode) => radio.set_mode(mode).map_err(|err| err.to_string()),
+                    None => Ok(()),
+                }
+            }
+            Self::XmlRpc(radio) => {
+                #[allow(clippy::cast_precision_loss)]
+                radio.set_frequency_hz(hz as f64)?;
+                match mode {
+                    Some(mode) => radio.set_mode(mode),
+                    None => Ok(()),
+                }
+            }
+            Self::Hamlib(radio) => {
+                if mode.is_some() {
+                    return Err("mode change is not available on this radio".into());
+                }
+                #[allow(clippy::cast_precision_loss)]
+                radio.set_frequency_hz(hz as f64)
+            }
+        }
+    }
+}
+
+/// A dial reported as a float, in whole hertz.
+fn dial_hz(hz: f64) -> Result<u64, String> {
+    if (1.0..1.0e12).contains(&hz) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(hz.round() as u64)
+    } else {
+        Err(format!("radio reported a dial of {hz} Hz"))
+    }
 }
 
 /// Refuse any address that is not loopback.
@@ -263,6 +446,42 @@ mod tests {
             backend: Backend::Rigctld { addr: public },
         };
         assert!(open(&options).is_err());
+    }
+
+    #[test]
+    fn a_kenwood_link_reads_and_tunes_without_keying() {
+        let fake = kenwood::fake::FakeKenwood::start();
+        let options = RigOptions {
+            passive_rx: true,
+            backend: Backend::Kenwood { addr: fake.addr() },
+        };
+        let mut link = open(&options).unwrap();
+        assert!(link.is_open());
+        assert_eq!(link.transport(), "kenwood");
+        let reading = link.read().unwrap();
+        assert_eq!(reading.frequency_hz, 14_025_000);
+        assert!(reading.mode.is_some());
+
+        link.tune(7_030_000, None).unwrap();
+        assert_eq!(link.frequency_hz().unwrap(), 7_030_000);
+        assert!(link.tune(0, None).is_err());
+        assert!(link.tune(7_030_000, Some("C W")).is_err());
+        assert!(!fake.state().ptt);
+    }
+
+    #[test]
+    fn a_standalone_link_reads_nothing() {
+        let mut link = open(&RigOptions::default()).unwrap();
+        assert!(!link.is_open());
+        assert!(link.read().is_err());
+        assert!(link.tune(7_030_000, None).is_err());
+    }
+
+    #[test]
+    fn a_dial_must_be_a_real_frequency() {
+        assert_eq!(dial_hz(7_030_000.4), Ok(7_030_000));
+        assert!(dial_hz(0.0).is_err());
+        assert!(dial_hz(f64::NAN).is_err());
     }
 
     #[test]
