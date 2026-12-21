@@ -94,6 +94,8 @@ Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, versi
 | `squelch` | `open_db` and `close_db`, or `null` when ungated. |
 | `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
 
+`fathomsdr pipe` runs the same `Listener` and writes its audio to standard output as raw s16le mono instead of a WAV file, optionally paced by the capture's sample count (`--speed`). It is an interim route to the decoders' existing standard-input readers until the foundation defines a stream contract; it carries no device control.
+
 ## Scheduled recordings
 
 A `Schedule` holds entries of `NAME START SECONDS`, optionally `every=SECONDS` with `count=N` for a recurring entry and `center=HZ` for the centre frequency the recording needs. Names are letters, digits, `-` and `_`, and are unique. A recurring entry may not overlap itself. `occurrences` lists the occurrences that overlap a time window. `conflicts` lists overlapping occurrences whose entries need different centres, since one source cannot serve both.

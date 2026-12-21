@@ -13,6 +13,8 @@ const USAGE: &str = "Usage:
   fathomsdr audio RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE OUT.wav
       [--squelch] [--open DB] [--close DB]
   fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
+  fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
+      [--squelch] [--open DB] [--close DB] [--speed TIMES]
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
@@ -21,6 +23,10 @@ on loopback for FathomMap. Memories without one are never published.
 
 audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
 --squelch keeps only audio heard while a signal holds the squelch open.
+pipe writes the same audio to standard output as raw 16-bit little-endian
+mono at the audio rate, for a decoder reading standard input; messages go
+to standard error. --speed paces the output at that many times real time
+(1 for real time); without it the recording is sent as fast as it reads.
 schedule copies each window in SCHEDULE into its own recording in
 OUT_DIR. Each SCHEDULE line is NAME START SECONDS [every=SECONDS]
 [count=N] [center=HZ]. --check lists the plan without writing.";
@@ -53,6 +59,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, data] if cmd == "inspect" => inspect(meta, Some(data))?,
         [cmd, meta, rest @ ..] if cmd == "scan" => scan(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "pipe" => pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
     }
@@ -563,6 +570,129 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         }
     ));
     println!("{}", lines.join("\n"));
+    Ok(())
+}
+
+/// One receiver's audio as raw s16le on standard output.
+fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
+    use std::io::Write;
+    let (positional, flags) = split_flags(args, &["--open", "--close", "--speed"], &["--squelch"])?;
+    let (data, mem) = match positional.as_slice() {
+        [mem] => (None, *mem),
+        [data, mem] => (Some(*data), *mem),
+        _ => return Err(USAGE.into()),
+    };
+    let (memory, grid) = memory(mem, 0)?;
+    if grid.is_some() {
+        return Err("pipe takes FREQ_HZ:WIDTH_HZ:MODE without a grid".into());
+    }
+    let mut gate: Option<(f64, f64)> = None;
+    let mut speed: Option<f64> = None;
+    for (flag, value) in flags {
+        if flag == "--speed" {
+            let x = number(flag, value)?;
+            if !(0.1..=100.0).contains(&x) {
+                return Err("--speed must be between 0.1 and 100".into());
+            }
+            speed = Some(x);
+            continue;
+        }
+        let g = gate.get_or_insert((8.0, 5.0));
+        match flag {
+            "--open" => g.0 = number(flag, value)?,
+            "--close" => g.1 = number(flag, value)?,
+            _ => {}
+        }
+    }
+    let squelch = gate.map(|(open, close)| Squelch::new(open, close));
+    let (recording, data_path) = open_recording(meta, data)?;
+    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
+    let rate = recording.sample_rate;
+    let config = memory.config;
+    let mut listener = Listener::new(config, squelch);
+    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
+    let started = std::time::Instant::now();
+    let mut source_samples: u64 = 0;
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let mut buf = Vec::new();
+    let mut bytes = Vec::new();
+    let mut audio_rate = None;
+    for block in reader {
+        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+        buf.clear();
+        let events = listener
+            .process_block(&block, &mut buf)
+            .map_err(|err| format!("{data_path}: {err}"))?;
+        if let Some(r) = listener.audio_rate() {
+            match audio_rate {
+                None => {
+                    audio_rate = Some(r);
+                    eprintln!(
+                        "{} Hz {} {} Hz | raw s16le mono at {r} Hz on standard output",
+                        config.dial_hz,
+                        mode_name(config.demod),
+                        config.bandwidth_hz
+                    );
+                }
+                Some(was) if was != r => {
+                    return Err(format!(
+                        "{data_path}: the capture changed sample rate; pipe each rate separately"
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        for event in events {
+            eprintln!(
+                "{}",
+                match event {
+                    ListenEvent::Opened { at_sample, snr_db } =>
+                        format!("{} | open | SNR {snr_db:.1} dB", at(at_sample, rate)),
+                    ListenEvent::Closed { at_sample } => format!("{} | close", at(at_sample, rate)),
+                    ListenEvent::Unavailable { at_sample, error } =>
+                        format!("{} | unavailable | {error}", at(at_sample, rate)),
+                }
+            );
+        }
+        bytes.clear();
+        for &x in &buf {
+            let x = if x.is_nan() { 0.0 } else { x.clamp(-1.0, 1.0) };
+            bytes.extend_from_slice(&((x * f32::from(i16::MAX)).round() as i16).to_le_bytes());
+        }
+        let written =
+            out.write_all(&bytes)
+                .and_then(|()| if speed.is_some() { out.flush() } else { Ok(()) });
+        match written {
+            Ok(()) => {}
+            // The decoder closed its input: stop quietly.
+            Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
+            Err(err) => return Err(format!("standard output: {err}")),
+        }
+        // Pace by the capture's own sample count, not the audio kept, so a
+        // closed squelch still takes its time.
+        source_samples += block.samples.len() as u64;
+        if let Some(x) = speed {
+            let due = std::time::Duration::from_secs_f64(source_samples as f64 / rate / x);
+            if let Some(wait) = due.checked_sub(started.elapsed()) {
+                std::thread::sleep(wait);
+            }
+        }
+    }
+    match out.flush() {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
+        Err(err) => return Err(format!("standard output: {err}")),
+    }
+    eprintln!(
+        "piped {:.2} s of audio | {}",
+        listener.audio_written() as f64 / audio_rate.unwrap_or(1.0),
+        if listener.complete() {
+            "complete"
+        } else {
+            "incomplete: samples lost or passband unavailable"
+        }
+    );
     Ok(())
 }
 

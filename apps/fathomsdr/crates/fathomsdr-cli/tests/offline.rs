@@ -268,3 +268,76 @@ fn documented_schedule() {
     assert_eq!(std::fs::read(out.join("net-1.sigmf-data")).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn pipe_writes_the_audio_file_samples_to_stdout() {
+    let dir = scratch("pipe");
+    let wav = dir.join("net.wav");
+    let made = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .args(["audio", &example("scan-net.sigmf-meta"), "7106000:3000:am"])
+        .arg(&wav)
+        .arg("--squelch")
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let output = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .args([
+            "pipe",
+            &example("scan-net.sigmf-meta"),
+            "7106000:3000:am",
+            "--squelch",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    // Raw PCM is the WAV file's data chunk exactly.
+    let wav_bytes = std::fs::read(&wav).unwrap();
+    assert_eq!(output.stdout, &wav_bytes[44..]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr
+            .starts_with("7106000 Hz AM 3000 Hz | raw s16le mono at 8000 Hz on standard output\n"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("0.524 s | open | SNR 18.8 dB"), "{stderr}");
+    assert!(
+        stderr
+            .trim_end()
+            .ends_with("piped 0.70 s of audio | complete"),
+        "{stderr}"
+    );
+
+    // Paced at 4x real time, the 2 s recording takes about 0.5 s and
+    // gives the same bytes.
+    let start = std::time::Instant::now();
+    let paced = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .args([
+            "pipe",
+            &example("scan-net.sigmf-meta"),
+            "7106000:3000:am",
+            "--squelch",
+            "--speed",
+            "4",
+        ])
+        .output()
+        .unwrap();
+    let took = start.elapsed().as_secs_f64();
+    assert!(paced.status.success(), "{paced:?}");
+    assert_eq!(paced.stdout, output.stdout);
+    assert!((0.45..2.0).contains(&took), "{took}");
+    for bad in ["0", "1000", "fast"] {
+        let refused = Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+            .args([
+                "pipe",
+                &example("scan-net.sigmf-meta"),
+                "7106000:3000:am",
+                "--speed",
+                bad,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(2), "{bad}");
+        assert!(refused.stdout.is_empty());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
