@@ -3,8 +3,8 @@
 //! FN31. The transponder is a made-up 100 kHz linear one.
 
 use fathomsatellite_core::{
-    downlink_hz, heard_hz, import_tle, sent_hz, Observer, Predictor, SearchOptions, TrackError,
-    Transponder, TuningError,
+    downlink_hz, heard_hz, import_tle, sent_hz, Calibration, DopplerOptions, Observer, Predictor,
+    SearchOptions, Strategy, TrackError, Transponder, TuningError,
 };
 
 const ISS_2008: &str = "ISS (ZARYA)
@@ -199,4 +199,246 @@ fn bad_requests_are_refused() {
         predictor.doppler_preview(&observer, &t, 435_850_000.0, start, start - 1.0, 5.0),
         Ok(Vec::new())
     );
+}
+
+/// The first FN31 pass of the 2008 ISS elements.
+fn first_pass(predictor: &Predictor, observer: &Observer) -> (f64, f64) {
+    let search = predictor
+        .passes(
+            observer,
+            1_222_000_000.0,
+            1_222_000_000.0 + 12.0 * 3600.0,
+            &SearchOptions::default(),
+        )
+        .unwrap();
+    (search.passes[0].start.utc(), search.passes[0].end.utc())
+}
+
+fn with(strategy: Strategy, calibration: Calibration) -> DopplerOptions {
+    DopplerOptions {
+        strategy,
+        calibration,
+    }
+}
+
+#[test]
+fn every_strategy_closes_the_loop() {
+    let predictor = predictor();
+    let observer = fn31();
+    let (aos, los) = first_pass(&predictor, &observer);
+    for transponder in [inverting(), linear()] {
+        let listen = if transponder.inverting() {
+            435_850_000.0
+        } else {
+            145_850_000.0
+        };
+        let matching_up = transponder.uplink_for(listen).unwrap();
+        for strategy in [
+            Strategy::Satellite,
+            Strategy::HoldDownlink,
+            Strategy::HoldUplink,
+        ] {
+            let points = predictor
+                .doppler_preview_with(
+                    &observer,
+                    &transponder,
+                    listen,
+                    aos,
+                    los,
+                    5.0,
+                    &with(strategy, Calibration::default()),
+                )
+                .unwrap();
+            assert!(points.len() > 50);
+            for p in &points {
+                let beta = p.range_rate_km_s * 1000.0 / C;
+                // Hand-computed, independently of the library's helpers.
+                let (down_sat, up_sat) = match strategy {
+                    Strategy::Satellite => (listen, matching_up),
+                    Strategy::HoldDownlink => {
+                        let d = listen / (1.0 - beta);
+                        let along = (d - transponder.downlink().0 as f64).abs();
+                        (d, transponder.uplink().0 as f64 + along)
+                    }
+                    Strategy::HoldUplink => {
+                        let u = matching_up * (1.0 - beta);
+                        let along = u - transponder.uplink().0 as f64;
+                        let d0 = transponder.downlink().0 as f64;
+                        (
+                            if transponder.inverting() {
+                                d0 - along
+                            } else {
+                                d0 + along
+                            },
+                            u,
+                        )
+                    }
+                };
+                assert!(
+                    (p.downlink_at_satellite_hz - down_sat).abs() < 1e-3,
+                    "{strategy:?}"
+                );
+                assert!(
+                    (p.uplink_at_satellite_hz - up_sat).abs() < 1e-3,
+                    "{strategy:?}"
+                );
+                assert!((p.downlink_hz - down_sat * (1.0 - beta)).abs() < 1e-3);
+                assert!((p.uplink_hz - up_sat / (1.0 - beta)).abs() < 1e-3);
+                // The loop closes: what is sent arrives, crosses the
+                // transponder and comes down where it is heard.
+                let arrives = p.uplink_hz * (1.0 - beta);
+                let down = transponder.downlink_for(arrives).unwrap();
+                assert!((down * (1.0 - beta) - p.downlink_hz).abs() < 1e-3);
+                // No calibration: the dials read true.
+                assert_eq!(p.downlink_dial_hz, p.downlink_hz);
+                assert_eq!(p.uplink_dial_hz, p.uplink_hz);
+                match strategy {
+                    Strategy::Satellite => {}
+                    Strategy::HoldDownlink => assert!((p.downlink_hz - listen).abs() < 1e-3),
+                    Strategy::HoldUplink => assert!((p.uplink_hz - matching_up).abs() < 1e-3),
+                }
+            }
+        }
+        // The default options are the original preview.
+        assert_eq!(
+            predictor
+                .doppler_preview_with(
+                    &observer,
+                    &transponder,
+                    listen,
+                    aos,
+                    los,
+                    5.0,
+                    &DopplerOptions::default()
+                )
+                .unwrap(),
+            predictor
+                .doppler_preview(&observer, &transponder, listen, aos, los, 5.0)
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn held_frequencies_move_the_spot_at_the_satellite() {
+    let predictor = predictor();
+    let observer = fn31();
+    let (aos, los) = first_pass(&predictor, &observer);
+    let t = inverting();
+    let held = predictor
+        .doppler_preview_with(
+            &observer,
+            &t,
+            435_850_000.0,
+            aos,
+            los,
+            60.0,
+            &with(Strategy::HoldDownlink, Calibration::default()),
+        )
+        .unwrap();
+    // Approaching at AOS: the satellite must send below the listening
+    // frequency to be heard on it, and above it at LOS.
+    assert!(held.first().unwrap().downlink_at_satellite_hz < 435_850_000.0);
+    assert!(held.last().unwrap().downlink_at_satellite_hz > 435_850_000.0);
+}
+
+#[test]
+fn calibration_shifts_only_the_dials() {
+    let predictor = predictor();
+    let observer = fn31();
+    let (aos, los) = first_pass(&predictor, &observer);
+    let t = inverting();
+    let cal = Calibration {
+        uplink_hz: -250.0,
+        downlink_hz: 600.0,
+    };
+    for strategy in [
+        Strategy::Satellite,
+        Strategy::HoldDownlink,
+        Strategy::HoldUplink,
+    ] {
+        let plain = predictor
+            .doppler_preview_with(
+                &observer,
+                &t,
+                435_850_000.0,
+                aos,
+                los,
+                30.0,
+                &with(strategy, Calibration::default()),
+            )
+            .unwrap();
+        let calibrated = predictor
+            .doppler_preview_with(
+                &observer,
+                &t,
+                435_850_000.0,
+                aos,
+                los,
+                30.0,
+                &with(strategy, cal),
+            )
+            .unwrap();
+        for (a, b) in plain.iter().zip(&calibrated) {
+            assert_eq!(a.downlink_hz, b.downlink_hz);
+            assert_eq!(a.uplink_hz, b.uplink_hz);
+            assert_eq!(b.downlink_dial_hz - a.downlink_hz, 600.0);
+            assert_eq!(b.uplink_dial_hz - a.uplink_hz, -250.0);
+        }
+    }
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            predictor.doppler_preview_with(
+                &observer,
+                &t,
+                435_850_000.0,
+                aos,
+                los,
+                30.0,
+                &with(
+                    Strategy::Satellite,
+                    Calibration {
+                        uplink_hz: bad,
+                        downlink_hz: 0.0
+                    }
+                ),
+            ),
+            Err(TuningError::Calibration)
+        );
+    }
+}
+
+#[test]
+fn a_held_frequency_can_leave_a_narrow_passband() {
+    let predictor = predictor();
+    let observer = fn31();
+    let (aos, los) = first_pass(&predictor, &observer);
+    // 2 kHz wide: the ±10 kHz drift on 70 cm leaves it at once.
+    let narrow = Transponder::new((145_950_000, 145_952_000), (435_851_000, 435_849_000)).unwrap();
+    for strategy in [Strategy::HoldDownlink, Strategy::HoldUplink] {
+        assert_eq!(
+            predictor.doppler_preview_with(
+                &observer,
+                &narrow,
+                435_850_000.0,
+                aos,
+                los,
+                30.0,
+                &with(strategy, Calibration::default()),
+            ),
+            Err(TuningError::LeavesPassband { utc: aos })
+        );
+    }
+    // Fixed at the satellite never leaves it.
+    assert!(predictor
+        .doppler_preview_with(
+            &observer,
+            &narrow,
+            435_850_000.0,
+            aos,
+            los,
+            30.0,
+            &DopplerOptions::default(),
+        )
+        .is_ok());
 }

@@ -34,7 +34,10 @@ pub use tracking::{
     Approval, ArmError, Conditions, Lease, Limits, ReceiveTracker, Request, StopReason, TrackPhase,
     TrackerConfig,
 };
-pub use tuning::{heard_hz, sent_hz, DopplerPoint, Transponder, TuningError};
+pub use tuning::{
+    heard_hz, sent_hz, Calibration, DopplerOptions, DopplerPoint, Strategy, Transponder,
+    TuningError,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

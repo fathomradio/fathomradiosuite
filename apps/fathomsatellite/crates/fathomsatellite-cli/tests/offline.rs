@@ -157,7 +157,7 @@ fn invalid_track_requests_fail_cleanly() {
 }
 
 const DOPPLER: &str =
-    "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder
+    "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder | satellite fixed
   at the satellite: down 435850000 Hz, up 145950000 Hz
   2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435860106 Hz (+10106) | up 145946616 Hz (-3384)
   2008-09-21T23:16:31Z el 4.2 rate -6.89 km/s | down 435860024 Hz (+10024) | up 145946643 Hz (-3357)
@@ -187,6 +187,33 @@ fn documented_doppler() {
     assert!(output.stderr.is_empty());
 }
 
+const HELD: &str = "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder | downlink held
+  held on the ground: down 435850000 Hz
+  dial offsets: down +600 Hz, up -250 Hz (frequencies below are dial readings; shifts are true Doppler)
+  2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435850600 Hz (+0) | up 145956472 Hz (+6722) | at satellite down 435839894 Hz
+  2008-09-21T23:17:31Z el 9.8 rate -6.73 km/s | down 435850600 Hz (+0) | up 145956259 Hz (+6509) | at satellite down 435840214 Hz
+  2008-09-21T23:19:31Z el 34.1 rate -4.60 km/s | down 435850600 Hz (+0) | up 145954199 Hz (+4449) | at satellite down 435843311 Hz
+  2008-09-21T23:21:31Z el 29.7 rate +5.20 km/s | down 435850600 Hz (+0) | up 145944719 Hz (-5031) | at satellite down 435857563 Hz
+  2008-09-21T23:23:31Z el 8.4 rate +6.79 km/s | down 435850600 Hz (+0) | up 145943188 Hz (-6562) | at satellite down 435859865 Hz
+  2008-09-21T23:25:18Z el 0.0 rate +6.95 km/s | down 435850600 Hz (+0) | up 145943025 Hz (-6725) | at satellite down 435860110 Hz
+Preview only: nothing tunes or keys a radio.";
+
+#[test]
+fn documented_held_downlink_with_offsets() {
+    let output = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args(["doppler", &elements()])
+        .args(
+            "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 120 \
+             --strategy downlink --down-offset 600 --up-offset -250"
+                .split_whitespace(),
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), HELD);
+    assert!(output.stderr.is_empty());
+}
+
 #[test]
 fn invalid_doppler_requests_fail_cleanly() {
     for args in [
@@ -194,6 +221,13 @@ fn invalid_doppler_requests_fail_cleanly() {
         "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 145950000",
         // Passbands of different widths.
         "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435850000 435870000",
+        // Unknown strategy, a flag without its value, a bad offset.
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 --strategy sideways",
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 --up-offset",
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 --down-offset NaN",
+        "41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 --sideways",
+        // A held downlink drives a 2 kHz transponder out of its passband.
+        "41.5 -73 0 1222038000 1 145950000-145952000 435851000-435849000 435850000 --strategy downlink",
         // Uplink written high to low.
         "41.5 -73 0 1222038000 1 146000000-145900000 435900000-435800000 435850000",
         "41.5 -73 0 1222038000 1 145900000 435900000-435800000 435850000",

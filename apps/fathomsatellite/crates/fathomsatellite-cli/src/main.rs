@@ -2,6 +2,7 @@ use fathomsatellite_core::{
     downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
     Observer, Pass, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
 };
+use fathomsatellite_core::{Calibration, DopplerOptions, Strategy};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -9,12 +10,15 @@ const USAGE: &str = "Usage:
   fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS] [--publish [127.0.0.1:7311]]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
+      [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
 
 ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
 predicted map observation. Nothing is tuned or pointed.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
-downlink high to low for an inverting transponder.";
+downlink high to low for an inverting transponder. --strategy keeps the
+frequency at the satellite fixed (default) or holds the ground downlink or
+uplink still. Offsets are your radio's dial minus the true frequency.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -230,16 +234,48 @@ fn publish_notices(
 /// Ground frequencies through the first pass in the window, holding
 /// LISTEN_HZ fixed at the satellite. A preview: nothing is tuned.
 fn doppler(args: &[String]) -> Result<(), String> {
-    let (file, lat, lon, height, start, hours, up, down, listen, step) = match args {
-        [f, la, lo, h, s, hr, u, d, l] => (f, la, lo, h, s, hr, u, d, l, "60"),
-        [f, la, lo, h, s, hr, u, d, l, st] => (f, la, lo, h, s, hr, u, d, l, st.as_str()),
-        _ => return Err(USAGE.into()),
-    };
     let number = |text: &str, what: &str| -> Result<f64, String> {
         text.parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
             .ok_or_else(|| format!("invalid {what}"))
+    };
+    let mut positional = Vec::new();
+    let mut options = DopplerOptions::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .map(String::as_str)
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--strategy" => {
+                options.strategy = match value()? {
+                    "satellite" => Strategy::Satellite,
+                    "downlink" => Strategy::HoldDownlink,
+                    "uplink" => Strategy::HoldUplink,
+                    other => {
+                        return Err(format!(
+                            "unknown strategy {other}: use satellite, downlink or uplink"
+                        ))
+                    }
+                }
+            }
+            "--down-offset" => {
+                options.calibration.downlink_hz = number(value()?, "downlink offset")?;
+            }
+            "--up-offset" => options.calibration.uplink_hz = number(value()?, "uplink offset")?,
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option {other}\n{USAGE}"))
+            }
+            _ => positional.push(arg),
+        }
+    }
+    let (file, lat, lon, height, start, hours, up, down, listen, step) = match positional[..] {
+        [f, la, lo, h, s, hr, u, d, l] => (f, la, lo, h, s, hr, u, d, l, "60"),
+        [f, la, lo, h, s, hr, u, d, l, st] => (f, la, lo, h, s, hr, u, d, l, st.as_str()),
+        _ => return Err(USAGE.into()),
     };
     let band = |text: &str, what: &str| -> Result<(u64, u64), String> {
         let (a, b) = text
@@ -286,33 +322,55 @@ fn doppler(args: &[String]) -> Result<(), String> {
             continue;
         };
         let points = predictor
-            .doppler_preview(
+            .doppler_preview_with(
                 &observer,
                 &transponder,
                 listen,
                 pass.start.utc(),
                 pass.end.utc(),
                 step,
+                &options,
             )
             .map_err(|err| format!("{label}: {err}"))?;
         lines.push(format!(
-            "{label} | {} to {} | {kind} transponder",
+            "{label} | {} to {} | {kind} transponder | {}",
             utc(pass.start.utc()),
-            utc(pass.end.utc())
+            utc(pass.end.utc()),
+            options.strategy.label()
         ));
-        lines.push(format!(
-            "  at the satellite: down {listen:.0} Hz, up {uplink:.0} Hz"
-        ));
-        for p in &points {
+        lines.push(match options.strategy {
+            Strategy::Satellite => {
+                format!("  at the satellite: down {listen:.0} Hz, up {uplink:.0} Hz")
+            }
+            Strategy::HoldDownlink => format!("  held on the ground: down {listen:.0} Hz"),
+            Strategy::HoldUplink => format!("  held on the ground: up {uplink:.0} Hz"),
+        });
+        let cal = options.calibration;
+        if cal != Calibration::default() {
             lines.push(format!(
-                "  {} el {:.1} rate {:+.2} km/s | down {:.0} Hz ({:+.0}) | up {:.0} Hz ({:+.0})",
+                "  dial offsets: down {:+.0} Hz, up {:+.0} Hz (frequencies below are dial readings; shifts are true Doppler)",
+                cal.downlink_hz, cal.uplink_hz
+            ));
+        }
+        for p in &points {
+            let at_sat = match options.strategy {
+                Strategy::Satellite => String::new(),
+                Strategy::HoldDownlink => {
+                    format!(" | at satellite down {:.0} Hz", p.downlink_at_satellite_hz)
+                }
+                Strategy::HoldUplink => {
+                    format!(" | at satellite up {:.0} Hz", p.uplink_at_satellite_hz)
+                }
+            };
+            lines.push(format!(
+                "  {} el {:.1} rate {:+.2} km/s | down {:.0} Hz ({:+.0}) | up {:.0} Hz ({:+.0}){at_sat}",
                 utc(p.utc),
                 // A hair below the horizon at LOS prints as 0.0, not -0.0.
                 (p.elevation_deg * 10.0).round() / 10.0 + 0.0,
                 p.range_rate_km_s,
-                p.downlink_hz,
+                p.downlink_dial_hz,
                 p.downlink_hz - listen,
-                p.uplink_hz,
+                p.uplink_dial_hz,
                 p.uplink_hz - uplink,
             ));
         }

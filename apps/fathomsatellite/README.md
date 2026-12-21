@@ -60,7 +60,7 @@ cargo run --locked -q -p fathomsatellite-cli -- doppler examples/iss-2008.tle 41
 ```
 
 ```text
-ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder
+ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder | satellite fixed
   at the satellite: down 435850000 Hz, up 145950000 Hz
   2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435860106 Hz (+10106) | up 145946616 Hz (-3384)
   2008-09-21T23:16:31Z el 4.2 rate -6.89 km/s | down 435860024 Hz (+10024) | up 145946643 Hz (-3357)
@@ -76,7 +76,28 @@ ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting tra
 Preview only: nothing tunes or keys a radio.
 ```
 
-The arguments are the elements file, the observer's latitude, longitude and height, the start in Unix seconds, the hours to search, the transponder's uplink passband (low to high), its downlink passband, the downlink frequency to listen on at the satellite, and an optional step in seconds. The uplink's low end comes down on the first downlink frequency, so a downlink written high to low is an inverting transponder. This one is made up, and the ISS has no linear transponder. The output covers the first pass above the horizon. It holds one frequency fixed at the satellite, the usual way to work a linear transponder. Each line gives the downlink heard on the ground and the uplink that would arrive on the matching frequency, with their shifts. The model is first order and excludes station calibration. It is a preview: nothing is tuned or keyed, and these figures must never be sent to a radio as an uplink without the station owner's authorization.
+The arguments are the elements file, the observer's latitude, longitude and height, the start in Unix seconds, the hours to search, the transponder's uplink passband (low to high), its downlink passband, the downlink frequency to listen on at the satellite, and an optional step in seconds. The uplink's low end comes down on the first downlink frequency, so a downlink written high to low is an inverting transponder. This one is made up, and the ISS has no linear transponder. The output covers the first pass above the horizon. It holds one frequency fixed at the satellite, the usual way to work a linear transponder. Each line gives the downlink heard on the ground and the uplink that would arrive on the matching frequency, with their shifts. The model is first order; calibration is the optional dial offsets below. It is a preview: nothing is tuned or keyed, and these figures must never be sent to a radio as an uplink without the station owner's authorization.
+
+Some operators hold one ground frequency still and correct only the other. `--strategy downlink` keeps the receiver on the listening frequency and moves only the uplink; `--strategy uplink` keeps the transmitter on the matching uplink and moves only the receiver. Either way the spot at the satellite drifts, and each line shows where it is. `--down-offset` and `--up-offset` are your radio's measured dial error, dial minus true, in Hz. They shift the printed frequencies to what the dials would read; the shifts in brackets stay true Doppler.
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- doppler examples/iss-2008.tle 41.5 -73 0 1222038000 1 145900000-146000000 435900000-435800000 435850000 120 --strategy downlink --down-offset 600 --up-offset -250
+```
+
+```text
+ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | inverting transponder | downlink held
+  held on the ground: down 435850000 Hz
+  dial offsets: down +600 Hz, up -250 Hz (frequencies below are dial readings; shifts are true Doppler)
+  2008-09-21T23:15:31Z el 0.0 rate -6.95 km/s | down 435850600 Hz (+0) | up 145956472 Hz (+6722) | at satellite down 435839894 Hz
+  2008-09-21T23:17:31Z el 9.8 rate -6.73 km/s | down 435850600 Hz (+0) | up 145956259 Hz (+6509) | at satellite down 435840214 Hz
+  2008-09-21T23:19:31Z el 34.1 rate -4.60 km/s | down 435850600 Hz (+0) | up 145954199 Hz (+4449) | at satellite down 435843311 Hz
+  2008-09-21T23:21:31Z el 29.7 rate +5.20 km/s | down 435850600 Hz (+0) | up 145944719 Hz (-5031) | at satellite down 435857563 Hz
+  2008-09-21T23:23:31Z el 8.4 rate +6.79 km/s | down 435850600 Hz (+0) | up 145943188 Hz (-6562) | at satellite down 435859865 Hz
+  2008-09-21T23:25:18Z el 0.0 rate +6.95 km/s | down 435850600 Hz (+0) | up 145943025 Hz (-6725) | at satellite down 435860110 Hz
+Preview only: nothing tunes or keys a radio.
+```
+
+A held frequency can drive the link out of a narrow passband. The command then stops with the time it happens rather than printing figures outside the transponder.
 
 ## Verify
 

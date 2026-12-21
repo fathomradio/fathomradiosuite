@@ -2,10 +2,12 @@
 //!
 //! A linear transponder receives a band of uplink frequencies and repeats
 //! it on a band of downlink frequencies, either in the same order or
-//! inverted. Operators keep one frequency fixed at the satellite and let
-//! both ends of the link move with Doppler. This module computes, over a
-//! pass, the downlink heard on the ground and the uplink that would arrive
-//! at the satellite on the chosen passband frequency.
+//! inverted. This module computes, over a pass, the downlink heard on the
+//! ground and the ground uplink for one of three [`Strategy`] choices:
+//! keep the frequency fixed at the satellite and move both ends, or hold
+//! the ground downlink or the ground uplink still and move the other.
+//! [`Calibration`] offsets turn the true frequencies into what the
+//! station's dials would read.
 //!
 //! Everything here is a preview for display. Nothing tunes, keys or sends a
 //! command to a radio, and a predicted frequency must never become an
@@ -103,6 +105,11 @@ pub enum TuningError {
     RangeRate,
     /// The time window or step, or propagation, failed.
     Window(TrackError),
+    /// A calibration offset is not a finite number of Hz.
+    Calibration,
+    /// Holding one ground frequency moves the link out of the passband at
+    /// this time (UTC Unix seconds).
+    LeavesPassband { utc: f64 },
 }
 
 impl fmt::Display for TuningError {
@@ -115,6 +122,11 @@ impl fmt::Display for TuningError {
             Self::OutsidePassband => write!(f, "the frequency is outside the downlink passband"),
             Self::RangeRate => write!(f, "the range rate is beyond ±12 km/s"),
             Self::Window(err) => err.fmt(f),
+            Self::Calibration => write!(f, "calibration offsets must be finite numbers of Hz"),
+            Self::LeavesPassband { utc } => write!(
+                f,
+                "holding that ground frequency moves the link out of the passband at {utc} s"
+            ),
         }
     }
 }
@@ -152,8 +164,52 @@ fn beta(range_rate_km_s: f64) -> Result<f64, TuningError> {
     }
 }
 
-/// Ground frequencies at one instant, keeping one frequency fixed at the
-/// satellite.
+/// Which side of the link stays still.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Strategy {
+    /// The frequency at the satellite stays fixed; both ground
+    /// frequencies follow Doppler. The usual way to work a linear
+    /// transponder, and the only one that keeps a QSO on one spot in the
+    /// passband.
+    #[default]
+    Satellite,
+    /// The ground downlink stays on the listening frequency; only the
+    /// uplink moves, so the spot at the satellite drifts.
+    HoldDownlink,
+    /// The ground uplink stays on the frequency matching the listening
+    /// frequency; only the downlink moves.
+    HoldUplink,
+}
+
+impl Strategy {
+    /// A short label for output.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Satellite => "satellite fixed",
+            Self::HoldDownlink => "downlink held",
+            Self::HoldUplink => "uplink held",
+        }
+    }
+}
+
+/// Measured station offsets, dial minus true frequency, Hz. A radio whose
+/// dial reads 600 Hz high when it receives a known carrier has a downlink
+/// offset of +600. An offset for a satellite transmitter that sits off its
+/// nominal frequency belongs here too, measured the same way.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Calibration {
+    pub uplink_hz: f64,
+    pub downlink_hz: f64,
+}
+
+/// How to compute a preview.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DopplerOptions {
+    pub strategy: Strategy,
+    pub calibration: Calibration,
+}
+
+/// Ground frequencies at one instant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DopplerPoint {
     /// UTC Unix seconds.
@@ -166,6 +222,16 @@ pub struct DopplerPoint {
     /// The ground frequency that would arrive at the satellite on the
     /// matching uplink, Hz. A preview only.
     pub uplink_hz: f64,
+    /// The downlink at the satellite, Hz. Fixed under
+    /// [`Strategy::Satellite`]; drifts otherwise.
+    pub downlink_at_satellite_hz: f64,
+    /// The uplink arriving at the satellite, Hz.
+    pub uplink_at_satellite_hz: f64,
+    /// `downlink_hz` as the station's dial would read it, with its
+    /// calibration offset.
+    pub downlink_dial_hz: f64,
+    /// `uplink_hz` as the station's dial would read it.
+    pub uplink_dial_hz: f64,
 }
 
 impl DopplerPoint {
@@ -198,8 +264,48 @@ impl Predictor {
         end: f64,
         step_s: f64,
     ) -> Result<Vec<DopplerPoint>, TuningError> {
-        let uplink_at_satellite = transponder
-            .uplink_for(downlink_at_satellite_hz)
+        self.doppler_preview_with(
+            observer,
+            transponder,
+            downlink_at_satellite_hz,
+            start,
+            end,
+            step_s,
+            &DopplerOptions::default(),
+        )
+    }
+
+    /// [`Predictor::doppler_preview`] with a choice of [`Strategy`] and
+    /// [`Calibration`]. `listen_hz` is a frequency in the downlink
+    /// passband: the one fixed at the satellite, or the ground downlink
+    /// held under [`Strategy::HoldDownlink`]. Under
+    /// [`Strategy::HoldUplink`] the held ground uplink is the passband
+    /// uplink matching `listen_hz`. Calibration only shifts the dial
+    /// figures; the true frequencies and the link do not change.
+    ///
+    /// # Errors
+    ///
+    /// As [`Predictor::doppler_preview`], plus
+    /// [`TuningError::Calibration`] for a non-finite offset and
+    /// [`TuningError::LeavesPassband`] when a held ground frequency
+    /// drives the link out of the passband.
+    #[allow(clippy::too_many_arguments)]
+    pub fn doppler_preview_with(
+        &self,
+        observer: &Observer,
+        transponder: &Transponder,
+        listen_hz: f64,
+        start: f64,
+        end: f64,
+        step_s: f64,
+        options: &DopplerOptions,
+    ) -> Result<Vec<DopplerPoint>, TuningError> {
+        let cal = options.calibration;
+        if !(cal.uplink_hz.is_finite() && cal.downlink_hz.is_finite()) {
+            return Err(TuningError::Calibration);
+        }
+        let matching_uplink = transponder
+            .uplink_for(listen_hz)
             .ok_or(TuningError::OutsidePassband)?;
         sample_times(start, end, step_s)
             .map_err(TuningError::Window)?
@@ -208,12 +314,33 @@ impl Predictor {
                 let look = self
                     .look(observer, utc)
                     .map_err(|err| TuningError::Window(TrackError::Propagation(err)))?;
+                let rate = look.range_rate_km_s;
+                let leaves = TuningError::LeavesPassband { utc };
+                let (down_sat, up_sat) = match options.strategy {
+                    Strategy::Satellite => (listen_hz, matching_uplink),
+                    Strategy::HoldDownlink => {
+                        // Sent at the satellite so it is heard on listen_hz.
+                        let down_sat = sent_hz(listen_hz, rate)?;
+                        (down_sat, transponder.uplink_for(down_sat).ok_or(leaves)?)
+                    }
+                    Strategy::HoldUplink => {
+                        // The held ground uplink as the satellite hears it.
+                        let up_sat = heard_hz(matching_uplink, rate)?;
+                        (transponder.downlink_for(up_sat).ok_or(leaves)?, up_sat)
+                    }
+                };
+                let downlink_hz = heard_hz(down_sat, rate)?;
+                let uplink_hz = sent_hz(up_sat, rate)?;
                 Ok(DopplerPoint {
                     utc,
                     elevation_deg: look.elevation_deg,
-                    range_rate_km_s: look.range_rate_km_s,
-                    downlink_hz: heard_hz(downlink_at_satellite_hz, look.range_rate_km_s)?,
-                    uplink_hz: sent_hz(uplink_at_satellite, look.range_rate_km_s)?,
+                    range_rate_km_s: rate,
+                    downlink_hz,
+                    uplink_hz,
+                    downlink_at_satellite_hz: down_sat,
+                    uplink_at_satellite_hz: up_sat,
+                    downlink_dial_hz: downlink_hz + cal.downlink_hz,
+                    uplink_dial_hz: uplink_hz + cal.uplink_hz,
                 })
             })
             .collect()
