@@ -15,10 +15,11 @@ Everything works offline. Nothing in the package downloads, sends coordinates, n
 | `@fathom/map/overlays` | Overlay catalogue (worked, DX spots, APRS, satellite, SDR, parks, summits), per-layer visibility, age and count limits, tolerant settings parsing, and conversion of station `spot` and `qso_logged` events to observations | No |
 | `@fathom/map/projection` | Mercator and home-centred azimuthal equidistant projection with inverse, line splitting at the map edge and antipode, graticule, major parallels, Maidenhead field and square lines, range rings and night shading by twilight level | No |
 | `@fathom/map/stations` | The `MapObservation` input, location resolution, station rows, formatting and list keyboard movement | No |
+| `@fathom/map/sun` | Sunrise, sunset and civil, nautical and astronomical twilight for a position and UTC date, with polar day and night reported as states. Upcoming greyline windows between two positions, with the dawn or dusk phase at each end. Text helpers for both | No |
 | `@fathom/map/view` | Zoom and pan state, keyboard moves, and six saved views with tolerant parsing of stored JSON | No |
-| `@fathom/map` | All of the above, the `MapView` SVG component, the `OverlayPanel` toggles and the `StationList` React component | Yes |
+| `@fathom/map` | All of the above, the `MapView` SVG component, the `OverlayPanel` toggles, the `StationList` React component and the `SunCard` inspection card | Yes |
 
-Headless processes such as station services import the first two entries.
+Headless processes such as station services import the entries marked No.
 
 ## Rules
 

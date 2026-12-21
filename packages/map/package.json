@@ -12,6 +12,7 @@
     "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts",
+    "./sun": "./src/sun.ts",
     "./view": "./src/view.ts"
   },
   "scripts": {
