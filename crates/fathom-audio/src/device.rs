@@ -204,6 +204,14 @@ pub struct AudioStream {
 pub struct StreamHealth(Arc<Health>);
 
 impl StreamHealth {
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "alsa-direct")),
+        allow(dead_code)
+    )]
+    pub(crate) fn from_health(health: Arc<Health>) -> Self {
+        Self(health)
+    }
+
     /// Samples that did not fit the ring since the stream opened: one per
     /// frame for mono, two for I/Q.
     #[must_use]
@@ -441,7 +449,7 @@ impl StallWatch {
 }
 
 /// What the callbacks report without taking a lock in the data path.
-struct Health {
+pub(crate) struct Health {
     /// Device the stream runs on, for fault and stall reports.
     device: String,
     /// Samples that did not fit the ring. Counted in the data callback with
@@ -457,7 +465,7 @@ struct Health {
 }
 
 impl Health {
-    fn new(device: &str) -> Self {
+    pub(crate) fn new(device: &str) -> Self {
         Self {
             device: device.to_string(),
             dropped: AtomicU64::new(0),
@@ -468,12 +476,20 @@ impl Health {
     }
 
     /// Count one callback's frames, and the samples that did not fit.
-    fn count(&self, frames: usize, wanted: usize, stored: usize) {
+    pub(crate) fn count(&self, frames: usize, wanted: usize, stored: usize) {
         self.frames.fetch_add(frames as u64, Ordering::Relaxed);
         if stored < wanted {
             self.dropped
                 .fetch_add((wanted - stored) as u64, Ordering::Relaxed);
         }
+    }
+
+    /// Record a fault. Not for the real-time data path: it takes a lock.
+    pub(crate) fn set_fault(&self, fault: StreamFault) {
+        *self
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fault);
     }
 }
 
@@ -1197,7 +1213,7 @@ const BUSY_RETRY: Duration = Duration::from_millis(250);
 /// Call `attempt` until it succeeds, fails for a reason other than `is_busy`,
 /// or has been busy for at least `wait`, sleeping `pause` between tries. The
 /// error comes back with `true` when the device was still busy.
-fn retry_while_busy<T, E>(
+pub(crate) fn retry_while_busy<T, E>(
     wait: Duration,
     pause: Duration,
     mut attempt: impl FnMut() -> Result<T, E>,
@@ -1220,7 +1236,7 @@ fn retry_while_busy<T, E>(
     }
 }
 
-fn busy_refusal(device: &str, waited: Duration) -> String {
+pub(crate) fn busy_refusal(device: &str, waited: Duration) -> String {
     if waited.is_zero() {
         format!("{device} is busy. Another program has it open; close it there and start again.")
     } else {
@@ -1274,10 +1290,7 @@ fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::Error) + Send + 'sta
             cpal::ErrorKind::DeviceNotAvailable => FaultKind::Unplugged,
             _ => FaultKind::Backend(err.to_string()),
         };
-        *health
-            .fault
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(StreamFault {
+        health.set_fault(StreamFault {
             device: health.device.clone(),
             kind,
         });

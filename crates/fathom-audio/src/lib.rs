@@ -6,9 +6,14 @@
 //!
 //! [`SpscRing`] is the only structure the audio callback touches. That
 //! callback pushes or pops samples. It does not take a lock, allocate, or
-//! decode. [`device`] opens a `cpal` stream around the ring.
+//! decode. [`device`] opens a `cpal` stream around the ring. On Linux the
+//! `alsa-direct` feature adds `direct`, which reads a card through `plughw`
+//! without resampling on a reader thread driven by [`capture_loop`].
 
+pub mod capture_loop;
 pub mod device;
+#[cfg(all(target_os = "linux", feature = "alsa-direct"))]
+pub mod direct;
 mod ring;
 
 pub use device::{

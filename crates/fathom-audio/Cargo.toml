@@ -11,6 +11,10 @@ description = "Cross-platform audio devices and a lock-free single-producer ring
 cpal.workspace = true
 thiserror.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in the tree through cpal's ALSA host.
+alsa = { version = "0.11", optional = true }
+
 [features]
 # Extra Linux hosts beside ALSA. Each is off by default because it needs a
 # system library to build. With `pipewire` on and the PipeWire daemon
@@ -22,3 +26,6 @@ pipewire = ["cpal/pipewire"]
 pulseaudio = ["cpal/pulseaudio"]
 # The JACK host. Needs the JACK client library to build and run.
 jack = ["cpal/jack"]
+# Direct card capture through ALSA `plughw` without resampling, on a reader
+# thread. Linux only; needs the ALSA headers that cpal already needs.
+alsa-direct = ["dep:alsa"]

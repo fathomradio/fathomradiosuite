@@ -29,6 +29,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Direct ALSA capture
+        run: |
+          cargo clippy -p fathom-audio --features alsa-direct --all-targets -- -D warnings
+          cargo test -p fathom-audio --features alsa-direct
       - name: Install cargo-deny
         run: cargo install cargo-deny --version 0.22.3 --locked
       - name: License check
