@@ -119,7 +119,7 @@ fn the_live_monitor_measures_and_corrects_only_when_asked() {
     // Off by default: measured, not applied.
     let mut off = Monitor::new(config.clone());
     for (ci, cq) in i.chunks(800).zip(q.chunks(800)) {
-        off.push_iq(ci, cq);
+        let _ = off.push_iq(ci, cq);
     }
     let est = off.iq_imbalance().unwrap();
     assert!(!est.correcting);
@@ -131,7 +131,7 @@ fn the_live_monitor_measures_and_corrects_only_when_asked() {
     let mut on = Monitor::new(config);
     on.set_iq_balance(true);
     for (ci, cq) in i.chunks(800).zip(q.chunks(800)) {
-        on.push_iq(ci, cq);
+        let _ = on.push_iq(ci, cq);
     }
     assert!(on.iq_imbalance().unwrap().correcting);
     // A retune starts the measurement again.
