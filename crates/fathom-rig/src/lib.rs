@@ -33,6 +33,7 @@ use std::time::Duration;
 pub mod hamlib;
 pub mod kenwood;
 pub mod link;
+pub mod manager;
 pub mod models;
 /// Experimental native FathomRig sessions for the station owner.
 #[cfg(feature = "native")]
@@ -47,6 +48,7 @@ pub mod xmlrpc;
 pub use hamlib::{DynamicHamlib, HamlibOptions};
 pub use kenwood::Kenwood;
 pub use link::{format_link, parse_link};
+pub use manager::{ManagerState, RigctldManager, RigctldStatus};
 pub use models::{list_models, parse_model_list, search_models, RigModel};
 pub use ptt::{release_all, KeyGuard, Ptt, PttSwitch};
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};

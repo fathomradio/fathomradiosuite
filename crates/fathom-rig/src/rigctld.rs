@@ -13,6 +13,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -577,9 +578,38 @@ pub fn answers(addr: SocketAddr) -> bool {
     line.starts_with("RPRT") || line.parse::<f64>().is_ok()
 }
 
-static CHILDREN: Mutex<Vec<Arc<Mutex<Option<Child>>>>> = Mutex::new(Vec::new());
+/// A started rigctld, shared with [`stop_all`].
+pub(crate) type ChildSlot = Arc<Mutex<Option<Child>>>;
 
-fn kill(child: &Mutex<Option<Child>>) {
+static CHILDREN: Mutex<Vec<ChildSlot>> = Mutex::new(Vec::new());
+
+/// Counts [`stop_all`] calls, so a supervisor knows not to restart.
+static STOP_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn stop_epoch() -> u64 {
+    STOP_EPOCH.load(Ordering::SeqCst)
+}
+
+/// Keep `child` where [`stop_all`] will find it.
+pub(crate) fn register(child: Child) -> ChildSlot {
+    let slot = Arc::new(Mutex::new(Some(child)));
+    CHILDREN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(Arc::clone(&slot));
+    slot
+}
+
+/// Stop `slot`'s child and forget it.
+pub(crate) fn unregister(slot: &ChildSlot) {
+    kill(slot);
+    CHILDREN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|other| !Arc::ptr_eq(other, slot));
+}
+
+pub(crate) fn kill(child: &Mutex<Option<Child>>) {
     let mut guard = match child.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
@@ -592,6 +622,7 @@ fn kill(child: &Mutex<Option<Child>>) {
 
 /// Stop every rigctld this process started.
 pub fn stop_all() {
+    STOP_EPOCH.fetch_add(1, Ordering::SeqCst);
     let children = match CHILDREN.lock() {
         Ok(guard) => guard.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
@@ -651,11 +682,7 @@ impl Managed {
                     }
                 });
         }
-        let child = Arc::new(Mutex::new(Some(child)));
-        CHILDREN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Arc::clone(&child));
+        let child = register(child);
         let managed = Self {
             child: Some(child),
             addr,
@@ -709,11 +736,7 @@ impl Managed {
 impl Drop for Managed {
     fn drop(&mut self) {
         if let Some(child) = self.child.take() {
-            kill(&child);
-            CHILDREN
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .retain(|other| !Arc::ptr_eq(other, &child));
+            unregister(&child);
         }
     }
 }
@@ -763,7 +786,16 @@ pub mod fake {
         /// Start one on a free loopback port.
         #[must_use]
         pub fn start() -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("loopback port");
+            Self::start_on(0).expect("loopback port")
+        }
+
+        /// Start one on `127.0.0.1:port`. Port 0 picks a free one.
+        ///
+        /// # Errors
+        ///
+        /// The port cannot be bound.
+        pub fn start_on(port: u16) -> std::io::Result<Self> {
+            let listener = TcpListener::bind(("127.0.0.1", port))?;
             let addr = listener.local_addr().expect("address");
             let state = Arc::new(Mutex::new(State {
                 frequency: 14_100_000,
@@ -786,12 +818,12 @@ pub mod fake {
                     thread::spawn(move || serve(stream, &shared));
                 }
             });
-            Self {
+            Ok(Self {
                 addr,
                 state,
                 stop,
                 open,
-            }
+            })
         }
 
         /// Close every connection, as a rigctld that restarted would. New
