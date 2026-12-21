@@ -335,6 +335,7 @@ dependencies = [
  "libloading 0.9.1",
  "serde",
  "serial2",
+ "windows-sys",
 ]
 
 [[package]]

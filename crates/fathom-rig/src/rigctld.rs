@@ -402,7 +402,7 @@ pub fn program_name() -> &'static str {
     }
 }
 
-fn is_rigctld(path: &Path) -> bool {
+pub(crate) fn is_rigctld(path: &Path) -> bool {
     let text = path.to_string_lossy();
     let name = text.rsplit(['/', '\\']).next().unwrap_or("");
     let lower = name.to_ascii_lowercase();
@@ -653,6 +653,10 @@ impl Managed {
         let args = config.args()?;
         let addr = config.addr();
         let log = Arc::new(Mutex::new(VecDeque::new()));
+        let notes = crate::leftover::Notes::user();
+        // A rigctld this program left running after it was killed would
+        // otherwise be adopted below with its old settings.
+        notes.clean(config.port);
         if answers(addr) {
             return Ok(Self {
                 child: None,
@@ -661,13 +665,15 @@ impl Managed {
             });
         }
         let program = find_rigctld(&config.program)?;
-        let mut child = Command::new(&program)
+        let mut command = command(&program);
+        command
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        let mut child = crate::leftover::spawn(command)
             .map_err(|err| format!("cannot start {}: {err}", program.display()))?;
+        notes.remember(config.port, child.id(), &program);
         if let Some(stderr) = child.stderr.take() {
             let log = Arc::clone(&log);
             let _ = thread::Builder::new()
@@ -737,6 +743,7 @@ impl Drop for Managed {
     fn drop(&mut self) {
         if let Some(child) = self.child.take() {
             unregister(&child);
+            crate::leftover::Notes::user().forget(self.addr.port());
         }
     }
 }

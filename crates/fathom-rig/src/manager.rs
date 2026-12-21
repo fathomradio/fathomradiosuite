@@ -487,6 +487,23 @@ impl RigctldManager {
     }
 }
 
+/// The note for a running child, dropped when `run_once` returns, by which
+/// time the child has ended.
+struct Noted(u16);
+
+impl Noted {
+    fn new(port: u16, pid: u32, program: &Path) -> Self {
+        crate::leftover::Notes::user().remember(port, pid, program);
+        Self(port)
+    }
+}
+
+impl Drop for Noted {
+    fn drop(&mut self) {
+        crate::leftover::Notes::user().forget(self.0);
+    }
+}
+
 enum RunEnd {
     /// Retrying will not help.
     Fatal(String),
@@ -503,6 +520,14 @@ fn supervise(shared: &Arc<Shared>, generation: u64, config: &RigctldConfig, poli
         Err(err) => return shared.fail(generation, err),
     };
     let addr = config.addr();
+    // A rigctld this program left running after it was killed would
+    // otherwise be taken for someone else's, with its old settings.
+    if let Some(pid) = crate::leftover::Notes::user().clean(config.port) {
+        shared.push_log(
+            generation,
+            format!("Stopped the rigctld left running earlier (pid {pid})."),
+        );
+    }
     match probe(addr) {
         Ok(Probe::Free) => {}
         Ok(Probe::Rigctld) => {
@@ -580,17 +605,19 @@ fn run_once(
 ) -> RunEnd {
     let addr = config.addr();
     let device = config.device.as_str();
-    let spawned = command(program)
+    let mut start = command(program);
+    start
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn();
+        .stderr(Stdio::piped());
+    let spawned = crate::leftover::spawn(start);
     let mut child = match spawned {
         Ok(child) => child,
         Err(err) => return RunEnd::Fatal(format!("could not start {}: {err}", program.display())),
     };
     let pid = child.id();
+    let _note = Noted::new(config.port, pid, program);
     let stderr = child.stderr.take();
     let slot = register(child);
     {

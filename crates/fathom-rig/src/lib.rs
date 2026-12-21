@@ -32,6 +32,7 @@ use std::time::Duration;
 
 pub mod hamlib;
 pub mod kenwood;
+mod leftover;
 pub mod link;
 pub mod manager;
 pub mod models;

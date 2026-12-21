@@ -26,6 +26,20 @@ cargo run -p fathom-stationd -- --native ic-7300 --device /dev/ttyUSB0 --baud 19
 
 For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server. `--cat LINK` takes the same transports as one string, such as `--cat rigctld:127.0.0.1:4532` or `--cat kenwood:/dev/ttyUSB0,9600`; every network host must be loopback.
 
+### A managed rigctld never outlives the app
+
+A rigctld started by `Managed` or `RigctldManager` stops on drop, on panic and on SIGINT/SIGTERM. It also stops when the app is killed outright:
+
+- **Linux:** the kernel sends it SIGTERM when its parent dies (`PR_SET_PDEATHSIG`).
+  - Every child is started from one long-lived thread, because the signal follows the forking thread.
+  - A child whose parent died before the request took effect refuses to start.
+- **Windows:** it joins a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so the system ends it when the app's process ends.
+- **Every platform, and the only means on macOS:** a note per port records the child's pid, its program and the pid of the process that started it. The notes live in `$XDG_RUNTIME_DIR/fathom`, `~/.local/state/fathom`, `~/Library/Caches/Fathom` or `%LOCALAPPDATA%\Fathom`, and `FATHOM_STATE_DIR` overrides the folder.
+  - The next start on that port stops the rigctld when its starter is gone and the process is still a rigctld serving that port.
+  - A rigctld someone else started is never stopped.
+
+These are the only system calls in `fathom-rig` outside the Hamlib loader that need `unsafe`. They live in `src/leftover.rs`, each with its reason beside it.
+
 ```sh
 cargo run -p fathom-stationd -- check-native --native ts-590sg --cat-bridge 127.0.0.1:9600
 ```
