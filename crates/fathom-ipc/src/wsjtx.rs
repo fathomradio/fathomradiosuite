@@ -12,6 +12,11 @@
 //! known message are ignored, and a short heartbeat or status still yields the
 //! fields that were present.
 //!
+//! Companion programs send the decoder Reply (4), Replay (7), Free Text (9),
+//! Location (11), Highlight Callsign (13), Switch Configuration (14) and
+//! Configure (15). This module reads and writes them. They are requests to a
+//! decoder program. Parsing one never tunes, keys or transmits.
+//!
 //! [`bind`] refuses any address that is not loopback. The socket is bound to
 //! `127.0.0.1` when the caller uses [`DEFAULT_UDP_PORT`].
 
@@ -34,9 +39,16 @@ const STATUS: u32 = 1;
 const DECODE: u32 = 2;
 const CLEAR: u32 = 3;
 const QSO_LOGGED: u32 = 5;
+const REPLY: u32 = 4;
 const CLOSE: u32 = 6;
+const REPLAY: u32 = 7;
 const HALT_TX: u32 = 8;
+const FREE_TEXT: u32 = 9;
+const LOCATION: u32 = 11;
 const LOGGED_ADIF: u32 = 12;
+const HIGHLIGHT_CALLSIGN: u32 = 13;
+const SWITCH_CONFIGURATION: u32 = 14;
+const CONFIGURE: u32 = 15;
 
 const MAX_TEXT: u32 = 1_048_576;
 const UNIX_EPOCH_JULIAN: i64 = 2_440_588;
@@ -62,6 +74,9 @@ pub enum CodecError {
     /// The timespec asked for a named zone, which this codec does not decode.
     #[error("WSJT-X time zone fields are not decoded")]
     TimeZone,
+    /// A colour spec byte was not 0 (invalid) to 5.
+    #[error("WSJT-X colour spec {0} is not known")]
+    BadColorSpec(i8),
 }
 
 /// UTC clock fields from a datagram.
@@ -278,8 +293,125 @@ pub struct QsoLogged {
     pub propagation: String,
 }
 
-/// One datagram.
+/// Reply, type 4. A companion asks the decoder to answer the decode it quotes.
 #[derive(Clone, Debug, PartialEq)]
+pub struct Reply {
+    /// Program id of the decoder addressed.
+    pub id: String,
+    /// Milliseconds since midnight of the quoted decode.
+    pub millis: u32,
+    /// Signal to noise of the quoted decode, in decibels.
+    pub snr: i32,
+    /// Time offset in seconds.
+    pub delta_time: f64,
+    /// Audio frequency in hertz.
+    pub delta_freq: u32,
+    /// Mode token.
+    pub mode: String,
+    /// Quoted decode text.
+    pub message: String,
+    /// The quoted decode was low confidence.
+    pub low_confidence: bool,
+    /// Keyboard modifier bits held when the operator picked the decode.
+    pub modifiers: u8,
+}
+
+/// A colour field: a spec byte, then alpha, red, green, blue and padding as
+/// 16-bit words. Spec 0 is "no colour", which clears a highlight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color {
+    /// 0 invalid, 1 RGB, 2 HSV, 3 CMYK, 4 HSL, 5 extended RGB.
+    pub spec: i8,
+    /// Alpha.
+    pub alpha: u16,
+    /// First component (red for RGB).
+    pub red: u16,
+    /// Second component (green for RGB).
+    pub green: u16,
+    /// Third component (blue for RGB).
+    pub blue: u16,
+    /// Fourth word, used by CMYK.
+    pub pad: u16,
+}
+
+impl Color {
+    /// No colour.
+    pub const INVALID: Self = Self {
+        spec: 0,
+        alpha: 0,
+        red: 0,
+        green: 0,
+        blue: 0,
+        pad: 0,
+    };
+
+    /// An opaque RGB colour from 8-bit components.
+    #[must_use]
+    pub fn rgb(red: u8, green: u8, blue: u8) -> Self {
+        let wide = |c: u8| u16::from(c) * 0x101;
+        Self {
+            spec: 1,
+            alpha: 0xffff,
+            red: wide(red),
+            green: wide(green),
+            blue: wide(blue),
+            pad: 0,
+        }
+    }
+
+    /// The field holds a colour.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.spec != 0
+    }
+}
+
+/// Highlight Callsign, type 13. A companion asks the decoder to colour a call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HighlightCallsign {
+    /// Program id of the decoder addressed.
+    pub id: String,
+    /// Callsign to colour.
+    pub call: String,
+    /// Background colour. Invalid clears it.
+    pub background: Color,
+    /// Foreground colour. Invalid clears it.
+    pub foreground: Color,
+    /// Colour only the most recent decode of the call.
+    pub highlight_last: bool,
+}
+
+/// Configure, type 15. A companion asks the decoder to change its settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Configure {
+    /// Program id of the decoder addressed.
+    pub id: String,
+    /// Mode token. Empty leaves it unchanged.
+    pub mode: String,
+    /// Frequency tolerance in hertz. `u32::MAX` leaves it unchanged.
+    pub freq_tolerance: u32,
+    /// Submode. Empty leaves it unchanged.
+    pub submode: String,
+    /// Fast mode.
+    pub fast_mode: bool,
+    /// Period in seconds. `u32::MAX` leaves it unchanged.
+    pub tr_period: u32,
+    /// Receive audio offset in hertz. `u32::MAX` leaves it unchanged.
+    pub rx_df: u32,
+    /// Callsign to work. Empty leaves it unchanged.
+    pub dx_call: String,
+    /// Grid of the callsign to work. Empty leaves it unchanged.
+    pub dx_grid: String,
+    /// Regenerate the standard messages.
+    pub generate_messages: bool,
+}
+
+/// One datagram.
+///
+/// New types arrive in later versions, so a match on this enum needs a
+/// wildcard arm.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum WsjtxMessage {
     /// Type 0.
     Heartbeat(Heartbeat),
@@ -310,6 +442,40 @@ pub enum WsjtxMessage {
         /// ADIF text.
         adif: String,
     },
+    /// Type 4, sent to a decoder.
+    Reply(Reply),
+    /// Type 7, sent to a decoder: send the current decodes again.
+    Replay {
+        /// Program id of the decoder addressed.
+        id: String,
+    },
+    /// Type 9, sent to a decoder: set the free text message.
+    FreeText {
+        /// Program id of the decoder addressed.
+        id: String,
+        /// Message text. Empty with `send` false clears it.
+        text: String,
+        /// Ask the decoder to send it. This crate never acts on the flag.
+        send: bool,
+    },
+    /// Type 11, sent to a decoder: the operator's location, usually a grid.
+    Location {
+        /// Program id of the decoder addressed.
+        id: String,
+        /// Location text.
+        location: String,
+    },
+    /// Type 13, sent to a decoder.
+    HighlightCallsign(HighlightCallsign),
+    /// Type 14, sent to a decoder: switch to a named configuration.
+    SwitchConfiguration {
+        /// Program id of the decoder addressed.
+        id: String,
+        /// Configuration name.
+        configuration: String,
+    },
+    /// Type 15, sent to a decoder.
+    Configure(Configure),
     /// A type this crate does not parse.
     Unknown {
         /// Message type word.
@@ -369,9 +535,87 @@ pub fn encode(message: &WsjtxMessage) -> Vec<u8> {
             push_text(&mut out, id);
             push_text(&mut out, adif);
         }
+        WsjtxMessage::Reply(body) => {
+            header(&mut out, REPLY);
+            push_text(&mut out, &body.id);
+            push_u32(&mut out, body.millis);
+            push_i32(&mut out, body.snr);
+            push_f64(&mut out, body.delta_time);
+            push_u32(&mut out, body.delta_freq);
+            push_text(&mut out, &body.mode);
+            push_text(&mut out, &body.message);
+            push_bool(&mut out, body.low_confidence);
+            out.push(body.modifiers);
+        }
+        WsjtxMessage::Replay { id } => {
+            header(&mut out, REPLAY);
+            push_text(&mut out, id);
+        }
+        WsjtxMessage::FreeText { id, text, send } => {
+            header(&mut out, FREE_TEXT);
+            push_text(&mut out, id);
+            push_text(&mut out, text);
+            push_bool(&mut out, *send);
+        }
+        WsjtxMessage::Location { id, location } => {
+            header(&mut out, LOCATION);
+            push_text(&mut out, id);
+            push_text(&mut out, location);
+        }
+        WsjtxMessage::HighlightCallsign(body) => {
+            header(&mut out, HIGHLIGHT_CALLSIGN);
+            push_text(&mut out, &body.id);
+            push_text(&mut out, &body.call);
+            push_color(&mut out, &body.background);
+            push_color(&mut out, &body.foreground);
+            push_bool(&mut out, body.highlight_last);
+        }
+        WsjtxMessage::SwitchConfiguration { id, configuration } => {
+            header(&mut out, SWITCH_CONFIGURATION);
+            push_text(&mut out, id);
+            push_text(&mut out, configuration);
+        }
+        WsjtxMessage::Configure(body) => {
+            header(&mut out, CONFIGURE);
+            push_text(&mut out, &body.id);
+            push_text(&mut out, &body.mode);
+            push_u32(&mut out, body.freq_tolerance);
+            push_text(&mut out, &body.submode);
+            push_bool(&mut out, body.fast_mode);
+            push_u32(&mut out, body.tr_period);
+            push_u32(&mut out, body.rx_df);
+            push_text(&mut out, &body.dx_call);
+            push_text(&mut out, &body.dx_grid);
+            push_bool(&mut out, body.generate_messages);
+        }
         WsjtxMessage::Unknown { type_code } => header(&mut out, *type_code),
     }
     out
+}
+
+impl WsjtxMessage {
+    /// Program id carried by the datagram, or `None` for an unknown type.
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        Some(match self {
+            Self::Heartbeat(body) => &body.id,
+            Self::Status(body) => &body.id,
+            Self::Decode(body) => &body.id,
+            Self::Clear(body) => &body.id,
+            Self::QsoLogged(body) => &body.id,
+            Self::Reply(body) => &body.id,
+            Self::HighlightCallsign(body) => &body.id,
+            Self::Configure(body) => &body.id,
+            Self::Close { id }
+            | Self::HaltTx { id, .. }
+            | Self::LoggedAdif { id, .. }
+            | Self::Replay { id }
+            | Self::FreeText { id, .. }
+            | Self::Location { id, .. }
+            | Self::SwitchConfiguration { id, .. } => id,
+            Self::Unknown { .. } => return None,
+        })
+    }
 }
 
 /// Decode one datagram.
@@ -412,6 +656,50 @@ pub fn decode(bytes: &[u8]) -> Result<WsjtxMessage, CodecError> {
             id: cursor.text()?,
             adif: cursor.text()?,
         },
+        REPLY => WsjtxMessage::Reply(Reply {
+            id: cursor.text()?,
+            millis: cursor.u32()?,
+            snr: cursor.i32()?,
+            delta_time: cursor.f64()?,
+            delta_freq: cursor.u32()?,
+            mode: cursor.text()?,
+            message: cursor.text()?,
+            low_confidence: cursor.bool_byte()?,
+            modifiers: optional_u8(&mut cursor)?,
+        }),
+        REPLAY => WsjtxMessage::Replay { id: cursor.text()? },
+        FREE_TEXT => WsjtxMessage::FreeText {
+            id: cursor.text()?,
+            text: cursor.text()?,
+            send: optional_bool(&mut cursor)?,
+        },
+        LOCATION => WsjtxMessage::Location {
+            id: cursor.text()?,
+            location: cursor.text()?,
+        },
+        HIGHLIGHT_CALLSIGN => WsjtxMessage::HighlightCallsign(HighlightCallsign {
+            id: cursor.text()?,
+            call: cursor.text()?,
+            background: cursor.color()?,
+            foreground: cursor.color()?,
+            highlight_last: optional_bool(&mut cursor)?,
+        }),
+        SWITCH_CONFIGURATION => WsjtxMessage::SwitchConfiguration {
+            id: cursor.text()?,
+            configuration: cursor.text()?,
+        },
+        CONFIGURE => WsjtxMessage::Configure(Configure {
+            id: cursor.text()?,
+            mode: cursor.text()?,
+            freq_tolerance: cursor.u32()?,
+            submode: cursor.text()?,
+            fast_mode: cursor.bool_byte()?,
+            tr_period: cursor.u32()?,
+            rx_df: cursor.u32()?,
+            dx_call: cursor.text()?,
+            dx_grid: cursor.text()?,
+            generate_messages: optional_bool(&mut cursor)?,
+        }),
         other => WsjtxMessage::Unknown { type_code: other },
     };
     Ok(message)
@@ -662,6 +950,27 @@ impl<'a> Cursor<'a> {
         String::from_utf8(bytes.to_vec()).map_err(|_| CodecError::BadUtf8)
     }
 
+    fn color(&mut self) -> Result<Color, CodecError> {
+        let spec = self.u8()? as i8;
+        if !(0..=5).contains(&spec) {
+            return Err(CodecError::BadColorSpec(spec));
+        }
+        Ok(Color {
+            spec,
+            alpha: self.u16()?,
+            red: self.u16()?,
+            green: self.u16()?,
+            blue: self.u16()?,
+            pad: self.u16()?,
+        })
+    }
+
+    fn u16(&mut self) -> Result<u16, CodecError> {
+        let mut buf = [0u8; 2];
+        buf.copy_from_slice(self.take(2)?);
+        Ok(u16::from_be_bytes(buf))
+    }
+
     fn datetime(&mut self) -> Result<WsjtxTime, CodecError> {
         let julian_day = self.i64()?;
         let millis = self.u32()?;
@@ -744,6 +1053,13 @@ fn push_time(out: &mut Vec<u8>, time: &WsjtxTime) {
 fn push_text(out: &mut Vec<u8>, text: &str) {
     push_u32(out, text.len() as u32);
     out.extend_from_slice(text.as_bytes());
+}
+
+fn push_color(out: &mut Vec<u8>, color: &Color) {
+    out.push(color.spec as u8);
+    for word in [color.alpha, color.red, color.green, color.blue, color.pad] {
+        out.extend_from_slice(&word.to_be_bytes());
+    }
 }
 
 fn push_bool(out: &mut Vec<u8>, value: bool) {
@@ -918,6 +1234,135 @@ mod tests {
         old[4..8].copy_from_slice(&1u32.to_be_bytes());
         assert_eq!(decode(&old).unwrap_err(), CodecError::BadSchema(1));
         assert_eq!(decode(&old[..6]).unwrap_err(), CodecError::Truncated);
+    }
+
+    fn inbound_samples() -> Vec<WsjtxMessage> {
+        vec![
+            WsjtxMessage::Reply(Reply {
+                id: "WSJT-X".into(),
+                millis: 71_055_000,
+                snr: -14,
+                delta_time: 0.3,
+                delta_freq: 1_450,
+                mode: "~".into(),
+                message: "CQ K1ABC FN31".into(),
+                low_confidence: false,
+                modifiers: 0x02,
+            }),
+            WsjtxMessage::Replay {
+                id: "WSJT-X".into(),
+            },
+            WsjtxMessage::FreeText {
+                id: "WSJT-X".into(),
+                text: "TNX 73 GL".into(),
+                send: true,
+            },
+            WsjtxMessage::Location {
+                id: "WSJT-X".into(),
+                location: "FN31pr".into(),
+            },
+            WsjtxMessage::HighlightCallsign(HighlightCallsign {
+                id: "WSJT-X".into(),
+                call: "K1AMXT".into(),
+                background: Color::rgb(0xff, 0xff, 0x00),
+                foreground: Color::INVALID,
+                highlight_last: true,
+            }),
+            WsjtxMessage::SwitchConfiguration {
+                id: "WSJT-X".into(),
+                configuration: "Portable".into(),
+            },
+            WsjtxMessage::Configure(Configure {
+                id: "WSJT-X".into(),
+                mode: "FT8".into(),
+                freq_tolerance: u32::MAX,
+                submode: String::new(),
+                fast_mode: false,
+                tr_period: u32::MAX,
+                rx_df: 1_500,
+                dx_call: "W1AMXY".into(),
+                dx_grid: "FN31".into(),
+                generate_messages: true,
+            }),
+        ]
+    }
+
+    #[test]
+    fn messages_sent_to_a_decoder_round_trip() {
+        for message in inbound_samples() {
+            assert_eq!(decode(&encode(&message)).unwrap(), message);
+            assert_eq!(message.id(), Some("WSJT-X"));
+        }
+        assert_eq!(WsjtxMessage::Unknown { type_code: 99 }.id(), None);
+    }
+
+    #[test]
+    fn a_hand_built_reply_follows_the_published_layout() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&MAGIC.to_be_bytes());
+        bytes.extend_from_slice(&2u32.to_be_bytes());
+        bytes.extend_from_slice(&4u32.to_be_bytes());
+        bytes.extend_from_slice(&1u32.to_be_bytes());
+        bytes.push(b'A');
+        bytes.extend_from_slice(&60_000u32.to_be_bytes());
+        bytes.extend_from_slice(&(-7i32).to_be_bytes());
+        bytes.extend_from_slice(&0.5f64.to_be_bytes());
+        bytes.extend_from_slice(&900u32.to_be_bytes());
+        bytes.extend_from_slice(&1u32.to_be_bytes());
+        bytes.push(b'~');
+        bytes.extend_from_slice(&13u32.to_be_bytes());
+        bytes.extend_from_slice(b"CQ K1ABC FN31");
+        bytes.push(0);
+        bytes.push(0x04);
+        let WsjtxMessage::Reply(reply) = decode(&bytes).unwrap() else {
+            panic!("reply");
+        };
+        assert_eq!(reply.id, "A");
+        assert_eq!(reply.millis, 60_000);
+        assert_eq!(reply.snr, -7);
+        assert_eq!(reply.delta_freq, 900);
+        assert_eq!(reply.message, "CQ K1ABC FN31");
+        assert_eq!(reply.modifiers, 0x04);
+
+        // Without the modifiers byte, the reply still decodes.
+        bytes.pop();
+        let WsjtxMessage::Reply(reply) = decode(&bytes).unwrap() else {
+            panic!("reply");
+        };
+        assert_eq!(reply.modifiers, 0);
+    }
+
+    #[test]
+    fn short_inbound_payloads_are_truncated_and_trailing_bytes_are_ignored() {
+        for message in inbound_samples() {
+            let bytes = encode(&message);
+            // Cut inside the id: every type needs at least that.
+            assert_eq!(
+                decode(&bytes[..14]).unwrap_err(),
+                CodecError::Truncated,
+                "{message:?}"
+            );
+            let mut long = bytes.clone();
+            long.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef, 0x01]);
+            assert_eq!(decode(&long).unwrap(), message);
+        }
+        // A highlight cut inside a colour is truncated.
+        let highlight = encode(&inbound_samples()[4]);
+        assert_eq!(
+            decode(&highlight[..highlight.len() - 8]).unwrap_err(),
+            CodecError::Truncated
+        );
+    }
+
+    #[test]
+    fn a_colour_with_an_unknown_spec_is_rejected() {
+        let mut bytes = encode(&inbound_samples()[4]);
+        let call_end = 12 + 4 + 6 + 4 + 6;
+        bytes[call_end] = 9;
+        assert_eq!(decode(&bytes).unwrap_err(), CodecError::BadColorSpec(9));
+        assert!(Color::rgb(1, 2, 3).is_valid());
+        assert!(!Color::INVALID.is_valid());
+        assert_eq!(Color::rgb(0xff, 0, 0).red, 0xffff);
     }
 
     #[test]

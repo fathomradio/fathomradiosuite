@@ -34,7 +34,7 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-callsign` | Callsign normalization, `cty.dat` DXCC / CQ / ITU lookup, and a loader for a `Master.scp` file the operator supplies. |
 | `fathom-adif` | Lossless ADIF 3.1.8. POTA references are written as `SIG` / `SIG_INFO` and as `POTA_REF` / `MY_POTA_REF`. |
 | `fathom-pskreporter` | Spot uploader. Strictly off until the operator turns it on. |
-| `fathom-ipc` | Loopback frames for rig state, PTT leases, dial and split, spots, QSOs, and audio metadata. WSJT-X UDP codec. A missing station opens a standalone link. |
+| `fathom-ipc` | Loopback frames for rig state, PTT leases, dial and split, spots, QSOs, and audio metadata. WSJT-X UDP codec, both directions. A missing station opens a standalone link. |
 | `fathom-stationd` | The process that owns CAT, PTT, and audio. One transmit lease. Managed `rigctld` is off unless the operator asks. |
 | `fathom-client` | The application side of `fathom-stationd`: a session that falls back to standalone, the transmit lease as a `Ptt` to wrap in a `PttSwitch`, and the station report. The [station API](docs/station-api.md) is versioned; `station-watch` is a read-only sample client. |
 | `fathom-suitecheck` | Runs `fathom-stationd` and the suite apps against a fake rigctld and reports what reached the radio. See [docs/compatibility.md](docs/compatibility.md#suite-check). |

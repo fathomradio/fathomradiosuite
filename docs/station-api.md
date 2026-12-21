@@ -38,6 +38,21 @@ A receiver that stores events, such as a logger, keys on `event_id` so a replay 
 - `fathom_ipc::new_event_id()` gives a fresh random id, for an observation made once, such as a decode.
 - `fathom_ipc::derived_event_id(namespace, parts)` gives a stable id from the fields that define the event, for a source that can send the same event twice. `fathom-stationd` derives the id of a WSJT-X contact from call, date, start time and mode, so the `QSO Logged` and `Logged ADIF` datagrams for one contact share an id.
 
+### Decoder datagrams on the station's UDP socket
+
+When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback senders and acts on them like this. No datagram keys the radio, tunes it, or asks for the PTT lease.
+
+| Type | Station action |
+| --- | --- |
+| Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. |
+| Decode (2) | `spot` event with a fresh id. |
+| Clear (3) | `clear_decodes` event. |
+| QSO Logged (5), Logged ADIF (12) | `qso_logged` event with the shared contact id. |
+| Reply (4) | `spot` event with a fresh id, quoting the decode a companion picked, for the operator to review. It starts no contact and no transmission. |
+| Heartbeat (0), Close (6) | None. |
+| Replay (7), Halt Tx (8), Free Text (9), Location (11), Highlight Callsign (13), Switch Configuration (14), Configure (15) | None. They ask a decoder program to change its own state, and the station is not that program. A Free Text with `send` set sends nothing. |
+| Any other type | None. |
+
 A station built before 1.2 drops both fields when it relays an event.
 
 ## Peer names

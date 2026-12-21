@@ -414,3 +414,111 @@ fn split_is_published_to_the_other_client() {
         other => panic!("expected rig state, got {other:?}"),
     }
 }
+
+#[test]
+fn datagrams_sent_to_a_decoder_never_key_or_tune_and_a_reply_is_only_a_spot() {
+    use fathom_ipc::wsjtx::{Color, Configure, HighlightCallsign, Reply};
+
+    let rig = FakeRigctld::start();
+    let mut config = idle();
+    config.passive_rx = false;
+    config.rig = RigOptions {
+        passive_rx: false,
+        backend: Backend::Rigctld { addr: rig.addr() },
+    };
+    config.wsjtx = Some("127.0.0.1:0".parse().unwrap());
+    let station = start_with(config, None).unwrap();
+    wait_until(|| rig.state().commands.iter().any(|command| command == "f"));
+    let mut logger = connect(station.addr(), SuitePeer::FathomLogger, "logger");
+
+    let id = String::from("WSJT-X");
+    let inbound = [
+        WsjtxMessage::HaltTx {
+            id: id.clone(),
+            auto_only: false,
+        },
+        WsjtxMessage::FreeText {
+            id: id.clone(),
+            text: "TNX 73".into(),
+            send: true,
+        },
+        WsjtxMessage::Location {
+            id: id.clone(),
+            location: "FN31".into(),
+        },
+        WsjtxMessage::HighlightCallsign(HighlightCallsign {
+            id: id.clone(),
+            call: "K1AMXT".into(),
+            background: Color::rgb(255, 255, 0),
+            foreground: Color::INVALID,
+            highlight_last: false,
+        }),
+        WsjtxMessage::Replay { id: id.clone() },
+        WsjtxMessage::SwitchConfiguration {
+            id: id.clone(),
+            configuration: "Portable".into(),
+        },
+        WsjtxMessage::Configure(Configure {
+            id: id.clone(),
+            mode: "FT4".into(),
+            freq_tolerance: u32::MAX,
+            submode: String::new(),
+            fast_mode: false,
+            tr_period: u32::MAX,
+            rx_df: 1_000,
+            dx_call: "W1AMXY".into(),
+            dx_grid: "FN31".into(),
+            generate_messages: true,
+        }),
+        WsjtxMessage::Reply(Reply {
+            id,
+            millis: 60_000,
+            snr: -9,
+            delta_time: 0.2,
+            delta_freq: 1_200,
+            mode: "~".into(),
+            message: "K1ABC N0CALL FN31".into(),
+            low_confidence: false,
+            modifiers: 0,
+        }),
+    ];
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let before = rig.state().commands.len();
+    for message in &inbound {
+        wsjtx::send_message(&sender, station.wsjtx_addr().unwrap(), message).unwrap();
+    }
+
+    // The Reply, sent last, arrives as a spot to review. Nothing before it
+    // reaches the bus, and no event asks for transmit or a new dial.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let spot = loop {
+        assert!(Instant::now() < deadline, "no spot for the reply");
+        match logger.recv_timeout(Duration::from_millis(50)).unwrap() {
+            Some(SuiteEvent::Spot { spot }) => break spot,
+            Some(
+                event @ (SuiteEvent::PttRequest { .. }
+                | SuiteEvent::PttGrant { .. }
+                | SuiteEvent::PttKey { .. }
+                | SuiteEvent::PttState { .. }
+                | SuiteEvent::Qsy { .. }
+                | SuiteEvent::SetDial { .. }
+                | SuiteEvent::MessageRequest { .. }),
+            ) => panic!("a datagram produced {event:?}"),
+            _ => {}
+        }
+    };
+    assert_eq!(spot.peer, SuitePeer::WsjtX);
+    assert_eq!(spot.comment, "K1ABC N0CALL FN31");
+
+    thread::sleep(Duration::from_millis(200));
+    let state = rig.state();
+    assert!(!state.ptt);
+    assert!(!station.is_keyed());
+    for command in &state.commands[before..] {
+        let verb = command.split_whitespace().next().unwrap_or("");
+        assert!(
+            !matches!(verb, "t" | "T" | "F" | "M" | "\\set_ptt" | "\\set_freq"),
+            "a datagram sent {command:?} to the radio"
+        );
+    }
+}

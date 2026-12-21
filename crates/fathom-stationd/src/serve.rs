@@ -982,30 +982,14 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
                 },
             );
         }
-        WsjtxMessage::Decode(decode) => {
-            let call = decode
-                .message
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_string();
-            broadcast(
-                clients,
-                &SuiteEvent::Spot {
-                    spot: SpotNotice {
-                        call,
-                        freq_hz: world.udp_hz.saturating_add(u64::from(decode.delta_freq)),
-                        mode: decode.mode,
-                        snr: decode.snr,
-                        grid: String::new(),
-                        comment: decode.message,
-                        peer: SuitePeer::WsjtX,
-                        event_id: new_event_id(),
-                        utc_ms: Some(utc_now_ms()),
-                    },
-                },
-            );
-        }
+        WsjtxMessage::Decode(decode) => relay_spot(
+            world,
+            clients,
+            decode.message,
+            decode.delta_freq,
+            decode.mode,
+            decode.snr,
+        ),
         WsjtxMessage::QsoLogged(qso) => {
             let utc_ms = qso.time_on.unix_millis();
             let time_on = utc_ms.map(utc_stamp).unwrap_or_default();
@@ -1068,11 +1052,48 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
                 },
             );
         }
-        WsjtxMessage::Heartbeat(_)
-        | WsjtxMessage::Close { .. }
-        | WsjtxMessage::HaltTx { .. }
-        | WsjtxMessage::Unknown { .. } => {}
+        // A companion picked this decode. It reaches the operator as a spot
+        // to review; it never tunes, keys or starts transmit.
+        WsjtxMessage::Reply(reply) => relay_spot(
+            world,
+            clients,
+            reply.message,
+            reply.delta_freq,
+            reply.mode,
+            reply.snr,
+        ),
+        // Halt Tx, Free Text, Location, Highlight Callsign, Replay, Switch
+        // Configuration and Configure ask a decoder program to change its own
+        // state. The station is not that program, so it acts on none of them.
+        _ => {}
     }
+}
+
+fn relay_spot(
+    world: &World,
+    clients: &mut [Client],
+    message: String,
+    delta_freq: u32,
+    mode: String,
+    snr: i32,
+) {
+    let call = message.split_whitespace().next().unwrap_or("").to_string();
+    broadcast(
+        clients,
+        &SuiteEvent::Spot {
+            spot: SpotNotice {
+                call,
+                freq_hz: world.udp_hz.saturating_add(u64::from(delta_freq)),
+                mode,
+                snr,
+                grid: String::new(),
+                comment: message,
+                peer: SuitePeer::WsjtX,
+                event_id: new_event_id(),
+                utc_ms: Some(utc_now_ms()),
+            },
+        },
+    );
 }
 
 fn send_one(clients: &mut [Client], index: usize, event: &SuiteEvent) {
