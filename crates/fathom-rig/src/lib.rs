@@ -32,6 +32,7 @@ use std::time::Duration;
 
 pub mod hamlib;
 pub mod kenwood;
+pub mod link;
 pub mod models;
 /// Experimental native FathomRig sessions for the station owner.
 #[cfg(feature = "native")]
@@ -45,6 +46,7 @@ pub mod xmlrpc;
 
 pub use hamlib::{DynamicHamlib, HamlibOptions};
 pub use kenwood::Kenwood;
+pub use link::{format_link, parse_link};
 pub use models::{list_models, parse_model_list, search_models, RigModel};
 pub use ptt::{release_all, KeyGuard, Ptt, PttSwitch};
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
@@ -75,6 +77,14 @@ pub enum Backend {
     Kenwood {
         /// Loopback address of the CAT socket.
         addr: SocketAddr,
+    },
+    /// Kenwood CAT on a serial port. Needs the `serial` feature; without
+    /// it, [`open`] stands alone and says so.
+    KenwoodSerial {
+        /// Serial device, such as `/dev/ttyUSB0` or `COM3`.
+        path: String,
+        /// Bits per second.
+        baud: u32,
     },
     /// XML-RPC CAT over a loopback TCP port.
     XmlRpc {
@@ -369,6 +379,13 @@ pub fn open(options: &RigOptions) -> io::Result<Link> {
                 }),
             }
         }
+        Backend::KenwoodSerial { path, baud } => Ok(open_kenwood_serial(path, *baud).map_or_else(
+            |reason| Link::Standalone { reason },
+            |mut radio| {
+                radio.set_passive_rx(options.passive_rx);
+                Link::Kenwood(radio)
+            },
+        )),
         Backend::XmlRpc { addr } => {
             require_loopback(*addr)?;
             match XmlRpcCat::connect(*addr) {
@@ -381,14 +398,45 @@ pub fn open(options: &RigOptions) -> io::Result<Link> {
                 }),
             }
         }
-        Backend::Hamlib(opts) => match DynamicHamlib::open(opts) {
-            Ok(mut radio) => {
-                radio.set_passive_rx(options.passive_rx);
-                Ok(Link::Hamlib(radio))
+        Backend::Hamlib(opts) => {
+            require_loopback_device(&opts.port)?;
+            match DynamicHamlib::open(opts) {
+                Ok(mut radio) => {
+                    radio.set_passive_rx(options.passive_rx);
+                    Ok(Link::Hamlib(radio))
+                }
+                Err(reason) => Ok(Link::Standalone { reason }),
             }
-            Err(reason) => Ok(Link::Standalone { reason }),
-        },
+        }
     }
+}
+
+#[cfg(feature = "serial")]
+fn open_kenwood_serial(path: &str, baud: u32) -> Result<Kenwood, String> {
+    Kenwood::open_serial(path, baud).map_err(|err| err.to_string())
+}
+
+#[cfg(not(feature = "serial"))]
+fn open_kenwood_serial(path: &str, _baud: u32) -> Result<Kenwood, String> {
+    Err(format!(
+        "{path}: this build has no serial CAT support (fathom-rig feature `serial`)"
+    ))
+}
+
+/// Refuse a `host:port` device whose host is not loopback. Serial devices
+/// and an empty device pass.
+///
+/// # Errors
+///
+/// The device is a network address that is not loopback, or a host name
+/// other than `localhost`.
+pub fn require_loopback_device(device: &str) -> io::Result<()> {
+    if !rigctld::is_network_device(device) {
+        return Ok(());
+    }
+    link::loopback_addr(device.trim())
+        .map(|_| ())
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 fn finish_client(mut client: rigctld::Client, passive_rx: bool) -> rigctld::Client {
@@ -467,6 +515,39 @@ mod tests {
         assert!(link.tune(0, None).is_err());
         assert!(link.tune(7_030_000, Some("C W")).is_err());
         assert!(!fake.state().ptt);
+    }
+
+    #[test]
+    fn a_hamlib_network_port_must_be_loopback() {
+        let options = RigOptions {
+            passive_rx: true,
+            backend: Backend::Hamlib(HamlibOptions {
+                model: 2036,
+                port: "192.0.2.1:7809".into(),
+                baud: 0,
+            }),
+        };
+        assert!(open(&options).is_err());
+        assert!(require_loopback_device("localhost:7809").is_ok());
+        assert!(require_loopback_device("/dev/ttyUSB0").is_ok());
+        assert!(require_loopback_device("").is_ok());
+    }
+
+    #[test]
+    fn a_missing_serial_port_stands_alone() {
+        let options = RigOptions {
+            passive_rx: true,
+            backend: Backend::KenwoodSerial {
+                path: "/dev/fathom-no-such-port".into(),
+                baud: 9600,
+            },
+        };
+        match open(&options).unwrap() {
+            Link::Standalone { reason } => {
+                assert!(reason.contains("fathom-no-such-port"), "{reason}")
+            }
+            _ => panic!("no port to open"),
+        }
     }
 
     #[test]

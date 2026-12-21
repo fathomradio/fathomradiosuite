@@ -24,7 +24,7 @@ cargo run -p fathom-stationd -- check-native --native ic-7300 --device /dev/ttyU
 cargo run -p fathom-stationd -- --native ic-7300 --device /dev/ttyUSB0 --baud 19200 --civ-address 94
 ```
 
-For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server.
+For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server. `--cat LINK` takes the same transports as one string, such as `--cat rigctld:127.0.0.1:4532` or `--cat kenwood:/dev/ttyUSB0,9600`; every network host must be loopback.
 
 ```sh
 cargo run -p fathom-stationd -- check-native --native ts-590sg --cat-bridge 127.0.0.1:9600

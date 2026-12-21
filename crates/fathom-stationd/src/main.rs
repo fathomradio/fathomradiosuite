@@ -86,6 +86,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut model = None;
     let mut device = None;
     let mut rigctld = None;
+    let mut cat = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
@@ -128,6 +129,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--rigctld" => {
                 rigctld = Some(parse_addr(&value(&args, &mut index, "--rigctld")?)?);
             }
+            "--cat" => cat = Some(fathom_rig::parse_link(&value(&args, &mut index, arg)?)?),
             "--manage-rigctld" => manage = true,
             "--model" => {
                 model = Some(
@@ -163,7 +165,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         index += 1;
     }
     if let Some(profile) = native {
-        if manage || rigctld.is_some() || model.is_some() || !config.passive_rx {
+        if manage || rigctld.is_some() || cat.is_some() || model.is_some() || !config.passive_rx {
             return Err(
                 "--native is receive-only and cannot be combined with Hamlib options or --arm-tx"
                     .into(),
@@ -191,6 +193,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     }
     if manage && rigctld.is_some() {
         return Err("choose either --rigctld or --manage-rigctld".into());
+    }
+    if let Some(backend) = cat {
+        if manage || rigctld.is_some() || model.is_some() || device.is_some() {
+            return Err("--cat names the whole radio link; drop --rigctld, --manage-rigctld, --model and --device".into());
+        }
+        config.rig = RigOptions {
+            passive_rx: config.passive_rx,
+            backend,
+        };
+        return Ok(Some(config));
     }
     if manage {
         config.manage_rigctld = true;
@@ -234,6 +246,9 @@ PTT is not sent, and the rigctl t command is not sent.
   --listen ADDR        Loopback address. Default 127.0.0.1:7311
   --rigctld ADDR       Use a rigctld that is already running
   --manage-rigctld     Start rigctld. Off unless this flag is set
+  --cat LINK           One radio link: rigctld:HOST:PORT, kenwood:HOST:PORT,
+                       kenwood:/dev/ttyUSB0,9600, xmlrpc:HOST:PORT or
+                       hamlib:MODEL[@DEVICE[,BAUD]]. Hosts stay on loopback
   --model N            Hamlib model when starting rigctld
   check-native         First argument. Read dial and mode once, then exit
   --list-native        List experimental FathomRig profiles
@@ -290,5 +305,16 @@ mod tests {
             args("--rigctld 127.0.0.1:4532").unwrap().rig.backend,
             Backend::Rigctld { .. }
         ));
+        let cat = args("--cat kenwood:/dev/ttyUSB0,4800").unwrap();
+        assert!(cat.rig.passive_rx);
+        assert!(matches!(
+            cat.rig.backend,
+            Backend::KenwoodSerial { ref path, baud: 4800 } if path == "/dev/ttyUSB0"
+        ));
+        assert!(args("--cat rigctld:192.0.2.1:4532")
+            .unwrap_err()
+            .contains("loopback"));
+        assert!(args("--cat rigctld:127.0.0.1:4532 --rigctld 127.0.0.1:4532").is_err());
+        assert!(args("--native k3 --cat-bridge 127.0.0.1:7000 --cat none").is_err());
     }
 }

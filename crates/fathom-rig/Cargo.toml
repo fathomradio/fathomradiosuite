@@ -14,7 +14,9 @@ serial2 = { version = "0.2.41", optional = true }
 serde = { workspace = true, optional = true }
 
 [features]
-native = ["dep:serial2"]
+native = ["serial"]
+# Kenwood CAT on a serial port.
+serial = ["dep:serial2"]
 # Serialize and Deserialize for RigModel.
 serde = ["dep:serde"]
 
