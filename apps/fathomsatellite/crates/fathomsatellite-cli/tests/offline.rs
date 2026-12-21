@@ -246,3 +246,72 @@ fn invalid_doppler_requests_fail_cleanly() {
         assert!(!output.stderr.is_empty(), "{args}");
     }
 }
+
+const ROUTE_SOUTH_STOP: &str = "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | route normal | pointing lost about 50 s
+  2008-09-21T23:15:31Z sky az 221.8 el 0.0 | rotator az -138.2 el 0.0
+  2008-09-21T23:16:31Z sky az 219.9 el 4.2 | rotator az -140.1 el 4.2
+  2008-09-21T23:17:31Z sky az 216.6 el 9.8 | rotator az -143.4 el 9.8
+  2008-09-21T23:18:31Z sky az 210.1 el 18.4 | rotator az -149.9 el 18.4
+  2008-09-21T23:19:31Z sky az 192.5 el 34.1 | rotator az -167.5 el 34.1
+  2008-09-21T23:20:31Z sky az 130.7 el 48.6 | rotator az 130.7 el 48.6
+  2008-09-21T23:21:31Z sky az 81.8 el 29.7 | rotator az 81.8 el 29.7
+  2008-09-21T23:22:31Z sky az 68.3 el 16.1 | rotator az 68.3 el 16.1
+  2008-09-21T23:23:31Z sky az 62.9 el 8.4 | rotator az 62.9 el 8.4
+  2008-09-21T23:24:31Z sky az 60.1 el 3.2 | rotator az 60.1 el 3.2
+  2008-09-21T23:25:18Z sky az 58.7 el 0.0 | rotator az 58.7 el 0.0
+  issue 2008-09-21T23:20:31Z: unwind from -168° to 131°, pointing lost 50 s
+Plan only: nothing is sent to a rotator.";
+
+const ROUTE_FLIP: &str = "ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | route flip | pointing held throughout
+  2008-09-21T23:15:31Z sky az 221.8 el 0.0 | rotator az 41.8 el 180.0
+  2008-09-21T23:16:31Z sky az 219.9 el 4.2 | rotator az 39.9 el 175.8
+  2008-09-21T23:17:31Z sky az 216.6 el 9.8 | rotator az 36.6 el 170.2
+  2008-09-21T23:18:31Z sky az 210.1 el 18.4 | rotator az 30.1 el 161.6
+  2008-09-21T23:19:31Z sky az 192.5 el 34.1 | rotator az 12.5 el 145.9
+  2008-09-21T23:20:31Z sky az 130.7 el 48.6 | rotator az -49.3 el 131.4
+  2008-09-21T23:21:31Z sky az 81.8 el 29.7 | rotator az -98.2 el 150.3
+  2008-09-21T23:22:31Z sky az 68.3 el 16.1 | rotator az -111.7 el 163.9
+  2008-09-21T23:23:31Z sky az 62.9 el 8.4 | rotator az -117.1 el 171.6
+  2008-09-21T23:24:31Z sky az 60.1 el 3.2 | rotator az -119.9 el 176.8
+  2008-09-21T23:25:18Z sky az 58.7 el 0.0 | rotator az -121.3 el 180.0
+Plan only: nothing is sent to a rotator.";
+
+#[test]
+fn documented_routes() {
+    for (limits, want) in [
+        ("-180 180 0 90", ROUTE_SOUTH_STOP),
+        ("-180 180 0 180", ROUTE_FLIP),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+            .args(["route", &elements()])
+            .args("41.5 -73 0 1222038000 1".split_whitespace())
+            .args(limits.split_whitespace())
+            .args(["--az-rate", "6"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), want);
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn invalid_route_requests_fail_cleanly() {
+    for args in [
+        "41.5 -73 0 1222038000 1 0 0.5 0 90",
+        "41.5 -73 0 1222038000 1 0 360 0 200",
+        "41.5 -73 0 1222038000 1 0 360 0 90 --az-rate 0",
+        "41.5 -73 0 1222038000 1 0 360 0 90 --step",
+        "41.5 -73 0 1222038000 1 0 360 0 90 --sideways",
+        "41.5 -73 0 1222038000 1 0 360 0",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+            .args(["route", &elements()])
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args}");
+        assert!(output.stdout.is_empty(), "{args}");
+        assert!(!output.stderr.is_empty(), "{args}");
+    }
+}

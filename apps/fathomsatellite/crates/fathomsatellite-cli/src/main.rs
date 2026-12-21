@@ -2,7 +2,9 @@ use fathomsatellite_core::{
     downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
     Observer, Pass, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
 };
-use fathomsatellite_core::{Calibration, DopplerOptions, Strategy};
+use fathomsatellite_core::{
+    plan_route, Calibration, DopplerOptions, Rotator, RouteIssue, Strategy,
+};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -11,6 +13,8 @@ const USAGE: &str = "Usage:
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
       [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
+  fathomsatellite route ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS MIN_AZ MAX_AZ MIN_EL MAX_EL
+      [--step S] [--az-rate DEG_S] [--el-rate DEG_S]
 
 ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
@@ -18,7 +22,10 @@ predicted map observation. Nothing is tuned or pointed.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
 downlink high to low for an inverting transponder. --strategy keeps the
 frequency at the satellite fixed (default) or holds the ground downlink or
-uplink still. Offsets are your radio's dial minus the true frequency.";
+uplink still. Offsets are your radio's dial minus the true frequency.
+route plans rotator positions for the first pass: MIN_AZ..MAX_AZ is the
+mechanical azimuth range (-180 180 for a south stop, 0 450 for overlap),
+and MAX_EL above 90 allows pointing past the zenith. A plan only.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -39,6 +46,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, rest @ ..] if cmd == "passes" => passes(rest)?,
         [cmd, rest @ ..] if cmd == "track" => track(rest)?,
         [cmd, rest @ ..] if cmd == "doppler" => doppler(rest)?,
+        [cmd, rest @ ..] if cmd == "route" => route(rest)?,
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -381,6 +389,114 @@ fn doppler(args: &[String]) -> Result<(), String> {
 }
 
 /// Read element sets from `file`, reporting skipped records on stderr.
+fn route(args: &[String]) -> Result<(), String> {
+    let number = |text: &str, what: &str| -> Result<f64, String> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {what}"))
+    };
+    let mut positional = Vec::new();
+    let (mut step, mut az_rate, mut el_rate) = (60.0, None, None);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .map(String::as_str)
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--step" => step = number(value()?, "step")?,
+            "--az-rate" => az_rate = Some(number(value()?, "azimuth rate")?),
+            "--el-rate" => el_rate = Some(number(value()?, "elevation rate")?),
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option {other}\n{USAGE}"))
+            }
+            _ => positional.push(arg.as_str()),
+        }
+    }
+    let [file, lat, lon, height, start, hours, min_az, max_az, min_el, max_el] = positional[..]
+    else {
+        return Err(USAGE.into());
+    };
+    let observer = Observer::new(
+        number(lat, "latitude")?,
+        number(lon, "longitude")?,
+        number(height, "height")?,
+        0.0,
+    )?;
+    let start: i64 = start.parse().map_err(|_| "invalid start time")?;
+    let hours = number(hours, "hours")?;
+    if !(hours > 0.0 && hours <= 240.0) {
+        return Err("hours must be greater than 0 and at most 240".into());
+    }
+    let rotator = Rotator {
+        min_azimuth_deg: number(min_az, "minimum azimuth")?,
+        max_azimuth_deg: number(max_az, "maximum azimuth")?,
+        min_elevation_deg: number(min_el, "minimum elevation")?,
+        max_elevation_deg: number(max_el, "maximum elevation")?,
+        azimuth_rate_deg_s: az_rate,
+        elevation_rate_deg_s: el_rate,
+    }
+    .check()
+    .map_err(|err| err.to_string())?;
+    let sets = load(file, start)?;
+    let start = start as f64;
+    let end = start + hours * 3600.0;
+    let mut lines = Vec::new();
+    for set in sets {
+        let label = format!("{} {}", set.name().unwrap_or("unnamed"), set.catalog_id());
+        let predictor = Predictor::new(set).map_err(|err| format!("{label}: {err}"))?;
+        let search = predictor
+            .passes(&observer, start, end, &SearchOptions::default())
+            .map_err(|err| format!("{label}: {err}"))?;
+        let Some(pass) = search.passes.first() else {
+            lines.push(format!("{label} | no pass in the window"));
+            continue;
+        };
+        let sky = predictor
+            .sky_track(&observer, pass.start.utc(), pass.end.utc(), step)
+            .map_err(|err| format!("{label}: {err}"))?;
+        let route = plan_route(&sky, &rotator).map_err(|err| format!("{label}: {err}"))?;
+        lines.push(format!(
+            "{label} | {} to {} | route {} | {}",
+            utc(pass.start.utc()),
+            utc(pass.end.utc()),
+            route.mode.label(),
+            if route.issues.is_empty() {
+                "pointing held throughout".to_owned()
+            } else {
+                format!("pointing lost about {:.0} s", route.lost_s)
+            }
+        ));
+        for p in &route.points {
+            let command = p.command.map_or_else(
+                || "no pointing".to_owned(),
+                |(az, el)| format!("rotator az {az:.1} el {el:.1}"),
+            );
+            lines.push(format!(
+                "  {} sky az {:.1} el {:.1} | {command}",
+                utc(p.sky.utc),
+                p.sky.azimuth_deg,
+                p.sky.elevation_deg
+            ));
+        }
+        for issue in &route.issues {
+            let when = match issue {
+                RouteIssue::Unwind { utc: t, .. } | RouteIssue::TooFast { utc: t, .. } => utc(*t),
+                RouteIssue::AzimuthUnreachable { from_utc, to_utc }
+                | RouteIssue::ElevationLimit { from_utc, to_utc } => {
+                    format!("{} to {}", utc(*from_utc), utc(*to_utc))
+                }
+            };
+            lines.push(format!("  issue {when}: {issue}"));
+        }
+    }
+    lines.push("Plan only: nothing is sent to a rotator.".into());
+    println!("{}", lines.join("\n"));
+    Ok(())
+}
+
 fn load(file: &str, imported_at: i64) -> Result<Vec<ElementSet>, String> {
     let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
     let import = if file.ends_with(".json") {

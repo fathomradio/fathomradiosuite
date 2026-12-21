@@ -99,6 +99,53 @@ Preview only: nothing tunes or keys a radio.
 
 A held frequency can drive the link out of a narrow passband. The command then stops with the time it happens rather than printing figures outside the transponder.
 
+### Plan a rotator route
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- route examples/iss-2008.tle 41.5 -73 0 1222038000 1 -180 180 0 90 --az-rate 6
+```
+
+```text
+ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | route normal | pointing lost about 50 s
+  2008-09-21T23:15:31Z sky az 221.8 el 0.0 | rotator az -138.2 el 0.0
+  2008-09-21T23:16:31Z sky az 219.9 el 4.2 | rotator az -140.1 el 4.2
+  2008-09-21T23:17:31Z sky az 216.6 el 9.8 | rotator az -143.4 el 9.8
+  2008-09-21T23:18:31Z sky az 210.1 el 18.4 | rotator az -149.9 el 18.4
+  2008-09-21T23:19:31Z sky az 192.5 el 34.1 | rotator az -167.5 el 34.1
+  2008-09-21T23:20:31Z sky az 130.7 el 48.6 | rotator az 130.7 el 48.6
+  2008-09-21T23:21:31Z sky az 81.8 el 29.7 | rotator az 81.8 el 29.7
+  2008-09-21T23:22:31Z sky az 68.3 el 16.1 | rotator az 68.3 el 16.1
+  2008-09-21T23:23:31Z sky az 62.9 el 8.4 | rotator az 62.9 el 8.4
+  2008-09-21T23:24:31Z sky az 60.1 el 3.2 | rotator az 60.1 el 3.2
+  2008-09-21T23:25:18Z sky az 58.7 el 0.0 | rotator az 58.7 el 0.0
+  issue 2008-09-21T23:20:31Z: unwind from -168° to 131°, pointing lost 50 s
+Plan only: nothing is sent to a rotator.
+```
+
+After the observer and search window come the rotator's mechanical azimuth range, then its elevation range. `-180 180` is a rotator whose stop is at south; use `0 360` for a stop at north and `0 450` for one with a quarter-turn overlap. This pass crosses south, so the rotator must swing back nearly a full turn, about 50 s at 6°/s, while the satellite moves on. An elevation range up to 180° lets it point the other way up and follow the whole pass:
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- route examples/iss-2008.tle 41.5 -73 0 1222038000 1 -180 180 0 180 --az-rate 6
+```
+
+```text
+ISS (ZARYA) 25544 | 2008-09-21T23:15:31Z to 2008-09-21T23:25:18Z | route flip | pointing held throughout
+  2008-09-21T23:15:31Z sky az 221.8 el 0.0 | rotator az 41.8 el 180.0
+  2008-09-21T23:16:31Z sky az 219.9 el 4.2 | rotator az 39.9 el 175.8
+  2008-09-21T23:17:31Z sky az 216.6 el 9.8 | rotator az 36.6 el 170.2
+  2008-09-21T23:18:31Z sky az 210.1 el 18.4 | rotator az 30.1 el 161.6
+  2008-09-21T23:19:31Z sky az 192.5 el 34.1 | rotator az 12.5 el 145.9
+  2008-09-21T23:20:31Z sky az 130.7 el 48.6 | rotator az -49.3 el 131.4
+  2008-09-21T23:21:31Z sky az 81.8 el 29.7 | rotator az -98.2 el 150.3
+  2008-09-21T23:22:31Z sky az 68.3 el 16.1 | rotator az -111.7 el 163.9
+  2008-09-21T23:23:31Z sky az 62.9 el 8.4 | rotator az -117.1 el 171.6
+  2008-09-21T23:24:31Z sky az 60.1 el 3.2 | rotator az -119.9 el 176.8
+  2008-09-21T23:25:18Z sky az 58.7 el 0.0 | rotator az -121.3 el 180.0
+Plan only: nothing is sent to a rotator.
+```
+
+The planner tries the plain route, the flipped one and one that goes over the top through a high pass, fits each to the azimuth range with the fewest unwinds, and keeps the one that loses pointing for the least time. It reports unwinds, azimuths the rotator cannot reach, elevation outside its range and, with `--az-rate` or `--el-rate`, moves faster than the rotator turns. `--step` sets the spacing in seconds (60 by default); an unwind is placed at the first step past the stop. This is a plan only: the station owner checks cable wrap, end stops and slew limits and decides whether anything moves.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.

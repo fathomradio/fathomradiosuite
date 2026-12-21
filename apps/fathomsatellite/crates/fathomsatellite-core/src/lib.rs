@@ -11,6 +11,7 @@ mod elements;
 mod geometry;
 mod handoff;
 mod predict;
+mod route;
 mod track;
 mod tracking;
 mod tuning;
@@ -24,6 +25,9 @@ pub use handoff::{ContactDraft, ContactHandoff, HandoffError, HandoffQueue};
 pub use predict::{
     PassEnd, PassSearch, PassStart, PredictedPass, Predictor, PropagationError, SearchOptions,
     State, Warning,
+};
+pub use route::{
+    plan_route, Axis, Mode, Rotator, Route, RouteError, RouteIssue, RoutePoint, SkyPoint,
 };
 pub use track::{
     geodetic, split_at_antimeridian, wrap_longitude, Alert, AlertBook, AlertKind, AlertPlan,
