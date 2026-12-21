@@ -28,8 +28,92 @@ pub enum Direction {
 pub struct AudioDevice {
     /// Name reported by the host.
     pub name: String,
+    /// Name to show the operator: the host's name, tagged with the sound
+    /// server it comes through. See [`device_label`]. Either this or
+    /// [`Self::name`] opens the device.
+    pub label: String,
+    /// Sound server the device comes through, when it is one.
+    pub server: Option<SoundServer>,
     /// Direction this description was listed for.
     pub direction: Direction,
+    /// The host opens this device when none is named.
+    pub is_default: bool,
+}
+
+/// A sound server host, as opposed to a direct sound card host such as ALSA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundServer {
+    /// The PipeWire host.
+    PipeWire,
+    /// The PulseAudio host.
+    PulseAudio,
+    /// The JACK host.
+    Jack,
+}
+
+impl SoundServer {
+    /// The server behind a host id from [`hosts`], such as `pipewire`.
+    #[must_use]
+    pub fn of_host(id: &str) -> Option<Self> {
+        match id.to_ascii_lowercase().as_str() {
+            "pipewire" => Some(Self::PipeWire),
+            "pulseaudio" => Some(Self::PulseAudio),
+            "jack" => Some(Self::Jack),
+            _ => None,
+        }
+    }
+
+    /// Name for the operator, such as `PipeWire`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PipeWire => "PipeWire",
+            Self::PulseAudio => "PulseAudio",
+            Self::Jack => "JACK",
+        }
+    }
+
+    /// The server opens a device at any rate asked for and resamples to it.
+    ///
+    /// For I/Q that shows a band the card never heard, so a device on such a
+    /// server is offered and opened at its own rate only.
+    #[must_use]
+    pub fn resamples_any_rate(self) -> bool {
+        matches!(self, Self::PulseAudio)
+    }
+}
+
+/// The name a device is listed under.
+///
+/// A JACK host has one device in each direction: this program's own ports,
+/// which the operator patches in the JACK graph. A PipeWire default is a
+/// stand-in with no card name, so it is called the system default, and its
+/// `default_sink` input is the speakers' output as heard. Every other
+/// server device keeps its name with the server in brackets. A direct card
+/// keeps its name as it is.
+#[must_use]
+pub fn device_label(
+    server: Option<SoundServer>,
+    name: &str,
+    direction: Direction,
+    is_default: bool,
+) -> String {
+    let Some(server) = server else {
+        return name.to_string();
+    };
+    let shown = match server {
+        SoundServer::Jack => match direction {
+            Direction::Input => "Fathom input ports".to_string(),
+            Direction::Output => "Fathom output ports".to_string(),
+        },
+        SoundServer::PipeWire if name == "default_sink" && direction == Direction::Input => {
+            "System default output, as heard".to_string()
+        }
+        SoundServer::PipeWire if is_default => "System default".to_string(),
+        _ if is_default => format!("System default: {name}"),
+        _ => name.to_string(),
+    };
+    format!("{shown} ({})", server.name())
 }
 
 /// An audio host (backend) the platform offers, such as ALSA or JACK on Linux.
@@ -83,6 +167,10 @@ pub struct InputOptions {
     pub sample_rate_hz: Option<u32>,
     /// Mono or I/Q.
     pub channels: InputChannels,
+    /// How long to keep trying a device the host reports busy before giving
+    /// up. A sound server can hold a card for a few seconds after its last
+    /// client goes. Zero tries once.
+    pub busy_wait: Duration,
 }
 
 /// Opening a stream failed, or the host has no matching device.
@@ -165,6 +253,13 @@ impl StreamHealth {
     pub fn watch(&self, limit: Duration) -> StallWatch {
         StallWatch::new(self.clone(), limit)
     }
+
+    /// A [`StallWatch`] with a longer limit before the first frame than
+    /// between frames, its first-audio clock started now.
+    #[must_use]
+    pub fn watch_with(&self, limits: StallLimits) -> StallWatch {
+        StallWatch::with_limits(self.clone(), limits, Instant::now())
+    }
 }
 
 /// A fault the backend reported on a running stream.
@@ -206,9 +301,41 @@ impl fmt::Display for StreamFault {
 /// audio callback.
 pub struct StallWatch {
     health: StreamHealth,
-    limit: Duration,
+    limits: StallLimits,
     frames: u64,
     since: Option<Instant>,
+    heard: bool,
+}
+
+/// How long a stream may be silent before [`StallWatch`] reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StallLimits {
+    /// Silence allowed before the first frame. A device can take a few
+    /// seconds to start.
+    pub first_audio: Duration,
+    /// Silence allowed between frames once audio has arrived.
+    pub between: Duration,
+}
+
+impl StallLimits {
+    /// The same limit before and after the first frame.
+    #[must_use]
+    pub const fn same(limit: Duration) -> Self {
+        Self {
+            first_audio: limit,
+            between: limit,
+        }
+    }
+}
+
+impl Default for StallLimits {
+    /// 5 s for the first audio, then 1.5 s between callbacks.
+    fn default() -> Self {
+        Self {
+            first_audio: Duration::from_secs(5),
+            between: Duration::from_millis(1500),
+        }
+    }
 }
 
 /// A stream that has delivered no frames for a while.
@@ -216,31 +343,60 @@ pub struct StallWatch {
 pub struct Stall {
     /// Name of the device the stream runs on.
     pub device: String,
-    /// How long it has been since the last frame.
+    /// How long it has been since the last frame, or since the watch began
+    /// when no frame has arrived.
     pub silent_for: Duration,
+    /// No frame has arrived yet: the device did not start.
+    pub never_started: bool,
 }
 
 impl fmt::Display for Stall {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} has delivered no audio for {:.1} s",
-            self.device,
-            self.silent_for.as_secs_f32()
-        )
+        if self.never_started {
+            write!(
+                f,
+                "{} has delivered no audio {:.1} s after opening",
+                self.device,
+                self.silent_for.as_secs_f32()
+            )
+        } else {
+            write!(
+                f,
+                "{} has delivered no audio for {:.1} s",
+                self.device,
+                self.silent_for.as_secs_f32()
+            )
+        }
     }
 }
 
 impl StallWatch {
     /// Watch `health`, reporting a stall after `limit` without frames.
+    /// The first poll starts the clock.
     #[must_use]
     pub fn new(health: StreamHealth, limit: Duration) -> Self {
         let frames = health.frames();
         Self {
             health,
-            limit,
+            limits: StallLimits::same(limit),
             frames,
             since: None,
+            heard: frames > 0,
+        }
+    }
+
+    /// Watch `health` with separate limits before and after the first frame.
+    /// The first-audio clock starts at `opened`, usually when the stream was
+    /// opened, so a device that never starts is reported on time.
+    #[must_use]
+    pub fn with_limits(health: StreamHealth, limits: StallLimits, opened: Instant) -> Self {
+        let frames = health.frames();
+        Self {
+            health,
+            limits,
+            frames,
+            since: Some(opened),
+            heard: frames > 0,
         }
     }
 
@@ -259,6 +415,9 @@ impl StallWatch {
             self.frames = frames;
             return None;
         }
+        if frames != self.frames {
+            self.heard = true;
+        }
         let since = match self.since {
             Some(since) if frames == self.frames => since,
             _ => {
@@ -267,10 +426,16 @@ impl StallWatch {
                 return None;
             }
         };
+        let limit = if self.heard {
+            self.limits.between
+        } else {
+            self.limits.first_audio
+        };
         let silent_for = now.saturating_duration_since(since);
-        (silent_for >= self.limit).then(|| Stall {
+        (silent_for >= limit).then(|| Stall {
             device: self.health.device().to_string(),
             silent_for,
+            never_started: !self.heard,
         })
     }
 }
@@ -493,10 +658,23 @@ fn list(host_id: Option<&str>, direction: Direction) -> Result<Vec<AudioDevice>,
         Direction::Output => host.output_devices(),
     }
     .map_err(|err| AudioError::Host(err.to_string()))?;
+    let default_name = match direction {
+        Direction::Input => host.default_input_device(),
+        Direction::Output => host.default_output_device(),
+    }
+    .map(|device| device_name(&device));
+    let server = SoundServer::of_host(host.id().name());
     let mut out = Vec::new();
     for device in devices {
         let name = device_name(&device);
-        out.push(AudioDevice { name, direction });
+        let is_default = default_name.as_deref() == Some(name.as_str());
+        out.push(AudioDevice {
+            label: device_label(server, &name, direction, is_default),
+            name,
+            server,
+            direction,
+            is_default,
+        });
     }
     Ok(out)
 }
@@ -512,7 +690,14 @@ pub fn input_rates(
     device: Option<&str>,
     channels: InputChannels,
 ) -> Result<Vec<u32>, AudioError> {
+    let server = server_of(host);
     let device = find(host, Direction::Input, device)?;
+    if server.is_some_and(SoundServer::resamples_any_rate) {
+        let native = device
+            .default_input_config()
+            .map_err(|err| AudioError::Device(err.to_string()))?;
+        return Ok(vec![native.sample_rate()]);
+    }
     let ranges = device
         .supported_input_configs()
         .map_err(|err| AudioError::Device(err.to_string()))?
@@ -614,6 +799,22 @@ pub fn open_input_with(
         options.device.as_deref(),
     )?;
     let device_name = device_name(&device);
+    let server = server_of(options.host.as_deref());
+    if let (Some(server), Some(rate)) = (server, options.sample_rate_hz.filter(|rate| *rate > 0)) {
+        if server.resamples_any_rate() {
+            let native = device
+                .default_input_config()
+                .map_err(|err| AudioError::Device(err.to_string()))?
+                .sample_rate();
+            if native != rate {
+                return Err(AudioError::Format(resampled_rate_refusal(
+                    &device_name,
+                    native,
+                    rate,
+                )));
+            }
+        }
+    }
     let supported = match options.sample_rate_hz.filter(|rate| *rate > 0) {
         Some(rate) => input_config_at(&device, &device_name, rate, layout)?,
         None => {
@@ -631,34 +832,53 @@ pub fn open_input_with(
     let config: StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
     let health = Arc::new(Health::new(&device_name));
-    let stream = match sample_format {
-        SampleFormat::F32 => build_input::<f32, _>(
-            &device,
-            &config,
-            &health,
-            input_callback(ring, Arc::clone(&health), channels, layout, |sample| sample),
-        )?,
-        SampleFormat::I16 => build_input::<i16, _>(
-            &device,
-            &config,
-            &health,
-            input_callback(ring, Arc::clone(&health), channels, layout, |sample| {
-                f32::from(sample) / f32::from(i16::MAX)
-            }),
-        )?,
-        SampleFormat::U16 => build_input::<u16, _>(
-            &device,
-            &config,
-            &health,
-            input_callback(ring, Arc::clone(&health), channels, layout, |sample| {
-                (f32::from(sample) / f32::from(u16::MAX)) * 2.0 - 1.0
-            }),
-        )?,
-        other => return Err(AudioError::Format(other.to_string())),
+    if format_rank(sample_format).is_none() {
+        return Err(AudioError::Format(sample_format.to_string()));
+    }
+    let start = || -> Result<Stream, cpal::Error> {
+        let ring = Arc::clone(&ring);
+        let counter = Arc::clone(&health);
+        let stream = match sample_format {
+            SampleFormat::F32 => build_input::<f32, _>(
+                &device,
+                &config,
+                &health,
+                input_callback(ring, counter, channels, layout, |sample| sample),
+            )?,
+            SampleFormat::I16 => build_input::<i16, _>(
+                &device,
+                &config,
+                &health,
+                input_callback(ring, counter, channels, layout, |sample| {
+                    f32::from(sample) / f32::from(i16::MAX)
+                }),
+            )?,
+            _ => build_input::<u16, _>(
+                &device,
+                &config,
+                &health,
+                input_callback(ring, counter, channels, layout, |sample| {
+                    (f32::from(sample) / f32::from(u16::MAX)) * 2.0 - 1.0
+                }),
+            )?,
+        };
+        stream.play()?;
+        Ok(stream)
     };
-    stream
-        .play()
-        .map_err(|err| AudioError::Stream(err.to_string()))?;
+    let stream = retry_while_busy(
+        options.busy_wait,
+        BUSY_RETRY,
+        start,
+        |err: &cpal::Error| err.kind() == cpal::ErrorKind::DeviceBusy,
+        std::thread::sleep,
+    )
+    .map_err(|(err, busy)| {
+        if busy {
+            AudioError::Device(busy_refusal(&device_name, options.busy_wait))
+        } else {
+            AudioError::Stream(err.to_string())
+        }
+    })?;
     Ok(AudioStream {
         stream,
         format: StreamFormat {
@@ -841,8 +1061,16 @@ fn find(
             Direction::Output => host.output_devices(),
         }
         .map_err(|err| AudioError::Host(err.to_string()))?;
+        let server = SoundServer::of_host(host.id().name());
+        let default_name = match direction {
+            Direction::Input => host.default_input_device(),
+            Direction::Output => host.default_output_device(),
+        }
+        .map(|device| device_name(&device));
         for device in devices {
-            if device_name(&device) == name {
+            let found = device_name(&device);
+            let is_default = default_name.as_deref() == Some(found.as_str());
+            if found == name || device_label(server, &found, direction, is_default) == name {
                 return Ok(device);
             }
         }
@@ -950,19 +1178,71 @@ fn build_input<T, F>(
     config: &StreamConfig,
     health: &Arc<Health>,
     mut on_data: F,
-) -> Result<Stream, AudioError>
+) -> Result<Stream, cpal::Error>
 where
     T: cpal::SizedSample,
     F: FnMut(&[T]) + Send + 'static,
 {
-    device
-        .build_input_stream(
-            *config,
-            move |data, _| on_data(data),
-            error_callback(health),
-            None,
+    device.build_input_stream(
+        *config,
+        move |data, _| on_data(data),
+        error_callback(health),
+        None,
+    )
+}
+
+/// Pause between attempts on a busy device.
+const BUSY_RETRY: Duration = Duration::from_millis(250);
+
+/// Call `attempt` until it succeeds, fails for a reason other than `is_busy`,
+/// or has been busy for at least `wait`, sleeping `pause` between tries. The
+/// error comes back with `true` when the device was still busy.
+fn retry_while_busy<T, E>(
+    wait: Duration,
+    pause: Duration,
+    mut attempt: impl FnMut() -> Result<T, E>,
+    is_busy: impl Fn(&E) -> bool,
+    mut sleep: impl FnMut(Duration),
+) -> Result<T, (E, bool)> {
+    let mut waited = Duration::ZERO;
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(err) if is_busy(&err) && waited < wait => {
+                sleep(pause);
+                waited += pause;
+            }
+            Err(err) => {
+                let busy = is_busy(&err);
+                return Err((err, busy));
+            }
+        }
+    }
+}
+
+fn busy_refusal(device: &str, waited: Duration) -> String {
+    if waited.is_zero() {
+        format!("{device} is busy. Another program has it open; close it there and start again.")
+    } else {
+        format!(
+            "{device} is still busy after {:.0} s. Another program has it open; close it there and start again.",
+            waited.as_secs_f32()
         )
-        .map_err(|err| AudioError::Stream(err.to_string()))
+    }
+}
+
+fn resampled_rate_refusal(device: &str, native: u32, asked: u32) -> String {
+    format!(
+        "{device} runs at {native} Hz. The sound server would resample it to {asked} Hz, which shows a band the card never heard; open it at {native} Hz or open the card directly."
+    )
+}
+
+/// The sound server behind `host`, or behind the default host.
+fn server_of(host_id: Option<&str>) -> Option<SoundServer> {
+    match host_id {
+        Some(id) => SoundServer::of_host(id),
+        None => SoundServer::of_host(cpal::default_host().id().name()),
+    }
 }
 
 fn build_output<T, F>(
@@ -1215,6 +1495,159 @@ mod tests {
         assert_eq!(watch.poll_at(t0 + Duration::from_secs(6)), None);
         assert_eq!(watch.poll_at(t0 + Duration::from_millis(6_500)), None);
         assert!(watch.poll_at(t0 + Duration::from_secs(7)).is_some());
+    }
+
+    #[test]
+    fn a_device_that_never_starts_gets_the_first_audio_limit() {
+        let health = Arc::new(Health::new("hw:1,0"));
+        let view = StreamHealth(Arc::clone(&health));
+        let t0 = Instant::now();
+        let at = |s: f32| t0 + Duration::from_secs_f32(s);
+        let limits = StallLimits::default();
+        let mut watch = StallWatch::with_limits(view, limits, t0);
+        // The clock started when the stream opened, not at the first poll.
+        assert_eq!(watch.poll_at(at(1.6)), None);
+        assert_eq!(watch.poll_at(at(4.9)), None);
+        let stall = watch.poll_at(at(5.0)).unwrap();
+        assert!(stall.never_started);
+        assert_eq!(stall.silent_for, Duration::from_secs(5));
+        assert!(stall.to_string().contains("after opening"), "{stall}");
+    }
+
+    #[test]
+    fn once_audio_arrives_the_shorter_limit_applies() {
+        let health = Arc::new(Health::new("hw:1,0"));
+        let view = StreamHealth(Arc::clone(&health));
+        let t0 = Instant::now();
+        let at = |s: f32| t0 + Duration::from_secs_f32(s);
+        let mut watch = StallWatch::with_limits(view, StallLimits::default(), t0);
+        assert_eq!(watch.poll_at(at(0.5)), None);
+        health.count(480, 0, 0);
+        assert_eq!(watch.poll_at(at(3.0)), None);
+        // 1.5 s after the last frames, not 5 s.
+        assert_eq!(watch.poll_at(at(4.4)), None);
+        let stall = watch.poll_at(at(4.5)).unwrap();
+        assert!(!stall.never_started);
+        assert_eq!(stall.silent_for, Duration::from_millis(1500));
+        assert!(stall.to_string().contains("for 1.5 s"), "{stall}");
+        assert_eq!(
+            StallLimits::same(Duration::from_secs(2)).between,
+            Duration::from_secs(2)
+        );
+    }
+
+    #[test]
+    fn server_devices_are_labelled_and_a_direct_card_keeps_its_name() {
+        use Direction::{Input, Output};
+        assert_eq!(device_label(None, "hw:1,0", Input, true), "hw:1,0");
+        let jack = Some(SoundServer::Jack);
+        assert_eq!(
+            device_label(jack, "cpal_client_in", Input, true),
+            "Fathom input ports (JACK)"
+        );
+        assert_eq!(
+            device_label(jack, "cpal_client_out", Output, true),
+            "Fathom output ports (JACK)"
+        );
+        let pw = Some(SoundServer::PipeWire);
+        assert_eq!(
+            device_label(pw, "default", Input, true),
+            "System default (PipeWire)"
+        );
+        assert_eq!(
+            device_label(pw, "default_sink", Input, false),
+            "System default output, as heard (PipeWire)"
+        );
+        assert_eq!(
+            device_label(pw, "USB Audio CODEC", Input, false),
+            "USB Audio CODEC (PipeWire)"
+        );
+        let pulse = Some(SoundServer::PulseAudio);
+        assert_eq!(
+            device_label(pulse, "USB Audio CODEC", Input, true),
+            "System default: USB Audio CODEC (PulseAudio)"
+        );
+        assert_eq!(SoundServer::of_host("PulseAudio"), pulse);
+        assert_eq!(SoundServer::of_host("alsa"), None);
+        assert!(SoundServer::PulseAudio.resamples_any_rate());
+        assert!(!SoundServer::PipeWire.resamples_any_rate());
+        assert!(!SoundServer::Jack.resamples_any_rate());
+    }
+
+    #[test]
+    fn a_resampled_rate_is_refused_with_the_rate_to_use() {
+        let text = resampled_rate_refusal("USB Audio CODEC", 48_000, 192_000);
+        assert!(
+            text.starts_with("USB Audio CODEC runs at 48000 Hz"),
+            "{text}"
+        );
+        assert!(text.contains("open it at 48000 Hz"), "{text}");
+    }
+
+    #[test]
+    fn a_busy_device_is_retried_until_it_frees_or_the_wait_runs_out() {
+        let pause = Duration::from_millis(250);
+        // Busy twice, then free.
+        let mut tries = 0;
+        let mut slept = Duration::ZERO;
+        let got = retry_while_busy(
+            Duration::from_secs(8),
+            pause,
+            || {
+                tries += 1;
+                if tries < 3 {
+                    Err("busy")
+                } else {
+                    Ok(tries)
+                }
+            },
+            |err: &&str| *err == "busy",
+            |d| slept += d,
+        );
+        assert_eq!(got, Ok(3));
+        assert_eq!(slept, Duration::from_millis(500));
+
+        // Busy for good: about the wait, then the busy error.
+        let mut tries = 0;
+        let got: Result<(), _> = retry_while_busy(
+            Duration::from_secs(1),
+            pause,
+            || {
+                tries += 1;
+                Err("busy")
+            },
+            |err: &&str| *err == "busy",
+            |_| {},
+        );
+        assert_eq!(got, Err(("busy", true)));
+        assert_eq!(tries, 5);
+
+        // Another error is not retried.
+        let mut tries = 0;
+        let got: Result<(), _> = retry_while_busy(
+            Duration::from_secs(8),
+            pause,
+            || {
+                tries += 1;
+                Err("gone")
+            },
+            |err: &&str| *err == "busy",
+            |_| panic!("no sleep for a non-busy error"),
+        );
+        assert_eq!(got, Err(("gone", false)));
+        assert_eq!(tries, 1);
+
+        // No wait: one try.
+        let got: Result<(), _> = retry_while_busy(
+            Duration::ZERO,
+            pause,
+            || Err("busy"),
+            |_: &&str| true,
+            |_| panic!("no sleep without a wait"),
+        );
+        assert_eq!(got, Err(("busy", true)));
+        assert!(busy_refusal("hw:1,0", Duration::ZERO).starts_with("hw:1,0 is busy."));
+        assert!(busy_refusal("hw:1,0", Duration::from_secs(8)).contains("still busy after 8 s"));
     }
 
     #[test]
