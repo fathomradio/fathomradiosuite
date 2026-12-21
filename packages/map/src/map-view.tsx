@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
 
+import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPrecision, type CellState, type CellStyle } from "./cells.ts"
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
 import { observationShapes, overlay } from "./overlays.ts"
@@ -41,6 +42,18 @@ export interface MapViewProps {
   rangeRingsKm?: readonly number[]
   /** Mark where the Moon is overhead at `utc`; its title gives azimuth and elevation from home. */
   moon?: boolean
+  /** Maidenhead cells from `buildCells`, drawn under the pins. */
+  cells?: readonly CellState[]
+  /** Cell colours, fill opacity and grid-line opacity, each set on its own. */
+  cellStyle?: CellStyle
+  /**
+   * Called with the locator of the cell clicked, populated or empty, at
+   * `cellPrecision` characters. A drag is not a click. Pair with `inspectCell`
+   * and `CellCard`.
+   */
+  onInspectCell?: (locator: string) => void
+  /** Characters of locator for `onInspectCell`. Default 4. */
+  cellPrecision?: CellPrecision
   /** Shared with the station list. A selected row gets a path from home. */
   selectedKey?: string
   /** Selection only highlights. Tuning, pointing and logging are separate actions. */
@@ -77,6 +90,10 @@ export function MapView({
   majorParallels: showParallels = false,
   rangeRingsKm = [],
   moon = false,
+  cells = [],
+  cellStyle = DEFAULT_CELL_STYLE,
+  onInspectCell,
+  cellPrecision = 4,
   selectedKey,
   onSelect,
   view: controlledView,
@@ -143,8 +160,12 @@ export function MapView({
     gesture.current =
       pointers.current.size > 0 ? { start: view, from: new Map(pointers.current), moved: false } : undefined
   }
+  // Set by a drag, cleared by the next press, so the click that ends a drag
+  // does not inspect a cell.
+  const dragged = useRef(false)
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return
+    dragged.current = false
     pointers.current.set(event.pointerId, fraction(event))
     restartGesture()
   }
@@ -164,6 +185,7 @@ export function MapView({
       const px = Math.max(...from.map((f, i) => Math.hypot((to[i].x - f.x) * box.width, (to[i].y - f.y) * box.height)))
       if (px < 4) return
       g.moved = true
+      dragged.current = true
       event.currentTarget.setPointerCapture?.(event.pointerId)
     }
     setView(gestureView(g.start, from, to))
@@ -199,6 +221,15 @@ export function MapView({
     return () => svg.removeEventListener("wheel", listener)
   }, [])
 
+  // A click that was not a drag inspects the cell under it.
+  function onClick(event: MouseEvent<SVGSVGElement>) {
+    if (!onInspectCell || gesture.current?.moved || dragged.current) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const q = viewToMap(view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
+    const position = unproject(projection, q)
+    if (position) onInspectCell(toLocator(position, (cellPrecision / 2) as 1 | 2 | 3))
+  }
+
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
     const next = keyMove(view, event.key)
     if (!next) return
@@ -215,6 +246,7 @@ export function MapView({
         aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Drag or arrow keys pan; pinch, wheel, plus and minus zoom; 0 shows the whole map.`}
         ref={svgRef}
         onKeyDown={onKeyDown}
+        onClick={onClick}
         className="h-auto w-full bg-abyss text-foam"
         style={{ touchAction: "none" }}
         onPointerDown={onPointerDown}
@@ -234,10 +266,32 @@ export function MapView({
           {shade.map((s, i) => (
             <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fill="black" stroke="none" opacity={0.12 * s.level} />
           ))}
+          {cells.map((cell) => {
+            const paint = cellPaint(cell, cellStyle)
+            const outline = line(boxOutline(cell.bounds, 0.5)) + "Z"
+            const halves = cell.split ? cellHalves(cell.bounds) : undefined
+            return (
+              <g key={`cell:${cell.locator}`}>
+                <title>{describeCell(cell)}</title>
+                {paint.whole ? (
+                  <path d={outline} fill={paint.whole.color} fillOpacity={paint.whole.opacity} stroke="none" />
+                ) : null}
+                {halves && paint.log && paint.live ? (
+                  <>
+                    <path d={line(halves.log) + "Z"} fill={paint.log.color} fillOpacity={paint.log.opacity} stroke="none" />
+                    <path d={line(halves.live) + "Z"} fill={paint.live.color} fillOpacity={paint.live.opacity} stroke="none" />
+                  </>
+                ) : null}
+                {paint.homeOutline ? (
+                  <path vectorEffect="non-scaling-stroke" d={outline} fill="none" stroke={paint.homeOutline} strokeWidth={1.5} />
+                ) : null}
+              </g>
+            )
+          })}
           <path vectorEffect="non-scaling-stroke" d={base.graticule} stroke="var(--color-line)" strokeWidth={0.6} />
           <path vectorEffect="non-scaling-stroke" d={base.parallels} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="6 4" />
           <path vectorEffect="non-scaling-stroke" d={base.coast} stroke="currentColor" strokeWidth={1} opacity={0.8} />
-          <path vectorEffect="non-scaling-stroke" d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={0.6} />
+          <path vectorEffect="non-scaling-stroke" d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={cellStyle.gridOpacity} />
           <path vectorEffect="non-scaling-stroke" d={rings} stroke="var(--color-amber)" strokeWidth={0.8} strokeDasharray="3 3" />
           {selectedPath ? (
             <path
@@ -290,7 +344,10 @@ export function MapView({
                   fillOpacity={row.fresh ? 0.25 : 0.1}
                   stroke={isSelected ? "var(--color-amber)" : color}
                   strokeWidth={isSelected ? 2 : 1}
-                  onClick={select}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    select()
+                  }}
                 >
                   <title>{describeRow(row)}</title>
                 </path>
@@ -309,7 +366,10 @@ export function MapView({
                 fillOpacity={row.fresh ? 1 : 0.4}
                 strokeDasharray={row.observation.predicted ? "2 2" : undefined}
                 stroke="var(--color-ink)"
-                onClick={select}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  select()
+                }}
               >
                 <title>{describeRow(row)}</title>
               </circle>

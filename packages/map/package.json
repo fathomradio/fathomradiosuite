@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cells": "./src/cells.ts",
     "./coastline": "./src/coastline.ts",
     "./geo": "./src/geo.ts",
     "./moon": "./src/moon.ts",

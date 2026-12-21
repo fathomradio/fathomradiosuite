@@ -13,6 +13,7 @@ import {
   parseLocator,
   path,
 } from "./geo.ts"
+import type { LiveKind } from "./cells.ts"
 
 /**
  * One thing to place on the map, as an app publishes it. Positions come from
@@ -44,6 +45,13 @@ export interface MapObservation {
   path?: LatLon[]
   /** Radius of a coverage circle around `position`, kilometres along the ground. */
   footprintKm?: number
+  /**
+   * What live traffic this is, for cell colouring: a CQ, a directed CQ, a DX
+   * call, another conversation, or the operator's own traffic.
+   */
+  traffic?: LiveKind
+  /** A log contact that is confirmed. Read only on log layers. */
+  confirmed?: boolean
 }
 
 export type MapLocation =
