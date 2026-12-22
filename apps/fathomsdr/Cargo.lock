@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a100b5e8cf53a58c114fe10ba254b2f31008754c#a100b5e8cf53a58c114fe10ba254b2f31008754c"
+source = "git+https://github.com/fathomradio/fathom?rev=0671e570829588616df444db72d074e53e6011ca#0671e570829588616df444db72d074e53e6011ca"
 dependencies = [
  "thiserror",
 ]
@@ -13,7 +13,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=e474a30f2ae3630dbddc3951e3671db83f680ac7#e474a30f2ae3630dbddc3951e3671db83f680ac7"
+source = "git+https://github.com/fathomradio/fathom?rev=0671e570829588616df444db72d074e53e6011ca#0671e570829588616df444db72d074e53e6011ca"
 dependencies = [
  "serde",
  "serde_json",
@@ -21,10 +21,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-stream"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=0671e570829588616df444db72d074e53e6011ca#0671e570829588616df444db72d074e53e6011ca"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathomsdr-cli"
 version = "0.1.0"
 dependencies = [
  "fathom-ipc",
+ "fathom-stream",
  "fathomsdr-core",
  "serde_json",
 ]
@@ -34,6 +44,7 @@ name = "fathomsdr-core"
 version = "0.1.0"
 dependencies = [
  "fathom-dsp",
+ "fathom-stream",
  "serde_json",
 ]
 

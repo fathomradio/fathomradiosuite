@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 fathomsdr-core = { path = "../fathomsdr-core" }
 fathom-ipc = { workspace = true }
+fathom-stream = { workspace = true }
 
 [dev-dependencies]
 serde_json = "1"

@@ -26,6 +26,8 @@ Channelize independent passbands and demodulate AM, FM, SSB and CW audio using s
 
 Negotiate versioned receive streams with the foundation. Verify sample continuity, retune epochs, per-client backpressure and recovery. Pass only known positions to [FathomMap](https://github.com/fathomradio/fathom/issues/27). Demonstrate two clients, a stalled subscriber and zero transmit commands.
 
+`fathomsdr serve` carries a recording's I/Q and one receiver's audio over Fathom's receive stream contract, and `scan --publish` sends observations with known positions. Tests cover two clients, a stalled one, a retune and a reconnect. The apps read the stream in their own repositories: [CW network I/Q](https://github.com/fathomradio/fathomcw/issues/168).
+
 ## Release evidence
 
 Track the [receive workspace acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 13 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.

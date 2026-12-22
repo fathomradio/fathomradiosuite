@@ -1,7 +1,7 @@
 //! Validate virtual receivers against the usable bandwidth of a complex I/Q
 //! source, turn passbands into audio, scan memories with measured signal
 //! detection, read and write timestamped I/Q recordings, record receiver
-//! audio and scheduled I/Q windows, and negotiate versioned streams for
+//! audio and scheduled I/Q windows, and turn both into receive streams for
 //! local clients.
 //!
 //! Everything here is receive-only. Nothing opens a device or sends a
@@ -9,8 +9,8 @@
 
 mod bank;
 mod fanout;
+mod feed;
 mod listen;
-mod negotiate;
 mod noise;
 mod receiver;
 mod recording;
@@ -24,11 +24,8 @@ mod writer;
 
 pub use bank::{locator, Bank, BankError, BankMemory};
 pub use fanout::{Delivery, Fanout, Subscriber};
+pub use feed::{iq_block, AudioFeed};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
-pub use negotiate::{
-    negotiate, Agreement, Continuity, NegotiationError, Payload, Step, StreamOffer, StreamRequest,
-    MAX_QUEUE_BLOCKS, STREAM_VERSIONS,
-};
 pub use noise::{NoiseBlanker, NoiseReducer};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};

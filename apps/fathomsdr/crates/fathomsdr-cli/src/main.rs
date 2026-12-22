@@ -4,6 +4,9 @@ use fathomsdr_core::{
     Schedule, ScheduledRecorder, Squelch, WavWriter,
 };
 use std::process::ExitCode;
+
+mod serve;
+
 const USAGE: &str = "Usage:
   fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
   fathomsdr inspect RECORDING.sigmf-meta [RECORDING.sigmf-data]
@@ -17,6 +20,9 @@ const USAGE: &str = "Usage:
   fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
       [--speed TIMES]
+  fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
+      [--listen 127.0.0.1:7312] [--clients N] [--speed TIMES]
+      [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
   fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
   fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
   fathomsdr memories import CHIRP.csv FILE
@@ -40,6 +46,9 @@ pipe writes the same audio to standard output as raw 16-bit little-endian
 mono at the audio rate, for a decoder reading standard input; messages go
 to standard error. --speed paces the output at that many times real time
 (1 for real time); without it the recording is sent as fast as it reads.
+serve offers the capture's I/Q, and one receiver's audio when given, to
+Fathom programs on this computer. It waits for N clients (1 unless told),
+then sends the recording in real time or at --speed times that.
 schedule copies each window in SCHEDULE into its own recording in
 OUT_DIR. Each SCHEDULE line is NAME START SECONDS [every=SECONDS]
 [count=N] [center=HZ]. --check lists the plan without writing.";
@@ -74,6 +83,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, rest @ ..] if cmd == "memories" => memories(rest)?,
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
     }
@@ -434,6 +444,8 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
                             lat: None,
                             lon: None,
                             precision_km: None,
+                            footprint_km: None,
+                            path: Vec::new(),
                             locator: grid.clone(),
                             freq_hz: Some(m.config.dial_hz.round() as u64),
                             predicted: false,
@@ -595,6 +607,63 @@ fn split_flags<'a>(
         }
     }
     Ok((positional, flags))
+}
+
+/// Take `--speed` out of `flags`: how many times real time to run.
+fn speed_option(flags: &mut Vec<Flag<'_>>) -> Result<Option<f64>, String> {
+    let mut speed = None;
+    for (flag, value) in flags.extract_if(.., |(flag, _)| *flag == "--speed") {
+        let x = number(flag, value)?;
+        if !(0.1..=100.0).contains(&x) {
+            return Err("--speed must be between 0.1 and 100".into());
+        }
+        speed = Some(x);
+    }
+    Ok(speed)
+}
+
+/// A listener on `config` with the squelch and noise options in `flags`.
+fn listener(config: ReceiverConfig, mut flags: Vec<Flag<'_>>) -> Result<Listener, String> {
+    let (blank, reduce) = noise_options(&mut flags)?;
+    let mut gate: Option<(f64, f64)> = None;
+    for (flag, value) in flags {
+        let g = gate.get_or_insert((8.0, 5.0));
+        match flag {
+            "--open" => g.0 = number(flag, value)?,
+            "--close" => g.1 = number(flag, value)?,
+            _ => {}
+        }
+    }
+    let mut listener = Listener::new(config, gate.map(|(open, close)| Squelch::new(open, close)));
+    if blank {
+        listener = listener.with_blanker();
+    }
+    if let Some(db) = reduce {
+        listener = listener.with_noise_reduction(db);
+    }
+    Ok(listener)
+}
+
+/// One line on something the listener noticed.
+fn listen_line(event: &ListenEvent, rate: f64) -> String {
+    match event {
+        ListenEvent::Opened { at_sample, snr_db } => {
+            format!("{} | open | SNR {snr_db:.1} dB", at(*at_sample, rate))
+        }
+        ListenEvent::Closed { at_sample } => format!("{} | close", at(*at_sample, rate)),
+        ListenEvent::Unavailable { at_sample, error } => {
+            format!("{} | unavailable | {error}", at(*at_sample, rate))
+        }
+    }
+}
+
+/// Sleep until `samples` of a source at `rate` are due at `speed` times
+/// real time.
+fn pace(started: std::time::Instant, samples: u64, rate: f64, speed: f64) {
+    let due = std::time::Duration::from_secs_f64(samples as f64 / rate / speed);
+    if let Some(wait) = due.checked_sub(started.elapsed()) {
+        std::thread::sleep(wait);
+    }
 }
 
 fn number(flag: &str, value: Option<&str>) -> Result<f64, String> {
@@ -761,37 +830,12 @@ fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
     if grid.is_some() {
         return Err("pipe takes FREQ_HZ:WIDTH_HZ:MODE without a grid".into());
     }
-    let (blank, reduce) = noise_options(&mut flags)?;
-    let mut gate: Option<(f64, f64)> = None;
-    let mut speed: Option<f64> = None;
-    for (flag, value) in flags {
-        if flag == "--speed" {
-            let x = number(flag, value)?;
-            if !(0.1..=100.0).contains(&x) {
-                return Err("--speed must be between 0.1 and 100".into());
-            }
-            speed = Some(x);
-            continue;
-        }
-        let g = gate.get_or_insert((8.0, 5.0));
-        match flag {
-            "--open" => g.0 = number(flag, value)?,
-            "--close" => g.1 = number(flag, value)?,
-            _ => {}
-        }
-    }
-    let squelch = gate.map(|(open, close)| Squelch::new(open, close));
+    let speed = speed_option(&mut flags)?;
+    let mut listener = listener(memory.config, flags)?;
     let (recording, data_path) = open_recording(meta, data)?;
     let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
     let rate = recording.sample_rate;
     let config = memory.config;
-    let mut listener = Listener::new(config, squelch);
-    if blank {
-        listener = listener.with_blanker();
-    }
-    if let Some(db) = reduce {
-        listener = listener.with_noise_reduction(db);
-    }
     let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
     let started = std::time::Instant::now();
     let mut source_samples: u64 = 0;
@@ -826,16 +870,7 @@ fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
             }
         }
         for event in events {
-            eprintln!(
-                "{}",
-                match event {
-                    ListenEvent::Opened { at_sample, snr_db } =>
-                        format!("{} | open | SNR {snr_db:.1} dB", at(at_sample, rate)),
-                    ListenEvent::Closed { at_sample } => format!("{} | close", at(at_sample, rate)),
-                    ListenEvent::Unavailable { at_sample, error } =>
-                        format!("{} | unavailable | {error}", at(at_sample, rate)),
-                }
-            );
+            eprintln!("{}", listen_line(&event, rate));
         }
         s16le(&buf, &mut bytes);
         let written =
@@ -851,10 +886,7 @@ fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         // closed squelch still takes its time.
         source_samples += block.samples.len() as u64;
         if let Some(x) = speed {
-            let due = std::time::Duration::from_secs_f64(source_samples as f64 / rate / x);
-            if let Some(wait) = due.checked_sub(started.elapsed()) {
-                std::thread::sleep(wait);
-            }
+            pace(started, source_samples, rate, x);
         }
     }
     buf.clear();

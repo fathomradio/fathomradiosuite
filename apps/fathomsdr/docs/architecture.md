@@ -35,7 +35,7 @@ Every capture segment is a new tuning epoch. `BlockReader` returns blocks that n
 
 Integer samples count as clipped at the full-scale code: 0 or 255 for `cu8`, and the type limits for signed integers. Float samples count as clipped at or beyond ±1.0. `Fanout` gives each consumer its own bounded queue. A consumer that falls behind loses its oldest blocks, then receives a single `Gap` with the dropped block and sample counts. Other consumers and capture are unaffected. When the source ends, each consumer drains its queue and then receives `Ended` once.
 
-`negotiate` matches a client's version range, payload, optional sample rate and queue size against a source's offer. It picks the highest common version or returns the reason there is none. A request selects only what the client receives and carries no device control. `Continuity` follows the blocks one client receives. It reports a first block, a continuation, a retune to a new epoch, missing samples in the same epoch, a flagged discontinuity, or a stale block that repeats or rewinds samples already seen.
+Streams to other programs use Fathom's [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md) through `fathom-stream`, which agrees on a version, payload and rate, queues blocks for each client and checks continuity. `iq_block` turns a capture block into an I/Q stream block with its samples unchanged. `AudioFeed` does the same for a `Listener`'s audio. It counts samples at the audio rate from the start of the source, so audio lost to a gap or left out by a closed squelch leaves a hole in the count, and the block after the hole is flagged. Its centre is the receiver's dial. `fathomsdr serve` publishes both on loopback.
 
 Live RTL-SDR input is not implemented yet. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
 
@@ -125,7 +125,7 @@ Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, versi
 | `noise_reduction_db` | Most noise reduction applied, or `null` when off. |
 | `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
 
-`fathomsdr pipe` runs the same `Listener` and writes its audio to standard output as raw s16le mono instead of a WAV file, optionally paced by the capture's sample count (`--speed`). It is an interim route to the decoders' existing standard-input readers until the foundation defines a stream contract; it carries no device control.
+`fathomsdr pipe` runs the same `Listener` and writes its audio to standard output as raw s16le mono instead of a WAV file, optionally paced by the capture's sample count (`--speed`). It suits decoders that read standard input. It carries no device control.
 
 ## Scheduled recordings
 

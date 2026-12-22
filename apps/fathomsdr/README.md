@@ -104,7 +104,22 @@ cargo run --locked -q -p fathomsdr-cli -- pipe RECORDING.sigmf-meta 7030300:500:
   | fathom serve --raw-s16 --sample-rate 8000 --dial-khz 7030.3 --call N0CALL --telnet 127.0.0.1:0
 ```
 
-`pipe` writes one receiver's audio to standard output as raw 16-bit little-endian mono at the audio rate (8000 Hz unless the capture rate needs another), the same samples `audio` writes to a WAV file. Messages go to standard error. The example feeds FathomCW's listener, which reads that format on standard input; give it the receiver's frequency as its dial. `--speed` paces the output at that many times real time, for a decoder that expects a live source; without it the recording is sent as fast as it reads. The squelch and noise options are the same as for `audio`. This hands audio to CW or Digital without the foundation's stream contract, which is still to come ([#4](https://github.com/fathomradio/fathomsdr/issues/4)).
+`pipe` writes one receiver's audio to standard output as raw 16-bit little-endian mono at the audio rate (8000 Hz unless the capture rate needs another), the same samples `audio` writes to a WAV file. Messages go to standard error. The example feeds FathomCW's listener, which reads that format on standard input; give it the receiver's frequency as its dial. `--speed` paces the output at that many times real time, for a decoder that expects a live source; without it the recording is sent as fast as it reads. The squelch and noise options are the same as for `audio`.
+
+### Serve I/Q and audio to other Fathom programs
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- serve examples/scan-net.sigmf-meta 7106000:3000:am --clients 2
+```
+
+```text
+serving on 127.0.0.1:7312 | I/Q at 24000 S/s | audio at 8000 Hz from 7106000 Hz AM 3000 Hz
+waiting for 2 client(s)
+```
+
+`serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
+
+It listens on this computer only. Clients choose what they receive and cannot tune or key anything.
 
 ### Schedule recordings
 
