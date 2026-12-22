@@ -13,5 +13,6 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }
 fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }
 fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }

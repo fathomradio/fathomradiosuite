@@ -33,6 +33,7 @@ dependencies = [
 name = "fathomsdr-cli"
 version = "0.1.0"
 dependencies = [
+ "fathom-dsp",
  "fathom-ipc",
  "fathom-stream",
  "fathomsdr-core",

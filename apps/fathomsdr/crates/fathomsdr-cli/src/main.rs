@@ -5,6 +5,7 @@ use fathomsdr_core::{
 };
 use std::process::ExitCode;
 
+mod pipe;
 mod serve;
 
 const USAGE: &str = "Usage:
@@ -19,7 +20,7 @@ const USAGE: &str = "Usage:
   fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
   fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-      [--speed TIMES]
+      [--speed TIMES] [--rate HZ] [--udp 127.0.0.1:7355]
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
@@ -46,6 +47,9 @@ pipe writes the same audio to standard output as raw 16-bit little-endian
 mono at the audio rate, for a decoder reading standard input; messages go
 to standard error. --speed paces the output at that many times real time
 (1 for real time); without it the recording is sent as fast as it reads.
+--udp sends it to a program on this computer instead, in real time.
+--rate sets the output rate. In pipe, MODE can also be iq: the filtered
+passband as two channels, I then Q, with FREQ_HZ at 0 Hz.
 serve offers the capture's I/Q, and one receiver's audio when given, to
 Fathom programs on this computer. It waits for N clients (1 unless told),
 then sends the recording in real time or at --speed times that.
@@ -82,7 +86,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "scan" => scan(meta, rest)?,
         [cmd, rest @ ..] if cmd == "memories" => memories(rest)?,
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
-        [cmd, meta, rest @ ..] if cmd == "pipe" => pipe(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
@@ -811,102 +815,6 @@ fn s16le(audio: &[f32], bytes: &mut Vec<u8>) {
         let x = if x.is_nan() { 0.0 } else { x.clamp(-1.0, 1.0) };
         bytes.extend_from_slice(&((x * f32::from(i16::MAX)).round() as i16).to_le_bytes());
     }
-}
-
-/// One receiver's audio as raw s16le on standard output.
-fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
-    use std::io::Write;
-    let (positional, mut flags) = split_flags(
-        args,
-        &["--open", "--close", "--speed", "--reduce"],
-        &["--squelch", "--blanker"],
-    )?;
-    let (data, mem) = match positional.as_slice() {
-        [mem] => (None, *mem),
-        [data, mem] => (Some(*data), *mem),
-        _ => return Err(USAGE.into()),
-    };
-    let (memory, grid) = memory(mem, 0)?;
-    if grid.is_some() {
-        return Err("pipe takes FREQ_HZ:WIDTH_HZ:MODE without a grid".into());
-    }
-    let speed = speed_option(&mut flags)?;
-    let mut listener = listener(memory.config, flags)?;
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
-    let config = memory.config;
-    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
-    let started = std::time::Instant::now();
-    let mut source_samples: u64 = 0;
-    let stdout = std::io::stdout();
-    let mut out = std::io::BufWriter::new(stdout.lock());
-    let mut buf = Vec::new();
-    let mut bytes = Vec::new();
-    let mut audio_rate = None;
-    for block in reader {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
-        buf.clear();
-        let events = listener
-            .process_block(&block, &mut buf)
-            .map_err(|err| format!("{data_path}: {err}"))?;
-        if let Some(r) = listener.audio_rate() {
-            match audio_rate {
-                None => {
-                    audio_rate = Some(r);
-                    eprintln!(
-                        "{} Hz {} {} Hz | raw s16le mono at {r} Hz on standard output",
-                        config.dial_hz,
-                        mode_name(config.demod),
-                        config.bandwidth_hz
-                    );
-                }
-                Some(was) if was != r => {
-                    return Err(format!(
-                        "{data_path}: the capture changed sample rate; pipe each rate separately"
-                    ))
-                }
-                Some(_) => {}
-            }
-        }
-        for event in events {
-            eprintln!("{}", listen_line(&event, rate));
-        }
-        s16le(&buf, &mut bytes);
-        let written =
-            out.write_all(&bytes)
-                .and_then(|()| if speed.is_some() { out.flush() } else { Ok(()) });
-        match written {
-            Ok(()) => {}
-            // The decoder closed its input: stop quietly.
-            Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
-            Err(err) => return Err(format!("standard output: {err}")),
-        }
-        // Pace by the capture's own sample count, not the audio kept, so a
-        // closed squelch still takes its time.
-        source_samples += block.samples.len() as u64;
-        if let Some(x) = speed {
-            pace(started, source_samples, rate, x);
-        }
-    }
-    buf.clear();
-    listener.finish(&mut buf);
-    s16le(&buf, &mut bytes);
-    match out.write_all(&bytes).and_then(|()| out.flush()) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
-        Err(err) => return Err(format!("standard output: {err}")),
-    }
-    eprintln!(
-        "piped {:.2} s of audio | {}",
-        listener.audio_written() as f64 / audio_rate.unwrap_or(1.0),
-        if listener.complete() {
-            "complete"
-        } else {
-            "incomplete: samples lost or passband unavailable"
-        }
-    );
-    Ok(())
 }
 
 /// The UTC span a recording covers, from its segment times and data size.

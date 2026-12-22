@@ -125,7 +125,16 @@ Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, versi
 | `noise_reduction_db` | Most noise reduction applied, or `null` when off. |
 | `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
 
-`fathomsdr pipe` runs the same `Listener` and writes its audio to standard output as raw s16le mono instead of a WAV file, optionally paced by the capture's sample count (`--speed`). It suits decoders that read standard input. It carries no device control.
+## Output to other decoders
+
+`fathomsdr pipe` writes a `Listener`'s audio, or a receiver's filtered passband as I/Q, as raw s16le to standard output or to a UDP port on this computer. [The README](../README.md#pipe-a-receiver-into-a-decoder) gives the format. `VirtualReceiver::process_block_iq` is the same mixer and filters without the demodulator. `--rate` asks the receiver for the nearest rate at or above the one wanted and interpolates between those samples, so little is left at the images. Neither route carries device control.
+
+The choice of outputs:
+
+- **Standard output** reaches any program or file, and the system's own audio players.
+- **UDP** reaches decoders that listen for audio on a port. Sends never wait: a full buffer drops the datagram and it is counted.
+- **Sound devices and virtual cables** are reached through a player, not opened here. The CLI then needs no audio library, and it can never play into a radio's sound device by mistake or by default.
+- **Fathom programs** use `serve`, which says when samples are missing or the receiver retunes. Raw samples cannot.
 
 ## Scheduled recordings
 

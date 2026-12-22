@@ -319,3 +319,60 @@ fn settings_are_checked() {
         Some(ReceiverError::Settings)
     );
 }
+
+/// Filtered I/Q keeps the sign of the offset, follows a retune on the same
+/// dial, and rejects what is outside the passband.
+#[test]
+fn a_passband_comes_out_as_iq() {
+    let rate = 96_000.0;
+    let config = ReceiverConfig {
+        dial_hz: 7_010_000.0,
+        bandwidth_hz: 4_000.0,
+        demod: Demod::Am,
+        audio_rate_hz: 12_000.0,
+    };
+    let mut rx = VirtualReceiver::new(config, 7_000_000.0, rate).unwrap();
+    for (epoch, center) in [7_000_000.0, 7_020_000.0].into_iter().enumerate() {
+        // One carrier 1 kHz below the dial, a stronger one 8 kHz above it.
+        let samples = (0..19_200)
+            .map(|i| {
+                let t = i as f64 / rate;
+                let mut s = [0.0f32; 2];
+                for (hz, a) in [(7_009_000.0, 0.1), (7_018_000.0, 0.8)] {
+                    let p = std::f64::consts::TAU * (hz - center) * t;
+                    s[0] += (a * p.cos()) as f32;
+                    s[1] += (a * p.sin()) as f32;
+                }
+                s
+            })
+            .collect();
+        let block = Block {
+            epoch,
+            start_sample: epoch as u64 * 19_200,
+            center_hz: Some(center),
+            sample_rate: rate,
+            utc_ns: None,
+            gain_db: None,
+            discontinuity: false,
+            clipped: 0,
+            samples,
+        };
+        let mut out = Vec::new();
+        rx.process_block_iq(&block, &mut out).unwrap();
+        assert_eq!(out.len(), 2_400);
+        let level = |hz: f64| {
+            let settled = &out[600..];
+            let (mut re, mut im) = (0.0, 0.0);
+            for (n, s) in settled.iter().enumerate() {
+                let (sin, cos) = (-std::f64::consts::TAU * hz * n as f64 / 12_000.0).sin_cos();
+                re += f64::from(s[0]) * cos - f64::from(s[1]) * sin;
+                im += f64::from(s[0]) * sin + f64::from(s[1]) * cos;
+            }
+            re.hypot(im) / settled.len() as f64
+        };
+        assert!((level(-1_000.0) - 0.1).abs() < 0.002, "{}", level(-1_000.0));
+        assert!(level(1_000.0) < 0.001);
+        // 8 kHz above would alias to -4 kHz.
+        assert!(level(-4_000.0) < 0.002, "{}", level(-4_000.0));
+    }
+}

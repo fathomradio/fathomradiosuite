@@ -352,23 +352,22 @@ impl VirtualReceiver {
         self.power_count = 0;
     }
 
+    /// Mix, filter and decimate one sample; every so often returns one
+    /// sample of the passband, centred on 0 Hz.
+    fn passband(&mut self, sample: Iq) -> Option<Iq> {
+        let mut s = self.mixer.mix(sample);
+        for stage in &mut self.stages {
+            s = stage.push(s)?;
+        }
+        self.power_sum += f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
+        self.power_count += 1;
+        Some(s)
+    }
+
     /// Turn input samples into audio, appended to `audio`.
     pub fn process(&mut self, samples: &[Iq], audio: &mut Vec<f32>) {
         for &sample in samples {
-            let mut s = self.mixer.mix(sample);
-            let mut out = true;
-            for stage in &mut self.stages {
-                match stage.push(s) {
-                    Some(next) => s = next,
-                    None => {
-                        out = false;
-                        break;
-                    }
-                }
-            }
-            if out {
-                self.power_sum += f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
-                self.power_count += 1;
+            if let Some(s) = self.passband(sample) {
                 audio.push(self.demodulate(s));
             }
         }
@@ -411,6 +410,33 @@ impl VirtualReceiver {
         block: &Block,
         audio: &mut Vec<f32>,
     ) -> Result<(), ReceiverError> {
+        self.follow(block)?;
+        self.process(&block.samples, audio);
+        Ok(())
+    }
+
+    /// Like [`VirtualReceiver::process_block`], but keep the filtered
+    /// passband as I/Q instead of demodulating it. It is centred on 0 Hz
+    /// and comes at [`VirtualReceiver::audio_rate`]. With `Am`, `Fm` or
+    /// `Cw` the dial is at 0 Hz.
+    ///
+    /// # Errors
+    ///
+    /// As for [`VirtualReceiver::process_block`].
+    pub fn process_block_iq(
+        &mut self,
+        block: &Block,
+        out: &mut Vec<Iq>,
+    ) -> Result<(), ReceiverError> {
+        self.follow(block)?;
+        for &sample in &block.samples {
+            out.extend(self.passband(sample));
+        }
+        Ok(())
+    }
+
+    /// Retune or clear the filters as `block` requires.
+    fn follow(&mut self, block: &Block) -> Result<(), ReceiverError> {
         if block.sample_rate != self.input_rate {
             return Err(ReceiverError::Settings);
         }
@@ -420,7 +446,6 @@ impl VirtualReceiver {
         } else if block.discontinuity {
             self.reset();
         }
-        self.process(&block.samples, audio);
         Ok(())
     }
 }

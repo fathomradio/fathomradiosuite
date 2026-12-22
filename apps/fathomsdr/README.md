@@ -104,7 +104,26 @@ cargo run --locked -q -p fathomsdr-cli -- pipe RECORDING.sigmf-meta 7030300:500:
   | fathom serve --raw-s16 --sample-rate 8000 --dial-khz 7030.3 --call N0CALL --telnet 127.0.0.1:0
 ```
 
-`pipe` writes one receiver's audio to standard output as raw 16-bit little-endian mono at the audio rate (8000 Hz unless the capture rate needs another), the same samples `audio` writes to a WAV file. Messages go to standard error. The example feeds FathomCW's listener, which reads that format on standard input; give it the receiver's frequency as its dial. `--speed` paces the output at that many times real time, for a decoder that expects a live source; without it the recording is sent as fast as it reads. The squelch and noise options are the same as for `audio`.
+`pipe` writes one receiver's audio to standard output as raw 16-bit little-endian mono, the same samples `audio` writes to a WAV file. Messages go to standard error. The example feeds FathomCW's listener, which reads that format on standard input; give it the receiver's frequency as its dial. `--speed` paces the output at that many times real time, for a decoder that expects a live source; without it the recording is sent as fast as it reads. The squelch and noise options are the same as for `audio`.
+
+The format is always signed 16-bit little-endian, with ±1.0 full scale at ±32767:
+
+| | Channels | Rate |
+| --- | --- | --- |
+| Audio modes | Mono | 8000 Hz unless the capture rate needs another. The first message says which |
+| `iq` mode, such as `7030000:12000:iq` | Stereo: I on the left, Q on the right, with the frequency you gave at 0 Hz | At least twice the width, as above |
+| With `--rate HZ` | As above | Exactly `HZ`, from twice the width to 384000 |
+
+`--udp 127.0.0.1:7355` sends the same bytes as UDP datagrams of up to 960 bytes to a program on this computer, in real time unless `--speed` says otherwise. Many decoders that read UDP audio expect 48000 Hz mono, so add `--rate 48000`. A program that is slow or not running misses datagrams and never holds up the source. The number missed is reported at the end.
+
+For a decoder that only listens to a sound device or virtual audio cable, pass standard output to your system's player and name the cable. On Linux with ALSA's loopback device:
+
+```sh
+fathomsdr pipe RECORDING.sigmf-meta 7030300:500:cw --rate 48000 --speed 1 \
+  | aplay -D hw:Loopback,0 -t raw -f S16_LE -c 1 -r 48000
+```
+
+Never name your radio's sound device there: a radio with VOX on would transmit the audio.
 
 ### Serve I/Q and audio to other Fathom programs
 
