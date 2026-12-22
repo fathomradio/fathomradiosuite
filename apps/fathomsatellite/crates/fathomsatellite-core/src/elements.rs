@@ -45,6 +45,13 @@ impl ElementSet {
         self.digest
     }
 
+    /// The record as OMM JSON, for an operator to read or edit.
+    pub fn to_omm_json(&self) -> String {
+        serde_json::to_value(&self.elements)
+            .and_then(|v| serde_json::to_string_pretty(&v))
+            .unwrap_or_default()
+    }
+
     /// Catalog number.
     pub fn catalog_id(&self) -> u64 {
         self.elements.norad_id
@@ -292,6 +299,121 @@ pub fn import_tle(text: &str, source: &str, imported_at: i64) -> Import {
     out
 }
 
+/// Parse elements in any form read here, told by how the text begins: TLE,
+/// OMM as JSON, OMM as CSV, or a JSON list of TLE sets with `tle0`, `tle1` and
+/// `tle2`.
+pub fn import_elements(text: &str, source: &str, imported_at: i64) -> Import {
+    let text = text.trim_start_matches('\u{feff}');
+    let start = text.trim_start();
+    if start.starts_with(['[', '{']) {
+        return match tle_list(start) {
+            Some(tle) => import_tle(&tle, source, imported_at),
+            None => import_omm_json(text, source, imported_at),
+        };
+    }
+    let header = start.lines().next().unwrap_or_default();
+    if header.contains(',') && header.contains("NORAD_CAT_ID") {
+        return import_omm_csv(text, source, imported_at);
+    }
+    import_tle(text, source, imported_at)
+}
+
+/// The sets of a JSON list as TLE text. None when it is not such a list.
+fn tle_list(text: &str) -> Option<String> {
+    let serde_json::Value::Array(items) = serde_json::from_str(text).ok()? else {
+        return None;
+    };
+    items.first()?.get("tle1")?;
+    let mut out = String::new();
+    for item in &items {
+        for key in ["tle0", "tle1", "tle2"] {
+            let line = item.get(key).and_then(|v| v.as_str()).unwrap_or_default();
+            // One set cannot run into the next.
+            out.push_str(line.lines().next().unwrap_or_default());
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
+/// The fields of one CSV line. A quoted field may hold commas and `""`.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        let field = fields.last_mut().expect("never empty");
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                field.push('"');
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => fields.push(String::new()),
+            c => field.push(c),
+        }
+    }
+    fields
+}
+
+/// Parse OMM CSV: a line of CCSDS keys, then one line for each object. A
+/// record has the same digest as the same record in JSON.
+pub fn import_omm_csv(text: &str, source: &str, imported_at: i64) -> Import {
+    const TEXT: [&str; 4] = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", "CLASSIFICATION_TYPE"];
+    let mut out = Import::default();
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .map(|(i, l)| (i + 1, l.trim()))
+        .filter(|(_, l)| !l.is_empty());
+    let Some((_, header)) = lines.next() else {
+        return out;
+    };
+    let keys = csv_fields(header);
+    for (line, record) in lines {
+        let fields = csv_fields(record);
+        if fields.len() != keys.len() {
+            out.rejected.push(ImportError {
+                line,
+                reason: format!("expected {} fields, found {}", keys.len(), fields.len()),
+            });
+            continue;
+        }
+        let mut object = serde_json::Map::new();
+        for (key, field) in keys.iter().zip(fields) {
+            // JSON has no leading point: `.0001` and `-.0001` are numbers here.
+            let number = match field.strip_prefix('-').unwrap_or(&field) {
+                rest if rest.starts_with('.') => field.replacen('.', "0.", 1),
+                _ => field.clone(),
+            };
+            let value = if TEXT.contains(&key.as_str()) {
+                field.into()
+            } else {
+                serde_json::from_str::<serde_json::Number>(&number)
+                    .map_or_else(|_| field.into(), serde_json::Value::Number)
+            };
+            object.insert(key.clone(), value);
+        }
+        match omm_record(serde_json::Value::Object(object), source, imported_at) {
+            Ok(set) => out.sets.push(set),
+            Err(reason) => out.rejected.push(ImportError { line, reason }),
+        }
+    }
+    out
+}
+
+fn omm_record(
+    value: serde_json::Value,
+    source: &str,
+    imported_at: i64,
+) -> Result<ElementSet, String> {
+    let digest = omm_digest(&value);
+    let elements = serde_json::from_value::<sgp4::Elements>(value).map_err(|e| e.to_string())?;
+    sgp4::Constants::from_elements_afspc_compatibility_mode(&elements)
+        .map_err(|err| format!("unsupported elements: {err}"))?;
+    Ok(ElementSet::new(elements, digest, source, imported_at))
+}
+
 /// Parse OMM JSON: one object or a list of objects with the CCSDS keys
 /// (`EPOCH`, `MEAN_MOTION`, `NORAD_CAT_ID`, ...). Epochs are UTC.
 pub fn import_omm_json(text: &str, source: &str, imported_at: i64) -> Import {
@@ -315,22 +437,11 @@ pub fn import_omm_json(text: &str, source: &str, imported_at: i64) -> Import {
         }
     };
     for (index, value) in values.into_iter().enumerate() {
-        let digest = omm_digest(&value);
-        match serde_json::from_value::<sgp4::Elements>(value) {
-            Ok(elements) => {
-                match sgp4::Constants::from_elements_afspc_compatibility_mode(&elements) {
-                    Ok(_) => out
-                        .sets
-                        .push(ElementSet::new(elements, digest, source, imported_at)),
-                    Err(err) => out.rejected.push(ImportError {
-                        line: index + 1,
-                        reason: format!("record {}: unsupported elements: {err}", index + 1),
-                    }),
-                }
-            }
-            Err(err) => out.rejected.push(ImportError {
+        match omm_record(value, source, imported_at) {
+            Ok(set) => out.sets.push(set),
+            Err(reason) => out.rejected.push(ImportError {
                 line: index + 1,
-                reason: format!("record {}: {err}", index + 1),
+                reason: format!("record {}: {reason}", index + 1),
             }),
         }
     }

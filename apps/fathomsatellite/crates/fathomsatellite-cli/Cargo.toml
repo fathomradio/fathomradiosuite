@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 fathomsatellite-core = { path = "../fathomsatellite-core" }
+fathomsatellite-fetch = { path = "../fathomsatellite-fetch" }
 fathom-ipc = { workspace = true }
 
 [dev-dependencies]

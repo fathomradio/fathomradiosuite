@@ -1,0 +1,108 @@
+//! What the local page server answers, and to whom.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+
+use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Store, Want};
+
+const TLE: &str = include_str!("../../../examples/iss-2008.tle");
+
+struct Good;
+
+impl Get for Good {
+    fn get(&self, _: &Want) -> Result<Answer, Failure> {
+        Ok(Answer {
+            status: 200,
+            body: TLE.into(),
+            ..Answer::default()
+        })
+    }
+}
+
+fn send(at: SocketAddr, first: &str, headers: &str, body: &str) -> String {
+    let mut line = TcpStream::connect(at).unwrap();
+    let length = body.len();
+    write!(
+        line,
+        "{first} HTTP/1.1\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+    )
+    .unwrap();
+    let mut text = String::new();
+    line.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn only_the_page_of_this_app_gets_answers() {
+    let dir = std::env::temp_dir().join(format!("satellite-app-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let page = dir.join("page");
+    std::fs::create_dir_all(page.join("assets")).unwrap();
+    std::fs::write(page.join("index.html"), "<p>the page</p>").unwrap();
+    std::fs::write(page.join("assets/a-1.js"), "1").unwrap();
+    std::fs::write(page.join("notes.md"), "private").unwrap();
+    std::fs::write(dir.join("secret.html"), "secret").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("secret.html"), page.join("link.html")).unwrap();
+    let keeper = |name: &str| {
+        let store = Store::open(&dir.join(name)).unwrap();
+        Keeper::start(store, vec![], Good, None).unwrap()
+    };
+    assert!(App::start(keeper("none"), &dir.join("nowhere"), 0).is_err());
+    let app = App::start(keeper("data"), &page, 0).unwrap();
+    let at = app.addr();
+    assert!(at.ip().is_loopback());
+    let host = format!("Host: {at}\r\n");
+    let get = |path: &str| send(at, &format!("GET {path}"), &host, "");
+
+    let index = get("/");
+    assert!(index.ends_with("the page</p>") && index.contains("wasm-unsafe-eval"));
+    assert!(get("/assets/a-1.js").contains("text/javascript"));
+    for path in [
+        "/../secret.html",
+        "/%2e%2e/secret.html",
+        "/assets/../../secret.html",
+        "/link.html",
+        "//secret.html",
+        "/notes.md",
+        "/assets",
+        "/data/file/celestrak",
+        "/data/file/../downloads.json",
+    ] {
+        let said = get(path);
+        assert!(said.starts_with("HTTP/1.1 404"), "{path}: {said}");
+    }
+
+    // Another name for this computer, or another page, gets nothing.
+    let json = "Content-Type: application/json\r\n";
+    let daily = r#"{"do":"daily","on":true}"#;
+    let origin = format!("Origin: http://{at}\r\n");
+    let evil = "Origin: https://example.org\r\n";
+    for (first, headers, want) in [
+        ("GET /data/status", "Host: example.org\r\n".into(), 403),
+        ("GET /data/status", format!("{host}{evil}"), 403),
+        ("POST /data/do", format!("{host}{evil}{json}"), 403),
+        ("POST /data/do", format!("{host}{json}"), 405),
+        ("POST /data/do", format!("{host}{origin}"), 405),
+        ("PUT /data/do", format!("{host}{origin}{json}"), 405),
+    ] {
+        let said = send(at, first, &headers, daily);
+        assert!(said.starts_with(&format!("HTTP/1.1 {want}")), "{said}");
+    }
+    assert!(get("/data/status").contains(r#""daily":false"#));
+
+    let ours = format!("{host}{origin}{json}");
+    let ask = |body: &str| send(at, "POST /data/do", &ours, body);
+    assert!(ask(daily).contains(r#""daily":true"#));
+    assert!(ask(r#"{"do":"daily","on":false}"#).starts_with("HTTP/1.1 200"));
+    assert!(ask(r#"{"do":"tune"}"#).starts_with("HTTP/1.1 400"));
+    assert!(ask(r#"{"do":"switch","id":"x","on":true}"#).starts_with("HTTP/1.1 409"));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !get("/data/file/celestrak").ends_with(TLE) {
+        assert!(std::time::Instant::now() < end);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(app);
+    assert!(TcpStream::connect(at).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

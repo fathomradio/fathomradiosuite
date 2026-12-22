@@ -1,12 +1,14 @@
 use fathomsatellite_core::{
-    downlink_hz, import_omm_json, import_tle, split_at_antimeridian, ElementSet, Footprint,
-    Observer, Pass, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
+    downlink_hz, import_elements, split_at_antimeridian, ElementSet, Footprint, Observer, Pass,
+    PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
 };
 use fathomsatellite_core::{
     plan_route, Calibration, DopplerOptions, Rotator, RouteIssue, Strategy, Warning,
 };
 use fathomsatellite_core::{AlertKind, PassAlert, PassWatch, WatchOptions};
 use std::process::ExitCode;
+
+mod downloads;
 
 const USAGE: &str = "Usage:
   fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
@@ -21,8 +23,10 @@ const USAGE: &str = "Usage:
       [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
   fathomsatellite route ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS MIN_AZ MAX_AZ MIN_EL MAX_EL
       [--step S] [--az-rate DEG_S] [--el-rate DEG_S]
+  fathomsatellite fetch [NAME ...] [--data DIR]
+  fathomsatellite app [--page DIR] [--data DIR] [--port N] [--watch ELEMENTS_FILE] ...
 
-ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
+ELEMENTS_FILE holds TLE text, OMM JSON or OMM CSV. Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
 predicted map observation. Nothing is tuned or pointed.
 next lists the passes of every satellite in time order, one line each, with
@@ -40,7 +44,13 @@ frequency at the satellite fixed (default) or holds the ground downlink or
 uplink still. Offsets are your radio's dial minus the true frequency.
 route plans rotator positions for the first pass: MIN_AZ..MAX_AZ is the
 mechanical azimuth range (-180 180 for a south stop, 0 450 for overlap),
-and MAX_EL above 90 allows pointing past the zenith. A plan only.";
+and MAX_EL above 90 allows pointing past the zenith. A plan only.
+fetch downloads orbital elements and transmitter data once, and prints
+where each file is kept. NAME is celestrak, amsat, satnogs-elements or
+satnogs-transmitters. No site is asked again within 2 hours.
+app shows the app page at http://127.0.0.1:43121 to browsers on this
+computer. It downloads only when you ask on the page or turn on daily
+refresh there. --watch also reads a file of your own whenever it changes.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
@@ -64,6 +74,8 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, rest @ ..] if cmd == "track" => track(rest)?,
         [cmd, rest @ ..] if cmd == "doppler" => doppler(rest)?,
         [cmd, rest @ ..] if cmd == "route" => route(rest)?,
+        [cmd, rest @ ..] if cmd == "fetch" => downloads::fetch(rest)?,
+        [cmd, rest @ ..] if cmd == "app" => downloads::app(rest)?,
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -971,11 +983,7 @@ fn route(args: &[String]) -> Result<(), String> {
 
 fn load(file: &str, imported_at: i64) -> Result<Vec<ElementSet>, String> {
     let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
-    let import = if file.ends_with(".json") {
-        import_omm_json(&text, file, imported_at)
-    } else {
-        import_tle(&text, file, imported_at)
-    };
+    let import = import_elements(&text, file, imported_at);
     for rejected in &import.rejected {
         eprintln!("{file}: skipped {rejected}");
     }

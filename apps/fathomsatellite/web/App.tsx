@@ -10,14 +10,18 @@ import {
   clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, shadow, span, step, upcoming,
   type Pass, type Position,
 } from "./passes.ts"
-import { Catalog, contents, openSources, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
+import { Catalog, contents, openSources, planShared, openTransmitters, positionAt, search, type Found, type Observer } from "./search.ts"
 import { choose, NO_PLAN, picked } from "./partners.ts"
 import { HorizonChart } from "./HorizonChart.tsx"
 import { rowName, type Look, type RowId } from "./layout.ts"
 import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
+import { Downloads, useRemote } from "./Downloads.tsx"
+import { feedName } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
-import { MAX_SOURCES, parseSources, pastedName, withSource, type Source } from "./sources.ts"
+import { Transmitters, WishList } from "./Transmitters.tsx"
+import { bySatellite, fits, KINDS } from "./transmitters.ts"
+import { MAX_SOURCES, parseSources, pastedName, withSource, type Source, type SourceReport } from "./sources.ts"
 import { SkyChart } from "./SkyChart.tsx"
 import { ElevationChart, Timeline } from "./Timeline.tsx"
 
@@ -36,6 +40,8 @@ const keep = (key: string, value: string) => {
   try { localStorage.setItem(key, value); return true } catch { return false }
 }
 const savedSources = () => parseSources(stored(ELEMENTS))
+const NO_REPORTS: ReadonlyMap<string, SourceReport> = new Map()
+const NO_NAMES: ReadonlyMap<string, string> = new Map()
 const deviceNow = () => Math.floor(Date.now() / 1000)
 
 /** Hours, minutes and seconds left. */
@@ -70,6 +76,10 @@ export function App() {
   const [settings, setSettings] = useState<Settings>(() => parseSettings(stored(SETTINGS)))
   const [sources, setSources] = useState<Source[]>(savedSources)
   const [message, setMessage] = useState("")
+  const remote = useRemote()
+  const [edit, setEdit] = useState<{ name: string; text: string } | null>(null)
+  /** Raised when the page, not the operator, fills in the downlink. */
+  const [filled, setFilled] = useState(0)
   /** A chosen planning time, or null to follow the device's clock. */
   const [from, setFrom] = useState<number | null>(null)
   const [device, setDevice] = useState(deviceNow)
@@ -100,12 +110,23 @@ export function App() {
   const cell = parseLocator(settings.grid.trim())
   const home = cell?.center
   const projection = projectionChoices(home).find(c => c.id === projectionId)?.projection ?? { kind: "mercator" as const }
-  const catalog = useMemo(() => sources.length ? openSources(sources) : null, [sources])
+  // The example stands alone.
+  const status = exampleOn ? null : remote.status
+  const files = remote.files
+  // The status changes with every look. What it is used for here does not.
+  const uses = status?.feeds.map(f => `${f.id} ${f.on}`).join() ?? ""
+  const known = useMemo(() => openTransmitters(status, files), [uses, files])
+  const sent = useMemo(() => bySatellite(known), [known])
+  const downloaded = status?.feeds.some(f => f.on && f.holds !== "transmitters" && files.has(f.id)) ?? false
+  const catalog = useMemo(() => sources.length || downloaded ? openSources(sources, status, files, known) : null, [sources, downloaded, uses, files, known])
   const { satellites, problems, sources: reports } = useMemo(() => catalog ? contents(catalog) : { satellites: [], problems: [], sources: [] }, [catalog])
+  const isAny = settings.wish.kind === "any" && !settings.wish.uplink && !settings.wish.receive.trim()
+  const byName = useMemo(() => new Map(reports.map(r => [r.name, r])), [reports])
   const wanted = useMemo(() => {
     const favourites = new Set(settings.favourites)
-    return settings.onlyFavourites ? satellites.filter(s => favourites.has(s.id)) : satellites
-  }, [satellites, settings.favourites, settings.onlyFavourites])
+    const chosen = settings.onlyFavourites ? satellites.filter(s => favourites.has(s.id)) : satellites
+    return sent.size && !isAny ? chosen.filter(s => sent.get(s.id)?.some(t => fits(t, settings.wish))) : chosen
+  }, [satellites, settings.favourites, settings.onlyFavourites, sent, settings.wish])
 
   // Search from two hours back, so a pass under way is seen from its rise,
   // and again every half hour.
@@ -178,7 +199,7 @@ export function App() {
     return keep(ELEMENTS, JSON.stringify(next))
   }
   /** Add elements, or say why not. They join what was saved, never the example. */
-  const add = (name: string, text: string): string => {
+  const add = (name: string, text: string, first = false): string => {
     const imported = deviceNow()
     if (contents(new Catalog(text, imported)).satellites.length === 0) return `${name} has no usable elements, so nothing changed.`
     const old = savedSources()
@@ -186,7 +207,7 @@ export function App() {
     if (exampleOn) setSettings(parseSettings(stored(SETTINGS)))
     setExampleOn(false)
     setFrom(null)
-    setMessage(keepSources(withSource(exampleOn ? old : sources, { name, text, imported })) ? "" : `${name} is too large to keep. Open it again next time.`)
+    setMessage(keepSources(withSource(exampleOn ? old : sources, { name, text, imported }, first)) ? "" : `${name} is too large to keep. Open it again next time.`)
     return ""
   }
   const open = async (file: File | undefined) => {
@@ -248,8 +269,8 @@ export function App() {
     <div className="flex h-dvh min-h-0 flex-col">
       <header className="flex flex-wrap items-end gap-3 border-b border-line bg-panel px-4 py-2">
         <h1 className="self-center text-base font-semibold">FathomSatellite</h1>
-        <Field label="Orbital elements (TLE or OMM JSON)">
-          <input type="file" accept=".tle,.txt,.json,.3le" className="max-w-56 text-sm"
+        <Field label="Orbital elements (TLE or OMM)">
+          <input type="file" accept=".tle,.txt,.json,.csv,.3le" className="max-w-56 text-sm"
             onChange={e => { void open(e.target.files?.[0]); e.target.value = "" }} />
         </Field>
         <Field label="Your grid">
@@ -280,31 +301,32 @@ export function App() {
         </p>
       )}
 
-      {!sources.length ? (
+      {!catalog ? (
         <main className="flex max-w-xl flex-col gap-3 p-6">
-          <h2 className="text-lg font-semibold">Open a file of orbital elements</h2>
-          <p>Passes are worked out on this device from elements you supply. Nothing is downloaded, and your location stays here. Get fresh elements every few days, because old ones give wrong times.</p>
+          <h2 className="text-lg font-semibold">{status ? "Download orbital elements or open a file" : "Open a file of orbital elements"}</h2>
+          <p>Passes are worked out on this device, and your location stays here. {status ? "Nothing is downloaded until you ask." : "Nothing is downloaded."} Get fresh elements every few days, because old ones give wrong times.</p>
+          <Downloads remote={remote} reports={NO_REPORTS} names={NO_NAMES} now={device} field={FIELD} open={status !== null} />
           <div><Button variant="outline" onClick={showExample}>Show an example</Button></div>
         </main>
       ) : !home ? (
         <main className="p-6"><p>Enter your grid square above. Six characters, such as FN31aa, give better times than four.</p></main>
       ) : (
         <main className="grid min-h-0 flex-1 content-start gap-4 lg:content-stretch overflow-auto p-4 lg:grid-cols-[24rem_minmax(0,1fr)_18rem] lg:overflow-hidden">
-          <section aria-label="Passes" className="flex min-w-0 flex-col gap-2 lg:min-h-0">
+          <section aria-label="Passes" className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:overflow-y-auto">
             <h2 className="font-medium">
               {found ? `${passes.length} ${passes.length === 1 ? "pass" : "passes"} in ${settings.hours} h`
                 : `Searching ${Math.min(wanted.length, MAX_SEARCHED)} satellites, ${searched} done`}
             </h2>
-            <p className="text-xs text-muted">{sources.filter(s => s.on).map(s => s.name).join(", ") || "No source is on"}, {satellites.length} {satellites.length === 1 ? "satellite" : "satellites"}</p>
+            <p className="text-xs text-muted">{reports.map(r => r.name).join(", ") || "No source is on"}, {satellites.length} {satellites.length === 1 ? "satellite" : "satellites"}</p>
             {wanted.length > MAX_SEARCHED && (
               <p className="text-sm">Only the first {MAX_SEARCHED} of {wanted.length} satellites are searched. Mark your favourites to choose them.</p>
             )}
             {found && passes.length === 0 && (
-              <p className="text-sm">{settings.onlyByEye ? "No pass can be seen by eye. Showing only those is set under Seen by eye." : settings.pick === "only" ? "No pass is shared with an active partner. Shared passes only is set under Partners." : settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
+              <p className="text-sm">{settings.onlyByEye ? "No pass can be seen by eye. Showing only those is set under Seen by eye." : settings.pick === "only" ? "No pass is shared with an active partner. Shared passes only is set under Partners." : !isAny && sent.size && wanted.length === 0 ? "No satellite offers what you chose under What it offers." : settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in these elements." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
             )}
             <ul ref={list} role="listbox" aria-label="Passes by start time" tabIndex={0} onKeyDown={onKey}
               aria-activedescendant={selected ? `pass-${passKey(selected)}` : undefined}
-              className="max-h-72 overflow-y-auto lg:max-h-none lg:min-h-32 lg:flex-1 rounded-md border border-line">
+              className="max-h-72 overflow-y-auto lg:max-h-none lg:min-h-64 lg:flex-1 rounded-md border border-line">
               {passes.map(p => (
                 <li key={passKey(p)} id={`pass-${passKey(p)}`} role="option" aria-selected={p === selected}
                   aria-label={`${describePass(p, now, local)}${isShared(p) ? `, shared with ${[...new Set(sharedIn(p).map(w => w.call))].join(" and ")}` : ""}`} onClick={() => setChosen(p)}
@@ -322,7 +344,7 @@ export function App() {
                 </li>
               ))}
             </ul>
-            <details className="max-h-64 overflow-y-auto text-sm">
+            <details className="max-h-64 shrink-0 overflow-y-auto text-sm">
               <summary>Favourites ({settings.favourites.length})</summary>
               <label className="flex items-center gap-1 py-1">
                 <input type="checkbox" checked={settings.onlyFavourites} onChange={e => set({ onlyFavourites: e.target.checked })} /> Show favourites only
@@ -331,13 +353,22 @@ export function App() {
               {matches.map(s => (
                 <label key={s.id} className="flex items-center gap-2 py-1">
                   <input type="checkbox" checked={settings.favourites.includes(s.id)} onChange={() => toggle(s.id)} />
-                  <span className="truncate">{s.name}</span><span className="ml-auto text-muted">{s.id}</span>
+                  <span className="truncate">{s.name}</span>
+                  <span className="ml-auto text-right text-xs text-muted">{[...new Set(sent.get(s.id)?.map(t => t.kind))].filter(k => k !== "other").map(k => KINDS[k].split(" ")[0]).join(", ")} {s.id}</span>
                 </label>
               ))}
+              {settings.favourites.length > 0 && <div className="py-1"><Button size="sm" variant="ghost" onClick={() => set({ favourites: [], onlyFavourites: false })}>Clear all favourites</Button></div>}
+            </details>
+            <details className="text-sm">
+              <summary>What it offers{isAny || !sent.size ? "" : ` (${wanted.length} fit)`}</summary>
+              <WishList wish={settings.wish} known={sent.size > 0} field={FIELD} onChange={wish => set({ wish })} />
             </details>
             {!exampleOn && (
-              <Sources sources={sources} reports={new Map(reports.map(r => [r.name, r]))} now={now} field={FIELD} onChange={next => { keepSources(next) }}
-                onPaste={(name, text) => add(pastedName(sources, name), text)} />
+              <Downloads remote={remote} reports={byName} names={new Map(status?.feeds.map(f => [f.id, feedName(f, sources)]))} now={device} field={FIELD} open={false} />
+            )}
+            {!exampleOn && (
+              <Sources sources={sources} reports={byName} now={now} field={FIELD} edit={edit} onChange={next => { keepSources(next) }}
+                onPaste={(name, text) => add(pastedName(sources, name), text, name === edit?.name)} />
             )}
             <Partners settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
@@ -360,7 +391,7 @@ export function App() {
               <p className="text-xs text-muted">Saves the coming passes in this list as an .ics file. It does not hold your location.</p>
             </details>
             {[["Skipped records", problems], ["Warnings", found?.warnings ?? []]].map(([title, lines]) => (lines as string[]).length > 0 && (
-              <details key={title as string} open={(lines as string[]).length <= 3} className="max-h-40 overflow-y-auto text-sm">
+              <details key={title as string} open={(lines as string[]).length <= 3} className="max-h-40 shrink-0 overflow-y-auto text-sm">
                 <summary>{title} ({(lines as string[]).length})</summary>
                 <ul>{(lines as string[]).slice(0, 100).map((l, i) => <li key={i}>{l}</li>)}</ul>
               </details>
@@ -399,9 +430,16 @@ export function App() {
                     ["Length", span(selected.end - selected.start)],
                     ["By eye", selected.byEye.map(([a, b]) => `${clock(a, local).slice(11)} to ${clock(b, local).slice(11)}`).join(", ") || "not visible"],
                     [selected.start > now ? "Rises in" : "Sets in", countdown((selected.start > now ? selected.start : selected.end) - now)],
+                    ...(downlink ? [["Listening to", `${(downlink / 1e6).toFixed(4)} MHz at the satellite`]] : []),
                     ...(epoch === undefined ? [] : [["Elements", `${age(now - epoch)}, ${satellites.find(s => s.id === selected.satellite)?.source ?? ""}`]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                 </dl>
+                {catalog && !exampleOn && (
+                  <div><Button size="sm" variant="ghost" onClick={() => {
+                    // Edited elements are put first, or they would lose to the ones they came from.
+                    setEdit({ name: `${selected.name} edited`.slice(0, 60), text: catalog.record(selected.satellite) })
+                  }}>Edit its elements</Button></div>
+                )}
                 {active.length > 0 && (
                   <>
                     <h3 className="text-sm font-medium">Partners</h3>
@@ -428,7 +466,7 @@ export function App() {
                     </dl>
                     <div className="flex flex-wrap items-end gap-3 text-sm">
                       <Field label="Downlink, MHz">
-                        <input key={selected.satellite} type="number" step="any" className={`${FIELD} w-32 font-mono`} defaultValue={downlink ? downlink / 1e6 : ""}
+                        <input key={`${selected.satellite} ${filled}`} type="number" step="any" className={`${FIELD} w-32 font-mono`} defaultValue={downlink ? downlink / 1e6 : ""}
                           onChange={e => setDownlink(selected.satellite, e.target.value)} />
                       </Field>
                       {downlink && (
@@ -436,6 +474,10 @@ export function App() {
                       )}
                     </div>
                   </>
+                )}
+                {sent.has(selected.satellite) && (
+                  <Transmitters list={sent.get(selected.satellite)!} credit={status?.feeds.find(f => f.holds === "transmitters")?.credit ?? ""}
+                    onListen={hz => { setDownlink(selected.satellite, String(hz / 1e6)); setFilled(n => n + 1) }} />
                 )}
                 <p className="text-xs text-muted">Predictions only. Nothing here tunes a radio or turns an antenna. Times are no better than this device's clock and the age of the elements.</p>
               </>

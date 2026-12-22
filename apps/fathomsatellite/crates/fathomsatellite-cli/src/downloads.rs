@@ -1,0 +1,131 @@
+//! The commands that may use the network: `fetch` and `app`.
+
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use fathomsatellite_fetch::{default_dir, App, Get, Https, Keeper, Store};
+
+use crate::{utc, USAGE};
+
+/// Satellite's own port next to the other apps'.
+const PORT: u16 = 43121;
+
+#[derive(Default)]
+struct Options {
+    data: Option<PathBuf>,
+    page: Option<PathBuf>,
+    watch: Vec<PathBuf>,
+    port: Option<u16>,
+    names: Vec<String>,
+}
+
+fn options(args: &[String], allowed: &[&str]) -> Result<Options, String> {
+    let mut found = Options::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if !arg.starts_with("--") {
+            found.names.push(arg.clone());
+            continue;
+        }
+        if !allowed.contains(&arg.as_str()) {
+            return Err(format!("unknown option {arg}\n{USAGE}"));
+        }
+        let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        match arg.as_str() {
+            "--data" => found.data = Some(value.into()),
+            "--page" => found.page = Some(value.into()),
+            "--watch" => found.watch.push(value.into()),
+            _ => found.port = Some(value.parse().map_err(|_| "invalid port")?),
+        }
+    }
+    Ok(found)
+}
+
+fn store(data: Option<PathBuf>) -> Result<Store, String> {
+    let dir = data
+        .or_else(default_dir)
+        .ok_or("name a folder for the downloads with --data")?;
+    Store::open(&dir)
+}
+
+/// Ask for files once, now.
+pub fn fetch(args: &[String]) -> Result<(), String> {
+    let options = options(args, &["--data"])?;
+    let mut store = store(options.data)?;
+    let feeds = store.feeds();
+    let known = |name: &String| feeds.iter().any(|f| f.id == *name);
+    if let Some(name) = options.names.iter().find(|name| !known(name)) {
+        let names: Vec<&str> = feeds.iter().map(|f| f.id.as_str()).collect();
+        return Err(format!(
+            "there is no download {name}, only {}",
+            names.join(", ")
+        ));
+    }
+    let chosen = feeds.iter().filter(|f| {
+        if options.names.is_empty() {
+            f.on
+        } else {
+            options.names.contains(&f.id)
+        }
+    });
+    let https = Https::new()?;
+    let now = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |t| t.as_secs() as i64)
+    };
+    let mut wrong = Vec::new();
+    for feed in chosen {
+        let done = store.begin(&feed.id, now()).and_then(|want| {
+            let answer = https.get(&want);
+            store.finish(&feed.id, now(), answer)
+        });
+        if let Err(why) = done {
+            wrong.push(format!("{}: {why}", feed.id));
+        }
+        let standing = store.standing(&feed.id);
+        if let Some(good) = standing.good {
+            println!(
+                "{} | {} records, {} skipped | {} | {}",
+                feed.id,
+                standing.count,
+                standing.skipped,
+                utc(good as f64),
+                store.path(&feed.id).display()
+            );
+            if !feed.credit.is_empty() {
+                println!("  {}", feed.credit);
+            }
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("\n"))
+    }
+}
+
+/// The built page: next to this program, or where a checkout builds it.
+fn usual_page() -> PathBuf {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("page")));
+    beside
+        .filter(|page| page.join("index.html").is_file())
+        .unwrap_or_else(|| "dist".into())
+}
+
+/// Serve the page to a browser on this computer, until stopped.
+pub fn app(args: &[String]) -> Result<(), String> {
+    let options = options(args, &["--data", "--page", "--watch", "--port"])?;
+    if !options.names.is_empty() {
+        return Err(USAGE.into());
+    }
+    let keeper = Keeper::start(store(options.data)?, options.watch, Https::new()?, None)?;
+    let page = options.page.unwrap_or_else(usual_page);
+    let app = App::start(keeper, &page, options.port.unwrap_or(PORT))?;
+    println!("Open http://{} in a browser. Ctrl+C stops it.", app.addr());
+    loop {
+        std::thread::park();
+    }
+}

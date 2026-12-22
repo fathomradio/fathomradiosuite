@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/fathomsatellite-core", "crates/fathomsatellite-cli", "crates/fathomsatellite-web"]
+members = ["crates/fathomsatellite-core", "crates/fathomsatellite-cli", "crates/fathomsatellite-fetch", "crates/fathomsatellite-web"]
 resolver = "2"
 
 [workspace.package]
@@ -13,4 +13,5 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e" }
+fathom-pairing = { git = "https://github.com/fathomradio/fathom", rev = "5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e" }

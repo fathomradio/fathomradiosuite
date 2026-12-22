@@ -2,7 +2,9 @@ import { parseLocator } from "@fathom/map"
 import { type Partner, type Plan, type Shared } from "./partners.ts"
 import { passKey, type Pass, type Position } from "./passes.ts"
 import type { Source, SourceReport } from "./sources.ts"
-import init, { Catalog } from "./pkg/fathomsatellite_web.js"
+import { fallbackIds, feedName, type Kept, type Status } from "./remote.ts"
+import type { Transmitter } from "./transmitters.ts"
+import init, { Catalog, transmitters } from "./pkg/fathomsatellite_web.js"
 
 export { Catalog, init }
 
@@ -11,9 +13,25 @@ export interface Contents { satellites: Satellite[]; problems: string[]; sources
 export type Observer = [lat: number, lon: number, heightM: number, maskDeg: number]
 export interface Found { passes: Pass[]; warnings: string[] }
 
-/** Every source that is on, in one catalog. */
-export function openSources(sources: readonly Source[]): Catalog {
+/** The published transmitters in the downloaded files that are on. */
+export function openTransmitters(status: Status | null, files: ReadonlyMap<string, Kept>): Transmitter[] {
+  return (status?.feeds ?? []).filter(f => f.on && f.holds === "transmitters").flatMap(f => {
+    const text = files.get(f.id)?.text
+    const read = text === undefined ? {} : JSON.parse(transmitters(text)) as { transmitters?: Transmitter[] }
+    return read.transmitters ?? []
+  })
+}
+
+/** Every source that is on, in one catalog: the operator's own and what was downloaded. */
+export function openSources(sources: readonly Source[], status: Status | null, files: ReadonlyMap<string, Kept>, known: readonly Transmitter[]): Catalog {
   const catalog = Catalog.empty()
+  for (const f of status?.feeds ?? []) {
+    const kept = files.get(f.id)
+    if (!kept || !f.on || f.holds === "transmitters") continue
+    const name = feedName(f, sources)
+    if (f.holds === "fallback") catalog.addFallback(name, kept.text, kept.good, Float64Array.from(fallbackIds(known)))
+    else catalog.add(name, kept.text, kept.good, false)
+  }
   for (const s of sources) if (s.on) catalog.add(s.name, s.text, s.imported, s.first)
   return catalog
 }

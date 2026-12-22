@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSatellite" height="56"></h1>
 
-Predict satellite passes from orbital elements you supply, and check the received frequency of a pass. Everything runs offline. Live tracking and radio control are planned.
+Predict satellite passes and check the received frequency of a pass. Orbital elements and transmitter data come from files of yours, or are downloaded when you ask. Everything else runs offline. Live tracking and radio control are planned.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -29,7 +29,7 @@ ISS (ZARYA) 25544 | 1 passes
   AOS 2008-09-21T23:17:33Z az 216 | max 2008-09-21T23:20:24Z el 49.0 az 140 | LOS 2008-09-21T23:23:16Z az 064
 ```
 
-The arguments are the elements file, the observer's latitude, longitude and height in metres, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the centre of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text or, with a `.json` name, OMM JSON. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. Nothing is downloaded. You choose when elements are refreshed.
+The arguments are the elements file, the observer's latitude, longitude and height in metres, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the centre of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text, OMM JSON or OMM CSV. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. This command downloads nothing. You choose when elements are refreshed.
 
 Add `--publish` to send each pass to `fathom-stationd` (default `127.0.0.1:7311`, loopback only) for FathomMap. Each pass becomes a station API 1.5 `map_observation` on the `satellite` layer, marked as a prediction. It is placed at the point below the satellite at maximum elevation, at that time, with the ground track from acquisition to loss and the footprint where the satellite is above the horizon at that moment. A 1.4 station shows only the point. The pass is keyed by catalog number and acquisition second, so publishing the same search again replaces it. With no station running, the output ends with `not published:` and the reason. Publishing never tunes, points or keys anything. Building the CLI needs read access to the [Fathom foundation](https://github.com/fathomradio/fathom) for `fathom-ipc`.
 
@@ -128,7 +128,7 @@ ISS (ZARYA) 25544 rises in 5 min, 2008-09-21T20:51:12-04:00 266 W, peaks 22 degr
 ISS (ZARYA) 25544 has set 2008-09-21T21:00:35-04:00 049 NE
 ```
 
-`--test` runs through a stretch of time at once. Leave it out and `watch` keeps running by your computer's clock until you stop it with Ctrl+C. `--lead` sets how many minutes ahead it speaks up. `--run notify-send` also shows each line as a desktop notification on Linux; any program that takes the line as its one argument works. `--publish` also tells `fathom-stationd` every 15 seconds which satellites are above your horizon, so FathomMap can show them and FathomLogger can offer the name for a contact. Each pass is announced once. Put newer elements in the file and `watch` uses them without a restart. It never downloads elements, and it never tunes or points anything.
+`--test` runs through a stretch of time at once. Leave it out and `watch` keeps running by your computer's clock until you stop it with Ctrl+C. `--lead` sets how many minutes ahead it speaks up. `--run notify-send` also shows each line as a desktop notification on Linux; any program that takes the line as its one argument works. `--publish` also tells `fathom-stationd` every 15 seconds which satellites are above your horizon, so FathomMap can show them and FathomLogger can offer the name for a contact. Each pass is announced once. Put newer elements in the file and `watch` uses them without a restart. `watch` never downloads elements, and it never tunes or points anything.
 
 ### Plan a rotator route
 
@@ -177,6 +177,25 @@ Plan only: nothing is sent to a rotator.
 
 The planner tries the plain route, the flipped one and one that goes over the top through a high pass, fits each to the azimuth range with the fewest unwinds, and keeps the one that loses pointing for the least time. It reports unwinds, azimuths the rotator cannot reach, elevation outside its range and, with `--az-rate` or `--el-rate`, moves faster than the rotator turns. `--step` sets the spacing in seconds (60 by default); an unwind is placed at the first step past the stop. This is a plan only: the station owner checks cable wrap, end stops and slew limits and decides whether anything moves.
 
+### Download elements and transmitter data
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- fetch
+```
+
+This is one of the two commands that use the network; the other is `app` below. It asks once for each list that is on, and prints how many records each holds, when it was found up to date, and the file it is kept in. Give that file to `passes`, `next` or `watch`.
+
+| Name | What it is | At first |
+| --- | --- | --- |
+| `celestrak` | Amateur satellites from CelesTrak | on |
+| `amsat` | Amateur satellites from AMSAT | off |
+| `satnogs-elements` | A long list from SatNOGS DB, used only for satellites that the others lack | on |
+| `satnogs-transmitters` | Active transmitters from SatNOGS DB | on |
+
+Name one to ask for only that, such as `fetch amsat`. `--data` keeps the files in another folder. SatNOGS DB is the work of volunteers and is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+These sites serve everyone for free, so the rules are strict. No list is asked for again within 2 hours of an answer. When a site refuses, fails or says that a file moved, nothing asks it again until you do. A file that cannot be used never replaces the last good one. A request holds the address of the file and no more: not your location, your call or what you do with the data.
+
 ## App view
 
 The app view shows the same predictions in a window: the next passes in order, the selected pass on [FathomMap](https://github.com/fathomradio/fathom/tree/main/packages/map) with its ground track, a sky chart, and where the satellite is now. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
@@ -186,16 +205,20 @@ npm run foundation   # checks out the pinned map, theme and UI packages
 npm ci
 npm run wasm         # builds the predictions for the browser
 npm run build
-npm run preview      # http://127.0.0.1:43121, this computer only
+cargo run --locked -q -p fathomsatellite-cli -- app      # http://127.0.0.1:43121, this computer only
 ```
 
-Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
+Enter your grid, then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
+
+**Downloads** asks for the lists above when you press **Refresh all now**, or once a day after you turn that on. It is off at first. Each list shows how many records it holds, how old they are, how many are used, and what went wrong. Everything downloaded is kept, so the page works without a network. **Add an address** adds a list of your own from an `https` address, with a name and password or a token if it needs one. The login is kept in a file that only your account can read, is sent only to that address, and is never shown again. Start `app` with `--watch my.tle` to use a file on this computer and read it again whenever it changes.
+
+**Transmitters** beside the selected pass lists what the satellite is published to send and hear. **Listen** fills in the downlink, at the middle of a passband. The uplinks are for reading only. **What it offers** keeps only satellites with an FM, linear, digital or SSTV transmitter, with an uplink, or with a downlink that your receiver covers.
 
 **Announcements** under the list says when a pass is coming, when it rises when a partner has it too, and when it has set, for as long as the page is open. Choose how many minutes ahead, and whether it is shown, also spoken, or off. You can change the wording: `{name} rises in {lead} in the {direction}` fills in the satellite, the lead and the direction. **Test** announces the selected pass. Only voices on this device are used, never ones that send the words to a service.
 
 The timeline above the map shows the next 24 hours. A taller bar means a higher peak, and passes that overlap are on separate rows. The selected pass has a countdown, its elevation over time, the age of its elements, and the satellite's range, speed and heading. Enter a downlink in MHz to see where you would hear it now. It is kept for each satellite.
 
-**Elements** lists what you opened. Open more files or paste elements, and switch each source on or off. Opening a file with the same name replaces the old one. When two sources have the same satellite, the newest elements are used, unless you mark a source to be used even when others are newer.
+**Elements** lists what you opened. Open more files or paste elements, and switch each source on or off. Opening a file with the same name replaces the old one. When two sources have the same satellite, the newest elements are used, unless you mark a source to be used even when others are newer. **Edit its elements** beside the selected pass puts the elements of that satellite into the box, and what you save is used first.
 
 **Partners** plans passes with other stations. Add one on each line, such as `K1ABC FN31pr 120 ft 5° evenings`: call and grid, then height, lowest elevation and notes if you like. A line with a call you already have updates it. Passes that you share for long enough are marked in the list and on the timeline, and the selected pass shows from when to when. A partner too far away for a satellite's orbit is marked as such. You can have shared passes selected first, or show only those. **Copy my details** gives you a line to send. Partners stay in the browser on this device.
 

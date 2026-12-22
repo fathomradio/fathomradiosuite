@@ -1,16 +1,18 @@
 import { Button } from "@fathom/ui"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { Source, SourceReport } from "./sources.ts"
 
 const days = (seconds: number) => (seconds / 86400).toFixed(1)
 
 /** Every source of orbital elements, with its age and what is used of it. */
-export function Sources({ sources, reports, now, field, onChange, onPaste }: {
+export function Sources({ sources, reports, now, field, edit, onChange, onPaste }: {
   sources: readonly Source[]
   /** By source name. A source that is off has none. */
   reports: ReadonlyMap<string, SourceReport>
   now: number
   field: string
+  /** Elements to edit, put into the box below. A new object each time. */
+  edit: { name: string; text: string } | null
   onChange: (next: Source[]) => void
   /** Returns why the text was not used, or an empty string. */
   onPaste: (name: string, text: string) => string
@@ -18,9 +20,21 @@ export function Sources({ sources, reports, now, field, onChange, onPaste }: {
   const [name, setName] = useState("")
   const [text, setText] = useState("")
   const [said, setSaid] = useState("")
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!edit) return
+    setName(edit.name)
+    setText(edit.text)
+    setSaid("")
+    setOpen(true)
+    // After the panel has opened.
+    const timer = setTimeout(() => box.current?.focus())
+    return () => clearTimeout(timer)
+  }, [edit])
   const change = (which: string, next: Source | null) => onChange(sources.flatMap(s => s.name !== which ? [s] : next ? [next] : []))
   return (
-    <details className="max-h-80 shrink-0 overflow-y-auto text-sm">
+    <details className="max-h-96 shrink-0 overflow-y-auto text-sm" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
       <summary>Elements ({sources.filter(s => s.on).length})</summary>
       <ul>
         {sources.map(s => {
@@ -32,6 +46,7 @@ export function Sources({ sources, reports, now, field, onChange, onPaste }: {
                   <input type="checkbox" checked={s.on} onChange={e => change(s.name, { ...s, on: e.target.checked })} />
                   <span className="min-w-0 break-words font-medium">{s.name}</span>
                 </label>
+                {s.text.length <= 20000 && <Button size="sm" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => { setName(s.name); setText(s.text) }}>Edit</Button>}
                 <Button size="sm" variant="ghost" aria-label={`Remove ${s.name}`} onClick={() => change(s.name, null)}>Remove</Button>
               </div>
               <p className="text-xs text-muted">
@@ -45,8 +60,8 @@ export function Sources({ sources, reports, now, field, onChange, onPaste }: {
           )
         })}
       </ul>
-      <label className="flex flex-col gap-1 py-1 text-xs text-muted">Paste elements (TLE or OMM JSON)
-        <textarea rows={3} className="rounded-md border border-line bg-abyss px-2 py-1 font-mono text-xs" value={text} spellCheck={false} onChange={e => setText(e.target.value)} />
+      <label className="flex flex-col gap-1 py-1 text-xs text-muted">Paste or edit elements (TLE, OMM JSON or OMM CSV)
+        <textarea ref={box} rows={text.includes("\n") ? 8 : 3} className="rounded-md border border-line bg-abyss px-2 py-1 font-mono text-xs" value={text} spellCheck={false} onChange={e => setText(e.target.value)} />
       </label>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">Name (optional)
@@ -59,7 +74,7 @@ export function Sources({ sources, reports, now, field, onChange, onPaste }: {
             setText("")
             setName("")
           }
-        }}>Add elements</Button>
+        }}>{sources.some(s => s.name === name.trim()) ? "Save elements" : "Add elements"}</Button>
       </div>
       {said && <p role="alert" className="py-1 text-amber">{said}</p>}
       <p className="py-1 text-xs text-muted">When sources have the same satellite, the newest elements are used.</p>

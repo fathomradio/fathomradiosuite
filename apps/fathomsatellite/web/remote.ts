@@ -1,0 +1,100 @@
+// Downloads made by the local app, `fathomsatellite app`. The page itself
+// never asks another site. No DOM here.
+import type { Source } from "./sources.ts"
+import type { Transmitter } from "./transmitters.ts"
+
+export interface Feed {
+  id: string
+  name: string
+  from: string
+  holds: "elements" | "fallback" | "transmitters"
+  on: boolean
+  credit: string
+  login: boolean
+  own: boolean
+  /** A file on this computer that is read again when it changes. */
+  local: boolean
+  busy: boolean
+  /** Seconds until it may be asked for again. */
+  wait: number
+  good: number | null
+  count: number
+  skipped: number
+  error: string | null
+  halted: boolean
+  version: number
+}
+export interface Status { daily: boolean; feeds: Feed[] }
+
+export type Login = { password: { user: string; password: string } } | { token: { token: string } }
+export type Ask =
+  | { do: "daily"; on: boolean }
+  | { do: "switch"; id: string; on: boolean }
+  | { do: "refresh"; id: string | null }
+  | { do: "add"; feed: { name: string; url: string; login: Login | null } }
+  | { do: "remove"; id: string }
+
+/** A kept file, and which one it is. */
+export interface Kept { version: number; good: number; text: string }
+
+const answered = async (reply: Response): Promise<unknown> => {
+  if (!reply.headers.get("content-type")?.startsWith("application/json")) throw new Error("not the local app")
+  const v = await reply.json() as unknown
+  if (!reply.ok) throw new Error((v as { error?: string }).error ?? "The local app could not do this")
+  return v
+}
+
+/** What the local app says. Null when this page is not served by it. */
+export async function status(get: typeof fetch = fetch): Promise<Status | null> {
+  const reply = await get("data/status")
+  if (!reply.headers.get("content-type")?.startsWith("application/json")) return null
+  return await answered(reply) as Status
+}
+
+/** Ask the local app for something. Throws with its reason when it does not. */
+export async function ask(what: Ask, get: typeof fetch = fetch): Promise<Status> {
+  return await answered(await get("data/do", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what) })) as Status
+}
+
+/** The files of `now`, reading only those that changed. The same map when none did. */
+export async function files(now: Status, old: ReadonlyMap<string, Kept>, get: typeof fetch = fetch): Promise<ReadonlyMap<string, Kept>> {
+  const next = new Map<string, Kept>()
+  let changed = false
+  for (const f of now.feeds) {
+    const have = old.get(f.id)
+    if (f.good === null) continue
+    if (have?.version === f.version) {
+      next.set(f.id, have)
+      continue
+    }
+    const reply = await get(`data/file/${encodeURIComponent(f.id)}`)
+    if (reply.ok) {
+      next.set(f.id, { version: f.version, good: f.good, text: await reply.text() })
+      changed = true
+    } else if (have) next.set(f.id, have)
+  }
+  return changed || next.size !== old.size ? next : old
+}
+
+/** The name of a feed among the operator's own sources, which keep theirs. */
+export const feedName = (feed: Pick<Feed, "name">, own: readonly Source[]) => own.some(s => s.name === feed.name) ? `${feed.name} (downloaded)` : feed.name
+
+/** Satellites worth taking from the fallback list, which has very many others. */
+export const fallbackIds = (all: readonly Transmitter[]) => [...new Set(all.filter(t => t.amateur).map(t => t.satellite))]
+
+/** `5 min`, `3 h`, `2 days`. */
+export function ago(seconds: number): string {
+  const s = Math.max(0, seconds)
+  if (s < 90) return "a moment"
+  if (s < 5400) return `${Math.round(s / 60)} min`
+  return s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`
+}
+
+/** How a feed stands, in one or two short sentences. */
+export function standing(feed: Feed, now: number): string {
+  const what = `${feed.holds === "transmitters" ? "transmitter" : "satellite"}${feed.count === 1 ? "" : "s"}`
+  const have = feed.good === null ? (feed.local ? "Nothing read yet" : "Not downloaded yet")
+    : `${feed.count} ${what}, ${feed.local ? "read" : "up to date"} ${ago(now - feed.good)} ago${feed.skipped ? `, ${feed.skipped} skipped` : ""}`
+  if (feed.busy) return `${have}. Asking now`
+  return feed.wait > 0 ? `${have}. Can be asked again in ${ago(feed.wait)}` : have
+}

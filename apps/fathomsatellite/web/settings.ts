@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 import { checkPartner, MAX_PARTNERS, type Partner, type Pick } from "./partners.ts"
+import { ANY, parseWish, type Wish } from "./transmitters.ts"
 import { DEFAULT_PANELS, DEFAULT_ROWS, parsePanels, parseRows, type Panels, type Row } from "./layout.ts"
 import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
 
@@ -11,6 +12,8 @@ export interface Settings {
   minPeak: number
   favourites: number[]
   onlyFavourites: boolean
+  /** What a satellite must offer to be searched. */
+  wish: Wish
   localTime: boolean
   /** The downlink the operator listens to on each satellite, Hz, by catalog number. */
   downlinks: Record<string, number>
@@ -34,7 +37,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
+  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, localTime: false,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
   twilight: 6, onlyByEye: false, rows: DEFAULT_ROWS, panels: DEFAULT_PANELS,
@@ -62,6 +65,7 @@ export function parseSettings(text: string | null): Settings {
     minPeak: within(v.minPeak, 0, 90, DEFAULTS.minPeak),
     favourites: Array.isArray(v.favourites) ? v.favourites.filter(Number.isSafeInteger) : [],
     onlyFavourites: v.onlyFavourites === true,
+    wish: parseWish(v.wish),
     localTime: v.localTime === true,
     downlinks: Object.fromEntries(Object.entries(v.downlinks && typeof v.downlinks === "object" ? v.downlinks : {})
       .filter(([id, hz]) => /^\d+$/.test(id) && typeof hz === "number" && hz >= MIN_HZ && hz <= MAX_HZ)) as Record<string, number>,

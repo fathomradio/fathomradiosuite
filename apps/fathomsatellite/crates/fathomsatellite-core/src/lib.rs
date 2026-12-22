@@ -16,12 +16,13 @@ mod route;
 mod sun;
 mod track;
 mod tracking;
+mod transmitters;
 mod tuning;
 mod watch;
 
 pub use elements::{
-    import_omm_json, import_tle, ContentDigest, ElementSet, Freshness, FreshnessPolicy, Import,
-    ImportError,
+    import_elements, import_omm_csv, import_omm_json, import_tle, ContentDigest, ElementSet,
+    Freshness, FreshnessPolicy, Import, ImportError,
 };
 pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
 pub use handoff::{ContactDraft, ContactHandoff, HandoffError, HandoffQueue};
@@ -43,6 +44,7 @@ pub use tracking::{
     Approval, ArmError, Conditions, Lease, Limits, ReceiveTracker, Request, StopReason, TrackPhase,
     TrackerConfig,
 };
+pub use transmitters::{import_transmitters, Band, Kind, Transmitter, Transmitters};
 pub use tuning::{
     heard_hz, sent_hz, Calibration, DopplerOptions, DopplerPoint, Strategy, Transponder,
     TuningError,

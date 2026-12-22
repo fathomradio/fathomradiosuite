@@ -37,10 +37,10 @@ export function parseSources(text: string | null): Source[] {
   } catch { return [] }
 }
 
-/** `sources` with `next` added, or in place of the one with its name, whose choices stay. */
-export function withSource(sources: readonly Source[], next: Pick<Source, "name" | "text" | "imported">): Source[] {
+/** `sources` with `next` added, or in place of the one with its name, whose choices stay. `first` is for a new one. */
+export function withSource(sources: readonly Source[], next: Pick<Source, "name" | "text" | "imported">, first = false): Source[] {
   if (sources.some(s => s.name === next.name)) return sources.map(s => s.name === next.name ? { ...s, ...next } : s)
-  return [...sources, { ...next, on: true, first: false }]
+  return [...sources, { ...next, on: true, first }]
 }
 
 /** A name for pasted elements that no source has yet. */

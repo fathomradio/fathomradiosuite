@@ -1,6 +1,6 @@
 # FathomSatellite architecture
 
-FathomSatellite owns orbital predictions and pass operation. A portable operator can plan from saved data without connecting to a station. The preview accepts a supplied visibility interval and radial speed. Pass prediction imports elements the operator supplies and propagates them offline.
+FathomSatellite owns orbital predictions and pass operation. A portable operator can plan from saved data without connecting to a station. The preview accepts a supplied visibility interval and radial speed. Pass prediction imports elements from the operator's files or from downloads the operator asked for, and propagates them offline.
 
 ## Implemented boundary
 
@@ -18,18 +18,34 @@ Positive range rate means increasing distance. The preview computes the first-or
 ## Pass prediction
 
 ```text
-TLE or OMM text -> import_tle / import_omm_json -> ElementSet (source, import time, epoch)
+TLE or OMM text -> import_elements -> ElementSet (source, import time, epoch)
                                                    |
 Observer (WGS84, mask) + UTC window -> Predictor::passes -> PassSearch (passes, warnings)
 ```
 
-- **Import.** TLE checksums are verified and OMM uses the CCSDS JSON keys. A bad record is reported with its line or record number, and the remaining records are kept. Each set records the operator's source label and the caller-supplied import time. Each set also keeps a SHA-256 digest of its normalized record, which ignores the label and import time, so a store can recognize a repeated set. TLE and OMM records are normalized separately (see `ContentDigest`), so the same orbit in both formats has two digests.
+- **Import.** TLE checksums are verified and OMM uses the CCSDS keys, as JSON or as CSV. `import_elements` tells the forms apart by how the text begins, and also reads a JSON list of TLE sets. A bad record is reported with its line or record number, and the remaining records are kept. Each set records the operator's source label and the caller-supplied import time. Each set also keeps a SHA-256 digest of its normalized record, which ignores the label and import time, so a store can recognize a repeated set. TLE and OMM records are normalized separately (see `ContentDigest`), so the same orbit in both formats has two digests.
 - **Propagation.** The [`sgp4`](https://crates.io/crates/sgp4) crate (MIT) runs in AFSPC compatibility mode with WGS72 constants. Published mean elements are fitted with that model. Output is TEME in km and km/s. Tests run every published verification case from Vallado et al., "Revisiting Spacetrack Report #3" (AIAA 2006-6753), and match to 1 cm. One case differs between the two SGP4 modes and is compared with the reference C++ code in AFSPC mode. Pass times agree with Skyfield within 0.2 s for LEO and Molniya orbits. The [reference data](../crates/fathomsatellite-core/tests/data/README.md) lists sources. A propagation failure is an error and never falls back to an earlier position.
 - **Frames.** TEME is rotated to Earth-fixed coordinates with the IAU 1982 GMST, tested against Vallado's example 3-5. The rotation also corrects velocity for Earth's rotation. Polar motion and UT1−UTC are ignored. The observer is WGS84 geodetic. Range rate is positive when the satellite recedes.
 - **Search.** Elevation is sampled every 20 s, and mask crossings are refined by bisection to 10 ms. The peak is found by golden-section search. Local maxima just below the mask are checked again, so a grazing pass between samples is still found. A pass already above the mask when the window opens is `AlreadyVisible`. A pass still above it when the window closes is `StillVisible`. An empty result means no pass.
 - **Warnings.** Elements up to 3 days old are fresh, 3 to 14 days are aging, and older sets are stale. An epoch more than a day in the future is flagged, because it suggests a wrong clock or wrong data. An unknown clock, or one less accurate than 1 s, is flagged too.
 - **Tracks and alerts.** `Predictor::ground_track` gives the WGS84 point below the satellite at fixed steps. `split_at_antimeridian` cuts lines where they cross ±180°, interpolating the crossing latitude. `Footprint` is the area that sees the satellite above a mask, on a sphere of mean Earth radius, and says when it covers a pole. `AlertBook` keeps one AOS and one LOS alert per pass, keyed by the caller's observer label, catalog ID and kind, never by coordinates. A repeated search adds nothing. New elements move a pass's alerts or withdraw them when the pass is gone. `PassWatch` is for a program that keeps running: given the time, it returns the alerts that have fallen due. It searches 12 hours either side of now every 10 minutes, so a pass is judged by its true peak even when the watch starts halfway through it. Each pass gives one alert of each kind, also when new elements move it by up to 5 minutes or the clock is corrected, and an alert more than a minute late for the end of a pass is dropped. Map display is in the app view.
-- **App view.** `fathomsatellite-web` is the same library built for WebAssembly, with JSON in and out. `Catalog` holds the imported elements and gives the passes of one satellite, each with its sky path and ground track, and a satellite's position at one time. The page in `web/` searches satellites a little at a time, from two hours back so a pass under way keeps its true rise, and again every half hour. `web/passes.ts` decides what to list, say and draw, without the DOM or a clock. Elements, grid and settings stay in the browser's storage, and the built page's content policy allows no other host.
+- **App view.** `fathomsatellite-web` is the same library built for WebAssembly, with JSON in and out. `Catalog` holds the imported elements and gives the passes of one satellite, each with its sky path and ground track, and a satellite's position at one time. The page in `web/` searches satellites a little at a time, from two hours back so a pass under way keeps its true rise, and again every half hour. `web/passes.ts` decides what to list, say and draw, without the DOM or a clock. Elements, grid and settings stay in the browser's storage, and the built page's content policy allows no other host. It gets downloads from the program that serves it, described next.
+
+## Downloads
+
+```text
+site --https--> Https -> Store (rules, last good file) -> Keeper (one thread) -> App (loopback) -> page
+                         downloads.json, <feed>.txt       watched local files
+```
+
+`fathomsatellite-fetch` is the only crate that uses the network. The page cannot, and the core has no I/O.
+
+- **When.** Nothing is asked for until the operator presses a button, runs `fetch`, adds an address or turns on daily refresh. Automatic requests are a day apart. No feed is asked for within 2 hours of an answer, whoever asks and also after a restart, because the time is written down before the request is made. Any answer but a good file, "not changed" included as good, halts the site: no feed of that host is asked for automatically until the operator asks and it works. When no site was reached at all, the next automatic try is an hour later.
+- **What is sent.** `Host`, `Accept`, `Accept-Encoding`, a fixed `User-Agent`, and `If-None-Match` and `If-Modified-Since` from the last answer. `Authorization` goes only to the address that the operator gave it for. Moves are reported and never followed. Only `https` is used, with the certificates the computer trusts, and at most 32 MB are read.
+- **What is kept.** The last good file of each feed. A new one replaces it in one step, and only when it holds at least one record that can be used. `downloads.json` holds the settings, times, counts and logins, and only the operator's account can read it. One program uses a folder at a time.
+- **The local page server.** It listens on 127.0.0.1 only and answers requests that name that address. A request from another page is refused by its `Origin`, and changes must be JSON from the page itself. It serves files from the page's folder only. Logins are never given to the page.
+- **Merging.** For each satellite, elements marked by the operator come first, then the newest from any list, then the fallback list. The fallback is used only for satellites with an amateur transmitter and elements at most 30 days old, because it holds many others.
+- **Transmitters.** `import_transmitters` keeps active entries with a believable frequency and sorts them into FM, linear, digital, SSTV and CW. They are nominal frequencies at the satellite. An uplink from this data is shown and never used as a command.
 
 ## Doppler and transponder preview
 
@@ -45,7 +61,7 @@ Observer (WGS84, mask) + UTC window -> Predictor::passes -> PassSearch (passes, 
 
 | Component | Input and output | Failure behavior |
 | --- | --- | --- |
-| Element store | Import TLE or OMM locally. Index by catalog ID, epoch, provenance and content digest. Retain the last valid set. | Reject corrupt or inconsistent records. Mark stale epochs. Refresh only on request. |
+| Element store | Import TLE or OMM locally. Index by catalog ID, epoch, provenance and content digest. Retain the last valid set. | Reject corrupt or inconsistent records. Mark stale epochs. Refresh only on request, or daily once the operator turns that on. |
 | Propagator | Convert elements and UTC into position and velocity with a reviewed SGP4 implementation. Declare reference frame, units and time scale at every boundary. | Report unsupported elements and propagation errors. Never substitute a previous position silently. |
 | Observer and pass planner | Use WGS84 latitude, longitude and height, horizon mask and observer velocity to derive azimuth, elevation, range and range rate. Refine threshold crossings and peak elevation. | Represent no pass, already visible and still visible at the end of the search separately. Recompute on observer or clock changes. |
 | Views and alerts | Send timestamped ground tracks and footprints to FathomMap. Offer a keyboard-accessible UTC list, local-time display and alerts keyed by observer, catalog ID and pass. | Keep the list usable without map data. Invalidate obsolete alerts after element changes. Keep exact observer coordinates private. |

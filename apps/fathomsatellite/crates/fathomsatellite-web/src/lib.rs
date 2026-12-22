@@ -5,12 +5,16 @@
 //! equipment. Times are UTC Unix seconds.
 
 use fathomsatellite_core::{
-    geodetic, ground_distance_km, import_omm_json, import_tle, look, sun_look, ElementSet,
+    geodetic, ground_distance_km, import_elements, import_transmitters, look, sun_look, ElementSet,
     Footprint, GroundPoint, Observer, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions,
     SubPoint, Sunlight, Warning,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// A fallback list also holds satellites that nobody follows any more. Older
+/// elements than this say nothing useful, in days at the time of import.
+const FALLBACK_DAYS: f64 = 30.0;
 
 /// Points of a pass's ground track and sky path.
 const STEPS: f64 = 120.0;
@@ -29,11 +33,19 @@ struct Satellite {
     source: usize,
 }
 
+/// Which source wins when several have a satellite, before the age counts.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Rank {
+    /// Only for satellites that nothing else has.
+    Last,
+    Usual,
+    First,
+}
+
 /// What one source held.
 struct Read {
     name: String,
-    /// Its elements win over newer ones from sources without this.
-    first: bool,
+    rank: Rank,
     epochs: Vec<f64>,
 }
 
@@ -44,7 +56,7 @@ fn label(set: &ElementSet) -> String {
 
 #[wasm_bindgen]
 impl Catalog {
-    /// Read one source: TLE text, or OMM JSON when the text starts like JSON.
+    /// Read one source, in any form that `import_elements` knows.
     #[wasm_bindgen(constructor)]
     pub fn new(text: &str, imported_at: f64) -> Self {
         let mut catalog = Self::empty();
@@ -65,57 +77,22 @@ impl Catalog {
     /// listed by `contents`. When a satellite comes twice, a source marked
     /// `first` wins, and then the newest elements.
     pub fn add(&mut self, name: &str, text: &str, imported_at: f64, first: bool) {
-        let read = if text.trim_start().starts_with(['[', '{']) {
-            import_omm_json
-        } else {
-            import_tle
-        };
-        let import = read(text, name, imported_at as i64);
-        let many = !self.sources.is_empty();
-        let source = self.sources.len();
-        self.sources.push(Read {
-            name: name.to_owned(),
-            first,
-            epochs: Vec::new(),
-        });
-        let mut problems: Vec<String> = import.rejected.iter().map(ToString::to_string).collect();
-        let mut seen: Vec<(u64, f64)> = Vec::new();
-        for set in import.sets {
-            let satellite = label(&set);
-            let predictor = match Predictor::new(set) {
-                Ok(predictor) => predictor,
-                Err(err) => {
-                    problems.push(format!("{satellite}: {err}"));
-                    continue;
-                }
-            };
-            let (id, epoch) = (predictor.set().catalog_id(), predictor.set().epoch_unix());
-            match seen.iter_mut().find(|(other, _)| *other == id) {
-                Some((_, newest)) => *newest = newest.max(epoch),
-                None => seen.push((id, epoch)),
-            }
-            let new = Satellite { predictor, source };
-            match self.satellites.iter_mut().find(|s| s.id() == id) {
-                Some(old) => {
-                    let rank = |s: &Satellite| {
-                        (self.sources[s.source].first, s.predictor.set().epoch_unix())
-                    };
-                    if rank(old) < rank(&new) {
-                        *old = new;
-                    }
-                }
-                None => self.satellites.push(new),
-            }
-        }
-        self.sources[source].epochs = seen.into_iter().map(|(_, epoch)| epoch).collect();
-        // One source needs no name with its problems.
-        self.problems.extend(problems.into_iter().map(|p| {
-            if many {
-                format!("{name}: {p}")
-            } else {
-                p
-            }
-        }));
+        let rank = if first { Rank::First } else { Rank::Usual };
+        self.read(name, text, imported_at, rank, None);
+    }
+
+    /// Read a source that is used only for the satellites `ids`, and only
+    /// where no other source has them. The rest of it is not counted, nor are
+    /// elements more than 30 days old.
+    #[wasm_bindgen(js_name = addFallback)]
+    pub fn add_fallback(&mut self, name: &str, text: &str, imported_at: f64, ids: &[f64]) {
+        self.read(name, text, imported_at, Rank::Last, Some(ids));
+    }
+
+    /// The elements in use for one satellite as OMM JSON, or nothing.
+    pub fn record(&self, id: f64) -> String {
+        self.find(id)
+            .map_or_else(|_| String::new(), |p| p.set().to_omm_json())
     }
 
     /// `{satellites: [{id, name, epoch, source}], problems: [text],
@@ -193,6 +170,61 @@ impl Satellite {
 }
 
 impl Catalog {
+    fn read(&mut self, name: &str, text: &str, imported_at: f64, rank: Rank, ids: Option<&[f64]>) {
+        let import = import_elements(text, name, imported_at as i64);
+        let many = !self.sources.is_empty();
+        let source = self.sources.len();
+        self.sources.push(Read {
+            name: name.to_owned(),
+            rank,
+            epochs: Vec::new(),
+        });
+        let mut problems: Vec<String> = import.rejected.iter().map(ToString::to_string).collect();
+        let mut seen: Vec<(u64, f64)> = Vec::new();
+        for set in import.sets {
+            if let Some(ids) = ids {
+                let old = imported_at - set.epoch_unix() > FALLBACK_DAYS * 86_400.0;
+                if old || !ids.contains(&(set.catalog_id() as f64)) {
+                    continue;
+                }
+            }
+            let satellite = label(&set);
+            let predictor = match Predictor::new(set) {
+                Ok(predictor) => predictor,
+                Err(err) => {
+                    problems.push(format!("{satellite}: {err}"));
+                    continue;
+                }
+            };
+            let (id, epoch) = (predictor.set().catalog_id(), predictor.set().epoch_unix());
+            match seen.iter_mut().find(|(other, _)| *other == id) {
+                Some((_, newest)) => *newest = newest.max(epoch),
+                None => seen.push((id, epoch)),
+            }
+            let new = Satellite { predictor, source };
+            match self.satellites.iter_mut().find(|s| s.id() == id) {
+                Some(old) => {
+                    let rank = |s: &Satellite| {
+                        (self.sources[s.source].rank, s.predictor.set().epoch_unix())
+                    };
+                    if rank(old) < rank(&new) {
+                        *old = new;
+                    }
+                }
+                None => self.satellites.push(new),
+            }
+        }
+        self.sources[source].epochs = seen.into_iter().map(|(_, epoch)| epoch).collect();
+        // One source needs no name with its problems.
+        self.problems.extend(problems.into_iter().map(|p| {
+            if many {
+                format!("{name}: {p}")
+            } else {
+                p
+            }
+        }));
+    }
+
     fn find(&self, id: f64) -> Result<&Predictor, String> {
         self.satellites
             .iter()
@@ -297,6 +329,20 @@ impl Catalog {
             "footprintKm": Footprint::new(&sub, 0.0, 8).radius_km,
         }))
     }
+}
+
+/// The active transmitters of a list: `{transmitters: [...], skipped}` or
+/// `{error}`.
+#[wasm_bindgen]
+pub fn transmitters(text: &str) -> String {
+    match import_transmitters(text) {
+        Ok(read) => {
+            let all: Vec<Value> = read.active.iter().map(|t| t.to_json()).collect();
+            json!({"transmitters": all, "skipped": read.skipped})
+        }
+        Err(error) => json!({ "error": error }),
+    }
+    .to_string()
 }
 
 /// Latitude, longitude, height in metres and mask in degrees.
@@ -532,5 +578,55 @@ mod tests {
             .unwrap()
             .starts_with("bad: "));
         assert_eq!(contents["sources"][1]["oldest"], Value::Null);
+    }
+
+    #[test]
+    fn a_fallback_fills_gaps_and_a_record_can_be_edited() {
+        let newer = ISS
+            .replace("08264.51782528", "08265.51782528")
+            .replace("2927\n", "2928\n");
+        for swap in [false, true] {
+            let mut catalog = Catalog::empty();
+            let add = |c: &mut Catalog, last: bool| {
+                if last {
+                    c.add_fallback("last", &newer, 0.0, &[25_544.0]);
+                } else {
+                    c.add("list", ISS, 0.0, false);
+                }
+            };
+            add(&mut catalog, swap);
+            add(&mut catalog, !swap);
+            let contents = parse(&catalog.contents());
+            assert_eq!(contents["satellites"][0]["source"], "list");
+        }
+        let mut catalog = Catalog::empty();
+        catalog.add_fallback("last", &newer, 0.0, &[1.0]);
+        assert_eq!(parse(&catalog.contents())["sources"][0]["read"], 0);
+        catalog.add_fallback("last", &newer, 0.0, &[25_544.0]);
+        assert_eq!(parse(&catalog.contents())["satellites"][0]["id"], 25_544);
+
+        let mut late = Catalog::empty();
+        late.add_fallback("last", &newer, 1_225_000_000.0, &[25_544.0]);
+        assert_eq!(parse(&late.contents())["satellites"], json!([]));
+
+        let record = catalog.record(25_544.0);
+        assert_eq!(catalog.record(1.0), "");
+        let edited = record.replace("ISS (ZARYA)", "Mine");
+        catalog.add("edited", &edited, 0.0, true);
+        let contents = parse(&catalog.contents());
+        assert_eq!(contents["satellites"][0]["name"], "Mine");
+        assert_eq!(contents["problems"], json!([]));
+    }
+
+    #[test]
+    fn transmitters_are_given_to_the_page() {
+        let list = json!([{
+            "norad_cat_id": 25_544, "status": "active", "type": "Transmitter",
+            "description": "Made up", "mode": "FM", "downlink_low": 145_800_000,
+        }]);
+        let read = parse(&transmitters(&list.to_string()));
+        assert_eq!(read["transmitters"][0]["kind"], "fm");
+        assert_eq!(read["skipped"], 0);
+        assert!(parse(&transmitters("no"))["error"].is_string());
     }
 }
