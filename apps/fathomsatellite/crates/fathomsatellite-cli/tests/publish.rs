@@ -125,3 +125,84 @@ fn a_public_station_address_is_refused() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("not loopback"));
 }
+
+/// A satellite that stays over one place is up for an observer below it for
+/// as long as the test runs, whatever the date.
+#[test]
+fn a_watch_publishes_what_is_up_now_and_nothing_for_the_far_side() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let omm = r#"[{"OBJECT_NAME":"TEST SAT (TS-1)","OBJECT_ID":"2020-001A","EPOCH":"2026-01-01T00:00:00","MEAN_MOTION":1.0027,"ECCENTRICITY":0.0002,"INCLINATION":0.05,"RA_OF_ASC_NODE":90.0,"ARG_OF_PERICENTER":10.0,"MEAN_ANOMALY":20.0,"EPHEMERIS_TYPE":0,"CLASSIFICATION_TYPE":"U","NORAD_CAT_ID":99001,"ELEMENT_SET_NO":999,"REV_AT_EPOCH":1,"BSTAR":0,"MEAN_MOTION_DOT":0,"MEAN_MOTION_DDOT":0}]"#;
+    let file = std::env::temp_dir().join(format!("fathomsatellite-up-{}.json", std::process::id()));
+    std::fs::write(&file, omm).unwrap();
+    let sets = fathomsatellite_core::import_omm_json(omm, "test", now as i64).sets;
+    let predictor = fathomsatellite_core::Predictor::new(sets[0].clone()).unwrap();
+    let below = predictor
+        .ground_track(now as f64, now as f64, 1.0)
+        .unwrap()
+        .remove(0)
+        .ground
+        .longitude_deg;
+
+    let watch = |longitude: f64| {
+        let (addr, rx) = fake_station();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+            .arg("watch")
+            .arg(&file)
+            .args(["0", &longitude.to_string(), "0", "--publish"])
+            .arg(addr.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let got = rx.recv_timeout(Duration::from_secs(4));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        got
+    };
+    let far = if below > 0.0 {
+        below - 180.0
+    } else {
+        below + 180.0
+    };
+    let (up, down) = thread::scope(|s| {
+        let up = s.spawn(|| watch(below));
+        let down = s.spawn(|| watch(far));
+        (up.join().unwrap(), down.join().unwrap())
+    });
+    std::fs::remove_file(&file).unwrap();
+    assert!(down.is_err(), "nothing is up there: {down:?}");
+    let (peer, got) = up.unwrap();
+    assert_eq!(peer, SuitePeer::FathomSatellite);
+    assert_eq!(got.len(), 1);
+    let sat = &got[0];
+    assert_eq!(
+        (sat.event_id.as_str(), sat.label.as_str()),
+        ("now:99001", "TEST SAT (TS-1)")
+    );
+    assert!(sat.predicted && sat.path.is_empty() && sat.problem().is_none());
+    assert!((sat.utc_ms.unwrap() / 1000 - now as i64).abs() < 30);
+    assert!(sat.footprint_km.unwrap() > 8_000.0);
+}
+
+#[test]
+fn a_rehearsed_watch_is_not_published() {
+    let out = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args([
+            "watch",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/iss-2008.tle"),
+            "41.5",
+            "-73",
+            "0",
+            "--publish",
+            "--test",
+            "1222038000",
+            "3",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("leave out --test"));
+}

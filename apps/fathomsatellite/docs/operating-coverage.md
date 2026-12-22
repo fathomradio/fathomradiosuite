@@ -29,7 +29,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **S013** Configure split and uplink tone on the intended VFO only. Support duplex satellite mode where available, restore prior state and avoid unsafe swaps while keyed.
 - [ ] **S014** Account for tuning latency with a half-second prediction, 1 kHz FM correction steps on the IC-9700, USB for FT modes and a 600 Hz CW beacon listening offset.
 - [ ] **S015** Coordinate permitted rotor following, receiver mode, decoder selection and receive-only pass recording at acquisition and loss. Distinguish packet BPSK from telemetry and keep uplink audio out.
-- [ ] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger.
+- [ ] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger. Progress: `watch --publish` tells the station which satellites are up. FathomLogger offers those names for a contact without replacing one, records satellite, uplink and downlink, and finds contacts by satellite. Open: frequencies of the pass, and a contact logged during a real one.
 
 ## Tracking details
 

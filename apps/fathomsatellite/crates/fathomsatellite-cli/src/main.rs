@@ -15,6 +15,7 @@ const USAGE: &str = "Usage:
       [--only CATALOG,CATALOG] [--min-peak DEG] [--limit N] [--utc-offset +HH:MM]
   fathomsatellite watch ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M [MASK_DEG] [--only CATALOG,CATALOG]
       [--min-peak DEG] [--lead MINUTES] [--utc-offset +HH:MM] [--run PROGRAM] [--test START_UNIX HOURS]
+      [--publish [127.0.0.1:7311]]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
       [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
@@ -31,6 +32,8 @@ watch keeps running and prints a line --lead minutes (default 5) before a
 pass starts and another as it ends. It reads ELEMENTS_FILE again when the
 file changes. --run also starts PROGRAM for each line, with the line as its
 one argument. --test prints the alerts for a past or future time at once.
+--publish tells fathom-stationd on loopback every 15 seconds which
+satellites are up, for the map and for a contact in the logger.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
 downlink high to low for an inverting transponder. --strategy keeps the
 frequency at the satellite fixed (default) or holds the ground downlink or
@@ -66,6 +69,24 @@ fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The address after `--publish`, or the station's usual one. Loopback only.
+fn station_address(
+    rest: &mut std::iter::Peekable<std::slice::Iter<'_, String>>,
+) -> Result<std::net::SocketAddr, String> {
+    let given = rest.next_if(|a| a.parse::<std::net::SocketAddr>().is_ok());
+    let addr = match (given, rest.peek()) {
+        (Some(a), _) => a.parse().expect("checked"),
+        (None, Some(a)) if !a.starts_with("--") => {
+            return Err(format!("--publish: {a} is not an address"))
+        }
+        _ => std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, fathom_ipc::DEFAULT_PORT)),
+    };
+    if !addr.ip().is_loopback() {
+        return Err(format!("--publish: {addr} is not loopback"));
+    }
+    Ok(addr)
+}
+
 fn passes(args: &[String]) -> Result<(), String> {
     let mut positional = Vec::new();
     let mut clock = None;
@@ -73,21 +94,7 @@ fn passes(args: &[String]) -> Result<(), String> {
     let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
         if arg == "--publish" {
-            let addr = match iter.peek() {
-                Some(a) if !a.starts_with("--") => {
-                    let a = iter.next().expect("peeked");
-                    a.parse::<std::net::SocketAddr>()
-                        .map_err(|_| format!("--publish: {a} is not an address"))?
-                }
-                _ => std::net::SocketAddr::from((
-                    std::net::Ipv4Addr::LOCALHOST,
-                    fathom_ipc::DEFAULT_PORT,
-                )),
-            };
-            if !addr.ip().is_loopback() {
-                return Err(format!("--publish: {addr} is not loopback"));
-            }
-            publish = Some(addr);
+            publish = Some(station_address(&mut iter)?);
         } else if arg == "--clock-uncertainty" {
             let value = iter.next().ok_or("--clock-uncertainty needs seconds")?;
             let seconds: f64 = value.parse().map_err(|_| "invalid clock uncertainty")?;
@@ -279,13 +286,18 @@ fn watch(args: &[String]) -> Result<(), String> {
     };
     let mut positional = Vec::new();
     let mut only: Option<Vec<u64>> = None;
+    let mut publish = None;
     let mut options = WatchOptions {
         lead_s: 300.0,
         min_peak_deg: 0.0,
     };
     let (mut offset, mut program, mut test) = (None, None, None);
-    let mut iter = args.iter();
+    let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
+        if arg == "--publish" {
+            publish = Some(station_address(&mut iter)?);
+            continue;
+        }
         let mut value = || {
             iter.next()
                 .map(String::as_str)
@@ -339,9 +351,17 @@ fn watch(args: &[String]) -> Result<(), String> {
     };
     let changed = || std::fs::metadata(file).and_then(|m| m.modified()).ok();
 
+    if test.is_some() && publish.is_some() {
+        return Err("--publish reports what is up now: leave out --test".into());
+    }
+
     let mut now = test.map_or_else(clock, |(start, _)| start);
     let mut seen = changed();
-    let mut watch = PassWatch::new(observer, options, read(now)?)?;
+    let sets = read(now)?;
+    let mut predictors = predictors(&sets);
+    let mut published = f64::NEG_INFINITY;
+    let mut said = String::new();
+    let mut watch = PassWatch::new(observer, options, sets)?;
     let mut failed: Vec<u64> = Vec::new();
     let mut warned: Vec<(u64, std::mem::Discriminant<Warning>)> = Vec::new();
     loop {
@@ -366,6 +386,23 @@ fn watch(args: &[String]) -> Result<(), String> {
                 failed.push(*id);
             }
         }
+        // The clock may be set back, so any jump publishes again.
+        if let Some(addr) = publish.filter(|_| (now - published).abs() >= PUBLISH_EVERY_S) {
+            published = now;
+            let up = up_now(&predictors, &observer, now);
+            if !up.is_empty() {
+                let note = publish_notices(addr, up).unwrap_or_else(|err| err);
+                // Only a change of fortune, not a line for every report.
+                let note = match note.starts_with("published") {
+                    true => format!("the station at {addr} hears which satellites are up"),
+                    false => note,
+                };
+                if note != said {
+                    eprintln!("{note}");
+                    said = note;
+                }
+            }
+        }
         if let Some((_, end)) = test {
             now += 1.0;
             if now >= end {
@@ -378,7 +415,10 @@ fn watch(args: &[String]) -> Result<(), String> {
         let latest = changed();
         if latest.is_some() && latest != seen {
             seen = latest;
-            match read(now).and_then(|sets| watch.set_elements(sets)) {
+            match read(now).and_then(|sets| {
+                let next = self::predictors(&sets);
+                watch.set_elements(sets).map(|()| predictors = next)
+            }) {
                 Ok(()) => {
                     eprintln!("{file}: read again");
                     warned.clear();
@@ -388,6 +428,47 @@ fn watch(args: &[String]) -> Result<(), String> {
             }
         }
     }
+}
+
+/// How often `watch --publish` reports the satellites that are up.
+const PUBLISH_EVERY_S: f64 = 15.0;
+
+/// A predictor for each set that has one. The watch names the others.
+fn predictors(sets: &[ElementSet]) -> Vec<Predictor> {
+    sets.iter()
+        .filter_map(|set| Predictor::new(set.clone()).ok())
+        .collect()
+}
+
+/// Where each satellite above the mask is at `utc`. The label is the plain
+/// name, and there is no path, which tells it from a predicted whole pass.
+fn up_now(predictors: &[Predictor], observer: &Observer, utc: f64) -> Vec<fathom_ipc::MapNotice> {
+    let up = |p: &&Predictor| {
+        p.look(observer, utc)
+            .is_ok_and(|look| look.elevation_deg >= observer.mask_deg)
+    };
+    predictors
+        .iter()
+        .filter(up)
+        .filter_map(|p| {
+            let sub = p.ground_track(utc, utc, 1.0).ok()?.into_iter().next()?;
+            let id = p.set().catalog_id();
+            let name = p.set().name().map(str::trim).filter(|n| !n.is_empty());
+            let radius = Footprint::new(&sub, 0.0, 8).radius_km;
+            Some(fathom_ipc::MapNotice {
+                event_id: format!("now:{id}"),
+                layer: "satellite".into(),
+                label: name.map_or_else(|| id.to_string(), str::to_owned),
+                utc_ms: Some((utc * 1000.0).round() as i64),
+                lat: Some(sub.ground.latitude_deg),
+                lon: Some(sub.ground.longitude_deg),
+                predicted: true,
+                footprint_km: (radius > 0.0).then_some(radius),
+                source: "fathomsatellite".into(),
+                ..fathom_ipc::MapNotice::default()
+            })
+        })
+        .collect()
 }
 
 /// Start `program` with `line` as its only argument. No shell is involved,

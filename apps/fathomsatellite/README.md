@@ -128,7 +128,7 @@ ISS (ZARYA) 25544 rises in 5 min, 2008-09-21T20:51:12-04:00 266 W, peaks 22 degr
 ISS (ZARYA) 25544 has set 2008-09-21T21:00:35-04:00 049 NE
 ```
 
-`--test` runs through a stretch of time at once. Leave it out and `watch` keeps running by your computer's clock until you stop it with Ctrl+C. `--lead` sets how many minutes ahead it speaks up. `--run notify-send` also shows each line as a desktop notification on Linux; any program that takes the line as its one argument works. Each pass is announced once. Put newer elements in the file and `watch` uses them without a restart. It never downloads elements, and it never tunes or points anything.
+`--test` runs through a stretch of time at once. Leave it out and `watch` keeps running by your computer's clock until you stop it with Ctrl+C. `--lead` sets how many minutes ahead it speaks up. `--run notify-send` also shows each line as a desktop notification on Linux; any program that takes the line as its one argument works. `--publish` also tells `fathom-stationd` every 15 seconds which satellites are above your horizon, so FathomMap can show them and FathomLogger can offer the name for a contact. Each pass is announced once. Put newer elements in the file and `watch` uses them without a restart. It never downloads elements, and it never tunes or points anything.
 
 ### Plan a rotator route
 
