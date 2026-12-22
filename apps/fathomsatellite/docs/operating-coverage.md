@@ -9,8 +9,8 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 ## Catalog and orbit sources
 
 - [ ] **S001** Maintain a searchable satellite list by name and catalog number. Filter by FM, linear, digital, SSTV, uplink availability, rig coverage and upcoming rise. Add, remove, clear or edit entries.
-- [ ] **S002** Merge amateur orbital elements and active transmitter data, with opt-in daily refresh, dated counts, manual overrides, source priorities and fallback for new satellites.
-- [ ] **S003** Import local files, remote URLs, pasted elements and manually edited records. Validate elements, enable or remove each source, show age and retain offline copies.
+- [ ] **S002** Merge amateur orbital elements and active transmitter data, with opt-in daily refresh, dated counts, manual overrides, source priorities and fallback for new satellites. Progress: several sources are merged by satellite, with one the operator puts first and otherwise the newest elements. Open: transmitter data, daily refresh and dated counts.
+- [ ] **S003** Import local files, remote URLs, pasted elements and manually edited records. Validate elements, enable or remove each source, show age and retain offline copies. Progress: local files and pasted elements are checked, switched on or off, removed, dated and kept offline. Open: URLs and editing one record.
 
 ## Tracking and shared passes
 
@@ -34,7 +34,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 ## Tracking details
 
 - [ ] **S017** Animate labeled spacecraft, shadow and selected state, corrected transmitter hover cards, past and future path styles, ten-minute annotations and partner markers. Progress: the sky chart marks the stretch that may be seen by eye, and partners are on the map. Open: the Earth's shadow and shaded satellites on the map, labels, hover cards and path styles.
-- [ ] **S018** Watch local element files, support manual and authenticated URL refresh, show counts and errors, prioritize operator overrides and use the secondary catalog last.
+- [ ] **S018** Watch local element files, support manual and authenticated URL refresh, show counts and errors, prioritize operator overrides and use the secondary catalog last. Progress: each source shows its counts and problems, and the operator's own elements can win over newer ones. Open: watched files, URL refresh and a secondary catalog.
 - [ ] **S019** Provide a test announcement through the event log, speech and authorized push channels. Apply mute and offline policy to upcoming, rise and mutual-pass alerts. Progress: a test announces the selected pass as set up, and the page lists what it has said. Everything works offline. Open: push services and mutual passes.
 - [ ] **S020** Support supervised one-time uplink synchronization for single-address CAT radios. Set tone and split while unkeyed, return to receive, clear split on release and honor voice versus data selection.
 

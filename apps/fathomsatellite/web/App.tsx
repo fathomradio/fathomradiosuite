@@ -9,10 +9,12 @@ import {
   clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
   type Pass,
 } from "./passes.ts"
-import { Catalog, contents, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
+import { Catalog, contents, openSources, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
 import { choose, NO_PLAN, picked } from "./partners.ts"
 import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
+import { Sources } from "./Sources.tsx"
+import { MAX_SOURCES, parseSources, pastedName, withSource, type Source } from "./sources.ts"
 import { SkyChart } from "./SkyChart.tsx"
 import { ElevationChart, Timeline } from "./Timeline.tsx"
 
@@ -24,20 +26,13 @@ const EXAMPLE = { name: "Example: ISS in 2008", text: example, from: 1222038000,
 const AROUND_HOME = { ...WHOLE_MAP, zoom: 4 }
 const FIELD = "h-9 rounded-md border border-line bg-abyss px-2 text-sm"
 
-type Elements = { name: string; text: string; imported: number }
-
 const stored = (key: string) => {
   try { return localStorage.getItem(key) } catch { return null }
 }
 const keep = (key: string, value: string) => {
   try { localStorage.setItem(key, value); return true } catch { return false }
 }
-const savedElements = (): Elements | null => {
-  try {
-    const v = JSON.parse(stored(ELEMENTS) ?? "null") as Elements | null
-    return v && typeof v.text === "string" && typeof v.name === "string" ? { ...v, imported: Number(v.imported) || 0 } : null
-  } catch { return null }
-}
+const savedSources = () => parseSources(stored(ELEMENTS))
 const deviceNow = () => Math.floor(Date.now() / 1000)
 
 /** Hours, minutes and seconds left. */
@@ -57,7 +52,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export function App() {
   const [settings, setSettings] = useState<Settings>(() => parseSettings(stored(SETTINGS)))
-  const [elements, setElements] = useState<Elements | null>(savedElements)
+  const [sources, setSources] = useState<Source[]>(savedSources)
   const [message, setMessage] = useState("")
   /** A chosen planning time, or null to follow the device's clock. */
   const [from, setFrom] = useState<number | null>(null)
@@ -89,8 +84,8 @@ export function App() {
   const cell = parseLocator(settings.grid.trim())
   const home = cell?.center
   const projection = projectionChoices(home).find(c => c.id === projectionId)?.projection ?? { kind: "mercator" as const }
-  const catalog = useMemo(() => elements && new Catalog(elements.text, elements.imported), [elements])
-  const { satellites, problems } = useMemo(() => catalog ? contents(catalog) : { satellites: [], problems: [] }, [catalog])
+  const catalog = useMemo(() => sources.length ? openSources(sources) : null, [sources])
+  const { satellites, problems, sources: reports } = useMemo(() => catalog ? contents(catalog) : { satellites: [], problems: [], sources: [] }, [catalog])
   const wanted = useMemo(() => {
     const favourites = new Set(settings.favourites)
     return settings.onlyFavourites ? satellites.filter(s => favourites.has(s.id)) : satellites
@@ -159,29 +154,37 @@ export function App() {
     return how === "off" ? "Announcements are off, so passes will not be announced." : text
   }
 
-  const open = async (file: File | undefined) => {
-    if (!file) return
-    const next = { name: file.name, text: await file.text(), imported: deviceNow() }
-    if (contents(new Catalog(next.text, next.imported)).satellites.length === 0) {
-      setMessage(`${file.name} has no usable elements, so nothing changed.`)
-      return
-    }
+  const keepSources = (next: Source[]) => {
+    setSources(next)
+    return keep(ELEMENTS, JSON.stringify(next))
+  }
+  /** Add elements, or say why not. They join what was saved, never the example. */
+  const add = (name: string, text: string): string => {
+    const imported = deviceNow()
+    if (contents(new Catalog(text, imported)).satellites.length === 0) return `${name} has no usable elements, so nothing changed.`
+    const old = savedSources()
+    if (old.length >= MAX_SOURCES && !old.some(s => s.name === name)) return `Remove a source first. ${MAX_SOURCES} is the most.`
     if (exampleOn) setSettings(parseSettings(stored(SETTINGS)))
     setExampleOn(false)
     setFrom(null)
-    setElements(next)
-    setMessage(keep(ELEMENTS, JSON.stringify(next)) ? "" : `${file.name} is too large to keep. Open it again next time.`)
+    setMessage(keepSources(withSource(exampleOn ? old : sources, { name, text, imported })) ? "" : `${name} is too large to keep. Open it again next time.`)
+    return ""
+  }
+  const open = async (file: File | undefined) => {
+    if (!file) return
+    const wrong = add(file.name, await file.text())
+    if (wrong) setMessage(wrong)
   }
   const showExample = () => {
     setExampleOn(true)
-    setElements({ name: EXAMPLE.name, text: EXAMPLE.text, imported: EXAMPLE.from })
+    setSources(withSource([], { name: EXAMPLE.name, text: EXAMPLE.text, imported: EXAMPLE.from }))
     setFrom(EXAMPLE.from)
     setSettings(old => ({ ...old, grid: EXAMPLE.grid, onlyFavourites: false }))
     setMessage("")
   }
   const closeExample = () => {
     setExampleOn(false)
-    setElements(savedElements())
+    setSources(savedSources())
     setFrom(null)
     setSettings(parseSettings(stored(SETTINGS)))
   }
@@ -258,7 +261,7 @@ export function App() {
         </p>
       )}
 
-      {!elements ? (
+      {!sources.length ? (
         <main className="flex max-w-xl flex-col gap-3 p-6">
           <h2 className="text-lg font-semibold">Open a file of orbital elements</h2>
           <p>Passes are worked out on this device from elements you supply. Nothing is downloaded, and your location stays here. Get fresh elements every few days, because old ones give wrong times.</p>
@@ -273,7 +276,7 @@ export function App() {
               {found ? `${passes.length} ${passes.length === 1 ? "pass" : "passes"} in ${settings.hours} h`
                 : `Searching ${Math.min(wanted.length, MAX_SEARCHED)} satellites, ${searched} done`}
             </h2>
-            <p className="text-xs text-muted">{elements.name}, {satellites.length} {satellites.length === 1 ? "satellite" : "satellites"}</p>
+            <p className="text-xs text-muted">{sources.filter(s => s.on).map(s => s.name).join(", ") || "No source is on"}, {satellites.length} {satellites.length === 1 ? "satellite" : "satellites"}</p>
             {wanted.length > MAX_SEARCHED && (
               <p className="text-sm">Only the first {MAX_SEARCHED} of {wanted.length} satellites are searched. Mark your favourites to choose them.</p>
             )}
@@ -313,6 +316,10 @@ export function App() {
                 </label>
               ))}
             </details>
+            {!exampleOn && (
+              <Sources sources={sources} reports={new Map(reports.map(r => [r.name, r]))} now={now} field={FIELD} onChange={next => { keepSources(next) }}
+                onPaste={(name, text) => add(pastedName(sources, name), text)} />
+            )}
             <Partners settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Seen by eye</summary>
@@ -370,7 +377,7 @@ export function App() {
                     ["Length", span(selected.end - selected.start)],
                     ["By eye", selected.byEye.map(([a, b]) => `${clock(a, local).slice(11)} to ${clock(b, local).slice(11)}`).join(", ") || "not visible"],
                     [selected.start > now ? "Rises in" : "Sets in", countdown((selected.start > now ? selected.start : selected.end) - now)],
-                    ...(epoch === undefined ? [] : [["Elements", age(now - epoch)]]),
+                    ...(epoch === undefined ? [] : [["Elements", `${age(now - epoch)}, ${satellites.find(s => s.id === selected.satellite)?.source ?? ""}`]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 {active.length > 0 && (

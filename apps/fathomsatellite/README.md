@@ -195,6 +195,8 @@ Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in 
 
 The timeline above the map shows the next 24 hours. A taller bar means a higher peak, and passes that overlap are on separate rows. The selected pass has a countdown, its elevation over time, the age of its elements, and the satellite's range, speed and heading. Enter a downlink in MHz to see where you would hear it now. It is kept for each satellite.
 
+**Elements** lists what you opened. Open more files or paste elements, and switch each source on or off. Opening a file with the same name replaces the old one. When two sources have the same satellite, the newest elements are used, unless you mark a source to be used even when others are newer.
+
 **Partners** plans passes with other stations. Add one on each line, such as `K1ABC FN31pr 120 ft 5° evenings`: call and grid, then height, lowest elevation and notes if you like. A line with a call you already have updates it. Passes that you share for long enough are marked in the list and on the timeline, and the selected pass shows from when to when. A partner too far away for a satellite's orbit is marked as such. You can have shared passes selected first, or show only those. **Copy my details** gives you a line to send. Partners stay in the browser on this device.
 
 **Seen by eye** marks the passes in which the satellite is in sunlight while your sky is dark, and from when to when. You choose how far below the horizon the sun must be, and can show only those passes. Many satellites are too faint to see, and the page knows nothing of the weather.

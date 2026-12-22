@@ -1,14 +1,22 @@
 import { parseLocator } from "@fathom/map"
 import { type Partner, type Plan, type Shared } from "./partners.ts"
 import { passKey, type Pass, type Position } from "./passes.ts"
+import type { Source, SourceReport } from "./sources.ts"
 import init, { Catalog } from "./pkg/fathomsatellite_web.js"
 
 export { Catalog, init }
 
-export interface Satellite { id: number; name: string; epoch: number }
-export interface Contents { satellites: Satellite[]; problems: string[] }
+export interface Satellite { id: number; name: string; epoch: number; source: string }
+export interface Contents { satellites: Satellite[]; problems: string[]; sources: SourceReport[] }
 export type Observer = [lat: number, lon: number, heightM: number, maskDeg: number]
 export interface Found { passes: Pass[]; warnings: string[] }
+
+/** Every source that is on, in one catalog. */
+export function openSources(sources: readonly Source[]): Catalog {
+  const catalog = Catalog.empty()
+  for (const s of sources) if (s.on) catalog.add(s.name, s.text, s.imported, s.first)
+  return catalog
+}
 
 export const contents = (catalog: Catalog) => JSON.parse(catalog.contents()) as Contents
 

@@ -18,8 +18,23 @@ const STEPS: f64 = 120.0;
 /// Imported elements, ready to predict.
 #[wasm_bindgen]
 pub struct Catalog {
-    predictors: Vec<Predictor>,
+    satellites: Vec<Satellite>,
     problems: Vec<String>,
+    sources: Vec<Read>,
+}
+
+struct Satellite {
+    predictor: Predictor,
+    /// Index of the source its elements come from.
+    source: usize,
+}
+
+/// What one source held.
+struct Read {
+    name: String,
+    /// Its elements win over newer ones from sources without this.
+    first: bool,
+    epochs: Vec<f64>,
 }
 
 fn label(set: &ElementSet) -> String {
@@ -29,50 +44,111 @@ fn label(set: &ElementSet) -> String {
 
 #[wasm_bindgen]
 impl Catalog {
-    /// Read TLE text, or OMM JSON when the text starts like JSON. Records
-    /// that cannot be used are left out and listed by `contents`.
+    /// Read one source: TLE text, or OMM JSON when the text starts like JSON.
     #[wasm_bindgen(constructor)]
     pub fn new(text: &str, imported_at: f64) -> Self {
+        let mut catalog = Self::empty();
+        catalog.add("file", text, imported_at, false);
+        catalog
+    }
+
+    /// A catalog without sources, for `add`.
+    pub fn empty() -> Self {
+        Self {
+            satellites: Vec::new(),
+            problems: Vec::new(),
+            sources: Vec::new(),
+        }
+    }
+
+    /// Read another source. Records that cannot be used are left out and
+    /// listed by `contents`. When a satellite comes twice, a source marked
+    /// `first` wins, and then the newest elements.
+    pub fn add(&mut self, name: &str, text: &str, imported_at: f64, first: bool) {
         let read = if text.trim_start().starts_with(['[', '{']) {
             import_omm_json
         } else {
             import_tle
         };
-        let import = read(text, "file", imported_at as i64);
+        let import = read(text, name, imported_at as i64);
+        let many = !self.sources.is_empty();
+        let source = self.sources.len();
+        self.sources.push(Read {
+            name: name.to_owned(),
+            first,
+            epochs: Vec::new(),
+        });
         let mut problems: Vec<String> = import.rejected.iter().map(ToString::to_string).collect();
-        let mut predictors: Vec<Predictor> = Vec::new();
+        let mut seen: Vec<(u64, f64)> = Vec::new();
         for set in import.sets {
-            let name = label(&set);
-            match Predictor::new(set) {
-                Ok(p) => {
-                    let id = p.set().catalog_id();
-                    // The newest elements win when a satellite comes twice.
-                    match predictors.iter_mut().find(|q| q.set().catalog_id() == id) {
-                        Some(old) if old.set().epoch_unix() < p.set().epoch_unix() => *old = p,
-                        Some(_) => {}
-                        None => predictors.push(p),
+            let satellite = label(&set);
+            let predictor = match Predictor::new(set) {
+                Ok(predictor) => predictor,
+                Err(err) => {
+                    problems.push(format!("{satellite}: {err}"));
+                    continue;
+                }
+            };
+            let (id, epoch) = (predictor.set().catalog_id(), predictor.set().epoch_unix());
+            match seen.iter_mut().find(|(other, _)| *other == id) {
+                Some((_, newest)) => *newest = newest.max(epoch),
+                None => seen.push((id, epoch)),
+            }
+            let new = Satellite { predictor, source };
+            match self.satellites.iter_mut().find(|s| s.id() == id) {
+                Some(old) => {
+                    let rank = |s: &Satellite| {
+                        (self.sources[s.source].first, s.predictor.set().epoch_unix())
+                    };
+                    if rank(old) < rank(&new) {
+                        *old = new;
                     }
                 }
-                Err(err) => problems.push(format!("{name}: {err}")),
+                None => self.satellites.push(new),
             }
         }
-        Self {
-            predictors,
-            problems,
-        }
+        self.sources[source].epochs = seen.into_iter().map(|(_, epoch)| epoch).collect();
+        // One source needs no name with its problems.
+        self.problems.extend(problems.into_iter().map(|p| {
+            if many {
+                format!("{name}: {p}")
+            } else {
+                p
+            }
+        }));
     }
 
-    /// `{satellites: [{id, name, epoch}], problems: [text]}`
+    /// `{satellites: [{id, name, epoch, source}], problems: [text],
+    /// sources: [{name, read, used, oldest, newest}]}`
     pub fn contents(&self) -> String {
         let satellites: Vec<Value> = self
-            .predictors
+            .satellites
             .iter()
-            .map(|p| {
-                let set = p.set();
-                json!({"id": set.catalog_id(), "name": label(set), "epoch": set.epoch_unix()})
+            .map(|s| {
+                let set = s.predictor.set();
+                json!({
+                    "id": set.catalog_id(),
+                    "name": label(set),
+                    "epoch": set.epoch_unix(),
+                    "source": self.sources[s.source].name,
+                })
             })
             .collect();
-        json!({"satellites": satellites, "problems": self.problems}).to_string()
+        let sources: Vec<Value> = self
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(index, read)| {
+                json!({
+                    "name": read.name,
+                    "read": read.epochs.len(),
+                    "used": self.satellites.iter().filter(|s| s.source == index).count(),
+                    "oldest": read.epochs.iter().copied().reduce(f64::min),
+                    "newest": read.epochs.iter().copied().reduce(f64::max),
+                })
+            })
+            .collect();
+        json!({"satellites": satellites, "problems": self.problems, "sources": sources}).to_string()
     }
 
     /// Passes of one satellite from `start` to `end`, with the warnings
@@ -110,10 +186,17 @@ impl Catalog {
     }
 }
 
+impl Satellite {
+    fn id(&self) -> u64 {
+        self.predictor.set().catalog_id()
+    }
+}
+
 impl Catalog {
     fn find(&self, id: f64) -> Result<&Predictor, String> {
-        self.predictors
+        self.satellites
             .iter()
+            .map(|s| &s.predictor)
             .find(|p| p.set().catalog_id() as f64 == id)
             .ok_or_else(|| "no such satellite".into())
     }
@@ -407,5 +490,47 @@ mod tests {
             let epoch = satellites[0]["epoch"].as_f64().unwrap();
             assert!((epoch - 1_221_913_540.1).abs() < 1.0, "{epoch}");
         }
+    }
+
+    #[test]
+    fn a_source_put_first_wins_over_newer_elements() {
+        let older = ISS
+            .replace("08264.51782528", "08263.51782528")
+            .replace("2927\n", "2926\n");
+        for (first, epoch, used) in [
+            (false, 1_221_913_540.1, [0, 1]),
+            (true, 1_221_827_140.1, [1, 0]),
+        ] {
+            for swap in [false, true] {
+                let mut catalog = Catalog::empty();
+                let add = |c: &mut Catalog, mine: bool| {
+                    if mine {
+                        c.add("mine", &older, 0.0, first);
+                    } else {
+                        c.add("list", ISS, 0.0, false);
+                    }
+                };
+                add(&mut catalog, !swap);
+                add(&mut catalog, swap);
+                let contents = parse(&catalog.contents());
+                let satellites = contents["satellites"].as_array().unwrap();
+                assert_eq!(satellites.len(), 1);
+                assert!((satellites[0]["epoch"].as_f64().unwrap() - epoch).abs() < 1.0);
+                assert_eq!(satellites[0]["source"], if first { "mine" } else { "list" });
+                for source in contents["sources"].as_array().unwrap() {
+                    assert_eq!(source["read"], 1);
+                    assert_eq!(source["used"], used[usize::from(source["name"] == "list")]);
+                }
+            }
+        }
+        let mut catalog = Catalog::empty();
+        catalog.add("list", ISS, 0.0, false);
+        catalog.add("bad", "nonsense", 0.0, false);
+        let contents = parse(&catalog.contents());
+        assert!(contents["problems"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("bad: "));
+        assert_eq!(contents["sources"][1]["oldest"], Value::Null);
     }
 }
