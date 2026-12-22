@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 fathom-core = { path = "../crates/fathom-core", features = ["serde"] }
 fathomcw-rig = { path = "../crates/fathomcw-rig", features = ["serde"] }
 fathom-telnet = { path = "../crates/fathom-telnet" }
+fathomcw-keyer = { path = "../crates/fathomcw-keyer" }
 fathomcw-pskreporter = { path = "../crates/fathomcw-pskreporter" }
 fathomcw-station = { path = "../crates/fathomcw-station" }
 log = "0.4"
@@ -23,6 +24,11 @@ tauri = { version = "2", features = [] }
 tauri-plugin-window-state = "2"
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "2bfe9b6cbceabc03c455e240661996c717b5274d" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "2bfe9b6cbceabc03c455e240661996c717b5274d" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "2bfe9b6cbceabc03c455e240661996c717b5274d" }
 
 [features]
 default = ["custom-protocol"]

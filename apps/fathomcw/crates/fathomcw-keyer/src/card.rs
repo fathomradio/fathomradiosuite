@@ -12,6 +12,16 @@ struct Card {
     stream: AudioStream,
 }
 
+/// Sound card outputs the tone can go to, by the names [`open_card`] takes.
+///
+/// # Errors
+///
+/// When the system cannot list them.
+pub fn outputs() -> Result<Vec<String>, String> {
+    let devices = fathom_audio::output_devices().map_err(|err| err.to_string())?;
+    Ok(devices.into_iter().map(|device| device.label).collect())
+}
+
 /// Open the named output, or the default one.
 ///
 /// # Errors

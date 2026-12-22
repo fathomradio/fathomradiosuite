@@ -18,7 +18,8 @@ mod keyer;
 mod station;
 mod tone;
 
-pub use card::open_card;
+pub use card::{open_card, outputs};
+pub use fathom_rig::install_tx_release;
 pub use keyer::{Event, Keyer, KeyerConfig, Message, Source, Taken, ToneOut};
 pub use station::{Requests, StationSource};
 

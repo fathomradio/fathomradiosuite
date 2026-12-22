@@ -1,0 +1,190 @@
+import { Button } from "@fathom/ui"
+import { X } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useSyncRef } from "../latest-ref"
+import { tauriInvoke } from "../rig-client"
+import { fillMemory, modeProblem, readSend, SEND_KEY, SEND_LIMITS, type SendSettings, type SendStatus } from "../send"
+import { Field, inputClass } from "./Drawer"
+import { NumberInput } from "./NumberInput"
+
+const POLL_MS = 150
+const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+function load() {
+  try {
+    return readSend(localStorage.getItem(SEND_KEY))
+  } catch {
+    return readSend(null)
+  }
+}
+
+/** Runs one shell command. */
+async function shell(command: string, args?: object) {
+  const invoke = tauriInvoke()
+  if (!invoke) throw new Error("Sending works in the desktop app.")
+  return invoke(command, args)
+}
+
+/** Send CW through the station. The keyer lives as long as this panel and starts unarmed every time. */
+export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
+  const [settings, setSettings] = useState(load)
+  const [status, setStatus] = useState<SendStatus | null>(null)
+  const [outputs, setOutputs] = useState<string[]>([])
+  const [typed, setTyped] = useState("")
+  const [error, setError] = useState("")
+  const [setup, setSetup] = useState(false)
+  const box = useRef<HTMLInputElement>(null)
+  const { output, pitchHz, level, leadMs, tailMs, maxKeyS, charWpm, overallWpm, memories } = settings
+  const speed = useRef({ charWpm, overallWpm })
+
+  const run = useCallback((command: string, args?: object) => {
+    setError("")
+    shell(command, args).catch((err: unknown) => setError(say(err)))
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SEND_KEY, JSON.stringify(settings))
+    } catch {
+      // Storage refused: the settings last until the page closes.
+    }
+  }, [settings])
+
+  useEffect(() => {
+    shell("send_outputs").then((names) => setOutputs(names as string[]), (err: unknown) => setError(say(err)))
+  }, [])
+
+  // These settings belong to the keyer as it starts, so a change makes a new
+  // one, unarmed. Opening waits for the last close.
+  const last = useRef<Promise<unknown>>(Promise.resolve())
+  useEffect(() => {
+    let gone = false
+    let timer = 0
+    last.current = last.current.then(() => shell("send_open", { settings: { output, pitchHz, level, leadMs, tailMs, maxKeyS, ...speed.current } })).catch((err: unknown) => { if (!gone) setError(say(err)) })
+    const poll = async () => {
+      try {
+        const next = (await shell("send_status")) as SendStatus
+        if (!gone) setStatus(next)
+      } catch (err) {
+        if (!gone) setError(say(err))
+      }
+      if (!gone) timer = window.setTimeout(() => void poll(), POLL_MS)
+    }
+    void last.current.then(poll)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+      setStatus(null)
+      last.current = last.current.then(() => shell("send_close")).catch(() => {})
+    }
+  }, [output, pitchHz, level, leadMs, tailMs, maxKeyS])
+
+  const setSpeed = (part: Partial<Pick<SendSettings, "charWpm" | "overallWpm">>) => {
+    const next = { charWpm, overallWpm, ...part }
+    // The usual case is one speed for both.
+    if (part.charWpm && overallWpm === charWpm) next.overallWpm = part.charWpm
+    next.overallWpm = Math.min(next.overallWpm, next.charWpm)
+    speed.current = next
+    setSettings((old) => ({ ...old, ...next }))
+    run("send_speed", next)
+  }
+  const send = (text: string, label: string) => {
+    if (text.trim()) run("send_text", { text: text.trim(), label })
+  }
+  const sendMemory = (index: number) => {
+    const filled = fillMemory(memories[index], call, myCall)
+    if ("error" in filled) setError(filled.error)
+    else send(filled.text, `F${index + 1}`)
+  }
+  const active = status !== null && (status.sending !== null || status.waiting > 0)
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && active) {
+      event.preventDefault()
+      event.stopPropagation()
+      run("send_stop")
+      return
+    }
+    const index = ["F1", "F2", "F3", "F4", "F5", "F6"].indexOf(event.key)
+    if (index < 0 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+    // F5 would also reload the page.
+    event.preventDefault()
+    if (!event.repeat) sendMemory(index)
+  }
+  const keyRef = useRef(onKey)
+  useSyncRef(keyRef, onKey)
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => keyRef.current(event)
+    window.addEventListener("keydown", listen, true)
+    return () => window.removeEventListener("keydown", listen, true)
+  }, [])
+
+  const armed = status?.armed ?? false
+  const wrongMode = modeProblem(rigMode)
+  const lines = status?.lines ?? []
+  return (
+    <section aria-label="Send CW" className={`flex flex-col gap-2 border-b px-4 py-2 text-sm ${armed ? "border-amber bg-amber/10" : "border-line bg-panel/60"}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant={armed ? "default" : "outline"} aria-pressed={armed} disabled={!status?.open} onClick={() => run("send_arm", { on: !armed })}>{armed ? "Armed" : "Arm"}</Button>
+        <form className="flex min-w-48 flex-1 gap-2" onSubmit={(event) => {
+          event.preventDefault()
+          if (!armed) return setError("Arm sending first. The text is still here.")
+          send(typed, "")
+          setTyped("")
+          box.current?.focus()
+        }}>
+          <input ref={box} className={`${inputClass} w-full font-mono`} aria-label="Text to send" placeholder="Type, then Enter to send. Esc stops." maxLength={200} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Button size="sm" type="submit" disabled={!typed.trim()}>Send</Button>
+        </form>
+        <Button size="sm" variant="outline" disabled={!active} onClick={() => run("send_stop")}>Stop</Button>
+        <NumberInput label="Sending speed" value={charWpm} min={SEND_LIMITS.charWpm[0]} max={SEND_LIMITS.charWpm[1]} className="w-14" onCommit={(value) => setSpeed({ charWpm: value })} />
+        <span className="text-xs text-muted">WPM</span>
+        <Button size="sm" variant="ghost" aria-expanded={setup} onClick={() => setSetup((open) => !open)}>Set up</Button>
+        <button type="button" className="rounded-md p-1 text-muted hover:text-ink" aria-label="Close sending" title="Close, and stop at once" onClick={onClose}><X size={18} /></button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        {memories.map((memory, i) => memory ? (
+          <Button key={i} size="sm" variant="outline" className="max-w-56 truncate font-mono" title={memory} onClick={() => sendMemory(i)}>{`F${i + 1} ${memory}`}</Button>
+        ) : null)}
+      </div>
+      <p role="status">
+        {status?.sending ? <strong>Sending: {status.sending}</strong> : armed ? "Armed. Messages from this panel and from other suite apps are transmitted." : "Not armed. Nothing is transmitted."}
+        {status && status.waiting > 0 ? ` ${status.waiting} waiting.` : ""}
+        {status && !status.connected ? ` Station: ${status.station}.` : ""}
+      </p>
+      {wrongMode ? <p className="text-amber">{wrongMode}</p> : null}
+      {error ? <p role="alert" className="text-amber">{error}</p> : null}
+      {lines.length > 0 ? <p className="truncate text-xs text-muted" title={lines.slice(-10).join("\n")}>Last: {lines[lines.length - 1]}</p> : null}
+      {setup ? (
+        <div className="max-w-2xl border-t border-line pt-2">
+          <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card. Try it into a dummy load first. Changing a setting below disarms.</p>
+          <Field label="Sound output">
+            <select className={`${inputClass} max-w-full`} aria-label="Sound output" value={output} onChange={(e) => setSettings((old) => ({ ...old, output: e.target.value }))}>
+              <option value="">System default</option>
+              {output && !outputs.includes(output) ? <option value={output}>{output} (not found)</option> : null}
+              {outputs.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+          <Field label="Level" hint="Set it so the radio's ALC barely moves. An overdriven tone is wide.">
+            <input type="range" aria-label="Level" min={1} max={100} defaultValue={Math.round(level * 100)} onPointerUp={(e) => { const value = e.currentTarget.valueAsNumber / 100; setSettings((old) => ({ ...old, level: value })) }} onKeyUp={(e) => { const value = e.currentTarget.valueAsNumber / 100; setSettings((old) => ({ ...old, level: value })) }} />
+            <span className="font-mono">{Math.round(level * 100)}%</span>
+          </Field>
+          <Field label="Tone" hint="The signal is this far above the dial on USB.">
+            <NumberInput label="Tone" value={pitchHz} min={SEND_LIMITS.pitchHz[0]} max={SEND_LIMITS.pitchHz[1]} onCommit={(value) => setSettings((old) => ({ ...old, pitchHz: value }))} /><span>Hz</span>
+          </Field>
+          <Field label="Overall speed" hint="Lower than the sending speed adds time between characters.">
+            <NumberInput label="Overall speed" value={overallWpm} min={SEND_LIMITS.overallWpm[0]} max={charWpm} onCommit={(value) => setSpeed({ overallWpm: value })} /><span>WPM</span>
+          </Field>
+          <Field label="Wait after keying"><NumberInput label="Wait after keying" value={leadMs} min={SEND_LIMITS.leadMs[0]} max={SEND_LIMITS.leadMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, leadMs: value }))} /><span>ms</span></Field>
+          <Field label="Wait before unkeying" hint="Raise it if endings are cut."><NumberInput label="Wait before unkeying" value={tailMs} min={SEND_LIMITS.tailMs[0]} max={SEND_LIMITS.tailMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, tailMs: value }))} /><span>ms</span></Field>
+          <Field label="Longest message" hint="Longer ones are refused before keying."><NumberInput label="Longest message" value={maxKeyS} min={SEND_LIMITS.maxKeyS[0]} max={SEND_LIMITS.maxKeyS[1]} onCommit={(value) => setSettings((old) => ({ ...old, maxKeyS: value }))} /><span>s</span></Field>
+          {memories.map((memory, i) => (
+            <Field key={i} label={`F${i + 1}`} hint={i === memories.length - 1 ? "{CALL} is the station you follow, {MYCALL} your call. Prosigns are written like <SK>." : undefined}>
+              <input className={`${inputClass} w-full font-mono`} aria-label={`F${i + 1} text`} maxLength={200} spellCheck={false} value={memory} onChange={(e) => { const value = e.target.value; setSettings((old) => ({ ...old, memories: old.memories.map((m, n) => (n === i ? value : m)) })) }} />
+            </Field>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}

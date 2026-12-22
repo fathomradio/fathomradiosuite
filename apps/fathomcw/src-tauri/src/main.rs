@@ -14,6 +14,7 @@ mod capture_loop;
 mod contact_log;
 mod managed_rig;
 mod native_audio;
+mod sending;
 mod spots;
 mod theme;
 
@@ -614,6 +615,8 @@ fn main() {
     let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
+    let sending = sending::Sending::default();
+    let (reloaded, closing) = (sending.clone(), sending.clone());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         // Used only from the shell (the rigctld program picker); the page has
@@ -624,6 +627,13 @@ fn main() {
         .manage(desk)
         .manage(contact_log::ContactLog::default())
         .manage(native_audio::NativeCapture::default())
+        .manage(sending.clone())
+        // A page that reloads has lost its Stop button.
+        .on_page_load(move |_, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                reloaded.close();
+            }
+        })
         .setup(|app| {
             #[cfg(target_os = "linux")]
             {
@@ -665,7 +675,15 @@ fn main() {
             managed_rig::rigctld_choose_program,
             managed_rig::rigctld_status,
             managed_rig::rigctld_apply,
-            managed_rig::rigctld_stop
+            managed_rig::rigctld_stop,
+            sending::send_outputs,
+            sending::send_open,
+            sending::send_close,
+            sending::send_arm,
+            sending::send_text,
+            sending::send_stop,
+            sending::send_speed,
+            sending::send_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building FathomCW");
@@ -673,6 +691,7 @@ fn main() {
         // A rigctld FathomCW started goes when FathomCW does; one it found running stays.
         if let tauri::RunEvent::Exit = event {
             log::info!("FathomCW closing");
+            closing.close();
             managed.stop();
         }
     });

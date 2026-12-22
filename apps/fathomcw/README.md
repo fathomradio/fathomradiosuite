@@ -102,6 +102,10 @@ To practice sending, record your key's sidetone and score the recording: `fathom
 
 ## Sending CW
 
+In the desktop app, **Send CW** opens a panel under the header. Press **Arm**, type, and press Enter. F1 to F6 send saved texts, in which `{CALL}` is the station you follow and `{MYCALL}` your call. While it is armed, it also sends the CW messages other suite apps ask for. **Set up** chooses the sound output, level, tone and time limit. The panel always opens unarmed, and unarmed nothing is transmitted. Esc or **Stop** ends a message at once; so does closing the panel or the app. The web page of a listener has no sending controls.
+
+It follows the same rules as the command line, and needs the same station service and radio setup:
+
 `fathom send` sends what you type, and the CW messages other suite apps ask for, such as FathomLogger's F1 to F8. It needs `fathom-stationd` running as the radio's owner, with transmit allowed there. It starts unarmed: messages are shown and nothing is transmitted until you type `/arm` or start it with `--arm`.
 
 ```bash

@@ -66,6 +66,7 @@ import { SnrChart } from "./components/SnrChart"
 import { SnrHistory } from "./snr-history"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { Practice } from "./components/Practice"
+import { SendPanel } from "./components/SendPanel"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
@@ -194,6 +195,7 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState("station")
   const [helpOpen, setHelpOpen] = useState(false)
   const [practiceOpen, setPracticeOpen] = useState(false)
+  const [sendOpen, setSendOpen] = useState(false)
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const [alerts, setAlerts] = useState<{ id: number; call: string; khz: number; rfHz?: number }[]>([])
@@ -3704,6 +3706,7 @@ export default function App() {
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
   const closeHelp = useCallback(() => setHelpOpen(false), [])
   const closePractice = useCallback(() => setPracticeOpen(false), [])
+  const closeSend = useCallback(() => setSendOpen(false), [])
 
   async function importBackup(file: File) {
     try {
@@ -3883,7 +3886,11 @@ export default function App() {
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
             aria-label="Practice"
             title="Learn and practice Morse"
-            onClick={() => setPracticeOpen(true)}
+            onClick={() => {
+              // Practice never runs beside a keyer that could transmit.
+              setSendOpen(false)
+              setPracticeOpen(true)
+            }}
           >
             <GraduationCap size={16} aria-hidden="true" />
             <span className="hidden sm:inline">Practice</span>
@@ -3898,6 +3905,11 @@ export default function App() {
             <CircleHelp size={16} aria-hidden="true" />
             <span className="hidden sm:inline">Help</span>
           </button>
+          {shell ? (
+            <Button variant={sendOpen ? "default" : "outline"} size="sm" aria-pressed={sendOpen} title="Send CW through the station" onClick={() => setSendOpen((open) => !open)}>
+              Send CW
+            </Button>
+          ) : null}
           <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
             <SettingsIcon size={15} />
             <span className="hidden sm:inline">Settings</span>
@@ -3909,6 +3921,8 @@ export default function App() {
           </div>
         ) : null}
       </header>
+
+      {sendOpen ? <SendPanel call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
 
       <section className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel/60 px-4 py-2 text-sm" aria-label="Toolbar">
         {mode === "offline" ? (

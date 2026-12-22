@@ -874,7 +874,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -904,9 +904,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fathom-audio"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
+dependencies = [
+ "cpal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -914,7 +923,7 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "fathom-ipc",
  "fathom-rig",
@@ -936,8 +945,12 @@ version = "0.1.0"
 dependencies = [
  "alsa",
  "cpal",
+ "fathom-client",
  "fathom-core",
+ "fathom-rig",
+ "fathom-stationd",
  "fathom-telnet",
+ "fathomcw-keyer",
  "fathomcw-pskreporter",
  "fathomcw-rig",
  "fathomcw-station",
@@ -957,7 +970,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -965,7 +978,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "serde",
  "serde_json",
@@ -975,7 +988,7 @@ dependencies = [
 [[package]]
 name = "fathom-pskreporter"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "fathom-callsign",
  "serde",
@@ -984,12 +997,25 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=45ee67dde3132c5e189e383bd4fc6d0856058312#45ee67dde3132c5e189e383bd4fc6d0856058312"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
 dependencies = [
  "libc",
  "libloading 0.9.1",
  "serde",
+ "serial2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "fathom-stationd"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=2bfe9b6cbceabc03c455e240661996c717b5274d#2bfe9b6cbceabc03c455e240661996c717b5274d"
+dependencies = [
+ "fathom-audio",
+ "fathom-ipc",
+ "fathom-rig",
+ "libc",
+ "serial2",
 ]
 
 [[package]]
@@ -1001,6 +1027,17 @@ dependencies = [
  "socket2",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "fathomcw-keyer"
+version = "0.1.0"
+dependencies = [
+ "fathom-audio",
+ "fathom-client",
+ "fathom-core",
+ "fathom-ipc",
+ "fathom-rig",
 ]
 
 [[package]]
@@ -1353,7 +1390,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3013,7 +3050,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3197,6 +3234,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serial2"
+version = "0.2.41"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900b0c1a23bdcf0d1e202621b1306c6e1dffa723b372b161376ffaeeb49d2db5"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4442,7 +4490,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
