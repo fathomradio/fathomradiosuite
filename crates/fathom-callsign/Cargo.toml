@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Callsign normalization, cty.dat DXCC lookup, and Master.scp loading."
+description = "Callsign normalization, cty.dat and cty.csv DXCC lookup, and Master.scp loading."
 
 [dependencies]
 thiserror.workspace = true

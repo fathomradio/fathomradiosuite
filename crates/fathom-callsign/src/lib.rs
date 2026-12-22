@@ -2,7 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-//! Callsign normalization, DXCC lookup from a `cty.dat` file, and a
+//! Callsign normalization, DXCC lookup from a `cty.dat` or
+//! `cty.csv` file, and a
 //! loader for a Super Check Partial `Master.scp` the operator supplies.
 //!
 //! Neither file is downloaded or shipped. Tests use short fixtures
@@ -11,7 +12,7 @@
 mod cty;
 mod master;
 
-pub use cty::{country_part, Cty, CtyError, Dxcc};
+pub use cty::{country_part, mobile, Cty, CtyError, Dxcc, Mobile};
 pub use master::MasterScp;
 
 use thiserror::Error;
@@ -85,14 +86,18 @@ pub fn is_plausible(call: &str) -> bool {
 }
 
 /// The home call inside a portable form: `K1AMXT` in `DL/K1AMXT` and in `K1AMXT/P`.
+///
+/// A prefix can look like a call, as in `VP2E/K1AMXT`. The longer one is the
+/// call, and the later one when they are as long as each other.
 #[must_use]
 pub fn base_call(call: &str) -> &str {
-    let parts: Vec<&str> = call.split('/').filter(|part| !part.is_empty()).collect();
-    parts
-        .iter()
-        .copied()
-        .find(|part| looks_like_home(part))
-        .unwrap_or(call)
+    let longest = |full: bool| {
+        call.split('/')
+            .filter(|part| looks_like_home(part))
+            .filter(|part| !full || part.ends_with(|c: char| c.is_ascii_alphabetic()))
+            .max_by_key(|part| part.len())
+    };
+    longest(true).or_else(|| longest(false)).unwrap_or(call)
 }
 
 fn looks_like_home(part: &str) -> bool {
@@ -128,5 +133,8 @@ mod tests {
         assert_eq!(base_call("DL/K1AMXT"), "K1AMXT");
         assert_eq!(base_call("K1AMXT/KH6"), "K1AMXT");
         assert_eq!(base_call("K1AMXT/P"), "K1AMXT");
+        assert_eq!(base_call("KH6/K1AMXT"), "K1AMXT");
+        assert_eq!(base_call("VP2E/K1AMXT/P"), "K1AMXT");
+        assert_eq!(base_call("VP2E/K1AB"), "K1AB");
     }
 }
