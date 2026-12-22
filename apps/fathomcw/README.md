@@ -144,6 +144,8 @@ Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian an
 
 **Copy again.** While the input runs, FathomCW keeps the last 2 minutes of it in memory (0, 2, 5 or 10 minutes, at most 200 MB, so a wide I/Q input keeps less). Copy again decodes the last 30 seconds or more while Live carries on, with the normal detector or one that opens weaker signals. If you retuned in between, each part keeps its own time and dial. Results stay in their window, marked as a replay, and are never spotted, reported or sent. Stopping the input or closing the page forgets the audio.
 
+**Send to Logger.** In Live mode, Send to Logger on the followed station, or in the right-click menu of a spot or trace, opens that station in FathomLogger with its frequency, time and copy. You review and save it there; FathomCW logs nothing and the radio does not move. It needs `fathom-stationd` and FathomLogger running on the same computer as the desktop app or the listener. A recording or a replay cannot be sent.
+
 **Spot port.** The telnet spot port runs inside the app on `127.0.0.1:7300` whenever the app is open. See [Telnet spot port](#telnet-spot-port).
 
 **Microphone access on macOS.** `src-tauri/Info.plist` supplies `NSMicrophoneUsageDescription`, and `src-tauri/Entitlements.plist` grants `com.apple.security.device.audio-input` so a hardened-runtime build can open the input.

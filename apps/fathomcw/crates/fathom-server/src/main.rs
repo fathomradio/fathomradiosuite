@@ -1002,6 +1002,7 @@ fn router(state: Arc<AppState>, web: PathBuf) -> Router {
         .route("/api/audio/device", post(set_audio_device))
         .route("/api/listener", post(set_listener))
         .route("/api/click", post(click_call))
+        .route("/api/pick", post(send_pick))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/api/health", get(health))
@@ -2057,6 +2058,19 @@ async fn click_call(
         .send(fathom_telnet::click_line(&body.call, body.khz))
         .unwrap_or(0);
     Json(json!({"ok": true, "loggers": sent}))
+}
+
+/// Ask FathomLogger on this computer to open a station for review.
+async fn send_pick(Json(pick): Json<fathom_server::station::Pick>) -> Json<Value> {
+    let sent = tokio::task::spawn_blocking(move || {
+        fathom_server::station::send_pick(fathom_server::station::default_addr(), &pick)
+    })
+    .await
+    .unwrap_or_else(|err| Err(err.to_string()));
+    match sent {
+        Ok(()) => Json(json!({"ok": true})),
+        Err(reason) => Json(json!({"ok": false, "reason": reason})),
+    }
 }
 
 async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {

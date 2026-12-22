@@ -13,6 +13,7 @@ commands.allow = [
   "spot_set_call",
   "spot_set_tune",
   "publish_spots",
+  "send_pick",
   "spot_click",
   "report_decode_stats",
   "psk_configure",

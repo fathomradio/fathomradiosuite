@@ -357,6 +357,16 @@ fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> us
     desk.publish(&spots)
 }
 
+/// Ask FathomLogger to open a station the operator picked. Logs nothing.
+#[tauri::command]
+async fn send_pick(pick: fathomcw_station::Pick) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fathomcw_station::send_pick(fathomcw_station::default_addr(), &pick)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
 /// The page's live decode counters, for `SKIMMER/SETT` and diagnostics.
 #[tauri::command]
 fn report_decode_stats(desk: State<'_, SpotDesk>, stats: spots::DecodeStats) {
@@ -661,6 +671,7 @@ fn main() {
             spot_set_call,
             spot_set_tune,
             publish_spots,
+            send_pick,
             spot_click,
             report_decode_stats,
             diagnostics,

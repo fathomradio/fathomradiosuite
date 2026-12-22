@@ -5,6 +5,8 @@
 //! When nothing answers, spots are dropped and the listener carries on; the
 //! station is tried again after [`RETRY`]. The bus is loopback only, so
 //! nothing here leaves the computer.
+//!
+//! [`send_pick`] asks FathomLogger to open one contact the operator picked.
 
 use std::net::SocketAddr;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
@@ -13,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
-use fathom_ipc::{new_event_id, utc_now_ms, SpotNotice};
+use fathom_ipc::{new_event_id, utc_now_ms, ApiVersion, DraftRequest, SpotNotice};
 
 /// The station's default loopback address, `127.0.0.1:7311`.
 #[must_use]
@@ -105,6 +107,103 @@ impl StationSpots {
             }
         }
     }
+}
+
+/// A station the operator picked to log.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pick {
+    pub call: String,
+    /// Its frequency on the air, in hertz.
+    pub rf_hz: f64,
+    /// UTC milliseconds since 1970 when it was heard.
+    #[serde(default)]
+    pub heard_ms: Option<i64>,
+    /// The copy it came from.
+    #[serde(default)]
+    pub copy: String,
+}
+
+/// How long the station may take over each answer.
+const ANSWER: Duration = Duration::from_secs(2);
+
+/// Ask FathomLogger, through the station at `addr`, to open `pick` for
+/// review. Nothing is logged until the operator saves it there. Blocks for
+/// up to about four seconds, and the station must be on loopback.
+///
+/// # Errors
+///
+/// Words for the operator: no station or logger is running, either is too
+/// old, or the pick cannot be logged.
+pub fn send_pick(addr: SocketAddr, pick: &Pick) -> Result<(), String> {
+    let hz = pick.rf_hz.round();
+    if !hz.is_finite() || hz < 1.0 {
+        return Err("That station has no frequency.".into());
+    }
+    let printed: String = pick
+        .copy
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    // The end of the copy: the newest words name the station.
+    let skip = printed
+        .chars()
+        .count()
+        .saturating_sub(DraftRequest::MAX_NOTE);
+    let request = DraftRequest {
+        request_id: new_event_id(),
+        call: pick.call.trim().to_ascii_uppercase(),
+        freq_hz: hz as u64,
+        mode: "CW".into(),
+        utc_ms: pick.heard_ms,
+        note: printed.chars().skip(skip).collect(),
+        ..DraftRequest::default()
+    };
+    if let Some(problem) = request.problem() {
+        return Err(format!("That cannot go to the logger: {problem}."));
+    }
+    let lost = |err: std::io::Error| format!("The station service did not answer: {err}.");
+    let mut session = match fathom_client::connect(addr, &identity()).map_err(lost)? {
+        StationLink::Live(session) => session,
+        StationLink::Standalone { .. } => {
+            return Err(
+                "The station service is not running, so the logger cannot be reached.".into(),
+            )
+        }
+    };
+    if !session.peer_api().supports(ApiVersion::DRAFTS) {
+        return Err("The station service is too old to reach the logger. Update it.".into());
+    }
+    let report = session.report(ANSWER).map_err(lost)?;
+    let mut loggers = report
+        .clients
+        .iter()
+        .filter(|c| c.peer == SuitePeer::FathomLogger)
+        .peekable();
+    if loggers.peek().is_none() {
+        return Err("FathomLogger is not running.".into());
+    }
+    if !loggers.any(|c| c.api.supports(ApiVersion::DRAFTS)) {
+        return Err("FathomLogger is too old to open a contact from here. Update it.".into());
+    }
+    let id = request.request_id.clone();
+    session
+        .send(&SuiteEvent::DraftRequest { request })
+        .map_err(lost)?;
+    // The station relays the request to every client, this one included.
+    let until = Instant::now() + ANSWER;
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match session.recv_timeout(left).map_err(lost)? {
+            Some(SuiteEvent::DraftRequest { request }) if request.request_id == id => {
+                return Ok(());
+            }
+            Some(SuiteEvent::Fault { text }) => {
+                return Err(format!("The station refused: {text}."))
+            }
+            _ => {}
+        }
+    }
+    Err("The station service did not confirm it. Check the logger.".into())
 }
 
 fn run(addr: SocketAddr, rx: &Receiver<SpotNotice>) {
@@ -241,6 +340,74 @@ mod tests {
         assert_eq!(spot.call, "K1AMXT");
         assert_eq!(spot.event_id.len(), 32, "{spot:?}");
         assert!(spot.utc_ms.is_some_and(|ms| ms > 1_700_000_000_000));
+    }
+
+    fn logger(addr: SocketAddr) -> Session {
+        let who = Identity::new(SuitePeer::FathomLogger, "fathomlogger", "0.1.0");
+        let Ok(StationLink::Live(session)) = fathom_client::connect(addr, &who) else {
+            panic!("no station");
+        };
+        session
+    }
+
+    #[test]
+    fn a_pick_reaches_the_logger_through_a_real_station() {
+        let station = fathom_stationd::start(fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        })
+        .unwrap();
+        let addr = station.addr();
+        let pick = Pick {
+            call: " k1abc ".into(),
+            rf_hz: 7_030_100.4,
+            heard_ms: Some(1_760_000_000_000),
+            copy: format!("{}\nCQ DE K1ABC", "E ".repeat(150)),
+        };
+        let err = send_pick(addr, &pick).unwrap_err();
+        assert!(err.contains("FathomLogger is not running"), "{err}");
+
+        let mut log = logger(addr);
+        send_pick(addr, &pick).unwrap();
+        let got = loop {
+            match log.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Some(SuiteEvent::DraftRequest { request }) => break request,
+                Some(SuiteEvent::QsoLogged { .. }) | None => panic!("no draft"),
+                Some(_) => {}
+            }
+        };
+        assert_eq!(
+            (got.call.as_str(), got.freq_hz, got.mode.as_str()),
+            ("K1ABC", 7_030_100, "CW")
+        );
+        assert_eq!(
+            (got.utc_ms, got.client.as_str()),
+            (pick.heard_ms, "fathomcw")
+        );
+        assert!(got.note.ends_with(" CQ DE K1ABC") && got.note.len() == 200);
+
+        for (call, rf_hz) in [("K1 ABC", 7e6), ("K1ABC", f64::NAN)] {
+            let bad = Pick {
+                call: call.into(),
+                rf_hz,
+                ..pick.clone()
+            };
+            assert!(send_pick(addr, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn a_pick_without_a_station_says_so() {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = free.local_addr().unwrap();
+        drop(free);
+        let pick = Pick {
+            call: "K1ABC".into(),
+            rf_hz: 7e6,
+            heard_ms: None,
+            copy: String::new(),
+        };
+        assert!(send_pick(addr, &pick).unwrap_err().contains("not running"));
     }
 
     #[test]

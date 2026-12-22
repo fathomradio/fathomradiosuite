@@ -67,6 +67,7 @@ import { SnrHistory } from "./snr-history"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
+import { sendPick } from "./pick"
 import { RecentCopy } from "./components/RecentCopy"
 import { readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
@@ -2657,7 +2658,7 @@ export default function App() {
     return spot.frequencyKhz.toFixed(1)
   }
   /** Right-click on a station or spot: tune, listen, copy, bookmark. */
-  function openMenu(x: number, y: number, rf: number, call: string, tuneIt: () => void) {
+  function openMenu(x: number, y: number, rf: number, call: string, tuneIt: () => void, heard?: { ms: number; copy: string }) {
     const khz = rf / 1000
     const canListen = Boolean((live && !listenBlocked) || (player && mode === "offline"))
     const items: MenuItem[] = [{ label: "Tune the radio here", hint: "Enter", onSelect: tuneIt }]
@@ -2671,6 +2672,7 @@ export default function App() {
         },
       })
     }
+    if (call && heard && canPick) items.push({ label: "Send to FathomLogger", onSelect: () => void pickToLogger(call, rf, heard.ms, heard.copy) })
     if (call) items.push({ label: `Copy ${call}`, hint: "C", onSelect: () => void copyText(call, `Copied ${call}. Paste it into your logger.`) })
     items.push({ label: `Copy ${khz.toFixed(1)} kHz`, onSelect: () => void copyText(khz.toFixed(1), `Copied ${khz.toFixed(1)} kHz.`) })
     items.push({
@@ -2682,6 +2684,13 @@ export default function App() {
       },
     })
     setMenu({ x, y, title: call ? `${call}  ${khz.toFixed(1)} kHz` : `${khz.toFixed(1)} kHz`, items })
+  }
+
+  /** Only live reception goes to the log. A recording is a replay. */
+  const canPick = mode === "live" && (shell || listener)
+  async function pickToLogger(call: string, rf: number, heardMs: number, copy: string) {
+    setStatus(`Sending ${call} to FathomLogger`)
+    setStatus(await sendPick({ call, rfHz: rf, heardMs, copy }, listener))
   }
 
   async function copyText(text: string, done: string) {
@@ -2708,14 +2717,14 @@ export default function App() {
     const hit = stationAt(marks, rf, 40)
     setSelectedRf(hit ? hit.rfHz : rf)
     const tuneIt = () => void (hit ? pickStation(hit, true, true) : clickOffset(hz, true))
-    openMenu(event.clientX, event.clientY, hit ? hit.rfHz : rf, hit?.call ?? "", tuneIt)
+    openMenu(event.clientX, event.clientY, hit ? hit.rfHz : rf, hit?.call ?? "", tuneIt, { ms: Date.now(), copy: "" })
   }
 
-  function menuFromSpot(event: ReactMouseEvent, spot: Spot) {
+  function menuFromSpot(event: ReactMouseEvent, spot: TrackedSpot) {
     event.preventDefault()
     const rf = typeof spot.rfHz === "number" && Number.isFinite(spot.rfHz) ? spot.rfHz : spot.frequencyKhz * 1000
     if (typeof spot.rfHz === "number") setSelectedRf(spot.rfHz)
-    openMenu(event.clientX, event.clientY, rf, spot.callsign, () => void clickSpot(spot, true))
+    openMenu(event.clientX, event.clientY, rf, spot.callsign, () => void clickSpot(spot, true), { ms: spot.seenAt, copy: spot.text })
   }
 
   function tuneFromClick(canvas: HTMLCanvasElement, clientX: number, shiftKey: boolean, force = false) {
@@ -3277,6 +3286,11 @@ export default function App() {
           {focus?.call ? (
             <Button variant="outline" size="sm" title="Copy the call for your logger (C)" onClick={() => void copyFocusCall()}>
               Copy call
+            </Button>
+          ) : null}
+          {focus?.call && canPick ? (
+            <Button variant="outline" size="sm" title="Open this station in FathomLogger for review. Nothing is logged until you save it there." onClick={() => void pickToLogger(focus.call, focus.rfHz, Date.now(), focusCopy)}>
+              Send to Logger
             </Button>
           ) : null}
           {focus && (catConnected || listener) ? (
