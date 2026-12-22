@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, decodes packet audio, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
 
 ## Clean-room MIT
 
@@ -36,13 +36,13 @@ crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
-crates/fathomdigital-modes    catalog, RTTY, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
+crates/fathomdigital-modes    catalog, RTTY, PSK, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
 crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro` and the receive-only `packet` monitor
 ```
 
-RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
+RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. PSK31 and QPSK31, with their faster forms up to 500 baud, are the third. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
 
 ## Build and test
 
@@ -82,6 +82,22 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 The tones it reports are within about 10 Hz.
 
+### PSK31 and QPSK31
+
+`decode`, `encode`, `listen` and `send` take `--mode psk31`, `psk63`, `psk125`, `psk250` or `psk500`, and the same names with a `q` in front for QPSK. `--center` is the carrier's audio frequency, 1000 Hz unless you say otherwise. Tune to within about 5 Hz for PSK31 and 2 Hz for QPSK31. The decoder then follows the signal.
+
+```bash
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/psk31.wav --mode psk31
+```
+
+```text
+CQ CQ de N0CALL N0CALL FN31 pse k
+```
+
+BPSK reads the same on either sideband. QPSK does not: use upper sideband, or add `--reverse` on lower. `--find` and `--shift` are for RTTY only. Each command reads one PSK signal at a time.
+
+### Live text and sending
+
 `listen` prints live text and takes the same options. It opens no radio, so it cannot transmit.
 
 ```bash
@@ -98,7 +114,7 @@ cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output defau
 ```
 
 - `fathom-stationd` keys the radio when it runs. If it refuses, nothing is sent. With no station, name a loopback `rigctld` with `--rigctld`, or nothing is keyed.
-- Set the radio's frequency and mode first. `send` changes neither. The tones suit lower sideband. Add `--reverse` on upper sideband.
+- Set the radio's frequency and mode first. `send` changes neither. The RTTY tones suit lower sideband. Add `--reverse` on upper sideband. QPSK is the other way round.
 - `--output` takes a name from `devices`, `default`, or `none` to key without sound for a check.
 - Ctrl-C unkeys at once. A watchdog unkeys two seconds after the planned end. `--max-tx-s` (60) refuses longer messages, and so does a station whose own limit is too short.
 

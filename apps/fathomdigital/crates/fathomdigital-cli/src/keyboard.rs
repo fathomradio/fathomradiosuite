@@ -5,9 +5,10 @@ use std::io::Write;
 
 use crate::listen::Listener;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, SampleRate};
+use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
-use fathomdigital_modes::{open_decoder, rtty_speed};
+use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
 
 pub const USAGE: &str = "\
 usage: fathomdigital decode FILE.wav [--find | MODE OPTIONS]
@@ -16,15 +17,17 @@ usage: fathomdigital decode FILE.wav [--find | MODE OPTIONS]
 
 /// The options every command that takes a mode shares.
 pub(crate) const MODE_USAGE: &str =
-    "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]\n";
+    "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
+              --mode psk31|qpsk31|... [--center 1000] [--reverse]\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
 
 /// A mode and where its signal is, from the options every command shares.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ModeOptions {
-    config: RttyConfig,
+pub(crate) enum ModeOptions {
+    Rtty(RttyConfig),
+    Psk(PskConfig),
 }
 
 impl ModeOptions {
@@ -47,22 +50,42 @@ impl ModeOptions {
                 _ => rest.push(arg.clone()),
             }
         }
-        let Some(speed) = rtty_speed(mode) else {
+        let options = if let Some(speed) = rtty_speed(mode) {
+            let mut config = RttyConfig::new(speed);
+            config.shift_hz = shift.unwrap_or(config.shift_hz);
+            config.centre_hz = center.unwrap_or(config.centre_hz);
+            config.reverse = reverse;
+            Self::Rtty(config)
+        } else if let Some(mut config) = psk_config(mode) {
+            if shift.is_some() {
+                return Err(format!("{mode} has no --shift"));
+            }
+            config.centre_hz = center.unwrap_or(config.centre_hz);
+            config.reverse = reverse;
+            Self::Psk(config)
+        } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),
                 Ok(_) => format!("{mode} cannot be used here"),
             });
         };
-        let mut config = RttyConfig::new(speed);
-        config.shift_hz = shift.unwrap_or(config.shift_hz);
-        config.centre_hz = center.unwrap_or(config.centre_hz);
-        config.reverse = reverse;
-        Ok((Self { config }, rest))
+        Ok((options, rest))
+    }
+
+    fn decoder(&self) -> Box<dyn ModeDecoder> {
+        match self {
+            Self::Rtty(config) => Box::new(RttyDecoder::new(*config)),
+            Self::Psk(config) => Box::new(PskDecoder::new(*config)),
+        }
     }
 
     pub(crate) fn encode(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, String> {
+        let mut encoder: Box<dyn ModeEncoder> = match self {
+            Self::Rtty(config) => Box::new(RttyEncoder::new(*config)),
+            Self::Psk(config) => Box::new(PskEncoder::new(*config)),
+        };
         let mut pcm = Vec::new();
-        RttyEncoder::new(self.config)
+        encoder
             .encode(text, rate, &mut pcm)
             .map_err(|e| e.to_string())?;
         Ok(pcm)
@@ -72,7 +95,7 @@ impl ModeOptions {
 /// What `decode` and `listen` read with: one signal at a chosen place, or
 /// every RTTY signal in the audio.
 pub(crate) enum Reader {
-    One(Box<RttyDecoder>),
+    One(Box<dyn ModeDecoder>),
     Find(Box<RttyFinder>, Signals),
 }
 
@@ -81,7 +104,7 @@ impl Reader {
     pub(crate) fn take(args: &[String]) -> Result<(Self, Vec<String>), String> {
         if !args.iter().any(|arg| arg == "--find") {
             let (mode, rest) = ModeOptions::take(args)?;
-            return Ok((Self::One(Box::new(RttyDecoder::new(mode.config))), rest));
+            return Ok((Self::One(mode.decoder()), rest));
         }
         for arg in args {
             if ["--mode", "--shift", "--center", "--reverse"].contains(&arg.as_str()) {

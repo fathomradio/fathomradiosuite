@@ -62,14 +62,14 @@ One decoder instance per slot is the multi-channel case: the scheduler already m
 
 ## Keyboard and chat
 
-Sources are the authors' specifications: Martinez for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, Porcino for MFSK16, and Wassilieff for DominoEX, Thor, IFKP, and FSQ. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
+Sources are the authors' specifications: ITU-R M.2034 and the ARRL's published PSK31 specification for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, Porcino for MFSK16, and Wassilieff for DominoEX, Thor, IFKP, and FSQ. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
 
 CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer both live in FathomCW (`fathomradio/fathomcw`).
 
 | Mode | Notes | Catalog id |
 | --- | --- | --- |
-| PSK31, 63, 125, 250, 500 | BPSK, Varicode. Baud is the number in the name (31.25 for PSK31) | `psk31` … `psk500` |
-| QPSK31, 63, 125, 250, 500 | Same alphabet, QPSK, convolutional code from the PSK31 specification | `qpsk31` … `qpsk500` |
+| PSK31, 63, 125, 250, 500 | BPSK, Varicode. Baud is the number in the name (31.25 for PSK31). In tree: `psk.rs`, alphabet in `varicode.rs` from ITU-R M.2034 | `psk31` … `psk500` |
+| QPSK31, 63, 125, 250, 500 | Same alphabet, QPSK, convolutional code from the PSK31 specification. In tree: `psk.rs` | `qpsk31` … `qpsk500` |
 | 8PSK 125, 250, 500, 1000 | 8PSK keyboard modes at those bauds | `8psk125` … `8psk1000` |
 | PSK robust variants (`R`, `F`) | Follow the base PSK modes. Not separate catalog rows until a variant has its own vector | — |
 | RTTY | ITA2. 45.45, 50 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1. `rtty_find.rs` finds signals and their settings | `rtty-45`, `rtty-50`, `rtty-75` |

@@ -52,6 +52,27 @@ fn an_encoded_file_reads_back_and_is_never_overwritten() {
 }
 
 #[test]
+fn psk_reads_and_writes_with_its_own_options() {
+    let golden = GOLDEN.replace("rtty-45", "psk31");
+    let out = digital(&["decode", &golden, "--mode", "psk31"]);
+    assert_eq!(text(&out.stdout), "CQ CQ de N0CALL N0CALL FN31 pse k\n");
+    let out = digital(&["decode", &golden, "--mode", "psk31", "--shift", "170"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("psk31 has no --shift"));
+
+    let dir = std::env::temp_dir().join(format!("fathomdigital-psk-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("q.wav");
+    let file = file.to_str().unwrap();
+    let how = ["--mode", "qpsk63", "--center", "1500", "--reverse"];
+    let made = digital(&[&["encode", file, "de n0call"][..], &how].concat());
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let read = digital(&[&["decode", file][..], &how].concat());
+    assert_eq!(text(&read.stdout), "de n0call\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_mode_without_a_codec_says_so() {
     let out = digital(&["decode", GOLDEN, "--mode", "ft8"]);
     assert_eq!(out.status.code(), Some(1));

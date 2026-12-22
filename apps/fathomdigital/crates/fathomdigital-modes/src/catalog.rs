@@ -1,6 +1,7 @@
 use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
 
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
+use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 
 const fn m(
@@ -132,15 +133,15 @@ const CATALOG: &[ModeInfo] = &[
         "psk31",
         ModeFamily::Keyboard,
         "PSK31",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         31.0,
-        "Martinez, PSK31 specification",
+        "ITU-R M.2034, 31.25 baud BPSK, Varicode",
     ),
     m(
         "psk63",
         ModeFamily::Keyboard,
         "PSK63",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         63.0,
         "PSK31 family, 62.5 baud",
     ),
@@ -148,7 +149,7 @@ const CATALOG: &[ModeInfo] = &[
         "psk125",
         ModeFamily::Keyboard,
         "PSK125",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         125.0,
         "PSK31 family, 125 baud",
     ),
@@ -156,7 +157,7 @@ const CATALOG: &[ModeInfo] = &[
         "psk250",
         ModeFamily::Keyboard,
         "PSK250",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         250.0,
         "PSK31 family, 250 baud",
     ),
@@ -164,7 +165,7 @@ const CATALOG: &[ModeInfo] = &[
         "psk500",
         ModeFamily::Keyboard,
         "PSK500",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         500.0,
         "PSK31 family, 500 baud",
     ),
@@ -172,15 +173,15 @@ const CATALOG: &[ModeInfo] = &[
         "qpsk31",
         ModeFamily::Keyboard,
         "QPSK31",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         31.0,
-        "Martinez, QPSK31",
+        "ITU-R M.2034, 31.25 baud QPSK, K=5 code",
     ),
     m(
         "qpsk63",
         ModeFamily::Keyboard,
         "QPSK63",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         63.0,
         "QPSK, 62.5 baud",
     ),
@@ -188,7 +189,7 @@ const CATALOG: &[ModeInfo] = &[
         "qpsk125",
         ModeFamily::Keyboard,
         "QPSK125",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         125.0,
         "QPSK, 125 baud",
     ),
@@ -196,7 +197,7 @@ const CATALOG: &[ModeInfo] = &[
         "qpsk250",
         ModeFamily::Keyboard,
         "QPSK250",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         250.0,
         "QPSK, 250 baud",
     ),
@@ -204,7 +205,7 @@ const CATALOG: &[ModeInfo] = &[
         "qpsk500",
         ModeFamily::Keyboard,
         "QPSK500",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         500.0,
         "QPSK, 500 baud",
     ),
@@ -528,6 +529,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if let Some(speed) = rtty_speed(id) {
         return Ok(Box::new(RttyDecoder::new(RttyConfig::new(speed))));
     }
+    if let Some(config) = psk_config(id) {
+        return Ok(Box::new(PskDecoder::new(config)));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -540,6 +544,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     if let Some(speed) = rtty_speed(id) {
         return Ok(Box::new(RttyEncoder::new(RttyConfig::new(speed))));
     }
+    if let Some(config) = psk_config(id) {
+        return Ok(Box::new(PskEncoder::new(config)));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),
         None => Err(no_codec(id)),
@@ -550,6 +557,15 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
 #[must_use]
 pub fn rtty_speed(id: &str) -> Option<RttySpeed> {
     RttySpeed::ALL.into_iter().find(|speed| speed.id() == id)
+}
+
+/// Usual parameters of a PSK or QPSK row.
+#[must_use]
+pub fn psk_config(id: &str) -> Option<PskConfig> {
+    PskSpeed::ALL
+        .into_iter()
+        .flat_map(|speed| [false, true].map(|quadrature| PskConfig::new(speed, quadrature)))
+        .find(|config| config.id() == id)
 }
 
 /// Speed of a packet audio row.
