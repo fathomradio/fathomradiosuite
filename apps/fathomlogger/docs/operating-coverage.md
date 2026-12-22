@@ -17,7 +17,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **L007** Monitor connected logger frequency, band and mode. Populate an entry from a spot, optionally request tuning through the station and avoid loops when both systems log.
 - [ ] **L008** Support ADIF datagrams, version-specific desktop logger interfaces, remote-control and logging channels with distinct connection states and port settings.
 - [ ] **L009** Support each documented remote upload route, signed submission with selectable certificate and location, API key and profile discovery, and service-specific errors.
-- [ ] **L010** Choose authoritative location per confirmation source, last loaded or none. Rebuild derived fields without changing imported records.
+- [ ] **L010** Choose authoritative location per confirmation source, last loaded or none. Rebuild derived fields without changing imported records. Progress: entity and CQ zone are worked out from the call while counting, only where the record has none, and never saved. Open: the choice of location per confirmation source.
 - [ ] **L011** Apply independent station callsign, operating grid and UTC start filters to log-derived views and reveal excluded records.
 - [ ] **L012** Create drafts from the active VFO, feed, decoder, map or manual entry. Lock captured values against further radio changes and review before save.
 - [ ] **L013** Validate ADIF types, permitted lengths and values. Offer QSO and own-station tabs, station defaults, propagation and other fields, park and summit context, and preserve unknown fields.
@@ -27,9 +27,9 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 - [ ] **L015** Offer multiple selectable callsign services, account tests, manual and contextual search, automatic lookup when calling and optional close after logging.
 - [ ] **L016** Cache and refresh entity and prefix data, US and Canadian call data, recent confirmation participation, electronic cards and bureau request status.
-- [ ] **L017** Display station name, location, license class, entity, zones, islands, timezone, county, coordinates, confirmation instructions, prior contacts and service memberships.
+- [ ] **L017** Display station name, location, license class, entity, zones, islands, timezone, county, coordinates, confirmation instructions, prior contacts and service memberships. Progress: the entry line shows entity, continent, CQ and ITU zones from the operator's country file, and earlier contacts and history. Open: name, address, license class, county, coordinates, QSL route and memberships, which need a lookup service.
 - [ ] **L018** Let operators opt into log enrichment and separately authorize filling missing grids. Preserve transmitted data, provenance and uncertainty.
-- [ ] **L019** Interpret portable calls and identify maritime and aeronautical mobile stations without assigning a false DXCC entity.
+- [ ] **L019** Interpret portable calls and identify maritime and aeronautical mobile stations without assigning a false DXCC entity. Progress: `/MM` and `/AM` calls are marked and get no entity. Portable prefixes, suffixes and call areas follow the operator's country file, and a record with `DXCC` 0 stays in no entity. Checked on fictional calls. Open: comparison with a real log.
 
 ## Live call roster
 
@@ -75,7 +75,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **L050** Share log, map and award filters with scrolling, sortable tables and sticky search fields. Drill into activity and distinguish worked, confirmed, wanted and missing records.
 - [ ] **L051** Combine partial call, grid prefix including multi-grid contacts, band, mode family, confirmation, entity, state, county, park, summit and current UTC day.
 - [ ] **L052** Compare best bands and modes, worked and confirmed totals, farthest and nearest contacts and per-band distances. Drill into a station from the scorecard.
-- [ ] **L053** Track five years of annual DX Marathon entities and CQ zones. Classify mixed, digital, phone, CW, image and other contacts with award-specific image credit.
+- [ ] **L053** Track five years of annual DX Marathon entities and CQ zones. Classify mixed, digital, phone, CW, image and other contacts with award-specific image credit. Progress: the Awards dialog shows this year and the four before it, for all modes, CW, phone, digital, image and contacts with no mode, by the 2026 rules. Those rules name no image class, so image contacts count in all modes only. Open: checking the score against a submitted entry.
 - [ ] **L054** List DXCC confirmed band slots, flags, numbers and needed entities. Break down CQ and ITU zones, continents, US states and counties, Canadian provinces, contiguous US grids and prefixes earned by call.
 - [ ] **L055** Keep session heard calls, entity totals, grids, bands, zones, contact status, timestamps and recent decode history with signal, time offset, frequency, mode and message. Clear separately from the log.
 

@@ -24,8 +24,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     ActivityRow, AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView,
-    ContestSetup, ContestView, Corrected, Desk, Edited, Info, Logged, OperatorTotal, QslAction,
-    Row, SharedView, TargetView,
+    ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, Info, Logged, MarathonYear,
+    OperatorTotal, QslAction, Row, SharedView, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -234,6 +234,26 @@ fn load_call_files(
     call_history: Option<PathBuf>,
 ) -> Result<CallFiles, String> {
     desk.load_call_files(check_partial.as_deref(), call_history.as_deref())
+}
+
+#[tauri::command]
+fn load_country_file(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    file: Option<PathBuf>,
+) -> Result<Option<CountryFile>, String> {
+    let loaded = desk.load_country_file(file.as_deref())?;
+    if link.bus().set_countries(desk.countries(), desk::now_ms()) {
+        let _ = app.emit("bus", link.bus().view());
+    }
+    renew_needs(&app, &desk, &link);
+    Ok(loaded)
+}
+
+#[tauri::command]
+fn marathon(desk: State<'_, Arc<Desk>>) -> Result<Vec<MarathonYear>, String> {
+    desk.marathon(desk::now().0)
 }
 
 #[tauri::command]
@@ -557,6 +577,8 @@ fn main() {
             import_cabrillo,
             call_aids,
             load_call_files,
+            load_country_file,
+            marathon,
             load_contest_definition,
             sync_status,
             send_message,

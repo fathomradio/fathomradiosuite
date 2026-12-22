@@ -8,6 +8,9 @@ pub const US_STATES: &[&str] = &[
 
 /// ADIF DXCC entity code for the United States of America.
 pub const USA_DXCC: u16 = 291;
+/// Alaska and Hawaii are states with DXCC entities of their own.
+pub const ALASKA_DXCC: u16 = 6;
+pub const HAWAII_DXCC: u16 = 110;
 
 pub fn is_us_state(raw: &str) -> bool {
     let state = raw.trim().to_ascii_uppercase();

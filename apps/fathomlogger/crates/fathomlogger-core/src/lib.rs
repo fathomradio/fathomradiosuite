@@ -13,6 +13,7 @@ mod bulk;
 mod callaids;
 mod callsign;
 mod contest;
+mod country;
 mod edit;
 mod entry;
 mod error;
@@ -45,6 +46,7 @@ pub use contest::{
     BandChangeLimit, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope,
     EntryPreview, Multiplier, MultiplierRule, MultiplierScope,
 };
+pub use country::{mobile_note, Countries};
 pub use edit::ContactEdit;
 pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
@@ -69,5 +71,5 @@ pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
 pub use sync_job::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 pub use time::{UtcDate, UtcTime};
-pub use was::{is_us_state, USA_DXCC, US_STATES};
+pub use was::{is_us_state, ALASKA_DXCC, HAWAII_DXCC, USA_DXCC, US_STATES};
 pub use worked::WorkedSet;

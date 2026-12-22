@@ -165,7 +165,8 @@ impl Qso {
         qso.grid = optional(fields, "GRIDSQUARE")
             .map(Grid::parse)
             .transpose()?;
-        qso.dxcc = optional_u16(fields, "DXCC")?;
+        // 0 says the station is in no entity. See `in_no_entity`.
+        qso.dxcc = optional_u16(fields, "DXCC")?.filter(|entity| *entity != 0);
         qso.state = optional(fields, "STATE").map(|s| s.trim().to_ascii_uppercase());
         qso.cqz = optional_u8(fields, "CQZ")?;
         qso.ituz = optional_u8(fields, "ITUZ")?;
@@ -202,6 +203,13 @@ impl Qso {
         qso.adif_fields = fields.to_vec();
         qso.validate()?;
         Ok(qso)
+    }
+
+    /// Whether the record says the station was in no DXCC entity, as ADIF
+    /// writes for one at sea, rather than leaving it out.
+    pub fn in_no_entity(&self) -> bool {
+        self.dxcc.is_none()
+            && field(&self.adif_fields, "DXCC").is_some_and(|v| v.trim().parse() == Ok(0_u16))
     }
 
     pub fn validate(&self) -> Result<(), DomainError> {
@@ -319,7 +327,10 @@ impl Qso {
             "RST_SENT" => self.rst_sent.clone(),
             "RST_RCVD" => self.rst_rcvd.clone(),
             "GRIDSQUARE" => self.grid.as_ref().map(|g| g.as_str().to_string()),
-            "DXCC" => self.dxcc.map(|n| n.to_string()),
+            "DXCC" => self
+                .dxcc
+                .map(|n| n.to_string())
+                .or_else(|| self.in_no_entity().then(|| "0".to_string())),
             "STATE" => self.state.clone(),
             "CQZ" => self.cqz.map(|n| n.to_string()),
             "ITUZ" => self.ituz.map(|n| n.to_string()),
@@ -740,5 +751,24 @@ mod tests {
         let fields = both.to_fields();
         assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
         assert_eq!(get(&fields, "SOTA_REF").as_deref(), Some("W1/HA-001"));
+    }
+
+    /// ADIF writes `DXCC` 0 for a station in no entity, such as one at sea.
+    #[test]
+    fn a_contact_in_no_entity_is_kept_that_way() {
+        let field = |name: &str, value: &str| AdifField::new(name, value);
+        let fields = [
+            field("CALL", "N0CALL/MM"),
+            field("QSO_DATE", "20261222"),
+            field("TIME_ON", "120000"),
+            field("BAND", "20M"),
+            field("MODE", "CW"),
+            field("DXCC", "0"),
+        ];
+        let qso = Qso::from_fields(&fields).unwrap();
+        assert_eq!(qso.dxcc, None);
+        assert!(qso.in_no_entity());
+        assert_eq!(qso.to_fields(), fields);
+        assert!(!Qso::from_fields(&fields[..5]).unwrap().in_no_entity());
     }
 }

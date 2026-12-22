@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathomlogger_core::{mhz_string, Band, Heard, WorkedSet};
+use fathomlogger_core::{mhz_string, Band, Countries, Heard, WorkedSet};
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest,
     MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
@@ -28,6 +28,13 @@ use fathomlogger_spots::{Aggregator, Spot, SpotSource};
 use serde::Serialize;
 
 use crate::desk::{self, Desk};
+
+/// The entity and zone a spot's call implies, or none without a file.
+fn place(spot: &mut Spot, countries: Option<&Countries>) {
+    let place = countries.and_then(|countries| countries.place(&spot.call));
+    spot.dxcc = place.as_ref().and_then(|place| place.number);
+    spot.cqz = place.and_then(|place| u8::try_from(place.cq).ok());
+}
 
 /// How long to wait before trying an absent or dropped station again.
 const RETRY: Duration = Duration::from_secs(2);
@@ -167,6 +174,8 @@ pub struct Bus {
     spots: Aggregator,
     /// What the log has worked, for the spots' needs.
     worked: WorkedSet,
+    /// The operator's country file, for the entity and zone of each spot.
+    countries: Option<Arc<Countries>>,
     cat_stale: bool,
     /// Reports not yet kept. [`keep_heard`] stores them.
     heard: Vec<Heard>,
@@ -183,6 +192,7 @@ impl Bus {
             },
             spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
             worked: WorkedSet::default(),
+            countries: None,
             cat_stale: false,
             heard: Vec::new(),
             seen_drafts: VecDeque::new(),
@@ -197,7 +207,7 @@ impl Bus {
     }
 
     /// Show a report in the spot list, and note it down when history is on.
-    fn take_in(&mut self, spot: Spot, now: i64) {
+    fn take_in(&mut self, mut spot: Spot, now: i64) {
         if self.view.history_on {
             self.heard.push(Heard {
                 source: source_name(spot.source).into(),
@@ -210,6 +220,7 @@ impl Bus {
                 last_ms: spot.spotted_at_ms,
             });
         }
+        place(&mut spot, self.countries.as_deref());
         self.spots.ingest(spot, &self.worked);
         self.spots.keep_latest(MAX_SPOTS);
         self.refresh_spots(now);
@@ -435,6 +446,19 @@ impl Bus {
             return false;
         }
         self.worked = worked;
+        self.renew_needs(now_ms)
+    }
+
+    /// Place every spot with another country file, or with none. True when
+    /// any spot's needs changed.
+    pub fn set_countries(&mut self, countries: Option<Arc<Countries>>, now_ms: i64) -> bool {
+        self.countries = countries;
+        let countries = self.countries.as_deref();
+        self.spots.update(|spot| place(spot, countries));
+        self.renew_needs(now_ms)
+    }
+
+    fn renew_needs(&mut self, now_ms: i64) -> bool {
         self.spots.renew_needs(&self.worked);
         let before = self.view.spots.clone();
         self.refresh_spots(now_ms);
@@ -745,6 +769,54 @@ mod tests {
         assert!(row.dupe);
         // The same set again changes nothing.
         assert!(!bus.set_worked(worked, 2_000));
+    }
+
+    #[test]
+    fn a_country_file_marks_new_entities_and_zones() {
+        let csv = "K,United States,291,NA,5,8,37.6,91.87,5.0,K W;\n\
+                   VE,Canada,1,NA,4,9,44.35,78.75,5.0,VE;\n";
+        let countries = Arc::new(Countries::parse(csv).unwrap());
+        let mut bus = Bus::new(true);
+        let hear = |bus: &mut Bus, call: &str, hz: u64| {
+            bus.take_in(
+                Spot {
+                    source: SpotSource::TelnetDxCluster,
+                    spotter: "N0CALL".into(),
+                    call: fathomlogger_core::Callsign::parse(call).unwrap(),
+                    freq_hz: hz,
+                    mode: None,
+                    comment: String::new(),
+                    spotted_at_ms: 1_000,
+                    dxcc: None,
+                    state: None,
+                    grid: None,
+                    cqz: None,
+                    iota: None,
+                    park: None,
+                },
+                1_000,
+            );
+        };
+        let needs = |bus: &Bus, call: &str| -> Vec<String> {
+            let row = bus.view().spots.iter().find(|row| row.call == call);
+            row.unwrap().needs.iter().map(ToString::to_string).collect()
+        };
+        hear(&mut bus, "K1ABC", 14_025_000);
+        assert!(needs(&bus, "K1ABC").is_empty());
+        // The file reaches spots already in the list, and later ones.
+        assert!(bus.set_countries(Some(countries), 1_000));
+        assert_eq!(needs(&bus, "K1ABC"), ["new entity", "new zone"]);
+        hear(&mut bus, "VE/N0CALL", 14_030_000);
+        hear(&mut bus, "K1AMXT/MM", 14_035_000);
+        let mut worked = WorkedSet::default();
+        worked.dxcc.insert(291);
+        worked.zones.extend([4, 5]);
+        bus.set_worked(worked, 1_000);
+        assert!(needs(&bus, "K1ABC").is_empty());
+        assert_eq!(needs(&bus, "VE/N0CALL"), ["new entity"]);
+        assert!(needs(&bus, "K1AMXT/MM").is_empty());
+        assert!(bus.set_countries(None, 1_000));
+        assert!(needs(&bus, "VE/N0CALL").is_empty());
     }
 
     #[test]

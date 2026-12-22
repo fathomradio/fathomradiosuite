@@ -165,7 +165,34 @@ export type HistoryHint = {
 }
 
 /** Help for the call being typed. Nothing here changes the entry line. */
-export type CallAids = { matches: string[]; neighbours: string[]; history: HistoryHint | null }
+export type CallAids = {
+  matches: string[]
+  neighbours: string[]
+  history: HistoryHint | null
+  /** Where the call is, from the operator's country file. */
+  country: CountryHint | null
+  /** Set for a station at sea or in the air, which is in no entity. */
+  mobile: string | null
+}
+
+export type CountryHint = {
+  entity: string
+  prefix: string
+  continent: string
+  cqZone: number
+  ituZone: number
+  newEntity: boolean
+  newZone: boolean
+}
+
+/** What the chosen country file has. Only `cty.csv` has the DXCC numbers. */
+export type CountryFile = { prefixes: number; numbers: boolean }
+
+/** One year of the CQ DX Marathon: all modes first, then each group. */
+export type MarathonYear = {
+  year: number
+  scores: { name: string; countries: number; zones: number; score: number }[]
+}
 
 /** How many calls each chosen file gave. */
 export type CallFiles = { checkPartial: number | null; callHistory: number | null }
@@ -253,7 +280,7 @@ export type AwardSplit = { columns: string[]; rows: { name: string; cells: Award
  * The award dashboard: each award over the whole log, VUCC per band from 6 m up
  * (then satellite), and the same awards per band and per mode group.
  */
-export type AwardBoard = { rows: AwardRow[]; vucc: AwardRow[]; byBand: AwardSplit; byMode: AwardSplit }
+export type AwardBoard = { rows: AwardRow[]; vucc: AwardRow[]; byBand: AwardSplit; byMode: AwardSplit; fromCalls: number }
 
 export type ProfilePlace = { kind: "home" } | { kind: "parks"; refs: string } | { kind: "summit"; refs: string }
 
@@ -308,6 +335,8 @@ export interface Backend {
   operators(): Promise<OperatorTotal[]>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
+  /** The CQ DX Marathon, this year and the four before it. */
+  marathon(): Promise<MarathonYear[]>
   /** The readouts for the line, scored against `contest` when one is running. */
   check(line: EntryFields, contest?: ContestSetup | null): Promise<Check>
   /** Log the line, into `contest` when one is running. */
@@ -340,10 +369,12 @@ export interface Backend {
   callAids(typed: string): Promise<CallAids>
   /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
   loadCallFiles(checkPartial: string | null, callHistory: string | null): Promise<CallFiles>
+  /** Read the operator's country file, or forget it. Saved contacts never change. */
+  loadCountryFile(file: string | null): Promise<CountryFile | null>
   /** Pick and read a contest definition file; null when the operator cancels. */
   loadContestDefinition(): Promise<ContestDefinition | null>
   /** Ask the operator for a file. Null when they cancel. */
-  pickFile(kind: "checkPartial" | "callHistory" | "activationKey"): Promise<string | null>
+  pickFile(kind: "checkPartial" | "callHistory" | "countries" | "activationKey"): Promise<string | null>
   /** Cards waiting to go out, by `route` when given, at most `perCard` contacts each. */
   qslQueue(route: QslRoute | null, perCard: number): Promise<CardView[]>
   /** Contacts with exactly `call` between two UTC days, either end open. */
@@ -412,6 +443,7 @@ async function tauriBackend(): Promise<Backend> {
     saveProfile: (edit) => invoke("save_profile", { edit }),
     operators: () => invoke("operators"),
     awards: (sources) => invoke("awards", { sources }),
+    marathon: () => invoke("marathon"),
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),
     contestScore: (setup) => invoke("contest_score", { setup }),
@@ -434,6 +466,7 @@ async function tauriBackend(): Promise<Backend> {
     retryFailed: (target) => invoke("retry_failed", { target }),
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
+    loadCountryFile: (file) => invoke("load_country_file", { file }),
     async loadContestDefinition() {
       const file = await dialog.open({ multiple: false, directory: false, filters: [{ name: "Contest definition", extensions: ["json"] }] })
       return typeof file === "string" ? invoke("load_contest_definition", { file }) : null
@@ -444,8 +477,10 @@ async function tauriBackend(): Promise<Backend> {
           ? [{ name: "Check partial", extensions: ["scp", "SCP", "txt"] }]
           : kind === "callHistory"
             ? [{ name: "Call history", extensions: ["txt", "csv"] }]
-            : // A key may have any name.
-              []
+            : kind === "countries"
+              ? [{ name: "Country file", extensions: ["csv", "dat"] }]
+              : // A key may have any name.
+                []
       const path = await dialog.open({ multiple: false, directory: false, filters })
       return typeof path === "string" ? path : null
     },

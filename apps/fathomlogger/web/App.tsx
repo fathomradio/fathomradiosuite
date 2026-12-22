@@ -18,6 +18,8 @@ import {
   type Backend,
   type CabrilloHeader,
   type CallAids,
+  type CountryFile,
+  type MarathonYear,
   type CardView,
   type QslRoute,
   type CallFiles,
@@ -48,7 +50,18 @@ import {
   type FixKind,
 } from "./contacts.ts"
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
-import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
+import {
+  COUNTRIES_KEY,
+  countryFileNote,
+  countryLine,
+  countryNews,
+  expectedExchange,
+  fileNote,
+  HISTORY_KEY,
+  historyLine,
+  NO_AIDS,
+  SCP_KEY,
+} from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import { queueLine } from "./sync.ts"
 import {
@@ -189,6 +202,8 @@ export function App({ backend }: { backend: Backend }) {
   const [callFiles, setCallFiles] = useState<CallFiles>({ checkPartial: null, callHistory: null })
   const [scpPath, setScpPath] = useState<string | null>(() => localStorage.getItem(SCP_KEY))
   const [historyPath, setHistoryPath] = useState<string | null>(() => localStorage.getItem(HISTORY_KEY))
+  const [countryPath, setCountryPath] = useState<string | null>(() => localStorage.getItem(COUNTRIES_KEY))
+  const [countryFile, setCountryFile] = useState<CountryFile | null>(null)
   const aidsSeq = useRef(0)
   const [digitalMode, setDigitalMode] = useState("")
   const [messages, setMessages] = useState<Messages>(() => readMessages(localStorage))
@@ -229,13 +244,38 @@ export function App({ backend }: { backend: Backend }) {
       (a) => seq === aidsSeq.current && setAids(a),
       () => seq === aidsSeq.current && setAids(NO_AIDS),
     )
-  }, [backend, line.call, rows])
+  }, [backend, line.call, rows, countryFile])
 
   // The operator's files, read again whenever the choice changes.
   useEffect(() => {
     if (!scpPath && !historyPath) return setCallFiles({ checkPartial: null, callHistory: null })
     backend.loadCallFiles(scpPath, historyPath).then(setCallFiles, (e) => setStatus(String(e)))
   }, [backend, scpPath, historyPath])
+
+  useEffect(() => {
+    if (!countryPath) return
+    backend.loadCountryFile(countryPath).then(setCountryFile, (e) => setStatus(String(e)))
+  }, [backend, countryPath])
+
+  const chooseCountries = async () => {
+    const path = await backend.pickFile("countries")
+    if (!path) return
+    // Read before it is remembered, so a wrong file changes nothing.
+    try {
+      setCountryFile(await backend.loadCountryFile(path))
+      localStorage.setItem(COUNTRIES_KEY, path)
+      setCountryPath(path)
+      setStatus("")
+    } catch (e) {
+      setStatus(String(e))
+    }
+  }
+
+  const forgetCountries = () => {
+    localStorage.removeItem(COUNTRIES_KEY)
+    setCountryPath(null)
+    backend.loadCountryFile(null).then(setCountryFile, (e) => setStatus(String(e)))
+  }
 
   const chooseFile = async (kind: "checkPartial" | "callHistory") => {
     const path = await backend.pickFile(kind)
@@ -844,8 +884,15 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </ul>
           )}
-          {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history) && (
+          {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history || aids.country || aids.mobile) && (
             <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
+              {aids.mobile ? <span aria-label="Country">{aids.mobile}</span> : null}
+              {aids.country && (
+                <span aria-label="Country">
+                  {countryLine(aids.country)}
+                  {countryNews(aids.country) && <span className="text-amber"> · {countryNews(aids.country)}</span>}
+                </span>
+              )}
               {aids.matches.length > 0 && (
                 <span aria-label="Check partial">
                   Check:{" "}
@@ -1194,6 +1241,28 @@ export function App({ backend }: { backend: Backend }) {
                 </span>
               </div>
             ))}
+            <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0">
+                Country file (cty.csv)
+                <span className="block text-xs text-muted" title={countryPath ?? undefined}>
+                  {countryFileNote(countryPath, countryFile)}
+                </span>
+              </span>
+              <span className="flex shrink-0 gap-1">
+                <Button size="sm" variant="outline" onClick={chooseCountries}>
+                  Choose…
+                </Button>
+                {countryPath ? (
+                  <Button size="sm" variant="ghost" onClick={forgetCountries}>
+                    Forget
+                  </Button>
+                ) : null}
+              </span>
+            </div>
+            <p className="mb-2 text-xs text-muted">
+              The country file gives the entity and zones of a call, marks new ones, and counts contacts that lack them. It never changes a
+              saved contact. country-files.com publishes a current one.
+            </p>
             <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
             <div className="mb-2 flex gap-2">
               <Button
@@ -1696,8 +1765,8 @@ function ContestPanel({
       </form>
       <p className="text-xs text-muted">
         Without a definition, a dupe is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
-        received exchange when the contact has none. A DXCC multiplier needs the entity in the record, which contacts
-        typed here do not have until callsign lookup is added.
+        received exchange when the contact has none. A DXCC multiplier uses the entity in the record, or the one
+        your country file gives for the call.
       </p>
       {contest && score && score.rates.byHour.length > 0 && (
         <section aria-label="Rate by hour" className="flex flex-col gap-2 border-t border-line pt-3">
@@ -1783,11 +1852,12 @@ function readQslSources(): QslSource[] {
 }
 
 const AWARD_VIEW_KEY = "fathomlogger.awards.view"
-type AwardView = "total" | "band" | "mode"
+type AwardView = "total" | "band" | "mode" | "marathon"
 const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
   ["total", "Whole log"],
   ["band", "By band"],
   ["mode", "By mode"],
+  ["marathon", "DX Marathon"],
 ]
 
 function readAwardView(): AwardView {
@@ -1812,7 +1882,19 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
   const [sources, setSources] = useState<QslSource[]>(readQslSources)
   const [view, setView] = useState<AwardView>(readAwardView)
   const [board, setBoard] = useState<AwardBoard | null>(null)
+  const [years, setYears] = useState<MarathonYear[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => {
+    if (view !== "marathon") return
+    let live = true
+    backend.marathon().then(
+      (y) => live && setYears(y),
+      (e) => live && setProblem(String(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, view, logged])
   useEffect(() => {
     let live = true
     backend.awards(sources).then(
@@ -1853,7 +1935,9 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
         ))}
       </fieldset>
       {problem ? <p role="alert">{problem}</p> : null}
-      {!board ? (
+      {view === "marathon" ? (
+        <MarathonTable years={years} />
+      ) : !board ? (
         <p className="text-muted">Counting…</p>
       ) : view === "total" ? (
         <>
@@ -1872,11 +1956,60 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
           empty={view === "band" ? "No contacts with a band yet." : "No contacts with a mode yet."}
         />
       )}
+      {board && board.fromCalls > 0 ? (
+        <p className="text-xs text-muted">
+          The entity or zone of {board.fromCalls} {board.fromCalls === 1 ? "contact" : "contacts"} came from the call and your country file, not
+          the record. The file describes today's countries, and a US call can be used outside its call area, so check these before you apply for an
+          award.
+        </p>
+      ) : null}
       <p className="text-xs text-muted">
-        {view === "total"
+        {view === "marathon"
+          ? "The score is countries + CQ zones worked in a UTC year, on 160 to 6 m. Satellite, repeater, /MM and /AM contacts do not count. The rules have no image class, so image contacts count in all modes only. Contacts from more than one location count together here, but not in an entry."
+          : view === "total"
           ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. Granted is credit a sponsor's report gave (CREDIT_GRANTED); import the report as ADIF. POTA credit comes from log uploads, so parks show worked only."
           : "Each cell is worked / confirmed, plus any granted by a credit report. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}
       </p>
+    </div>
+  )
+}
+
+function MarathonTable({ years }: { years: MarathonYear[] | null }) {
+  if (!years) return <p className="text-muted">Counting…</p>
+  if (!years.length) return <p className="text-muted">The preview has no entities or zones to count.</p>
+  return (
+    <div className="overflow-x-auto">
+      <table aria-label="CQ DX Marathon" className="tabular-nums whitespace-nowrap">
+        <thead className="text-left text-xs text-muted">
+          <tr>
+            <th scope="col" className={`${CELL} font-medium`}>
+              Modes
+            </th>
+            {years.map((y) => (
+              <th key={y.year} scope="col" className={`${CELL} font-medium`}>
+                {y.year}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {years[0].scores.map(({ name }, i) => (
+            <tr key={name} className="border-t border-line">
+              <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
+                {name}
+              </th>
+              {years.map(({ year, scores }) => (
+                <td key={year} className={CELL} title={`${scores[i].countries} countries, ${scores[i].zones} zones`}>
+                  {scores[i].score}
+                  <span className="block text-xs text-muted">
+                    {scores[i].countries} + {scores[i].zones}
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

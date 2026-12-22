@@ -4,19 +4,19 @@
 //! Kept free of Tauri so the tests run without a WebView.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
-use fathomlogger_awards::{AwardId, AwardTracker, Scope};
+use fathomlogger_awards::{AwardId, AwardTracker, Marathon, MarathonGroup, MarathonScore, Scope};
 use fathomlogger_core::{
-    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, qsl_cards, spawn_logbook,
-    utc_from_ms, BulkFix, CallHistory, ChangeKind, Changed as Revised, CheckPartial, ContactEdit,
-    ContestDefinition, ContestRates, ContestRules, ContestSession, EntryLine, Heard, HistoryHint,
-    LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId,
-    QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime,
-    WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
+    spawn_logbook, utc_from_ms, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised,
+    CheckPartial, ContactEdit, ContestDefinition, ContestRates, ContestRules, ContestSession,
+    Countries, EntryLine, Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark,
+    QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile,
+    SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -52,6 +52,9 @@ pub struct Desk {
     from_log: Mutex<Option<(CheckPartial, CallHistory)>>,
     /// The operator's check-partial and call history files, when chosen.
     files: Mutex<(Option<CheckPartial>, Option<CallHistory>)>,
+    /// The operator's country file, when chosen. It fills in the entity and
+    /// zone while counting. Saved contacts never change.
+    countries: Mutex<Option<Arc<Countries>>>,
     /// The upload queue, read from `sync_jobs` on first use. Every change
     /// goes through this lock and is saved before it is released.
     sync: Mutex<Option<SyncQueue>>,
@@ -195,6 +198,65 @@ pub struct CallAids {
     pub neighbours: Vec<String>,
     /// What the station sent before, from the log, then the history file.
     pub history: Option<HistoryHint>,
+    /// Where the call is, from the operator's country file.
+    pub country: Option<CountryHint>,
+    /// Set for a station at sea or in the air, which is in no entity.
+    pub mobile: Option<&'static str>,
+}
+
+/// Where a call is.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CountryHint {
+    pub entity: String,
+    pub prefix: String,
+    pub continent: String,
+    pub cq_zone: u16,
+    pub itu_zone: u16,
+    /// The entity is not in the log. Never set without DXCC numbers.
+    pub new_entity: bool,
+    pub new_zone: bool,
+}
+
+/// What the chosen country file has.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CountryFile {
+    pub prefixes: usize,
+    /// Whether it has DXCC numbers, which only `cty.csv` does.
+    pub numbers: bool,
+}
+
+/// Years the Marathon table shows, this one first.
+const MARATHON_YEARS: i32 = 5;
+
+/// One year of the CQ DX Marathon.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MarathonYear {
+    pub year: i32,
+    /// All modes, then CW, phone, digital, image and contacts with no mode.
+    pub scores: Vec<MarathonCell>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MarathonCell {
+    pub name: &'static str,
+    pub countries: usize,
+    pub zones: usize,
+    pub score: usize,
+}
+
+impl MarathonCell {
+    fn new(name: &'static str, score: MarathonScore) -> Self {
+        Self {
+            name,
+            countries: score.countries,
+            zones: score.zones,
+            score: score.total(),
+        }
+    }
 }
 
 /// How many calls each file gave, or none when no file is chosen.
@@ -410,6 +472,8 @@ pub struct AwardBoard {
     pub vucc: Vec<AwardRow>,
     pub by_band: Split,
     pub by_mode: Split,
+    /// Contacts whose entity or zone came from the country file.
+    pub from_calls: usize,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -725,6 +789,7 @@ impl Desk {
             contest: Mutex::new(None),
             from_log: Mutex::new(None),
             files: Mutex::new((None, None)),
+            countries: Mutex::new(None),
             sync: Mutex::new(None),
         })
     }
@@ -736,7 +801,7 @@ impl Desk {
             return Ok(worked.clone());
         }
         let mut tracker = AwardTracker::new();
-        for qso in self.logbook.contacts().map_err(err)? {
+        for qso in self.placed_contacts()?.0 {
             tracker.observe(&qso, false);
         }
         let worked = tracker.worked_set();
@@ -749,7 +814,8 @@ impl Desk {
     /// per band, per mode group and for VUCC band by band.
     pub fn awards(&self, sources: &[QslSource]) -> Result<AwardBoard, String> {
         let mut tracker = AwardTracker::new();
-        for qso in self.logbook.contacts().map_err(err)? {
+        let (contacts, from_calls) = self.placed_contacts()?;
+        for qso in contacts {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
         let count = |award, confirmable: bool, scope| {
@@ -809,7 +875,78 @@ impl Desk {
                 modes.iter().map(|m| m.label().to_string()).collect(),
                 modes.into_iter().map(Scope::Mode).collect(),
             ),
+            from_calls,
         })
+    }
+
+    /// The CQ DX Marathon for this year and the four before it.
+    pub fn marathon(&self, today: UtcDate) -> Result<Vec<MarathonYear>, String> {
+        let countries = self.countries();
+        let mut marathon = Marathon::new();
+        for qso in self.placed_contacts()?.0 {
+            let cq_only = countries
+                .as_ref()
+                .and_then(|c| c.place(&qso.call))
+                .filter(|place| place.cq_only && place.number == qso.dxcc);
+            marathon.observe(&qso, cq_only.as_ref().map(|place| place.prefix.as_str()));
+        }
+        Ok((0..MARATHON_YEARS)
+            .map(|back| today.year() - back)
+            .map(|year| MarathonYear {
+                year,
+                scores: std::iter::once(MarathonCell::new("All modes", marathon.mixed(year)))
+                    .chain(
+                        MarathonGroup::ALL.into_iter().map(|group| {
+                            MarathonCell::new(group.label(), marathon.group(year, group))
+                        }),
+                    )
+                    .collect(),
+            })
+            .collect())
+    }
+
+    /// The operator's country file, when chosen.
+    pub fn countries(&self) -> Option<Arc<Countries>> {
+        self.countries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// Read the operator's country file, `cty.csv` or `cty.dat`. `None`
+    /// forgets it. A file that cannot be read is refused and the one loaded
+    /// before stays.
+    pub fn load_country_file(&self, file: Option<&Path>) -> Result<Option<CountryFile>, String> {
+        let countries = file
+            .map(|file| {
+                let data = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                // Names may be in an older encoding. Prefixes are always ASCII.
+                Countries::parse(&String::from_utf8_lossy(&data))
+                    .map_err(|e| format!("{}: {e}", file.display()))
+            })
+            .transpose()?;
+        let view = countries.as_ref().map(|c| CountryFile {
+            prefixes: c.prefixes(),
+            numbers: c.has_numbers(),
+        });
+        *self.countries.lock().unwrap_or_else(|p| p.into_inner()) = countries.map(Arc::new);
+        self.log_changed();
+        Ok(view)
+    }
+
+    /// Every contact, with the entity and zone its call implies where the
+    /// record has none, and how many contacts that changed. For counting
+    /// only: never save these.
+    fn placed_contacts(&self) -> Result<(Vec<Qso>, usize), String> {
+        let mut contacts = self.logbook.contacts().map_err(err)?;
+        let Some(countries) = self.countries() else {
+            return Ok((contacts, 0));
+        };
+        let placed = contacts
+            .iter_mut()
+            .filter_map(|qso| countries.fill(qso).then_some(()))
+            .count();
+        Ok((contacts, placed))
     }
 
     fn log_changed(&self) {
@@ -873,11 +1010,37 @@ impl Desk {
             Some(scp) => scp.union(log_calls),
             None => log_calls.clone(),
         };
-        Ok(CallAids {
+        let aids = CallAids {
             matches: calls.matches(typed, 12),
             neighbours: calls.neighbours(typed, 8),
             history: log_history.hint(typed, files.1.as_ref()),
+            country: None,
+            mobile: mobile_note(typed),
+        };
+        drop((cache, files));
+        Ok(CallAids {
+            country: self.country_hint(typed)?,
+            ..aids
         })
+    }
+
+    fn country_hint(&self, typed: &str) -> Result<Option<CountryHint>, String> {
+        let (Some(countries), Ok(call)) = (self.countries(), Callsign::parse(typed)) else {
+            return Ok(None);
+        };
+        let Some(place) = countries.place(&call) else {
+            return Ok(None);
+        };
+        let worked = self.worked()?;
+        Ok(Some(CountryHint {
+            new_entity: place.number.is_some_and(|n| !worked.dxcc.contains(&n)),
+            new_zone: u8::try_from(place.cq).is_ok_and(|zone| !worked.zones.contains(&zone)),
+            entity: place.entity,
+            prefix: place.prefix,
+            continent: place.continent,
+            cq_zone: place.cq,
+            itu_zone: place.itu,
+        }))
     }
 
     /// Run `f` on the session for `setup`, reading it from the log only when
@@ -892,7 +1055,7 @@ impl Desk {
         let mut cache = self.contest.lock().unwrap_or_else(|p| p.into_inner());
         if cache.as_ref().is_none_or(|(cached, _)| cached != setup) {
             let mut session = ContestSession::new(setup.rules(id.clone()));
-            for qso in self.logbook.contacts().map_err(err)? {
+            for qso in self.placed_contacts()?.0 {
                 if setup.includes(&qso, &id, since) {
                     session.log(qso);
                 }
@@ -1204,6 +1367,9 @@ impl Desk {
         if let (Some(setup), true) = (contest, check.problems.is_empty()) {
             if let Ok(mut qso) = build_qso(line, None, at) {
                 qso.contest_id = Some(setup.id()?);
+                if let Some(countries) = self.countries() {
+                    countries.fill(&mut qso);
+                }
                 let (of, preview) = self.with_session(setup, |session| {
                     (session.dupe_of(&qso).map(Row::from), session.check(&qso))
                 })?;
@@ -2731,6 +2897,85 @@ mod tests {
             ["W1AMXY"],
             "the old file stays"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_country_file_places_calls_without_changing_the_log() {
+        let dir = scratch("countries");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let file = dir.join("cty.csv");
+        std::fs::write(
+            &file,
+            "K,United States,291,NA,5,8,37.6,91.87,5.0,K N W;\n\
+             VE,Canada,1,NA,4,9,44.35,78.75,5.0,VE;\n\
+             *IT9,Sicily,248,EU,15,28,37.5,-14.0,-1.0,IT9;\n",
+        )
+        .unwrap();
+        let session = ContestSetup {
+            id: "TEST".into(),
+            points: 1,
+            multiplier: Multiplier::Dxcc,
+            since: None,
+            off_minutes: None,
+            definition: None,
+            category: None,
+        };
+        for (call, time) in [
+            ("K1ABC", "1200"),
+            ("K1ABC/MM", "1201"),
+            ("IT9/N0CALL", "1202"),
+        ] {
+            let logged = desk.log_in(&line(call), false, at(time), Some(&session));
+            assert!(matches!(logged.unwrap(), Logged::Saved { .. }));
+        }
+        let before = desk.logbook.contacts().unwrap();
+        let count = |name: &str| {
+            let rows = desk.awards(&[]).unwrap().rows;
+            rows.iter().find(|r| r.name == name).unwrap().worked
+        };
+        let score = || desk.contest(&session, at("1300")).unwrap().multipliers;
+        assert_eq!((count("DXCC entities"), score()), (0, 0));
+        assert_eq!(desk.call_aids("K1ABC").unwrap().country, None);
+
+        let loaded = desk.load_country_file(Some(&file)).unwrap().unwrap();
+        assert_eq!((loaded.prefixes, loaded.numbers), (5, true));
+        assert_eq!((count("DXCC entities"), count("CQ zones (WAZ)")), (2, 2));
+        assert_eq!(desk.awards(&[]).unwrap().from_calls, 2);
+        assert_eq!(score(), 2);
+        let mult = |call: &str| {
+            let check = desk.check_in(&line(call), at("1300"), Some(&session));
+            check.unwrap().contest.unwrap().new_multiplier
+        };
+        assert!(mult("VE3/N0CALL") && !mult("W1AMXY"));
+
+        let hint = desk.call_aids("ve/k1abc").unwrap().country.unwrap();
+        assert_eq!((hint.entity.as_str(), hint.cq_zone), ("Canada", 4));
+        assert!(hint.new_entity && hint.new_zone);
+        let hint = desk.call_aids("W1AMXY").unwrap().country.unwrap();
+        assert!(!hint.new_entity && !hint.new_zone);
+        let sea = desk.call_aids("K1ABC/MM").unwrap();
+        assert_eq!(sea.country, None);
+        assert_eq!(sea.mobile, Some("Maritime mobile, in no DXCC entity"));
+
+        // Sicily is a country of its own for the Marathon only.
+        let years = desk
+            .marathon(UtcDate::parse_adif("20271231").unwrap())
+            .unwrap();
+        assert_eq!(
+            years.iter().map(|y| y.year).collect::<Vec<_>>(),
+            [2027, 2026, 2025, 2024, 2023]
+        );
+        let mixed = &years[1].scores[0];
+        assert_eq!((mixed.countries, mixed.zones, mixed.score), (2, 2, 4));
+        assert_eq!(years[0].scores[0].score, 0);
+
+        // Nothing was written, and forgetting the file takes it all back.
+        assert_eq!(desk.logbook.contacts().unwrap(), before);
+        assert!(desk.load_country_file(Some(&dir.join("missing"))).is_err());
+        assert_eq!(count("DXCC entities"), 2, "the old file stays");
+        assert_eq!(desk.load_country_file(None).unwrap(), None);
+        assert_eq!((count("DXCC entities"), score()), (0, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

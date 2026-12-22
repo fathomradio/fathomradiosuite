@@ -166,6 +166,14 @@ impl Aggregator {
         }
     }
 
+    /// Change what is known about every row's station. Call
+    /// [`Self::renew_needs`] afterwards.
+    pub fn update(&mut self, mut change: impl FnMut(&mut Spot)) {
+        for row in &mut self.spots {
+            change(&mut row.spot);
+        }
+    }
+
     /// Recompute every row's needs, after the log changed.
     pub fn renew_needs(&mut self, worked: &WorkedSet) {
         for row in &mut self.spots {

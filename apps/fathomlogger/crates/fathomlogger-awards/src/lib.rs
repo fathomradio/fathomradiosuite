@@ -14,10 +14,15 @@
 
 #![forbid(unsafe_code)]
 
+mod marathon;
+
+pub use marathon::{Marathon, MarathonGroup, MarathonScore};
+
 use std::collections::BTreeMap;
 
 use fathomlogger_core::{
-    iota_ok, is_us_state, Band, Grid, ModeFamily, Qso, WorkedSet, USA_DXCC, US_STATES,
+    iota_ok, is_us_state, Band, Grid, ModeFamily, Qso, WorkedSet, ALASKA_DXCC, HAWAII_DXCC,
+    USA_DXCC, US_STATES,
 };
 
 /// Basic VUCC grid count on 6 m, 2 m and via satellite. The 70 cm award
@@ -170,7 +175,12 @@ impl Slots {
             mark(&mut self.dxcc, entity, at(AwardId::Dxcc));
         }
         if let Some(state) = qso.state.as_deref() {
-            let us = qso.dxcc.is_none() || qso.dxcc == Some(USA_DXCC);
+            let us = match qso.dxcc {
+                None | Some(USA_DXCC) => true,
+                Some(ALASKA_DXCC) => state.eq_ignore_ascii_case("AK"),
+                Some(HAWAII_DXCC) => state.eq_ignore_ascii_case("HI"),
+                Some(_) => false,
+            };
             if us && is_us_state(state) {
                 mark(
                     &mut self.states,
@@ -557,5 +567,17 @@ mod tests {
             None
         );
         assert_eq!(tracker.progress(AwardId::Waz).granted, Some(0));
+    }
+
+    #[test]
+    fn alaska_and_hawaii_are_states_with_entities_of_their_own() {
+        let mut tracker = AwardTracker::new();
+        for (state, entity) in [("AK", 6), ("HI", 110), ("MA", 291), ("WA", 150), ("MA", 6)] {
+            let mut q = qso();
+            q.state = Some(state.into());
+            q.dxcc = Some(entity);
+            tracker.observe(&q, false);
+        }
+        assert_eq!(tracker.progress(AwardId::Was).worked, 3);
     }
 }

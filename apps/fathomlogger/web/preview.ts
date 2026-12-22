@@ -338,6 +338,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         vucc: [],
         byBand: split((r) => r.band, BANDS.map(([b]) => b)),
         byMode: split(modeGroup, ["CW", "Phone", "Digital"]),
+        fromCalls: 0,
       }
     },
     operators: async () => {
@@ -518,11 +519,17 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         history: latest
           ? { call: t, name: latest.name || null, state: latest.state || null, grid: latest.grid || null, zone: null, exchange: sent?.exchangeRcvd ?? null }
           : null,
+        country: null,
+        mobile: null,
       }
     },
     loadCallFiles: async () => {
       throw new Error("Check-partial and call history files load in the window, not the preview")
     },
+    loadCountryFile: async () => {
+      throw new Error("Country files load in the window, not the preview")
+    },
+    marathon: async () => [],
     pickFile: async (kind) => (kind === "activationKey" ? "preview.key" : null),
     loadContestDefinition: async () => {
       throw new Error("Contest definitions load in the window, not the preview")
