@@ -15,12 +15,14 @@
 
 mod card;
 mod keyer;
+mod session;
 mod station;
 mod tone;
 
 pub use card::{open_card, outputs};
 pub use fathom_rig::install_tx_release;
 pub use keyer::{Event, Keyer, KeyerConfig, Message, Source, Taken, ToneOut};
+pub use session::{SendStatus, Sending};
 pub use station::{Requests, StationSource};
 
 /// Client id on the station bus. It differs between running copies, so two

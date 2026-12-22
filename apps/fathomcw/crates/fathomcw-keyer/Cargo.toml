@@ -12,6 +12,8 @@ fathom-client = { workspace = true }
 fathom-core = { path = "../fathom-core" }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 fathom-stationd = { workspace = true }

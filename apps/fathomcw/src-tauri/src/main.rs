@@ -624,7 +624,7 @@ fn main() {
     let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
-    let sending = sending::Sending::default();
+    let sending = fathomcw_keyer::Sending::default();
     let (reloaded, closing) = (sending.clone(), sending.clone());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())

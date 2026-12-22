@@ -115,7 +115,7 @@ impl Default for KeyerConfig {
 pub enum Event {
     Armed,
     Disarmed,
-    /// Arming failed, for this reason.
+    /// Arming failed, or the sound output failed later, for this reason.
     NotArmed(String),
     /// Shown only. The keyer is not armed.
     Unarmed(Message),
@@ -332,6 +332,7 @@ impl Worker {
                     Err(why) => Event::Stopped(message, why),
                 };
                 (self.report)(end);
+                self.check_card();
             } else if self.ending {
                 return;
             } else {
@@ -342,6 +343,17 @@ impl Worker {
                     Err(_) => return,
                 }
             }
+        }
+    }
+
+    /// A sound output that failed stays failed, so disarm. Arming again opens
+    /// a new one.
+    fn check_card(&mut self) {
+        let fault = self.out.as_mut().and_then(|out| out.queued().err());
+        if let Some(fault) = fault {
+            self.out = None;
+            self.clear("the sound output failed");
+            (self.report)(Event::NotArmed(fault.to_string()));
         }
     }
 

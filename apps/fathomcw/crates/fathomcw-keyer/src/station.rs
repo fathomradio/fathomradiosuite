@@ -36,15 +36,16 @@ impl Source for StationSource {
     }
 }
 
-/// Listens to the station: hands on CW message requests and stops, and
-/// ends sending when the lease or the station goes away.
+/// Listens to the station: hands on CW message requests and stops when
+/// asked to, and ends sending when the lease or the station goes away.
 pub struct Requests {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Requests {
-    /// Start listening. `said` hears when the station comes and goes.
+    /// Start listening. `said` hears when the station comes and goes. With
+    /// `take` false, messages that other apps ask for are left alone.
     ///
     /// # Errors
     ///
@@ -53,6 +54,7 @@ impl Requests {
         addr: SocketAddr,
         who: Identity,
         keyer: &Keyer,
+        take: bool,
         said: impl Fn(&str) + Send + 'static,
     ) -> io::Result<Self> {
         if !addr.ip().is_loopback() {
@@ -75,7 +77,7 @@ impl Requests {
                             said("connected to the station");
                             told = false;
                             while !ended.load(Ordering::Relaxed) {
-                                if hear(&mut session, &lease_client, &keyer).is_err() {
+                                if hear(&mut session, &lease_client, &keyer, take).is_err() {
                                     keyer.station_lost();
                                     said("the station went away");
                                     break;
@@ -117,9 +119,14 @@ impl Drop for Requests {
     }
 }
 
-fn hear(session: &mut Session, lease_client: &str, keyer: &crate::keyer::Link) -> io::Result<()> {
+fn hear(
+    session: &mut Session,
+    lease_client: &str,
+    keyer: &crate::keyer::Link,
+    take: bool,
+) -> io::Result<()> {
     match session.recv_timeout(TICK)? {
-        Some(SuiteEvent::MessageRequest { request }) if request.kind == MessageKind::Cw => {
+        Some(SuiteEvent::MessageRequest { request }) if take && request.kind == MessageKind::Cw => {
             keyer.send(Message {
                 client: request.client,
                 id: request.request_id,

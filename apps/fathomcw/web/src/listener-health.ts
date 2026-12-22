@@ -7,6 +7,8 @@ import { describeSource } from "./status-line.ts"
 export type ListenerHealth = {
   source?: string
   sourceState?: string
+  /** This device may send CW from the page. */
+  maySend?: boolean
   sourceError?: string | null
   lastSampleAgeMs?: number | null
   audio?: { state?: string; device?: string | null; sampleRate?: number | null; error?: string | null }

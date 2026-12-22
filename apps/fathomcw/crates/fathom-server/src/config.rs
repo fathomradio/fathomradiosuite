@@ -4,6 +4,7 @@ use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use crate::paired::{self, SendSetup};
 use crate::recent::{DEFAULT_MINUTES, MAX_MINUTES};
 use serde::Deserialize;
 
@@ -94,6 +95,13 @@ pub struct FileConfig {
     /// Start and supervise a rigctld with the `[rigctld]` settings. Off unless set to true.
     #[serde(alias = "start-rigctld")]
     pub start_rigctld: Option<bool>,
+    /// Private address of the page for paired devices. Off unless set.
+    pub pair: Option<String>,
+    /// Where the devices and the TLS key are kept.
+    #[serde(alias = "pair-dir")]
+    pub pair_dir: Option<String>,
+    /// How CW sent from a paired page reaches the radio.
+    pub send: Option<SendSetup>,
     /// Radio model, port and serial settings for the managed rigctld.
     pub rigctld: Option<fathomcw_rig::RigctldConfig>,
 }
@@ -102,6 +110,8 @@ pub struct FileConfig {
 #[derive(Clone, Debug, Default)]
 pub struct ServeOverrides {
     pub browser: Option<bool>,
+    pub pair: Option<SocketAddr>,
+    pub pair_dir: Option<PathBuf>,
     pub http: Option<SocketAddr>,
     pub telnet: Option<SocketAddr>,
     pub web: Option<PathBuf>,
@@ -161,6 +171,8 @@ pub const DEFAULT_SQUELCH_DB: f32 = 3.0;
 pub struct ServeSettings {
     /// Off by default: the HTTP port (page, `/ws`, API) opens only when the operator asks.
     pub browser: bool,
+    /// The page for paired devices, and sending from it.
+    pub paired: Option<paired::Options>,
     pub http: SocketAddr,
     pub telnet: SocketAddr,
     pub web: PathBuf,
@@ -218,6 +230,7 @@ impl ServeSettings {
     pub fn defaults() -> Self {
         Self {
             browser: false,
+            paired: None,
             http: "127.0.0.1:8787".parse().unwrap(),
             telnet: "127.0.0.1:7300".parse().unwrap(),
             web: PathBuf::from("web/dist"),
@@ -308,6 +321,7 @@ pub fn resolve(
             "keep_minutes {keep_minutes} is more than {MAX_MINUTES}"
         ));
     }
+    let paired = paired_page(cli, file)?;
     Ok(ServeSettings {
         browser,
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
@@ -436,8 +450,13 @@ pub fn resolve(
             .clone()
             .or_else(|| nonempty(file.api_token.clone())),
         config_path,
-        // Only the page can use it.
-        keep_minutes: if browser { keep_minutes } else { 0 },
+        // Only a page can use it.
+        keep_minutes: if browser || paired.is_some() {
+            keep_minutes
+        } else {
+            0
+        },
+        paired,
         psk_reporter: cli.psk_reporter.or(file.psk_reporter).unwrap_or(false),
         antenna: cli
             .antenna
@@ -446,6 +465,32 @@ pub fn resolve(
             .unwrap_or_default(),
         rigctld,
     })
+}
+
+/// The page for paired devices, when `pair` names an address.
+fn paired_page(cli: &ServeOverrides, file: &FileConfig) -> Result<Option<paired::Options>, String> {
+    let listen = match (cli.pair, nonempty(file.pair.clone())) {
+        (Some(addr), _) => addr,
+        (None, Some(text)) => text
+            .parse()
+            .map_err(|_| format!("pair '{text}' is not address:port"))?,
+        (None, None) => return Ok(None),
+    };
+    let options = paired::Options {
+        listen,
+        dir: cli
+            .pair_dir
+            .clone()
+            .or_else(|| nonempty(file.pair_dir.clone()).map(PathBuf::from))
+            .or_else(paired::default_dir)
+            .ok_or("this user has no data folder; name one with pair_dir")?,
+        send: file.send.clone().unwrap_or_default(),
+    };
+    // Refuse bad settings at start-up, before anything is open.
+    match options.problem() {
+        Some(why) => Err(why),
+        None => Ok(Some(options)),
+    }
 }
 
 /// The `[rigctld]` table with any `--rigctld-*` flags on top, when
@@ -638,6 +683,37 @@ mod tests {
         assert_eq!(keep("browser = true\nkeep_minutes = 0"), Ok(0));
         assert_eq!(keep("browser = true\nkeep-minutes = 10"), Ok(10));
         assert!(keep("keep_minutes = 11").is_err());
+    }
+
+    #[test]
+    fn the_paired_page_is_off_until_a_private_address_is_named() {
+        let read = |text: &str| {
+            let file: FileConfig = toml::from_str(text).map_err(|e| e.to_string())?;
+            resolve(&ServeOverrides::default(), &file, None).map(|s| s.paired)
+        };
+        assert_eq!(read(""), Ok(None));
+        assert_eq!(read("browser = true\n[send]\nlevel = 0.3"), Ok(None));
+        let on = read(
+            "pair = \"192.168.1.20:8788\"\npair_dir = \"/x\"\n[send]\naudio_out = \"Card\"\nlevel = 0.3",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(on.listen, "192.168.1.20:8788".parse().unwrap());
+        assert_eq!(on.dir, PathBuf::from("/x"));
+        assert_eq!(on.send.audio_out.as_deref(), Some("Card"));
+        assert_eq!((on.send.level, on.send.max_tx_s), (0.3, 60));
+        for bad in [
+            "pair = \"0.0.0.0:8788\"",
+            "pair = \"203.0.113.5:8788\"",
+            "pair = \"192.168.1.20:0\"",
+            "pair = \"radio\"",
+            "pair = \"192.168.1.20:8788\"\n[send]\nlevel = 2.0",
+            "pair = \"192.168.1.20:8788\"\n[send]\nmax_tx_s = 0",
+            "pair = \"192.168.1.20:8788\"\n[send]\nstation = \"192.168.1.9:7311\"",
+            "[send]\nlevle = 0.3",
+        ] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

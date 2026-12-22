@@ -270,6 +270,8 @@ export default function App() {
   const [listenerOffline, setListenerOffline] = useState(false)
   /** The listener's /api/health, polled while a listener serves this page. */
   const [listenerHealth, setListenerHealth] = useState<ListenerHealth | null>(null)
+  /** The operator lets this device send CW from the page. */
+  const [maySend, setMaySend] = useState(false)
   const listenerHealthRef = useRef(listenerHealth)
   useSyncRef(listenerHealthRef, listenerHealth)
   const [busy, setBusy] = useState(false)
@@ -869,7 +871,10 @@ export default function App() {
     let stop = false
     const tick = async () => {
       const health = await readListenerHealth(apiToken())
-      if (!stop) setListenerHealth(health)
+      if (stop) return
+      setListenerHealth(health)
+      // One lost answer must not close the panel.
+      if (health) setMaySend(health.maySend === true)
     }
     void tick()
     const id = window.setInterval(() => void tick(), HEALTH_POLL_MS)
@@ -3733,6 +3738,7 @@ export default function App() {
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
   const closeHelp = useCallback(() => setHelpOpen(false), [])
   const closePractice = useCallback(() => setPracticeOpen(false), [])
+  const canSend = shell || (listener && !listenerOffline && maySend)
   const closeSend = useCallback(() => setSendOpen(false), [])
   const closeRecent = useCallback(() => setRecentOpen(false), [])
   const recentSeconds = useCallback(() => (listenerRef.current ? listenerHealthRef.current?.recent?.seconds : recentRef.current?.seconds) ?? 0, [])
@@ -3944,7 +3950,7 @@ export default function App() {
             <CircleHelp size={16} aria-hidden="true" />
             <span className="hidden sm:inline">Help</span>
           </button>
-          {shell ? (
+          {canSend ? (
             <Button variant={sendOpen ? "default" : "outline"} size="sm" aria-pressed={sendOpen} title="Send CW through the station" onClick={() => setSendOpen((open) => !open)}>
               Send CW
             </Button>
@@ -3961,7 +3967,7 @@ export default function App() {
         ) : null}
       </header>
 
-      {sendOpen ? <SendPanel call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
+      {sendOpen && canSend ? <SendPanel onPage={!shell} call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
 
       <section className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel/60 px-4 py-2 text-sm" aria-label="Toolbar">
         {mode === "offline" ? (

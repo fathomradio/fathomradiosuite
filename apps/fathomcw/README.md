@@ -102,7 +102,7 @@ To practice sending, record your key's sidetone and score the recording: `fathom
 
 ## Sending CW
 
-In the desktop app, **Send CW** opens a panel under the header. Press **Arm**, type, and press Enter. F1 to F6 send saved texts, in which `{CALL}` is the station you follow and `{MYCALL}` your call. While it is armed, it also sends the CW messages other suite apps ask for. **Set up** chooses the sound output, level, tone and time limit. The panel always opens unarmed, and unarmed nothing is transmitted. Esc or **Stop** ends a message at once; so does closing the panel or the app. The web page of a listener has no sending controls.
+In the desktop app, **Send CW** opens a panel under the header. Press **Arm**, type, and press Enter. F1 to F6 send saved texts, in which `{CALL}` is the station you follow and `{MYCALL}` your call. While it is armed, it also sends the CW messages other suite apps ask for. **Set up** chooses the sound output, level, tone and time limit. The panel always opens unarmed, and unarmed nothing is transmitted. Esc or **Stop** ends a message at once; so does closing the panel or the app. A listener's web page has the same panel, but only for a device you [let in and allow to send](#sending-from-a-listeners-page).
 
 It follows the same rules as the command line, and needs the same station service and radio setup:
 
@@ -275,6 +275,35 @@ sudo systemctl enable --now fathom
 ```
 
 Edit `/etc/fathom.toml` for the callsign, `browser = true` if you want the page, the audio device, and the CAT link. `systemctl status fathom` shows the journal; CAT reports `reconnecting` until the rig answers.
+
+### Letting in a phone or tablet
+
+`--pair` serves the page over TLS at one private address of this computer, to devices you let in one by one. It is off by default and works with or without `--browser`.
+
+```bash
+fathom serve --audio --web web/dist --pair 192.168.1.20:8788
+fathom devices add
+```
+
+Run `fathom devices` on the listener's computer as the same user. `add` shows a one-time code, a QR code and the certificate's fingerprint. Open the address on the device. Its browser warns about the certificate, because no authority vouches for it: check that its SHA-256 is the fingerprint shown, then type the code. `add` then asks whether to let the device in, and whether it may send CW.
+
+- A device you let in can look at the page. Changing the radio from it needs the [API token](#api-access), as from any other computer.
+- `fathom devices list` shows the devices. `remove` takes one out and closes its connections at once.
+- `--pair` takes private addresses only. If the address goes away, every connection closes. `fathom devices open` opens it again.
+- The devices and the key are kept in `--pair-dir`, by default `fathom/listener` in your data folder. A service that runs as another user needs `pair_dir` in its config file.
+
+### Sending from a listener's page
+
+A device can send CW only after `fathom devices allow-send NAME`, or yes to that question in `add`. Its page then shows **Send CW**, which works like the panel in the desktop app and always starts unarmed. It needs `fathom-stationd` on the listener's computer with transmit allowed, and the radio set up as for [`fathom send`](#sending-cw).
+
+The `[send]` section of the config file sets the sound output, level, tone and time limits. The page can change only the speed and the texts.
+
+- One page can be armed at a time. It sends only its own texts, not what other suite apps ask for.
+- The listener does all the timing. A page it has not heard from for 3 seconds is stopped at once and disarmed. The message is never resumed, also when the page comes back.
+- Closing or reloading the page, `fathom devices no-send NAME` and `fathom devices stop` also stop at once.
+- The plain HTTP port has no way to send, with or without the API token.
+
+A phone stops a page in the background, so a locked screen ends sending too. Try it into a dummy load first.
 
 ### API access
 

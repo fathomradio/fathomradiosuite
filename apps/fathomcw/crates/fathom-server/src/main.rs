@@ -20,7 +20,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use clap::{Parser, Subcommand};
 use fathom_core::{
     analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline,
@@ -32,6 +32,7 @@ use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
 use fathom_server::iq_stream::SentSpots;
 use fathom_server::live::{self, Heard, LiveQueue};
+use fathom_server::paired::{self, Caller, Paired};
 use fathom_server::recent::{self, Recent};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use fathomcw_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
@@ -75,6 +76,14 @@ struct ServeArgs {
     /// `--browser false` turns off a config-file `browser = true`.
     #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     browser: Option<bool>,
+    /// Serve the page over TLS at this private address of this computer, such
+    /// as 192.168.1.20:8788, to devices let in with `fathom devices add`. Off
+    /// by default. A device the operator allows can send CW from it.
+    #[arg(long, value_name = "ADDR")]
+    pair: Option<SocketAddr>,
+    /// Folder for the paired devices and the TLS key.
+    #[arg(long, value_name = "DIR")]
+    pair_dir: Option<PathBuf>,
     /// Default 127.0.0.1:8787.
     #[arg(long)]
     http: Option<SocketAddr>,
@@ -232,6 +241,8 @@ enum Command {
     Practice(fathom_server::learn::PracticeCommand),
     /// Send CW through the station owner. Nothing is sent until it is armed.
     Send(fathom_server::send::SendArgs),
+    /// Let devices into a listener that runs with --pair, and choose which may send CW.
+    Devices(paired::DevicesArgs),
     /// Decode a WAV file and print text plus cluster spots.
     Decode {
         wav: PathBuf,
@@ -489,6 +500,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
         Command::Send(args) => fathom_server::send::run(&args)?,
+        Command::Devices(args) => paired::run_devices(args)?,
         Command::Generate { output } => {
             let (audio, rate, expected) = fathom_core::demo_recording();
             if let Some(parent) = output.parent() {
@@ -546,6 +558,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ServeArgs {
                 config,
                 browser,
+                pair,
+                pair_dir,
                 http,
                 telnet,
                 web,
@@ -598,6 +612,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let settings = config::resolve(
                 &ServeOverrides {
                     browser,
+                    pair,
+                    pair_dir,
                     http,
                     telnet,
                     web,
@@ -676,11 +692,15 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     let spot_history = Arc::new(Mutex::new(SpotHistory::new()));
     let dial_khz = Arc::new(Mutex::new(args.dial_khz));
     let rigctld = fathomcw_rig::RigctldManager::new();
-    if let Some(config) = args.rigctld.clone() {
+    let paired = args.paired.as_ref().map(Paired::open).transpose()?;
+    if args.rigctld.is_some() || paired.is_some() {
         // The stop handler goes in first, so a stop at any moment also stops
-        // rigctld. Ports open at once; rigctld settles in the background and
+        // rigctld and unkeys.
+        stop_on_exit(rigctld.clone(), paired.clone());
+    }
+    if let Some(config) = args.rigctld.clone() {
+        // Ports open at once; rigctld settles in the background and
         // /api/health reports it.
-        stop_rigctld_on_exit(rigctld.clone());
         let manager = rigctld.clone();
         tokio::task::spawn_blocking(move || {
             manager.start(config, Duration::ZERO);
@@ -972,6 +992,14 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("telnet  {}", args.telnet);
     println!("source  {source}");
+    if let Some(paired) = paired {
+        let app = router(state.clone(), args.web.clone());
+        tokio::spawn(async move {
+            if let Err(err) = paired.serve(app).await {
+                eprintln!("paired devices: {err}");
+            }
+        });
+    }
     if !args.browser {
         println!("browser access off (add --browser or `browser = true` to serve the web UI)");
         std::future::pending::<()>().await;
@@ -1555,7 +1583,10 @@ async fn require_token(
 }
 
 fn mutation_allowed(state: &AppState, request: &Request) -> bool {
-    if !state.auth_required {
+    // Letting a device in lets it look, and a grant lets it send CW. The rest
+    // needs the token, whatever the plain port is bound to.
+    let paired = request.extensions().get::<Caller>().is_some();
+    if !state.auth_required && !paired {
         return true;
     }
     let loopback = request
@@ -1618,7 +1649,10 @@ fn logger_json(logger: &fathom_telnet::LoggerDesk) -> Value {
     json!({ "stopped": logger.stopped(), "marks": marks })
 }
 
-async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+async fn health(
+    State(state): State<Arc<AppState>>,
+    caller: Option<Extension<Caller>>,
+) -> Json<Value> {
     let audio = state.audio.lock();
     let cat = state.cat.lock();
     let input = state.input.lock();
@@ -1660,6 +1694,8 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "pskReporter": state.psk.status(),
         "pskGrid": *state.psk_grid.lock(),
         "pskAntenna": *state.psk_antenna.lock(),
+        // Whether this device may send CW from the page.
+        "maySend": caller.is_some_and(|caller| caller.may_send),
     }))
 }
 
@@ -1704,7 +1740,10 @@ fn cat_value(cat: &CatSession, dial_khz: f64) -> Value {
     })
 }
 
-async fn session(State(state): State<Arc<AppState>>) -> Json<Value> {
+async fn session(
+    State(state): State<Arc<AppState>>,
+    caller: Option<Extension<Caller>>,
+) -> Json<Value> {
     let has = state.analysis.lock().is_some();
     let input = state.input.lock();
     let device = state.audio.lock().device.clone();
@@ -1716,7 +1755,7 @@ async fn session(State(state): State<Arc<AppState>>) -> Json<Value> {
         "hasAnalysis": has,
         "tune": tune_value(&state),
         "tunePreference": pref_value(&state),
-        "authRequired": state.auth_required,
+        "authRequired": state.auth_required || caller.is_some(),
         "quality": {
             "copies": state.confirm.copies,
             "masterCopies": state.confirm.master_copies,
@@ -2218,9 +2257,21 @@ async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> J
     Json(reply)
 }
 
-async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
+async fn ws(
+    State(state): State<Arc<AppState>>,
+    caller: Option<Extension<Caller>>,
+    upgrade: WebSocketUpgrade,
+) -> impl IntoResponse {
+    // A paired device that is removed loses its connection too.
+    let gone = async move {
+        match caller {
+            Some(Extension(caller)) => caller.gone().await,
+            None => std::future::pending().await,
+        }
+    };
     upgrade.on_upgrade(move |mut socket| async move {
         use axum::extract::ws::Message;
+        tokio::pin!(gone);
         let mut live = state.live.subscribe();
         let (source_kind, source_state, audio_device) = {
             let kind = state.input.lock().kind.clone();
@@ -2260,6 +2311,7 @@ async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> im
         }
         loop {
             tokio::select! {
+                () = &mut gone => break,
                 incoming = socket.recv() => {
                     match incoming {
                         Some(Ok(Message::Close(_))) | None => break,
@@ -2388,7 +2440,7 @@ fn report_rigctld(status: &fathomcw_rig::RigctldStatus) {
 /// A rigctld this listener started goes when the listener does. The signal
 /// handlers are registered before this returns, so a stop that arrives while
 /// rigctld is still starting is not missed.
-fn stop_rigctld_on_exit(manager: fathomcw_rig::RigctldManager) {
+fn stop_on_exit(manager: fathomcw_rig::RigctldManager, paired: Option<Paired>) {
     #[cfg(unix)]
     let (mut term, mut int) = {
         use tokio::signal::unix::{signal, SignalKind};
@@ -2415,7 +2467,13 @@ fn stop_rigctld_on_exit(manager: fathomcw_rig::RigctldManager) {
         }
         #[cfg(not(unix))]
         let _ = tokio::signal::ctrl_c().await;
-        let _ = tokio::task::spawn_blocking(move || manager.stop()).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Some(paired) = paired {
+                paired.stop();
+            }
+            manager.stop();
+        })
+        .await;
         std::process::exit(0);
     });
 }

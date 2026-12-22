@@ -2,12 +2,15 @@ import { Button } from "@fathom/ui"
 import { X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSyncRef } from "../latest-ref"
+import { sendFromPage } from "../page-send"
 import { tauriInvoke } from "../rig-client"
 import { fillMemory, modeProblem, readSend, SEND_KEY, SEND_LIMITS, type SendSettings, type SendStatus } from "../send"
 import { Field, inputClass } from "./Drawer"
 import { NumberInput } from "./NumberInput"
 
 const POLL_MS = 150
+/** On a listener's page each look is a request, and also says the page is still there. */
+const PAGE_POLL_MS = 500
 const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 function load() {
@@ -18,15 +21,13 @@ function load() {
   }
 }
 
-/** Runs one shell command. */
+/** Runs one command in the desktop shell, or at the listener that serves this page. */
 async function shell(command: string, args?: object) {
-  const invoke = tauriInvoke()
-  if (!invoke) throw new Error("Sending works in the desktop app.")
-  return invoke(command, args)
+  return (tauriInvoke() ?? sendFromPage)(command, args)
 }
 
 /** Send CW through the station. The keyer lives as long as this panel and starts unarmed every time. */
-export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
+export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Served by a listener, where the operator sets the sound output and its level. */ onPage: boolean; call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
   const [settings, setSettings] = useState(load)
   const [status, setStatus] = useState<SendStatus | null>(null)
   const [outputs, setOutputs] = useState<string[]>([])
@@ -51,8 +52,9 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
   }, [settings])
 
   useEffect(() => {
+    if (onPage) return
     shell("send_outputs").then((names) => setOutputs(names as string[]), (err: unknown) => setError(say(err)))
-  }, [])
+  }, [onPage])
 
   // These settings belong to the keyer as it starts, so a change makes a new
   // one, unarmed. Opening waits for the last close.
@@ -68,7 +70,7 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
       } catch (err) {
         if (!gone) setError(say(err))
       }
-      if (!gone) timer = window.setTimeout(() => void poll(), POLL_MS)
+      if (!gone) timer = window.setTimeout(() => void poll(), onPage ? PAGE_POLL_MS : POLL_MS)
     }
     void last.current.then(poll)
     return () => {
@@ -77,7 +79,7 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
       setStatus(null)
       last.current = last.current.then(() => shell("send_close")).catch(() => {})
     }
-  }, [output, pitchHz, level, leadMs, tailMs, maxKeyS])
+  }, [onPage, output, pitchHz, level, leadMs, tailMs, maxKeyS])
 
   const setSpeed = (part: Partial<Pick<SendSettings, "charWpm" | "overallWpm">>) => {
     const next = { charWpm, overallWpm, ...part }
@@ -125,7 +127,7 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
   return (
     <section aria-label="Send CW" className={`flex flex-col gap-2 border-b px-4 py-2 text-sm ${armed ? "border-amber bg-amber/10" : "border-line bg-panel/60"}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={armed ? "default" : "outline"} aria-pressed={armed} disabled={!status?.open} onClick={() => run("send_arm", { on: !armed })}>{armed ? "Armed" : "Arm"}</Button>
+        <Button size="sm" variant={armed ? "default" : "outline"} aria-pressed={armed} disabled={!status?.open} onClick={() => run("send_arm", { on: !armed, ...speed.current })}>{armed ? "Armed" : "Arm"}</Button>
         <form className="flex min-w-48 flex-1 gap-2" onSubmit={(event) => {
           event.preventDefault()
           if (!armed) return setError("Arm sending first. The text is still here.")
@@ -148,15 +150,16 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
         ) : null)}
       </div>
       <p role="status">
-        {status?.sending ? <strong>Sending: {status.sending}</strong> : armed ? "Armed. Messages from this panel and from other suite apps are transmitted." : "Not armed. Nothing is transmitted."}
+        {status?.sending ? <strong>Sending: {status.sending}</strong> : armed ? `Armed. Messages from this ${onPage ? "page" : "panel and from other suite apps"} are transmitted.` : "Not armed. Nothing is transmitted."}
         {status && status.waiting > 0 ? ` ${status.waiting} waiting.` : ""}
-        {status && !status.connected ? ` Station: ${status.station}.` : ""}
+        {status && status.station && !status.connected ? ` Station: ${status.station}.` : ""}
       </p>
       {wrongMode ? <p className="text-amber">{wrongMode}</p> : null}
       {error ? <p role="alert" className="text-amber">{error}</p> : null}
       {lines.length > 0 ? <p className="truncate text-xs text-muted" title={lines.slice(-10).join("\n")}>Last: {lines[lines.length - 1]}</p> : null}
       {setup ? (
         <div className="max-w-2xl border-t border-line pt-2">
+          {onPage ? <p className="text-xs text-muted">The sound output, its level and the time limit are set at the listener. Closing this page, or losing contact with the listener for 3 seconds, stops at once and disarms.</p> : <>
           <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card. Try it into a dummy load first. Changing a setting below disarms.</p>
           <Field label="Sound output">
             <select className={`${inputClass} max-w-full`} aria-label="Sound output" value={output} onChange={(e) => setSettings((old) => ({ ...old, output: e.target.value }))}>
@@ -172,12 +175,15 @@ export function SendPanel({ call, myCall, rigMode, onClose }: { call: string; my
           <Field label="Tone" hint="The signal is this far above the dial on USB.">
             <NumberInput label="Tone" value={pitchHz} min={SEND_LIMITS.pitchHz[0]} max={SEND_LIMITS.pitchHz[1]} onCommit={(value) => setSettings((old) => ({ ...old, pitchHz: value }))} /><span>Hz</span>
           </Field>
+          </>}
           <Field label="Overall speed" hint="Lower than the sending speed adds time between characters.">
             <NumberInput label="Overall speed" value={overallWpm} min={SEND_LIMITS.overallWpm[0]} max={charWpm} onCommit={(value) => setSpeed({ overallWpm: value })} /><span>WPM</span>
           </Field>
+          {onPage ? null : <>
           <Field label="Wait after keying"><NumberInput label="Wait after keying" value={leadMs} min={SEND_LIMITS.leadMs[0]} max={SEND_LIMITS.leadMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, leadMs: value }))} /><span>ms</span></Field>
           <Field label="Wait before unkeying" hint="Raise it if endings are cut."><NumberInput label="Wait before unkeying" value={tailMs} min={SEND_LIMITS.tailMs[0]} max={SEND_LIMITS.tailMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, tailMs: value }))} /><span>ms</span></Field>
           <Field label="Longest message" hint="Longer ones are refused before keying."><NumberInput label="Longest message" value={maxKeyS} min={SEND_LIMITS.maxKeyS[0]} max={SEND_LIMITS.maxKeyS[1]} onCommit={(value) => setSettings((old) => ({ ...old, maxKeyS: value }))} /><span>s</span></Field>
+          </>}
           {memories.map((memory, i) => (
             <Field key={i} label={`F${i + 1}`} hint={i === memories.length - 1 ? "{CALL} is the station you follow, {MYCALL} your call. Prosigns are written like <SK>." : undefined}>
               <input className={`${inputClass} w-full font-mono`} aria-label={`F${i + 1} text`} maxLength={200} spellCheck={false} value={memory} onChange={(e) => { const value = e.target.value; setSettings((old) => ({ ...old, memories: old.memories.map((m, n) => (n === i ? value : m)) })) }} />

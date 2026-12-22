@@ -7,6 +7,7 @@ pub mod iq_stream;
 pub mod learn;
 pub mod live;
 pub mod memory;
+pub mod paired;
 pub mod practice;
 pub mod recent;
 pub mod rtl;

@@ -1,5 +1,5 @@
 // The Send panel's settings and texts. Sending itself is done by the desktop
-// shell, through the station owner. Nothing here can key a radio by itself.
+// shell or the listener, through the station owner. Nothing here can key a radio by itself.
 
 export const SEND_KEY = "fathom.send"
 

@@ -109,7 +109,7 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
     } else {
         println!("not armed: messages are shown and nothing is sent");
     }
-    let requests = Requests::start(args.station, who, &keyer, |said| {
+    let requests = Requests::start(args.station, who, &keyer, true, |said| {
         println!("station: {said}");
     })
     .map_err(|err| err.to_string())?;

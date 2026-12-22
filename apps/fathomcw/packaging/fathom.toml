@@ -33,10 +33,16 @@ audio = true
 # Let Fathom start and watch rigctld for any Hamlib radio (off by default).
 # With cat unset, CAT then points at it. `fathom rig-models` lists model numbers.
 # start_rigctld = true
-# [rigctld] must stay the last section in this file (TOML tables run to the next one).
+# [send] and [rigctld] must stay at the end of this file (TOML tables run to the next one).
 
 # Required before another machine can QSY or upload. Loopback clients are exempt.
 # api_token = "change-me"
+
+# The page over TLS for phones and tablets you let in with `fathom devices
+# add`, at one private address of this computer. Off unless set. pair_dir must
+# be readable only by the user this service runs as.
+# pair = "192.168.1.20:8788"
+# pair_dir = "/var/lib/fathom/listener"
 
 # grid = "FN31"
 # qth = ""
@@ -59,6 +65,16 @@ audio = true
 
 # I/Q streams on this computer, such as FathomSDR's. One entry for each band.
 # iq_stream = ["127.0.0.1:7312@7030", "127.0.0.1:7312@10110"]
+
+# CW sent from the page of a device you allowed. Needs `pair` above and
+# fathom-stationd on this computer with transmit allowed.
+# [send]
+# audio_out = "USB Audio CODEC"
+# level = 0.5
+# pitch_hz = 600.0
+# max_tx_s = 60
+# ptt_lead_ms = 100
+# ptt_tail_ms = 150
 
 # [rigctld]
 # model = 3073

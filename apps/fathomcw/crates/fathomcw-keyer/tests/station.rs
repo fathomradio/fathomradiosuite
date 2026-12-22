@@ -141,7 +141,7 @@ impl Bench {
         .unwrap();
         let up = Arc::new(Mutex::new(false));
         let told = Arc::clone(&up);
-        let requests = Requests::start(addr, who, &keyer, move |_| {
+        let requests = Requests::start(addr, who, &keyer, true, move |_| {
             *told.lock().unwrap() = true;
         })
         .unwrap();

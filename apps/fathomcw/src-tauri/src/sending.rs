@@ -2,24 +2,19 @@
 //! closing the panel, reloading the page or leaving FathomCW stops at once
 //! and unkeys. Sending goes only through the station owner on this computer.
 
-use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::time::Duration;
 
 use fathom_core::SendSpeed;
 use fathomcw_keyer::{
-    install_tx_release, open_card, outputs, Event, Keyer, KeyerConfig, Message, Requests,
-    StationSource, ToneOut,
+    install_tx_release, open_card, outputs, Keyer, KeyerConfig, Message, SendStatus, Sending,
+    ToneOut,
 };
-use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::State;
 
 /// Where the station owner listens unless it was told otherwise.
 const STATION_PORT: u16 = 7311;
-/// Lines kept for the panel.
-const LINES: usize = 50;
 /// Longest key-down the panel can ask for, seconds.
 const MAX_KEY_S: u64 = 600;
 
@@ -56,129 +51,18 @@ impl SendSettings {
     }
 }
 
-/// What the panel shows.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SendStatus {
-    pub open: bool,
-    pub armed: bool,
-    pub connected: bool,
-    /// The last word from the station.
-    pub station: String,
-    /// The message on the air.
-    pub sending: Option<String>,
-    pub waiting: usize,
-    /// What happened, newest last.
-    pub lines: VecDeque<String>,
-}
-
-impl SendStatus {
-    fn note(&mut self, line: String) {
+/// Start the keyer unarmed. It also takes the messages other apps ask for.
+fn open(
+    sending: &Sending,
+    settings: &SendSettings,
+    addr: SocketAddr,
+    card: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
+) -> Result<(), String> {
+    // A crash or a kill unkeys before the process ends.
+    install_tx_release();
+    sending.open(settings.config()?, addr, true, card, |line| {
         log::info!("CW sending: {line}");
-        self.lines.push_back(line);
-        if self.lines.len() > LINES {
-            self.lines.pop_front();
-        }
-    }
-
-    fn hear(&mut self, event: &Event) {
-        match event {
-            Event::Armed => self.armed = true,
-            Event::Disarmed => self.armed = false,
-            Event::Queued(_) => self.waiting += 1,
-            Event::Sending(m) => {
-                self.waiting = self.waiting.saturating_sub(1);
-                self.sending = Some(m.to_string());
-            }
-            // One that never started was still waiting.
-            Event::Sent(_) | Event::Stopped(..) if self.sending.take().is_none() => {
-                self.waiting = self.waiting.saturating_sub(1);
-            }
-            _ => {}
-        }
-        // The next line says what became of it.
-        if !matches!(event, Event::Queued(_)) {
-            self.note(event.to_string());
-        }
-    }
-}
-
-/// Dropping it stops at once, unkeys, then leaves the station.
-struct Running {
-    keyer: Keyer,
-    _requests: Requests,
-}
-
-#[derive(Clone, Default)]
-pub struct Sending {
-    running: Arc<Mutex<Option<Running>>>,
-    /// Of the keyer now running. Each has its own, so a late word from one
-    /// that was closed changes nothing.
-    current: Arc<Mutex<Arc<Mutex<SendStatus>>>>,
-}
-
-impl Sending {
-    fn open(
-        &self,
-        settings: &SendSettings,
-        addr: SocketAddr,
-        card: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
-    ) -> Result<(), String> {
-        let config = settings.config()?;
-        self.close();
-        // A crash or a kill unkeys before the process ends.
-        install_tx_release();
-        let who = fathomcw_keyer::identity();
-        let source = StationSource {
-            addr,
-            who: who.clone(),
-        };
-        let mut running = self.running.lock();
-        // Another open got here first. Two keyers must never run.
-        drop(running.take());
-        let status = Arc::new(Mutex::new(SendStatus {
-            open: true,
-            station: "looking for the station".into(),
-            ..SendStatus::default()
-        }));
-        let heard = Arc::clone(&status);
-        let keyer = Keyer::start(config, Box::new(source), card, move |event| {
-            heard.lock().hear(&event);
-        })?;
-        let said = Arc::clone(&status);
-        let requests = Requests::start(addr, who, &keyer, move |what| {
-            let mut status = said.lock();
-            status.connected = what == "connected to the station";
-            status.station = what.into();
-            status.note(format!("station: {what}"));
-        })
-        .map_err(|err| err.to_string())?;
-        *running = Some(Running {
-            keyer,
-            _requests: requests,
-        });
-        *self.current.lock() = status;
-        Ok(())
-    }
-
-    /// Stop at once, unkey and forget the messages.
-    pub fn close(&self) {
-        let running = self.running.lock().take();
-        drop(running);
-        *self.current.lock() = Arc::default();
-    }
-
-    fn status(&self) -> SendStatus {
-        let current = Arc::clone(&self.current.lock());
-        let status = current.lock().clone();
-        status
-    }
-
-    fn with(&self, act: impl FnOnce(&Keyer)) {
-        if let Some(running) = &*self.running.lock() {
-            act(&running.keyer);
-        }
-    }
+    })
 }
 
 /// Sound card outputs, for the panel's list.
@@ -196,7 +80,9 @@ pub async fn send_open(state: State<'_, Sending>, settings: SendSettings) -> Res
     tauri::async_runtime::spawn_blocking(move || {
         let device = settings.output.clone().filter(|name| !name.is_empty());
         let addr = (Ipv4Addr::LOCALHOST, STATION_PORT).into();
-        sending.open(&settings, addr, move || open_card(device.as_deref()))
+        open(&sending, &settings, addr, move || {
+            open_card(device.as_deref())
+        })
     })
     .await
     .map_err(|err| err.to_string())?
@@ -293,9 +179,9 @@ mod tests {
         }
     }
 
-    fn open(sending: &Sending, addr: SocketAddr) {
+    fn start(sending: &Sending, addr: SocketAddr) {
         let card = || Ok(Box::new(Silent(Instant::now())) as Box<dyn ToneOut>);
-        sending.open(&settings(), addr, card).unwrap();
+        open(sending, &settings(), addr, card).unwrap();
     }
 
     fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -328,7 +214,7 @@ mod tests {
         let keyed = || ptt.log().iter().filter(|(on, _)| *on).count();
         let sending = Sending::default();
         assert_eq!(sending.status(), SendStatus::default());
-        open(&sending, station.addr());
+        start(&sending, station.addr());
         until("the station", || sending.status().connected);
 
         // Unarmed: shown, and nothing reaches the transmitter.
@@ -365,7 +251,7 @@ mod tests {
         sending.close();
         until("unkeyed again", || !ptt.is_keyed());
         assert_eq!(sending.status(), SendStatus::default());
-        open(&sending, station.addr());
+        start(&sending, station.addr());
         assert!(!sending.status().armed);
         let who = Identity::new(SuitePeer::FathomDigital, "digital", "0.1.0");
         until("the lease", || {
@@ -400,7 +286,7 @@ mod tests {
                 ..settings()
             },
         ] {
-            assert!(sending.open(&bad, nowhere, || Err("no".into())).is_err());
+            assert!(open(&sending, &bad, nowhere, || Err("no".into())).is_err());
             assert!(!sending.status().open);
         }
     }
