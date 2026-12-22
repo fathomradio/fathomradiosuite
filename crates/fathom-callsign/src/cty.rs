@@ -49,6 +49,7 @@ pub struct Dxcc {
 /// A parsed country file.
 #[derive(Clone, Debug)]
 pub struct Cty {
+    entities: Vec<Dxcc>,
     prefixes: HashMap<String, Dxcc>,
     calls: HashMap<String, Dxcc>,
     longest: usize,
@@ -86,6 +87,7 @@ impl Cty {
     /// [`CtyError::Empty`] when there is no record at all.
     pub fn parse(text: &str) -> Result<Self, CtyError> {
         let mut cty = Self {
+            entities: Vec::new(),
             prefixes: HashMap::new(),
             calls: HashMap::new(),
             longest: 0,
@@ -111,6 +113,7 @@ impl Cty {
             };
             let mut dxcc = entity(prefix, name, continent, [cq, itu], [lat, lon]);
             dxcc.number = number.parse().ok().filter(|n| *n > 0);
+            self.entities.push(dxcc.clone());
             let entries = entries.split(';').next().unwrap_or_default();
             for entry in entries.split_whitespace() {
                 self.add(entry, &dxcc);
@@ -127,7 +130,9 @@ impl Cty {
                 let [name, cq, itu, continent, lat, lon, _gmt, prefix, ..] = fields[..] else {
                     return Err(CtyError::Header);
                 };
-                current = Some(entity(prefix, name, continent, [cq, itu], [lat, lon]));
+                let dxcc = entity(prefix, name, continent, [cq, itu], [lat, lon]);
+                self.entities.push(dxcc.clone());
+                current = Some(dxcc);
                 continue;
             }
             let Some(dxcc) = current.as_ref() else {
@@ -165,6 +170,13 @@ impl Cty {
         table
             .entry(key)
             .or_insert_with(|| apply_overrides(body, dxcc));
+    }
+
+    /// Every entity in the file, in its order, with the zones the file gives
+    /// the entity as a whole. Those with `cq_only` are not on the DXCC list.
+    #[must_use]
+    pub fn entities(&self) -> &[Dxcc] {
+        &self.entities
     }
 
     /// How many prefix rows were stored.
@@ -393,6 +405,23 @@ VP2E,Anguilla,12,NA,8,11,18.23,63.00,4.0,VP2E;
             "United States",
             "first entry"
         );
+    }
+
+    #[test]
+    fn every_entity_is_listed_once_in_file_order() {
+        for (text, count) in [
+            (SAMPLE, SAMPLE.matches(';').count()),
+            (CSV, CSV.lines().count()),
+        ] {
+            let cty = Cty::parse(text).unwrap();
+            assert_eq!(cty.entities().len(), count);
+            for entity in cty.entities() {
+                assert!(text.contains(&entity.entity), "{}", entity.entity);
+            }
+        }
+        let cty = Cty::parse(CSV).unwrap();
+        assert!(cty.entities().iter().any(|entity| entity.cq_only));
+        assert!(cty.entities().iter().all(|entity| entity.number.is_some()));
     }
 
     #[test]

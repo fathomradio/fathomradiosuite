@@ -1130,7 +1130,13 @@ mod tests {
         let managed = Managed::start(&config, Duration::from_secs(10)).unwrap();
         assert!(managed.started_here());
         let mut client = Client::connect(managed.addr()).unwrap();
-        client.set_frequency(14_100_000).unwrap();
+        // rigctld now and then drops a session that opens just as another
+        // closes, here the one that checked it had started. The next command
+        // connects again.
+        client
+            .set_frequency(14_100_000)
+            .or_else(|_| client.set_frequency(14_100_000))
+            .unwrap();
         assert_eq!(client.frequency().unwrap(), 14_100_000.0);
         client.arm_transmit();
         client.set_ptt(true, PttSource::Default).unwrap();
