@@ -82,6 +82,22 @@ curl -s -X POST --data-binary @recording.wav \
 
 An upload is decoded for the caller only. It is not a cluster spot and it is not written to the telnet log.
 
+## Learning Morse
+
+`fathom practice` makes lessons and scores them. It works on files only, with no radio, network or sound device, and nothing in it can reach the spot list or a log.
+
+```bash
+fathom practice lesson monday.wav --progress me.json --wpm 20 --effective 10
+# Play monday.wav, write what you hear in copy.txt, then:
+fathom practice score monday.txt copy.txt --progress me.json
+```
+
+The lesson is random groups of the characters you have reached, starting with K and R. `--wpm` is the speed of each character and `--effective` the overall speed. Its answer is in `monday.txt`, so don't open that first. The score lists the characters you missed most and what you wrote for them. Copy 90% of a lesson of at least 50 characters and the next one adds a character. Extra characters count against you.
+
+`--kind` also takes `words`, `calls`, `exchanges` (contest exchanges with a serial number) and `message` (a numbered message whose check counts its words). The last three use the whole alphabet. `--text FILE` sends your own text, with prosigns written like `<SK>`. All callsigns are made up.
+
+To practice sending, record your key's sidetone and score the recording: `fathom practice score answer.txt sending.wav`. The decoder copies it, so a decoder mistake counts too.
+
 ## Desktop app (macOS, Windows and Linux)
 
 The desktop app is the web UI in a native window. The decoder still runs as WebAssembly, so the macOS, Windows and Linux builds run the same page. On Linux the window uses WebKitGTK and installs from a `.deb` or an AppImage. The desktop app opens no web port; nothing on the network can load the page. The window size and position are restored on the next launch.

@@ -19,6 +19,8 @@ mod envelope;
 mod generate;
 mod ingest;
 mod iqbal;
+mod key;
+mod learn;
 mod letters;
 mod monitor;
 mod morse;
@@ -44,6 +46,11 @@ pub use generate::{
 };
 pub use ingest::{load_offline, Recording, SampleLayout};
 pub use iqbal::{balance_recording, IqBalancer, IqImbalance};
+pub use key::{read_keying, IambicMode, KeyEdge, KeyedCopy, Paddle, PaddleKeyer};
+pub use learn::{
+    course_characters, next_level, practice_audio, practice_text, score_copy, CharacterScore,
+    LearnError, Material, Score, COURSE, COURSE_TARGET, FIRST_LEVEL, MAX_LESSON_CHARS,
+};
 pub use monitor::{Monitor, MonitorConfig, MonitorUpdate};
 pub use morse::{decode_morse, encode_morse};
 pub use practice::{
@@ -59,7 +66,7 @@ pub use spot::{
 pub use tune::{
     rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune,
 };
-pub use wav::{parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
+pub use wav::{encode_wav, parse_wav, parse_wav_iq, read_wav, write_wav, WavData, WavError};
 pub use workers::Workers;
 
 /// Audio frequency of a display-spectrogram bin center, in hertz.

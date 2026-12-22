@@ -210,6 +210,9 @@ struct ServeArgs {
 enum Command {
     /// Write the built-in mixed-fist passband to a WAV file.
     Generate { output: PathBuf },
+    /// Learn Morse: make lessons and score your copy or your sending.
+    #[command(subcommand)]
+    Practice(fathom_server::learn::PracticeCommand),
     /// Decode a WAV file and print text plus cluster spots.
     Decode {
         wav: PathBuf,
@@ -454,6 +457,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("wrote {}", path.display());
             }
         }
+        Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
         Command::Generate { output } => {
             let (audio, rate, expected) = fathom_core::demo_recording();
             if let Some(parent) = output.parent() {
