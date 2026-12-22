@@ -106,6 +106,13 @@ Own the control panel, device registry, clock health, pairing and versioned API.
 - Add opt-in discovery and authenticated pairing with expiring codes or QR, fingerprint checks and revocation. Keep existing endpoints loopback-only. Review the separate field transport before enabling it.
 - Expose a versioned client API with compatibility checks and a sample read-only client. Test GPS time offline, stale telemetry, manual entry and redacted diagnostic export.
 
+Decided on 2026-12-22:
+
+- **Panel.** The station serves the panel as a page on this computer. Any app can open it, and it works on a Pi without a screen. There is no separate panel app.
+- **Pairing.** There are two ways to join. A one-time code or QR expires after 10 minutes, shows a fingerprint to check, and registers one device that can be revoked alone. A shared password is off until the operator sets one, and a device that joins with it can only view, always.
+- **Permissions.** Every paired device starts as view only. The operator can grant tuning to each code-paired device separately. Remote transmit is not built, with one exception: the operator can allow a code-paired device to send CW from a listener's page ([fathomcw#171](https://github.com/fathomradio/fathomcw/issues/171)).
+- **Rotator and tracking.** The station owns the rotator and receiver tuning. An app asks for a short tracking lease that the operator approves. The lease ends on any lost link, stale reading or local stop, and never resumes by itself.
+
 In one panel, select a rig and see audio routing, active clients, pending QSOs and last backup. Unplug CAT and verify that stale values stop filling entries. A support bundle must omit tokens, private logs and precise locations by default.
 
 ## [Wave 7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12)
@@ -115,6 +122,8 @@ Provide authenticated transport and stable device identities. Leave log persiste
 - Implement personal and club roles, shifts, assistants, per-position radio pairing and source attribution. Preserve lossless ADIF and operator history.
 - Commit the QSO and outgoing event locally together. Deliver removable-media exchange before authenticated live replication. Verify stored IDs and revisions, replay gaps and surface conflicts.
 - Pass all Logger roadmap interruption tests, including restoring an old server with an empty outgoing queue. Two laptops must converge after duplicate replay and interrupted edits.
+
+Decided on 2026-12-22: the operator chooses how a log is shared. With a coordinator, one laptop passes copies to the rest. Without one, every laptop exchanges copies with every other. Both use the same stored IDs, revisions and conflict review, both show which devices are behind, and neither is needed to save a contact. Build the coordinator first.
 
 Run the [Logger field tests](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md#required-fault-injection-tests) with two independent laptops. Display the operator, club call and logging assistant separately. A second machine must commit a revision before it counts as a replica. Reconcile actual records even when counts agree. Never mount the live SQLite file on a shared drive.
 
@@ -158,7 +167,7 @@ Both modes use the Wave 6 device registry, authenticated encrypted sessions and 
 
 1. **Pair.** The local operator approves an expiring invitation, verifies the device fingerprint and grants a named user access to specific stations. Network membership alone grants nothing. Audit grants, commands and revocation. Reject revoked devices even after reconnect.
 2. **Observe.** Start with a read-only browser and mobile dashboard. Show station health, latency, audio freshness and connection state. Authorize receive audio, spectrum and waterfall streams separately from log access.
-3. **Control.** After review, add mediated tuning and low-latency bidirectional audio. Require separate permission for station control, microphone audio and transmit. Keep remote transmit disabled by default. The local station owner enforces exclusive leases, hardware interlocks, a watchdog and immediate local override.
+3. **Control.** After review, add mediated tuning and low-latency bidirectional audio. Require separate permission for station control, microphone audio and transmit. Keep remote transmit disabled by default. The one planned exception is CW from a listener's page, for a device the operator approved by itself. The local station owner enforces exclusive leases, hardware interlocks, a watchdog and immediate local override.
 4. **Recover.** On link loss, revoke remote control, release transmit locally and discard queued commands, keying and microphone buffers. Reauthenticate before restoring permitted status streams. Require a new grant to control and a fresh explicit action to transmit. Never replay a transmit request.
 
 **Release checks.** Run a field activation without internet or VPN. Separately exercise two operator-managed network providers, an unauthorized peer, interface removal, a revoked device and simulated link loss while keyed into a dummy load. Verify local release without a remote acknowledgement, continued local logging and zero automatic retransmissions of control commands.
