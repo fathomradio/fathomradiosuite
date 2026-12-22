@@ -8,6 +8,7 @@ members = [
     "crates/fathom-telnet",
     "crates/fathomcw-pskreporter",
     "crates/fathomcw-station",
+    "crates/fathomcw-keyer",
 ]
 # The desktop shell links a system webview. It is built with `cargo tauri`, not
 # `cargo test --workspace`.
@@ -29,6 +30,7 @@ fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "e8882557d4a
 fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "e8882557d4a14f60125897624618ad2b884184eb" }
 fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "e8882557d4a14f60125897624618ad2b884184eb" }
 fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "e8882557d4a14f60125897624618ad2b884184eb" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "e8882557d4a14f60125897624618ad2b884184eb" }
 
 [profile.release]
 lto = "thin"

@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod config;
 pub mod learn;
+pub mod send;
 pub mod live;
 pub mod memory;
 pub mod practice;

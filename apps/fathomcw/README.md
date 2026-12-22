@@ -98,6 +98,24 @@ The lesson is random groups of the characters you have reached, starting with K 
 
 To practice sending, record your key's sidetone and score the recording: `fathom practice score answer.txt sending.wav`. The decoder copies it, so a decoder mistake counts too.
 
+## Sending CW
+
+`fathom send` sends what you type, and the CW messages other suite apps ask for, such as FathomLogger's F1 to F8. It needs `fathom-stationd` running as the radio's owner, with transmit allowed there. It starts unarmed: messages are shown and nothing is transmitted until you type `/arm` or start it with `--arm`.
+
+```bash
+fathom send --audio-out "USB Audio CODEC" --wpm 22
+```
+
+The message goes out as a keyed tone through the sound card while the station holds push-to-talk, so set the radio to USB with the sound card as its audio input. The signal is `--pitch-hz` (600) above the dial. Set `--level` so the ALC barely moves, because an overdriven tone is wide. Keying a radio's CW jack is not supported.
+
+- Enter on an empty line, or `/stop`, stops at once and drops everything waiting. `/disarm` also stops. So does Ctrl+C.
+- The app that asked for a message can stop it, as FathomLogger does with Esc.
+- The transmitter is keyed once for each message. Messages longer than `--max-tx-s` (60) are refused before keying.
+- If the station, its lease or the sound card goes away, the message ends. It is never resumed or sent again.
+- Prosigns are written like `<SK>`. `/wpm 25` changes the speed from the next message on.
+
+This has been tested with a simulated station only. Try it into a dummy load first.
+
 ## Desktop app (macOS, Windows and Linux)
 
 The desktop app is the web UI in a native window. The decoder still runs as WebAssembly, so the macOS, Windows and Linux builds run the same page. On Linux the window uses WebKitGTK and installs from a `.deb` or an AppImage. The desktop app opens no web port; nothing on the network can load the page. The window size and position are restored on the next launch.

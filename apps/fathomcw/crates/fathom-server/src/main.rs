@@ -213,6 +213,8 @@ enum Command {
     /// Learn Morse: make lessons and score your copy or your sending.
     #[command(subcommand)]
     Practice(fathom_server::learn::PracticeCommand),
+    /// Send CW through the station owner. Nothing is sent until it is armed.
+    Send(fathom_server::send::SendArgs),
     /// Decode a WAV file and print text plus cluster spots.
     Decode {
         wav: PathBuf,
@@ -458,6 +460,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
+        Command::Send(args) => fathom_server::send::run(&args)?,
         Command::Generate { output } => {
             let (audio, rate, expected) = fathom_core::demo_recording();
             if let Some(parent) = output.parent() {

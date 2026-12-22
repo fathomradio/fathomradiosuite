@@ -490,7 +490,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -572,6 +572,7 @@ dependencies = [
  "libc",
  "libloading",
  "serde",
+ "serial2",
  "windows-sys 0.61.2",
 ]
 
@@ -583,7 +584,9 @@ dependencies = [
  "clap",
  "fathom-audio",
  "fathom-core",
+ "fathom-rig",
  "fathom-telnet",
+ "fathomcw-keyer",
  "fathomcw-pskreporter",
  "fathomcw-rig",
  "fathomcw-station",
@@ -600,6 +603,18 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "fathom-stationd"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=e8882557d4a14f60125897624618ad2b884184eb#e8882557d4a14f60125897624618ad2b884184eb"
+dependencies = [
+ "fathom-audio",
+ "fathom-ipc",
+ "fathom-rig",
+ "libc",
+ "serial2",
 ]
 
 [[package]]
@@ -622,6 +637,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "fathomcw-keyer"
+version = "0.1.0"
+dependencies = [
+ "fathom-audio",
+ "fathom-client",
+ "fathom-core",
+ "fathom-ipc",
+ "fathom-rig",
+ "fathom-stationd",
 ]
 
 [[package]]
@@ -1574,6 +1601,17 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "serial2"
+version = "0.2.41"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900b0c1a23bdcf0d1e202621b1306c6e1dffa723b372b161376ffaeeb49d2db5"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

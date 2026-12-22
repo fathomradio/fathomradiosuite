@@ -1,0 +1,17 @@
+[package]
+name = "fathomcw-keyer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Armed CW sending through the station owner's transmit lease"
+publish = false
+
+[dependencies]
+fathom-audio = { workspace = true }
+fathom-client = { workspace = true }
+fathom-core = { path = "../fathom-core" }
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }
+
+[dev-dependencies]
+fathom-stationd = { workspace = true }

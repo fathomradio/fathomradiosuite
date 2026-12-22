@@ -1,0 +1,579 @@
+//! The keyer thread: one message at a time, from the queue to the air.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::io;
+use std::sync::mpsc::{self, Receiver, Sender as Channel, TryRecvError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use fathom_core::{SendEvent, SendSpeed, Sender};
+use fathom_rig::PttSwitch;
+
+use crate::tone::Tone;
+
+/// Messages waiting behind the one being sent.
+const QUEUE: usize = 8;
+/// Longest text, in characters, as on the station bus.
+const MAX_TEXT: usize = 200;
+/// Request ids remembered, so a retry is not sent twice.
+const REMEMBERED: usize = 256;
+/// Tone is written in blocks this long, and stops are noticed between them.
+const BLOCK_S: f64 = 0.005;
+/// Tone kept ready for the sound card.
+const AHEAD_S: f64 = 0.06;
+/// A sound card that takes nothing for this long has stopped.
+const STALL: Duration = Duration::from_secs(1);
+/// How much longer than the message the transmitter may stay keyed.
+const KEY_MARGIN: Duration = Duration::from_secs(2);
+/// Fall of the last element.
+const FALL: Duration = Duration::from_millis(5);
+
+/// Where the tone goes.
+pub trait ToneOut {
+    /// Samples a second.
+    fn rate(&self) -> u32;
+    /// Samples written and not yet played.
+    ///
+    /// # Errors
+    ///
+    /// When the output has failed.
+    fn queued(&mut self) -> io::Result<usize>;
+    /// Queue samples without waiting.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be queued.
+    fn write(&mut self, samples: &[f32]) -> io::Result<()>;
+}
+
+/// Permission to transmit, for one message.
+pub struct Taken {
+    /// Keys the transmitter. Dropping it unkeys and gives the lease back.
+    pub switch: PttSwitch,
+    /// Longest the owner allows.
+    pub hold: Duration,
+    /// Lease number, to match the owner's notice that it ended.
+    pub lease: Option<u64>,
+}
+
+/// Who grants permission to transmit.
+pub trait Source: Send {
+    /// Ask for the transmitter, keyed for at most `max_key`.
+    ///
+    /// # Errors
+    ///
+    /// When it is refused or nobody answers.
+    fn take(&mut self, max_key: Duration) -> io::Result<Taken>;
+}
+
+/// Text to send.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Message {
+    /// The app that asked, or empty for the operator's own keyboard.
+    pub client: String,
+    /// Identity of the request. A repeat with the same id is not sent again.
+    /// Empty for typed text.
+    pub id: String,
+    /// The key or button that asked, such as `F2`.
+    pub label: String,
+    pub text: String,
+    /// Speed, or the keyer's own.
+    pub wpm: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyerConfig {
+    pub speed: SendSpeed,
+    pub pitch_hz: f32,
+    /// Peak of the tone, above 0 to 1.
+    pub level: f32,
+    /// From keying to the first element.
+    pub lead: Duration,
+    /// From the last sample handed to the sound card to unkeying. It covers
+    /// the card's own delay.
+    pub tail: Duration,
+    /// Longest the transmitter may stay keyed.
+    pub max_key: Duration,
+}
+
+impl Default for KeyerConfig {
+    fn default() -> Self {
+        Self {
+            speed: SendSpeed::standard(20.0),
+            pitch_hz: 600.0,
+            level: 0.5,
+            lead: Duration::from_millis(100),
+            tail: Duration::from_millis(150),
+            max_key: Duration::from_secs(60),
+        }
+    }
+}
+
+/// What the keyer did, for the operator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Armed,
+    Disarmed,
+    /// Arming failed, for this reason.
+    NotArmed(String),
+    /// Shown only. The keyer is not armed.
+    Unarmed(Message),
+    Queued(Message),
+    /// Not sent, for this reason.
+    Refused(Message, String),
+    /// The transmitter is keyed.
+    Sending(Message),
+    Sent(Message),
+    /// Ended early or never started, for this reason.
+    Stopped(Message, String),
+}
+
+impl fmt::Display for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.text)?;
+        if !self.client.is_empty() {
+            write!(f, " ({}", self.client)?;
+            if !self.label.is_empty() {
+                write!(f, ", {}", self.label)?;
+            }
+            write!(f, ")")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Event {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Armed => write!(f, "armed"),
+            Self::Disarmed => write!(f, "not armed"),
+            Self::NotArmed(why) => write!(f, "not armed: {why}"),
+            Self::Unarmed(m) => write!(f, "not armed, not sent: {m}"),
+            Self::Queued(m) => write!(f, "waiting: {m}"),
+            Self::Refused(m, why) => write!(f, "refused, {why}: {m}"),
+            Self::Sending(m) => write!(f, "sending: {m}"),
+            Self::Sent(m) => write!(f, "sent: {m}"),
+            Self::Stopped(m, why) => write!(f, "stopped, {why}: {m}"),
+        }
+    }
+}
+
+enum Command {
+    Arm(bool),
+    Speed(SendSpeed),
+    Send(Message),
+    /// Stop one request of a client, or all of them when the id is empty.
+    Stop {
+        client: String,
+        id: String,
+    },
+    StopAll(&'static str),
+    LeaseEnded(u64),
+    /// Leave once the queue is empty.
+    Finish,
+    Quit,
+}
+
+/// Hands commands to the keyer. Nothing here waits.
+#[derive(Clone)]
+pub(crate) struct Link(Channel<Command>);
+
+impl Link {
+    pub(crate) fn send(&self, message: Message) {
+        let _ = self.0.send(Command::Send(message));
+    }
+
+    pub(crate) fn stop(&self, client: &str, id: &str) {
+        let _ = self.0.send(Command::Stop {
+            client: client.into(),
+            id: id.into(),
+        });
+    }
+
+    pub(crate) fn lease_ended(&self, lease: u64) {
+        let _ = self.0.send(Command::LeaseEnded(lease));
+    }
+
+    pub(crate) fn station_lost(&self) {
+        let _ = self.0.send(Command::StopAll("the station went away"));
+    }
+}
+
+/// Sends CW while armed. Dropping it stops at once and unkeys.
+pub struct Keyer {
+    link: Link,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Keyer {
+    /// Start unarmed. `open` opens the tone output, each time the keyer is
+    /// armed. `report` hears every [`Event`].
+    ///
+    /// # Errors
+    ///
+    /// A setting is out of range, or the thread could not start.
+    pub fn start(
+        config: KeyerConfig,
+        source: Box<dyn Source>,
+        open: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
+        report: impl FnMut(Event) + Send + 'static,
+    ) -> Result<Self, String> {
+        config.speed.check().map_err(|err| err.to_string())?;
+        if !(config.level > 0.0 && config.level <= 1.0) {
+            return Err("the level must be above 0 and at most 1".into());
+        }
+        if !(100.0..=3_000.0).contains(&config.pitch_hz) {
+            return Err("the pitch must be 100 to 3000 Hz".into());
+        }
+        let (tx, rx) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("keyer".into())
+            .spawn(move || {
+                // Built here because a sound stream may not change threads.
+                Worker {
+                    config,
+                    source,
+                    open: Box::new(open),
+                    report: Box::new(report),
+                    rx,
+                    out: None,
+                    queue: VecDeque::new(),
+                    seen: VecDeque::new(),
+                    ending: false,
+                }
+                .run();
+            })
+            .map_err(|err| err.to_string())?;
+        Ok(Self {
+            link: Link(tx),
+            thread: Some(thread),
+        })
+    }
+
+    pub(crate) fn link(&self) -> Link {
+        self.link.clone()
+    }
+
+    /// Allow sending, or stop at once, drop what waits and forbid it.
+    pub fn arm(&self, on: bool) {
+        let _ = self.link.0.send(Command::Arm(on));
+    }
+
+    /// Speed from the next message on, unless it asks for its own.
+    ///
+    /// # Errors
+    ///
+    /// The speed is out of range.
+    pub fn set_speed(&self, speed: SendSpeed) -> Result<(), String> {
+        let speed = speed.check().map_err(|err| err.to_string())?;
+        let _ = self.link.0.send(Command::Speed(speed));
+        Ok(())
+    }
+
+    pub fn send(&self, message: Message) {
+        self.link.send(message);
+    }
+
+    /// Stop at once and drop everything waiting.
+    pub fn stop(&self) {
+        let _ = self
+            .link
+            .0
+            .send(Command::StopAll("stopped by the operator"));
+    }
+
+    /// Send what is waiting, then end.
+    pub fn finish(mut self) {
+        let _ = self.link.0.send(Command::Finish);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Keyer {
+    fn drop(&mut self) {
+        let _ = self.link.0.send(Command::Quit);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+type Open = Box<dyn FnMut() -> Result<Box<dyn ToneOut>, String> + Send>;
+
+struct Worker {
+    config: KeyerConfig,
+    source: Box<dyn Source>,
+    open: Open,
+    report: Box<dyn FnMut(Event) + Send>,
+    rx: Receiver<Command>,
+    /// The tone output. The keyer is armed while it is open.
+    out: Option<Box<dyn ToneOut>>,
+    queue: VecDeque<Message>,
+    /// Client and id of requests already seen, newest last.
+    seen: VecDeque<(String, String)>,
+    ending: bool,
+}
+
+/// The message being sent.
+struct Current<'a> {
+    message: &'a Message,
+    lease: Option<u64>,
+}
+
+impl Worker {
+    fn run(&mut self) {
+        loop {
+            if let Some(message) = self.queue.pop_front() {
+                let end = match self.send(&message) {
+                    Ok(()) => Event::Sent(message),
+                    Err(why) => Event::Stopped(message, why),
+                };
+                (self.report)(end);
+            } else if self.ending {
+                return;
+            } else {
+                match self.rx.recv() {
+                    Ok(command) => {
+                        self.handle(command, None);
+                    }
+                    Err(_) => return,
+                }
+            }
+        }
+    }
+
+    /// Everything asked since the last look. Returns why to stop the
+    /// current message, if it should.
+    fn look(&mut self, current: &Current<'_>) -> Option<String> {
+        let mut stop = None;
+        loop {
+            match self.rx.try_recv() {
+                Ok(command) => stop = self.handle(command, Some(current)).or(stop),
+                Err(TryRecvError::Empty) => return stop,
+                Err(TryRecvError::Disconnected) => {
+                    self.ending = true;
+                    return stop.or(Some("the keyer closed".into()));
+                }
+            }
+        }
+    }
+
+    fn handle(&mut self, command: Command, current: Option<&Current<'_>>) -> Option<String> {
+        match command {
+            Command::Arm(true) => {
+                if self.out.is_none() {
+                    match (self.open)() {
+                        Ok(out) => {
+                            self.out = Some(out);
+                            (self.report)(Event::Armed);
+                        }
+                        Err(why) => (self.report)(Event::NotArmed(why)),
+                    }
+                }
+                None
+            }
+            Command::Arm(false) => {
+                self.clear("disarmed");
+                if self.out.take().is_some() {
+                    (self.report)(Event::Disarmed);
+                }
+                Some("disarmed".into())
+            }
+            Command::Speed(speed) => {
+                self.config.speed = speed;
+                None
+            }
+            Command::Send(message) => {
+                self.offer(message);
+                None
+            }
+            Command::Stop { client, id } => {
+                let hit = |m: &Message| m.client == client && (id.is_empty() || m.id == id);
+                let why = format!("stopped by {client}");
+                let (gone, kept) = self.queue.drain(..).partition(|m| hit(m));
+                self.queue = kept;
+                self.drop_all(gone, &why);
+                current.is_some_and(|c| hit(c.message)).then_some(why)
+            }
+            Command::StopAll(why) => {
+                self.clear(why);
+                Some(why.into())
+            }
+            // Ours, not one given back before. Whoever took the
+            // transmitter away did not mean the next message either.
+            Command::LeaseEnded(lease) => {
+                if current.and_then(|c| c.lease) != Some(lease) {
+                    return None;
+                }
+                self.clear("the transmit lease ended");
+                Some("the transmit lease ended".into())
+            }
+            Command::Finish => {
+                self.ending = true;
+                None
+            }
+            Command::Quit => {
+                self.ending = true;
+                self.clear("the keyer closed");
+                Some("the keyer closed".into())
+            }
+        }
+    }
+
+    fn clear(&mut self, why: &str) {
+        let gone = std::mem::take(&mut self.queue);
+        self.drop_all(gone, why);
+    }
+
+    fn drop_all(&mut self, gone: VecDeque<Message>, why: &str) {
+        for message in gone {
+            (self.report)(Event::Stopped(message, why.into()));
+        }
+    }
+
+    fn offer(&mut self, message: Message) {
+        if !message.id.is_empty() {
+            let key = (message.client.clone(), message.id.clone());
+            if self.seen.contains(&key) {
+                return;
+            }
+            self.seen.push_back(key);
+            if self.seen.len() > REMEMBERED {
+                self.seen.pop_front();
+            }
+        }
+        if self.out.is_none() {
+            (self.report)(Event::Unarmed(message));
+            return;
+        }
+        let problem = if self.queue.len() >= QUEUE {
+            Some("too many messages are waiting".to_string())
+        } else if message.text.chars().count() > MAX_TEXT {
+            Some(format!("longer than {MAX_TEXT} characters"))
+        } else {
+            self.plan(&message).err()
+        };
+        (self.report)(match problem {
+            Some(why) => Event::Refused(message, why),
+            None => {
+                self.queue.push_back(message.clone());
+                Event::Queued(message)
+            }
+        });
+    }
+
+    /// Key timing for `message`, and how long the transmitter is keyed.
+    fn plan(&self, message: &Message) -> Result<(Sender, Duration), String> {
+        let speed = message
+            .wpm
+            .map_or(self.config.speed, |w| SendSpeed::standard(f32::from(w)));
+        let mut sender = Sender::new(speed).map_err(|err| err.to_string())?;
+        let lead = u64::try_from(self.config.lead.as_micros()).unwrap_or(u64::MAX / 2);
+        sender
+            .type_text(&message.text, lead)
+            .map_err(|err| err.to_string())?;
+        let last = sender
+            .clone()
+            .advance(u64::MAX)
+            .into_iter()
+            .filter_map(|e| match e {
+                SendEvent::Key { at_us, .. } => Some(at_us),
+                _ => None,
+            })
+            .next_back()
+            .ok_or("there is nothing to send")?;
+        let length = Duration::from_micros(last) + FALL + self.config.tail;
+        if length > self.config.max_key {
+            return Err(format!(
+                "it takes {:.0} s and the limit is {} s",
+                length.as_secs_f64().ceil(),
+                self.config.max_key.as_secs()
+            ));
+        }
+        Ok((sender, length))
+    }
+
+    /// Take the transmitter, key once and play the message. Every way out
+    /// unkeys and gives the lease back.
+    fn send(&mut self, message: &Message) -> Result<(), String> {
+        let (sender, length) = self.plan(message)?;
+        let max_key = self.config.max_key.min(length + KEY_MARGIN);
+        let mut current = Current {
+            message,
+            lease: None,
+        };
+        // What a stopped message left in the sound card must not go on the air
+        // with this one.
+        let drained = Instant::now() + STALL;
+        while self
+            .out
+            .as_mut()
+            .ok_or("disarmed")?
+            .queued()
+            .map_err(|err| err.to_string())?
+            > 0
+        {
+            if Instant::now() > drained {
+                return Err("the sound card stopped".into());
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        if let Some(why) = self.look(&current) {
+            return Err(why);
+        }
+        let taken = self.source.take(max_key).map_err(|err| err.to_string())?;
+        if taken.hold < length {
+            return Err(format!(
+                "the station allows {:.0} s and it takes {:.0} s",
+                taken.hold.as_secs_f64(),
+                length.as_secs_f64().ceil()
+            ));
+        }
+        current.lease = taken.lease;
+        // Asking may have taken a while.
+        if let Some(why) = self.look(&current) {
+            return Err(why);
+        }
+        let guard = taken.switch.key().map_err(|err| err.to_string())?;
+        (self.report)(Event::Sending(message.clone()));
+
+        let rate = self.out.as_ref().ok_or("disarmed")?.rate();
+        let mut tone = Tone::new(sender, rate, self.config.pitch_hz, self.config.level);
+        let samples = |s: f64| (s * f64::from(rate)).ceil() as usize;
+        let mut left = samples(length.as_secs_f64());
+        let ahead = samples(AHEAD_S);
+        let mut block = vec![0.0f32; samples(BLOCK_S)];
+        let (mut before, mut moved) = (0, Instant::now());
+        loop {
+            if let Some(why) = self.look(&current) {
+                return Err(why);
+            }
+            if !guard.holds() {
+                return Err("the transmit time limit".into());
+            }
+            let out = self.out.as_mut().ok_or("disarmed")?;
+            let queued = out.queued().map_err(|err| err.to_string())?;
+            if left == 0 && queued == 0 {
+                break;
+            }
+            if left > 0 && queued < ahead {
+                let n = left.min(block.len());
+                tone.fill(&mut block[..n]);
+                out.write(&block[..n]).map_err(|err| err.to_string())?;
+                left -= n;
+                (before, moved) = (queued + n, Instant::now());
+                continue;
+            }
+            if queued != before {
+                (before, moved) = (queued, Instant::now());
+            } else if moved.elapsed() > STALL {
+                return Err("the sound card stopped".into());
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        guard.release().map_err(|err| err.to_string())
+    }
+}

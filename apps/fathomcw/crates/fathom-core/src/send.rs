@@ -151,6 +151,20 @@ enum Item {
     Space,
 }
 
+/// Punctuation the decoder does not print, so it is only sent. `'` is in
+/// ITU-R M.1677-1; the others are the signals in common use.
+fn sent_only(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        '\'' => ".----.",
+        ';' => "-.-.-.",
+        '!' => "-.-.--",
+        '&' => ".-...",
+        '_' => "..--.-",
+        '$' => "...-..-",
+        _ => return None,
+    })
+}
+
 /// Turn typed text into items. `<AR>`, `<SK>`, `<KN>`, `<BT>` and any other
 /// letters or digits in angle brackets are sent as one run; `=` and `+`
 /// are BT and AR. Whitespace separates words. Letters are case-insensitive.
@@ -196,7 +210,7 @@ fn parse(text: &str) -> Result<Vec<Item>, SendError> {
             continue;
         }
         let up = ch.to_ascii_uppercase();
-        match pattern_for(up) {
+        match pattern_for(up).or_else(|| sent_only(up)) {
             Some(p) => items.push(Item::Symbol {
                 pattern: p.to_owned(),
                 text: up.to_string(),
@@ -757,5 +771,25 @@ mod tests {
         let a = script(&mut Sender::new(SendSpeed::standard(28.0)).unwrap());
         let b = script(&mut Sender::new(SendSpeed::standard(28.0)).unwrap());
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn every_character_the_station_bus_allows_can_be_sent() {
+        let text = ".,?/=+-'():;@\"!&_$";
+        let mut s = Sender::new(SendSpeed::standard(20.0)).unwrap();
+        s.type_text(text, 0).unwrap();
+        // An apostrophe, by its dits and dahs.
+        let mut s = Sender::new(SendSpeed::standard(20.0)).unwrap();
+        s.type_text("'", 0).unwrap();
+        let edges: Vec<u64> = s
+            .advance(u64::MAX)
+            .iter()
+            .filter_map(|e| match e {
+                SendEvent::Key { at_us, .. } => Some(at_us / 60_000),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(edges, [0, 1, 2, 5, 6, 9, 10, 13, 14, 17, 18, 19]);
+        assert!(s.type_text("~", 0).is_err());
     }
 }
