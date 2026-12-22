@@ -15,6 +15,7 @@ mod route;
 mod track;
 mod tracking;
 mod tuning;
+mod watch;
 
 pub use elements::{
     import_omm_json, import_tle, ContentDigest, ElementSet, Freshness, FreshnessPolicy, Import,
@@ -42,6 +43,7 @@ pub use tuning::{
     heard_hz, sent_hz, Calibration, DopplerOptions, DopplerPoint, Strategy, Transponder,
     TuningError,
 };
+pub use watch::{PassAlert, PassWatch, WatchOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

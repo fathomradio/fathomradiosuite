@@ -395,3 +395,108 @@ fn next_merges_satellites_in_time_order_and_keeps_favourites() {
     }
     std::fs::remove_file(both).unwrap();
 }
+
+fn watch(file: &str, args: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fathomsatellite"));
+    command
+        .args(["watch", file, "41.5", "-73", "0"])
+        .args(args.split_whitespace());
+    command
+}
+
+const WATCH: &str = "ISS (ZARYA) 25544 rises in 5 min, 2008-09-21T19:15:31-04:00 222 SW, peaks 49 degrees at 2008-09-21T19:20:24-04:00 140 SE, sets 2008-09-21T19:25:18-04:00
+ISS (ZARYA) 25544 has set 2008-09-21T19:25:18-04:00 059 NE
+ISS (ZARYA) 25544 rises in 5 min, 2008-09-21T20:51:12-04:00 266 W, peaks 22 degrees at 2008-09-21T20:55:53-04:00 338 N, sets 2008-09-21T21:00:35-04:00
+ISS (ZARYA) 25544 has set 2008-09-21T21:00:35-04:00 049 NE";
+
+#[test]
+fn documented_watch() {
+    let args = "--min-peak 20 --utc-offset -04:00 --test 1222038000 3";
+    let output = watch(&elements(), args).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), WATCH);
+    for bad in [
+        "--lead 61",
+        "--lead x",
+        "--min-peak 91",
+        "--only 7",
+        "--test 1222038000",
+        "--test 1222038000 0",
+        "--utc-offset 4",
+        "--loud",
+    ] {
+        let output = watch(&elements(), bad).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{bad}: {output:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_starts_a_program_with_each_line() {
+    let dir = std::env::temp_dir().join(format!("fathomsatellite-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // mkdir names a directory after its one argument, spaces and all.
+    let args = "--min-peak 20 --utc-offset -04:00 --test 1222038000 3 --run mkdir";
+    let output = watch(
+        &std::fs::canonicalize(elements()).unwrap().to_string_lossy(),
+        args,
+    )
+    .current_dir(&dir)
+    .output()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let names = || -> Vec<String> {
+        std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    // The programs run on their own, so give them a moment.
+    for _ in 0..100 {
+        if names().len() == 4 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (mut names, mut lines) = (names(), WATCH.lines().collect::<Vec<_>>());
+    names.sort();
+    lines.sort_unstable();
+    assert_eq!(names, lines);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_running_watch_follows_its_file_and_survives_a_bad_one() {
+    use std::io::Read;
+    let file =
+        std::env::temp_dir().join(format!("fathomsatellite-live-{}.tle", std::process::id()));
+    let good = std::fs::read_to_string(elements()).unwrap();
+    std::fs::write(&file, &good).unwrap();
+    let mut child = watch(file.to_str().unwrap(), "")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(1_500));
+    wait();
+    std::fs::write(&file, "nothing useful").unwrap();
+    wait();
+    std::fs::write(&file, &good).unwrap();
+    wait();
+    let running = child.try_wait().unwrap().is_none();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let mut log = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut log)
+        .unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(running, "{log}");
+    let kept = log.find("keeping the elements read before").expect(&log);
+    let again = log.find("read again").expect(&log);
+    assert!(kept < again, "{log}");
+}

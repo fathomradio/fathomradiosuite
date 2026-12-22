@@ -5,6 +5,7 @@ use fathomsatellite_core::{
 use fathomsatellite_core::{
     plan_route, Calibration, DopplerOptions, Rotator, RouteIssue, Strategy, Warning,
 };
+use fathomsatellite_core::{AlertKind, PassAlert, PassWatch, WatchOptions};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -12,6 +13,8 @@ const USAGE: &str = "Usage:
   fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS] [--publish [127.0.0.1:7311]]
   fathomsatellite next ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG]
       [--only CATALOG,CATALOG] [--min-peak DEG] [--limit N] [--utc-offset +HH:MM]
+  fathomsatellite watch ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M [MASK_DEG] [--only CATALOG,CATALOG]
+      [--min-peak DEG] [--lead MINUTES] [--utc-offset +HH:MM] [--run PROGRAM] [--test START_UNIX HOURS]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
       [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
@@ -24,6 +27,10 @@ predicted map observation. Nothing is tuned or pointed.
 next lists the passes of every satellite in time order, one line each, with
 the time left before each starts. --only keeps your favourites, by catalog
 number. --utc-offset shows times at your clock's offset instead of UTC.
+watch keeps running and prints a line --lead minutes (default 5) before a
+pass starts and another as it ends. It reads ELEMENTS_FILE again when the
+file changes. --run also starts PROGRAM for each line, with the line as its
+one argument. --test prints the alerts for a past or future time at once.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
 downlink high to low for an inverting transponder. --strategy keeps the
 frequency at the satellite fixed (default) or holds the ground downlink or
@@ -50,6 +57,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         [cmd, rest @ ..] if cmd == "passes" => passes(rest)?,
         [cmd, rest @ ..] if cmd == "next" => next(rest)?,
+        [cmd, rest @ ..] if cmd == "watch" => watch(rest)?,
         [cmd, rest @ ..] if cmd == "track" => track(rest)?,
         [cmd, rest @ ..] if cmd == "doppler" => doppler(rest)?,
         [cmd, rest @ ..] if cmd == "route" => route(rest)?,
@@ -192,6 +200,206 @@ fn compass(azimuth_deg: f64) -> &'static str {
     POINTS[(azimuth_deg / 45.0).round() as usize % 8]
 }
 
+fn catalog_numbers(text: &str) -> Result<Vec<u64>, String> {
+    text.split(',')
+        .map(|id| {
+            id.trim()
+                .parse()
+                .map_err(|_| format!("invalid catalog number {id}"))
+        })
+        .collect()
+}
+
+/// Keep the satellites asked for, all of which must be there.
+fn keep_only(sets: &mut Vec<ElementSet>, only: Option<&[u64]>) -> Result<(), String> {
+    let Some(only) = only else { return Ok(()) };
+    if let Some(id) = only
+        .iter()
+        .find(|id| !sets.iter().any(|s| s.catalog_id() == **id))
+    {
+        return Err(format!("no elements for catalog number {id}"));
+    }
+    sets.retain(|s| only.contains(&s.catalog_id()));
+    Ok(())
+}
+
+/// A time in UTC, or at a clock's offset such as `-04:00` and its seconds.
+fn local(t: f64, offset: Option<&(String, i64)>) -> String {
+    match offset {
+        None => utc(t),
+        Some((text, seconds)) => {
+            let local = utc(t + *seconds as f64);
+            format!("{}{text}", local.trim_end_matches('Z'))
+        }
+    }
+}
+
+/// One alert as a sentence that stands on its own.
+fn alert_line(alert: &PassAlert, now: f64, offset: Option<&(String, i64)>) -> String {
+    let pass = &alert.pass;
+    let name = alert.name.as_deref().unwrap_or("unnamed");
+    let toward = |azimuth: f64| format!("{azimuth:03.0} {}", compass(azimuth));
+    let end = match pass.end {
+        PassEnd::Lost(t) => format!("sets {}", local(t, offset)),
+        PassEnd::StillVisible(_) => "stays up for hours".into(),
+    };
+    let what = match alert.kind {
+        AlertKind::Los => {
+            return format!(
+                "{name} {} has set {} {}",
+                pass.catalog_id,
+                local(pass.end.utc(), offset),
+                toward(pass.end_look.azimuth_deg)
+            )
+        }
+        AlertKind::Aos if pass.start.utc() > now => format!(
+            "rises in {}, {} {}",
+            minutes(pass.start.utc() - now + 30.0),
+            local(pass.start.utc(), offset),
+            toward(pass.start_look.azimuth_deg)
+        ),
+        AlertKind::Aos => "is up".into(),
+    };
+    format!(
+        "{name} {} {what}, peaks {:.0} degrees at {} {}, {end}",
+        pass.catalog_id,
+        pass.peak.elevation_deg,
+        local(pass.peak_utc, offset),
+        toward(pass.peak.azimuth_deg)
+    )
+}
+
+/// Print alerts as passes come and go, until stopped.
+fn watch(args: &[String]) -> Result<(), String> {
+    let number = |text: &str, what: &str| -> Result<f64, String> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {what}"))
+    };
+    let mut positional = Vec::new();
+    let mut only: Option<Vec<u64>> = None;
+    let mut options = WatchOptions {
+        lead_s: 300.0,
+        min_peak_deg: 0.0,
+    };
+    let (mut offset, mut program, mut test) = (None, None, None);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .map(String::as_str)
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--only" => only = Some(catalog_numbers(value()?)?),
+            "--min-peak" => options.min_peak_deg = number(value()?, "minimum peak")?,
+            "--lead" => options.lead_s = 60.0 * number(value()?, "lead")?,
+            "--utc-offset" => {
+                let text = value()?;
+                let seconds = utc_offset(text)
+                    .ok_or_else(|| format!("invalid UTC offset {text}: expected +HH:MM"))?;
+                offset = Some((text.to_owned(), seconds));
+            }
+            "--run" => program = Some(value()?),
+            "--test" => {
+                let start = number(value()?, "start time")?;
+                let hours = number(value()?, "hours")?;
+                if !(hours > 0.0 && hours <= 240.0) {
+                    return Err("hours must be greater than 0 and at most 240".into());
+                }
+                test = Some((start, start + hours * 3600.0));
+            }
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option {other}\n{USAGE}"))
+            }
+            _ => positional.push(arg.as_str()),
+        }
+    }
+    let (file, lat, lon, height, mask) = match positional[..] {
+        [f, la, lo, h] => (f, la, lo, h, "0"),
+        [f, la, lo, h, m] => (f, la, lo, h, m),
+        _ => return Err(USAGE.into()),
+    };
+    let observer = Observer::new(
+        number(lat, "latitude")?,
+        number(lon, "longitude")?,
+        number(height, "height")?,
+        number(mask, "mask")?,
+    )?;
+    let clock = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |t| t.as_secs_f64())
+    };
+    let read = |now: f64| -> Result<Vec<ElementSet>, String> {
+        let mut sets = load(file, now as i64)?;
+        keep_only(&mut sets, only.as_deref())?;
+        Ok(sets)
+    };
+    let changed = || std::fs::metadata(file).and_then(|m| m.modified()).ok();
+
+    let mut now = test.map_or_else(clock, |(start, _)| start);
+    let mut seen = changed();
+    let mut watch = PassWatch::new(observer, options, read(now)?)?;
+    let mut failed: Vec<u64> = Vec::new();
+    let mut warned: Vec<(u64, std::mem::Discriminant<Warning>)> = Vec::new();
+    loop {
+        for alert in watch.due(now) {
+            let line = alert_line(&alert, now, offset.as_ref());
+            println!("{line}");
+            if let Some(program) = program {
+                run_program(program, &line);
+            }
+        }
+        for (id, warning) in watch.warnings() {
+            // Once each: an age that grows is the same warning.
+            let key = (*id, std::mem::discriminant(warning));
+            if !matches!(warning, Warning::ClockUnknown) && !warned.contains(&key) {
+                eprintln!("warning: {id}: {warning}");
+                warned.push(key);
+            }
+        }
+        for (id, err) in watch.failed() {
+            if !failed.contains(id) {
+                eprintln!("{id} is not watched: {err}");
+                failed.push(*id);
+            }
+        }
+        if let Some((_, end)) = test {
+            now += 1.0;
+            if now >= end {
+                return Ok(());
+            }
+            continue;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        now = clock();
+        let latest = changed();
+        if latest.is_some() && latest != seen {
+            seen = latest;
+            match read(now).and_then(|sets| watch.set_elements(sets)) {
+                Ok(()) => {
+                    eprintln!("{file}: read again");
+                    warned.clear();
+                    failed.clear();
+                }
+                Err(err) => eprintln!("{err}; keeping the elements read before"),
+            }
+        }
+    }
+}
+
+/// Start `program` with `line` as its only argument. No shell is involved,
+/// and a failure never stops the watch.
+fn run_program(program: &str, line: &str) {
+    match std::process::Command::new(program).arg(line).spawn() {
+        // Collected in the background, so a slow program delays nothing.
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(err) => eprintln!("--run {program}: {err}"),
+    }
+}
+
 /// Passes of all satellites in the order they start. Each line reads on its
 /// own, so it works with a screen reader.
 fn next(args: &[String]) -> Result<(), String> {
@@ -212,17 +420,7 @@ fn next(args: &[String]) -> Result<(), String> {
                 .ok_or_else(|| format!("{arg} needs a value"))
         };
         match arg.as_str() {
-            "--only" => {
-                let ids = value()?
-                    .split(',')
-                    .map(|id| {
-                        id.trim()
-                            .parse()
-                            .map_err(|_| format!("invalid catalog number {id}"))
-                    })
-                    .collect::<Result<_, _>>()?;
-                only = Some(ids);
-            }
+            "--only" => only = Some(catalog_numbers(value()?)?),
             "--min-peak" => {
                 min_peak = number(value()?, "minimum peak")?;
                 if !(0.0..=90.0).contains(&min_peak) {
@@ -265,15 +463,7 @@ fn next(args: &[String]) -> Result<(), String> {
         return Err("hours must be greater than 0 and at most 240".into());
     }
     let mut sets = load(file, from)?;
-    if let Some(only) = &only {
-        if let Some(id) = only
-            .iter()
-            .find(|id| !sets.iter().any(|s| s.catalog_id() == **id))
-        {
-            return Err(format!("no elements for catalog number {id}"));
-        }
-        sets.retain(|s| only.contains(&s.catalog_id()));
-    }
+    keep_only(&mut sets, only.as_deref())?;
     let start = from as f64;
     let mut warnings = Vec::new();
     let mut found = Vec::new();
@@ -315,13 +505,7 @@ fn next(args: &[String]) -> Result<(), String> {
             .total_cmp(&begins(&b.1))
             .then(a.1.catalog_id.cmp(&b.1.catalog_id))
     });
-    let shown = |t: f64| match &offset {
-        None => utc(t),
-        Some((text, seconds)) => {
-            let local = utc(t + *seconds as f64);
-            format!("{}{text}", local.trim_end_matches('Z'))
-        }
-    };
+    let shown = |t: f64| local(t, offset.as_ref());
     let total = found.len();
     let mut lines = vec![format!(
         "{total} {} in {hours} h from {}",
