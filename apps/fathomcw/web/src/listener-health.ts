@@ -22,6 +22,8 @@ export type ListenerHealth = {
   } | null
   /** I/Q input only: the balance setting and the rejection before correction. */
   iqBalance?: { on?: boolean; rejectionDb?: number | null; correcting?: boolean } | null
+  /** What Copy again can reach back to. */
+  recent?: { keepMinutes?: number; seconds?: number } | null
   memory?: { rssMb?: number; peakRssMb?: number } | null
   telnet?: { address?: string; clients?: number; stopped?: boolean }
 }

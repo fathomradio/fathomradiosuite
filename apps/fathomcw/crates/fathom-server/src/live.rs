@@ -16,15 +16,23 @@
 //! told to forget the same span before it.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathom_core::Tune;
 use parking_lot::{Condvar, Mutex};
+
+use crate::recent::Recent;
 
 /// Default limit on undecoded audio, in seconds.
 pub const MAX_BEHIND_SEC: f32 = 2.0;
 /// Default span around a retune that is not decoded, in seconds.
 pub const SETTLE_SEC: f32 = 1.5;
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
 
 /// The dial and tune audio was heard on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +42,7 @@ pub struct Heard {
 }
 
 impl Heard {
-    fn same(&self, other: &Self) -> bool {
+    pub(crate) fn same(&self, other: &Self) -> bool {
         (self.dial_khz - other.dial_khz).abs() <= 1e-4 && self.tune == other.tune
     }
 }
@@ -124,6 +132,7 @@ pub struct LiveQueue {
     inner: Mutex<Inner>,
     ready: Condvar,
     decoded: Mutex<Decoded>,
+    recent: Option<Recent>,
 }
 
 impl LiveQueue {
@@ -138,7 +147,22 @@ impl LiveQueue {
             inner: Mutex::new(Inner::default()),
             ready: Condvar::new(),
             decoded: Mutex::new(Decoded::default()),
+            recent: None,
         }
+    }
+
+    /// Also keep the audio for a replay, before anything is skipped or
+    /// dropped.
+    #[must_use]
+    pub fn with_recent(mut self, recent: Recent) -> Self {
+        self.recent = Some(recent);
+        self
+    }
+
+    /// The audio kept for a replay.
+    #[must_use]
+    pub fn recent(&self) -> Option<&Recent> {
+        self.recent.as_ref()
     }
 
     /// Change the span skipped around a retune.
@@ -170,6 +194,9 @@ impl LiveQueue {
     }
 
     fn push(&self, heard: Heard, mut i: &[f32], mut q: Option<&[f32]>) {
+        if let Some(recent) = &self.recent {
+            recent.push(heard, i, q, unix_ms());
+        }
         let mut inner = self.inner.lock();
         if inner.last.is_some_and(|last| !last.same(&heard)) {
             inner.settle_left = self.settle;
@@ -229,6 +256,9 @@ impl LiveQueue {
     /// The source lost `samples` before the audio queued next. The decoder
     /// is told not to read across the hole, however short.
     pub fn note_lost(&self, samples: u64) {
+        if let Some(recent) = &self.recent {
+            recent.note_lost(samples);
+        }
         let mut inner = self.inner.lock();
         inner.dropped_pending += samples.max(1);
         inner.dropped_total += samples;

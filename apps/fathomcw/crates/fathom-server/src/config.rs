@@ -4,6 +4,7 @@ use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use crate::recent::{DEFAULT_MINUTES, MAX_MINUTES};
 use serde::Deserialize;
 
 /// One file, usually `/etc/fathom.toml`. Every field is optional.
@@ -84,6 +85,9 @@ pub struct FileConfig {
     #[serde(alias = "api-token")]
     pub api_token: Option<String>,
     /// Upload confirmed spots to PSK Reporter. Off unless set to true.
+    /// Minutes of input kept in memory for Copy again. 0 keeps none.
+    #[serde(alias = "keep-minutes")]
+    pub keep_minutes: Option<u32>,
     #[serde(alias = "psk-reporter")]
     pub psk_reporter: Option<bool>,
     pub antenna: Option<String>,
@@ -137,6 +141,7 @@ pub struct ServeOverrides {
     pub grid: Option<String>,
     pub qth: Option<String>,
     pub api_token: Option<String>,
+    pub keep_minutes: Option<u32>,
     pub psk_reporter: Option<bool>,
     pub antenna: Option<String>,
     pub start_rigctld: Option<bool>,
@@ -198,6 +203,8 @@ pub struct ServeSettings {
     pub qth: String,
     pub api_token: Option<String>,
     pub config_path: Option<PathBuf>,
+    /// Minutes of input kept for Copy again; 0 without the web page.
+    pub keep_minutes: u32,
     /// Off by default: PSK Reporter is the operator's choice.
     pub psk_reporter: bool,
     pub antenna: String,
@@ -251,6 +258,7 @@ impl ServeSettings {
             qth: String::new(),
             api_token: None,
             config_path: None,
+            keep_minutes: 0,
             psk_reporter: false,
             antenna: String::new(),
             rigctld: None,
@@ -290,8 +298,18 @@ pub fn resolve(
         .clone()
         .or_else(|| nonempty(file.cat.clone()))
         .or_else(|| rigctld.as_ref().map(fathomcw_rig::RigctldConfig::cat_link));
+    let browser = cli.browser.or(file.browser).unwrap_or(base.browser);
+    let keep_minutes = cli
+        .keep_minutes
+        .or(file.keep_minutes)
+        .unwrap_or(DEFAULT_MINUTES);
+    if keep_minutes > MAX_MINUTES {
+        return Err(format!(
+            "keep_minutes {keep_minutes} is more than {MAX_MINUTES}"
+        ));
+    }
     Ok(ServeSettings {
-        browser: cli.browser.or(file.browser).unwrap_or(base.browser),
+        browser,
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
         telnet: pick_addr(cli.telnet, file.telnet.as_deref(), base.telnet)?,
         web: cli
@@ -418,6 +436,8 @@ pub fn resolve(
             .clone()
             .or_else(|| nonempty(file.api_token.clone())),
         config_path,
+        // Only the page can use it.
+        keep_minutes: if browser { keep_minutes } else { 0 },
         psk_reporter: cli.psk_reporter.or(file.psk_reporter).unwrap_or(false),
         antenna: cli
             .antenna
@@ -605,6 +625,19 @@ mod tests {
             ..ServeOverrides::default()
         };
         assert_eq!(resolve(&cli, &file, None).unwrap().decode_workers, 1);
+    }
+
+    #[test]
+    fn input_is_kept_only_for_the_page_and_at_most_ten_minutes() {
+        let keep = |text: &str| {
+            let file: FileConfig = toml::from_str(text).unwrap();
+            resolve(&ServeOverrides::default(), &file, None).map(|s| s.keep_minutes)
+        };
+        assert_eq!(keep(""), Ok(0));
+        assert_eq!(keep("browser = true"), Ok(2));
+        assert_eq!(keep("browser = true\nkeep_minutes = 0"), Ok(0));
+        assert_eq!(keep("browser = true\nkeep-minutes = 10"), Ok(10));
+        assert!(keep("keep_minutes = 11").is_err());
     }
 
     #[test]

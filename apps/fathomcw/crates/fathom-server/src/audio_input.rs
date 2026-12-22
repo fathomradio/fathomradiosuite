@@ -104,7 +104,7 @@ fn pump_audio(
     commands: &Receiver<AudioChoice>,
 ) -> AudioNext {
     let mut monitor = Monitor::new(live_config(state, capture.sample_rate, false));
-    let queue = Arc::new(LiveQueue::new(capture.sample_rate, live::MAX_BEHIND_SEC));
+    let queue = Arc::new(live_queue(state, capture.sample_rate, false));
     *state.live_queue.lock() = Some(Arc::clone(&queue));
     loop {
         let mut event = capture.samples.recv_timeout(Duration::from_millis(50));

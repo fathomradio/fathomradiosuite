@@ -88,7 +88,7 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
     );
     // Every block says where it was heard, so nothing around a retune is in
     // doubt and none of it is skipped.
-    let queue = Arc::new(LiveQueue::new(rate, live::MAX_BEHIND_SEC).with_settle_sec(0.0));
+    let queue = Arc::new(live_queue(state, rate, true).with_settle_sec(0.0));
     {
         let mut status = band.status.lock();
         status.queue = Some(Arc::clone(&queue));

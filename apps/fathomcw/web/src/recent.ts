@@ -1,6 +1,7 @@
 // The last minutes of the live input, kept in memory so a missed call can be
-// copied again while reception goes on. Nothing here is sent anywhere, and
-// what it copies is never spotted.
+// copied again while reception goes on. A listener keeps its own and hands it
+// to its page. Nothing here is sent anywhere else, and what it copies is never
+// spotted.
 import { infoChunk, toInt24, wavHeader } from "./recorder.ts"
 import type { Channel, Spot } from "./types.ts"
 
@@ -111,6 +112,33 @@ export class RecentAudio {
     }
     return out
   }
+}
+
+/** Clips from a listener: a line of JSON, then their WAV files in order. */
+export function readListenerClips(body: Uint8Array): { clips: Clip[]; iqBalance: boolean } {
+  const line = body.indexOf(10)
+  if (line < 0) throw new Error("The listener's answer could not be read.")
+  const about = JSON.parse(new TextDecoder().decode(body.subarray(0, line))) as { clips: (Omit<Clip, "wav"> & { bytes: number })[]; iqBalance: boolean }
+  let at = line + 1
+  const clips = about.clips.map(({ bytes, ...clip }) => {
+    if (at + bytes > body.length) throw new Error("The listener's audio was cut short.")
+    // Its own copy: each one is handed over to the decoder.
+    const wav = body.slice(at, at + bytes)
+    at += bytes
+    return { ...clip, wav }
+  })
+  return { clips, iqBalance: about.iqBalance }
+}
+
+/** The listener's last `seconds` of input. */
+export async function fetchListenerClips(seconds: number, token = "") {
+  const headers: Record<string, string> = {}
+  if (token) headers["x-api-token"] = token
+  const response = await fetch(`/api/recent?seconds=${seconds}`, { method: "POST", headers })
+  if (response.status === 401) throw new Error("The listener needs its API token before it hands over audio.")
+  if (response.status === 404 || response.status === 405) throw new Error("This listener is too old to copy again.")
+  if (!response.ok) throw new Error(`The listener answered ${response.status}.`)
+  return readListenerClips(new Uint8Array(await response.arrayBuffer()))
 }
 
 /** One station copied again. */

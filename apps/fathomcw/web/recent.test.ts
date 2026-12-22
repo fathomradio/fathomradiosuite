@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { readWavInfo } from "./src/recorder.ts"
-import { readKeep, RecentAudio, recentRows, type RecentTune } from "./src/recent.ts"
+import { readKeep, readListenerClips, RecentAudio, recentRows, type RecentTune } from "./src/recent.ts"
 
 const forty: RecentTune = { dialKhz: 7030, pitchHz: 600, sideband: "cw", dialReference: "zero" }
 const twenty = { ...forty, dialKhz: 14030 }
@@ -52,4 +52,16 @@ test("rows carry the time and frequency on the air", () => {
 
 test("the saved length is one of the choices", () => {
   assert.deepEqual([null, "0", "5", "7", "x"].map(readKeep), [2, 0, 5, 2, 2])
+})
+
+test("a listener's clips are read back from one body", () => {
+  const clip = (startMs: number, bytes: number) => ({ startMs, seconds: 1, iq: false, sampleRate: 8000, bytes, tune: { dialKhz: 7030, pitchHz: 600, sideband: "cw", dialReference: "carrier" } })
+  const head = new TextEncoder().encode(JSON.stringify({ iqBalance: true, clips: [clip(1000, 3), clip(2000, 2)] }) + "\n")
+  // 10 is a line feed: it must not be taken for the end of the first line.
+  const body = new Uint8Array([...head, 10, 2, 3, 4, 10])
+  const { clips, iqBalance } = readListenerClips(body)
+  assert.equal(iqBalance, true)
+  assert.deepEqual(clips.map((c) => [c.startMs, [...c.wav]]), [[1000, [10, 2, 3]], [2000, [4, 10]]])
+  assert.throws(() => readListenerClips(body.subarray(0, body.length - 1)), /cut short/)
+  assert.throws(() => readListenerClips(new Uint8Array([1, 2])), /could not be read/)
 })

@@ -5,11 +5,12 @@ pub mod audio;
 pub mod config;
 pub mod iq_stream;
 pub mod learn;
-pub mod send;
 pub mod live;
 pub mod memory;
 pub mod practice;
+pub mod recent;
 pub mod rtl;
+pub mod send;
 /// The telnet spot port lives in its own crate so the desktop app can run it too.
 pub use fathom_telnet as telnet;
 /// Confirmed spots on the suite station bus, shared with the desktop app.

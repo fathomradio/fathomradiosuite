@@ -32,6 +32,7 @@ use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
 use fathom_server::iq_stream::SentSpots;
 use fathom_server::live::{self, Heard, LiveQueue};
+use fathom_server::recent::{self, Recent};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use fathomcw_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use serde::Deserialize;
@@ -187,6 +188,10 @@ struct ServeArgs {
     grid: Option<String>,
     #[arg(long)]
     qth: Option<String>,
+    /// Minutes of input to keep in memory for the page's Copy again, 0 to 10.
+    /// Default 2 with --browser. At most 64 MB, so wide I/Q keeps less.
+    #[arg(long)]
+    keep_minutes: Option<u32>,
     /// Upload confirmed spots to PSK Reporter (needs --call and --grid). Off by default.
     #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     psk_reporter: Option<bool>,
@@ -400,6 +405,8 @@ struct AppState {
     bands_shown: Mutex<Vec<Spot>>,
     /// Audio waiting for the live decoder, while one is running.
     live_queue: Mutex<Option<Arc<LiveQueue>>>,
+    /// Minutes of input kept for Copy again.
+    keep_minutes: u32,
     /// PSK Reporter uploads; off unless turned on.
     psk: fathomcw_pskreporter::PskReporter,
     /// Confirmed spots for the suite station bus, when a station runs.
@@ -578,6 +585,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 grid,
                 qth,
                 api_token,
+                keep_minutes,
                 psk_reporter,
                 antenna,
                 start_rigctld,
@@ -629,6 +637,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     grid,
                     qth,
                     api_token,
+                    keep_minutes,
                     psk_reporter,
                     antenna,
                     start_rigctld,
@@ -838,6 +847,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         bands_sent: Mutex::new(SentSpots::default()),
         bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
+        keep_minutes: args.keep_minutes,
         psk: fathomcw_pskreporter::PskReporter::start(concat!(
             "Fathom ",
             env!("CARGO_PKG_VERSION")
@@ -916,7 +926,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         set_input(&state, "stdin pcm", "running", None);
         let rate = args.sample_rate;
         let state = state.clone();
-        let queue = Arc::new(LiveQueue::new(rate, live::MAX_BEHIND_SEC));
+        let queue = Arc::new(live_queue(&state, rate, false));
         *state.live_queue.lock() = Some(Arc::clone(&queue));
         // The reader only queues, so the pipe or socket never backs up while
         // a rescan runs.
@@ -1003,6 +1013,7 @@ fn router(state: Arc<AppState>, web: PathBuf) -> Router {
         .route("/api/listener", post(set_listener))
         .route("/api/click", post(click_call))
         .route("/api/pick", post(send_pick))
+        .route("/api/recent", post(recent_audio))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/api/health", get(health))
@@ -1049,6 +1060,35 @@ fn live_config(state: &AppState, sample_rate: u32, complex: bool) -> MonitorConf
 /// The listener's squelch in dB, 0 when it is off.
 fn squelch_now(state: &AppState) -> f32 {
     state.squelch_db.lock().unwrap_or(0.0).max(0.0)
+}
+
+/// A queue for one input, which also keeps what Copy again may ask for.
+fn live_queue(state: &AppState, rate: u32, iq: bool) -> LiveQueue {
+    let limit = recent::LIMIT_BYTES / state.bands.len().max(1);
+    LiveQueue::new(rate, live::MAX_BEHIND_SEC).with_recent(Recent::new(
+        rate,
+        iq,
+        state.keep_minutes * 60,
+        limit,
+    ))
+}
+
+/// The queues of every input running now.
+fn live_queues(state: &AppState) -> Vec<Arc<LiveQueue>> {
+    if state.bands.is_empty() {
+        return state.live_queue.lock().iter().cloned().collect();
+    }
+    let queue = |band: &Arc<BandLink>| band.status.lock().queue.clone();
+    state.bands.iter().filter_map(queue).collect()
+}
+
+/// What Copy again can reach back to.
+fn recent_value(state: &AppState) -> Value {
+    let held = live_queues(state)
+        .iter()
+        .filter_map(|queue| queue.recent().map(Recent::seconds))
+        .fold(0.0, f64::max);
+    json!({ "keepMinutes": state.keep_minutes, "seconds": (held * 10.0).round() / 10.0 })
 }
 
 /// Decode one batch from the live queue and publish the result.
@@ -1613,6 +1653,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "lastSampleAgeMs": sample_age_ms(&state),
         "decoder": decoder_value(&state),
         "iqBalance": iq_balance_value(&state),
+        "recent": recent_value(&state),
         "bands": bands_value(&state),
         "memory": memory_value(),
         "rigctld": state.rigctld.status(),
@@ -2071,6 +2112,32 @@ async fn send_pick(Json(pick): Json<fathom_server::station::Pick>) -> Json<Value
         Ok(()) => Json(json!({"ok": true})),
         Err(reason) => Json(json!({"ok": false, "reason": reason})),
     }
+}
+
+#[derive(Deserialize)]
+struct RecentQuery {
+    seconds: u32,
+}
+
+/// The last seconds of input for the page to copy again. It goes only where
+/// the radio may be changed from: what a receiver hears is the operator's.
+async fn recent_audio(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<RecentQuery>,
+) -> Result<Response, ApiError> {
+    let seconds = query.seconds.min(recent::MAX_MINUTES * 60);
+    let body = tokio::task::spawn_blocking(move || {
+        let clips: Vec<_> = live_queues(&state)
+            .iter()
+            .filter_map(|queue| queue.recent().map(|recent| recent.clips(seconds)))
+            .flatten()
+            .collect();
+        recent::pack(&clips, *state.iq_balance.lock())
+    })
+    .await
+    .map_err(|err| ApiError(err.to_string()))?;
+    let kind = [(axum::http::header::CONTENT_TYPE, "application/octet-stream")];
+    Ok((kind, body).into_response())
 }
 
 async fn qsy(State(state): State<Arc<AppState>>, Json(body): Json<QsyBody>) -> Json<Value> {

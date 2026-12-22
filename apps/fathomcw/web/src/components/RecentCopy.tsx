@@ -38,9 +38,10 @@ const spanName = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${second
 export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, options, onClose }: {
   /** Seconds held now. */
   kept: () => number
-  clips: (seconds: number) => Clip[]
+  clips: (seconds: number) => Clip[] | Promise<{ clips: Clip[]; iqBalance: boolean }>
   keep: number
-  onKeep: (minutes: number) => void
+  /** Absent when a listener keeps the audio: how much is set where it runs. */
+  onKeep?: (minutes: number) => void
   liveCalls: ReadonlySet<string>
   followedHz: number | null
   options: RecentOptions
@@ -81,20 +82,33 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
     stop()
     setError("")
     setResult(null)
-    const list = clips(seconds)
-    if (list.length === 0) return setError("There is no recent audio yet.")
-    // Read before the audio is handed over.
-    const from = list[0].startMs
-    const last = list[list.length - 1]
-    const to = last.startMs + last.seconds * 1000
-    const dials = list.map((clip) => clip.tune.dialKhz)
     const mine = new Worker(new URL("../decode.worker.ts", import.meta.url), { type: "module" })
     worker.current = mine
     setProgress(0)
+    let list: Clip[]
+    let iqBalance = options.iqBalance
+    try {
+      const got = await clips(seconds)
+      list = Array.isArray(got) ? got : got.clips
+      if (!Array.isArray(got)) iqBalance = got.iqBalance
+    } catch (err) {
+      if (worker.current !== mine) return
+      stop()
+      return setError(err instanceof Error ? err.message : String(err))
+    }
+    if (worker.current !== mine) return
+    if (list.length === 0) {
+      stop()
+      return setError("There is no recent audio yet.")
+    }
+    // Read before the audio is handed over.
+    const from = Math.min(...list.map((clip) => clip.startMs))
+    const to = Math.max(...list.map((clip) => clip.startMs + clip.seconds * 1000))
+    const dials = list.map((clip) => clip.tune.dialKhz).filter((khz, n, all) => khz !== all[n - 1])
     try {
       const rows: RecentRow[] = []
       for (const [n, clip] of list.entries()) {
-        const analysis = await copyClip(mine, clip, sensitivity, options, (share) => setProgress((n + share) / list.length))
+        const analysis = await copyClip(mine, clip, sensitivity, { ...options, iqBalance }, (share) => setProgress((n + share) / list.length))
         if (worker.current !== mine) return
         if (analysis) rows.push(...recentRows(clip, analysis.channels, analysis.spots, (hz) => rfHz(clip.tune.dialKhz * 1000, hz, { ...clip.tune, iq: clip.iq })))
       }
@@ -114,14 +128,14 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
           <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close copy again" onClick={onClose}><X size={18} /></button>
         </div>
         <p className="text-xs text-muted">Decodes audio you already received, while Live carries on. This is a replay: nothing here is spotted, reported or sent.</p>
-        <Field label="Audio" hint={keep === 0 ? "Keeping is off." : `${Math.floor(held)} s held. A high I/Q rate holds less.`}>
+        <Field label="Audio" hint={keep === 0 ? (onKeep ? "Keeping is off." : "The listener keeps no audio. Start it with --keep-minutes 2.") : `${Math.floor(held)} s held. A high I/Q rate holds less.`}>
           <select className={inputClass} aria-label="How far back" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
             {[30, 60, 120, 300, 600].filter((s) => s <= Math.max(60, keep * 60)).map((s) => <option key={s} value={s}>Last {spanName(s)}</option>)}
           </select>
-          <span>Keep</span>
+          {onKeep ? <><span>Keep</span>
           <select className={inputClass} aria-label="Audio to keep" value={keep} onChange={(e) => { onKeep(Number(e.target.value)); setSeconds((s) => Math.min(s, Math.max(60, Number(e.target.value) * 60))) }}>
             {KEEP_MINUTES.map((m) => <option key={m} value={m}>{m === 0 ? "nothing" : `${m} min`}</option>)}
-          </select>
+          </select></> : null}
         </Field>
         <Field label="Signals">
           <select className={inputClass} aria-label="Signals to copy" value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))}>
@@ -137,7 +151,7 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
         {error ? <p role="alert" className="text-amber">{error}</p> : null}
         {result ? (
           <section aria-label="Replay results" className="min-w-0">
-            <p role="status">Replay of {clock(result.from)} to {clock(result.to)} on {result.dials.map((khz) => khz.toFixed(1)).join(", then ")} kHz: {rows.length === 0 ? "nothing copied." : `${rows.length} ${rows.length === 1 ? "signal" : "signals"}.`}</p>
+            <p role="status">Replay of {clock(result.from)} to {clock(result.to)} on {result.dials.map((khz) => khz.toFixed(1)).join(", ")} kHz: {rows.length === 0 ? "nothing copied." : `${rows.length} ${rows.length === 1 ? "signal" : "signals"}.`}</p>
             {rows.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left">

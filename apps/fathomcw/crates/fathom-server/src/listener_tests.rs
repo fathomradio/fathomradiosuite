@@ -298,6 +298,7 @@ fn test_state_with(
         bands_sent: Mutex::new(SentSpots::default()),
         bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
+        keep_minutes: 2,
         psk: fathomcw_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
         station: fathom_server::station::StationSpots::start("127.0.0.1:9".parse().unwrap()),
         psk_grid: Mutex::new(String::new()),
@@ -762,6 +763,55 @@ fn tune_request(token: Option<&str>, peer: &str) -> Request<Body> {
     let addr: SocketAddr = peer.parse().unwrap();
     request.extensions_mut().insert(ConnectInfo(addr));
     request
+}
+
+/// The kept audio decodes to what was sent, on the dial it was heard on, with
+/// nothing spotted, and a network client gets none of it without the token.
+#[tokio::test]
+async fn recent_audio_can_be_copied_again_by_the_page_and_spots_nothing() {
+    let state = test_state_auth(true, Some("secret".into()));
+    *state.dial_khz.lock() = 7_030.0;
+    let rate = 8_000;
+    let mut station = Station::new("CQ TEST K1ABC K1ABC TEST", 1_100.0, 26.0, 20.0);
+    station.seed = 4;
+    let audio = render_audio(&[station], rate, 15.0, 0.05, 3);
+    let queue = Arc::new(live_queue(&state, rate, false));
+    for block in audio.chunks(2_000) {
+        queue.push_real(heard_now(&state, false), block);
+    }
+    // The decoder fell far behind, but the replay still has all of it.
+    assert!(queue.stats().dropped_sec > 10.0);
+    *state.live_queue.lock() = Some(queue);
+    assert_eq!(recent_value(&state)["seconds"], 15.0);
+
+    let ask = |token: Option<&str>| {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/api/recent?seconds=60");
+        if let Some(token) = token {
+            builder = builder.header("x-api-token", token);
+        }
+        let mut request = builder.body(Body::empty()).unwrap();
+        let peer: SocketAddr = "10.1.2.3:9".parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        router(Arc::clone(&state), PathBuf::from("web/dist")).oneshot(request)
+    };
+    assert_eq!(ask(None).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let response = ask(Some("secret")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let line = body.iter().position(|&b| b == b'\n').unwrap();
+    let about: Value = serde_json::from_slice(&body[..line]).unwrap();
+    assert_eq!(about["clips"].as_array().unwrap().len(), 1);
+    assert_eq!(about["clips"][0]["tune"]["dialKhz"], 7_030.0);
+    let band = load_offline(&body[line + 1..], "wav", rate).unwrap();
+    let copy = analyze_audio(&band.samples, band.sample_rate, &AnalyzeOptions::default());
+    assert!(
+        copy.channels.iter().any(|c| c.text.contains("K1ABC")),
+        "{:?}",
+        copy.channels.iter().map(|c| &c.text).collect::<Vec<_>>()
+    );
+    assert!(state.spot_history.lock().lines().is_empty());
 }
 
 #[tokio::test]

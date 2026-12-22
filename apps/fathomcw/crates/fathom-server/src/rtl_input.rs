@@ -45,7 +45,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
     }
     let _clear = RtlTuneGuard(state);
     set_input(state, "rtl_tcp", "running", None);
-    let queue = Arc::new(LiveQueue::new(out_rate, live::MAX_BEHIND_SEC));
+    let queue = Arc::new(live_queue(state, out_rate, true));
     *state.live_queue.lock() = Some(Arc::clone(&queue));
     std::thread::scope(|scope| {
         // Decoding runs beside the reader, so the socket is drained while a

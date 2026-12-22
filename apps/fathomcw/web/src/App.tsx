@@ -69,7 +69,7 @@ import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
 import { sendPick } from "./pick"
 import { RecentCopy } from "./components/RecentCopy"
-import { readKeep, RECENT_KEY, RecentAudio } from "./recent"
+import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
@@ -3735,8 +3735,8 @@ export default function App() {
   const closePractice = useCallback(() => setPracticeOpen(false), [])
   const closeSend = useCallback(() => setSendOpen(false), [])
   const closeRecent = useCallback(() => setRecentOpen(false), [])
-  const recentSeconds = useCallback(() => recentRef.current?.seconds ?? 0, [])
-  const recentClips = useCallback((seconds: number) => recentRef.current?.clips(seconds) ?? [], [])
+  const recentSeconds = useCallback(() => (listenerRef.current ? listenerHealthRef.current?.recent?.seconds : recentRef.current?.seconds) ?? 0, [])
+  const recentClips = useCallback((seconds: number) => (listenerRef.current ? fetchListenerClips(seconds, apiToken()) : recentRef.current?.clips(seconds) ?? []), [])
   const changeKeep = (minutes: number) => {
     setKeepMinutes(minutes)
     recentRef.current?.keep(minutes)
@@ -4002,6 +4002,11 @@ export default function App() {
                 {live || inputLost ? "Stop" : "Start"}
               </Button>
             )}
+            {listener && listenerHealth?.recent ? (
+              <Button size="sm" variant="outline" title="Decode the listener's last minutes again while it carries on" onClick={() => setRecentOpen(true)}>
+                Copy again
+              </Button>
+            ) : null}
             {listener && serverSource !== "audio input" ? (
               // Only a sound-card listener can switch inputs from here.
               <span className="flex items-center gap-2 text-xs text-muted" data-testid="listener-source">
@@ -5222,7 +5227,7 @@ export default function App() {
       </Drawer>
       <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
       {recentOpen ? (
-        <RecentCopy kept={recentSeconds} clips={recentClips} keep={keepMinutes} onKeep={changeKeep} liveCalls={new Set(confirmedCalls)} followedHz={followedRf} options={{ copies, masterText, iqBalance }} onClose={closeRecent} />
+        <RecentCopy kept={recentSeconds} clips={recentClips} keep={listener ? listenerHealth?.recent?.keepMinutes ?? 0 : keepMinutes} onKeep={listener ? undefined : changeKeep} liveCalls={new Set(confirmedCalls)} followedHz={followedRf} options={{ copies, masterText, iqBalance }} onClose={closeRecent} />
       ) : null}
       {practiceOpen ? <Practice live={live} listener={listener} onClose={closePractice} /> : null}
       <ContextMenu menu={menu} onClose={closeMenu} />
