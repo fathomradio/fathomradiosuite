@@ -22,11 +22,11 @@ repository = "https://github.com/fathomradio/fathommodem"
 
 # The shared foundation, pinned at one reviewed commit of fathomradio/fathom.
 [workspace.dependencies]
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
-fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
 
 # Each package repeats license = "MIT" in its own manifest and inherits
 # [lints] from here. Add shared rust or clippy lints to this table.
