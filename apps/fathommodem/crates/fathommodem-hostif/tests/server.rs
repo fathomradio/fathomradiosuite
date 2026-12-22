@@ -319,6 +319,8 @@ fn broadcasts_are_signed_when_there_is_a_key_and_clients_can_choose() {
     };
     let mut config = ServerConfig::new(station("N0CALL", None).engine, 0, channel);
     config.stations = vec![station("N0CALL", Some(key)), station("K1AMXT", None)];
+    let list = format!("{public} Net control\n");
+    config.known_keys = Some(fathommodem_hostif::KnownKeys::parse(&list).unwrap());
     config.speed = 40.0;
     let server = start(config).unwrap();
     let ports = server.ports().to_vec();
@@ -354,6 +356,10 @@ fn broadcasts_are_signed_when_there_is_a_key_and_clients_can_choose() {
     };
     let valid = format!("valid {public}");
     assert_eq!(signature("one"), valid);
+    let named = "\"known_key\":true,\"signer\":\"Net control\"";
+    // Every signed file is named and the unsigned one is not.
+    assert_eq!(text.matches(named).count(), 3, "{text}");
+    assert_eq!(text.matches("known_key").count(), 3, "{text}");
     assert_eq!(signature("two"), "unsigned");
     assert_eq!(signature("three"), valid);
     assert_eq!(signature("four"), valid);

@@ -115,6 +115,15 @@ Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, 
 
 `serve --key FILE` signs every broadcast the station sends, from the command port and the native API. `FILE` holds the 32-byte seed of an ed25519 key, as for `tx-file --key`; make one with `head -c 32 /dev/urandom > station.key` and keep it private. Only the public key is ever shown or sent. A native client can send one file unsigned with `"sign": false`, or insist on a signature with `"sign": true`, which is refused when there is no key. Signing shows who sent a file and that it was not changed. It hides nothing.
 
+To see who signed what you receive, list the keys you know in a text file, one public key and name on each line, and pass it to `serve` or `rx` with `--known-keys FILE`:
+
+```text
+# 64 hexadecimal digits, a space and a name
+<public key> Net control
+```
+
+Get each key from its owner in person or by another route you trust. A station prints its own when it starts with `--key`. Received files are then marked as signed by a listed name, signed by a key not in your list, invalid, or unsigned. Native clients get `known_key` and `signer`. Every file is received either way, and the list is read when the program starts.
+
 Broadcasts and datagrams use the 2300 Hz profile unless you choose another with `serve --broadcast-profile 500|2300|2800`. A native client can choose for one request with `"bandwidth_hz": 500`, `2300` or `2800`. Stations on a radio listen for all of them, so receivers need no setting. The 500 Hz profile puts the same power into a fifth of the bandwidth and takes about four times as long: a full robust frame lasts 26 s, so set `--format fast` or a higher `--max-tx-s` for larger files. The 2800 Hz profile needs a transmit filter at least that wide. Connected sessions always use 2300 Hz.
 
 ## Receive level and busy channel

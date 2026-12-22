@@ -34,6 +34,10 @@
 //! `"sign": true` is refused without a key. A signature proves who sent
 //! the file and hides nothing.
 //!
+//! With `--known-keys`, a `file` event whose signature is valid also has
+//! `known_key`, and `signer` with the operator's name for a listed key.
+//! `from` is only what the sender wrote; `signer` is who signed.
+//!
 //! A reply is `{"reply": op, "id": ...}` with any results, or
 //! `{"reply": "error", "id": ..., "error": text}`. Events are
 //! `{"event": name, ...}`: `state`, `connected`, `disconnected`,
@@ -66,6 +70,7 @@ use fathommodem_rt::radio::AudioLevel;
 use crate::base64;
 use crate::engine::{Addressee, FileOptions, HostEvent, LinkState};
 use crate::json::{object, Value};
+use crate::known_keys::{KnownKeys, Signer};
 use crate::transfer::Transfer;
 
 /// A request from a native client.
@@ -388,8 +393,10 @@ pub fn level_event(level: &AudioLevel) -> String {
 }
 
 /// The event line for `event`, with `id` for the request that caused it.
+/// With `known` keys, a file with a valid signature says whether its key is
+/// listed and by what name.
 #[must_use]
-pub fn event(event: &HostEvent, id: Option<&Value>) -> String {
+pub fn event(event: &HostEvent, id: Option<&Value>, known: Option<&KnownKeys>) -> String {
     let mut f: Vec<(String, Value)> = Vec::new();
     let name = match event {
         HostEvent::State(state) => {
@@ -455,6 +462,14 @@ pub fn event(event: &HostEvent, id: Option<&Value>) -> String {
             f.push(("type".into(), file.type_hint.as_str().into()));
             f.push(("compressed".into(), file.compressed.into()));
             f.push(("signature".into(), signature(&file.signature)));
+            match known.map_or(Signer::None, |k| k.signer(&file.signature)) {
+                Signer::Known(name) => {
+                    f.push(("known_key".into(), true.into()));
+                    f.push(("signer".into(), name.into()));
+                }
+                Signer::Unknown => f.push(("known_key".into(), false.into())),
+                Signer::None => {}
+            }
             bytes_fields(&file.contents, &mut f);
             "file"
         }
@@ -634,11 +649,11 @@ mod tests {
             data: b"hi".to_vec(),
         };
         assert_eq!(
-            event(&e, None),
+            event(&e, None, None),
             r#"{"event":"datagram","from":"N0CALL","to":"*","port":4,"text":"hi","base64":"aGk="}"#
         );
         assert_eq!(
-            event(&HostEvent::Sent { tag: Some(1) }, Some(&id)),
+            event(&HostEvent::Sent { tag: Some(1) }, Some(&id), None),
             r#"{"event":"sent","id":"m1"}"#
         );
     }

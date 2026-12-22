@@ -48,6 +48,7 @@ use crate::engine::{
 };
 use crate::json::Value;
 use crate::kiss;
+use crate::known_keys::KnownKeys;
 use crate::native::{self, Request};
 use crate::simnet::SimNet;
 
@@ -123,6 +124,9 @@ pub struct ServerConfig {
     pub speed: f64,
     /// LDPC decoder threads; zero decodes on the modem thread.
     pub decode_workers: usize,
+    /// Signing keys the operator knows. With a list, `file` events say
+    /// whether a valid signature is by one of them.
+    pub known_keys: Option<KnownKeys>,
     /// Print client connections and dropped clients on standard error.
     pub log: bool,
 }
@@ -143,6 +147,7 @@ impl ServerConfig {
             seed: 1,
             speed: 1.0,
             decode_workers: 0,
+            known_keys: None,
             log: false,
         }
     }
@@ -328,6 +333,7 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
             .map(|_| StationIo::default())
             .collect(),
         next_tag: 1,
+        known_keys: config.known_keys,
         speed: config.speed,
         log: config.log,
     };
@@ -517,6 +523,7 @@ struct Hub {
     clients: BTreeMap<ClientId, Client>,
     stations: Vec<StationIo>,
     next_tag: Tag,
+    known_keys: Option<KnownKeys>,
     speed: f64,
     log: bool,
 }
@@ -975,7 +982,7 @@ impl Hub {
                 self.stations[station].ids.remove(&t);
             }
         }
-        let line = native::event(event, id.as_ref());
+        let line = native::event(event, id.as_ref(), self.known_keys.as_ref());
         self.broadcast_to(station, PortKind::Native, &Self::json_line(&line));
 
         match event {

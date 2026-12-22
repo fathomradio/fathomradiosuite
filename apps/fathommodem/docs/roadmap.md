@@ -24,7 +24,7 @@ Refs fathomradio/fathom#64. These findings come from comparing the modem with th
 ### Lower priority
 
 5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Decide whether this fits on-air format version 3; if not, wait for the next format version. Content must stay readable by any receiver that follows the published format.
-6. **Let the operator list trusted signing keys for received broadcasts.** The receiver reports whether a signature is valid for the key in the file, but not whether that key is known. Report signed by a known key, signed by an unknown key, signature invalid, or unsigned. Receiving must never depend on the list.
+6. **Let the operator list trusted signing keys for received broadcasts.** Done: `--known-keys` in `serve` and `rx`.
 
 ### Already planned
 

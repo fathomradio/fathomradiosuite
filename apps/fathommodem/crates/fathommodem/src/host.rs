@@ -17,6 +17,7 @@ use fathommodem_broadcast::{SignatureStatus, SigningKey};
 use fathommodem_hostif::broadcast::{
     BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes, OutgoingBroadcast,
 };
+use fathommodem_hostif::known_keys::{KnownKeys, Signer};
 use fathommodem_hostif::server::{self, ServerConfig, StationSetup};
 use fathommodem_hostif::{Engine, EngineConfig, RadioNet};
 use fathommodem_link::{Callsign, LocalDecoder};
@@ -111,6 +112,11 @@ pub struct ServeArgs {
     /// With --sim, only the --call station signs.
     #[arg(long, value_name = "FILE")]
     key: Option<PathBuf>,
+    /// Text file of signing keys you know, one `HEXKEY NAME` a line. A
+    /// received file then shows whether one of them signed it. Files are
+    /// received either way.
+    #[arg(long, value_name = "FILE")]
+    known_keys: Option<PathBuf>,
     /// Do not answer connect requests.
     #[arg(long)]
     no_listen: bool,
@@ -194,6 +200,11 @@ pub struct RxArgs {
     /// Directory to save received files in.
     #[arg(long, value_name = "DIR", default_value = ".")]
     dir: PathBuf,
+    /// Text file of signing keys you know, one `HEXKEY NAME` a line. A
+    /// received file then shows whether one of them signed it. Files are
+    /// received either way.
+    #[arg(long, value_name = "FILE")]
+    known_keys: Option<PathBuf>,
 }
 
 fn callsign(text: &str) -> Result<Callsign, String> {
@@ -272,6 +283,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     }
     let call = radio_callsign(args.call.as_deref())?;
     let key = args.key.as_deref().map(read_key).transpose()?;
+    let known_keys = args.known_keys.as_deref().map(read_known).transpose()?;
     radio::install_safety();
     let mut engine = EngineConfig::new(call);
     engine.listen = !args.no_listen;
@@ -296,11 +308,13 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         seed: 1,
         speed: 1.0,
         decode_workers: 0,
+        known_keys: known_keys.clone(),
         log: args.verbose,
     };
     let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
     say_signing(key.as_ref());
+    say_known(args.known_keys.as_deref(), known_keys.as_ref());
     say(format_args!("{}", radio.summary));
     say(format_args!(
         "the radio transmits when a client asks{}; Ctrl-C stops and unkeys it",
@@ -329,6 +343,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         return Err("--speed must be above zero".to_string());
     }
     let key = args.key.as_deref().map(read_key).transpose()?;
+    let known_keys = args.known_keys.as_deref().map(read_known).transpose()?;
     let mut channel = ChannelConfig::clean(AUDIO_RATE);
     channel.snr_db = Some(args.snr_db);
     channel.fading = match args.channel {
@@ -367,11 +382,13 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         seed: args.seed,
         speed: args.speed,
         decode_workers,
+        known_keys: known_keys.clone(),
         log: args.verbose,
     };
     let server = server::start(config).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
     say_signing(key.as_ref());
+    say_known(args.known_keys.as_deref(), known_keys.as_ref());
     say(format_args!(
         "simulated channel: {}, SNR {} dB, {}x real time; no radio is keyed",
         args.channel
@@ -382,6 +399,23 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     ));
     server.wait();
     Ok(())
+}
+
+fn read_known(path: &Path) -> Result<KnownKeys, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    KnownKeys::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn say_known(path: Option<&Path>, known: Option<&KnownKeys>) {
+    if let (Some(path), Some(known)) = (path, known) {
+        say(format_args!(
+            "{} known signing {} from {}",
+            known.len(),
+            if known.len() == 1 { "key" } else { "keys" },
+            path.display()
+        ));
+    }
 }
 
 fn read_key(path: &Path) -> Result<SigningKey, String> {
@@ -452,11 +486,16 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
     Ok(())
 }
 
-fn signature(status: &SignatureStatus) -> String {
+fn signature(status: &SignatureStatus, known: Option<&KnownKeys>) -> String {
     let hex = |key: &[u8]| key.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let signer = match known.map_or(Signer::None, |k| k.signer(status)) {
+        Signer::Known(name) => format!(" of {name}"),
+        Signer::Unknown => " (not in your list)".to_string(),
+        Signer::None => String::new(),
+    };
     match status {
         SignatureStatus::Unsigned => "unsigned".to_string(),
-        SignatureStatus::Valid(key) => format!("signature valid, key {}", hex(key)),
+        SignatureStatus::Valid(key) => format!("signature valid, key {}{signer}", hex(key)),
         SignatureStatus::Invalid(key) => format!("SIGNATURE INVALID, key {}", hex(key)),
     }
 }
@@ -474,6 +513,7 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
+    let known = args.known_keys.as_deref().map(read_known).transpose()?;
     let (rate, samples) =
         wav::read(&args.input).map_err(|e| format!("cannot read {}: {e}", args.input.display()))?;
     if rate != AUDIO_RATE {
@@ -531,7 +571,7 @@ pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
             file.name,
             file.station,
             file.contents.len(),
-            signature(&file.signature),
+            signature(&file.signature, known.as_ref()),
             path.display()
         );
     }

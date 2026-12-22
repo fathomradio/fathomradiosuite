@@ -597,3 +597,52 @@ fn serve_refuses_a_bad_key_file_and_shows_only_the_public_key() {
     assert!(line.starts_with("broadcasts are signed; public key "));
     assert!(!line.contains(&"5a".repeat(32)), "{line}");
 }
+
+#[test]
+fn rx_names_the_signer_from_the_list_and_receives_without_it() {
+    let dir = scratch("known-keys");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    std::fs::write(path("a.txt"), "net at 1900").unwrap();
+    std::fs::write(path("a.key"), [0x5au8; 32]).unwrap();
+    let output = run(&[
+        "tx-file",
+        &path("a.txt"),
+        "--call",
+        "N0CALL",
+        "--key",
+        &path("a.key"),
+        "--out",
+        &path("a.wav"),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let rx = |extra: &[&str]| {
+        let (input, out) = (path("a.wav"), path(""));
+        let mut args = vec!["rx", "--in", &input, "--dir", &out];
+        args.extend(extra);
+        let output = run(&args);
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap() + &String::from_utf8_lossy(&output.stderr),
+        )
+    };
+    let (ok, text) = rx(&[]);
+    let at = text.find("signature valid, key ").expect(&text) + "signature valid, key ".len();
+    let key = text[at..at + 64].to_string();
+    assert!(ok && text[at + 64..].starts_with(", saved"), "{text}");
+    std::fs::write(path("known"), format!("{key} Net control\n")).unwrap();
+    let (ok, text) = rx(&["--known-keys", &path("known")]);
+    assert!(
+        ok && text.contains(&format!("{key} of Net control,")),
+        "{text}"
+    );
+    std::fs::write(path("known"), "# nobody\n").unwrap();
+    let (ok, text) = rx(&["--known-keys", &path("known")]);
+    assert!(
+        ok && text.contains(&format!("{key} (not in your list),")),
+        "{text}"
+    );
+    std::fs::write(path("known"), "oops\n").unwrap();
+    let (ok, text) = rx(&["--known-keys", &path("known")]);
+    assert!(!ok && text.contains("line 1: "), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
