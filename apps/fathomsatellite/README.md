@@ -191,7 +191,7 @@ npm run preview      # http://127.0.0.1:43121, this computer only
 
 Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
 
-**Announcements** under the list says when a pass is coming, when it rises and when it has set, for as long as the page is open. Choose how many minutes ahead, and whether it is shown, also spoken, or off. You can change the wording: `{name} rises in {lead} in the {direction}` fills in the satellite, the lead and the direction. **Test** announces the selected pass. Only voices on this device are used, never ones that send the words to a service.
+**Announcements** under the list says when a pass is coming, when it rises when a partner has it too, and when it has set, for as long as the page is open. Choose how many minutes ahead, and whether it is shown, also spoken, or off. You can change the wording: `{name} rises in {lead} in the {direction}` fills in the satellite, the lead and the direction. **Test** announces the selected pass. Only voices on this device are used, never ones that send the words to a service.
 
 The timeline above the map shows the next 24 hours. A taller bar means a higher peak, and passes that overlap are on separate rows. The selected pass has a countdown, its elevation over time, the age of its elements, and the satellite's range, speed and heading. Enter a downlink in MHz to see where you would hear it now. It is kept for each satellite.
 
@@ -200,6 +200,8 @@ The timeline above the map shows the next 24 hours. A taller bar means a higher 
 **Partners** plans passes with other stations. Add one on each line, such as `K1ABC FN31pr 120 ft 5° evenings`: call and grid, then height, lowest elevation and notes if you like. A line with a call you already have updates it. Passes that you share for long enough are marked in the list and on the timeline, and the selected pass shows from when to when. A partner too far away for a satellite's orbit is marked as such. You can have shared passes selected first, or show only those. **Copy my details** gives you a line to send. Partners stay in the browser on this device.
 
 **Seen by eye** marks the passes in which the satellite is in sunlight while your sky is dark, and from when to when. You choose how far below the horizon the sun must be, and can show only those passes. Many satellites are too faint to see, and the page knows nothing of the weather.
+
+**What to show** switches the timeline, the map and each chart on or off, and arranges the readings of the satellite: which ones, in what order, and which stand out. A horizon chart shows the pass as you see it looking that way. The Earth's shadow can be drawn on the map for the selected satellite's height, and a satellite inside it says so.
 
 **Calendar** saves the coming passes in the list as an `.ics` file. Set how early to be reminded and how high a pass must peak to remind you. The file does not hold your location. Predictions drift as elements age, so save a new file after you open newer elements. Its times move a little, so remove the older events first.
 

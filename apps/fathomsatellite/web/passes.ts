@@ -1,5 +1,6 @@
 // What the pass view works out from predictions. No DOM and no clock here:
 // times are UTC Unix seconds and the caller supplies "now".
+import { solarPosition } from "@fathom/map/geo"
 import type { MapObservation } from "@fathom/map/stations"
 
 /** One predicted pass, as `Catalog.passes` in the WebAssembly package gives it. */
@@ -117,6 +118,26 @@ export function skyPoint(azimuth: number, elevation: number): [number, number] {
   return [r * Math.sin(a), -r * Math.cos(a)]
 }
 
+const EARTH_KM = 6371
+
+/**
+ * Where satellites at this height are in the Earth's shadow: a circle around
+ * the point opposite the sun. The edge is some kilometres wide in truth.
+ */
+export function shadow(altitudeKm: number, utc: number): MapObservation {
+  const { subsolar } = solarPosition(new Date(utc * 1000))
+  return {
+    sourceId: "shadow",
+    observedAt: utc * 1000,
+    layer: "satellite",
+    label: `Earth's shadow, ${Math.round(altitudeKm)} km up`,
+    position: { lat: -subsolar.lat, lon: subsolar.lon > 0 ? subsolar.lon - 180 : subsolar.lon + 180 },
+    footprintKm: Math.asin(EARTH_KM / (EARTH_KM + Math.max(0, altitudeKm))) * EARTH_KM,
+    predicted: true,
+    source: "fathomsatellite",
+  }
+}
+
 /** Map items for the selected pass and for satellites at one instant. */
 export function mapItems(
   pass: Pass | undefined, positions: readonly { id: number; name: string; at: Position }[], partners: readonly { call: string; grid: string }[] = [], now = 0,
@@ -125,7 +146,7 @@ export function mapItems(
     sourceId: `now:${id}`,
     observedAt: at.utc * 1000,
     layer: "satellite",
-    label: name,
+    label: at.sunlight === "full" ? name : `${name}, ${at.sunlight === "eclipse" ? "in the Earth's shadow" : "partly shaded"}`,
     position: { lat: at.lat, lon: at.lon },
     footprintKm: at.footprintKm,
     predicted: true,

@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 import { checkPartner, MAX_PARTNERS, type Partner, type Pick } from "./partners.ts"
+import { DEFAULT_PANELS, DEFAULT_ROWS, parsePanels, parseRows, type Panels, type Row } from "./layout.ts"
 import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
 
 export interface Settings {
@@ -28,13 +29,15 @@ export interface Settings {
   /** How far below the horizon the sun must be to see a satellite, degrees. */
   twilight: number
   onlyByEye: boolean
+  rows: Row[]
+  panels: Panels
 }
 
 export const DEFAULTS: Settings = {
   grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
-  twilight: 6, onlyByEye: false,
+  twilight: 6, onlyByEye: false, rows: DEFAULT_ROWS, panels: DEFAULT_PANELS,
 }
 
 /** Downlinks a person may enter. */
@@ -72,5 +75,7 @@ export function parseSettings(text: string | null): Settings {
     stay: v.stay === true,
     twilight: within(v.twilight, 0, 18, DEFAULTS.twilight),
     onlyByEye: v.onlyByEye === true,
+    rows: parseRows(v.rows),
+    panels: parsePanels(v.panels),
   }
 }

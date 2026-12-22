@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { clock, compass, daylight, describePass, findPass, mapItems, passKey, skyPoint, span, upcoming, type Pass } from "./passes.ts"
+import { clock, compass, daylight, describePass, findPass, mapItems, passKey, shadow, skyPoint, span, upcoming, type Pass } from "./passes.ts"
 import { DEFAULTS, parseSettings } from "./settings.ts"
 
 const pass = (over: Partial<Pass> = {}): Pass => ({
@@ -11,7 +11,8 @@ const pass = (over: Partial<Pass> = {}): Pass => ({
 
 test("settings survive a round trip and bad ones fall back", () => {
   const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true, downlinks: { 25544: 145_800_000 }, remindMin: 5,
-    call: "N0CALL", partners: [{ call: "K1ABC", grid: "FN31aa", heightM: 10, minElevation: 5, notes: "FM", active: false }], minShared: 2, pick: "only" as const, stay: true, twilight: 12, onlyByEye: true }
+    call: "N0CALL", partners: [{ call: "K1ABC", grid: "FN31aa", heightM: 10, minElevation: 5, notes: "FM", active: false }], minShared: 2, pick: "only" as const, stay: true, twilight: 12, onlyByEye: true,
+    rows: [...DEFAULTS.rows].reverse(), panels: { ...DEFAULTS.panels, map: false } }
   assert.deepEqual(parseSettings(JSON.stringify(mine)), mine)
   for (const bad of [null, "", "nonsense", "[]", "null", "7"]) assert.deepEqual(parseSettings(bad), DEFAULTS)
   const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1,"downlinks":{"1":5,"x":145800000,"2":"3"},"remindMin":999,"partners":[{"call":"x"}],"pick":"best"}')
@@ -56,6 +57,19 @@ test("the sky chart has north up and the zenith in the middle", () => {
   near(skyPoint(180, 45), [0, 0.5])
   near(skyPoint(123, 90), [0, 0])
   near(skyPoint(90, -3), [1, 0])
+})
+
+test("the shadow is opposite the sun and smaller higher up", () => {
+  // Near the June solstice at noon UTC the sun is over 23.4° north, close to 0° east.
+  const at = (km: number) => shadow(km, Date.UTC(2026, 5, 21, 12) / 1000)
+  const { position, footprintKm } = at(400)
+  assert.ok(Math.abs(position!.lat + 23.44) < 0.1 && Math.abs(Math.abs(position!.lon) - 180) < 1)
+  // At 400 km its edge is 70 degrees of the Earth from its middle, and far out a few.
+  assert.ok(Math.abs(footprintKm! / 111.19 - 70.2) < 0.2)
+  assert.ok(at(35786).footprintKm! < 1000)
+  const position_ = { utc: 1, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11, sunElevation: 12 }
+  const label = (sunlight: "full" | "partial" | "eclipse") => mapItems(undefined, [{ id: 1, name: "A", at: { ...position_, sunlight } }])[0]!.label
+  assert.deepEqual([label("full"), label("partial"), label("eclipse")], ["A", "A, partly shaded", "A, in the Earth's shadow"])
 })
 
 test("map items are marked as predictions", () => {

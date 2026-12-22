@@ -2,15 +2,18 @@ import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId,
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
+import { Arrange } from "./Arrange.tsx"
 import { Announcements } from "./Announcements.tsx"
 import { events, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
 import {
-  clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
-  type Pass,
+  clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, shadow, span, step, upcoming,
+  type Pass, type Position,
 } from "./passes.ts"
 import { Catalog, contents, openSources, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
 import { choose, NO_PLAN, picked } from "./partners.ts"
+import { HorizonChart } from "./HorizonChart.tsx"
+import { rowName, type Look, type RowId } from "./layout.ts"
 import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Sources } from "./Sources.tsx"
@@ -44,7 +47,20 @@ const age = (seconds: number) => {
   const days = Math.abs(seconds) / 86400
   return `${days.toFixed(1)} days ${seconds < 0 ? "ahead of this time" : "old"}`
 }
+const LOOK_STYLE: Record<Look, string> = { plain: "", large: "text-lg font-medium", amber: "text-lg font-medium text-amber", foam: "text-lg font-medium text-foam" }
 const shift = (hz: number) => `${hz < 0 ? "−" : "+"}${(Math.abs(hz) / 1000).toFixed(2)} kHz`
+
+const readings = (live: Position): Record<RowId, string> => ({
+  azimuth: `${live.azimuth.toFixed(1)}° ${compass(live.azimuth)}`,
+  elevation: `${live.elevation.toFixed(1)}°${live.elevation < 0 ? ", below the horizon" : ""}`,
+  range: `${Math.round(live.rangeKm)} km, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${Math.abs(live.rangeRateKmS).toFixed(2)} km/s`,
+  ground: `${Math.round(live.groundKm)} km to the point below it`,
+  altitude: `${Math.round(live.altitudeKm)} km`,
+  speed: `${live.speedKmS.toFixed(2)} km/s, heading ${Math.round(live.heading)}° ${compass(live.heading)}`,
+  sunlight: { full: "In sunlight", partial: "Partly shaded by the Earth", eclipse: "In the Earth's shadow" }[live.sunlight],
+  sky: `${daylight(live.sunElevation)}, sun at ${live.sunElevation.toFixed(1)}°`,
+  coverage: `${Math.round(live.footprintKm)} km around the point below it`,
+})
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="flex flex-col gap-1 text-xs text-muted">{label}{children}</label>
@@ -131,12 +147,15 @@ export function App() {
     })
   }, [catalog, lat, lon, settings.heightM, settings.maskDeg, passes, selected, now])
   const live = positions.find(p => p.id === selected?.satellite)?.at ?? null
+  // The shadow moves slowly, and its height is the selected satellite's.
+  const shadowKm = settings.panels.shadow && live ? Math.round(live.altitudeKm / 10) * 10 : null
+  const minute = Math.floor(now / 60)
   const rows = useMemo(
-    () => buildStationList(mapItems(selected, positions, active, now), { home, now: now * 1000 }),
-    [selected, positions, active, lat, lon, now],
+    () => buildStationList([...mapItems(selected, positions, active, now), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60)])], { home, now: now * 1000 }),
+    [selected, positions, active, lat, lon, now, shadowKm, minute],
   )
   // A planning time stands still, so it has nothing to announce.
-  const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local) : []
+  const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local, sharedIn) : []
   const said = current.map(e => e.text).join(". ")
   useEffect(() => {
     const fresh = unsaid(current, spoken.current)
@@ -330,6 +349,7 @@ export function App() {
               <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
             </details>
             <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
+            <Arrange rows={settings.rows} panels={settings.panels} field={FIELD} onRows={rows => set({ rows })} onPanels={panels => set({ panels })} />
             <details className="text-sm">
               <summary>Calendar</summary>
               <div className="flex flex-wrap items-end gap-2 py-1">
@@ -348,15 +368,16 @@ export function App() {
           </section>
 
           <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
-            <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} isShared={isShared} onSelect={setChosen} />
-            <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
+            {settings.panels.timeline && <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} isShared={isShared} onSelect={setChosen} />}
+            {settings.panels.map && <><MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
               utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId.startsWith("pass:"))?.key} label="Satellite ground track and coverage"
               onSelect={row => {
                 const id = Number(row.observation.sourceId.replace(/^now:/, ""))
                 const pass = passes.find(p => p.satellite === id)
                 if (pass) setChosen(pass)
               }} />
-            <ProjectionSwitch projection={projection} home={home} onChange={p => { setProjectionId(projectionChoiceId(p)); setView(p.kind === "azimuthal" ? AROUND_HOME : WHOLE_MAP) }} />
+            <ProjectionSwitch projection={projection} home={home} onChange={p => { setProjectionId(projectionChoiceId(p)); setView(p.kind === "azimuthal" ? AROUND_HOME : WHOLE_MAP) }} /></>}
+            {!settings.panels.map && !settings.panels.timeline && <p className="text-sm text-muted">The map and the timeline are off. Turn them on under What to show.</p>}
           </section>
 
           <section aria-label="Selected pass" className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
@@ -367,8 +388,9 @@ export function App() {
                   <h2 className="min-w-0 truncate font-medium">{selected.name}</h2>
                   <Button size="sm" variant="ghost" aria-label="Next satellite" onClick={() => setChosen(step(passes, selected, 1) ?? null)}>›</Button>
                 </div>
-                <SkyChart pass={selected} now={live} local={local} />
-                <ElevationChart pass={selected} now={now} local={local} shared={sharedIn(selected)} />
+                {settings.panels.sky && <SkyChart pass={selected} now={live} local={local} />}
+                {settings.panels.horizon && <HorizonChart pass={selected} now={live} />}
+                {settings.panels.elevation && <ElevationChart pass={selected} now={now} local={local} shared={sharedIn(selected)} />}
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                   {([
                     [selected.upAtStart ? "Up since before" : "Rises", `${clock(selected.start, local)}, ${Math.round(selected.startAzimuth)}° ${compass(selected.startAzimuth)}`],
@@ -400,17 +422,9 @@ export function App() {
                   <>
                     <h3 className="text-sm font-medium">{from === null ? "Now" : "At the planning time"}</h3>
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                      {([
-                        ["Azimuth", `${live.azimuth.toFixed(1)}° ${compass(live.azimuth)}`],
-                        ["Elevation", `${live.elevation.toFixed(1)}°${live.elevation < 0 ? ", below the horizon" : ""}`],
-                        ["Range", `${Math.round(live.rangeKm)} km, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${Math.abs(live.rangeRateKmS).toFixed(2)} km/s`],
-                        ["Over ground", `${Math.round(live.groundKm)} km to the point below it`],
-                        ["Altitude", `${Math.round(live.altitudeKm)} km`],
-                        ["Speed", `${live.speedKmS.toFixed(2)} km/s, heading ${Math.round(live.heading)}° ${compass(live.heading)}`],
-                        ["Sunlight", { full: "In sunlight", partial: "Partly shaded by the Earth", eclipse: "In the Earth's shadow" }[live.sunlight]],
-                        ["Your sky", `${daylight(live.sunElevation)}, sun at ${live.sunElevation.toFixed(1)}°`],
-                        ["Coverage", `${Math.round(live.footprintKm)} km around the point below it`],
-                      ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
+                      {settings.rows.filter(r => r.shown).map(({ id, look }) => (
+                        <div key={id} className="contents"><dt className="text-muted">{rowName(id)}</dt><dd className={LOOK_STYLE[look]}>{readings(live)[id]}</dd></div>
+                      ))}
                     </dl>
                     <div className="flex flex-wrap items-end gap-3 text-sm">
                       <Field label="Downlink, MHz">

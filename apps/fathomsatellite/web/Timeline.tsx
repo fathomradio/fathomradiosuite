@@ -31,15 +31,19 @@ export function Timeline({ passes, selected, now, hours, local, isShared, onSele
         ))}
         {bars.map(({ pass, lane, left, width, height }) => (
           <div key={passKey(pass)} onClick={() => onSelect(pass)}
-            title={`${pass.name}, ${clock(pass.start, local)}, ${compass(pass.startAzimuth)} ${Math.round(pass.startAzimuth)}° to ${compass(pass.endAzimuth)} ${Math.round(pass.endAzimuth)}°, peak ${Math.round(pass.peakElevation)}°, ${span(pass.end - pass.start)}${isShared(pass) ? ", shared" : ""}`}
+            title={`${pass.name}, ${clock(pass.start, local)}, ${compass(pass.startAzimuth)} ${Math.round(pass.startAzimuth)}° to ${compass(pass.endAzimuth)} ${Math.round(pass.endAzimuth)}°, peak ${Math.round(pass.peakElevation)}°, ${span(pass.end - pass.start)}${isShared(pass) ? ", shared" : ""}${pass.byEye.length > 0 ? ", may be seen by eye" : ""}`}
             className="absolute flex cursor-pointer items-end"
             style={{ left: `${left * 100}%`, width: `max(${width * 100}%, 5px)`, top: `${lane * 1.75 + 1.25}rem`, height: "1.5rem" }}>
+            {pass.byEye.length > 0 && <div className="absolute -top-1 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-foam" />}
             {isShared(pass) && <div className="absolute -bottom-1 h-0.5 w-full bg-foam" />}
             <div className={`w-full rounded-t-sm ${pass === selected ? "bg-amber" : pass.start <= now ? "bg-foam" : "bg-muted"}`}
               style={{ height: `${Math.max(12, height * 100)}%` }} />
           </div>
         ))}
       </div>
+      {(bars.some(b => b.pass.byEye.length > 0) || bars.some(b => isShared(b.pass))) && (
+        <p className="pb-1 text-xs text-muted">Dot above: may be seen by eye. Line below: shared.</p>
+      )}
     </div>
   )
 }

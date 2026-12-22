@@ -35,6 +35,16 @@ test("the lead, the words and silence are the operator's", () => {
   assert.deepEqual(unknownWords("{name} {what} {}"), ["{what}", "{}"])
 })
 
+test("a time shared with a partner is announced for each partner", () => {
+  const windows = [{ call: "K1ABC", start: 1100, end: 1400, partnerPeak: 30 }, { call: "N0CALL", start: 1120, end: 1240, partnerPeak: 9 }]
+  const at = (now: number, over: Partial<Announce> = {}) => events([pass({ upAtStart: true })], now, { ...DEFAULT_ANNOUNCE, ...over }, false, () => windows)
+  assert.deepEqual(at(1099), [])
+  assert.deepEqual(at(1130).map(e => e.text), ["ISS (ZARYA) is shared with K1ABC for 5 min", "ISS (ZARYA) is shared with N0CALL for 2 min"])
+  // One partner said does not silence the other.
+  assert.deepEqual(unsaid(at(1130), at(1100)).map(e => e.partner), ["N0CALL"])
+  assert.deepEqual(at(1100, { words: { ...DEFAULT_ANNOUNCE.words, shared: "{partner} {time}" } }).map(e => e.text), ["K1ABC 00:18 UTC"])
+})
+
 test("an event is said once, also when a new search moves the pass", () => {
   const at = (p: Pass, now: number) => events([p], now, DEFAULT_ANNOUNCE, false)
   const said = at(pass(), 1000)
@@ -46,7 +56,7 @@ test("an event is said once, also when a new search moves the pass", () => {
 
 test("stored choices fall back one by one", () => {
   assert.deepEqual(parseAnnounce(undefined), DEFAULT_ANNOUNCE)
-  const mine: Announce = { how: "speech", leadMin: 0, words: { soon: "", rise: "Up", set: "Down" } }
+  const mine: Announce = { how: "speech", leadMin: 0, words: { soon: "", rise: "Up", shared: "Both", set: "Down" } }
   assert.deepEqual(parseAnnounce(JSON.parse(JSON.stringify(mine))), mine)
   assert.deepEqual(parseAnnounce({ how: "shout", leadMin: 90, words: { rise: 3, set: "x".repeat(500) } }),
     { ...DEFAULT_ANNOUNCE, words: { ...DEFAULT_ANNOUNCE.words, set: "x".repeat(200) } })
