@@ -30,8 +30,8 @@ pub use diag::{
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, MapNotice, MessageKind, MessageRequest, MessageStop,
-    PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessageRequest,
+    MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
 };
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use wsjtx::WsjtxMessage;
@@ -344,6 +344,13 @@ pub enum SuiteEvent {
     MessageStop {
         /// Which request, and who asked.
         stop: MessageStop,
+    },
+    /// Ask the logger to open a contact for the operator to review. The
+    /// station relays it to 1.9 clients. Nothing is logged until the operator
+    /// saves it in the logger. API 1.9.
+    DraftRequest {
+        /// The contact to open, and who asked.
+        request: DraftRequest,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

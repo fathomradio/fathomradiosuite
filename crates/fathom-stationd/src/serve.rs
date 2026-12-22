@@ -815,6 +815,24 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             ),
         },
+        // Relayed only. The logger opens it for review; nothing is saved here.
+        SuiteEvent::DraftRequest { mut request } => match request.problem() {
+            None => {
+                request.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::DraftRequest { request },
+                    ApiVersion::DRAFTS,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::MessageStop { mut stop } => {
             stop.client = clients[index].id.clone();
             broadcast_since(

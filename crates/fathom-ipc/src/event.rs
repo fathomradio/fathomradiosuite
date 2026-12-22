@@ -210,6 +210,36 @@ mod tests {
     }
 
     #[test]
+    fn draft_request_json_and_problems() {
+        let json = r#"{"type":"draft_request","request":{"request_id":"d1",
+            "call":"K1ABC","freq_hz":7030100,"mode":"CW"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        let crate::SuiteEvent::DraftRequest { request } = event else {
+            panic!("not a draft request");
+        };
+        assert_eq!(request.problem(), None);
+        let text = serde_json::to_string(&request).unwrap();
+        for absent in ["client", "utc_ms", "grid", "note"] {
+            assert!(!text.contains(absent), "{text}");
+        }
+        type Change = fn(&mut crate::DraftRequest);
+        let bad: [(Change, &str); 6] = [
+            (|r| r.request_id.clear(), "a request_id, a call and a mode"),
+            (|r| r.mode = " ".into(), "a request_id, a call and a mode"),
+            (|r| r.call = "K1 ABC".into(), "letters, digits and slashes"),
+            (|r| r.freq_hz = 0, "needs a frequency"),
+            (|r| r.note = "x".repeat(201), "longer than 200"),
+            (|r| r.note = "a\nb".into(), "control character"),
+        ];
+        for (change, why) in bad {
+            let mut r = request.clone();
+            change(&mut r);
+            assert!(r.problem().is_some_and(|p| p.contains(why)), "{r:?}");
+        }
+        assert!(crate::ApiVersion::MESSAGES < crate::ApiVersion::DRAFTS);
+    }
+
+    #[test]
     fn message_request_json_and_problems() {
         let json = r#"{"type":"message_request","request":{"request_id":"m1",
             "kind":"cw","text":"K1ABC 5NN MA","label":"F2"}}"#;

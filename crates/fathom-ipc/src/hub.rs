@@ -243,6 +243,72 @@ impl PointRequest {
     }
 }
 
+/// A request to open a contact in the logger for review, from an explicit
+/// operator action such as a "Send to Logger" button (station API 1.9).
+/// Hearing or selecting a station never sends one. The logger shows a draft
+/// and saves nothing until the operator does.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftRequest {
+    /// Stable ID from the requester, the same on a retry.
+    pub request_id: String,
+    /// The station to log.
+    pub call: String,
+    /// Where it was heard, on the air, in hertz.
+    pub freq_hz: u64,
+    /// ADIF mode, such as `CW` or `FT8`.
+    pub mode: String,
+    /// UTC milliseconds since 1970 when it was heard. `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_ms: Option<i64>,
+    /// Locator the station sent, if it sent one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grid: String,
+    /// Text for the operator, such as the copy it came from.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// The asking client's id. The station sets it from the connection and
+    /// ignores what the sender wrote.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl DraftRequest {
+    /// Longest `note`, in characters.
+    pub const MAX_NOTE: usize = 200;
+
+    /// Why the request should not be sent, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if [&self.request_id, &self.call, &self.mode]
+            .iter()
+            .any(|field| field.trim().is_empty())
+        {
+            return Some("draft request needs a request_id, a call and a mode");
+        }
+        if self.call.len() > 20
+            || !self
+                .call
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'/')
+        {
+            return Some("draft request call must be at most 20 letters, digits and slashes");
+        }
+        if self.freq_hz == 0 {
+            return Some("draft request needs a frequency");
+        }
+        if self.note.chars().count() > Self::MAX_NOTE {
+            return Some("draft request note is longer than 200 characters");
+        }
+        if [&self.request_id, &self.mode, &self.grid, &self.note]
+            .iter()
+            .any(|field| field.chars().any(char::is_control))
+        {
+            return Some("draft request has a control character");
+        }
+        None
+    }
+}
+
 /// What a [`MessageRequest`] asks the owner to play.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
