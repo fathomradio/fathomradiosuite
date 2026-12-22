@@ -66,17 +66,18 @@ export const upcoming = (passes: readonly Pass[], now: number, minPeak: number, 
     .filter(p => p.end > now && p.start < now + hours * 3600 && p.peakElevation >= minPeak)
     .sort((a, b) => a.start - b.start || a.satellite - b.satellite)
 
-/** The next pass of the satellite after (or before) the selected one, by name. */
-export function step(passes: readonly Pass[], selected: Pass | undefined, by: 1 | -1): Pass | undefined {
-  const first = new Map<number, Pass>()
-  for (const p of passes) if (!first.has(p.satellite)) first.set(p.satellite, p)
-  const order = [...first.values()].sort((a, b) => a.name.localeCompare(b.name) || a.satellite - b.satellite)
-  const at = order.findIndex(p => p.satellite === selected?.satellite)
-  return order[(at + by + order.length) % order.length]
+/** The satellite after (or before) this one, by name. */
+export function step<S extends { id: number; name: string }>(satellites: readonly S[], id: number | undefined, by: 1 | -1): S | undefined {
+  const order = [...satellites].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+  const at = order.findIndex(s => s.id === id)
+  return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
 }
 
 /** Where a carrier sent at `hz` is heard, to first order. A receding satellite has a positive rate. */
 export const heardHz = (hz: number, rangeRateKmS: number) => Math.round(hz * (1 - rangeRateKmS / 299_792.458))
+
+/** What to send so that the satellite hears `hz`, to first order. */
+export const sendHz = (hz: number, rangeRateKmS: number) => Math.round(hz * (1 + rangeRateKmS / 299_792.458))
 
 const two = (n: number) => String(n).padStart(2, "0")
 
@@ -136,34 +137,4 @@ export function shadow(altitudeKm: number, utc: number): MapObservation {
     predicted: true,
     source: "fathomsatellite",
   }
-}
-
-/** Map items for the selected pass and for satellites at one instant. */
-export function mapItems(
-  pass: Pass | undefined, positions: readonly { id: number; name: string; at: Position }[], partners: readonly { call: string; grid: string }[] = [], now = 0,
-): MapObservation[] {
-  const items: MapObservation[] = positions.map(({ id, name, at }) => ({
-    sourceId: `now:${id}`,
-    observedAt: at.utc * 1000,
-    layer: "satellite",
-    label: at.sunlight === "full" ? name : `${name}, ${at.sunlight === "eclipse" ? "in the Earth's shadow" : "partly shaded"}`,
-    position: { lat: at.lat, lon: at.lon },
-    footprintKm: at.footprintKm,
-    predicted: true,
-    source: "fathomsatellite",
-  }))
-  if (pass) items.push({
-    sourceId: `pass:${passKey(pass)}`,
-    observedAt: pass.peak * 1000,
-    layer: "satellite",
-    label: `${pass.name} peak`,
-    position: { lat: pass.peakLat, lon: pass.peakLon },
-    path: pass.track.map(([lat, lon]) => ({ lat, lon })),
-    predicted: true,
-    source: "fathomsatellite",
-  })
-  for (const { call, grid } of partners) {
-    items.push({ sourceId: `partner:${call}`, observedAt: now * 1000, layer: "partners", label: call, locator: grid, source: "fathomsatellite" })
-  }
-  return items
 }

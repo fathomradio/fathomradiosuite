@@ -4,23 +4,27 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import example from "../examples/iss-2008.tle?raw"
 import { Arrange } from "./Arrange.tsx"
 import { Announcements } from "./Announcements.tsx"
-import { events, speak, unsaid, wording, type Said } from "./announce.ts"
+import { events, isFirstWording, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
 import {
-  clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, shadow, span, step, upcoming,
+  clock, compass, daylight, describePass, findPass, heardHz, MAX_SEARCHED, passKey, shadow, span, step, upcoming,
   type Pass, type Position,
 } from "./passes.ts"
-import { Catalog, contents, openSources, planShared, openTransmitters, positionAt, search, type Found, type Observer } from "./search.ts"
+import { mapItems, times } from "./lines.ts"
+import { candidates, incomplete } from "./reach.ts"
+import { ReachList } from "./Reach.tsx"
+import { SatelliteCard } from "./SatelliteCard.tsx"
+import { Catalog, contents, FAR_DAYS, passesAhead, trackAt, openSources, planShared, openTransmitters, positionAt, search, type Found, type Observer } from "./search.ts"
 import { choose, NO_PLAN, picked } from "./partners.ts"
 import { HorizonChart } from "./HorizonChart.tsx"
 import { rowName, type Look, type RowId } from "./layout.ts"
 import { Partners } from "./Partners.tsx"
-import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
+import { MAX_HZ, MAX_TRACKED, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Downloads, useRemote } from "./Downloads.tsx"
 import { feedName } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
 import { Transmitters, WishList } from "./Transmitters.tsx"
-import { bySatellite, fits, KINDS } from "./transmitters.ts"
+import { bySatellite, firstChoice, fits, KINDS, middle } from "./transmitters.ts"
 import { MAX_SOURCES, parseSources, pastedName, withSource, type Source, type SourceReport } from "./sources.ts"
 import { SkyChart } from "./SkyChart.tsx"
 import { ElevationChart, Timeline } from "./Timeline.tsx"
@@ -86,7 +90,10 @@ export function App() {
   const [exampleOn, setExampleOn] = useState(false)
   const [found, setFound] = useState<Found | null>(null)
   const [searched, setSearched] = useState(0)
-  const [chosen, setChosen] = useState<Pass | null>(null)
+  const [chosen, setPass] = useState<Pass | null>(null)
+  /** A satellite the operator chose that has no pass in the list, or null. */
+  const [alone, setAlone] = useState<number | null>(null)
+  const [hovered, setHovered] = useState<number | null>(null)
   const [filter, setFilter] = useState("")
   const [projectionId, setProjectionId] = useState(projectionChoiceId({ kind: "azimuthal", home: { lat: 0, lon: 0 } }))
   const [view, setView] = useState(AROUND_HOME)
@@ -156,24 +163,56 @@ export function App() {
       .filter(p => !settings.onlyByEye || p.byEye.some(([, to]) => to > now)),
     [found, now, settings.minPeak, settings.hours, settings.pick, settings.onlyByEye, plan],
   )
-  const selected = choose(passes, chosen, findPass(passes, chosen), settings.pick, settings.stay, isShared)
   const observer: Observer | null = home ? [home.lat, home.lon, settings.heightM, settings.maskDeg] : null
+  // One without a pass in the list may still have one later, or one that the settings leave out.
+  const lonely = useMemo(() => {
+    const satellite = satellites.find(s => s.id === alone)
+    if (!catalog || !observer || !satellite) return null
+    return { satellite, passes: passesAhead(catalog, satellite.id, observer, slot - 7200, settings.twilight) }
+  }, [catalog, satellites, alone, lat, lon, settings.heightM, settings.maskDeg, settings.twilight, slot])
+  const listed = lonely && passes.find(p => p.satellite === lonely.satellite.id)
+  const later = lonely?.passes.find(p => p.end > now)
+  // The one from the search over all satellites is the one whose shared times are known.
+  const selected = lonely ? listed ?? (later && (findPass(found?.passes ?? [], later) ?? later))
+    : choose(passes, chosen, findPass(passes, chosen), settings.pick, settings.stay, isShared)
+  const shownId = lonely?.satellite.id ?? selected?.satellite
+  const shownName = lonely?.satellite.name ?? selected?.name ?? ""
+  const setChosen = (p: Pass | null) => { setPass(p); setAlone(null) }
+  const showSatellite = (id: number) => {
+    const p = passes.find(p => p.satellite === id)
+    if (p) setChosen(p)
+    else setAlone(id)
+  }
+  const names = useMemo(() => new Map(satellites.map(s => [s.id, s.name])), [satellites])
   const positions = useMemo(() => {
     if (!catalog || !observer) return []
     const shown = new Map(passes.filter(p => p.start <= now).map(p => [p.satellite, p.name]))
-    if (selected) shown.set(selected.satellite, selected.name)
+    for (const id of settings.tracked) if (names.has(id)) shown.set(id, names.get(id)!)
+    if (shownId !== undefined) shown.set(shownId, shownName)
     return [...shown].flatMap(([id, name]) => {
       const at = positionAt(catalog, id, observer, now)
       return at ? [{ id, name, at }] : []
     })
-  }, [catalog, lat, lon, settings.heightM, settings.maskDeg, passes, selected, now])
-  const live = positions.find(p => p.id === selected?.satellite)?.at ?? null
+  }, [catalog, lat, lon, settings.heightM, settings.maskDeg, passes, shownId, shownName, settings.tracked, names, now])
+  const live = positions.find(p => p.id === shownId)?.at ?? null
   // The shadow moves slowly, and its height is the selected satellite's.
   const shadowKm = settings.panels.shadow && live ? Math.round(live.altitudeKm / 10) * 10 : null
   const minute = Math.floor(now / 60)
+  // The track is worked out once a minute, on whole minutes so the time marks are met.
+  const track = useMemo(() => catalog && observer && shownId !== undefined
+    ? trackAt(catalog, shownId, observer, times((minute - settings.trackBefore) * 60, (minute + settings.trackAfter) * 60, 60)) : [],
+  [catalog, lat, lon, shownId, minute, settings.trackBefore, settings.trackAfter])
+  const windows = useMemo(() => catalog && observer && selected
+    ? sharedIn(selected).map(w => ({ with: w, track: trackAt(catalog, selected.satellite, observer, times(w.start, w.end, 15)) })) : [],
+  [catalog, lat, lon, selected, plan])
+  const circled = useMemo(() => new Set([shownId ?? -1, hovered ?? -1, ...settings.tracked]), [shownId, hovered, settings.tracked])
   const rows = useMemo(
-    () => buildStationList([...mapItems(selected, positions, active, now), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60)])], { home, now: now * 1000 }),
-    [selected, positions, active, lat, lon, now, shadowKm, minute],
+    () => buildStationList([...mapItems({
+      satellites: positions, circled, pass: selected, windows, partners: active, lines: settings.lines, now, local,
+      // The line goes through the satellite itself, which is between two minutes.
+      track: live ? [...track.filter(p => p.utc < now), { utc: now, lat: live.lat, lon: live.lon }, ...track.filter(p => p.utc > now)] : track,
+    }), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60)])], { home, now: now * 1000 }),
+    [selected, shownId, positions, circled, track, windows, active, settings.lines, local, lat, lon, now, shadowKm, minute],
   )
   // A planning time stands still, so it has nothing to announce.
   const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local, sharedIn) : []
@@ -183,14 +222,14 @@ export function App() {
     if (!fresh.length) return
     spoken.current = [...spoken.current, ...fresh].slice(-1000)
     setLog(old => [...fresh.map(e => `${clock(now, local).slice(11)} ${e.text}`).reverse(), ...old].slice(0, 50))
-    if (settings.announce.how === "speech") speak(fresh.map(e => e.text).join(". "))
+    if (settings.announce.how === "speech") speak(fresh.map(e => e.text).join(". "), isFirstWording(settings.announce.words))
   }, [said])
   const testAnnouncement = () => {
     if (!selected) return "There is no pass to test with."
     const { how, leadMin, words } = settings.announce
     const text = `Test: ${wording(words.soon || words.rise || words.set, selected, "soon", leadMin, local)}`
     setLog(old => [`${clock(device, local).slice(11)} ${text}`, ...old].slice(0, 50))
-    if (how === "speech") speak(text)
+    if (how === "speech") speak(text, isFirstWording(words))
     return how === "off" ? "Announcements are off, so passes will not be announced." : text
   }
 
@@ -237,12 +276,22 @@ export function App() {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
-  const epoch = satellites.find(s => s.id === selected?.satellite)?.epoch
-  const downlink = selected && settings.downlinks[selected.satellite]
+  const epoch = satellites.find(s => s.id === shownId)?.epoch
+  const offered = shownId === undefined ? [] : sent.get(shownId) ?? []
+  // What the operator last listened to on this satellite, or else what the list offers for the radio.
+  const kept = shownId === undefined ? undefined : settings.downlinks[shownId]
+  const first = kept ? undefined : firstChoice(offered, settings.wish)?.downlink
+  const downlink = kept ?? (first ? middle(first) : undefined)
+  const reachable = useMemo(() => candidates(passes, now, sent, settings.wish), [passes, now, sent, settings.wish])
+  const under = positions.find(p => p.id === hovered)
   const setDownlink = (id: number, mhz: string) => {
     const { [id]: _, ...rest } = settings.downlinks
     const hz = Math.round(Number(mhz) * 1e6)
     set({ downlinks: hz >= MIN_HZ && hz <= MAX_HZ ? { ...rest, [id]: hz } : rest })
+  }
+  const go = (by: 1 | -1) => {
+    const to = step(wanted, shownId, by)
+    if (to) showSatellite(to.id)
   }
   const onKey = (e: KeyboardEvent) => {
     const to = nextIndex(passes.findIndex(p => p === selected), e.key, passes.length)
@@ -370,6 +419,8 @@ export function App() {
               <Sources sources={sources} reports={byName} now={now} field={FIELD} edit={edit} onChange={next => { keepSources(next) }}
                 onPaste={(name, text) => add(pastedName(sources, name), text, name === edit?.name)} />
             )}
+            <ReachList list={reachable} why={incomplete(reachable, settings.wish)} tracked={settings.tracked} names={names} up={new Map(positions.map(p => [p.id, p.at]))} now={now} countdown={countdown}
+              onSelect={showSatellite} onTrack={tracked => set({ tracked: tracked.slice(0, MAX_TRACKED) })} />
             <Partners settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Seen by eye</summary>
@@ -380,7 +431,7 @@ export function App() {
               <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
             </details>
             <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
-            <Arrange rows={settings.rows} panels={settings.panels} field={FIELD} onRows={rows => set({ rows })} onPanels={panels => set({ panels })} />
+            <Arrange settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Calendar</summary>
               <div className="flex flex-wrap items-end gap-2 py-1">
@@ -400,25 +451,30 @@ export function App() {
 
           <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
             {settings.panels.timeline && <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} isShared={isShared} onSelect={setChosen} />}
-            {settings.panels.map && <><MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
-              utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId.startsWith("pass:"))?.key} label="Satellite ground track and coverage"
+            {settings.panels.map && <><div className="relative">
+            {under && <SatelliteCard name={under.name} at={under.at} list={sent.get(under.id) ?? []} />}
+            <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
+              utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId === `now:${shownId}`)?.key} label="Satellite ground track and coverage"
               onSelect={row => {
-                const id = Number(row.observation.sourceId.replace(/^now:/, ""))
-                const pass = passes.find(p => p.satellite === id)
-                if (pass) setChosen(pass)
-              }} />
+                const id = /^now:(\d+)$/.exec(row.observation.sourceId)?.[1]
+                if (id) showSatellite(Number(id))
+              }}
+              onHover={row => setHovered(Number(/^now:(\d+)$/.exec(row?.observation.sourceId ?? "")?.[1]) || null)} /></div>
             <ProjectionSwitch projection={projection} home={home} onChange={p => { setProjectionId(projectionChoiceId(p)); setView(p.kind === "azimuthal" ? AROUND_HOME : WHOLE_MAP) }} /></>}
             {!settings.panels.map && !settings.panels.timeline && <p className="text-sm text-muted">The map and the timeline are off. Turn them on under What to show.</p>}
           </section>
 
           <section aria-label="Selected pass" className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
-            {selected ? (
+            {shownId !== undefined ? (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <Button size="sm" variant="ghost" aria-label="Previous satellite" onClick={() => setChosen(step(passes, selected, -1) ?? null)}>‹</Button>
-                  <h2 className="min-w-0 truncate font-medium">{selected.name}</h2>
-                  <Button size="sm" variant="ghost" aria-label="Next satellite" onClick={() => setChosen(step(passes, selected, 1) ?? null)}>›</Button>
+                  <Button size="sm" variant="ghost" aria-label="Previous satellite" onClick={() => go(-1)}>‹</Button>
+                  <h2 className="min-w-0 truncate font-medium">{shownName}</h2>
+                  <Button size="sm" variant="ghost" aria-label="Next satellite" onClick={() => go(1)}>›</Button>
                 </div>
+                {!selected && <p className="text-sm">{found || lonely ? `It does not rise here in the next ${FAR_DAYS} days.` : ""}</p>}
+                {lonely && selected && !listed && <p className="text-sm">This pass is not in the list. It is {selected.start > now + settings.hours * 3600 ? `more than ${settings.hours} hours away` : "left out by your settings"}.</p>}
+                {selected && <>
                 {settings.panels.sky && <SkyChart pass={selected} now={live} local={local} />}
                 {settings.panels.horizon && <HorizonChart pass={selected} now={live} />}
                 {settings.panels.elevation && <ElevationChart pass={selected} now={now} local={local} shared={sharedIn(selected)} />}
@@ -430,17 +486,21 @@ export function App() {
                     ["Length", span(selected.end - selected.start)],
                     ["By eye", selected.byEye.map(([a, b]) => `${clock(a, local).slice(11)} to ${clock(b, local).slice(11)}`).join(", ") || "not visible"],
                     [selected.start > now ? "Rises in" : "Sets in", countdown((selected.start > now ? selected.start : selected.end) - now)],
-                    ...(downlink ? [["Listening to", `${(downlink / 1e6).toFixed(4)} MHz at the satellite`]] : []),
-                    ...(epoch === undefined ? [] : [["Elements", `${age(now - epoch)}, ${satellites.find(s => s.id === selected.satellite)?.source ?? ""}`]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
+                </dl></>}
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                  {[
+                    ...(downlink ? [["Listening to", `${(downlink / 1e6).toFixed(4)} MHz at the satellite${kept ? "" : ", from the published list"}`]] : []),
+                    ...(epoch === undefined ? [] : [["Elements", `${age(now - epoch)}, ${satellites.find(s => s.id === shownId)?.source ?? ""}`]]),
+                  ].map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 {catalog && !exampleOn && (
                   <div><Button size="sm" variant="ghost" onClick={() => {
                     // Edited elements are put first, or they would lose to the ones they came from.
-                    setEdit({ name: `${selected.name} edited`.slice(0, 60), text: catalog.record(selected.satellite) })
+                    setEdit({ name: `${shownName} edited`.slice(0, 60), text: catalog.record(shownId) })
                   }}>Edit its elements</Button></div>
                 )}
-                {active.length > 0 && (
+                {selected && active.length > 0 && (
                   <>
                     <h3 className="text-sm font-medium">Partners</h3>
                     <ul className="text-sm">
@@ -449,6 +509,7 @@ export function App() {
                         return (
                           <li key={p.call}><span className="font-mono font-medium">{p.call}</span>{" "}
                             {windows.length ? windows.map(w => `${clock(w.start, local).slice(11)} to ${clock(w.end, local).slice(11)}, ${span(w.end - w.start)}, up to ${Math.round(w.partnerPeak)}° there`).join("; ")
+                              : !findPass(found?.passes ?? [], selected) ? "not worked out this far ahead"
                               : plan.never.has(`${selected.satellite}:${p.call}`) ? "too far away for this satellite" : "not shared in this pass"}
                           </li>
                         )
@@ -466,8 +527,8 @@ export function App() {
                     </dl>
                     <div className="flex flex-wrap items-end gap-3 text-sm">
                       <Field label="Downlink, MHz">
-                        <input key={`${selected.satellite} ${filled}`} type="number" step="any" className={`${FIELD} w-32 font-mono`} defaultValue={downlink ? downlink / 1e6 : ""}
-                          onChange={e => setDownlink(selected.satellite, e.target.value)} />
+                        <input key={`${shownId} ${filled}`} type="number" step="any" className={`${FIELD} w-32 font-mono`} defaultValue={kept ? kept / 1e6 : ""}
+                          onChange={e => setDownlink(shownId, e.target.value)} />
                       </Field>
                       {downlink && (
                         <p className="pb-1">Heard at <span className="font-mono">{(heardHz(downlink, live.rangeRateKmS) / 1e6).toFixed(6)}</span> MHz, {shift(heardHz(downlink, live.rangeRateKmS) - downlink)}</p>
@@ -475,9 +536,9 @@ export function App() {
                     </div>
                   </>
                 )}
-                {sent.has(selected.satellite) && (
-                  <Transmitters list={sent.get(selected.satellite)!} credit={status?.feeds.find(f => f.holds === "transmitters")?.credit ?? ""}
-                    onListen={hz => { setDownlink(selected.satellite, String(hz / 1e6)); setFilled(n => n + 1) }} />
+                {offered.length > 0 && (
+                  <Transmitters list={offered} rate={live?.rangeRateKmS} listening={downlink} credit={status?.feeds.find(f => f.holds === "transmitters")?.credit ?? ""}
+                    onListen={hz => { setDownlink(shownId, String(hz / 1e6)); setFilled(n => n + 1) }} />
                 )}
                 <p className="text-xs text-muted">Predictions only. Nothing here tunes a radio or turns an antenna. Times are no better than this device's clock and the age of the elements.</p>
               </>

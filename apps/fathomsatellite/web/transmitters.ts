@@ -1,4 +1,5 @@
 // Published transmitter data, and which satellites fit what the operator wants. No DOM here.
+import { heardHz, sendHz } from "./passes.ts"
 
 export type Kind = "fm" | "linear" | "digital" | "sstv" | "cw" | "other"
 /** Hz, low end first. */
@@ -29,8 +30,10 @@ export interface Wish {
   uplink: boolean
   /** What the receiver covers, such as `144-148, 420-450`, MHz. Empty is everything. */
   receive: string
+  /** What the transmitter covers, in the same form. */
+  transmit: string
 }
-export const ANY: Wish = { kind: "any", uplink: false, receive: "" }
+export const ANY: Wish = { kind: "any", uplink: false, receive: "", transmit: "" }
 
 export function parseWish(v: unknown): Wish {
   const w = (v && typeof v === "object" ? v : {}) as Partial<Record<keyof Wish, unknown>>
@@ -38,6 +41,7 @@ export function parseWish(v: unknown): Wish {
     kind: typeof w.kind === "string" && Object.hasOwn(KINDS, w.kind) ? w.kind as Kind : "any",
     uplink: w.uplink === true,
     receive: typeof w.receive === "string" ? w.receive.slice(0, 200) : "",
+    transmit: typeof w.transmit === "string" ? w.transmit.slice(0, 200) : "",
   }
 }
 
@@ -48,12 +52,35 @@ export function parseRanges(text: string): Band[] | null {
   return bands.every((b): b is Band => b !== null && b[0] < b[1]) ? bands : null
 }
 
+/** Whether any part of a published band is inside the ranges. */
+export const overlaps = (band: Band | null, ranges: readonly Band[]) =>
+  band !== null && ranges.some(([low, high]) => band[1] >= low && band[0] <= high)
+
 /** Whether one transmitter offers all that is wanted. */
 export function fits(t: Transmitter, wish: Wish): boolean {
   if (wish.kind !== "any" && t.kind !== wish.kind) return false
   if (wish.uplink && !t.uplink) return false
-  const ranges = parseRanges(wish.receive)
-  return !ranges?.length || (t.downlink !== null && ranges.some(([low, high]) => t.downlink![1] >= low && t.downlink![0] <= high))
+  const receive = parseRanges(wish.receive)
+  const send = parseRanges(wish.transmit)
+  return (!receive?.length || overlaps(t.downlink, receive)) && (!wish.uplink || !send?.length || overlaps(t.uplink, send))
+}
+
+/**
+ * The transmitter to listen to first: one that is confirmed, that the
+ * receiver covers and, when there is one, that the operator can also send to.
+ */
+export function firstChoice(list: readonly Transmitter[], wish: Wish): Transmitter | undefined {
+  const receive = parseRanges(wish.receive) ?? []
+  const send = parseRanges(wish.transmit) ?? []
+  const heard = list.filter(t => t.downlink && !t.unconfirmed && (!receive.length || overlaps(t.downlink, receive)))
+  return heard.find(t => fits(t, { ...wish, receive: "", transmit: "" }) && overlaps(t.uplink, send)) ?? heard.find(t => fits(t, { ...wish, receive: "", transmit: "" })) ?? heard[0]
+}
+
+/** An access tone named in the description. The published data has no field for it. */
+export function toneIn(description: string): number | undefined {
+  const m = /(?:ctcss|tone|\bpl\b)\D{0,12}(\d{2,3}(?:\.\d)?)(?!\d|[\d.]*\s*[kM]Hz)|\b(\d{2,3}(?:\.\d)?)\s*(?:hz)?\s*(?:ctcss|tone|pl\b)/i.exec(description)
+  const hz = Number(m?.[1] ?? m?.[2])
+  return hz >= 67 && hz <= 254.1 ? hz : undefined
 }
 
 /** Every transmitter by catalog number, the amateur ones first. */
@@ -65,5 +92,8 @@ export function bySatellite(all: readonly Transmitter[]): Map<number, Transmitte
 
 const mhz = (hz: number) => (hz / 1e6).toFixed(4).replace(/(\.\d{3})0$/, "$1")
 export const bandText = ([low, high]: Band) => low === high ? `${mhz(low)} MHz` : `${mhz(low)} to ${mhz(high)} MHz`
+/** Where a published band is heard, or where to send to reach it, right now. */
+export const corrected = (band: Band, rangeRateKmS: number, way: "down" | "up") =>
+  bandText(band.map(hz => (way === "down" ? heardHz : sendHz)(hz, rangeRateKmS)) as Band)
 /** Where to listen first: the middle of a passband. */
 export const middle = ([low, high]: Band) => Math.round((low + high) / 2)

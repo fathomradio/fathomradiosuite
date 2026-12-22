@@ -52,10 +52,10 @@ test("the frequency heard follows the range rate", () => {
   assert.equal(heardHz(145_800_000, 5), 145_797_568)
 })
 
-test("stepping goes round the satellites that have a pass", () => {
-  const passes = [pass({ satellite: 3, name: "C" }), pass({ satellite: 1, name: "B" }), pass({ satellite: 2, name: "A" }), pass({ satellite: 1, name: "B", start: 9000 })]
-  assert.equal(step(passes, passes[0], 1)!.name, "A")
-  assert.equal(step(passes, passes[3], 1)!.name, "C")
-  assert.equal(step(passes, passes[2], -1)!.name, "C")
+test("stepping goes round every satellite by name", () => {
+  const all = [{ id: 3, name: "C" }, { id: 1, name: "B" }, { id: 2, name: "A" }]
+  assert.deepEqual([step(all, 3, 1), step(all, 1, 1), step(all, 2, -1)].map(s => s!.name), ["A", "C", "C"])
+  // One that is no longer among them starts at an end.
+  assert.deepEqual([step(all, 9, 1), step(all, undefined, -1)].map(s => s!.name), ["A", "C"])
   assert.equal(step([], undefined, 1), undefined)
 })

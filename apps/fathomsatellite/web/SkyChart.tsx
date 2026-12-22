@@ -2,7 +2,9 @@ import { clock, skyPoint, type Pass, type Position } from "./passes.ts"
 
 /** The pass across the sky, seen looking up with north at the top. */
 export function SkyChart({ pass, now, local }: { pass: Pass; now: Position | null; local: boolean }) {
-  const line = pass.sky.map(([, az, el]) => skyPoint(az, el).map(v => v.toFixed(4)).join(",")).join(" ")
+  const path = (sky: Pass["sky"]) => sky.map(([, az, el]) => skyPoint(az, el).map(v => v.toFixed(4)).join(",")).join(" ")
+  // What is behind it is dotted. Before the pass that is nothing.
+  const at = now?.utc ?? pass.start
   const [px, py] = skyPoint(pass.peakAzimuth, pass.peakElevation)
   const [sx, sy] = skyPoint(pass.startAzimuth, pass.sky[0]![2])
   const here = now && now.elevation >= 0 ? skyPoint(now.azimuth, now.elevation) : null
@@ -18,9 +20,10 @@ export function SkyChart({ pass, now, local }: { pass: Pass; now: Position | nul
         ))}
         <text x={0.03} y={-1 / 3 + 0.08} fontSize={0.08} fill="var(--color-muted)">60°</text>
         <text x={0.03} y={-2 / 3 + 0.08} fontSize={0.08} fill="var(--color-muted)">30°</text>
-        <polyline points={line} fill="none" stroke="var(--color-amber)" strokeWidth={0.025} />
+        <polyline points={path(pass.sky.filter(([t]) => t >= at))} fill="none" stroke="var(--color-amber)" strokeWidth={0.025} />
+        <polyline points={path(pass.sky.filter(([t]) => t <= at))} fill="none" stroke="var(--color-amber)" strokeWidth={0.025} strokeDasharray="0.02 0.03" opacity={0.6} />
         {pass.byEye.map(([from, to]) => (
-          <polyline key={from} points={pass.sky.filter(([t]) => t >= from && t <= to).map(([, az, el]) => skyPoint(az, el).map(v => v.toFixed(4)).join(",")).join(" ")} fill="none" stroke="var(--color-foam)" strokeWidth={0.07} opacity={0.5} />
+          <polyline key={from} points={path(pass.sky.filter(([t]) => t >= from && t <= to))} fill="none" stroke="var(--color-foam)" strokeWidth={0.07} opacity={0.5} />
         ))}
         {minutes.map(([t, az, el]) => {
           const [x, y] = skyPoint(az, el)

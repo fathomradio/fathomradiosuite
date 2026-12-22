@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { clock, compass, daylight, describePass, findPass, mapItems, passKey, shadow, skyPoint, span, upcoming, type Pass } from "./passes.ts"
+import { clock, compass, daylight, describePass, findPass, passKey, shadow, skyPoint, span, upcoming, type Pass } from "./passes.ts"
 import { DEFAULTS, parseSettings } from "./settings.ts"
 
 const pass = (over: Partial<Pass> = {}): Pass => ({
@@ -67,19 +67,4 @@ test("the shadow is opposite the sun and smaller higher up", () => {
   // At 400 km its edge is 70 degrees of the Earth from its middle, and far out a few.
   assert.ok(Math.abs(footprintKm! / 111.19 - 70.2) < 0.2)
   assert.ok(at(35786).footprintKm! < 1000)
-  const position_ = { utc: 1, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11, sunElevation: 12 }
-  const label = (sunlight: "full" | "partial" | "eclipse") => mapItems(undefined, [{ id: 1, name: "A", at: { ...position_, sunlight } }])[0]!.label
-  assert.deepEqual([label("full"), label("partial"), label("eclipse")], ["A", "A, partly shaded", "A, in the Earth's shadow"])
-})
-
-test("map items are marked as predictions", () => {
-  const at = { utc: 1200, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11, sunlight: "full" as const, sunElevation: 12 }
-  const items = mapItems(pass(), [{ id: 25544, name: "ISS (ZARYA)", at }])
-  assert.equal(items.length, 2)
-  assert.ok(items.every(i => i.predicted && i.layer === "satellite"))
-  assert.notEqual(items[0]!.sourceId, items[1]!.sourceId)
-  assert.equal(items[1]!.path!.length, 3)
-  assert.deepEqual(mapItems(undefined, []), [])
-  const [partner] = mapItems(undefined, [], [{ call: "N0CALL", grid: "FN31" }], 5)
-  assert.ok(partner!.layer === "partners" && partner!.locator === "FN31" && !partner!.predicted)
 })

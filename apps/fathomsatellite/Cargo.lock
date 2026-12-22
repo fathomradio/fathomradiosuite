@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e#5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e"
+source = "git+https://github.com/fathomradio/fathom?rev=ba18b0446159d03ef9d79a3cd6320368aa3419cb#ba18b0446159d03ef9d79a3cd6320368aa3419cb"
 dependencies = [
  "serde",
  "serde_json",
@@ -237,7 +237,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e#5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e"
+source = "git+https://github.com/fathomradio/fathom?rev=ba18b0446159d03ef9d79a3cd6320368aa3419cb#ba18b0446159d03ef9d79a3cd6320368aa3419cb"
 dependencies = [
  "rcgen",
  "ring",

@@ -3,8 +3,8 @@
 import type { Shared } from "./partners.ts"
 import { clock, span, type Pass } from "./passes.ts"
 
-export type Kind = "soon" | "rise" | "shared" | "set"
-export const KINDS: readonly (readonly [Kind, string])[] = [["soon", "Before it rises"], ["rise", "As it rises"], ["shared", "When a partner has it too"], ["set", "When it has set"]]
+export type Kind = "soon" | "rise" | "sharedsoon" | "shared" | "set"
+export const KINDS: readonly (readonly [Kind, string])[] = [["soon", "Before it rises"], ["rise", "As it rises"], ["sharedsoon", "Before a partner has it too"], ["shared", "When a partner has it too"], ["set", "When it has set"]]
 export type How = "off" | "text" | "speech"
 
 export interface Announce {
@@ -21,6 +21,7 @@ export const DEFAULT_ANNOUNCE: Announce = {
   words: {
     soon: "{name} rises in {lead} in the {direction}, peaking at {peak} degrees",
     rise: "{name} is rising in the {direction}",
+    sharedsoon: "{name} is shared with {partner} in {lead}, for {shared}",
     shared: "{name} is shared with {partner} for {shared}",
     set: "{name} has set",
   },
@@ -60,7 +61,7 @@ export function events(passes: readonly Pass[], now: number, a: Announce, local:
   if (a.how === "off") return []
   return passes
     .flatMap(p => {
-      const list: [Kind, number, Shared?][] = sharedIn(p).map(w => ["shared", w.start, w])
+      const list: [Kind, number, Shared?][] = sharedIn(p).flatMap(w => [["shared", w.start, w], ...(a.leadMin > 0 ? [["sharedsoon", w.start - a.leadMin * 60, w]] : [])] as [Kind, number, Shared][])
       if (!p.upAtStart) {
         if (a.leadMin > 0) list.push(["soon", p.start - a.leadMin * 60])
         list.push(["rise", p.start])
@@ -87,7 +88,7 @@ export function parseAnnounce(v: unknown): Announce {
   return {
     how: a.how === "off" || a.how === "speech" ? a.how : "text",
     leadMin: typeof a.leadMin === "number" && a.leadMin >= 0 && a.leadMin <= 60 ? a.leadMin : DEFAULT_ANNOUNCE.leadMin,
-    words: { soon: text(a.words?.soon, words.soon), rise: text(a.words?.rise, words.rise), shared: text(a.words?.shared, words.shared), set: text(a.words?.set, words.set) },
+    words: { soon: text(a.words?.soon, words.soon), rise: text(a.words?.rise, words.rise), sharedsoon: text(a.words?.sharedsoon, words.sharedsoon), shared: text(a.words?.shared, words.shared), set: text(a.words?.set, words.set) },
   }
 }
 
@@ -95,14 +96,24 @@ export function parseAnnounce(v: unknown): Announce {
  * Voices that speak on this device. Some browsers also list voices that send
  * the words to a service, and those are never used.
  */
-const localVoice = () => typeof speechSynthesis === "undefined" ? undefined
-  : [...speechSynthesis.getVoices()].filter(v => v.localService).sort((a, b) => Number(b.default) - Number(a.default))[0]
+const localVoice = (english: boolean) => typeof speechSynthesis === "undefined" ? undefined : pickVoice(speechSynthesis.getVoices(), english)
 
-export const canSpeak = () => localVoice() !== undefined
+/** The device's first choice among its own voices, and for English words an English one if there is any. */
+export function pickVoice<V extends Pick<SpeechSynthesisVoice, "localService" | "default" | "lang">>(voices: readonly V[], english: boolean): V | undefined {
+  const own = voices.filter(v => v.localService)
+  const fit = english ? own.filter(v => /^en\b/i.test(v.lang)) : []
+  const from = fit.length ? fit : own
+  return from.find(v => v.default) ?? from[0]
+}
+
+export const canSpeak = () => localVoice(false) !== undefined
+
+/** Whether the words are still the ones the page starts with, which are English. */
+export const isFirstWording = (words: Announce["words"]) => KINDS.every(([k]) => words[k] === "" || words[k] === DEFAULT_ANNOUNCE.words[k])
 
 /** Say `words` aloud. False when this device has no voice of its own. */
-export function speak(words: string): boolean {
-  const voice = localVoice()
+export function speak(words: string, english: boolean): boolean {
+  const voice = localVoice(english)
   if (!voice) return false
   const u = new SpeechSynthesisUtterance(words)
   u.voice = voice

@@ -1,5 +1,6 @@
 import { parseLocator } from "@fathom/map"
 import { type Partner, type Plan, type Shared } from "./partners.ts"
+import type { TrackPoint } from "./lines.ts"
 import { passKey, type Pass, type Position } from "./passes.ts"
 import type { Source, SourceReport } from "./sources.ts"
 import { fallbackIds, feedName, type Kept, type Status } from "./remote.ts"
@@ -41,6 +42,23 @@ export const contents = (catalog: Catalog) => JSON.parse(catalog.contents()) as 
 export function positionAt(catalog: Catalog, id: number, observer: Observer, utc: number): Position | null {
   const at = JSON.parse(catalog.at(id, Float64Array.from(observer), utc)) as Position | { error: string }
   return "error" in at ? null : at
+}
+
+/** How far ahead the next pass of one satellite is looked for. */
+export const FAR_DAYS = 10
+
+/** Every pass of one satellite in the ten days after `from`. */
+export function passesAhead(catalog: Catalog, id: number, observer: Observer, from: number, twilight: number): Pass[] {
+  const result = JSON.parse(catalog.passes(id, Float64Array.from(observer), from, from + FAR_DAYS * 86400, twilight)) as Found | { error: string }
+  return "error" in result ? [] : result.passes
+}
+
+/** Where one satellite is above the ground at each of `times`. */
+export function trackAt(catalog: Catalog, id: number, observer: Observer, times: readonly number[]): TrackPoint[] {
+  return times.flatMap(utc => {
+    const at = positionAt(catalog, id, observer, utc)
+    return at ? [{ utc, lat: at.lat, lon: at.lon }] : []
+  })
 }
 
 /**

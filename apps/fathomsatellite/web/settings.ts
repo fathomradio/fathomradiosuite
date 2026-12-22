@@ -2,6 +2,7 @@
 import { checkPartner, MAX_PARTNERS, type Partner, type Pick } from "./partners.ts"
 import { ANY, parseWish, type Wish } from "./transmitters.ts"
 import { DEFAULT_PANELS, DEFAULT_ROWS, parsePanels, parseRows, type Panels, type Row } from "./layout.ts"
+import { DEFAULT_LINES, MAX_TRACK, parseLines, type Lines } from "./lines.ts"
 import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
 
 export interface Settings {
@@ -34,13 +35,22 @@ export interface Settings {
   onlyByEye: boolean
   rows: Row[]
   panels: Panels
+  lines: Lines
+  /** Minutes of ground track before and after now. */
+  trackBefore: number
+  trackAfter: number
+  /** Satellites kept on the map, up or not. */
+  tracked: number[]
 }
+
+export const MAX_TRACKED = 50
 
 export const DEFAULTS: Settings = {
   grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, localTime: false,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
   twilight: 6, onlyByEye: false, rows: DEFAULT_ROWS, panels: DEFAULT_PANELS,
+  lines: DEFAULT_LINES, trackBefore: 30, trackAfter: 100, tracked: [],
 }
 
 /** Downlinks a person may enter. */
@@ -81,5 +91,9 @@ export function parseSettings(text: string | null): Settings {
     onlyByEye: v.onlyByEye === true,
     rows: parseRows(v.rows),
     panels: parsePanels(v.panels),
+    lines: parseLines(v.lines),
+    trackBefore: within(v.trackBefore, 0, MAX_TRACK, DEFAULTS.trackBefore),
+    trackAfter: within(v.trackAfter, 0, MAX_TRACK, DEFAULTS.trackAfter),
+    tracked: Array.isArray(v.tracked) ? v.tracked.filter(Number.isSafeInteger).slice(0, MAX_TRACKED) : [],
   }
 }

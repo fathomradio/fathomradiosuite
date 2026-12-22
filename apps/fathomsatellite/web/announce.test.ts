@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { DEFAULT_ANNOUNCE, events, HOLD_S, parseAnnounce, unknownWords, unsaid, wording, type Announce } from "./announce.ts"
+import { DEFAULT_ANNOUNCE, events, HOLD_S, isFirstWording, parseAnnounce, pickVoice, unknownWords, unsaid, wording, type Announce } from "./announce.ts"
 import type { Pass } from "./passes.ts"
 
 const pass = (over: Partial<Pass> = {}): Pass => ({
@@ -38,6 +38,9 @@ test("the lead, the words and silence are the operator's", () => {
 test("a time shared with a partner is announced for each partner", () => {
   const windows = [{ call: "K1ABC", start: 1100, end: 1400, partnerPeak: 30 }, { call: "N0CALL", start: 1120, end: 1240, partnerPeak: 9 }]
   const at = (now: number, over: Partial<Announce> = {}) => events([pass({ upAtStart: true })], now, { ...DEFAULT_ANNOUNCE, ...over }, false, () => windows)
+  // The first is announced ahead too, unless there is no lead.
+  assert.deepEqual(at(800).map(e => e.text), ["ISS (ZARYA) is shared with K1ABC in 5 minutes, for 5 min"])
+  assert.deepEqual(at(800, { leadMin: 0 }), [])
   assert.deepEqual(at(1099), [])
   assert.deepEqual(at(1130).map(e => e.text), ["ISS (ZARYA) is shared with K1ABC for 5 min", "ISS (ZARYA) is shared with N0CALL for 2 min"])
   // One partner said does not silence the other.
@@ -56,8 +59,20 @@ test("an event is said once, also when a new search moves the pass", () => {
 
 test("stored choices fall back one by one", () => {
   assert.deepEqual(parseAnnounce(undefined), DEFAULT_ANNOUNCE)
-  const mine: Announce = { how: "speech", leadMin: 0, words: { soon: "", rise: "Up", shared: "Both", set: "Down" } }
+  const mine: Announce = { how: "speech", leadMin: 0, words: { soon: "", rise: "Up", sharedsoon: "Soon both", shared: "Both", set: "Down" } }
   assert.deepEqual(parseAnnounce(JSON.parse(JSON.stringify(mine))), mine)
   assert.deepEqual(parseAnnounce({ how: "shout", leadMin: 90, words: { rise: 3, set: "x".repeat(500) } }),
     { ...DEFAULT_ANNOUNCE, words: { ...DEFAULT_ANNOUNCE.words, set: "x".repeat(200) } })
+})
+
+test("English words get an English voice of this device", () => {
+  const v = (lang: string, over = {}) => ({ lang, localService: true, default: false, ...over })
+  const [af, en, us, far] = [v("af", { default: true }), v("en-GB"), v("en-US", { default: true }), v("en-US", { localService: false, default: true })]
+  assert.equal(pickVoice([af, far, en], true), en)
+  assert.equal(pickVoice([en, us], true), us)
+  assert.equal(pickVoice([far, af, en], false), af)
+  assert.equal(pickVoice([v("de"), af], true), af)
+  assert.equal(pickVoice([far], true), undefined)
+  const { words } = DEFAULT_ANNOUNCE
+  assert.deepEqual([isFirstWording(words), isFirstWording({ ...words, rise: "" }), isFirstWording({ ...words, rise: "Auf" })], [true, true, false])
 })

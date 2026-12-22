@@ -26,7 +26,7 @@ Preview Doppler and transponder inversion against recorded passes. Exercise rece
 
 ## Feature-gap audit
 
-Refs [suite roadmap audit](https://github.com/fathomradio/fathom/issues/64). These items are planning only. Nothing is implemented until priorities are set.
+Refs [suite roadmap audit](https://github.com/fathomradio/fathom/issues/64). Both are built as previews in the CLI (`route`, and `doppler --strategy` with its offsets).
 
 - [Rotator path planning #20](https://github.com/fathomradio/fathomsatellite/issues/20): plan, as a preview, the rotator route for passes that cross a cable wrap, dead spot or azimuth limit. The station owner decides whether any motion happens.
 - [Doppler calibration and tuning strategy #21](https://github.com/fathomradio/fathomsatellite/issues/21): add frequency calibration offsets to the Doppler preview, which S012 already plans to retain as manual offsets, and let the preview choose which side of the link stays fixed at the satellite. The choice of strategy is the new part. Display only.
@@ -35,13 +35,13 @@ Refs [suite roadmap audit](https://github.com/fathomradio/fathom/issues/64). The
 
 Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) has an issue.
 
-- S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources ([#30](https://github.com/fathomradio/fathomsatellite/issues/30)).
-- S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)).
-- S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)).
-- S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)).
-- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)).
+- S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources ([#30](https://github.com/fathomradio/fathomsatellite/issues/30)). Left: a request to CelesTrak and a site with a login.
+- S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)). Done.
+- S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)). Left: push services.
+- S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)). Done.
+- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected. The rest needs the station's tracking lease.
 - S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)).
-- S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)).
+- S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)). Done.
 
 ### Low priority
 
