@@ -56,6 +56,18 @@ stations together. It uses the log's search words, such as `call:K1ABC
 date:2026-12-17`. The history stays in your logbook file and is never exported,
 uploaded or shared. You can delete it without changing a contact.
 
+## Parks and summits
+
+A spot whose comment names a park or summit shows the reference and whether you
+worked it before today or today, by the UTC day. A park counts again on another
+band or mode, or with another activator. Names come from the park and summit
+lists you imported. **Parks and summits** above the list hides the other spots.
+**Draft** fills in the reference for you to check.
+
+A park reference needs the word POTA in the comment, or the prefix `US-` or
+`CA-`, because some radio models look like references. A station that spots
+`QRT` leaves the list.
+
 ## Band map
 
 Choose **Band map** in the spot pane to see one band drawn to scale, with the

@@ -2,6 +2,8 @@
 // the radio's dial, and the spot pane. The shell keeps the link; these are
 // the small rules the page applies to what it reports.
 
+import type { Activation } from "./activations.ts"
+
 export type RigView = { freqHz: number; mode: string; stale: boolean }
 
 export type SpotRow = {
@@ -18,6 +20,8 @@ export type SpotRow = {
   dupe: boolean
   /** What working it would add that the log lacks, such as "new grid". */
   needs: string[]
+  /** The parks and summit the station says it is at. */
+  activations: Activation[]
 }
 
 export type BusView = {

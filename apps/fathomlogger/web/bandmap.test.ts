@@ -6,7 +6,7 @@ import { BANDS, LABEL_PX, bandOf, mapHeight, onBand, placeHz, placeLabels, ticks
 import type { SpotRow } from "./bus.ts"
 
 const spot = (call: string, freqHz: number, heardMs = 0): SpotRow => ({
-  call, freqHz, heardMs, mhz: "", band: bandOf(freqHz), mode: "CW", sources: ["suite"], reporter: "N0CALL", comment: "", dupe: false, needs: [],
+  call, freqHz, heardMs, mhz: "", band: bandOf(freqHz), mode: "CW", sources: ["suite"], reporter: "N0CALL", comment: "", dupe: false, needs: [], activations: [],
 })
 
 test("band edges are the logbook's", () => {

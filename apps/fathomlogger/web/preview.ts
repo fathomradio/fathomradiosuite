@@ -76,9 +76,10 @@ function previewSpots(at: number): SpotRow[] {
     heardMs: at - ago * 1000,
     dupe: false,
     needs: [],
+    activations: [],
   })
   return [
-    spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA"),
+    { ...spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA US-9998"), needs: ["new park"], activations: [{ program: "POTA", reference: "US-9998", name: "Example Ridge", status: "new" }] },
     { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", needs: ["new grid"] },
     spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"),
   ]

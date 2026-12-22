@@ -60,14 +60,14 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Park and summit chasing
 
-- [ ] **L041** Merge five-minute park spots, schedules, decoded activity and references in comments. Represent unknown parks explicitly and update them when resolved.
-- [ ] **L042** Count each activator, park, band and mode once per UTC day. Separate first-ever, prior-day and worked-today status and park-to-park opportunities.
-- [ ] **L043** Show park details, activation and radio match on map and both rosters. Enable call lookup, needed highlighting, individual and all-time-first alerts and routing to a draft.
+- [ ] **L041** Merge five-minute park spots, schedules, decoded activity and references in comments. Represent unknown parks explicitly and update them when resolved. Progress: park references in the comments of cluster and suite spots are read, and a spot that says POTA without a reference is marked so until a later report gives one. Open: park spots, schedules and decoded digital activity.
+- [ ] **L042** Count each activator, park, band and mode once per UTC day. Separate first-ever, prior-day and worked-today status and park-to-park opportunities. Progress: a spotted park shows as never worked, worked before today, worked today, or worked today on another band or mode, by activator, mode group and UTC day. Park-to-park chances are marked. Open: a check against a real log and hunter record.
+- [ ] **L043** Show park details, activation and radio match on map and both rosters. Enable call lookup, needed highlighting, individual and all-time-first alerts and routing to a draft. Progress: the list and band map show the reference, the list shows the name from the operator's own park file, Needed marks a new park, and a draft fills the reference for review. Open: the map, a second roster and alerts.
 - [ ] **L044** Optionally submit a fresh known-park contact as a spot with operator-approved comment. Record success and skip unknown parks, imports and replay.
 - [ ] **L045** Read and preserve POTA_REF and SIG plus SIG_INFO. Include known park references in new records, search and export.
-- [ ] **L046** Reconcile summit feeds and local decodes. Preserve a reference across partial updates, expire on QRT or missing frequency, move immediately on a new summit and keep a currently decoded activation visible.
-- [ ] **L047** Show summit ID, name, elevation, points, region and association history and daily chase status. Distinguish never worked, worked previously and worked today.
-- [ ] **L048** Preserve station-sent locators, label summit fallbacks, populate SOTA_REF, route a summit to the correct station and persist the chase.
+- [ ] **L046** Reconcile summit feeds and local decodes. Preserve a reference across partial updates, expire on QRT or missing frequency, move immediately on a new summit and keep a currently decoded activation visible. Progress: a report without the reference keeps the one already known, a new frequency or summit replaces the old row, and QRT removes it. Open: summit feeds and local digital decodes.
+- [ ] **L047** Show summit ID, name, elevation, points, region and association history and daily chase status. Distinguish never worked, worked previously and worked today. Progress: summit ID, name from the operator's own file, and never worked, worked before today or worked today. Open: elevation, points, region and association history.
+- [ ] **L048** Preserve station-sent locators, label summit fallbacks, populate SOTA_REF, route a summit to the correct station and persist the chase. Progress: a draft fills one summit, saved as SIG, SIG_INFO and SOTA_REF. Open: summit locators and routing between stations.
 - [ ] **L049** Export chaser CSV from local date ranges converted to UTC. Resume at the previous boundary, flag duplicates and allow preview edits and exclusions without altering the log.
 
 ## Awards, statistics and history

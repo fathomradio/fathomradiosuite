@@ -1,0 +1,35 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { activationNote, bothActive, draftRef, shows, type Activation } from "./activations.ts"
+import { nextLine, spotDraft } from "./entry.ts"
+
+const park = (reference: string | null, status: Activation["status"] = "new"): Activation => ({ program: "POTA", reference, name: null, status })
+const summit: Activation = { program: "SOTA", reference: "W1/XX-001", name: null, status: "today" }
+
+test("a draft takes the parks, or the summit when there is no park", () => {
+  assert.equal(draftRef([park("US-9998"), park("US-9999"), summit]), "US-9998,US-9999")
+  assert.equal(draftRef([park(null), summit]), "W1/XX-001")
+  assert.equal(draftRef([park(null)]), "")
+  const line = nextLine({ freqHz: 7_030_000, mode: "CW", myRef: "US-9997" })
+  const draft = spotDraft(line, { call: "K1ABC", freqHz: 14_060_000, mode: "CW", activations: [park("US-9998")] })
+  assert.deepEqual([draft?.theirRef, draft?.myRef, draft?.comment], ["US-9998", "US-9997", ""])
+})
+
+test("park to park needs both stations at parks", () => {
+  assert.equal(bothActive([park("US-9998")], "US-9997"), "park to park")
+  assert.equal(bothActive([park(null)], "US-9997"), "park to park")
+  assert.equal(bothActive([summit], "W1/XX-002"), "summit to summit")
+  assert.equal(bothActive([summit], "US-9997"), null)
+  assert.equal(bothActive([park("US-9998")], " "), null)
+})
+
+test("the note and the filter follow the log", () => {
+  assert.equal(activationNote(park("US-9998")), "")
+  assert.equal(activationNote(park(null, "unknown")), "no reference given")
+  assert.equal(activationNote(summit), "worked today")
+  const plain = { needs: [], activations: [] }
+  assert.deepEqual([shows("all", plain), shows("needed", plain), shows("activations", plain)], [true, false, false])
+  assert.equal(shows("needed", { ...plain, needs: ["new grid"] }), true)
+  assert.equal(shows("activations", { ...plain, activations: [summit] }), true)
+})

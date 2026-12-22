@@ -90,6 +90,7 @@ export function BandMap({
                 <span className={cn("font-mono font-medium", s.dupe && "line-through")}>{s.call}</span>
                 <span className="font-mono text-xs text-muted">{s.mhz} {s.mode}</span>
                 {s.dupe && <span className="text-xs">worked</span>}
+                {s.activations.map((a) => <span key={`${a.program}${a.reference}`} className="font-mono text-xs">{a.reference ?? a.program}</span>)}
                 {s.needs.map((n) => <span key={n} className="rounded border border-line px-1 text-xs text-amber">{n}</span>)}
               </div>
             ))}

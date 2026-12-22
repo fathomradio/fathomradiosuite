@@ -2,6 +2,8 @@
 // logbook checks them. The logbook decides validity and dupes; these only
 // shape what the operator typed.
 
+import { draftRef, type Activation } from "./activations.ts"
+
 export type EntryFields = {
   grid?: string
   call: string
@@ -88,11 +90,11 @@ export function utcClock(date: Date): string {
   return date.toISOString().slice(11, 19)
 }
 
-/** A spot starts a new contact only on an empty line. Never copy public
- * text into a log or infer a mode from the previous contact. */
-export function spotDraft(line: EntryFields, spot: Pick<EntryFields, "call" | "freqHz" | "mode">): EntryFields | null {
+/** A spot starts a new contact only on an empty line. A park or summit
+ * reference is filled in for review. Never copy other public text into a log or infer a mode from the previous contact. */
+export function spotDraft(line: EntryFields, spot: Pick<EntryFields, "call" | "freqHz" | "mode"> & { activations?: Activation[] }): EntryFields | null {
   if (hasEntry(line)) return null
-  return { ...nextLine({ freqHz: spot.freqHz, mode: spot.mode, myRef: line.myRef }), call: spot.call }
+  return { ...nextLine({ freqHz: spot.freqHz, mode: spot.mode, myRef: line.myRef }), call: spot.call, theirRef: draftRef(spot.activations ?? []) }
 }
 
 export function hasEntry(line: EntryFields): boolean {

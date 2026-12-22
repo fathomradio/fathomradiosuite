@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fathomlogger_core::{Band, Callsign, Mode, UtcTime};
+use fathomlogger_core::{Activation, Band, Callsign, Mode, UtcTime};
 use fathomlogger_spots::{Spot, SpotSource};
 
 use crate::{bus::Bus, desk};
@@ -55,6 +55,7 @@ fn parse(line: &str, now: i64) -> Option<Spot> {
         call,
         freq_hz,
         mode,
+        activations: Activation::in_comment(&comment),
         comment,
         spotted_at_ms,
         dxcc: None,
@@ -62,7 +63,6 @@ fn parse(line: &str, now: i64) -> Option<Spot> {
         grid: None,
         cqz: None,
         iota: None,
-        park: None,
     })
 }
 

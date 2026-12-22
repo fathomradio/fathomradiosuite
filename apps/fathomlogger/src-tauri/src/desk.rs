@@ -3,6 +3,7 @@
 //!
 //! Kept free of Tauri so the tests run without a WebView.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,10 +16,11 @@ use fathomlogger_awards::{
 use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
     spawn_logbook, utc_from_ms, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised,
-    CheckPartial, ContactEdit, ContestDefinition, ContestRates, ContestRules, ContestSession,
-    Countries, EntryLine, Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark,
-    QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile,
-    SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates, ContestRules,
+    ContestSession, Countries, EntryLine, Heard, HistoryHint, LogbookHandle, Multiplier,
+    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
+    SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -829,11 +831,19 @@ impl Desk {
         if let Some(worked) = cache.as_ref() {
             return Ok(worked.clone());
         }
+        let today = now().0;
         let mut tracker = AwardTracker::new();
+        let mut chases = BTreeSet::new();
         for qso in self.placed_contacts()?.0 {
             tracker.observe(&qso, false);
+            if qso.qso_date >= today {
+                chases.extend(Chase::of(&qso));
+            }
         }
-        let worked = tracker.worked_set();
+        let worked = WorkedSet {
+            chases,
+            ..tracker.worked_set()
+        };
         *cache = Some(worked.clone());
         Ok(worked)
     }
@@ -1926,6 +1936,17 @@ impl Desk {
         }
     }
 
+    /// The names of parks and summits in the operator's own lists.
+    pub fn place_names(&self, references: BTreeSet<String>) -> BTreeMap<String, String> {
+        references
+            .into_iter()
+            .filter_map(|r| {
+                let name = self.logbook.place_name(&r).ok()??;
+                Some((r, name))
+            })
+            .collect()
+    }
+
     /// For each `(call, Hz, mode)`, whether it is a dupe at `at`, by the same
     /// rule as the entry line.
     pub fn dupes(
@@ -2091,6 +2112,67 @@ mod tests {
             Some("FN31")
         );
         assert!(desk.worked().unwrap().grids.contains("FN31"));
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_park_spot_follows_the_log_through_the_utc_day() {
+        use crate::bus::{mark_dupes, Bus};
+        use fathomlogger_ipc::{SpotNotice, SuitePeer};
+
+        let dir = scratch("park-spot");
+        let file = dir.join("log.sqlite");
+        std::fs::create_dir_all(&dir).unwrap();
+        SqliteLogbook::open(&file)
+            .unwrap()
+            .upsert_park(
+                &fathomlogger_core::ParkRef::parse("US-9998").unwrap(),
+                "Example Ridge",
+                "",
+            )
+            .unwrap();
+        let desk = Desk::open(&file).unwrap();
+        let now = now_ms();
+        let mut bus = Bus::new(true);
+        let hear = |bus: &mut Bus, freq_hz: u64, comment: &str| {
+            let spot = SpotNotice {
+                peer: SuitePeer::FathomCw,
+                snr: 0,
+                grid: String::new(),
+                event_id: String::new(),
+                call: "K1ABC".into(),
+                freq_hz,
+                mode: "CW".into(),
+                comment: comment.into(),
+                utc_ms: Some(now),
+            };
+            bus.apply(&SuiteEvent::Spot { spot }, now);
+            mark_dupes(bus, &desk);
+        };
+        let shown = |bus: &Bus| {
+            let row = &bus.view().spots[0];
+            let a = &row.activations[0];
+            (a.name.clone(), a.status, row.needs.clone())
+        };
+        hear(&mut bus, 14_025_000, "POTA US-9998");
+        let name = Some("Example Ridge".to_string());
+        assert_eq!(
+            shown(&bus),
+            (name.clone(), "new", vec!["new park".to_string()])
+        );
+
+        let mut typed = line("K1ABC");
+        typed.their_ref = "US-9998".into();
+        desk.log(&typed, true, utc_from_ms(now).unwrap()).unwrap();
+        assert!(bus.set_worked(desk.worked().unwrap(), now));
+        assert_eq!(shown(&bus), (name.clone(), "today", vec![]));
+        // The activator moves: one row, and it counts again on this band.
+        hear(&mut bus, 7_030_000, "US-9998");
+        assert_eq!(bus.view().spots.len(), 1);
+        assert_eq!(shown(&bus), (name, "elsewhere", vec![]));
+        hear(&mut bus, 7_030_000, "US-9998 QRT");
+        assert!(bus.view().spots.is_empty());
         drop(desk);
         let _ = std::fs::remove_dir_all(&dir);
     }

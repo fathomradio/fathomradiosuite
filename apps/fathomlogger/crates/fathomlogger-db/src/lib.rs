@@ -436,6 +436,17 @@ fn save_job(conn: &Connection, job: &SyncJob) -> Result<(), StoreError> {
 }
 
 impl LogbookStore for SqliteLogbook {
+    fn place_name(&self, reference: &str) -> Result<Option<String>, StoreError> {
+        let place = if let Ok(park) = ParkRef::parse(reference) {
+            self.park(&park)?
+        } else if let Ok(summit) = SummitRef::parse(reference) {
+            self.summit(&summit)?
+        } else {
+            None
+        };
+        Ok(place.map(|p| p.name).filter(|name| !name.is_empty()))
+    }
+
     fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
         insert(&self.conn, qso)
     }

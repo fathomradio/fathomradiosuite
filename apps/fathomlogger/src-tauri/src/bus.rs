@@ -11,7 +11,7 @@
 //! [`Bus`] is the state, kept free of sockets so it can be tested alone.
 //! [`run`] is the thread that feeds it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathomlogger_core::{mhz_string, Band, Countries, Heard, WorkedSet};
+use fathomlogger_core::{
+    mhz_string, utc_from_ms, Activation, Band, Countries, Heard, Mode, UtcDate, WorkedSet,
+};
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest,
     MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
@@ -123,6 +125,21 @@ pub struct SpotRow {
     /// What working it would add that the log does not have yet, such as
     /// "new grid". Empty when nothing is new or nothing is known.
     pub needs: Vec<String>,
+    /// The parks and summit the station says it is at.
+    pub activations: Vec<ActivationRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivationRow {
+    /// `POTA` or `SOTA`.
+    pub program: &'static str,
+    /// None when the spot named only the program.
+    pub reference: Option<String>,
+    /// From the operator's own park or summit list.
+    pub name: Option<String>,
+    /// `new`, `before`, `elsewhere`, `today` or `unknown`.
+    pub status: &'static str,
 }
 
 /// What the page asks the link to send.
@@ -179,6 +196,10 @@ pub struct Bus {
     cat_stale: bool,
     /// Reports not yet kept. [`keep_heard`] stores them.
     heard: Vec<Heard>,
+    /// Names of the parks and summits spotted so far.
+    names: BTreeMap<String, String>,
+    /// The UTC day the activations were last judged for.
+    day: Option<UtcDate>,
     /// Draft requests already shown, by client and request id.
     seen_drafts: VecDeque<(String, String)>,
 }
@@ -195,6 +216,8 @@ impl Bus {
             countries: None,
             cat_stale: false,
             heard: Vec::new(),
+            names: BTreeMap::new(),
+            day: None,
             seen_drafts: VecDeque::new(),
         }
     }
@@ -221,8 +244,10 @@ impl Bus {
             });
         }
         place(&mut spot, self.countries.as_deref());
-        self.spots.ingest(spot, &self.worked);
-        self.spots.keep_latest(MAX_SPOTS);
+        if !self.spots.close(&spot) {
+            self.spots.ingest(spot, &self.worked);
+            self.spots.keep_latest(MAX_SPOTS);
+        }
         self.refresh_spots(now);
     }
 
@@ -374,6 +399,7 @@ impl Bus {
                         call: heard.call,
                         freq_hz: heard.freq_hz,
                         mode: heard.mode,
+                        activations: Activation::in_comment(&spot.comment),
                         comment: spot.comment.clone(),
                         spotted_at_ms: heard.heard_at_ms,
                         dxcc: None,
@@ -381,7 +407,6 @@ impl Bus {
                         grid: heard.grid,
                         cqz: None,
                         iota: None,
-                        park: None,
                     },
                     now_ms,
                 );
@@ -406,6 +431,13 @@ impl Bus {
                         freq_hz: heard.freq_hz,
                         mhz: mhz_string(heard.freq_hz),
                         band: Band::from_hz(heard.freq_hz).map(|b| b.as_adif().to_string()),
+                        activations: self.activation_rows(
+                            &Activation::in_comment(&request.note),
+                            heard.call.as_str(),
+                            heard.freq_hz,
+                            heard.mode.as_ref(),
+                            day_of(now_ms),
+                        ),
                         mode: heard
                             .mode
                             .map_or(String::new(), |m| m.as_adif().to_string()),
@@ -431,9 +463,11 @@ impl Bus {
         self.view.drafts.retain(|d| d.id != id);
     }
 
-    /// Drop spots older than the window. True when any went.
+    /// Drop spots older than the window, and judge activations again on a new
+    /// UTC day. True when either happened.
     pub fn expire(&mut self, now_ms: i64) -> bool {
-        if self.spots.expire(now_ms) == 0 {
+        let new_day = self.day.is_some() && self.day != day_of(now_ms);
+        if self.spots.expire(now_ms) == 0 && !new_day {
             return false;
         }
         self.refresh_spots(now_ms);
@@ -481,8 +515,36 @@ impl Bus {
         }
     }
 
+    fn activation_rows(
+        &self,
+        activations: &[Activation],
+        call: &str,
+        freq_hz: u64,
+        mode: Option<&Mode>,
+        day: Option<UtcDate>,
+    ) -> Vec<ActivationRow> {
+        let Some(day) = day else {
+            return Vec::new();
+        };
+        let band = Band::from_hz(freq_hz);
+        activations
+            .iter()
+            .map(|a| ActivationRow {
+                program: a.program.as_sig(),
+                name: a
+                    .reference
+                    .as_ref()
+                    .and_then(|r| self.names.get(r))
+                    .cloned(),
+                status: a.status(&self.worked, call, band, mode, day).as_str(),
+                reference: a.reference.clone(),
+            })
+            .collect()
+    }
+
     fn refresh_spots(&mut self, now_ms: i64) {
         self.spots.expire(now_ms);
+        self.day = day_of(now_ms);
         let mut rows: Vec<SpotRow> = self
             .spots
             .spots()
@@ -504,12 +566,23 @@ impl Bus {
                 heard_ms: row.spot.spotted_at_ms,
                 dupe: false,
                 needs: row.needs.iter().map(|n| n.label().to_string()).collect(),
+                activations: self.activation_rows(
+                    &row.spot.activations,
+                    row.spot.call.as_str(),
+                    row.spot.freq_hz,
+                    row.spot.mode.as_ref(),
+                    self.day,
+                ),
             })
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.heard_ms));
         rows.truncate(MAX_SPOTS);
         self.view.spots = rows;
     }
+}
+
+fn day_of(now_ms: i64) -> Option<UtcDate> {
+    utc_from_ms(now_ms).ok().map(|now| now.0)
 }
 
 fn source_name(source: SpotSource) -> &'static str {
@@ -523,8 +596,26 @@ fn source_name(source: SpotSource) -> &'static str {
     }
 }
 
-/// Fill the spot rows' dupe flags from the logbook.
+/// Fill the spot rows' dupe flags and place names from the logbook.
 pub fn mark_dupes(bus: &mut Bus, desk: &Desk) {
+    let unnamed: BTreeSet<String> = bus
+        .view
+        .spots
+        .iter()
+        .flat_map(|s| &s.activations)
+        .filter_map(|a| a.reference.clone())
+        .filter(|r| !bus.names.contains_key(r))
+        .collect();
+    if !unnamed.is_empty() {
+        bus.names.extend(desk.place_names(unnamed));
+        for row in bus.view.spots.iter_mut().flat_map(|s| &mut s.activations) {
+            row.name = row
+                .reference
+                .as_ref()
+                .and_then(|r| bus.names.get(r))
+                .cloned();
+        }
+    }
     let spots: Vec<_> = bus
         .view
         .spots
@@ -792,7 +883,7 @@ mod tests {
                     grid: None,
                     cqz: None,
                     iota: None,
-                    park: None,
+                    activations: Vec::new(),
                 },
                 1_000,
             );

@@ -1,7 +1,7 @@
 //! Local, receive-only FathomCW cluster client.
 use fathomlogger_core::{
-    draft_from_spot, Band, Callsign, Draft, LogbookStore, Mode, Saved, SpotEvidence, UtcTime,
-    WorkedSet,
+    draft_from_spot, Activation, Band, Callsign, Draft, LogbookStore, Mode, Saved, SpotEvidence,
+    UtcTime, WorkedSet,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_spots::{Aggregator, Spot, SpotSource};
@@ -65,6 +65,7 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
             call: Callsign::parse(call).ok()?,
             freq_hz: hz,
             mode: Some(Mode::Cw),
+            activations: Activation::in_comment(&comment),
             comment,
             spotted_at_ms: at,
             dxcc: None,
@@ -72,7 +73,6 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
             grid: None,
             cqz: None,
             iota: None,
-            park: None,
         },
     ))
 }

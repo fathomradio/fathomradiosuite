@@ -44,6 +44,10 @@ pub trait LogbookStore: Send {
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Qso>, StoreError>;
     /// Every stored contact, oldest first, for export.
     fn contacts(&self) -> Result<Vec<Qso>, StoreError>;
+    /// The name of a park or summit in the operator's own lists.
+    fn place_name(&self, _reference: &str) -> Result<Option<String>, StoreError> {
+        Ok(None)
+    }
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError>;
     fn default_profile(&self) -> Result<Option<StationProfile>, StoreError>;
     /// User-defined field declarations from imported files, in the order first seen.
@@ -405,6 +409,10 @@ enum Job {
         id: QsoId,
         ack: Sender<Result<Vec<QsoRevision>, StoreError>>,
     },
+    PlaceName {
+        reference: String,
+        ack: Sender<Result<Option<String>, StoreError>>,
+    },
     Deleted {
         limit: usize,
         ack: Sender<Result<Vec<Qso>, StoreError>>,
@@ -532,6 +540,16 @@ impl LogbookHandle {
     pub fn deleted(&self, limit: usize) -> Result<Vec<Qso>, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::Deleted { limit, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::place_name`].
+    pub fn place_name(&self, reference: &str) -> Result<Option<String>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::PlaceName {
+            reference: reference.to_string(),
+            ack,
+        })?;
         recv(rx)
     }
 
@@ -729,6 +747,9 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::Revisions { id, ack } => {
                 let _ = ack.send(store.revisions(id));
+            }
+            Job::PlaceName { reference, ack } => {
+                let _ = ack.send(store.place_name(&reference));
             }
             Job::Deleted { limit, ack } => {
                 let _ = ack.send(store.deleted(limit));

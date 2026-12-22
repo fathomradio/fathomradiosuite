@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod activation;
 mod activity;
 mod adif_field;
 mod band;
@@ -36,6 +37,7 @@ mod time;
 mod was;
 mod worked;
 
+pub use activation::{says_qrt, Activation, ActivationStatus, Chase, Program};
 pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
 pub use adif_field::{app_field, AdifField, UserDef};
 pub use band::Band;

@@ -38,7 +38,7 @@ test("spot selection stays inside the list", () => {
 
 test("new arrivals cannot redirect a selected spot", () => {
   const spot = { call: "K1ABC", freqHz: 7024000, heardMs: 100, mode: "CW", band: "40m",
-    mhz: "7.024", sources: ["suite"], reporter: "W1AMXY", comment: "", dupe: false, needs: [] }
+    mhz: "7.024", sources: ["suite"], reporter: "W1AMXY", comment: "", dupe: false, needs: [], activations: [] }
   const selected = spotKey(spot)
   const newer = { ...spot, heardMs: 200 }
   assert.equal([newer, spot].findIndex(s => spotKey(s) === selected), 1)
@@ -47,7 +47,7 @@ test("new arrivals cannot redirect a selected spot", () => {
 })
 
 test("a contact from another app opens once, however often the view repeats it", () => {
-  const spot = { call: "K1ABC", freqHz: 7_030_100, mhz: "7.0301", band: "40M", mode: "CW", sources: ["suite"], reporter: "fathomcw", comment: "", heardMs: 1, dupe: false, needs: [] }
+  const spot = { call: "K1ABC", freqHz: 7_030_100, mhz: "7.0301", band: "40M", mode: "CW", sources: ["suite"], reporter: "fathomcw", comment: "", heardMs: 1, dupe: false, needs: [], activations: [] }
   const seen = new Set<string>()
   const one = { id: "fathomcw/1", spot }
   assert.deepEqual(newDrafts([one], seen), [one])

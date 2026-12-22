@@ -80,6 +80,7 @@ import {
 } from "./messages.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
 import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
@@ -179,6 +180,7 @@ export function App({ backend }: { backend: Backend }) {
   const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
   const [spotBand, setSpotBand] = useState("")
   const [spotMode, setSpotMode] = useState("")
+  const [spotShow, setSpotShow] = useState<Show>("all")
   const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
   const dialBand = bandOf(rigDial(bus)?.freqHz)
   // The band map shows one band. It starts on the radio's and follows it to a new one.
@@ -187,10 +189,10 @@ export function App({ backend }: { backend: Backend }) {
   }, [bandMap, dialBand])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
   const spots = useMemo(() => {
-    const shown = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode))
+    const shown = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
-  }, [bus.spots, spotBand, spotMode, bandMap, mapOpen, mapBand])
+  }, [bus.spots, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
@@ -986,6 +988,9 @@ export function App({ backend }: { backend: Backend }) {
                   <option value="">All modes</option>
                   {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(Boolean).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
+                <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => setSpotShow(e.target.value as Show)}>
+                  {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
                 <Button variant={bandMap ? "outline" : "ghost"} size="sm" aria-pressed={bandMap} onClick={() => {
                   localStorage.setItem(SPOT_VIEW_KEY, bandMap ? "list" : "band")
                   setBandMap(!bandMap)
@@ -1002,7 +1007,7 @@ export function App({ backend }: { backend: Backend }) {
               </div>
               {bandMap
                 ? <BandMap spots={spots} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
-                : <SpotPane spots={spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+                : <SpotPane spots={spots} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
@@ -1538,18 +1543,21 @@ function ClusterSettings({ backend, cluster }: { backend: Backend; cluster: stri
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
 function SpotPane({
   spots,
+  myRef,
   selected,
   onSelect,
   onQsy,
 }: {
   spots: SpotRow[]
+  /** This station's own park or summit. */
+  myRef: string
   selected: number
   onSelect: (i: number) => void
   onQsy: (spot: SpotRow) => void
 }) {
   return (
-    <section aria-label="Spots" className="flex w-[30rem] min-h-0 flex-col border-l border-line">
-      <h2 className="border-b border-line px-3 py-1 text-xs font-medium text-muted">Spots</h2>
+    <section aria-label="Spots" className="flex w-[38rem] max-w-full min-h-0 flex-col border-l border-line">
+      <h2 className="border-b border-line px-2 py-1 text-xs font-medium text-muted">Spots</h2>
       {spots.length === 0 ? (
         <p className="px-3 py-6 text-sm text-muted">No spots yet.</p>
       ) : (
@@ -1557,8 +1565,8 @@ function SpotPane({
           <table role="grid" aria-label="Spot list" className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
               <tr>
-                {["Call", "MHz", "Mode", "Needed", "Source", "Comment"].map((h) => (
-                  <th key={h} scope="col" className="px-3 py-1 font-medium">
+                {["Call", "MHz", "Mode", "Needed", "Park or summit", "Source", "Comment"].map((h) => (
+                  <th key={h} scope="col" className="px-2 py-1 font-medium">
                     {h}
                   </th>
                 ))}
@@ -1573,20 +1581,30 @@ function SpotPane({
                   onDoubleClick={() => onQsy(s)}
                   className={cn("border-t border-line", i === selected && "bg-wash", s.dupe && "text-muted")}
                 >
-                  <td className={cn("px-3 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}</td>
-                  <td className="px-3 py-1 font-mono">{s.mhz}</td>
-                  <td className="px-3 py-1 font-mono">{s.mode}</td>
-                  <td className="px-3 py-1 text-xs">
+                  <td className={cn("px-2 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}</td>
+                  <td className="px-2 py-1 font-mono">{s.mhz}</td>
+                  <td className="px-2 py-1 font-mono">{s.mode}</td>
+                  <td className="px-2 py-1 text-xs">
                     {s.needs.map((n) => (
-                      <span key={n} className="mr-1 rounded border border-line px-1">
+                      <span key={n} className="mr-1 whitespace-nowrap rounded border border-line px-1">
                         {n}
                       </span>
                     ))}
                   </td>
-                  <td className="px-3 py-1 text-xs" title={`Heard by ${s.reporter}`}>
+                  <td className="min-w-44 px-2 py-1 text-xs">
+                    {s.activations.map((a) => (
+                      <div key={`${a.program}${a.reference}`}>
+                        <span className="whitespace-nowrap font-mono">{a.reference ?? a.program}</span>
+                        {a.name && ` ${a.name}`}
+                        {activationNote(a) && <span className="text-muted"> · {activationNote(a)}</span>}
+                      </div>
+                    ))}
+                    {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
+                  </td>
+                  <td className="px-2 py-1 text-xs" title={`Heard by ${s.reporter}`}>
                     {s.sources.join(" ")}
                   </td>
-                  <td className="px-3 py-1">{s.comment}</td>
+                  <td className="px-2 py-1">{s.comment}</td>
                 </tr>
               ))}
             </tbody>

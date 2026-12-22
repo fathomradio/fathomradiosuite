@@ -164,6 +164,7 @@ struct Slots {
     iota: BTreeMap<String, Mark>,
     hunter_parks: BTreeMap<String, Mark>,
     activator_parks: BTreeMap<String, Mark>,
+    chased_summits: BTreeMap<String, Mark>,
 }
 
 impl Slots {
@@ -223,6 +224,9 @@ impl Slots {
                 for park in pota.my_parks {
                     mark(&mut self.activator_parks, park.as_str().to_string(), none);
                 }
+            }
+            if let Some(summit) = activity.sota.and_then(|s| s.their_summit) {
+                mark(&mut self.chased_summits, summit.as_str().to_string(), none);
             }
         }
     }
@@ -390,6 +394,8 @@ impl AwardTracker {
             zones: all.zones.keys().copied().collect(),
             iota: all.iota.keys().cloned().collect(),
             parks: all.hunter_parks.keys().cloned().collect(),
+            summits: all.chased_summits.keys().cloned().collect(),
+            chases: Default::default(),
         }
     }
 }
