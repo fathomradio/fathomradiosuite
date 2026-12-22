@@ -113,7 +113,7 @@ Decided on 2026-12-22:
 - **Permissions.** Every paired device starts as view only. The operator can grant tuning to each code-paired device separately. Remote transmit is not built, with one exception: the operator can allow a code-paired device to send CW from a listener's page ([fathomcw#171](https://github.com/fathomradio/fathomcw/issues/171)).
 - **Rotator and tracking.** The station owns the rotator and receiver tuning. An app asks for a short tracking lease that the operator approves. The lease ends on any lost link, stale reading or local stop, and never resumes by itself.
 
-Done: `fathom-stationd --panel` serves a [view-only page](station-api.md#station-panel) on this computer with the radio, transmit state, audio, clock and connected apps, and saves the redacted report. Still open: setting up radios and profiles in it, pending contacts and backup health from the apps, and pairing.
+Done: `fathom-stationd --panel` serves a [view-only page](station-api.md#station-panel) on this computer with the radio, transmit state, audio, clock and connected apps, and saves the redacted report. Still open: setting up radios and profiles in it, pending contacts and backup health from the apps, and pairing. The [pairing and gateway design](gateway-design.md) was reviewed on 2026-12-22 and can be built. The gateway is an option of `fathom-stationd`.
 
 In one panel, select a rig and see audio routing, active clients, pending QSOs and last backup. Unplug CAT and verify that stale values stop filling entries. A support bundle must omit tokens, private logs and precise locations by default.
 
@@ -165,7 +165,7 @@ Begin with read-only mobile status. Preserve local authority on loss of the remo
 
 **Remote Station (Wave 10).** The operator provides connectivity to the shack. Document NetBird and Tailscale as examples, alongside WireGuard, ZeroTier or an existing private routed network. Fathom does not configure the VPN or require a specific provider, public port forwarding, Fathom relay, subscription or cloud account. Support a saved private address or hostname without relying on broadcast discovery.
 
-Both modes use the Wave 6 device registry, authenticated encrypted sessions and versioned application messages. Keep network access off by default. Only the optional gateway may listen on an explicitly selected private interface and address after design review. If that interface disappears, stop serving it and never fall back to a wildcard address. Keep stationd, raw CAT and PTT, rigctld, modem host ports and internal IPC local.
+Both modes use the Wave 6 device registry, authenticated encrypted sessions and versioned application messages. Keep network access off by default. Only the optional gateway may listen on an explicitly selected private interface and address after design review. If that interface disappears, stop serving it and never fall back to a wildcard address. Keep the station's own API, raw CAT and PTT, rigctld, modem host ports and internal IPC local.
 
 1. **Pair.** The local operator approves an expiring invitation, verifies the device fingerprint and grants a named user access to specific stations. Network membership alone grants nothing. Audit grants, commands and revocation. Reject revoked devices even after reconnect.
 2. **Observe.** Start with a read-only browser and mobile dashboard. Show station health, latency, audio freshness and connection state. Authorize receive audio, spectrum and waterfall streams separately from log access.
