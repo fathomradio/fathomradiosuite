@@ -39,7 +39,7 @@ crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-modes    catalog, RTTY, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -78,7 +78,7 @@ cargo run -p fathomdigital-cli -- listen --stream
 
 The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). Any address that is not loopback is refused.
 
-`send` transmits one message and ends. It is the only command that keys a radio.
+`send` transmits one message and ends. It is the only command that keys a radio itself. `mail send` and `mail ack` ask a TNC to.
 
 ```bash
 cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output default
@@ -113,6 +113,24 @@ frames 8, duplicates 1, unreadable 1, dropped 0
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 
 Add `--publish` to send each APRS position, including Mic-E, to `fathom-stationd` (default `127.0.0.1:7311`) as a station API 1.3 `map_observation` on the `aprs` layer, for FathomMap. Each station is one map item, keyed by its source address, so a new beacon replaces the last. Duplicates, status reports and messages are not sent. With no station running, the monitor says so and carries on. Publishing goes to the station only; nothing is ever written to the TNC.
+
+### Packet mail
+
+`mail` keeps APRS messages in a local inbox and outbox. Queueing, listing and listening work offline and send nothing.
+
+```bash
+cargo run -p fathomdigital-cli -- mail queue N0CALL-7 "hello from the hill"
+cargo run -p fathomdigital-cli -- mail list
+cargo run -p fathomdigital-cli -- mail listen --call N0CALL-1
+cargo run -p fathomdigital-cli -- mail send 1 --call N0CALL-1 --kiss 127.0.0.1:8302
+cargo run -p fathomdigital-cli -- mail ack 1 --kiss 127.0.0.1:8302
+```
+
+- `send` and `ack` hand one frame to the KISS TNC you name on loopback, and the TNC transmits it. Nothing is sent again or acknowledged by itself. Run `send` again to repeat a message.
+- An outgoing message is queued, sent, acknowledged, expired after ten minutes with no answer, or failed. If a command is killed while handing a message over, the list says it may have gone out.
+- A message that is heard again stays one message in the inbox.
+- There is no digipeater path unless you add `--path`, and nothing is forwarded to the internet.
+- Messages are kept in `fathomdigital/mail.json` in your user data folder. Choose another file with `--file`.
 
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
 

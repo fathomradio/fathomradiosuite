@@ -10,12 +10,14 @@
 //!   2000.
 //!
 //! Nothing here sends. There is no encoder on the receive path, no
-//! digipeating and no gating. [`kiss::encode`] and [`ax25::Frame::encode`]
-//! exist to build test fixtures.
+//! digipeating and no gating. [`mailbox`] keeps messages and builds the frame
+//! for one when the operator sends it. [`kiss::encode`] and
+//! [`ax25::Frame::encode`] put that frame, and test fixtures, into bytes.
 
 pub mod aprs;
 pub mod ax25;
 pub mod kiss;
+pub mod mailbox;
 
 use std::collections::VecDeque;
 

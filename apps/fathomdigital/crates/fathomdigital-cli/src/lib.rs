@@ -5,12 +5,15 @@
 //! write keyboard modes in WAV files. `fathomdigital listen` decodes live audio
 //! from a sound device or a receive stream. `fathomdigital packet` monitors APRS and
 //! AX.25 from a KISS file or TNC, receive only. `fathomdigital send`
-//! transmits one message and is the only command that keys a radio.
+//! transmits one keyboard-mode message and is the only command that keys a
+//! radio. `fathomdigital mail` keeps APRS messages, and hands one to a TNC when
+//! the operator says so.
 
 #![forbid(unsafe_code)]
 
 pub mod keyboard;
 pub mod listen;
+pub mod mail;
 pub mod packet;
 pub mod send;
 
@@ -36,6 +39,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "devices" => Some(listen::devices),
         "encode" => Some(keyboard::encode),
         "listen" => Some(listen::listen),
+        "mail" => Some(mail::run),
         "packet" => Some(packet::run),
         "send" => Some(send::send),
         _ => None,
@@ -49,10 +53,11 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
+                usage_lines(mail::USAGE),
                 usage_lines(send::USAGE),
                 keyboard::MODE_USAGE
             ),

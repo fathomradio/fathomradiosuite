@@ -70,7 +70,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `transmit` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -147,7 +147,13 @@ Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says w
 
 Mic-E reports are decoded from the destination address and information field together: latitude, message bits, hemisphere and longitude offset from the destination, then longitude, speed, course and symbol. A mix of standard and custom message bits reads as `Unknown`. Objects, items, raw NMEA and third-party traffic are named and left undecoded, so the station is still listed without a position. An ambiguous position is reported at the centre of the area it names, with `precision_m` half its side. `Receiver` marks a copy of the same source, destination and information heard within 30 s as a duplicate, which is how a digipeated copy shows. With `--publish`, `packet::map_notice` turns each non-duplicate position into a `MapNotice` with ID `aprs:<source>`, the reported coordinates, `precision_m` as kilometres, and the reception time when the frame came from a live TNC. A file has no reception time, so none is sent.
 
-Nothing on this path writes to the TNC. `kiss::encode` and `Frame::encode` exist only to build fixtures. The CLI's `packet --kiss` refuses a non-loopback address through `TncEndpoint`. Transmission, digipeating, APRS-IS and position sharing are separate, opt-in features that do not exist yet.
+Nothing on this path writes to the TNC. The CLI's `packet --kiss` refuses a non-loopback address through `TncEndpoint`. Digipeating, APRS-IS and position sharing are separate, opt-in features that do not exist yet.
+
+### Messages
+
+`packet::mailbox` holds the inbox and outbox. It keeps records and builds frames, and never sends. An outgoing message moves from `queued` to `sending`, `sent` and `acknowledged`, or to `expired` or `failed`. An answer counts only from the addressee, to the call the message was sent under, quoting its number. A late acknowledgement still counts.
+
+The CLI's `mail` saves `sending` before the first byte leaves and `sent` after the last, so a message that was cut off never looks unsent. Every change is a read and a write of the file under a lock, and the new file replaces the old one whole. One operator command hands over one frame. There are no automatic repeats or acknowledgements, because each would be a transmission nobody started.
 
 ## FEC
 

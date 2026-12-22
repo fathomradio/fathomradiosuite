@@ -258,6 +258,7 @@ dependencies = [
  "fathomdigital-rig",
  "fathomdigital-server",
  "hound",
+ "serde_json",
 ]
 
 [[package]]
@@ -293,6 +294,8 @@ dependencies = [
  "fathomdigital-core",
  "fathomdigital-fec",
  "hound",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
