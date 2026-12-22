@@ -23,8 +23,8 @@ use clap::{Parser, Subcommand};
 use fathom_core::{
     analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline,
     write_wav, Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger,
-    DialChoice, DialReference, MasterList, Monitor, MonitorConfig, QualityUpdate, SampleLayout,
-    Sideband, Spot, Tune,
+    DialChoice, DialReference, IqImbalance, MasterList, Monitor, MonitorConfig, QualityUpdate,
+    SampleLayout, Sideband, Spot, Tune,
 };
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
@@ -131,6 +131,9 @@ struct ServeArgs {
     /// Impulse noise blanker: off, low, medium, high. Default off.
     #[arg(long)]
     noise_blanker: Option<String>,
+    /// Correct gain and phase mismatch between I and Q, for `rtl_tcp`. Default off.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    iq_balance: Option<bool>,
     /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
     #[arg(long)]
     squelch_db: Option<f32>,
@@ -356,6 +359,9 @@ struct AppState {
     audio_rate: Mutex<Option<u32>>,
     sensitivity: Mutex<f32>,
     noise_blanker: Mutex<BlankerLevel>,
+    iq_balance: Mutex<bool>,
+    /// What the decoder last measured of the I/Q input; `None` for real audio.
+    iq_imbalance: Mutex<Option<IqImbalance>>,
     squelch_db: Mutex<Option<f32>>,
     /// Decoder threads asked for; 0 picks the default.
     decode_workers: usize,
@@ -538,6 +544,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 rtl_ppm,
                 sensitivity,
                 noise_blanker,
+                iq_balance,
                 squelch_db,
                 decode_workers,
                 audio_rate,
@@ -587,6 +594,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     rtl_ppm,
                     sensitivity,
                     noise_blanker,
+                    iq_balance,
                     squelch_db,
                     decode_workers,
                     audio_rate,
@@ -782,6 +790,8 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         audio_rate: Mutex::new(args.audio_rate),
         sensitivity: Mutex::new(args.sensitivity),
         noise_blanker: Mutex::new(args.noise_blanker),
+        iq_balance: Mutex::new(args.iq_balance),
+        iq_imbalance: Mutex::new(None),
         squelch_db: Mutex::new(args.squelch_db),
         decode_workers: args.decode_workers,
         decoder_threads: AtomicUsize::new(0),
@@ -1039,6 +1049,7 @@ fn decode_live(
     }
     monitor.set_sensitivity(*state.sensitivity.lock());
     monitor.set_noise_blanker(*state.noise_blanker.lock());
+    monitor.set_iq_balance(*state.iq_balance.lock());
     // Squelched carriers are not read again until a re-test, so channels
     // nobody sees cost no decoding time.
     monitor.set_squelch_db(squelch_now(state));
@@ -1063,6 +1074,11 @@ fn decode_live(
         channels = update.channels.len();
         publish_live(state, update);
     }
+    *state.iq_imbalance.lock() = if complex {
+        monitor.iq_imbalance()
+    } else {
+        None
+    };
     queue.note_decode(samples, started.elapsed(), channels);
     state
         .decoder_threads
@@ -1534,12 +1550,26 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         },
         "lastSampleAgeMs": sample_age_ms(&state),
         "decoder": decoder_value(&state),
+        "iqBalance": iq_balance_value(&state),
         "memory": memory_value(),
         "rigctld": state.rigctld.status(),
         "pskReporter": state.psk.status(),
         "pskGrid": *state.psk_grid.lock(),
         "pskAntenna": *state.psk_antenna.lock(),
     }))
+}
+
+/// The I/Q balance setting and what the input measures before correction.
+/// Null for real audio, which has no Q channel.
+fn iq_balance_value(state: &AppState) -> Value {
+    let Some(measured) = *state.iq_imbalance.lock() else {
+        return Value::Null;
+    };
+    json!({
+        "on": *state.iq_balance.lock(),
+        "rejectionDb": measured.image_rejection_db,
+        "correcting": measured.correcting,
+    })
 }
 
 /// Resident memory in MB, now and at its peak. Null where the system does
@@ -2458,6 +2488,8 @@ struct ListenerBody {
     sensitivity: Option<f32>,
     #[serde(rename = "noiseBlanker")]
     noise_blanker: Option<String>,
+    #[serde(rename = "iqBalance")]
+    iq_balance: Option<bool>,
     #[serde(rename = "squelchDb")]
     squelch_db: Option<f32>,
     #[serde(rename = "clearSquelch")]
@@ -2491,6 +2523,9 @@ async fn set_listener(
     }
     if let Some(level) = body.noise_blanker.as_deref().and_then(BlankerLevel::parse) {
         *state.noise_blanker.lock() = level;
+    }
+    if let Some(on) = body.iq_balance {
+        *state.iq_balance.lock() = on;
     }
     if body.clear_squelch == Some(true) {
         *state.squelch_db.lock() = None;
@@ -2554,6 +2589,7 @@ async fn set_listener(
         "pskReporter": state.psk.status(),
         "sensitivity": *state.sensitivity.lock(),
         "noiseBlanker": state.noise_blanker.lock().label(),
+        "iqBalance": *state.iq_balance.lock(),
         "squelchDb": *state.squelch_db.lock(),
         "audioRate": *state.audio_rate.lock(),
         "rtl": {

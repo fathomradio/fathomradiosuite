@@ -4,7 +4,7 @@
 import type { LiveCounters } from "./squelch.ts"
 import type { ShellDiagnostics } from "./spot-feed.ts"
 import { rendererLine, type RendererStatus } from "@fathom/waterfall"
-import { listenerDiagnostics, type ListenerHealth } from "./listener-health.ts"
+import { iqBalanceLine, listenerDiagnostics, type ListenerHealth } from "./listener-health.ts"
 
 export type PageDiagnostics = {
   live: boolean
@@ -12,6 +12,8 @@ export type PageDiagnostics = {
   sampleRate: number | null
   squelchDb: number
   sensitivity: number
+  /** The I/Q balance setting. Left out for audio input. */
+  iqBalance?: boolean
   pitchHz: number
   sideband: string
   dialReference: string
@@ -50,6 +52,7 @@ export function diagnosticsText(
   lines.push(`  channels followed: ${c ? c.heard : "?"}, shown above squelch: ${c ? c.shown : "?"}`)
   lines.push(`  characters printed: ${c ? c.chars : "?"}, spots waiting for copies: ${c ? c.unconfirmed : "?"}`)
   lines.push(`  input level: ${c?.levelDbfs == null ? "?" : `${fixed(c.levelDbfs, 1)} dBFS`}`)
+  if (page.iqBalance !== undefined) lines.push(`  ${iqBalanceLine(page.iqBalance, c?.iq)}`)
   lines.push(`  squelch: ${page.squelchDb > 0 ? `${page.squelchDb} dB` : "off"}, sensitivity ${fixed(page.sensitivity, 1)}`)
   lines.push(`  tune: dial ${fixed(page.dialKhz, 3)} kHz, pitch ${page.pitchHz} Hz, ${page.sideband}, dial reads ${page.dialReference}`)
   lines.push(`  frame cap: ${page.maxFps > 0 ? `${page.maxFps} fps` : "match display"}`)

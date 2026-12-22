@@ -219,6 +219,9 @@ export default function App() {
   const dialMapRef = useRef(dialMap)
   useSyncRef(dialMapRef, dialMap)
   const [calTrueKhz, setCalTrueKhz] = useState("")
+  const [iqBalance, setIqBalance] = useState(initialSettings.iqBalance)
+  const iqBalanceRef = useRef(iqBalance)
+  useSyncRef(iqBalanceRef, iqBalance)
   const noiseBlankerRef = useRef(noiseBlanker)
   useSyncRef(noiseBlankerRef, noiseBlanker)
   const sensitivityRef = useRef(sensitivity)
@@ -670,12 +673,12 @@ export default function App() {
       const savedDial = catConnected ? previous.dialKhz : dialKhz
       localStorage.setItem(
         SETTINGS_KEY,
-        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, pitchFromRadio }),
+        writeSettings({ dialKhz: savedDial, pitchHz, sideband, dialReference, copies, noiseBlanker, iqBalance, transverterKhz, ppm, pitchFromRadio }),
       )
     } catch {
       // Private mode can reject storage. The page still works for this visit.
     }
-  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, transverterKhz, ppm, catConnected, pitchFromRadio])
+  }, [dialKhz, pitchHz, sideband, dialReference, copies, noiseBlanker, iqBalance, transverterKhz, ppm, catConnected, pitchFromRadio])
 
   /** What the live decoder did since the input started, for Diagnostics and SKIMMER/SETT. */
   const decodeStats = useRef<LiveCounters>({ heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() })
@@ -707,6 +710,7 @@ export default function App() {
             sampleRate: analysis?.sampleRate || null,
             squelchDb: liveSquelchRef.current,
             sensitivity,
+            ...(inputFormatRef.current.iq ? { iqBalance: iqBalanceRef.current } : {}),
             pitchHz,
             sideband: inUse.sideband,
             dialReference: inUse.dialReference,
@@ -924,6 +928,10 @@ export default function App() {
     const msg: LiveIn = { kind: "blanker", level: noiseBlanker }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [noiseBlanker])
+  useEffect(() => {
+    const msg: LiveIn = { kind: "iqBalance", on: iqBalance }
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+  }, [iqBalance])
   const liveChannels = useRef<Analysis["channels"]>([])
   const squelchState = useRef<SquelchState>(new Map())
   const liveSquelchRef = useRef(prefs.liveSquelchDb)
@@ -1138,7 +1146,7 @@ export default function App() {
         file,
         rawRate,
         named ?? dialKhz,
-        { pitchHz, sideband, dialReference, copies, masterCopies: 1, masterText },
+        { pitchHz, sideband, dialReference, copies, masterCopies: 1, masterText, iqBalance },
         watchCopy(file.name),
         (audio) => {
           if (token === requestRef.current) setPlayer(new RecordingPlayer(audio))
@@ -1264,6 +1272,7 @@ export default function App() {
           copies,
           iq,
           swapIq: swap,
+          iqBalance: iqBalanceRef.current,
           display: displayOf(viewRef.current),
           snrBand: snrBandRef.current,
           maxFps: maxFpsRef.current,
@@ -1285,6 +1294,7 @@ export default function App() {
         const { shown, heard } = squelchChannels(msg.channels, liveSquelchRef.current, squelchState.current)
         liveChannels.current = shown
         noteDecode(heard, shown, msg.levelDbfs)
+        decodeStats.current.iq = msg.iq ?? null
         // The desktop app's telnet port. Repeats are dropped in the shell.
         decodeStats.current.unconfirmed += msg.spots.filter((spot) => !spot.confirmed).length
         if (shell) void publishSpots(keepSpotsRef.current(msg.spots))
@@ -4548,6 +4558,21 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+              </Field>
+              <Field label="I/Q balance" hint="I/Q input and I/Q recordings only. Measures the gain and phase mismatch between I and Q and corrects it, so a strong station leaves less of a mirror image on the other side of the centre. Diagnostics shows the measured image rejection.">
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    aria-label="I/Q balance"
+                    checked={iqBalance}
+                    onChange={(event) => {
+                      const on = event.target.checked
+                      setIqBalance(on)
+                      if (listener) void postListener({ iqBalance: on })
+                    }}
+                  />
+                  Reduce mirror images
+                </label>
               </Field>
               <Field
                 label="Decode audio from / to (Hz, 0 = all)"

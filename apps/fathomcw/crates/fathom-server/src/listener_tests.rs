@@ -268,6 +268,8 @@ fn test_state_auth(auth_required: bool, api_token: Option<String>) -> Arc<AppSta
         audio_rate: Mutex::new(None),
         sensitivity: Mutex::new(1.0),
         noise_blanker: Mutex::new(BlankerLevel::Off),
+        iq_balance: Mutex::new(false),
+        iq_imbalance: Mutex::new(None),
         squelch_db: Mutex::new(None),
         decode_workers: 1,
         decoder_threads: AtomicUsize::new(0),
@@ -650,6 +652,65 @@ async fn health_reports_source_audio_cat_and_telnet() {
         assert!(value["memory"]["peakRssMb"].as_f64().unwrap() > 0.0);
     }
     assert_eq!(value["decoder"]["load"], 0.25);
+}
+
+/// The setting reaches the running decoder, and health shows what the I/Q
+/// input measured before any correction. Real audio reports nothing.
+#[tokio::test]
+async fn iq_balance_is_set_while_running_and_reported() {
+    async fn body(state: &Arc<AppState>, request: Request<Body>) -> Value {
+        let response = router(Arc::clone(state), PathBuf::from("web/dist"))
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&to_bytes(response.into_body(), 64 * 1024).await.unwrap()).unwrap()
+    }
+    let health = || {
+        Request::builder()
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let state = test_state();
+    assert_eq!(body(&state, health()).await["iqBalance"], Value::Null);
+
+    // A tone 5 kHz up, with Q 1 dB low and 4 degrees out.
+    let rate = 48_000_u32;
+    let (gain, skew) = (10f32.powf(-1.0 / 20.0), 4f32.to_radians());
+    let (i, q): (Vec<f32>, Vec<f32>) = (0..rate * 2)
+        .map(|n| {
+            let t = std::f32::consts::TAU * 5_000.0 * n as f32 / rate as f32;
+            (0.3 * t.cos(), 0.3 * gain * (t + skew).sin())
+        })
+        .unzip();
+    let mut monitor = Monitor::new(live_config(&state, rate, true));
+    let queue = LiveQueue::new(rate, live::MAX_BEHIND_SEC);
+    let mut feed = |state: &AppState| {
+        for (i, q) in i.chunks(24_000).zip(q.chunks(24_000)) {
+            queue.push_iq(heard_now(state, true), i, q);
+            let taken = queue.take(Duration::from_millis(10)).expect("queued I/Q");
+            decode_live(state, &queue, &mut monitor, taken, true);
+        }
+    };
+    feed(&state);
+    let off = body(&state, health()).await["iqBalance"].clone();
+    assert_eq!(off["on"], false);
+    assert_eq!(off["correcting"], false);
+    let rejection = off["rejectionDb"].as_f64().unwrap();
+    assert!((20.0..30.0).contains(&rejection), "{rejection}");
+
+    let set = Request::builder()
+        .method("POST")
+        .uri("/api/listener")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"iqBalance":true}"#))
+        .unwrap();
+    assert_eq!(body(&state, set).await["iqBalance"], true);
+    feed(&state);
+    let on = body(&state, health()).await["iqBalance"].clone();
+    assert_eq!(on["on"], true);
+    assert_eq!(on["correcting"], true);
 }
 
 #[tokio::test]

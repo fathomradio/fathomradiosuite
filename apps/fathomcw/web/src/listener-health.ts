@@ -20,6 +20,8 @@ export type ListenerHealth = {
     blockMsAvg?: number
     blockMsPeak?: number
   } | null
+  /** I/Q input only: the balance setting and the rejection before correction. */
+  iqBalance?: { on?: boolean; rejectionDb?: number | null; correcting?: boolean } | null
   memory?: { rssMb?: number; peakRssMb?: number } | null
   telnet?: { address?: string; clients?: number; stopped?: boolean }
 }
@@ -87,6 +89,13 @@ export function inputStoppedBanner(health: ListenerHealth | null, source = ""): 
 const fixed = (value: number | null | undefined, digits: number) =>
   typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "?"
 
+/** One line on the I/Q input's mirror images. The rejection is what the input measures before any correction. */
+export function iqBalanceLine(on: boolean, iq: { rejectionDb: number | null; correcting: boolean } | null | undefined): string {
+  const measured = iq?.rejectionDb == null ? "not measured yet" : `${fixed(iq.rejectionDb, 1)} dB before correction`
+  const state = !on ? "off" : iq?.correcting ? "on, correcting" : "on, not correcting"
+  return `I/Q balance: ${state}. Image rejection ${measured}`
+}
+
 /** The Diagnostics lines for a listener page, in place of the browser decoder's. */
 export function listenerDiagnostics(health: ListenerHealth | null): string[] {
   if (!health) return ["Listener", "  not answering"]
@@ -104,6 +113,8 @@ export function listenerDiagnostics(health: ListenerHealth | null): string[] {
   } else {
     lines.push("  decoder: not running")
   }
+  const iq = health.iqBalance
+  if (iq) lines.push(`  ${iqBalanceLine(iq.on === true, { rejectionDb: iq.rejectionDb ?? null, correcting: iq.correcting === true })}`)
   if (health.memory) lines.push(`  memory: ${fixed(health.memory.rssMb, 1)} MB, peak ${fixed(health.memory.peakRssMb, 1)} MB`)
   const cat = health.cat
   if (cat) {

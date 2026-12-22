@@ -46,6 +46,9 @@ pub struct FileConfig {
     /// Impulse noise blanker: off, low, medium, high.
     #[serde(alias = "noise-blanker")]
     pub noise_blanker: Option<String>,
+    /// Correct gain and phase mismatch between I and Q.
+    #[serde(alias = "iq-balance")]
+    pub iq_balance: Option<bool>,
     #[serde(alias = "squelch-db")]
     pub squelch_db: Option<f32>,
     /// Decoder threads. 0 or absent: one per core less one.
@@ -112,6 +115,7 @@ pub struct ServeOverrides {
     pub rtl_ppm: Option<i32>,
     pub sensitivity: Option<f32>,
     pub noise_blanker: Option<String>,
+    pub iq_balance: Option<bool>,
     pub squelch_db: Option<f32>,
     pub decode_workers: Option<usize>,
     pub audio_rate: Option<u32>,
@@ -168,6 +172,7 @@ pub struct ServeSettings {
     pub rtl_ppm: i32,
     pub sensitivity: f32,
     pub noise_blanker: fathom_core::BlankerLevel,
+    pub iq_balance: bool,
     pub squelch_db: Option<f32>,
     /// Decoder threads; 0 picks one per core less one.
     pub decode_workers: usize,
@@ -220,6 +225,7 @@ impl ServeSettings {
             rtl_ppm: 0,
             sensitivity: 1.0,
             noise_blanker: fathom_core::BlankerLevel::Off,
+            iq_balance: false,
             squelch_db: Some(DEFAULT_SQUELCH_DB),
             decode_workers: 0,
             audio_rate: None,
@@ -333,6 +339,10 @@ pub fn resolve(
             Some(text) => fathom_core::BlankerLevel::parse(text)
                 .ok_or_else(|| format!("noise_blanker {text:?}: use off, low, medium, or high"))?,
         },
+        iq_balance: cli
+            .iq_balance
+            .or(file.iq_balance)
+            .unwrap_or(base.iq_balance),
         squelch_db: cli.squelch_db.or(file.squelch_db).or(base.squelch_db),
         decode_workers: cli
             .decode_workers

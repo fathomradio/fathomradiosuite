@@ -59,6 +59,8 @@ export type LiveCounters = {
   /** Spots decoded and not yet confirmed. */
   unconfirmed: number
   levelDbfs: number | null
+  /** I/Q input only: image rejection before correction, dB, and whether it is being corrected. */
+  iq?: { rejectionDb: number | null; correcting: boolean } | null
   /** Text length last counted per channel. */
   lengths: Map<number, number>
 }

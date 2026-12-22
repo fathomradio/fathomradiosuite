@@ -96,6 +96,8 @@ export type DecodeTune = {
   copies: number
   masterCopies: number
   masterText: string
+  /** Correct gain and phase mismatch in an I/Q recording before decoding. */
+  iqBalance?: boolean
 }
 
 export async function decodeFile(

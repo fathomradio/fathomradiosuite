@@ -14,6 +14,8 @@ type TuneJob = {
   copies: number
   masterCopies: number
   masterText: string
+  /** Correct gain and phase mismatch in an I/Q recording before decoding. */
+  iqBalance?: boolean
 }
 
 type PcmJob = TuneJob & {
@@ -89,6 +91,7 @@ async function copyFile(msg: FileJob) {
   const prepared = prepare_offline(msg.bytes, msg.hint, msg.sampleRate)
   const sampleRate = prepared.sample_rate
   const iq = prepared.iq
+  if (iq && msg.iqBalance) prepared.balance_iq()
   const samples = prepared.samples()
   await copySamples(msg, samples, sampleRate, iq)
 }

@@ -1,4 +1,4 @@
-/** Dial, pitch, sideband, dial reference, copy count, and noise blanker. The chosen input is stored separately. */
+/** Dial, pitch, sideband, dial reference, copy count, noise blanker, and I/Q balance. The chosen input is stored separately. */
 export const SETTINGS_KEY = "fathom.settings"
 
 export interface UiSettings {
@@ -8,6 +8,8 @@ export interface UiSettings {
   dialReference: string
   copies: number
   noiseBlanker: NoiseBlanker
+  /** Correct gain and phase mismatch between I and Q. Only I/Q input uses it. */
+  iqBalance: boolean
   /** Added to the radio's dial (transverter LO), kHz. */
   transverterKhz: number
   /** Reference calibration, parts per million. */
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   dialReference: "auto",
   copies: 2,
   noiseBlanker: "off",
+  iqBalance: false,
   transverterKhz: 0,
   ppm: 0,
   pitchFromRadio: true,
@@ -54,6 +57,7 @@ export function readSettings(raw: string | null): UiSettings {
       noiseBlanker: NOISE_BLANKERS.includes(parsed.noiseBlanker as NoiseBlanker)
         ? (parsed.noiseBlanker as NoiseBlanker)
         : DEFAULT_SETTINGS.noiseBlanker,
+      iqBalance: parsed.iqBalance === true,
       transverterKhz: finiteNumber(parsed.transverterKhz, 0),
       ppm: Math.max(-200, Math.min(200, finiteNumber(parsed.ppm, 0))),
       pitchFromRadio: typeof parsed.pitchFromRadio === "boolean" ? parsed.pitchFromRadio : DEFAULT_SETTINGS.pitchFromRadio,
@@ -71,6 +75,7 @@ export function writeSettings(settings: UiSettings): string {
     dialReference: settings.dialReference,
     copies: settings.copies,
     noiseBlanker: settings.noiseBlanker,
+    iqBalance: settings.iqBalance,
     transverterKhz: settings.transverterKhz,
     ppm: settings.ppm,
     pitchFromRadio: settings.pitchFromRadio,

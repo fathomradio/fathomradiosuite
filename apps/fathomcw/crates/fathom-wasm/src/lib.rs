@@ -60,6 +60,20 @@ impl PreparedAudio {
         self.iq
     }
 
+    /// Correct gain and phase mismatch between I and Q over the whole
+    /// recording. Real audio and an implausible estimate are left alone.
+    pub fn balance_iq(&mut self) {
+        if !self.iq {
+            return;
+        }
+        let i: Vec<f32> = self.samples.iter().step_by(2).copied().collect();
+        let q: Vec<f32> = self.samples.iter().skip(1).step_by(2).copied().collect();
+        let (fixed, _) = fathom_core::balance_recording(&i, &q, self.sample_rate);
+        for (pair, q) in self.samples.chunks_exact_mut(2).zip(fixed) {
+            pair[1] = q;
+        }
+    }
+
     pub fn samples(self) -> Vec<f32> {
         self.samples
     }

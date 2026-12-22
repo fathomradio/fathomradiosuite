@@ -46,6 +46,8 @@ export type LiveStart = {
   iq?: boolean
   /** Read the frames as Q, I. */
   swapIq?: boolean
+  /** Correct gain and phase mismatch between I and Q. */
+  iqBalance?: boolean
   /** Waterfall FFT; the spectrum role only. */
   display?: LiveDisplay
   /** Passband whose peak SNR is measured; the spectrum role only. */
@@ -65,8 +67,9 @@ export type LiveBlanker = { kind: "blanker"; level: string }
 export type LiveSnrBand = { kind: "snrBand"; low: number; high: number }
 /** The page's frame cap changed: post no more often than it paints. */
 export type LivePace = { kind: "pace"; maxFps: number }
+export type LiveIqBalance = { kind: "iqBalance"; on: boolean }
 export type LiveStop = { kind: "stop" }
-export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveSnrBand | LivePace | LiveStop
+export type LiveIn = LiveStart | LiveTuneMsg | LiveSensitivity | LiveBand | LiveBlanker | LiveDisplayMsg | LiveSnrBand | LivePace | LiveIqBalance | LiveStop
 
 export type LiveUpdate = {
   kind: "update"
@@ -90,6 +93,8 @@ export type LiveUpdate = {
   snr?: number[]
   /** RMS input level of the audio since the last post, dBFS (decode role). */
   levelDbfs?: number
+  /** Image rejection measured on the uncorrected I/Q input, dB, and whether it is being corrected (decode role). */
+  iq?: { rejectionDb: number | null; correcting: boolean }
 }
 export type LiveError = { kind: "error"; message: string }
 
@@ -107,6 +112,7 @@ type Session = {
   sampleRate: number
   iq: boolean
   swapIq: boolean
+  iqBalance: boolean
   tune: LiveTune
   tuneDirty: boolean
   configuredDial: number
@@ -158,7 +164,11 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     session.display = msg.display
     flushRows(session)
     session.engine?.free()
-    session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker, session.snrBand)
+    session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker, session.snrBand, session.iqBalance)
+  } else if (msg.kind === "iqBalance" && session) {
+    session.iqBalance = msg.on
+    session.decoder.set_iq_balance(msg.on)
+    session.engine?.set_iq_balance(msg.on)
   } else if (msg.kind === "pace") {
     postMs = paceFor(msg.maxFps)
   } else if (msg.kind === "snrBand") {
@@ -172,9 +182,10 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
 
 const DEFAULT_DISPLAY: LiveDisplay = { fftSize: 0, window: "nuttall", rate: 25 }
 
-function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blanker: string, snrBand: Session["snrBand"]) {
+function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blanker: string, snrBand: Session["snrBand"], iqBalance: boolean) {
   const engine = new SpectrumEngine(sampleRate, iq, display.fftSize, display.window, display.rate)
   setBlanker(engine, blanker)
+  engine.set_iq_balance(iqBalance)
   try {
     engine.set_noise_reduction(display.nr ?? "off")
   } catch {
@@ -210,13 +221,15 @@ async function start(msg: LiveStart) {
   const decoder = msg.iq ? LiveDecoder.iq(msg.sampleRate, msg.tune.dialKhz) : new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
   decoder.set_sensitivity(msg.sensitivity)
   setBlanker(decoder, msg.noiseBlanker ?? "off")
+  const iqBalance = Boolean(msg.iqBalance)
+  decoder.set_iq_balance(iqBalance)
   decoder.set_rescan(msg.role === "decode")
   // The waterfall comes from the spectrum role's own FFT.
   decoder.set_columns(false)
   decoder.set_band(msg.band.low, msg.band.high)
   const display = msg.display ?? DEFAULT_DISPLAY
   const blanker = msg.noiseBlanker ?? "off"
-  const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker, snrBand) : null
+  const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker, snrBand, iqBalance) : null
   const s: Session = {
     role: msg.role,
     port: msg.port,
@@ -231,6 +244,7 @@ async function start(msg: LiveStart) {
     sampleRate: msg.sampleRate,
     iq: Boolean(msg.iq),
     swapIq: Boolean(msg.swapIq),
+    iqBalance,
     tune: msg.tune,
     tuneDirty: true,
     configuredDial: msg.tune.dialKhz,
@@ -334,9 +348,15 @@ function drain(s: Session) {
       dbMax: 0,
       fftSize: 0,
       levelDbfs: s.level,
+      ...(s.iq ? { iq: iqState(s.decoder) } : {}),
     }
     schedulePost(s)
   }
+}
+
+function iqState(decoder: LiveDecoder): NonNullable<LiveUpdate["iq"]> {
+  const rejection = decoder.iq_image_rejection_db()
+  return { rejectionDb: Number.isFinite(rejection) ? rejection : null, correcting: decoder.iq_balance_active() }
 }
 
 /** RMS level in dB below full scale. Silence reads -120. */
