@@ -45,6 +45,8 @@ export type BusView = {
   messages: boolean
   /** Contacts picked in another app, oldest first, waiting for review. Not in the log. */
   drafts: DraftRow[]
+  /** Names of satellites another app says are up now. */
+  overhead?: string[]
 }
 
 export type DraftRow = { id: string; spot: SpotRow }

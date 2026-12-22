@@ -56,6 +56,10 @@ top is your uplink, and you can add the downlink. While Satellite is on, the
 radio does not fill in the frequency, because its reading may be the downlink.
 The name and frequencies stay for the next contact until you turn it off.
 
+With FathomSatellite running `watch --publish`, the satellites above your
+horizon appear as buttons while the name is empty. Pick one, and check that it
+is the name your awards use.
+
 The contact is saved with `PROP_MODE` `SAT`, `SAT_NAME`, `FREQ_RX` and
 `BAND_RX`. The same station through another satellite is not a dupe. Open a
 saved contact to add, correct or clear its satellite; clearing it removes the

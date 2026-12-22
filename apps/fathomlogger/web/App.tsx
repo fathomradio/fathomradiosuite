@@ -911,6 +911,7 @@ export function App({ backend }: { backend: Backend }) {
               name={line.satellite ?? ""}
               downHz={line.downHz ?? null}
               problem={problemFor("satellite")?.message}
+              overhead={bus.overhead ?? []}
               onKeyDown={onEntryKey}
               onChange={(next) => {
                 setConfirmDupe(false)
@@ -3372,10 +3373,11 @@ function Layer({
 }
 
 /** The satellite's name and downlink. The top bar's frequency is the uplink. */
-function SatelliteFields({ name, downHz, problem, onKeyDown, onChange }: {
+function SatelliteFields({ name, downHz, problem, overhead, onKeyDown, onChange }: {
   name: string
   downHz: number | null
   problem?: string
+  overhead: string[]
   onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void
   onChange: (next: { satellite?: string; downHz?: number | null }) => void
 }) {
@@ -3401,6 +3403,15 @@ function SatelliteFields({ name, downHz, problem, onKeyDown, onChange }: {
             onChange({ downHz: parseFrequency(e.target.value) })
           }} />
       </label>
+      {/* Offered only while the name is empty, so it never replaces one. */}
+      {!name.trim() && overhead.length > 0 && (
+        <div role="group" aria-label="Satellites up now" className="flex flex-wrap items-center gap-1 pb-0.5">
+          <span className="text-xs text-muted">Up now</span>
+          {overhead.map((up) => (
+            <Button key={up} size="sm" variant="outline" onClick={() => onChange({ satellite: up })}>{up}</Button>
+          ))}
+        </div>
+      )}
       <p className="py-1 text-xs text-muted">
         {unread ? "The downlink is not a frequency and will not be logged." : "MHz at the top is your uplink."}
       </p>

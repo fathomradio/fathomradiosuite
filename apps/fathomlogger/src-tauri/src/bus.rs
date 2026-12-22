@@ -23,7 +23,7 @@ use fathomlogger_core::{
     mhz_string, utc_from_ms, Activation, Band, Countries, Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest,
+    draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
     MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
@@ -55,6 +55,9 @@ const MAX_SPOTS: usize = 200;
 /// a retry opens nothing twice.
 const MAX_DRAFTS: usize = 10;
 const SEEN_DRAFTS: usize = 64;
+/// A satellite not reported again for this long is no longer up.
+const OVERHEAD_MS: i64 = 60_000;
+const MAX_OVERHEAD: usize = 20;
 /// A message request older than this when the link could send it is
 /// dropped: a message must never go out late or after a reconnect.
 pub const MESSAGE_FRESH: Duration = Duration::from_secs(2);
@@ -88,6 +91,9 @@ pub struct BusView {
     /// Contacts the operator picked in another app, oldest first. They wait
     /// for review here and are not in the log.
     pub drafts: Vec<DraftRow>,
+    /// Satellites another app says are up now, by the name to log. Offered
+    /// for a contact, and never filled in by themselves.
+    pub overhead: Vec<String>,
 }
 
 /// A contact another app asked to open (API 1.9).
@@ -208,6 +214,8 @@ pub struct Bus {
     day: Option<UtcDate>,
     /// Draft requests already shown, by client and request id.
     seen_drafts: VecDeque<(String, String)>,
+    /// Satellites reported up, by name, and when each was last heard of.
+    overhead: BTreeMap<String, i64>,
 }
 
 impl Bus {
@@ -225,6 +233,7 @@ impl Bus {
             names: BTreeMap::new(),
             day: None,
             seen_drafts: VecDeque::new(),
+            overhead: BTreeMap::new(),
         }
     }
 
@@ -464,6 +473,14 @@ impl Bus {
                     self.view.drafts.remove(0);
                 }
             }
+            SuiteEvent::MapObservation { observation } => {
+                if let Some(name) = satellite_up(observation, now_ms) {
+                    if self.overhead.len() < MAX_OVERHEAD || self.overhead.contains_key(&name) {
+                        self.overhead.insert(name, now_ms);
+                    }
+                    self.view.overhead = self.overhead.keys().cloned().collect();
+                }
+            }
             _ => {}
         }
         self.view != before
@@ -477,9 +494,13 @@ impl Bus {
     /// Drop spots older than the window, and judge activations again on a new
     /// UTC day. True when either happened.
     pub fn expire(&mut self, now_ms: i64) -> bool {
+        let set = self.view.overhead.len();
+        self.overhead
+            .retain(|_, seen| (now_ms - *seen).abs() <= OVERHEAD_MS);
+        self.view.overhead = self.overhead.keys().cloned().collect();
         let new_day = self.day.is_some() && self.day != day_of(now_ms);
         if self.spots.expire(now_ms) == 0 && !new_day {
-            return false;
+            return self.view.overhead.len() != set;
         }
         self.refresh_spots(now_ms);
         true
@@ -697,6 +718,43 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => return true,
         }
     }
+}
+
+/// The name to log for a satellite an app reports as up at this moment: a
+/// predicted position timed now, with its coverage and no path. A whole
+/// predicted pass has a path and is not one.
+fn satellite_up(notice: &MapNotice, now_ms: i64) -> Option<String> {
+    let now = notice.utc_ms.is_some_and(|at| {
+        at.checked_sub(now_ms)
+            .is_some_and(|d| d.abs() <= OVERHEAD_MS)
+    });
+    (notice.layer == "satellite"
+        && notice.predicted
+        && now
+        && notice.path.is_empty()
+        && notice.footprint_km.is_some()
+        && notice.problem().is_none())
+    .then(|| logged_satellite(&notice.label))
+    .flatten()
+}
+
+/// `AO-7` from a catalog name such as `OSCAR 7 (AO-7)`. Without such a
+/// designator in brackets, the name before them: `ISS` from `ISS (ZARYA)`.
+fn logged_satellite(label: &str) -> Option<String> {
+    let label = label.trim().to_ascii_uppercase();
+    let (before, designator) = match label.split_once('(') {
+        Some((before, rest)) => (before.trim(), rest.split(')').next().unwrap_or("").trim()),
+        None => (label.as_str(), ""),
+    };
+    let short = designator.split_once('-').is_some_and(|(letters, number)| {
+        (1..=3).contains(&letters.len())
+            && letters.bytes().all(|b| b.is_ascii_uppercase())
+            && (1..=3).contains(&number.len())
+            && number.bytes().all(|b| b.is_ascii_digit())
+    });
+    let name = if short { designator } else { before };
+    let plain = name.bytes().all(|b| b == b' ' || b.is_ascii_graphic());
+    (!name.is_empty() && name.len() <= 30 && plain).then(|| name.to_string())
 }
 
 /// Keep a link to the station at `addr` until `stop` is set. Contacts from
@@ -1206,5 +1264,61 @@ mod tests {
         bus.set_connected(false);
         bus.set_connected(true);
         assert!(!bus.can_message());
+    }
+
+    #[test]
+    fn satellites_up_now_are_offered_until_they_set() {
+        let now = 1_797_000_000_000;
+        let mut bus = Bus::new(true);
+        let up = |label: &str| MapNotice {
+            event_id: "now:7530".into(),
+            layer: "satellite".into(),
+            label: label.into(),
+            source: "fathomsatellite".into(),
+            utc_ms: Some(now),
+            lat: Some(41.5),
+            lon: Some(-73.0),
+            predicted: true,
+            footprint_km: Some(3_900.0),
+            ..MapNotice::default()
+        };
+        let say = |bus: &mut Bus, observation, at| {
+            bus.apply(&SuiteEvent::MapObservation { observation }, at)
+        };
+        assert!(say(&mut bus, up("OSCAR 7 (AO-7)"), now));
+        assert!(say(&mut bus, up("ISS (ZARYA)"), now));
+        assert_eq!(bus.view().overhead, ["AO-7", "ISS"]);
+        // Heard again: nothing new to show.
+        assert!(!say(&mut bus, up("OSCAR 7 (AO-7)"), now + 15_000));
+
+        // A whole pass, a later one, an observed one and another layer.
+        let not_now = [
+            MapNotice {
+                path: vec![[0.0, 0.0], [1.0, 1.0]],
+                ..up("SO-50 max 40°")
+            },
+            MapNotice {
+                utc_ms: Some(now + 3_600_000),
+                ..up("SO-50")
+            },
+            MapNotice {
+                predicted: false,
+                ..up("SO-50")
+            },
+            MapNotice {
+                layer: "aprs".into(),
+                ..up("SO-50")
+            },
+            up("(  )"),
+        ];
+        for notice in not_now {
+            assert!(!say(&mut bus, notice, now));
+        }
+
+        assert!(bus.expire(now + 65_000));
+        assert_eq!(bus.view().overhead, ["AO-7"]);
+        assert!(!bus.expire(now + 70_000));
+        assert!(bus.expire(now + 80_000));
+        assert!(bus.view().overhead.is_empty());
     }
 }
