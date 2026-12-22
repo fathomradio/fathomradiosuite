@@ -9,6 +9,7 @@ description = "Local station daemon. One owner for CAT, PTT, and audio."
 
 [dependencies]
 fathom-audio = { workspace = true }
+fathom-gateway = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true, features = ["native"] }
 libc = { workspace = true }
@@ -20,3 +21,5 @@ serial2 = "0.2.41"
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
 fathom-stream = { workspace = true }
+# The gateway's test client also tries the older TLS that must be refused.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

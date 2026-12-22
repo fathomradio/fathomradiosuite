@@ -11,6 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
+use fathom_gateway::Gateway;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
@@ -47,6 +48,7 @@ pub struct Running {
     view: KeyView,
     wsjtx: Option<std::net::SocketAddr>,
     panel: Option<Panel>,
+    gateway: Option<Result<Gateway, String>>,
 }
 
 impl Running {
@@ -86,6 +88,15 @@ impl Running {
         self.panel.as_ref().map(Panel::addr)
     }
 
+    /// The gateway, or why it did not start. `None` when it was not asked for.
+    /// The station runs without it.
+    #[must_use]
+    pub fn gateway(&self) -> Option<Result<&Gateway, &str>> {
+        self.gateway
+            .as_ref()
+            .map(|g| g.as_ref().map_err(String::as_str))
+    }
+
     /// Block until SIGINT, SIGTERM, or the accept loop ends.
     ///
     /// Installs the panic hook and the signal release. Tests use [`Drop`]
@@ -105,6 +116,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        self.gateway = None;
         self.stop.store(true, Ordering::SeqCst);
         if let Some(handle) = self.join.take() {
             let _ = handle.join();
@@ -134,6 +146,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     if config.max_lease.is_zero() {
         config.max_lease = config.max_key;
+    }
+    if let Some(text) = config.gateway.as_ref().and_then(|g| g.problem()) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
     }
     let server = Server::bind(config.listen)?;
     let addr = server.local_addr()?;
@@ -208,6 +223,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             };
             run(server, stop_thread, world);
         })?;
+    let gateway = config
+        .gateway
+        .map(|options| Gateway::start(&options, addr).map_err(|e| e.to_string()));
     Ok(Running {
         stop,
         done,
@@ -217,6 +235,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         view,
         wsjtx: wsjtx_addr,
         panel,
+        gateway,
     })
 }
 

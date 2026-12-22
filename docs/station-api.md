@@ -212,4 +212,18 @@ The page shows the [diagnostics](#versions) report once a second: the radio and 
 | `/status.json` | `{"age_ms": 120, "report": {...}}`. `age_ms` is the age of the report, which grows if the station's loop stops |
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 
-The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. It takes `GET` and `HEAD` only and sends no cross-origin headers. Any program on this computer can read it. Other devices cannot: pairing is planned in [#11](https://github.com/fathomradio/fathom/issues/11).
+The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. It takes `GET` and `HEAD` only and sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.
+
+## Devices on your network
+
+`fathom-stationd --gateway 192.168.1.20:7320` lets a phone or another computer see the dial, and tune when you allow that device. Use a private address this computer has. It is off unless asked for, a public address is refused, and no device can key the radio. The [design](gateway-design.md) explains the rules.
+
+1. Run `fathom-stationd gateway-link` on the station computer and open the link it prints. It opens the controls at `127.0.0.1:7321` and works once. Each use makes a new one.
+2. Choose **Show a code**, and scan the QR or type the address and code on the device.
+3. The device warns about the certificate. Compare its SHA-256 fingerprint with the one on the controls before you accept it. If they differ, stop.
+4. Accept the device on the controls. It can view.
+5. Tick **May tune** to let it set the dial and mode. Its operator also has to turn tuning on, and again whenever the device has been silent for 5 seconds.
+
+A shared password lets people watch without a code. It is off until you set one, and it never allows tuning. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
+
+`--gateway-dir DIR` chooses where devices and the key are kept, and `gateway-link` takes the same option. The default is `fathom/gateway` in your data folder. `--gateway-controls ADDR` moves the controls to another loopback address. If the address goes away, the gateway closes and stays closed until you turn it on in the controls. The station carries on without it.

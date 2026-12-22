@@ -1,6 +1,6 @@
 # Pairing and the station gateway
 
-**Status: reviewed on 2026-12-22. Not built yet, and no Fathom program listens beyond this computer.** The [answers](#answers-from-the-review) are at the end.
+**Status: reviewed on 2026-12-22 and built as `fathom-stationd --gateway`, off by default.** How to use it is in the [station API](station-api.md#devices-on-your-network). The [answers](#answers-from-the-review) from the review are at the end. Nobody has tried it with a real phone yet; the [checklist](#checklist-with-real-devices) lists what to look at.
 
 ## What it is for
 
@@ -21,8 +21,8 @@ fathom-stationd --gateway 192.168.1.20:7320
 ```
 
 - It reaches the station only as an ordinary client on loopback, over the [station API](station-api.md). It is given no handle to the radio, the transmit lease or audio. The station, CAT, PTT, `rigctld` and modem ports stay on loopback and do not change.
-- It accepts one address, on an interface this computer has now. It refuses `0.0.0.0`, `::` and public addresses. Private ranges are `10/8`, `172.16/12`, `192.168/16`, `100.64/10` (used by private network tools), `169.254/16`, `fc00::/7` and `fe80::/10`.
-- It looks at the interface every second. When the address is gone it closes the listener and every connection, and says so. It never moves to another address. The operator turns it on again from the panel. The station itself carries on throughout.
+- It accepts one address, on an interface this computer has now. It refuses `0.0.0.0`, `::` and public addresses. Private ranges are `10/8`, `172.16/12`, `192.168/16`, `100.64/10` (used by private network tools), `169.254/16` and `fc00::/7`, and this computer itself. `fe80::/10` is left out because a browser cannot open such an address.
+- It looks at the interface every second. When the address is gone it closes the listener and every connection, and says so. It never moves to another address. The operator turns it on again from the controls. The station itself carries on throughout.
 - It opens no port on a router and contacts nothing on the internet.
 
 The operator chose this over a separate program because there is one thing to run and set up. The cost is that TLS, passwords and untrusted input are handled in the process that owns the transmitter. These rules limit it:
@@ -42,7 +42,7 @@ The operator chose this over a separate program because there is one thing to ru
 
 The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
 
-A tuning request is checked again by the station, as from any other client. The gateway drops requests that are more than 2 seconds old and accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
+A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
 
 ## Joining with a code
 
@@ -64,7 +64,9 @@ Removing a device deletes its entry and closes its connections within a second. 
 
 ## Encryption
 
-TLS 1.3 only, through `rustls`. On first start the gateway makes its own key and certificate, valid for the address and the computer's local name. The key file can be read only by the user who runs it. The fingerprint is the SHA-256 of the certificate's public key, shown in groups of four on the station computer.
+TLS 1.3 only, through `rustls`. On first start the gateway makes its own key and certificate for its address. The key file can be read only by the user who runs it. The fingerprint is the SHA-256 of the whole certificate, because that is what a phone's browser shows, in groups of four on the station computer.
+
+The certificate lasts 820 days, since some phones refuse a longer one outright. In its last 30 days a start of the station makes a new one with a new fingerprint, and each device must accept that once. A new address keeps the certificate. The key exchange is not one that resists a future quantum computer: the library that offers it has a license this project does not accept.
 
 **The weak spot is a phone's browser.** It has no reason to trust a certificate made at home, so it warns the first time. A person who accepts without comparing the fingerprint could be accepting someone else on the same network, who could then read the page and use the device's key. Three ways to handle that were compared:
 
@@ -86,7 +88,7 @@ Plain HTTP with encryption in the page's script was considered and rejected: who
 - Requests are at most 8 KiB, connections at most 32, and a request must arrive within 5 seconds.
 - Names that devices send are shown as text, at most 40 characters.
 
-The operator's controls are on the loopback panel. Any program on this computer can read that page today, which is fine for a page that changes nothing. Before it can accept a device, it needs a key of its own: starting the station with a gateway prints a one-time address that opens the controls in the operator's browser.
+The operator's controls are a page of their own on loopback, apart from the panel, which still changes nothing. Any program on this computer can reach that port, so the page needs a key. A link that works once opens it in the operator's browser. A new link replaces a used one, in a file only that user can read, and `fathom-stationd gateway-link` prints it.
 
 ## Kept on disk
 
@@ -94,19 +96,30 @@ One file, readable only by the user: devices (name, role, hash of the key, when 
 
 ## New dependencies
 
-`rustls` with `ring`, `rcgen` for the certificate, `argon2`, and `qrcode`. Their licenses (MIT, Apache-2.0, ISC) are in the allowed list. `cargo deny check` decides.
+`rustls` with `ring`, `rcgen` and `time` for the certificate, `argon2`, and `qrcode`. Their licenses (MIT, Apache-2.0, ISC) are in the allowed list. `cargo deny check` decides.
 
-## Tests before it can be merged
+## Tests
+
+All of these run with `cargo test`. The transmitter is a fake that is allowed to key.
 
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
-- A removed device is cut off during a request. A password session cannot tune, also with an edited registry file.
-- Every message type of the station API that is not on the list is refused, by name, so a new one is refused until someone adds it.
+- A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
+- The network side has six requests: join, password, turn on tuning, tune, leave and status. Every other path is refused, also when it has the name of a station message.
 - With a fake transmitter, no request from the network ever produces a PTT command.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.
 
-Real phones, a real network change and a person comparing fingerprints cannot be tested in CI. They need a checklist run by the operator.
+## Checklist with real devices
+
+CI cannot do these. Run them with the radio's transmitter off or on a dummy load:
+
+1. Open the address on an iPhone and on an Android phone. Find the certificate's SHA-256 in the browser and compare it.
+2. Scan the QR with each phone's camera. The page should open with the code filled in.
+3. Accept the phone, let it tune, and tune a receiver.
+4. Lock the phone for ten seconds. It should have to turn tuning on again.
+5. Leave the Wi-Fi with the station computer. The controls should say that the address went away, and stay off after it returns.
+6. Remove the phone while it shows the dial. It should be out within a second or two.
 
 ## Left for later
 

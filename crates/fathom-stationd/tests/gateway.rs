@@ -1,0 +1,697 @@
+// SPDX-License-Identifier: MIT
+
+//! The gateway: who gets in, what they can do, and that nothing from the
+//! network keys the radio. The transmitter here is a fake that is allowed to
+//! key, so a mistake would show.
+
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fathom_gateway::Options;
+use fathom_ipc::{open, ConnectOptions, StationLink, SuiteEvent, SuitePeer};
+use fathom_rig::ptt::FakePtt;
+use fathom_rig::rigctld::fake::FakeRigctld;
+use fathom_rig::{Backend, RigOptions};
+use fathom_stationd::{start, start_with, Config, Running};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use serde_json::{json, Value};
+
+struct Bench {
+    station: Option<Running>,
+    rig: FakeRigctld,
+    ptt: FakePtt,
+    lan: SocketAddr,
+    controls: SocketAddr,
+    dir: PathBuf,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.station = None;
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn free() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+
+fn bench(name: &str) -> Bench {
+    let dir = std::env::temp_dir().join(format!("fathom-gw-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (rig, ptt, lan) = (FakeRigctld::start(), FakePtt::new(), free());
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        passive_rx: false,
+        rig: RigOptions {
+            passive_rx: false,
+            backend: Backend::Rigctld { addr: rig.addr() },
+        },
+        gateway: Some(Options {
+            listen: lan,
+            controls: "127.0.0.1:0".parse().unwrap(),
+            dir: dir.clone(),
+        }),
+        ..Config::default()
+    };
+    let station = start_with(config, Some(Box::new(ptt.clone()))).unwrap();
+    let gateway = station.gateway().unwrap().unwrap();
+    assert_eq!(gateway.listening(), Ok(lan));
+    let controls = gateway.controls_addr().unwrap();
+    Bench {
+        station: Some(station),
+        rig,
+        ptt,
+        lan,
+        controls,
+        dir,
+    }
+}
+
+/// Accepts any certificate, as a person who does not compare would.
+#[derive(Debug)]
+struct Anyone;
+
+impl ServerCertVerifier for Anyone {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        vec![SignatureScheme::ECDSA_NISTP256_SHA256]
+    }
+}
+
+type Tls = StreamOwned<ClientConnection, TcpStream>;
+
+fn tls(addr: SocketAddr, version: &'static rustls::SupportedProtocolVersion) -> io::Result<Tls> {
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[version])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Anyone))
+        .with_no_client_auth();
+    let mut sock = TcpStream::connect(addr)?;
+    sock.set_read_timeout(Some(Duration::from_secs(8)))?;
+    let mut conn = ClientConnection::new(Arc::new(config), ServerName::from(addr.ip()))
+        .map_err(io::Error::other)?;
+    while conn.is_handshaking() {
+        conn.complete_io(&mut sock)?;
+    }
+    Ok(StreamOwned::new(conn, sock))
+}
+
+#[derive(Debug)]
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+
+    /// `name=value` of the cookie that was set.
+    fn cookie(&self) -> String {
+        let line = self.head.lines().find(|l| l.starts_with("Set-Cookie: "));
+        let line = line.expect("no cookie").trim_start_matches("Set-Cookie: ");
+        line.split(';').next().unwrap().to_string()
+    }
+}
+
+/// One answer, leaving the connection open.
+fn answer(stream: &mut impl Read) -> io::Result<Answer> {
+    let mut got = Vec::new();
+    let mut byte = [0; 1];
+    while !got.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte)? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        got.push(byte[0]);
+    }
+    let head = String::from_utf8(got).unwrap();
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body)?;
+    Ok(Answer {
+        status: head[9..12].parse().unwrap(),
+        head,
+        body: String::from_utf8(body).unwrap(),
+    })
+}
+
+fn request(
+    scheme: &str,
+    addr: SocketAddr,
+    path: &str,
+    cookie: &str,
+    body: Option<&Value>,
+) -> String {
+    let cookie = if cookie.is_empty() {
+        String::new()
+    } else {
+        format!("Cookie: {cookie}\r\n")
+    };
+    match body {
+        None => format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{cookie}\r\n"),
+        Some(body) => {
+            let body = body.to_string();
+            format!(
+                "POST {path} HTTP/1.1\r\nHost: {addr}\r\n{cookie}Origin: {scheme}://{addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+        }
+    }
+}
+
+impl Bench {
+    fn lan_raw(&self, text: &str) -> io::Result<Answer> {
+        let mut stream = tls(self.lan, &rustls::version::TLS13)?;
+        stream.write_all(text.as_bytes())?;
+        answer(&mut stream)
+    }
+
+    fn lan(&self, path: &str, cookie: &str, body: Option<Value>) -> Answer {
+        self.lan_raw(&request("https", self.lan, path, cookie, body.as_ref()))
+            .unwrap()
+    }
+
+    fn controls_raw(&self, text: &str) -> Answer {
+        let mut stream = TcpStream::connect(self.controls).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream.write_all(text.as_bytes()).unwrap();
+        answer(&mut stream).unwrap()
+    }
+
+    fn controls(&self, path: &str, cookie: &str, body: Option<Value>) -> Answer {
+        self.controls_raw(&request("http", self.controls, path, cookie, body.as_ref()))
+    }
+
+    /// Open the operator's page with the newest link.
+    fn operator(&self) -> String {
+        let link = fathom_gateway::controls_link(&self.dir).unwrap();
+        let key = link.split("#key=").nth(1).unwrap();
+        let opened = self.controls("/open", "", Some(json!({ "key": key })));
+        assert_eq!(opened.status, 200, "{opened:?}");
+        opened.cookie()
+    }
+
+    fn state(&self, operator: &str) -> Value {
+        self.controls("/state.json", operator, None).json()
+    }
+
+    /// A device that typed the code and was accepted: its cookie and id.
+    fn device(&self, operator: &str) -> (String, String) {
+        self.controls("/code", operator, Some(json!({ "on": true })));
+        let code = self.state(operator)["code"]["text"].clone();
+        let joined = self.lan("/join", "", Some(json!({ "code": code, "name": "Phone" })));
+        assert_eq!(joined.status, 200, "{joined:?}");
+        let id = self.state(operator)["waiting"][0]["id"].clone();
+        let yes = self.controls("/decide", operator, Some(json!({ "id": id, "yes": true })));
+        assert_eq!(yes.status, 200);
+        (joined.cookie(), id.as_str().unwrap().to_string())
+    }
+
+    fn status(&self, cookie: &str) -> Value {
+        self.lan("/status.json", cookie, None).json()
+    }
+
+    /// Ask to tune now, with a fresh stamp.
+    fn tune(&self, cookie: &str, hz: u64) -> Answer {
+        let stamp = self.status(cookie)["stamp"].clone();
+        self.lan("/tune", cookie, Some(json!({ "hz": hz, "stamp": stamp })))
+    }
+
+    fn dial_was_set(&self) -> bool {
+        self.rig.state().commands.iter().any(|c| c.contains('F'))
+    }
+
+    /// The network never keyed, and never asked the radio whether it was.
+    fn never_keyed(&self) {
+        assert!(!self.ptt.log().iter().any(|(on, _)| *on));
+        assert!(!self.station.as_ref().unwrap().is_keyed());
+        let state = self.rig.state();
+        assert!(
+            !state.commands.iter().any(|c| c.starts_with(['T', 't'])),
+            "{:?}",
+            state.commands
+        );
+    }
+}
+
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < end, "{what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_device_joins_is_accepted_and_tunes_when_allowed() {
+    let bench = bench("joins");
+    let operator = bench.operator();
+    assert_eq!(bench.status("")["state"], "out");
+
+    bench.controls("/code", &operator, Some(json!({ "on": true })));
+    let state = bench.state(&operator);
+    assert_eq!(state["on"], true);
+    let qr = bench.controls("/qr.svg", &operator, None);
+    assert!(qr.status == 200 && qr.body.contains("<svg"));
+    let code = &state["code"]["text"];
+    let body = json!({ "code": code, "name": "Phone <b>" });
+    let joined = bench.lan("/join", "", Some(body.clone()));
+    let flags = "Path=/; Secure; HttpOnly; SameSite=Strict";
+    assert!(joined.head.contains(flags), "{}", joined.head);
+    let phone = joined.cookie();
+    assert_eq!(bench.lan("/join", "", Some(body)).status, 403, "used twice");
+
+    // The right code alone shows nothing.
+    let waiting = bench.status(&phone);
+    assert_eq!(waiting["state"], "waiting");
+    assert_eq!(waiting["station"], Value::Null);
+    let asked = bench.state(&operator)["waiting"][0].clone();
+    assert_eq!(asked["name"], "Phone <b>");
+    let id = asked["id"].clone();
+    bench.controls("/decide", &operator, Some(json!({ "id": id, "yes": true })));
+    wait("the dial", || {
+        bench.status(&phone)["station"]["dial_hz"].as_u64() > Some(0)
+    });
+    let status = bench.status(&phone);
+    assert_eq!(
+        (&status["state"], &status["may_tune"]),
+        (&json!("in"), &json!(false))
+    );
+    assert_eq!(status["station"]["callsign"], Value::Null);
+    let call = json!({ "callsign": "n0call" });
+    bench.controls("/callsign", &operator, Some(call));
+    assert_eq!(bench.status(&phone)["station"]["callsign"], "N0CALL");
+
+    // Not granted, then granted but not turned on.
+    let on = || {
+        bench
+            .lan("/tuning", &phone, Some(json!({ "on": true })))
+            .status
+    };
+    assert_eq!(on(), 403);
+    assert_eq!(bench.tune(&phone, 7_030_000).status, 403);
+    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    assert_eq!(bench.tune(&phone, 7_030_000).status, 403);
+    thread::sleep(Duration::from_millis(300));
+    assert!(!bench.dial_was_set());
+    assert_eq!(on(), 200);
+    assert_eq!(bench.tune(&phone, 7_030_000).status, 200);
+    wait("tuned", || {
+        bench.status(&phone)["station"]["dial_hz"] == 7_030_000
+    });
+
+    // Held up on the way for more than two seconds, or from the future.
+    let old = bench.status(&phone)["stamp"].as_u64().unwrap();
+    thread::sleep(Duration::from_millis(1100));
+    bench.status(&phone);
+    thread::sleep(Duration::from_millis(1100));
+    let late = |stamp: u64| {
+        let body = json!({ "hz": 14_030_000, "stamp": stamp });
+        bench.lan("/tune", &phone, Some(body)).status
+    };
+    assert_eq!(late(old), 409);
+    assert_eq!(late(old + 1_000_000), 409);
+    bench.never_keyed();
+}
+
+#[test]
+fn a_removed_device_is_cut_off() {
+    let bench = bench("removed");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let mut held = tls(bench.lan, &rustls::version::TLS13).unwrap();
+    let ask = request("https", bench.lan, "/status.json", &phone, None);
+    held.write_all(ask.as_bytes()).unwrap();
+    assert_eq!(answer(&mut held).unwrap().json()["state"], "in");
+
+    let removed = bench.controls("/remove", &operator, Some(json!({ "id": id })));
+    assert_eq!(removed.status, 200);
+    let start = Instant::now();
+    let mut rest = Vec::new();
+    let _ = held.read_to_end(&mut rest);
+    assert!(rest.is_empty() && start.elapsed() < Duration::from_secs(1));
+    assert_eq!(bench.status(&phone)["state"], "out");
+}
+
+#[test]
+fn a_shared_password_never_tunes() {
+    let bench = bench("password");
+    let operator = bench.operator();
+    let set = |text: Value| {
+        let body = json!({ "password": text });
+        bench.controls("/password", &operator, Some(body)).status
+    };
+    let try_it = |text: &str| bench.lan("/password", "", Some(json!({ "password": text })));
+    assert_ne!(try_it("correct horse battery").status, 200, "off at first");
+    assert_eq!(set(json!("short")), 400);
+    assert_eq!(set(json!("correct horse battery")), 200);
+    assert_eq!(try_it("wrong horse battery").status, 403);
+    let guest = try_it("correct horse battery").cookie();
+    assert_eq!(bench.status(&guest)["state"], "in");
+    assert_eq!(bench.status(&guest)["may_tune"], false);
+    for (path, body) in [
+        ("/tuning", json!({ "on": true })),
+        ("/tune", json!({ "hz": 7_030_000, "stamp": 0 })),
+    ] {
+        assert_eq!(bench.lan(path, &guest, Some(body)).status, 403, "{path}");
+    }
+    // Changing it ends the session.
+    assert_eq!(set(json!("another good password")), 200);
+    assert_eq!(bench.status(&guest)["state"], "out");
+    let guest = try_it("another good password").cookie();
+    assert_eq!(set(Value::Null), 200);
+    assert_eq!(bench.status(&guest)["state"], "out");
+
+    // One address runs out of tries, even with the right one.
+    assert_eq!(set(json!("another good password")), 200);
+    for _ in 0..5 {
+        assert_eq!(try_it("wrong horse battery").status, 403);
+    }
+    assert_eq!(try_it("another good password").status, 429);
+    assert!(!bench.dial_was_set());
+    bench.never_keyed();
+}
+
+#[test]
+fn only_the_operators_browser_opens_the_controls() {
+    let bench = bench("controls");
+    let link = fathom_gateway::controls_link(&bench.dir).unwrap();
+    let key = link.split("#key=").nth(1).unwrap();
+    let post =
+        |path: &str, cookie: &str, body: Value| bench.controls(path, cookie, Some(body)).status;
+    for path in ["/state.json", "/qr.svg"] {
+        assert_eq!(bench.controls(path, "", None).status, 403, "{path}");
+    }
+    for path in [
+        "/code",
+        "/decide",
+        "/grant",
+        "/remove",
+        "/password",
+        "/listen",
+        "/callsign",
+    ] {
+        assert_eq!(post(path, "", json!({})), 403, "{path}");
+        assert_eq!(post(path, "fathom-controls=0", json!({})), 403, "{path}");
+    }
+    assert_eq!(post("/open", "", json!({ "key": "" })), 403);
+    let operator = bench.operator();
+    assert_eq!(post("/open", "", json!({ "key": key })), 403, "used twice");
+    assert_ne!(fathom_gateway::controls_link(&bench.dir).unwrap(), link);
+    assert_eq!(bench.controls("/state.json", &operator, None).status, 200);
+
+    // Another website, or its name pointed at this computer.
+    let good = request(
+        "http",
+        bench.controls,
+        "/code",
+        &operator,
+        Some(&json!({ "on": true })),
+    );
+    let own = format!("Origin: http://{}", bench.controls);
+    let host = format!("Host: {}", bench.controls);
+    for (from, to, status) in [
+        (own.as_str(), "Origin: https://site.example", 403),
+        (own.as_str(), "X-Origin: none", 403),
+        ("application/json", "text/plain", 403),
+        (host.as_str(), "Host: site.example", 421),
+    ] {
+        let bad = good.replace(from, to);
+        assert_eq!(bench.controls_raw(&bad).status, status, "{to}");
+    }
+    assert_eq!(bench.state(&operator)["code"], Value::Null);
+    // The controls do not exist on the network side.
+    for path in ["/state.json", "/qr.svg", "/controls.js"] {
+        assert_eq!(bench.lan(path, &operator, None).status, 404, "{path}");
+    }
+}
+
+#[test]
+fn what_is_not_on_the_list_is_refused() {
+    let bench = bench("list");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let grant = json!({ "id": id, "yes": true });
+    bench.controls("/grant", &operator, Some(grant));
+    bench.lan("/tuning", &phone, Some(json!({ "on": true })));
+    // Every message a client of the station could send, by name.
+    for name in [
+        "ptt_request",
+        "ptt_key",
+        "ptt_unkey",
+        "ptt_release",
+        "set_split",
+        "set_dial",
+        "qsy",
+        "hello",
+        "bye",
+        "claim",
+        "message_request",
+        "message_stop",
+        "point_request",
+        "draft_request",
+        "diagnostics_request",
+        "spot",
+        "qso",
+        "map_observation",
+        "code",
+        "decide",
+        "grant",
+        "remove",
+        "callsign",
+        "listen",
+    ] {
+        let path = format!("/{name}");
+        let post = bench.lan(&path, &phone, Some(json!({ "on": true, "type": name })));
+        assert_eq!(post.status, 404, "{name}");
+        assert_eq!(bench.lan(&path, &phone, None).status, 404, "{name}");
+    }
+    // More fields do nothing, and a mode cannot carry a command.
+    let stamp = bench.status(&phone)["stamp"].clone();
+    for (body, status) in [
+        (
+            json!({ "hz": 7_030_000, "stamp": stamp, "mode": "CW\nT 1" }),
+            400,
+        ),
+        (json!({ "hz": -1, "stamp": stamp }), 400),
+        (json!({ "hz": 0, "stamp": stamp }), 400),
+        (json!([]), 400),
+        (
+            json!({ "hz": 7_030_000, "stamp": stamp, "ptt": true, "split": true }),
+            200,
+        ),
+    ] {
+        assert_eq!(
+            bench.lan("/tune", &phone, Some(body.clone())).status,
+            status,
+            "{body}"
+        );
+    }
+    let good = request(
+        "https",
+        bench.lan,
+        "/tuning",
+        &phone,
+        Some(&json!({ "on": true })),
+    );
+    let host = format!("Host: {}", bench.lan);
+    let origin = format!("Origin: https://{}", bench.lan);
+    for (from, to, status) in [
+        (host.as_str(), "Host: station.example", 421),
+        (origin.as_str(), "Origin: https://station.example", 403),
+        (origin.as_str(), "Origin: null", 403),
+        ("POST", "PUT", 405),
+    ] {
+        let answer = bench.lan_raw(&good.replace(from, to)).unwrap();
+        assert_eq!(answer.status, status, "{to}");
+    }
+    bench.never_keyed();
+}
+
+#[test]
+fn nobody_tunes_a_transmitting_radio_from_the_network() {
+    let bench = bench("transmitting");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    let options = ConnectOptions {
+        addr: bench.station.as_ref().unwrap().addr(),
+        peer: SuitePeer::FathomCw,
+        version: "0.1.0".into(),
+        client: "shack-laptop".into(),
+        timeout: Duration::from_secs(2),
+    };
+    let StationLink::Live(mut cw) = open(&options).unwrap() else {
+        panic!("no station");
+    };
+    let client = "shack-laptop".to_string();
+    cw.send(&SuiteEvent::PttRequest {
+        client: client.clone(),
+        hold_ms: 5_000,
+    })
+    .unwrap();
+    let mut lease = None;
+    wait("a lease", || {
+        if let Ok(Some(SuiteEvent::PttGrant { lease: id, .. })) =
+            cw.recv_timeout(Duration::from_millis(50))
+        {
+            lease = Some(id);
+        }
+        lease.is_some()
+    });
+    cw.send(&SuiteEvent::PttKey {
+        client,
+        lease: lease.unwrap(),
+    })
+    .unwrap();
+    wait("transmitting", || {
+        bench.status(&phone)["station"]["transmitting"] == true
+    });
+    let seen = bench.lan("/status.json", &phone, None).body;
+    assert!(
+        seen.contains("FathomCW") && !seen.contains("shack-laptop"),
+        "{seen}"
+    );
+    bench.lan("/tuning", &phone, Some(json!({ "on": true })));
+    let refused = bench.tune(&phone, 7_030_000);
+    assert_eq!(refused.status, 409);
+    assert!(refused.body.contains("transmitting"), "{}", refused.body);
+    thread::sleep(Duration::from_millis(300));
+    assert!(!bench.dial_was_set());
+}
+
+#[test]
+fn slow_broken_and_old_connections_are_dropped() {
+    let bench = bench("broken");
+    let start = Instant::now();
+    let versions = [&rustls::version::TLS13, &rustls::version::TLS12];
+    assert!(tls(bench.lan, versions[0]).is_ok());
+    assert!(tls(bench.lan, versions[1]).is_err(), "TLS 1.2");
+
+    // Side by side: no TLS at all, a client that says nothing, one that stops
+    // half way, and one that is far too long.
+    thread::scope(|scope| {
+        let lan = bench.lan;
+        let plain = move |text: &'static [u8]| {
+            let mut stream = TcpStream::connect(lan).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(8)))
+                .unwrap();
+            stream.write_all(text).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        };
+        scope.spawn(move || plain(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n"));
+        scope.spawn(move || plain(b""));
+        scope.spawn(move || plain(&[0x16, 3, 1, 0xff, 0xff, 0, 0, 0, 0]));
+        scope.spawn(move || {
+            let mut stream = tls(lan, versions[0]).unwrap();
+            stream.write_all(b"GET /status.json HT").unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        scope.spawn(|| {
+            let long = format!("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", "a".repeat(20_000));
+            // Refused, or cut off while it was still sending.
+            assert!(bench.lan_raw(&long).map_or(true, |a| a.status == 400));
+        });
+    });
+    assert!(
+        start.elapsed() < Duration::from_secs(7),
+        "{:?}",
+        start.elapsed()
+    );
+
+    // One address cannot take every connection, and the station still answers.
+    let held: Vec<_> = (0..12).map(|_| TcpStream::connect(bench.lan)).collect();
+    thread::sleep(Duration::from_millis(200));
+    assert!(tls(bench.lan, versions[0]).is_err());
+    drop(held);
+    wait("room again", || tls(bench.lan, versions[0]).is_ok());
+    assert_eq!(bench.status("")["state"], "out");
+    bench.never_keyed();
+}
+
+#[test]
+fn a_bad_address_stops_the_start_and_a_missing_one_does_not() {
+    let dir = std::env::temp_dir().join(format!("fathom-gw-address-{}", std::process::id()));
+    let config = |listen: &str, controls: &str| Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        gateway: Some(Options {
+            listen: listen.parse().unwrap(),
+            controls: controls.parse().unwrap(),
+            dir: dir.clone(),
+        }),
+        ..Config::default()
+    };
+    let near = "127.0.0.1:0";
+    for (listen, controls) in [
+        ("0.0.0.0:7320", near),
+        ("203.0.113.5:7320", near),
+        ("[2001:db8::1]:7320", near),
+        ("192.168.1.20:7320", "192.168.1.20:7321"),
+    ] {
+        assert!(start(config(listen, controls)).is_err(), "{listen}");
+    }
+    assert!(!dir.exists(), "nothing was started");
+
+    let station = start(config("10.255.255.254:7320", near)).unwrap();
+    let gateway = station.gateway().unwrap().unwrap();
+    let why = gateway.listening().unwrap_err();
+    assert!(why.contains("10.255.255.254"), "{why}");
+    assert!(TcpStream::connect(gateway.controls_addr().unwrap()).is_ok());
+    assert!(TcpStream::connect(station.addr()).is_ok());
+    drop(station);
+
+    // A registry that cannot be read keeps the gateway shut, not the station.
+    std::fs::write(dir.join("gateway.json"), "{").unwrap();
+    let station = start(config(near, near)).unwrap();
+    assert!(station.gateway().unwrap().is_err());
+    assert!(TcpStream::connect(station.addr()).is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}

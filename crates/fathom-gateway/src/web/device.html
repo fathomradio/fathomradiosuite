@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fathom Station</title>
+    <link rel="stylesheet" href="gateway.css" />
+    <script src="device.js" defer></script>
+  </head>
+  <body class="narrow">
+    <header>
+      <h1>Fathom Station</h1>
+      <p id="link" role="status">Connecting</p>
+    </header>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+    <main id="out" hidden>
+      <form id="join">
+        <h2>Add this device</h2>
+        <p>Before you go on, compare the certificate your browser shows for this page with the fingerprint on the station computer. If they differ, stop: this may not be your station.</p>
+        <label>Name for this device <input id="name" maxlength="40" autocomplete="off" required /></label>
+        <label>Code from the station <input id="code" class="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
+        <button>Join</button>
+      </form>
+      <details>
+        <summary>Watch with the shared password</summary>
+        <form id="watch">
+          <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
+          <button>Watch</button>
+        </form>
+      </details>
+    </main>
+    <main id="waiting" hidden>
+      <section>
+        <h2>Waiting for the station</h2>
+        <p>Accept this device on the station computer.</p>
+      </section>
+    </main>
+    <main id="in" hidden>
+      <section>
+        <p id="call" class="muted"></p>
+        <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
+        <p id="state"></p>
+        <p id="split" class="muted"></p>
+      </section>
+      <section id="tuner" hidden>
+        <h2>Tune</h2>
+        <button id="on" type="button">Turn on tuning</button>
+        <form id="set" hidden>
+          <div class="steps" role="group" aria-label="Move the dial">
+            <button type="button" data-step="-1000">−1 kHz</button>
+            <button type="button" data-step="-100">−100 Hz</button>
+            <button type="button" data-step="100">+100 Hz</button>
+            <button type="button" data-step="1000">+1 kHz</button>
+          </div>
+          <label>Frequency, MHz <input id="mhz" inputmode="decimal" autocomplete="off" /></label>
+          <label>Mode
+            <select id="to">
+              <option value="">Keep the mode</option>
+              <option>USB</option><option>LSB</option><option>CW</option><option>CWR</option><option>AM</option><option>FM</option>
+              <option>PKTUSB</option><option>PKTLSB</option><option>RTTY</option><option>RTTYR</option>
+            </select>
+          </label>
+          <div class="row"><button>Set</button><button id="off" type="button">Turn off tuning</button></div>
+        </form>
+      </section>
+      <p><button id="leave" type="button" class="plain">Leave the station</button></p>
+    </main>
+    <p id="said" role="alert"></p>
+  </body>
+</html>

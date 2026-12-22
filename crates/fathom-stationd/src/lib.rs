@@ -5,7 +5,9 @@
 //! The station process for the Fathom suite.
 //!
 //! One process owns CAT, PTT, and audio. It listens on `127.0.0.1` (or another
-//! loopback address) and refuses any other bind. Managed `rigctld` stays off
+//! loopback address) and refuses any other bind. The one exception is the
+//! optional [gateway](fathom_gateway), which is a client of the station and
+//! opens one private address for paired devices. Managed `rigctld` stays off
 //! unless [`Config::manage_rigctld`] is set. A passive receiver, the default,
 //! reads the dial and the mode and does not send PTT or the rigctl `t` command.
 //!
@@ -67,6 +69,9 @@ pub struct Config {
     /// Serve the station panel to a browser at this loopback address. `None`
     /// does not open a socket. The panel only shows the station.
     pub panel: Option<SocketAddr>,
+    /// Let paired devices on a private network see the station, and tune it
+    /// when the operator allows one. `None` opens nothing.
+    pub gateway: Option<fathom_gateway::Options>,
 }
 
 /// Where the station's clock reference comes from.
@@ -107,6 +112,7 @@ impl Default for Config {
             wsjtx: None,
             clock: ClockConfig::None,
             panel: None,
+            gateway: None,
         }
     }
 }

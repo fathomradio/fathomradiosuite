@@ -3,6 +3,7 @@
 //! `fathom-stationd` process. Passive receive, loopback only, managed rigctld off.
 
 use std::env;
+use std::io::IsTerminal;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -14,6 +15,9 @@ use fathom_stationd::{start, ClockConfig, Config, DEFAULT_PANEL_PORT};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
+    if args.next_if(|a| a == "gateway-link").is_some() {
+        return gateway_link(args.collect());
+    }
     let action = if args.next_if(|a| a == "check-native").is_some() {
         check_native
     } else {
@@ -31,6 +35,33 @@ fn main() -> ExitCode {
         Err(err) => {
             eprintln!("fathom-stationd: {err}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Print the link that opens the gateway's controls.
+fn gateway_link(args: Vec<String>) -> ExitCode {
+    let dir = match args.as_slice() {
+        [] => fathom_gateway::default_dir(),
+        [flag, dir] if flag == "--gateway-dir" => Some(dir.into()),
+        _ => {
+            eprintln!("usage: fathom-stationd gateway-link [--gateway-dir DIR]");
+            return ExitCode::from(2);
+        }
+    };
+    let link = dir
+        .ok_or_else(|| "this user has no data folder".to_string())
+        .and_then(|dir| {
+            fathom_gateway::controls_link(&dir).map_err(|e| format!("{}: {e}", dir.display()))
+        });
+    match link {
+        Ok(link) => {
+            println!("{link}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("fathom-stationd: no gateway link: {err}");
+            ExitCode::from(1)
         }
     }
 }
@@ -74,6 +105,23 @@ fn run(config: Config) -> std::io::Result<()> {
     if let Some(addr) = running.panel_addr() {
         eprintln!("Station panel at http://{addr}/");
     }
+    match running.gateway() {
+        None => {}
+        Some(Err(err)) => eprintln!("The gateway did not start: {err}"),
+        Some(Ok(gateway)) => {
+            match gateway.listening() {
+                Ok(addr) => eprintln!("Gateway for paired devices at https://{addr}/"),
+                Err(why) => eprintln!("The gateway is closed: {why}"),
+            }
+            // The link lets its reader accept devices, so it goes to a person
+            // at a terminal and not into a log.
+            if std::io::stderr().is_terminal() {
+                eprintln!("Add devices at {}", gateway.link());
+            } else {
+                eprintln!("Run fathom-stationd gateway-link to add devices");
+            }
+        }
+    }
     running.serve_until_signal()
 }
 
@@ -90,6 +138,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut device = None;
     let mut rigctld = None;
     let mut cat = None;
+    let mut gateway = None;
+    let mut gateway_dir = None;
+    let mut gateway_controls = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
@@ -181,6 +232,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--panel" => {
                 config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
             }
+            "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
+            "--gateway-controls" => {
+                gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
+            }
             "--audio" => config.open_audio = true,
             "--wsjtx-udp" => {
                 config.wsjtx = Some(address_or(&args, &mut index, DEFAULT_UDP_PORT)?);
@@ -189,6 +245,20 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         }
         index += 1;
     }
+    config.gateway = match gateway {
+        Some(listen) => {
+            let mut options = fathom_gateway::Options::at(listen, gateway_dir.map(Into::into))?;
+            options.controls = gateway_controls.unwrap_or(options.controls);
+            if let Some(text) = options.problem() {
+                return Err(text);
+            }
+            Some(options)
+        }
+        None if gateway_dir.is_some() || gateway_controls.is_some() => {
+            return Err("gateway options require --gateway ADDR".into());
+        }
+        None => None,
+    };
     if let Some(profile) = native {
         if manage || rigctld.is_some() || cat.is_some() || model.is_some() || !config.passive_rx {
             return Err(
@@ -284,7 +354,7 @@ fn print_help() {
 fathom-stationd
 
 One process owns CAT, PTT, and audio for the suite.
-It listens on 127.0.0.1 only. Passive receive is the default:
+It listens on 127.0.0.1 only, unless --gateway is given. Passive receive is the default:
 PTT is not sent, and the rigctl t command is not sent.
 
   --listen ADDR        Loopback address. Default 127.0.0.1:7311
@@ -309,6 +379,13 @@ PTT is not sent, and the rigctl t command is not sent.
   --panel [ADDR]       Show the station in a browser on this computer.
                        Default 127.0.0.1:7310. Off unless this flag is set.
                        It changes nothing
+  --gateway ADDR       Let devices you accept see the station from one private
+                       address of this computer, such as 192.168.1.20:7320.
+                       Off unless this flag is set. Devices never key
+  --gateway-controls A Where you accept devices, on this computer only.
+                       Default 127.0.0.1:7321
+  --gateway-dir DIR    Where paired devices are kept
+  gateway-link         First argument. Print the link to those controls
   --audio              Open the default capture and playback devices
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
                        Off unless this flag is set. Datagrams never key

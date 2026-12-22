@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fathom Station: devices</title>
+    <link rel="stylesheet" href="gateway.css" />
+    <script src="controls.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Devices on your network</h1>
+      <p id="link" role="status">Connecting</p>
+    </header>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+    <main id="shut" hidden>
+      <section>
+        <h2>This page is locked</h2>
+        <p>Run <code>fathom-stationd gateway-link</code> on this computer and open the link it prints. Each link works once.</p>
+      </section>
+    </main>
+    <main id="open" class="grid" hidden>
+      <section id="ask" class="wide mark" role="alert" hidden>
+        <h2>A device wants to join</h2>
+        <ul id="waiting"></ul>
+        <p class="muted">Accept only a device you are adding now. It starts as view only.</p>
+      </section>
+      <section>
+        <h2>Address</h2>
+        <p id="address" class="mono"></p>
+        <p id="problem" class="warn" hidden></p>
+        <button id="listen" type="button"></button>
+        <h3>Certificate fingerprint</h3>
+        <p id="print" class="mono"></p>
+        <p class="muted">A device warns about this certificate once. Open the certificate there and compare its SHA-256 fingerprint with this one before you accept it.</p>
+      </section>
+      <section>
+        <h2>Add a device</h2>
+        <div id="closed"><button id="add" type="button">Show a code</button></div>
+        <div id="shown" hidden>
+          <img id="qr" alt="QR code with the address and the code" width="240" height="240" />
+          <p id="code" class="dial"></p>
+          <p id="left" class="muted"></p>
+          <button id="hide" type="button">Close the code</button>
+        </div>
+      </section>
+      <section class="wide">
+        <h2>Devices</h2>
+        <p id="none">No device has joined.</p>
+        <table id="devices">
+          <thead><tr><th scope="col">Name</th><th scope="col">Now</th><th scope="col">Last seen, UTC</th><th scope="col">May tune</th><th scope="col"><span class="hide">Remove</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+      <section>
+        <h2>Shared password</h2>
+        <p id="shared"></p>
+        <form id="password">
+          <label>New password, 12 characters or more <input id="secret" type="password" minlength="12" maxlength="128" autocomplete="new-password" required /></label>
+          <div class="row"><button>Set</button><button id="nopass" type="button">Turn off</button></div>
+        </form>
+        <p class="muted">Whoever knows it can view, and never tune. Changing it ends every session that used it.</p>
+      </section>
+      <section>
+        <h2>What devices see</h2>
+        <p>The frequency, the mode, split, and whether the radio is transmitting.</p>
+        <form id="call">
+          <label>Also show a callsign <input id="callsign" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+          <div class="row"><button>Show</button><button id="nocall" type="button">Do not show</button></div>
+        </form>
+        <p id="callnow" class="muted"></p>
+      </section>
+      <section class="wide">
+        <h2>Since the station started</h2>
+        <ul id="log" class="log"></ul>
+      </section>
+    </main>
+    <p id="said" role="alert"></p>
+  </body>
+</html>
