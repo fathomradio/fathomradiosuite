@@ -3,6 +3,8 @@
 //! What the stations of a server send over: the simulated channel or a
 //! radio.
 
+use fathommodem_rt::radio::AudioLevel;
+
 use crate::engine::Engine;
 
 /// Calls the server's modem thread.
@@ -37,6 +39,18 @@ pub trait Air: Send {
     /// happen on their own.
     fn set_waker(&mut self, _waker: Waker) {}
 
+    /// Whether station `i` hears another signal, so that it would wait
+    /// before sending.
+    fn is_busy(&self, _i: usize) -> bool {
+        false
+    }
+
+    /// Level of the audio station `i` has received since the last call.
+    /// `None` when there is no sound card or nothing was captured.
+    fn take_level(&mut self, _i: usize) -> Option<AudioLevel> {
+        None
+    }
+
     /// Lines to log since the last call, each marked important (always
     /// shown) or not (shown when the server logs).
     fn take_log(&mut self) -> Vec<(bool, String)> {
@@ -59,6 +73,10 @@ impl Air for crate::simnet::SimNet {
 
     fn next_due(&self) -> Option<u64> {
         Self::next_due(self)
+    }
+
+    fn is_busy(&self, i: usize) -> bool {
+        Self::is_busy(self, i)
     }
 
     fn advance(&mut self, until: u64) {

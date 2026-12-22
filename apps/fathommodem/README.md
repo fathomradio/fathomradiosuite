@@ -117,6 +117,10 @@ Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, 
 
 Broadcasts and datagrams use the 2300 Hz profile unless you choose another with `serve --broadcast-profile 500|2300|2800`. A native client can choose for one request with `"bandwidth_hz": 500`, `2300` or `2800`. Stations on a radio listen for all of them, so receivers need no setting. The 500 Hz profile puts the same power into a fifth of the bandwidth and takes about four times as long: a full robust frame lasts 26 s, so set `--format fast` or a higher `--max-tx-s` for larger files. The 2800 Hz profile needs a transmit filter at least that wide. Connected sessions always use 2300 Hz.
 
+## Receive level and busy channel
+
+A native client that sends `{"op":"monitor","on":true}` is told when the station starts or stops hearing another signal (`busy` events), which is also when the station holds its own transmissions back. On a radio it also gets a `level` event each second with the peak and average of the received audio in dB below full scale and whether any sample clipped, to help set the radio's output level. Other clients see nothing new. Any meter belongs to the client.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

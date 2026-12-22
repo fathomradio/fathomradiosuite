@@ -364,3 +364,57 @@ fn broadcasts_are_signed_when_there_is_a_key_and_clients_can_choose() {
     }
     server.shutdown();
 }
+
+#[test]
+fn only_clients_that_ask_hear_when_the_channel_is_busy() {
+    let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+    channel.snr_db = Some(20.0);
+    let station = |call: &str| StationSetup {
+        engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        signing_key: None,
+        base_port: 0,
+    };
+    let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
+    config.stations = vec![station("N0CALL"), station("K1AMXT")];
+    // Slow enough for an over of a few seconds to be seen on the air.
+    config.speed = 8.0;
+    let server = start(config).unwrap();
+    let ports = server.ports().to_vec();
+    let mut near = Client::new(ports[0].native);
+    let mut far = Client::new(ports[1].native);
+    let mut quiet = Client::new(ports[1].native);
+    for client in [&mut near, &mut far] {
+        client.send(b"{\"op\":\"monitor\",\"on\":true,\"id\":1}\n");
+        client.until_text("{\"reply\":\"monitor\",\"id\":1,\"on\":true,\"busy\":false}");
+    }
+    quiet.send(b"{\"op\":\"status\"}\n");
+    quiet.until_text("\"reply\":\"status\"");
+    let text = "net at 1900 ".repeat(60);
+    let request =
+        format!("{{\"op\":\"broadcast\",\"name\":\"a\",\"compress\":false,\"text\":\"{text}\"}}\n");
+    near.send(request.as_bytes());
+    far.until_text("{\"event\":\"busy\",\"busy\":true}");
+    far.until_text("{\"event\":\"busy\",\"busy\":false}");
+    quiet.until_text("\"event\":\"file\"");
+    near.until_text("\"event\":\"sent\"");
+    // A station's own over is not another signal, a simulated station has no
+    // sound card, and a client that did not ask hears nothing of this.
+    for client in [&near, &quiet] {
+        let got = String::from_utf8_lossy(&client.got);
+        assert!(!got.contains("\"event\":\"busy\""), "{got}");
+        assert!(!got.contains("\"level\""), "{got}");
+    }
+    // After asking for no more, there is no more.
+    far.send(b"{\"op\":\"monitor\",\"on\":false}\n");
+    far.until_text("{\"reply\":\"monitor\",\"on\":false}");
+    let before = String::from_utf8_lossy(&far.got)
+        .matches("\"event\":\"busy\"")
+        .count();
+    near.send(b"{\"op\":\"broadcast\",\"name\":\"b\",\"text\":\"x\"}\n");
+    far.until_text("\"name\":\"b\"");
+    let after = String::from_utf8_lossy(&far.got)
+        .matches("\"event\":\"busy\"")
+        .count();
+    assert_eq!(before, after);
+    server.shutdown();
+}

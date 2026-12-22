@@ -75,12 +75,36 @@ fn a_native_client_sends_a_datagram_from_one_radio_to_another() {
     };
     let mut ca = connect(&a);
     let mut cb = connect(&b);
+    // The listening station's client also watches the channel.
+    cb.write_all(b"{\"op\":\"monitor\",\"on\":true}\n").unwrap();
+    read_until(&mut cb, "\"busy\":false}", Duration::from_secs(5));
+    let level = |text: &str| -> f64 {
+        let line = text.lines().rfind(|l| l.contains("\"level\"")).unwrap();
+        let (_, rest) = line.split_once("\"average_db\":").unwrap();
+        rest.split(',').next().unwrap().parse().unwrap()
+    };
+    let idle = level(&read_until(
+        &mut cb,
+        "\"clipped\":false}",
+        Duration::from_secs(5),
+    ));
     ca.write_all(b"{\"op\":\"datagram\",\"to\":\"K1AMXT\",\"text\":\"e2e4\",\"id\":3}\n")
         .unwrap();
     read_until(&mut ca, "\"event\":\"sent\"", Duration::from_secs(15));
     let got = read_until(&mut cb, "\"event\":\"datagram\"", Duration::from_secs(15));
     assert!(got.contains("\"text\":\"e2e4\""), "{got}");
     assert!(got.contains("N0CALL"), "{got}");
+    assert!(got.contains("{\"event\":\"busy\",\"busy\":true}"), "{got}");
+    // The signal stood well above the quiet channel.
+    let loudest = got
+        .lines()
+        .filter(|l| l.contains("\"level\""))
+        .map(&level)
+        .fold(f64::MIN, f64::max);
+    assert!(loudest > idle + 20.0, "{idle} dB idle, {loudest} dB: {got}");
+    if !got.contains("\"busy\":false") {
+        read_until(&mut cb, "\"busy\":false", Duration::from_secs(5));
+    }
     assert!(pa.log().iter().any(|e| e.0));
     assert!(!pa.is_keyed());
     assert!(pb.log().iter().all(|e| !e.0));

@@ -149,6 +149,12 @@ impl SimNet {
         self.now
     }
 
+    /// Whether another station than `i` is on the air.
+    #[must_use]
+    pub fn is_busy(&self, i: usize) -> bool {
+        self.now < self.busy_until && self.log.last().is_some_and(|o| o.from != i)
+    }
+
     /// Every over so far.
     #[must_use]
     pub fn log(&self) -> &[OverRecord] {

@@ -63,6 +63,10 @@ const CLIENT_QUEUE: usize = 4096;
 const KISS_PORT: u8 = 0;
 /// Requests queued for the modem thread before readers wait.
 const INPUT_QUEUE: usize = 1024;
+/// How often the channel is looked at while a client monitors it.
+const MONITOR_POLL: Duration = Duration::from_millis(100);
+/// Time between level reports.
+const LEVEL_PERIOD: Duration = Duration::from_secs(1);
 /// Read timeout of connections, so readers notice a stop request.
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -491,6 +495,8 @@ struct Client {
     writer: SyncSender<Vec<u8>>,
     /// Whether this native client asked for `transfer` events.
     transfers: bool,
+    /// Whether this native client asked for `busy` and `level` events.
+    monitor: bool,
 }
 
 /// Per-station state of the host side.
@@ -500,6 +506,10 @@ struct StationIo {
     buffer: Vec<u8>,
     /// Native request ids, by tag.
     ids: BTreeMap<Tag, Option<Value>>,
+    /// What clients that monitor the channel were last told.
+    busy: bool,
+    /// When they last got a level.
+    level_at: Option<Instant>,
 }
 
 struct Hub {
@@ -524,11 +534,21 @@ impl Hub {
                 }
             }
             self.dispatch();
-            let received = match self.net.next_due() {
+            let monitored = self.monitor();
+            let wait = match self.net.next_due() {
                 Some(due) if due <= now => continue,
-                Some(due) => inputs.recv_timeout(Duration::from_secs_f64(
+                Some(due) => Some(Duration::from_secs_f64(
                     (due - now) as f64 / 1000.0 / self.speed,
                 )),
+                None => None,
+            };
+            let wait = if monitored {
+                Some(wait.map_or(MONITOR_POLL, |w| w.min(MONITOR_POLL)))
+            } else {
+                wait
+            };
+            let received = match wait {
+                Some(wait) => inputs.recv_timeout(wait),
                 // Nothing is due: sleep until a client asks for something.
                 None => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
@@ -546,6 +566,46 @@ impl Hub {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
+    }
+
+    fn monitoring(&self, station: usize) -> Vec<ClientId> {
+        self.clients
+            .iter()
+            .filter(|(_, c)| c.station == station && c.monitor)
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
+    /// Tell clients that asked when the channel changes, and the level
+    /// each second. Returns whether any client asked.
+    fn monitor(&mut self) -> bool {
+        let mut any = false;
+        for station in 0..self.net.len() {
+            let clients = self.monitoring(station);
+            if clients.is_empty() {
+                continue;
+            }
+            any = true;
+            let mut lines = Vec::new();
+            let busy = self.net.is_busy(station);
+            let io = &mut self.stations[station];
+            if busy != io.busy {
+                io.busy = busy;
+                lines.push(native::busy_event(busy));
+            }
+            if io.level_at.is_none_or(|t| t.elapsed() >= LEVEL_PERIOD) {
+                io.level_at = Some(Instant::now());
+                if let Some(level) = self.net.take_level(station) {
+                    lines.push(native::level_event(&level));
+                }
+            }
+            for line in lines {
+                for &client in &clients {
+                    self.send_to(client, Self::json_line(&line));
+                }
+            }
+        }
+        any
     }
 
     fn send_to(&mut self, client: ClientId, bytes: Vec<u8>) {
@@ -618,6 +678,7 @@ impl Hub {
                         kind,
                         writer,
                         transfers: false,
+                        monitor: false,
                     },
                 );
             }
@@ -839,6 +900,22 @@ impl Hub {
                     c.transfers = on;
                 }
                 Ok(vec![("on".into(), on.into())])
+            }
+            Request::Monitor(on) => {
+                if on && self.monitoring(station).is_empty() {
+                    // Start afresh, not from the last time anyone asked.
+                    let _ = self.net.take_level(station);
+                    self.stations[station].busy = self.net.is_busy(station);
+                    self.stations[station].level_at = Some(Instant::now());
+                }
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.monitor = on;
+                }
+                let mut fields = vec![("on".into(), on.into())];
+                if on {
+                    fields.push(("busy".into(), self.stations[station].busy.into()));
+                }
+                Ok(fields)
             }
             Request::Broadcast {
                 name,

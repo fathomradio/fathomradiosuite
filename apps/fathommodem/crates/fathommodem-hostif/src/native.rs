@@ -22,6 +22,7 @@
 //! | `broadcast` | `name`, `text` or `base64`, optional `compress`, `sign` and `bandwidth_hz` | a file to every station |
 //! | `abort`     |                                            | drops the session or broadcast        |
 //! | `transfers` | `on`                                       | whether this client gets `transfer` events |
+//! | `monitor`   | `on`                                       | whether this client gets `busy` and `level` events |
 //!
 //! `bandwidth_hz` is 500, 2300 or 2800 and picks the profile of one
 //! datagram or broadcast; without it the station's own is used, which
@@ -42,6 +43,14 @@
 //! progress reports without any data, described in [`crate::transfer`].
 //! Clients that do not ask see exactly what they saw before.
 //!
+//! A client that asks with `monitor` gets `{"event": "busy", "busy": ...}`
+//! when the station starts or stops hearing another signal, which also
+//! holds back its own transmissions; the reply gives the state now. A
+//! station on a radio also sends a `level` event each second with
+//! `peak_db` and `average_db` of the audio received, relative to full
+//! scale, and `clipped`. The station's own transmissions are left out, so
+//! there may be none while it sends. Simulated stations have no level.
+//!
 //! In a session, data goes both ways: `received` events carry the
 //! other station's data in order, as it arrives, whichever station
 //! called. `delivered` comes once per `send`, `connect` or `write` when
@@ -52,6 +61,7 @@
 use fathommodem_broadcast::SignatureStatus;
 use fathommodem_link::{Callsign, FailReason};
 use fathommodem_phy::ProfileId;
+use fathommodem_rt::radio::AudioLevel;
 
 use crate::base64;
 use crate::engine::{Addressee, FileOptions, HostEvent, LinkState};
@@ -111,6 +121,8 @@ pub enum Request {
     Abort,
     /// Whether this client gets `transfer` events.
     Transfers(bool),
+    /// Whether this client gets `busy` and `level` events.
+    Monitor(bool),
 }
 
 impl Request {
@@ -130,6 +142,7 @@ impl Request {
             Self::Write(_) => "write",
             Self::Disconnect => "disconnect",
             Self::Transfers(_) => "transfers",
+            Self::Monitor(_) => "monitor",
         }
     }
 }
@@ -254,6 +267,12 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
                 .and_then(Value::as_bool)
                 .ok_or_else(|| fail("expected on".to_string()))?,
         ),
+        "monitor" => Request::Monitor(
+            value
+                .get("on")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| fail("expected on".to_string()))?,
+        ),
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,
@@ -347,6 +366,25 @@ pub fn transfer_event(transfer: &Transfer) -> String {
     let mut all = vec![("event".to_string(), Value::from("transfer"))];
     all.extend(transfer.fields());
     Value::Object(all).to_json()
+}
+
+/// The `busy` event line.
+#[must_use]
+pub fn busy_event(busy: bool) -> String {
+    object([("event", "busy".into()), ("busy", busy.into())]).to_json()
+}
+
+/// The `level` event line, in tenths of a dB.
+#[must_use]
+pub fn level_event(level: &AudioLevel) -> String {
+    let tenths = |db: f32| Value::from((f64::from(db) * 10.0).round() / 10.0);
+    object([
+        ("event", "level".into()),
+        ("peak_db", tenths(level.peak_db)),
+        ("average_db", tenths(level.average_db)),
+        ("clipped", level.clipped.into()),
+    ])
+    .to_json()
 }
 
 /// The event line for `event`, with `id` for the request that caused it.
@@ -485,6 +523,11 @@ mod tests {
         );
         assert!(parse_request(r#"{"op":"transfers"}"#).is_err());
         assert_eq!(
+            parse_request(r#"{"op":"monitor","on":true}"#).unwrap().0,
+            Request::Monitor(true)
+        );
+        assert!(parse_request(r#"{"op":"monitor","on":1}"#).is_err());
+        assert_eq!(
             parse_request(r#"{"op":"connect","to":"K1AMXT"}"#)
                 .unwrap()
                 .0,
@@ -573,6 +616,15 @@ mod tests {
         assert_eq!(
             reply("datagram", Some(&id), vec![]),
             r#"{"reply":"datagram","id":"m1"}"#
+        );
+        assert_eq!(super::busy_event(true), r#"{"event":"busy","busy":true}"#);
+        assert_eq!(
+            super::level_event(&fathommodem_rt::radio::AudioLevel {
+                peak_db: -6.04,
+                average_db: -20.0,
+                clipped: false
+            }),
+            r#"{"event":"level","peak_db":-6,"average_db":-20,"clipped":false}"#
         );
         assert_eq!(error(None, "busy"), r#"{"reply":"error","error":"busy"}"#);
         let e = HostEvent::Datagram {

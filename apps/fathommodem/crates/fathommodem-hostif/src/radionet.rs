@@ -16,7 +16,7 @@
 use fathommodem_link::CodewordDecoder;
 use fathommodem_phy::AUDIO_RATE;
 use fathommodem_rt::link::ParallelDecoder;
-use fathommodem_rt::radio::{RadioEvent, RadioIo, RadioReport};
+use fathommodem_rt::radio::{AudioLevel, RadioEvent, RadioIo, RadioReport};
 use fathommodem_rt::OverrunEvent;
 
 use crate::air::{Air, Waker};
@@ -181,6 +181,14 @@ impl Air for RadioNet {
         self.events();
         self.receive();
         self.transmit();
+    }
+
+    fn is_busy(&self, _i: usize) -> bool {
+        self.io().is_receiving()
+    }
+
+    fn take_level(&mut self, _i: usize) -> Option<AudioLevel> {
+        self.io().take_level()
     }
 
     fn set_waker(&mut self, waker: Waker) {

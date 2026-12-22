@@ -116,8 +116,60 @@ pub struct HeardOver {
     pub frames: Vec<RxFrame>,
 }
 
+/// Samples this close to full scale count as clipped.
+const CLIP: f32 = 0.9999;
+/// Lowest level reported, in dB, so that pure silence has a number.
+const LEVEL_FLOOR_DB: f32 = -120.0;
+
+/// Level of the audio from the radio, in dB relative to full scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioLevel {
+    /// Largest sample.
+    pub peak_db: f32,
+    /// Root mean square. A full-scale tone reads -3.
+    pub average_db: f32,
+    /// Whether any sample reached full scale.
+    pub clipped: bool,
+}
+
+/// Audio measured since the last report.
+#[derive(Default)]
+struct LevelMeter {
+    peak: f32,
+    squares: f64,
+    samples: u64,
+}
+
+impl LevelMeter {
+    fn push(&mut self, samples: &[f32]) {
+        let mut squares = 0.0;
+        for &x in samples {
+            self.peak = self.peak.max(x.abs());
+            squares += f64::from(x) * f64::from(x);
+        }
+        self.squares += squares;
+        self.samples += samples.len() as u64;
+    }
+
+    fn take(&mut self) -> Option<AudioLevel> {
+        let Self {
+            peak,
+            squares,
+            samples,
+        } = std::mem::take(self);
+        let db = |x: f32| (20.0 * x.log10()).max(LEVEL_FLOOR_DB);
+        (samples > 0).then(|| AudioLevel {
+            peak_db: db(peak),
+            average_db: db((squares / samples as f64).sqrt() as f32),
+            clipped: peak >= CLIP,
+        })
+    }
+}
+
 /// State shared by the threads.
 struct Shared {
+    /// Audio from the radio since the last [`RadioIo::take_level`].
+    level: Mutex<LevelMeter>,
     stop: AtomicBool,
     /// The receiver should hear silence.
     muted: AtomicBool,
@@ -187,6 +239,7 @@ impl RadioIo {
         let to_modem = Resampler::<f32>::new(capture.rate(), AUDIO_RATE).map_err(bad_rate)?;
         let to_card = Resampler::<f32>::new(AUDIO_RATE, playback.rate()).map_err(bad_rate)?;
         let shared = Arc::new(Shared {
+            level: Mutex::new(LevelMeter::default()),
             stop: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             receiving: AtomicBool::new(false),
@@ -205,6 +258,7 @@ impl RadioIo {
         let convert = ToModemRate {
             resampler: to_modem,
             out: Vec::new(),
+            shared: Arc::clone(&shared),
         };
         let demod = Demod {
             receiver: ModeDetector::all(true, runtime.threading == Threading::Threaded),
@@ -264,6 +318,13 @@ impl RadioIo {
     #[must_use]
     pub fn is_receiving(&self) -> bool {
         self.shared.receiving.load(Ordering::SeqCst)
+    }
+
+    /// Level of the audio from the radio since the last call, leaving out
+    /// the station's own transmissions. `None` when there was none.
+    #[must_use]
+    pub fn take_level(&self) -> Option<AudioLevel> {
+        self.shared.level.lock().expect("level lock").take()
     }
 
     /// Whether an over is queued or on the air.
@@ -400,6 +461,7 @@ impl Source for CaptureSource {
 struct ToModemRate {
     resampler: Resampler<f32>,
     out: Vec<f32>,
+    shared: Arc<Shared>,
 }
 
 impl Stage for ToModemRate {
@@ -413,6 +475,10 @@ impl Stage for ToModemRate {
     fn process(&mut self, mut block: Block, out: &mut Vec<Vec<f32>>) {
         if block.muted {
             block.samples.fill(0.0);
+        } else {
+            // At the card's own rate, where clipping happens.
+            let mut level = self.shared.level.lock().expect("level lock");
+            level.push(&block.samples);
         }
         self.out
             .resize(self.resampler.max_output_len(block.samples.len()), 0.0);
@@ -681,6 +747,33 @@ mod tests {
         let report = listener.stop();
         assert_eq!(report.rx.overruns.held, 0);
         assert!(report.rx.threads.len() >= 4);
+    }
+
+    #[test]
+    fn the_meter_reads_peak_average_and_clipping() {
+        let mut meter = LevelMeter::default();
+        assert_eq!(meter.take(), None);
+        let tone = |a: f32| -> Vec<f32> {
+            (0..4800)
+                .map(|i| a * (std::f32::consts::TAU * i as f32 / 48.0).sin())
+                .collect()
+        };
+        for half in tone(0.1).chunks(1000) {
+            meter.push(half);
+        }
+        let level = meter.take().unwrap();
+        assert!((level.peak_db + 20.0).abs() < 0.01, "{level:?}");
+        assert!((level.average_db + 23.01).abs() < 0.01, "{level:?}");
+        assert!(!level.clipped);
+        // One full-scale sample, as a 16-bit card gives it, is enough.
+        let mut samples = tone(0.1);
+        samples[7] = 32_767.0 / 32_768.0;
+        meter.push(&samples);
+        assert!(meter.take().unwrap().clipped);
+        meter.push(&[0.0; 100]);
+        let level = meter.take().unwrap();
+        assert_eq!((level.peak_db, level.average_db), (-120.0, -120.0));
+        assert_eq!(meter.take(), None);
     }
 
     #[test]
