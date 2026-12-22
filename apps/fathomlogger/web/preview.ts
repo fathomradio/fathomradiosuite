@@ -340,9 +340,21 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         byMode: split(modeGroup, ["CW", "Phone", "Digital"]),
       }
     },
+    operators: async () => {
+      const today = now().toISOString().slice(0, 10)
+      const totals = new Map<string, { today: number; total: number }>()
+      for (const r of rows) {
+        if (profile && r.station !== profile.call) continue
+        const t = totals.get(r.operator) ?? { today: 0, total: 0 }
+        totals.set(r.operator, { today: t.today + Number(r.date === today), total: t.total + 1 })
+      }
+      return [...totals].map(([call, t]) => ({ call: call || null, ...t })).sort((a, b) => b.today - a.today || b.total - a.total)
+    },
     saveProfile: async (edit) => {
       const call = edit.call.trim().toUpperCase()
       if (!call) throw new Error("the station call cannot be empty")
+      const operator = edit.operator.trim().toUpperCase()
+      if (operator && !CALL.test(operator)) throw new Error(`${operator} is not a callsign`)
       const power = edit.power.trim() ? Number(edit.power) : null
       if (power !== null && !(power > 0)) throw new Error(`power must be watts above zero, not ${edit.power}`)
       const text = (v: string) => v.trim() || null
@@ -356,7 +368,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
             : edit.place.kind === "summit"
               ? `SOTA ${edit.place.refs.toUpperCase()}`
               : null,
-        operator: text(edit.operator.toUpperCase()),
+        operator: operator || null,
         antenna: text(edit.antenna),
         rig: text(edit.rig),
       }
@@ -375,7 +387,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         id: next++,
         at: at.getTime(),
         station: profile?.call ?? "",
-        operator: profile?.operator ?? "",
+        operator: line.operator ?? profile?.operator ?? "",
         date: iso.slice(0, 10),
         time: iso.slice(11, 13) + iso.slice(14, 16),
         call: line.call.trim(),

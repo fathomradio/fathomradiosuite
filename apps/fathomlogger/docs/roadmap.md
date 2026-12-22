@@ -175,6 +175,8 @@ Use stable IDs independent of callsigns and device names. Snapshot the station c
 3. Choose **Change operator** from the keyboard. Finish, park or discard a pending entry before switching. A parked draft retains the original operator. Keep the radio and park selected and return focus to callsign entry.
 4. Show totals by operator, station and activation. Give members a filtered view of their club contacts without silently copying QSOs into personal upload queues.
 
+**Started.** The window covers one shared computer. Ctrl+O or **Op** changes the operator and keeps the station call, park and radio. A half-typed contact is parked, or discarded when asked. A parked contact stays through a restart, keeps its frequency and is credited to the operator who started it, whoever finishes it. The change asks the station to stop a message still being sent. The dialog counts contacts by operator under the current station call, for the UTC day and in all. Clubs, positions, shifts and naming an assistant in the history remain open.
+
 **First field test.** K1ABC logs under N0CALL at US-9998. W1AMXY takes over with a draft pending. A helper completes the original draft. Reopen the file offline and confirm the first contact credits K1ABC, the next credits W1AMXY and the edit history identifies the helper. Switching back to personal logging must clear the club defaults.
 
 ### Phase 5 — Review and submit one club log

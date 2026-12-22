@@ -14,6 +14,8 @@ export type EntryFields = {
   myRef: string
   freqHz: number | null
   mode: string
+  /** Who made the contact, when a parked draft belongs to someone else. */
+  operator?: string
 }
 
 /** Tab order of the entry line, as the UI spec lists it. */

@@ -5,6 +5,7 @@
 
 import type { BusView, SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
+import type { OperatorTotal } from "./operator.ts"
 import type { MessageKind } from "./messages.ts"
 
 export type Problem = { field: string; message: string }
@@ -303,6 +304,8 @@ export interface Backend {
   info(): Promise<Info>
   /** Change or start the station profile. Rejects with the reason a value was refused. */
   saveProfile(edit: ProfileEdit): Promise<Info>
+  /** Who has logged under the station call, busiest today first. */
+  operators(): Promise<OperatorTotal[]>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
   /** The readouts for the line, scored against `contest` when one is running. */
@@ -407,6 +410,7 @@ async function tauriBackend(): Promise<Backend> {
     preview: false,
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
+    operators: () => invoke("operators"),
     awards: (sources) => invoke("awards", { sources }),
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),

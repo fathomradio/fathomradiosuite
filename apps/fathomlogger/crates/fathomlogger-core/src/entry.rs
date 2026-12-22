@@ -41,12 +41,15 @@ pub struct EntryLine {
     /// From the rig when a suite app owns it, else typed.
     pub freq_hz: Option<u64>,
     pub mode: String,
+    /// Who made the contact, when that is not the profile's operator: a draft
+    /// parked before the operator changed. Empty is the station call itself.
+    pub operator: Option<String>,
 }
 
 /// A field that stops the contact from logging.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryProblem {
-    /// `call`, `freqHz`, `mode`, `theirRef` or `myRef`.
+    /// `call`, `freqHz`, `mode`, `theirRef`, `myRef` or `operator`.
     pub field: &'static str,
     pub message: String,
 }
@@ -144,6 +147,12 @@ pub fn check_entry(
             check.problems.push(EntryProblem { field, message });
         }
     }
+    if let Err(message) = named_operator(line) {
+        check.problems.push(EntryProblem {
+            field: "operator",
+            message,
+        });
+    }
     if let (Some(call), Some(band)) = (call, check.band) {
         let mode = Mode::parse(line.mode.trim());
         let now = minutes(at);
@@ -157,6 +166,18 @@ pub fn check_entry(
             .find_map(|q| q.id);
     }
     check
+}
+
+/// The operator the line names. `None` leaves it to the profile, `Some(None)`
+/// is a contact with no separate operator.
+fn named_operator(line: &EntryLine) -> Result<Option<Option<Callsign>>, String> {
+    match line.operator.as_deref().map(str::trim) {
+        None => Ok(None),
+        Some("") => Ok(Some(None)),
+        Some(call) => Callsign::parse(call)
+            .map(|call| Some(Some(call)))
+            .map_err(|e| format!("operator: {e}")),
+    }
 }
 
 /// Minutes on a continuous scale, enough to compare two UTC times.
@@ -228,6 +249,9 @@ pub fn build_qso(
         None => {}
     }
     qso.validate().map_err(|e| problem("call", e.to_string()))?;
+    if let Some(operator) = named_operator(line).map_err(|m| problem("operator", m))? {
+        qso.operator = operator;
+    }
     Ok(qso)
 }
 
@@ -285,6 +309,23 @@ mod tests {
                 .field,
             "call"
         );
+    }
+
+    #[test]
+    fn a_line_can_name_who_made_the_contact() {
+        let mut profile = StationProfile::new(Callsign::parse("N0CALL").unwrap());
+        profile.operator = Some(Callsign::parse("W1AMXY").unwrap());
+        let now = at("20261217", "194400");
+        let by = |operator: Option<&str>| {
+            let mut draft = line("K1AMXT");
+            draft.operator = operator.map(Into::into);
+            build_qso(&draft, Some(&profile), now)
+                .map(|q| q.operator.map(|c| c.as_str().to_string()))
+        };
+        assert_eq!(by(None).unwrap().as_deref(), Some("W1AMXY"));
+        assert_eq!(by(Some("k1abc")).unwrap().as_deref(), Some("K1ABC"));
+        assert_eq!(by(Some(" ")).unwrap(), None);
+        assert_eq!(by(Some("nobody")).unwrap_err().field, "operator");
     }
 
     #[test]

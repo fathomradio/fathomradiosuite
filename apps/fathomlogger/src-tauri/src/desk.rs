@@ -345,6 +345,16 @@ pub struct Profile {
     pub rig: Option<String>,
 }
 
+/// Contacts one operator made under the station call.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorTotal {
+    /// `None` is the station call itself.
+    pub call: Option<String>,
+    pub today: usize,
+    pub total: usize,
+}
+
 /// One line of the award dashboard.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1143,6 +1153,28 @@ impl Desk {
         let profile = edit.apply(current)?;
         self.logbook.save_profile(&profile).map_err(err)?;
         self.info()
+    }
+
+    /// Who has logged under the profile's station call, busiest today first.
+    /// `today` is a UTC day.
+    pub fn operators(&self, today: UtcDate) -> Result<Vec<OperatorTotal>, String> {
+        let station = self.logbook.default_profile().map_err(err)?.map(|p| p.call);
+        let mut totals = std::collections::BTreeMap::new();
+        for qso in self.logbook.contacts().map_err(err)? {
+            if station.is_some() && qso.station_call != station {
+                continue;
+            }
+            let call = qso.operator.as_ref().map(|c| c.as_str().to_string());
+            let (day, all) = totals.entry(call).or_insert((0, 0));
+            *all += 1;
+            *day += usize::from(qso.qso_date == today);
+        }
+        let mut totals: Vec<_> = totals
+            .into_iter()
+            .map(|(call, (today, total))| OperatorTotal { call, today, total })
+            .collect();
+        totals.sort_by_key(|t| std::cmp::Reverse((t.today, t.total)));
+        Ok(totals)
     }
 
     fn recent_for_dupes(&self) -> Result<Vec<Qso>, String> {
@@ -1965,6 +1997,53 @@ mod tests {
             again.contains("0 new") && !again.contains("held"),
             "{again}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_change_of_operator_credits_each_contact_to_who_made_it() {
+        let dir = scratch("operators");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let sit = |call: Option<&str>, operator: &str| {
+            desk.save_profile(&ProfileEdit {
+                call: call.map(Into::into),
+                operator: Some(operator.into()),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let log = |line: &EntryLine, time: &str| {
+            let said = desk.log(line, false, at(time)).unwrap();
+            assert!(matches!(said, Logged::Saved { .. }), "{said:?}");
+        };
+        sit(Some("N0CALL"), "K1ABC");
+        log(&line("K1AMXT"), "194400");
+        // K1ABC's next draft waits while W1AMXY takes the seat.
+        sit(None, "W1AMXY");
+        log(&line("W1AMXT"), "194600");
+        let mut parked = line("K1AMXY");
+        parked.operator = Some("K1ABC".into());
+        log(&parked, "194800");
+        // Another station call's contacts are not in the club's totals.
+        sit(Some("W1AMXY"), "");
+        log(&line("K1AMXT"), "205000");
+        let own = desk.operators(at("0000").0).unwrap();
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].call.as_deref(), own[0].total), (None, 1));
+        sit(Some("N0CALL"), "W1AMXY");
+        let club = desk.operators(at("0000").0).unwrap();
+        let club: Vec<_> = club
+            .iter()
+            .map(|t| (t.call.as_deref().unwrap(), t.today, t.total))
+            .collect();
+        assert_eq!(club, [("K1ABC", 2, 2), ("W1AMXY", 1, 1)]);
+        assert_eq!(desk.search("operator:K1ABC", 10).unwrap().len(), 2);
+        let tomorrow = UtcDate::parse_adif("20261218").unwrap();
+        assert!(desk
+            .operators(tomorrow)
+            .unwrap()
+            .iter()
+            .all(|t| t.today == 0));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -24,8 +24,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     ActivityRow, AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView,
-    ContestSetup, ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, SharedView,
-    TargetView,
+    ContestSetup, ContestView, Corrected, Desk, Edited, Info, Logged, OperatorTotal, QslAction,
+    Row, SharedView, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -61,6 +61,11 @@ fn logbook_info(desk: State<'_, Arc<Desk>>) -> Result<Info, String> {
 #[tauri::command]
 fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, String> {
     desk.save_profile(&edit)
+}
+
+#[tauri::command]
+fn operators(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
+    desk.operators(desk::now().0)
 }
 
 #[tauri::command]
@@ -533,6 +538,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             logbook_info,
             save_profile,
+            operators,
             awards,
             contest_score,
             export_cabrillo,

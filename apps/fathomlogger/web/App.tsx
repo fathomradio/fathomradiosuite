@@ -62,6 +62,7 @@ import {
   type MessageKind,
   type Messages,
 } from "./messages.ts"
+import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
@@ -113,6 +114,7 @@ const KEYS: [string, string][] = [
   ["Arrow keys", "Move through the log when it is focused"],
   ["Enter in the log", "Open the selected contact to correct or delete it (or double-click it)"],
   ["Ctrl+Z", "Restore the contact deleted last (when not typing in a field)"],
+  ["Ctrl+O", "Change operator; a half-typed contact can be parked for whoever started it"],
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
@@ -148,6 +150,8 @@ export function App({ backend }: { backend: Backend }) {
   const [sharedOpen, setSharedOpen] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
   const [activity, setActivity] = useState(false)
+  const [seatOpen, setSeatOpen] = useState(false)
+  const [parked, setParked] = useState<ParkedDraft[]>(() => readParked(localStorage))
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
   const [clock, setClock] = useState(() => utcClock(new Date()))
@@ -487,6 +491,55 @@ export function App({ backend }: { backend: Backend }) {
     }
   }
 
+  const keepParked = (next: ParkedDraft[]) => {
+    saveParked(localStorage, next)
+    setParked(next)
+  }
+
+  /** Clear the line for the next contact, with nothing of this one left. */
+  const startOver = () => {
+    setCapture(null)
+    setLine(nextLine(line))
+    setConfirmDupe(false)
+    setClearArmed(false)
+  }
+
+  /** Hand the seat over. A pending entry is parked first, or dropped when asked. */
+  const changeOperator = async (call: string, pending: "park" | "discard") => {
+    const profile = info?.profile
+    if (!profile) throw new Error("Set the station call in Settings first")
+    const drafting = !!capture || hasEntry(line)
+    const next = drafting && pending === "park" ? addParked(parked, park(line, profile.operator, crypto.randomUUID(), Date.now())) : parked
+    if (!next) throw new Error("Too many parked contacts. Finish or remove one first")
+    const saved = await backend.saveProfile({ ...profileFields(profile), operator: call })
+    // The message on the air belongs to the last operator.
+    stopMessage()
+    setInfo(saved)
+    if (drafting) {
+      keepParked(next)
+      startOver()
+    }
+    setSeatOpen(false)
+    setStatus(`${operatorName(saved.profile?.operator)} is now the operator${next.length > parked.length ? ". The pending contact is parked below" : ""}`)
+    setTimeout(focusCall, 0)
+  }
+
+  const openParked = (draft: ParkedDraft) => {
+    if (capture || hasEntry(line)) {
+      setStatus("Save or clear the current entry before opening a parked one")
+      return
+    }
+    // The radio may have moved since, so the draft holds its own frequency.
+    setCapture("manual")
+    setLine(draft.line)
+    setFreqText(formatFrequency(draft.line.freqHz))
+    setConfirmDupe(false)
+    setClearArmed(false)
+    keepParked(parked.filter((d) => d.id !== draft.id))
+    setStatus(`This contact is credited to ${operatorName(draft.line.operator)}`)
+    focusCall()
+  }
+
   const onEntryKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     // Ctrl+Enter is the QSY key, handled for the whole window.
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return
@@ -539,7 +592,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || seatOpen) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -549,6 +602,14 @@ export function App({ backend }: { backend: Backend }) {
         e.preventDefault()
         if (id === null) setStatus("Nothing deleted to restore")
         else restore(id)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+        // A browser would open a file.
+        e.preventDefault()
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || sharedOpen) return
+        if (info?.profile) setSeatOpen(true)
+        else setStatus("Set the station call in Settings before choosing an operator")
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
@@ -584,7 +645,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, info])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -672,6 +733,9 @@ export function App({ backend }: { backend: Backend }) {
           <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
             {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
           </span>
+          <Button variant="outline" size="sm" title="Change operator (Ctrl+O)" disabled={!info?.profile} onClick={() => setSeatOpen(true)}>
+            Op: {info?.profile?.operator ?? info?.profile?.call ?? "—"}
+          </Button>
           <div className="ml-auto flex items-center gap-1">
             <Button variant="ghost" size="sm" aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
               {mapOpen ? "Back to log" : "Map"}
@@ -731,6 +795,9 @@ export function App({ backend }: { backend: Backend }) {
             ))}
           </div>
           <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
+            {line.operator !== undefined && (
+              <span className="mr-3 text-amber">For {operatorName(line.operator)}</span>
+            )}
             {capture && capture !== "manual" && Number.isFinite(new Date(capture.heardMs).getTime()) && (
               <span className="mr-3 font-mono text-xs text-muted">
                 Spot · {capture.call} · {capture.reporter} · {utcClock(new Date(capture.heardMs))} UTC
@@ -753,6 +820,18 @@ export function App({ backend }: { backend: Backend }) {
             ) : null}
             {status && <span className="ml-3">{status}</span>}
           </p>
+          {parked.length > 0 && (
+            <ul aria-label="Parked contacts" className="mt-1 space-y-1 text-sm">
+              {parked.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono">{parkedLabel(d)}</span>
+                  <span className="text-xs text-muted">parked {utcClock(new Date(d.parkedMs))} UTC</span>
+                  <Button size="sm" onClick={() => openParked(d)}>Open</Button>
+                  <Button size="sm" variant="outline" onClick={() => keepParked(parked.filter((other) => other.id !== d.id))}>Remove</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {bus.drafts.length > 0 && (
             <ul aria-label="Contacts from other apps" className="mt-1 space-y-1 text-sm">
               {bus.drafts.map((d) => (
@@ -936,6 +1015,11 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {seatOpen && (
+          <Layer label="Change operator" onClose={() => setSeatOpen(false)}>
+            <OperatorPanel backend={backend} profile={info?.profile ?? null} pending={!!capture || hasEntry(line)} onChange={changeOperator} />
+          </Layer>
+        )}
         {qslOpen && (
           <Layer label="QSL cards" onClose={() => setQslOpen(false)}>
             <QslPanel
@@ -1262,6 +1346,88 @@ function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void 
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Who takes the seat, and what happens to a half-typed contact. */
+function OperatorPanel({
+  backend,
+  profile,
+  pending,
+  onChange,
+}: {
+  backend: Backend
+  profile: Profile | null
+  pending: boolean
+  onChange: (call: string, pending: "park" | "discard") => Promise<void>
+}) {
+  const [call, setCall] = useState("")
+  const [totals, setTotals] = useState<OperatorTotal[]>([])
+  const [error, setError] = useState("")
+  const callRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // The dialog takes focus when it opens; the call field takes it from there.
+    const focus = setTimeout(() => callRef.current?.focus(), 0)
+    backend.operators().then(setTotals, (e) => setError(String(e)))
+    return () => clearTimeout(focus)
+  }, [backend])
+  const change = (to: string, what: "park" | "discard") => onChange(to, what).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        // An empty Enter must not quietly clear the operator.
+        if (call.trim()) change(call, "park")
+        else setError("Type a call, or choose one below")
+      }}
+    >
+      <p className="mb-3 text-sm text-muted">
+        Now {operatorName(profile?.operator)}. New contacts keep {profile?.call} as the station call and name the operator.
+        {pending && " The contact on the entry line will be parked for whoever started it."}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Operator call
+          <input ref={callRef} name="operator-call" autoComplete="off" spellCheck={false} className={cn(FIELD, "w-36 uppercase")} value={call}
+            onChange={(e) => setCall(e.target.value)} />
+        </label>
+        <Button type="submit">{pending ? "Park and change" : "Change"}</Button>
+        {pending && (
+          <Button type="button" variant="outline" disabled={!call.trim()} onClick={() => change(call, "discard")}>
+            Discard and change
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-amber">{error}</p>}
+      {totals.length > 0 && (
+        <table className="mt-4 text-sm" aria-label="Contacts by operator">
+          <thead className="text-left text-xs text-muted">
+            <tr>
+              <th className="pr-6 font-normal">Operator</th>
+              <th className="pr-6 font-normal">Today (UTC)</th>
+              <th className="pr-6 font-normal">All</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {totals.map((t) => (
+              <tr key={t.call ?? ""}>
+                <td className="pr-6 font-mono">{t.call ?? `${profile?.call ?? "Station"} (no operator)`}</td>
+                <td className="pr-6 font-mono">{t.today}</td>
+                <td className="pr-6 font-mono">{t.total}</td>
+                <td>
+                  {(t.call ?? "") !== (profile?.operator ?? "") && (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => change(t.call ?? "", "park")}>
+                      Choose
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </form>
   )
 }
 
