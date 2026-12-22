@@ -359,7 +359,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let file: Vec<u8> = (0..9000u32).map(|i| (i * i % 251) as u8).collect();
         net.engine_mut(0)
-            .broadcast_file("a.bin", &file, false, None)
+            .broadcast_file("a.bin", &file, false, None, None)
             .unwrap();
         let events = run(&mut net, 600_000);
         assert!(events[1]
@@ -372,7 +372,7 @@ mod tests {
         config.max_over_ms = 1_000;
         let mut engine = Engine::new(config).unwrap();
         assert_eq!(
-            engine.broadcast_file("a.bin", &file, false, None),
+            engine.broadcast_file("a.bin", &file, false, None, None),
             Err(EngineError::OverLimit)
         );
         assert!(engine.is_idle() && engine.take_transfers().is_empty());
@@ -520,9 +520,9 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let e = net.engine_mut(0);
         e.send(call("K1AMXT"), vec![1; 500], Some(1)).unwrap();
-        e.broadcast_file("list.txt", b"one two three", false, Some(2))
+        e.broadcast_file("list.txt", b"one two three", false, None, Some(2))
             .unwrap();
-        assert!(e.broadcast_file("a/x", b"", false, None).is_err());
+        assert!(e.broadcast_file("a/x", b"", false, None, None).is_err());
         let events = run(&mut net, 600_000);
         let delivered = events[0]
             .iter()
@@ -548,7 +548,7 @@ mod tests {
     /// heard some of it but not all. Returns station 1's checkpoint.
     fn interrupted_broadcast(net: &mut SimNet, name: &str, contents: &[u8]) -> Vec<u8> {
         net.engine_mut(0)
-            .broadcast_file(name, contents, false, None)
+            .broadcast_file(name, contents, false, None, None)
             .unwrap();
         while net.engine(1).broadcast_stats().packets == 0 {
             let t = net.next_due().expect("broadcast under way");
@@ -590,7 +590,7 @@ mod tests {
         restart(&mut net, &saved);
 
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None)
+            .broadcast_file("bulletin.txt", &contents, false, None, None)
             .unwrap();
         let events = run(&mut net, 3_600_000);
         assert_eq!(
@@ -617,7 +617,7 @@ mod tests {
         let mut changed = original.clone();
         changed[10_000] ^= 0x20;
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &changed, false, None)
+            .broadcast_file("bulletin.txt", &changed, false, None, None)
             .unwrap();
         let events = run(&mut net, 3_600_000);
         assert_eq!(
@@ -723,7 +723,7 @@ mod tests {
         // incoming session afterwards gets the next number.
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &bulletin(2_000, 5), false, None)
+            .broadcast_file("bulletin.txt", &bulletin(2_000, 5), false, None, None)
             .unwrap();
         net.engine_mut(0)
             .send(call("K1AMXT"), vec![7; 200], None)
@@ -763,7 +763,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let contents = bulletin(5_000, 3);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None)
+            .broadcast_file("bulletin.txt", &contents, false, None, None)
             .unwrap();
         run(&mut net, 3_600_000);
         let sent = net.engine_mut(0).take_transfers();
@@ -806,7 +806,7 @@ mod tests {
 
         restart(&mut net, &saved);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None)
+            .broadcast_file("bulletin.txt", &contents, false, None, None)
             .unwrap();
         run(&mut net, 3_600_000);
         let heard = net.engine_mut(1).take_transfers();
@@ -819,7 +819,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let e = net.engine_mut(0);
         for i in 0..crate::engine::MAX_PENDING_TRANSFERS + 5 {
-            e.broadcast_file("x.bin", &[i as u8; 4], false, None)
+            e.broadcast_file("x.bin", &[i as u8; 4], false, None, None)
                 .unwrap();
         }
         let queued = e.take_transfers();

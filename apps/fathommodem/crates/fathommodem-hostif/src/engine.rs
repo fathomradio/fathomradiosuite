@@ -38,7 +38,7 @@
 
 use std::collections::VecDeque;
 
-use fathommodem_broadcast::{CheckpointError, Completed, ReceivedFile};
+use fathommodem_broadcast::{CheckpointError, Completed, ReceivedFile, SigningKey};
 use fathommodem_link::{
     Callsign, CodewordDecoder, Datagram, Event, FailReason, LinkError, LinkStats, Station,
     StationConfig, TxFrame,
@@ -225,6 +225,8 @@ pub enum EngineError {
     /// The broadcast or datagram cannot go out in overs as short as
     /// [`EngineConfig::max_over_ms`].
     OverLimit,
+    /// A signature was asked for and there is no signing key.
+    NoKey,
 }
 
 impl std::fmt::Display for EngineError {
@@ -236,6 +238,7 @@ impl std::fmt::Display for EngineError {
             Self::BadName => "bad file name",
             Self::BadConfig => "bad setting",
             Self::OverLimit => "does not fit the transmit time limit",
+            Self::NoKey => "no signing key",
         })
     }
 }
@@ -352,6 +355,8 @@ struct SessionTrack {
 /// One station: sessions, broadcasts and datagrams.
 pub struct Engine {
     config: EngineConfig,
+    /// Signs broadcasts. It never leaves the engine.
+    signing_key: Option<SigningKey>,
     station: Station,
     state: LinkState,
     jobs: VecDeque<Job>,
@@ -395,6 +400,7 @@ impl Engine {
         let station = Station::new(config.station).map_err(|_| EngineError::BadConfig)?;
         Ok(Self {
             config,
+            signing_key: None,
             station,
             state: LinkState::Idle,
             jobs: VecDeque::new(),
@@ -420,6 +426,18 @@ impl Engine {
     #[must_use]
     pub fn call(&self) -> Callsign {
         self.config.station.call
+    }
+
+    /// Sign broadcasts with `key` unless a request asks otherwise, or with
+    /// `None` send them unsigned.
+    pub fn set_signing_key(&mut self, key: Option<SigningKey>) {
+        self.signing_key = key;
+    }
+
+    /// The public half of the signing key, if there is one.
+    #[must_use]
+    pub fn public_key(&self) -> Option<[u8; 32]> {
+        self.signing_key.as_ref().map(SigningKey::public_key)
     }
 
     /// The settings.
@@ -794,9 +812,14 @@ impl Engine {
         contents: &[u8],
         name: &str,
         compress: bool,
-        repair_percent: u32,
+        sign: Option<bool>,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
+        let signing_key = match sign {
+            Some(false) => None,
+            Some(true) => Some(self.signing_key.as_ref().ok_or(EngineError::NoKey)?),
+            None => self.signing_key.as_ref(),
+        };
         let call = self.call();
         let request = BroadcastRequest {
             contents,
@@ -804,9 +827,9 @@ impl Engine {
             station: call.as_str(),
             type_hint: "",
             compress,
-            signing_key: None,
+            signing_key,
             format: self.config.format,
-            repair_percent,
+            repair_percent: self.config.repair_percent,
         };
         let out = OutgoingBroadcast::new(&request).map_err(|e| match e {
             BroadcastError::Data(fathommodem_broadcast::DataError::BadName) => EngineError::BadName,
@@ -873,22 +896,24 @@ impl Engine {
         Ok(())
     }
 
-    /// Broadcast a file, after any earlier requests.
+    /// Broadcast a file, after any earlier requests. `sign` asks for a
+    /// signature or none; left open, the file is signed when there is a key.
     ///
     /// # Errors
     ///
     /// [`EngineError::BadName`] if the name is not valid,
     /// [`EngineError::TooLong`] if the file is too large, and
-    /// [`EngineError::OverLimit`] if one packet takes too long to send.
+    /// [`EngineError::OverLimit`] if one packet takes too long to send. Also
+    /// [`EngineError::NoKey`] if a signature is asked for without a key.
     pub fn broadcast_file(
         &mut self,
         name: &str,
         contents: &[u8],
         compress: bool,
+        sign: Option<bool>,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
-        let repair = self.config.repair_percent;
-        self.queue_broadcast(contents, name, compress, repair, tag)
+        self.queue_broadcast(contents, name, compress, sign, tag)
     }
 
     /// Drop the session or broadcast under way at once, without telling

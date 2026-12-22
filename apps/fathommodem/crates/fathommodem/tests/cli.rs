@@ -567,3 +567,33 @@ fn serve_survives_a_closed_stdout() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn serve_refuses_a_bad_key_file_and_shows_only_the_public_key() {
+    use std::io::{BufRead, BufReader};
+    let dir = scratch("serve-key");
+    let short = dir.join("short.key");
+    std::fs::write(&short, [1u8; 31]).unwrap();
+    for file in [short.to_str().unwrap(), "missing.key"] {
+        let out = run(&["serve", "--sim", "--port", "0", "--key", file]);
+        assert!(!out.status.success(), "{out:?}");
+    }
+    let key = dir.join("station.key");
+    std::fs::write(&key, [0x5au8; 32]).unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_fathommodem"))
+        .args(["serve", "--sim", "--port", "0", "--key"])
+        .arg(&key)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let line = lines
+        .by_ref()
+        .map(Result::unwrap)
+        .find(|l| l.contains("signed"));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let line = line.unwrap();
+    assert!(line.starts_with("broadcasts are signed; public key "));
+    assert!(!line.contains(&"5a".repeat(32)), "{line}");
+}

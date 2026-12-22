@@ -111,6 +111,10 @@ Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, 
 
 `cargo run --release -p fathommodem-rt --example radio_cost` measures the CPU cost of the audio path.
 
+## Broadcasts from a running station
+
+`serve --key FILE` signs every broadcast the station sends, from the command port and the native API. `FILE` holds the 32-byte seed of an ed25519 key, as for `tx-file --key`; make one with `head -c 32 /dev/urandom > station.key` and keep it private. Only the public key is ever shown or sent. A native client can send one file unsigned with `"sign": false`, or insist on a signature with `"sign": true`, which is refused when there is no key. Signing shows who sent a file and that it was not changed. It hides nothing.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

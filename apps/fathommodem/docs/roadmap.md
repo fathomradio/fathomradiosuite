@@ -12,12 +12,12 @@ Follow [the implementation issue](https://github.com/fathomradio/fathommodem/iss
 
 ## Feature-gap audit findings
 
-Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. They are planning items only, and implementation waits for the maintainer to set priorities.
+Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. Items wait for the maintainer to set priorities unless marked done.
 
 ### Gaps
 
 1. **Send extra parity on request (incremental-redundancy HARQ).** Connected sessions repeat a failed codeword bit for bit and combine the repeats. The rate-compatible LDPC family and the redundancy-version field already exist, but the link layer drops redundancy versions other than 0. Keep the failed codeword's soft values, ask for the next increment, combine and decode again, and fall back to a full repeat after the last increment. Require simulator gains on moderate and poor fading against repeats only, without loss on AWGN.
-2. **Sign broadcasts started from `serve` or host clients.** `tx-file --key` signs a broadcast, but `serve` sends every broadcast unsigned, and no host request can ask for a signature. Add a key option for `serve` and a way for host clients to request signing, without logging or exposing the key.
+2. **Sign broadcasts started from `serve` or host clients.** Done: `serve --key`, and `sign` in the native `broadcast` request.
 3. **Use the 500 Hz and 2800 Hz profiles for live broadcasts and datagrams.** The receiver listens for every profile, and `tx-file --profile` can send on 500 Hz or 2800 Hz, but `serve` always transmits on 2300 Hz. Let `serve` and host clients choose the profile while keeping existing clients and ports compatible.
 4. **Report receive audio level and channel-busy state to hosts.** The radio path holds a transmission while it hears another signal, but hosts are not told, and no receive level is reported. Add opt-in level reports (peak, average and a clipping flag) and channel-busy changes, keeping ports 8300–8303 compatible. Any display belongs to the client.
 

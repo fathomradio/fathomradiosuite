@@ -19,9 +19,14 @@
 //! | `connect`   | `to`, optional `text` or `base64`          | opens a session that stays up         |
 //! | `write`     | `text` or `base64`                         | adds data to the session that is up   |
 //! | `disconnect`|                                            | ends the session once all is through  |
-//! | `broadcast` | `name`, `text` or `base64`, `compress`     | a file to every station               |
+//! | `broadcast` | `name`, `text` or `base64`, optional `compress` and `sign` | a file to every station |
 //! | `abort`     |                                            | drops the session or broadcast        |
 //! | `transfers` | `on`                                       | whether this client gets `transfer` events |
+//!
+//! A station started with a signing key signs every broadcast, unless the
+//! request has `"sign": false`; `hello` then gives its `public_key`.
+//! `"sign": true` is refused without a key. A signature proves who sent
+//! the file and hides nothing.
 //!
 //! A reply is `{"reply": op, "id": ...}` with any results, or
 //! `{"reply": "error", "id": ..., "error": text}`. Events are
@@ -82,6 +87,8 @@ pub enum Request {
         data: Vec<u8>,
         /// Whether to compress.
         compress: bool,
+        /// Whether to sign; `None` signs when the station has a key.
+        sign: Option<bool>,
     },
     /// Open a session that stays up.
     Connect {
@@ -222,6 +229,13 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
                 .get("compress")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            sign: match value.get("sign") {
+                None => None,
+                Some(v) => Some(
+                    v.as_bool()
+                        .ok_or_else(|| fail("sign must be true or false".to_string()))?,
+                ),
+            },
         },
         _ => return Err(fail("unknown op".to_string())),
     };
@@ -260,8 +274,12 @@ fn bytes_fields(data: &[u8], out: &mut Vec<(String, Value)>) {
     out.push(("base64".to_string(), base64::encode(data).into()));
 }
 
+/// Bytes as lower-case hexadecimal.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn signature(status: &SignatureStatus) -> Value {
-    let hex = |key: &[u8]| key.iter().map(|b| format!("{b:02x}")).collect::<String>();
     match status {
         SignatureStatus::Unsigned => "unsigned".into(),
         SignatureStatus::Valid(key) => format!("valid {}", hex(key)).into(),
@@ -446,6 +464,22 @@ mod tests {
             parse_request(r#"{"op":"disconnect"}"#).unwrap().0,
             Request::Disconnect
         );
+    }
+
+    #[test]
+    fn a_broadcast_may_ask_for_a_signature_or_none() {
+        let sign = |extra: &str| {
+            let line = format!(r#"{{"op":"broadcast","name":"a","text":"x"{extra}}}"#);
+            parse_request(&line).map(|(r, _)| match r {
+                Request::Broadcast { sign, .. } => sign,
+                other => panic!("{other:?}"),
+            })
+        };
+        assert_eq!(sign(""), Ok(None));
+        assert_eq!(sign(r#","sign":true"#), Ok(Some(true)));
+        assert_eq!(sign(r#","sign":false"#), Ok(Some(false)));
+        // A mistake must not send an unsigned file.
+        assert!(sign(r#","sign":"yes""#).is_err());
     }
 
     #[test]

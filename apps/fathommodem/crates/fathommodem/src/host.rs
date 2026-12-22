@@ -102,6 +102,11 @@ pub struct ServeArgs {
     /// Repair packets of broadcasts, in percent.
     #[arg(long, value_name = "PERCENT", default_value_t = 50)]
     repair: u32,
+    /// Sign broadcasts with the ed25519 key whose 32-byte seed is in this
+    /// file. Signing proves who sent a file; it does not hide anything.
+    /// With --sim, only the --call station signs.
+    #[arg(long, value_name = "FILE")]
+    key: Option<PathBuf>,
     /// Do not answer connect requests.
     #[arg(long)]
     no_listen: bool,
@@ -227,6 +232,18 @@ fn print_ports(server: &server::Server, bind: IpAddr) {
     }
 }
 
+/// Says which key signs. Only the public half is ever shown.
+fn say_signing(key: Option<&SigningKey>) {
+    if let Some(key) = key {
+        let public: String = key
+            .public_key()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        say(format_args!("broadcasts are signed; public key {public}"));
+    }
+}
+
 fn radio_callsign(value: Option<&str>) -> Result<Callsign, String> {
     let call = callsign(value.ok_or("radio operation requires --call")?)?;
     if call.as_str().split('/').any(|part| part == "N0CALL") {
@@ -250,6 +267,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         return Err("a radio runs in real time; --speed needs --sim".to_string());
     }
     let call = radio_callsign(args.call.as_deref())?;
+    let key = args.key.as_deref().map(read_key).transpose()?;
     radio::install_safety();
     let mut engine = EngineConfig::new(call);
     engine.listen = !args.no_listen;
@@ -257,7 +275,8 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     engine.repair_percent = args.repair;
     engine.station.turnaround_ms = args.radio.turnaround_ms;
     engine.max_over_ms = args.radio.max_over_ms();
-    let station = Engine::new(engine).map_err(|e| e.to_string())?;
+    let mut station = Engine::new(engine).map_err(|e| e.to_string())?;
+    station.set_signing_key(key.clone());
     let radio = args.radio.open(single_thread)?;
     let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
     let net = RadioNet::new(station, io, decode_workers(args, single_thread));
@@ -265,6 +284,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         bind: args.bind,
         stations: vec![StationSetup {
             engine,
+            signing_key: None,
             base_port: args.port,
         }],
         channel: ChannelConfig::clean(AUDIO_RATE),
@@ -275,6 +295,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     };
     let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
+    say_signing(key.as_ref());
     say(format_args!("{}", radio.summary));
     say(format_args!(
         "the radio transmits when a client asks{}; Ctrl-C stops and unkeys it",
@@ -302,6 +323,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     if !(args.speed.is_finite() && args.speed > 0.0) {
         return Err("--speed must be above zero".to_string());
     }
+    let key = args.key.as_deref().map(read_key).transpose()?;
     let mut channel = ChannelConfig::clean(AUDIO_RATE);
     channel.snr_db = Some(args.snr_db);
     channel.fading = match args.channel {
@@ -325,7 +347,11 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
             u16::try_from(u32::from(args.port) + 10 * i as u32)
                 .map_err(|_| "--port is too high for that many stations".to_string())?
         };
-        stations.push(StationSetup { engine, base_port });
+        stations.push(StationSetup {
+            engine,
+            signing_key: key.clone().filter(|_| i == 0),
+            base_port,
+        });
     }
     let decode_workers = decode_workers(args, single_thread);
     let config = ServerConfig {
@@ -339,6 +365,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     };
     let server = server::start(config).map_err(|e| e.to_string())?;
     print_ports(&server, args.bind);
+    say_signing(key.as_ref());
     say(format_args!(
         "simulated channel: {}, SNR {} dB, {}x real time; no radio is keyed",
         args.channel

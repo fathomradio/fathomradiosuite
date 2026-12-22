@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use fathommodem_broadcast::SigningKey;
 use fathommodem_link::Callsign;
 use fathommodem_sim::ChannelConfig;
 
@@ -90,10 +91,13 @@ impl PortKind {
 }
 
 /// One station to serve.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct StationSetup {
     /// Its settings.
     pub engine: EngineConfig,
+    /// Key that signs its broadcasts, if any. [`start_on`] takes engines
+    /// that have theirs already and does not use this.
+    pub signing_key: Option<SigningKey>,
     /// First of its four ports, or 0 for ports the OS picks.
     pub base_port: u16,
 }
@@ -124,7 +128,11 @@ impl ServerConfig {
     pub fn new(engine: EngineConfig, base_port: u16, channel: ChannelConfig) -> Self {
         Self {
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            stations: vec![StationSetup { engine, base_port }],
+            stations: vec![StationSetup {
+                engine,
+                signing_key: None,
+                base_port,
+            }],
             channel,
             seed: 1,
             speed: 1.0,
@@ -231,7 +239,9 @@ pub fn start(config: ServerConfig) -> io::Result<Server> {
     let mut net = SimNet::new(config.channel.clone(), config.seed, config.decode_workers)
         .map_err(|e| invalid(e.to_string()))?;
     for setup in &config.stations {
-        net.add(Engine::new(setup.engine).map_err(|e| invalid(e.to_string()))?);
+        let mut engine = Engine::new(setup.engine).map_err(|e| invalid(e.to_string()))?;
+        engine.set_signing_key(setup.signing_key.clone());
+        net.add(engine);
     }
     start_on(config, Box::new(net))
 }
@@ -719,7 +729,7 @@ impl Hub {
                 match self
                     .net
                     .engine_mut(station)
-                    .broadcast_file(&name, &data, true, None)
+                    .broadcast_file(&name, &data, true, None, None)
                 {
                     Ok(()) => "PENDING".to_string(),
                     Err(e) => {
@@ -742,13 +752,19 @@ impl Hub {
         let op = request.op();
         let engine = self.net.engine_mut(station);
         let result: Result<Vec<(String, Value)>, EngineError> = match request {
-            Request::Hello => Ok(vec![
-                ("version".into(), env!("CARGO_PKG_VERSION").into()),
-                ("call".into(), engine.call().as_str().into()),
-                ("bandwidth_hz".into(), 2300u64.into()),
-                ("max_datagram".into(), crate::engine::MAX_DATAGRAM.into()),
-                ("max_send".into(), crate::engine::MAX_SESSION.into()),
-            ]),
+            Request::Hello => {
+                let mut fields = vec![
+                    ("version".into(), env!("CARGO_PKG_VERSION").into()),
+                    ("call".into(), engine.call().as_str().into()),
+                    ("bandwidth_hz".into(), 2300u64.into()),
+                    ("max_datagram".into(), crate::engine::MAX_DATAGRAM.into()),
+                    ("max_send".into(), crate::engine::MAX_SESSION.into()),
+                ];
+                if let Some(key) = engine.public_key() {
+                    fields.push(("public_key".into(), native::hex(&key).into()));
+                }
+                Ok(fields)
+            }
             Request::Status => Ok(vec![
                 ("call".into(), engine.call().as_str().into()),
                 ("state".into(), native::state_name(engine.state()).into()),
@@ -815,12 +831,16 @@ impl Hub {
                 name,
                 data,
                 compress,
+                sign,
             } => {
                 let tag = self.new_tag();
-                let r =
-                    self.net
-                        .engine_mut(station)
-                        .broadcast_file(&name, &data, compress, Some(tag));
+                let r = self.net.engine_mut(station).broadcast_file(
+                    &name,
+                    &data,
+                    compress,
+                    sign,
+                    Some(tag),
+                );
                 if r.is_ok() {
                     self.stations[station].ids.insert(tag, id.clone());
                 }
@@ -958,6 +978,7 @@ mod tests {
                 .iter()
                 .map(|call| StationSetup {
                     engine: EngineConfig::new(Callsign::new(call).unwrap()),
+                    signing_key: None,
                     base_port: 0,
                 })
                 .collect();

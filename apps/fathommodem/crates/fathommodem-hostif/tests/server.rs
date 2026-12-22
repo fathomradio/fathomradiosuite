@@ -18,6 +18,7 @@ fn server() -> Server {
     channel.snr_db = Some(20.0);
     let station = |call: &str| StationSetup {
         engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        signing_key: None,
         base_port: 0,
     };
     let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
@@ -300,5 +301,66 @@ fn a_session_is_reported_queued_before_it_connects() {
         .collect();
     assert_eq!(states.first(), Some(&"queued"), "{text}");
     assert_eq!(states.last(), Some(&"delivered"), "{text}");
+    server.shutdown();
+}
+
+#[test]
+fn broadcasts_are_signed_when_there_is_a_key_and_clients_can_choose() {
+    use fathommodem_broadcast::SigningKey;
+    let key = SigningKey::from_seed(&[0x5a; 32]);
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let public = hex(&key.public_key());
+    let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+    channel.snr_db = Some(20.0);
+    let station = |call: &str, signing_key| StationSetup {
+        engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        signing_key,
+        base_port: 0,
+    };
+    let mut config = ServerConfig::new(station("N0CALL", None).engine, 0, channel);
+    config.stations = vec![station("N0CALL", Some(key)), station("K1AMXT", None)];
+    config.speed = 40.0;
+    let server = start(config).unwrap();
+    let ports = server.ports().to_vec();
+    let mut a = Client::new(ports[0].native);
+    let mut a_cmd = Client::new(ports[0].command);
+    let mut a_data = Client::new(ports[0].data);
+    let mut b = Client::new(ports[1].native);
+    a.send(b"{\"op\":\"hello\"}\n");
+    a.until_text(&format!("\"public_key\":\"{public}\""));
+    b.send(b"{\"op\":\"hello\"}\n");
+    let text = b.until_text("\"max_send\"");
+    assert!(!text.contains("public_key"), "{text}");
+    // A station without a key cannot be asked to sign.
+    b.send(b"{\"op\":\"broadcast\",\"id\":1,\"name\":\"a\",\"text\":\"x\",\"sign\":true}\n");
+    b.until_text("{\"reply\":\"error\",\"id\":1,\"error\":\"no signing key\"}");
+    a.send(b"{\"op\":\"broadcast\",\"name\":\"one\",\"text\":\"x\"}\n");
+    a.send(b"{\"op\":\"broadcast\",\"name\":\"two\",\"text\":\"x\",\"sign\":false}\n");
+    a.send(b"{\"op\":\"broadcast\",\"name\":\"three\",\"text\":\"x\",\"sign\":true}\n");
+    b.until_text("\"name\":\"three\"");
+    // The command port signs too.
+    a_data.send(b"net at 1900");
+    a_cmd.until_text("BUFFER 11\r");
+    a_cmd.send(b"BROADCAST four\r");
+    b.until_text("\"name\":\"four\"");
+    let text = b.until("the last line", |got| got.ends_with(b"\n"));
+    let signature = |name: &str| {
+        text.lines()
+            .find(|l| l.contains(&format!("\"name\":\"{name}\"")))
+            .and_then(|l| l.split("\"signature\":\"").nth(1))
+            .and_then(|l| l.split('"').next())
+            .unwrap()
+            .to_string()
+    };
+    let valid = format!("valid {public}");
+    assert_eq!(signature("one"), valid);
+    assert_eq!(signature("two"), "unsigned");
+    assert_eq!(signature("three"), valid);
+    assert_eq!(signature("four"), valid);
+    // The secret half never reaches a client.
+    let secret = hex(&[0x5a; 32]);
+    for client in [&a, &a_cmd, &b] {
+        assert!(!String::from_utf8_lossy(&client.got).contains(&secret));
+    }
     server.shutdown();
 }

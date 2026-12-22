@@ -31,6 +31,7 @@ fn station(
     let config = ServerConfig {
         stations: vec![StationSetup {
             engine,
+            signing_key: None,
             base_port: 0,
         }],
         ..ServerConfig::new(engine, 0, ChannelConfig::clean(fathommodem_phy::AUDIO_RATE))
