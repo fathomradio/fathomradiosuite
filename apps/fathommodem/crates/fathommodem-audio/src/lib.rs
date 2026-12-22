@@ -40,6 +40,8 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 mod alsa;
 pub mod fake;
+#[cfg(any(test, not(target_os = "linux")))]
+mod lost;
 #[cfg(not(target_os = "linux"))]
 mod shared;
 
@@ -54,7 +56,9 @@ pub trait Capture: Send {
     ///
     /// # Errors
     ///
-    /// If the device fails or goes away.
+    /// [`io::ErrorKind::Interrupted`] if samples were lost before this
+    /// call; the next call goes on. Any other error if the device fails or
+    /// goes away.
     fn read(&mut self, out: &mut [f32]) -> io::Result<usize>;
 }
 

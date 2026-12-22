@@ -52,8 +52,8 @@ On-air format version 4 will carry resumable connected sessions, extra parity on
 
 ### Minor items, approved
 
-- A two-tone test signal for setting the transmit drive level. The operator starts it by hand and it stops after a short time limit.
-- Counting audio overruns on macOS and Windows, where dropped samples are not counted yet.
+- A two-tone test signal for setting the transmit drive level: done as `fathommodem two-tone`. It has not been tried with a radio.
+- Counting audio overruns on macOS and Windows: done. Each loss is logged with the count. It compiles for Windows and has not been run on either system.
 
 ## Suite milestones
 

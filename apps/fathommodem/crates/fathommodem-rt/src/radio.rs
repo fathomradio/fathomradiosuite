@@ -116,6 +116,33 @@ pub struct HeardOver {
     pub frames: Vec<RxFrame>,
 }
 
+/// The tones of [`two_tone`], in hertz.
+pub const TWO_TONE_HZ: [f64; 2] = [700.0, 1900.0];
+/// Largest sample of [`two_tone`], about that of a data over.
+const TWO_TONE_PEAK: f64 = 0.7;
+
+/// A two-tone test signal at [`AUDIO_RATE`], for setting the transmit drive
+/// level: two equal tones whose peaks are as high as those of the modem's
+/// own overs.
+#[must_use]
+pub fn two_tone(length: Duration) -> Vec<f32> {
+    let rate = f64::from(AUDIO_RATE);
+    let samples = (rate * length.as_secs_f64()) as usize;
+    // Rise and fall over 5 ms, so that keying makes no clicks.
+    let ramp = rate * 0.005;
+    (0..samples)
+        .map(|i| {
+            let t = i as f64 / rate;
+            let edge = ((i.min(samples - 1 - i) as f64 + 0.5) / ramp).min(1.0);
+            let sum: f64 = TWO_TONE_HZ
+                .iter()
+                .map(|f| (std::f64::consts::TAU * f * t).sin())
+                .sum();
+            (TWO_TONE_PEAK / 2.0 * edge * sum) as f32
+        })
+        .collect()
+}
+
 /// Samples this close to full scale count as clipped.
 const CLIP: f32 = 0.9999;
 /// Lowest level reported, in dB, so that pure silence has a number.
@@ -775,6 +802,33 @@ mod tests {
         let level = meter.take().unwrap();
         assert_eq!((level.peak_db, level.average_db), (-120.0, -120.0));
         assert_eq!(meter.take(), None);
+    }
+
+    #[test]
+    fn the_two_tones_are_equal_clean_and_as_high_as_an_over() {
+        let audio = two_tone(Duration::from_secs(1));
+        assert_eq!(audio.len(), AUDIO_RATE as usize);
+        let peak = |a: &[f32]| a.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let over = peak(&frames_audio(3));
+        let ratio_db = 20.0 * (peak(&audio) / over).log10();
+        assert!(ratio_db.abs() < 1.0, "{ratio_db} dB, over {over}");
+        // Away from the edges, only the two tones.
+        let level = |hz: f64| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &x) in audio[400..7600].iter().enumerate() {
+                let a = std::f64::consts::TAU * hz * i as f64 / f64::from(AUDIO_RATE);
+                re += f64::from(x) * a.cos();
+                im += f64::from(x) * a.sin();
+            }
+            (re * re + im * im).sqrt() / 3600.0
+        };
+        for hz in TWO_TONE_HZ {
+            assert!((level(hz) - TWO_TONE_PEAK / 2.0).abs() < 0.001, "{hz}");
+        }
+        for hz in [500.0, 1200.0, 1300.0, 2600.0, 3100.0] {
+            assert!(level(hz) < 0.0005, "{hz}");
+        }
+        assert!(two_tone(Duration::ZERO).is_empty());
     }
 
     #[test]

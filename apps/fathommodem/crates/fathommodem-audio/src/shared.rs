@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use fathom_audio::{AudioError, AudioStream, SpscRing};
+use fathom_audio::{AudioError, AudioStream, SpscRing, StreamHealth};
 
+use crate::lost::Lost;
 use crate::{Capture, DeviceConfig, DeviceInfo, Playback};
 
 /// How long a blocking call sleeps between looks at the ring.
@@ -52,7 +53,7 @@ struct Holder {
 impl Holder {
     fn start(
         open: impl FnOnce() -> Result<AudioStream, AudioError> + Send + 'static,
-    ) -> io::Result<Self> {
+    ) -> io::Result<(Self, StreamHealth)> {
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread =
@@ -60,7 +61,7 @@ impl Holder {
                 .name("audio-stream".into())
                 .spawn(move || match open() {
                     Ok(stream) => {
-                        let _ = ready_tx.send(Ok(()));
+                        let _ = ready_tx.send(Ok(stream.health()));
                         let _ = stop_rx.recv();
                         drop(stream);
                     }
@@ -69,10 +70,13 @@ impl Holder {
                     }
                 })?;
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
-                stop: Some(stop_tx),
-                thread: Some(thread),
-            }),
+            Ok(Ok(health)) => Ok((
+                Self {
+                    stop: Some(stop_tx),
+                    thread: Some(thread),
+                },
+                health,
+            )),
             Ok(Err(err)) => {
                 let _ = thread.join();
                 Err(io_error(err))
@@ -122,6 +126,8 @@ pub(crate) fn devices() -> io::Result<Vec<DeviceInfo>> {
 pub(crate) struct SharedCapture {
     ring: Arc<SpscRing<f32>>,
     rate: u32,
+    health: StreamHealth,
+    lost: Lost,
     _stream: Holder,
 }
 
@@ -134,10 +140,13 @@ impl SharedCapture {
             config.latency,
         )));
         let (owned, shared) = (name.map(str::to_owned), Arc::clone(&ring));
-        let stream = Holder::start(move || fathom_audio::open_input(owned.as_deref(), shared))?;
+        let (stream, health) =
+            Holder::start(move || fathom_audio::open_input(owned.as_deref(), shared))?;
         Ok(Self {
             ring,
             rate: format.sample_rate_hz,
+            health,
+            lost: Lost::default(),
             _stream: stream,
         })
     }
@@ -152,6 +161,7 @@ impl Capture for SharedCapture {
         if out.is_empty() {
             return Ok(0);
         }
+        self.lost.check(self.health.dropped())?;
         loop {
             let n = self.ring.pop_slice(out);
             if n > 0 {
@@ -178,7 +188,8 @@ impl SharedPlayback {
             config.latency,
         )));
         let (owned, shared) = (name.map(str::to_owned), Arc::clone(&ring));
-        let stream = Holder::start(move || fathom_audio::open_output(owned.as_deref(), shared))?;
+        let (stream, _) =
+            Holder::start(move || fathom_audio::open_output(owned.as_deref(), shared))?;
         Ok(Self {
             ring,
             rate: format.sample_rate_hz,

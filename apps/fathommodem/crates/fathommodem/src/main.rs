@@ -75,6 +75,9 @@ enum Command {
     /// Ask the radio for its frequency, mode and PTT state, through
     /// rigctld. Does not key it.
     RigStatus(radio::RigStatusArgs),
+    /// Transmit two tones for a few seconds, to set the drive level. Keys
+    /// the radio: use a dummy load, or a clear frequency.
+    TwoTone(Box<radio::TwoToneArgs>),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1484,6 +1487,13 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
                 eprintln!("fathommodem audio-devices: {message}");
+                ExitCode::from(2)
+            }
+        },
+        Command::TwoTone(args) => match radio::play_two_tone(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("fathommodem two-tone: {message}");
                 ExitCode::from(2)
             }
         },

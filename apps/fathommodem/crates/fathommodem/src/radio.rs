@@ -2,7 +2,7 @@
 
 //! Radio settings on the command line: the sound card, push-to-talk
 //! through rigctld or the `fathom-stationd` transmit lease, and the
-//! `audio-devices` and `rig-status` commands.
+//! `audio-devices`, `rig-status` and `two-tone` commands.
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -13,7 +13,7 @@ use fathommodem_audio::DeviceConfig;
 use fathommodem_rig::ptt::{NoPtt, Ptt, PttSwitch, RigctldPtt};
 use fathommodem_rig::rigctld::{Client, Managed, PttSource, RigctldConfig};
 use fathommodem_rig::station;
-use fathommodem_rt::radio::RadioConfig;
+use fathommodem_rt::radio::{two_tone, RadioConfig, RadioEvent, RadioIo};
 use fathommodem_rt::{RuntimeConfig, Threading};
 
 /// How the transmitter is keyed.
@@ -344,6 +344,70 @@ pub fn rig_status(args: &RigStatusArgs) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Args)]
+pub struct TwoToneArgs {
+    #[command(flatten)]
+    pub radio: RadioArgs,
+    /// How long to transmit, in seconds.
+    #[arg(long, value_name = "S", default_value_t = 10,
+          value_parser = clap::value_parser!(u64).range(1..=30))]
+    pub seconds: u64,
+}
+
+impl TwoToneArgs {
+    fn length(&self) -> Result<Duration, String> {
+        if self.seconds * 1000 > self.radio.max_over_ms() {
+            return Err(format!(
+                "{} s does not fit in --max-tx-s {}",
+                self.seconds, self.radio.max_tx_s
+            ));
+        }
+        Ok(Duration::from_secs(self.seconds))
+    }
+}
+
+/// `two-tone`: key the radio once, play the test signal and unkey.
+pub fn play_two_tone(args: &TwoToneArgs) -> Result<(), String> {
+    let length = args.length()?;
+    install_safety();
+    let radio = args.radio.open(false)?;
+    println!("{}", radio.summary);
+    let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
+    println!(
+        "transmitting 700 and 1900 Hz for {} s; Ctrl-C stops it",
+        length.as_secs()
+    );
+    let sent = send_two_tone(io, length);
+    drop(radio.rigctld);
+    sent?;
+    println!("done; the radio is unkeyed");
+    Ok(())
+}
+
+fn send_two_tone(io: RadioIo, length: Duration) -> Result<(), String> {
+    io.transmit(two_tone(length)).map_err(|e| e.to_string())?;
+    while io.is_sending() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let events = io.take_events();
+    let report = io.stop();
+    for event in events {
+        match event {
+            RadioEvent::TxFailed(e) => return Err(format!("transmit failed, radio unkeyed: {e}")),
+            RadioEvent::Watchdog => {
+                return Err("ran past the PTT limit and was cut off".to_string());
+            }
+            // This command only transmits.
+            RadioEvent::Overrun(_) | RadioEvent::CaptureLost(_) | RadioEvent::CaptureFailed(_) => {}
+        }
+    }
+    if report.overs_sent == 1 {
+        Ok(())
+    } else {
+        Err("the signal was not sent".to_string())
+    }
+}
+
 /// Let go of the transmitter and stop rigctld on Ctrl-C, termination
 /// and panics.
 pub fn install_safety() {
@@ -366,6 +430,50 @@ mod tests {
     struct T {
         #[command(flatten)]
         radio: RadioArgs,
+    }
+
+    #[derive(Parser)]
+    struct Tone {
+        #[command(flatten)]
+        tone: TwoToneArgs,
+    }
+
+    #[test]
+    fn the_test_signal_is_short() {
+        let length = |args: &[&str]| {
+            Tone::try_parse_from(std::iter::once("t").chain(args.iter().copied()))
+                .map_err(|e| e.to_string())
+                .and_then(|t| t.tone.length())
+                .map(|l| l.as_secs())
+        };
+        assert_eq!(length(&[]), Ok(10));
+        assert_eq!(length(&["--seconds", "30"]), Ok(30));
+        for bad in ["0", "31"] {
+            assert!(length(&["--seconds", bad]).is_err());
+        }
+        assert!(length(&["--max-tx-s", "10"]).is_err());
+    }
+
+    #[test]
+    fn the_test_signal_keys_once_and_reports_a_radio_that_will_not() {
+        use fathommodem_audio::fake::{Recorder, Silence};
+        use fathommodem_rig::ptt::FakePtt;
+        for refuse in [false, true] {
+            let (ptt, heard) = (FakePtt::new(), Recorder::new(8000));
+            let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(5)).unwrap();
+            ptt.fail_keying(refuse);
+            let config = RadioConfig::new(
+                Box::new(Silence::new(8000, 1)),
+                Box::new(heard.clone()),
+                switch,
+            );
+            let sent = send_two_tone(RadioIo::start(config).unwrap(), Duration::from_secs(1));
+            assert_eq!(sent.is_err(), refuse);
+            assert_eq!(heard.samples().is_empty(), refuse);
+            let keyed = ptt.log().iter().filter(|e| e.0).count();
+            assert_eq!(keyed, usize::from(!refuse));
+            assert!(!ptt.is_keyed());
+        }
     }
 
     fn parse(args: &[&str]) -> RadioArgs {
