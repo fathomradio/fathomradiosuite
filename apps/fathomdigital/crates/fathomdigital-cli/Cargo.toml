@@ -13,9 +13,11 @@ fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
+fathomdigital-server = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-stream = { workspace = true }
 hound = { workspace = true }
 
 [dev-dependencies]
+fathom-rig = { workspace = true }
 fathom-stationd = { workspace = true }

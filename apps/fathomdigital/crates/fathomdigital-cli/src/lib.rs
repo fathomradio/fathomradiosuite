@@ -4,13 +4,15 @@
 //! lists every catalog entry. `fathomdigital decode` and `encode` read and
 //! write keyboard modes in WAV files. `fathomdigital listen` decodes live audio
 //! from a sound device or a receive stream. `fathomdigital packet` monitors APRS and
-//! AX.25 from a KISS file or TNC, receive only. There is no transmit command.
+//! AX.25 from a KISS file or TNC, receive only. `fathomdigital send`
+//! transmits one message and is the only command that keys a radio.
 
 #![forbid(unsafe_code)]
 
 pub mod keyboard;
 pub mod listen;
 pub mod packet;
+pub mod send;
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -35,6 +37,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "encode" => Some(keyboard::encode),
         "listen" => Some(listen::listen),
         "packet" => Some(packet::run),
+        "send" => Some(send::send),
         _ => None,
     }
 }
@@ -46,10 +49,11 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
+                usage_lines(send::USAGE),
                 keyboard::MODE_USAGE
             ),
             stderr: String::new(),

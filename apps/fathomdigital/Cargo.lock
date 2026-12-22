@@ -249,12 +249,14 @@ name = "fathomdigital-cli"
 version = "0.1.0"
 dependencies = [
  "fathom-ipc",
+ "fathom-rig",
  "fathom-stationd",
  "fathom-stream",
  "fathomdigital-audio",
  "fathomdigital-core",
  "fathomdigital-modes",
  "fathomdigital-rig",
+ "fathomdigital-server",
  "hound",
 ]
 
@@ -308,6 +310,7 @@ dependencies = [
 name = "fathomdigital-server"
 version = "0.1.0"
 dependencies = [
+ "fathom-rig",
  "fathomdigital-audio",
  "fathomdigital-core",
  "fathomdigital-dsp",

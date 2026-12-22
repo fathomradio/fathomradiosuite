@@ -56,14 +56,21 @@ pub fn station(addr: SocketAddr) -> io::Result<StationLink> {
 ///
 /// # Errors
 ///
-/// The station refused the lease, no station is running and there is no
-/// `rigctld`, an address is not loopback, or the switch could not start.
+/// The station refused the lease or grants less than `max_key`, which would
+/// end the transmission early. No station is running and there is no `rigctld`, an address is not loopback, or the switch could not start.
 pub fn transmit_switch(
     station: SocketAddr,
     rigctld: Option<SocketAddr>,
     max_key: Duration,
 ) -> Result<PttSwitch, RigError> {
     let ptt: Box<dyn fathom_rig::Ptt> = match LeasePtt::request(station, &identity(), max_key) {
+        Ok(lease) if lease.hold() < max_key => {
+            return Err(RigError::Denied(format!(
+                "the station allows {} s and this transmission needs {} s",
+                lease.hold().as_secs(),
+                max_key.as_secs_f64().ceil()
+            )));
+        }
         Ok(lease) => Box::new(lease),
         Err(err) if err.kind() == io::ErrorKind::NotConnected => match rigctld {
             Some(addr) => {

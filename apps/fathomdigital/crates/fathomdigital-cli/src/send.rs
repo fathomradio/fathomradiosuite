@@ -1,0 +1,132 @@
+//! `fathomdigital send`: one operator-started transmission.
+//!
+//! The station keys the radio when it is running. Without it, only a
+//! `rigctld` the operator names does. The radio's frequency and mode are left
+//! alone.
+
+use std::io::Write;
+use std::net::SocketAddr;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
+use fathomdigital_server::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
+
+use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
+
+pub const USAGE: &str = "\
+usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7311]
+       [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
+";
+
+/// Longest transmission that can be asked for.
+const MAX_TX_S: u64 = 600;
+/// How far the watchdog is set past the planned end.
+const MARGIN: Duration = Duration::from_secs(2);
+
+struct Options {
+    text: String,
+    output: String,
+    station: SocketAddr,
+    rigctld: Option<SocketAddr>,
+    max_tx: Duration,
+    timing: Timing,
+}
+
+fn parse(args: &[String]) -> Result<Options, String> {
+    let usage = || format!("{USAGE}{MODE_USAGE}");
+    let (mut text, mut output, mut rigctld) = (None, None, None);
+    let mut station = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));
+    let (mut max_tx, mut timing) = (60, Timing::default());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if !arg.starts_with("--") {
+            if text.replace(arg.clone()).is_some() {
+                return Err(usage());
+            }
+            continue;
+        }
+        let value = args.next().ok_or_else(usage)?;
+        let number = || {
+            value
+                .parse::<u64>()
+                .map_err(|_| format!("{arg}: {value} is not a number"))
+        };
+        let addr = || {
+            value
+                .parse()
+                .map_err(|_| format!("{arg}: {value} is not an address"))
+        };
+        match arg.as_str() {
+            "--output" => output = Some(value.clone()),
+            "--station" => station = addr()?,
+            "--rigctld" => rigctld = Some(addr()?),
+            "--max-tx-s" => max_tx = number()?,
+            "--ptt-lead-ms" => timing.lead = Duration::from_millis(number()?.min(5_000)),
+            "--ptt-tail-ms" => timing.tail = Duration::from_millis(number()?.min(5_000)),
+            _ => return Err(usage()),
+        }
+    }
+    if !(1..=MAX_TX_S).contains(&max_tx) {
+        return Err(format!("--max-tx-s must be 1 to {MAX_TX_S}"));
+    }
+    Ok(Options {
+        text: text
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(usage)?,
+        output: output.ok_or_else(usage)?,
+        station,
+        rigctld,
+        max_tx: Duration::from_secs(max_tx),
+        timing,
+    })
+}
+
+/// `send TEXT`.
+pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    let (mode, rest) = ModeOptions::take(args)?;
+    let options = parse(&rest)?;
+
+    // Everything that can fail without the radio comes first.
+    let mut playback: Box<dyn Playback> = match options.output.as_str() {
+        "none" => Box::new(Silent::default()),
+        "default" => Box::new(Card::open(None)?),
+        name => Box::new(Card::open(Some(name))?),
+    };
+    let samples = mode.encode(&options.text, playback.rate())?;
+    let keyed = options.timing.keyed(samples.len(), playback.rate());
+    if keyed > options.max_tx {
+        return Err(format!(
+            "this takes {:.0} s to send, over the {} s of --max-tx-s",
+            keyed.as_secs_f64().ceil(),
+            options.max_tx.as_secs()
+        ));
+    }
+    let switch = transmit_switch(options.station, options.rigctld, keyed + MARGIN)
+        .map_err(|e| e.to_string())?;
+    let mut rig = RigLink::new(Link::Standalone {
+        reason: "only the transmitter is used".into(),
+    });
+    writeln!(
+        out,
+        "sending {:.1} s through {}",
+        keyed.as_secs_f64(),
+        switch.describe()
+    )
+    .map_err(io_err)?;
+    rig.arm(switch);
+    // From here Ctrl-C, a kill or a crash unkeys, and the loop sees it.
+    install_tx_release();
+    let running = AtomicBool::new(false);
+    match transmit(
+        &mut rig,
+        playback.as_mut(),
+        &samples,
+        options.timing,
+        &running,
+    )? {
+        Outcome::Sent => writeln!(out, "sent").map_err(io_err),
+        Outcome::Stopped => Err("stopped before the end".into()),
+        Outcome::Watchdog => Err("the watchdog ended the transmission".into()),
+    }
+}

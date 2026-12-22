@@ -21,6 +21,8 @@ mod modem;
 mod station;
 mod tnc;
 
+pub use fathom_rig::{install_tx_release, Link, PttSwitch};
+
 pub use cat::{Cat, DialHz, Emission, MemoryRig};
 pub use modem::ModemEndpoint;
 pub use station::{identity, station, transmit_switch, RigLink};

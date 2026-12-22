@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes live RTTY, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
 
 ## Clean-room MIT
 
@@ -39,7 +39,7 @@ crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-modes    catalog, RTTY, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `devices` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -77,6 +77,17 @@ cargo run -p fathomdigital-cli -- listen --stream
 ```
 
 The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). Any address that is not loopback is refused.
+
+`send` transmits one message and ends. It is the only command that keys a radio.
+
+```bash
+cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output default
+```
+
+- `fathom-stationd` keys the radio when it runs. If it refuses, nothing is sent. With no station, name a loopback `rigctld` with `--rigctld`, or nothing is keyed.
+- Set the radio's frequency and mode first. `send` changes neither. The tones suit lower sideband. Add `--reverse` on upper sideband.
+- `--output` takes a name from `devices`, `default`, or `none` to key without sound for a check.
+- Ctrl-C unkeys at once. A watchdog unkeys two seconds after the planned end. `--max-tx-s` (60) refuses longer messages, and so does a station whose own limit is too short.
 
 ### Packet monitor
 

@@ -25,6 +25,7 @@ fathomdigital-fec = { path = "crates/fathomdigital-fec" }
 fathomdigital-audio = { path = "crates/fathomdigital-audio" }
 fathomdigital-rig = { path = "crates/fathomdigital-rig" }
 fathomdigital-modes = { path = "crates/fathomdigital-modes" }
+fathomdigital-server = { path = "crates/fathomdigital-server" }
 fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "45ee67dde3132c5e189e383bd4fc6d0856058312" }
 fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "45ee67dde3132c5e189e383bd4fc6d0856058312" }
 fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "45ee67dde3132c5e189e383bd4fc6d0856058312" }

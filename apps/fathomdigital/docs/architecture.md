@@ -40,6 +40,7 @@ flowchart TD
   cli --> core
   cli --> modes
   cli --> rig
+  cli --> server
   cli --> shared_stream
   dsp --> shared_dsp
   fec --> shared_fec
@@ -67,9 +68,9 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
-| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr` |
+| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `transmit` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `devices`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -175,6 +176,8 @@ The GPU contract, shared with FathomCW, FathomModem, and FathomLogger, is in [sh
 
 `Cat` reads and sets the dial and the emission, and it is the only PTT surface. `MemoryRig` starts at 14.074 MHz, USB, PTT released. `Session` stores a requested dial and does not call `set_ptt`. Only an operator-started transmission may key the radio. Release PTT after playback.
 
+`fathomdigital_server::transmit` is that path. The caller opens the sound device and encodes the text, then asks for the transmitter, so neither can fail with the radio keyed. It arms a `RigLink`, keys, waits the lead time, plays, waits until the device has taken everything, waits the tail time and unkeys. Only 250 ms of audio is ever queued. Every 20 ms it checks for a stop and that the switch is still keyed. A failed or stalled device, the watchdog, a signal and a panic all unkey. The CLI's `send` uses it, and refuses a message longer than its own limit or the station's.
+
 `RigLink` starts passive. When the station answers, `transmit_switch` requires its lease. A refusal ends the request. The direct loopback `rigctld` fallback applies only when the station is absent.
 
 `ModemEndpoint` is raw TCP, not HTTP. FathomModem listens on four consecutive ports from a base. The default base is 8300 on `127.0.0.1`: command `8300`, data `8301`, KISS `8302`, and the native JSON API `8303` (one JSON object per line). `ModemEndpoint::parse` takes `host:port` of that API (`127.0.0.1:8303` or `localhost:8303`) and fills the three ports below it. An `http://` origin is rejected. Any host other than loopback is rejected. A LAN modem is an explicit later opt-in, matching the session bind. This crate does not open the sockets.
@@ -195,7 +198,7 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 `fathomdigital-wasm` is an `rlib` so the host test run covers it. The `cdylib` and wasm-bindgen exports arrive with the Tauri shell, wrapping `mode_catalog` and `waterfall_column`.
 
-`fathomdigital` (the CLI crate) prints the version or the catalog, reads and writes RTTY in WAV files, and monitors packet. `listen` decodes a sound device or a loopback receive stream. A retune or a gap in a stream starts the decoder over, so halves of two signals are never joined. It has no transmit command.
+`fathomdigital` (the CLI crate) prints the version or the catalog, reads and writes RTTY in WAV files, and monitors packet. `listen` decodes a sound device or a loopback receive stream. A retune or a gap in a stream starts the decoder over, so halves of two signals are never joined. `send` transmits one message.
 
 ## Desktop shell
 

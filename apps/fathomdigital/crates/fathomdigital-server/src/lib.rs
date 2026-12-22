@@ -2,11 +2,10 @@
 //!
 //! [`BindAddr`] stays on loopback unless the operator opts into a LAN bind.
 //! [`Session`] selects modes, feeds audio to installed decoders, and encodes
-//! text for an installed in-tree encoder. It does not key a radio. PTT stays
-//! in [`fathomdigital_rig::Cat`] and is called only by a future transmit path
-//! after the operator starts a transmission. That path arms a
-//! [`fathomdigital_rig::RigLink`] with a switch from
-//! [`fathomdigital_rig::transmit_switch`], which keys through the
+//! text for an installed in-tree encoder. It does not key a radio.
+//! [`transmit`] is the only code that does, after the operator starts a
+//! transmission. It uses a [`fathomdigital_rig::RigLink`] armed with a switch
+//! from [`fathomdigital_rig::transmit_switch`], which keys through the
 //! `fathom-stationd` lease when the station is running.
 //!
 //! Nothing in this crate opens a socket yet. `fathomdigital-server status`
@@ -17,6 +16,7 @@
 mod bind;
 mod messages;
 mod session;
+pub mod transmit;
 
 pub use bind::{BindAddr, BindError};
 pub use messages::{ClientMessage, ServerMessage};
