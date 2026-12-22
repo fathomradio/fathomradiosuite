@@ -37,6 +37,8 @@ pub struct Report {
     pub heard_at_ms: i64,
     pub port: u8,
     pub frame: Frame,
+    /// The frame as it came, without its check sequence.
+    pub octets: Vec<u8>,
     /// The APRS decode for a UI frame with no layer 3, otherwise `None`.
     pub aprs: Option<Result<Aprs, AprsError>>,
     /// The same source, destination and information were heard within
@@ -49,6 +51,8 @@ pub struct Report {
 pub struct Unreadable {
     pub port: u8,
     pub error: Ax25Error,
+    /// The frame as it came, without its check sequence.
+    pub octets: Vec<u8>,
 }
 
 /// Turns a TNC's byte stream into reports.
@@ -87,7 +91,11 @@ impl Receiver {
     ///
     /// [`Unreadable`] when it is not an AX.25 frame.
     pub fn frame(&mut self, port: u8, octets: &[u8], now_ms: i64) -> Result<Report, Unreadable> {
-        let frame = Frame::parse(octets).map_err(|error| Unreadable { port, error })?;
+        let frame = Frame::parse(octets).map_err(|error| Unreadable {
+            port,
+            error,
+            octets: octets.to_vec(),
+        })?;
         let duplicate = self.seen(&frame, now_ms);
         let aprs = frame
             .is_ui_text()
@@ -96,6 +104,7 @@ impl Receiver {
             heard_at_ms: now_ms,
             port,
             frame,
+            octets: octets.to_vec(),
             aprs,
             duplicate,
         })
@@ -154,7 +163,8 @@ mod tests {
             out[0],
             Err(Unreadable {
                 port: 3,
-                error: Ax25Error::Address
+                error: Ax25Error::Address,
+                octets: vec![0x82, 0x84],
             })
         );
         let report = out[1].as_ref().unwrap();

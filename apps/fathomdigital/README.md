@@ -77,10 +77,10 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 ```text
 1	found	rtty-50, 170 Hz shift, mark 2117 Hz, space 2287 Hz
-1	text	CQ CQ DE N0CALL N0CALL FN31 K
+1	cq	CQ CQ DE N0CALL N0CALL FN31 K
 ```
 
-The tones it reports are within about 10 Hz.
+A line that calls CQ starts with `cq`, and any other with `text`. The tones it reports are within about 10 Hz.
 
 ### PSK31 and QPSK31
 
@@ -94,7 +94,21 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 CQ CQ de N0CALL N0CALL FN31 pse k
 ```
 
-BPSK reads the same on either sideband. QPSK does not: use upper sideband, or add `--reverse` on lower. `--find` and `--shift` are for RTTY only. Each command reads one PSK signal at a time.
+BPSK reads the same on either sideband. QPSK does not: use upper sideband, or add `--reverse` on lower. `--shift` is for RTTY only.
+
+`--find psk` reads every PSK signal in the audio at once, up to 32 of them, and prints the mode, the carrier and the signal's level against the noise in 2500 Hz. `--find` alone looks for RTTY.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --find psk
+```
+
+```text
+1	found	psk31, 1412 Hz, -4 dB
+2	found	qpsk63, 1890 Hz, 7 dB
+1	cq	CQ CQ de N0CALL N0CALL FN31 pse k
+```
+
+A signal needs a few seconds of text before it is believed, and its first words are kept. A much stronger signal close by can cost a weak one its first word. To read just one of them, give its mode and carrier to `--mode` and `--center`.
 
 ### Live text and sending
 
@@ -157,6 +171,8 @@ cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/vector
 cargo run -p fathomdigital-cli -- packet --audio
 cargo run -p fathomdigital-cli -- packet --audio --stream
 ```
+
+Add `--detail` for a second line under each frame with the time in UTC, the modulation and speed, and every byte in hexadecimal. A recording does not say when it was made, and a TNC does not say what it received, so those lines leave that out.
 
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 

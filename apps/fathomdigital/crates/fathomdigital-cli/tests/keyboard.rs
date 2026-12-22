@@ -135,7 +135,7 @@ fn find_reports_each_signal_with_its_settings() {
     };
     let (slow, fast) = (id("rtty-45"), id("rtty-75"));
     for line in [
-        format!("{slow}\ttext\tCQ DE N0CALL FN31\n"),
+        format!("{slow}\tcq\tCQ DE N0CALL FN31\n"),
         format!("{slow}\ttext\tWX IS FAIR K\n"),
         format!("{fast}\ttext\tN0CALL DE N0CALL R R TU 73 SK\n"),
     ] {
@@ -146,4 +146,29 @@ fn find_reports_each_signal_with_its_settings() {
     let both = digital(&["decode", GOLDEN, "--find", "--shift", "170"]);
     assert_eq!(both.status.code(), Some(1));
     assert!(text(&both.stderr).contains("--shift"));
+}
+
+#[test]
+fn find_psk_reads_every_golden_recording() {
+    std::thread::scope(|scope| {
+        for kind in ["psk", "qpsk"] {
+            for baud in ["31", "63", "125", "250", "500"] {
+                scope.spawn(move || {
+                    let mode = format!("{kind}{baud}");
+                    let file = GOLDEN.replace("rtty-45", &mode);
+                    let out = digital(&["decode", &file, "--find", "psk"]);
+                    assert!(out.status.success(), "{}", text(&out.stderr));
+                    let printed = text(&out.stdout);
+                    let lines: Vec<&str> = printed.lines().collect();
+                    let [found, cq] = lines[..] else {
+                        panic!("{mode}: {printed}");
+                    };
+                    let start = format!("1\tfound\t{mode}, 1000 Hz, ");
+                    assert!(found.starts_with(&start), "{printed}");
+                    assert!(found.ends_with(" dB"), "{printed}");
+                    assert_eq!(cq, "1\tcq\tCQ CQ de N0CALL N0CALL FN31 pse k");
+                });
+            }
+        }
+    });
 }

@@ -38,12 +38,12 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D022** Render Feld-Hell as readable strips with signal selection, tuning and saved frequency presets.
 - [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps.
 - [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging.
-- [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode` and `listen` read one signal of any of these at a chosen frequency, checked on synthetic signals. Open: several signals at once, dB, CQ emphasis, selection and off-air recordings.
+- [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode --find psk` and `listen --find psk` read up to 32 signals at once and show the mode, frequency and dB of each, with CQ lines marked. `--mode` and `--center` select one. Checked on synthetic signals. Open: off-air recordings and selection in the desktop app.
 - [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters. Progress: all of it is in `decode --find` and `listen --find`, checked on synthetic signals. Open: off-air recordings.
 
 ## Packet and satellite data
 
-- [ ] **D027** Decode AX.25 audio including 1200 baud AFSK and 300 baud HF packet. Show UTC, modulation, rate, addresses, path, payload and raw frame detail. Progress: `packet` decodes both speeds from audio and shows addresses, path and payload. Open: UTC, rate and raw detail on each line.
+- [ ] **D027** Decode AX.25 audio including 1200 baud AFSK and 300 baud HF packet. Show UTC, modulation, rate, addresses, path, payload and raw frame detail. Progress: `packet` decodes both speeds from audio and shows addresses, path and payload. `--detail` adds UTC, modulation, rate and the raw frame. Checked on synthetic signals. Open: off-air recordings.
 - [ ] **D028** Decode satellite FSK at 1200, 2400, 4800, 9600 and 19200 baud with suitable input rates. Cover BPSK 1200, 2400 and 9600 with and without G3RUH scrambling.
 - [ ] **D029** Tolerate residual Doppler, widen the 9600 baud channel from ±5 to ±6.5 kHz for tracked wide inputs, distinguish packet from telemetry and restore the previous decoder after tracking.
 - [ ] **D030** Decode APRS positions, symbols, objects, messages, status, motion, weather and telemetry. Publish timestamped observations with original precision to the shared map.

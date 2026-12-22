@@ -166,6 +166,9 @@ pub(crate) struct Reader {
     /// The last character was a carriage return, which has already printed
     /// the new line.
     returned: bool,
+    /// Codes seen that are characters, and that are not.
+    pub(crate) good: u32,
+    pub(crate) bad: u32,
 }
 
 impl Reader {
@@ -182,7 +185,12 @@ impl Reader {
             return None;
         }
         let code = std::mem::take(&mut self.code) >> 2;
-        let ch = CODES.iter().position(|entry| u32::from(*entry) == code)? as u8;
+        let Some(ch) = CODES.iter().position(|entry| u32::from(*entry) == code) else {
+            self.bad += 1;
+            return None;
+        };
+        self.good += 1;
+        let ch = ch as u8;
         let returned = std::mem::replace(&mut self.returned, ch == b'\r');
         match ch {
             b'\r' => Some('\n'),

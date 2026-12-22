@@ -64,7 +64,7 @@ fn a_kiss_tnc_is_read_and_never_written() {
         stream.read_to_end(&mut written).unwrap();
         written
     });
-    let out = digital(&["packet", "--kiss", &addr, "--seconds", "5"]);
+    let out = digital(&["packet", "--kiss", &addr, "--seconds", "5", "--detail"]);
     assert!(
         out.status.success(),
         "{}",
@@ -75,6 +75,8 @@ fn a_kiss_tnc_is_read_and_never_written() {
         "listening to the KISS TNC at {addr}; receive only\n"
     )));
     assert!(stdout.contains("ack to N0CALL-1 for 12"), "{stdout}");
+    let timed = |line: &&str| line.starts_with("    20") && line.contains(" UTC, KISS, ");
+    assert_eq!(stdout.lines().filter(timed).count(), 9, "{stdout}");
     assert!(stdout.contains("the TNC closed the connection"));
     assert!(
         stdout.ends_with("frames 8, duplicates 1, unreadable 1, dropped 0\n"),
@@ -239,4 +241,30 @@ fn packet_audio_on_a_stream_is_read() {
     assert!(!digital(&["packet", FIXTURE, "--baud", "300"])
         .status
         .success());
+}
+
+/// `--detail` adds a line with the time, the modulation and the octets.
+#[test]
+fn detail_shows_how_and_when_each_frame_came() {
+    let out = digital(&["packet", FIXTURE, "--detail"]);
+    assert!(out.status.success());
+    let printed = String::from_utf8(out.stdout).unwrap();
+    let (detail, plain): (Vec<&str>, Vec<&str>) =
+        printed.lines().partition(|line| line.starts_with("    "));
+    assert_eq!(plain.join("\n") + "\n", EXPECTED);
+    assert_eq!(detail.len(), 9);
+    // The destination address comes first, each letter shifted up one bit.
+    let start = "    time not known, KISS, 64 bytes: 82 a0 b4 60 60 62";
+    assert!(detail[0].starts_with(start), "{}", detail[0]);
+
+    let wav = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fathomdigital-modes/tests/vectors/packet-300.wav"
+    );
+    let out = digital(&["packet", wav, "--baud", "300", "--detail"]);
+    let printed = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        printed.contains("\n    time not known, 300 baud AFSK, "),
+        "{printed}"
+    );
 }

@@ -511,6 +511,19 @@ fn quiet(config: &PskConfig) -> Iq {
     }
 }
 
+/// Each symbol's phase against the one before, in radians, and its power, with
+/// the carrier taken to be exactly at the centre of `config`.
+pub(crate) fn symbols(config: &PskConfig, samples: &[f32], rate: SampleRate) -> Vec<(f64, f64)> {
+    let mut receiver = Receiver::new(config, rate);
+    samples
+        .iter()
+        .filter_map(|&sample| {
+            let change = receiver.push(sample, config.centre_hz)?;
+            Some((change.angle(), receiver.symbol.size().powi(2)))
+        })
+        .collect()
+}
+
 /// Decoder for the PSK and QPSK rows of the catalog. Any sample rate that
 /// holds the signal works. A change of rate starts over.
 #[derive(Clone, Debug)]
@@ -527,6 +540,7 @@ pub struct PskDecoder {
     started: bool,
     /// Text received while the squelch was making up its mind.
     held: String,
+    codes: (u32, u32),
 }
 
 impl PskDecoder {
@@ -541,6 +555,7 @@ impl PskDecoder {
             open: false,
             started: false,
             held: String::new(),
+            codes: (0, 0),
         }
     }
 
@@ -549,6 +564,12 @@ impl PskDecoder {
     pub fn carrier_hz(&self) -> Option<f64> {
         let receiver = self.receiver.as_ref().filter(|_| self.open)?;
         Some(self.config.centre_hz + receiver.off_hz)
+    }
+
+    /// How many codes were characters and how many were not, while a signal
+    /// may have been there.
+    pub(crate) fn codes(&self) -> (u32, u32) {
+        self.codes
     }
 
     /// Text ready to print after the next symbol.
@@ -602,7 +623,12 @@ impl PskDecoder {
         }
         self.started |= holding && self.reader.between();
         // What is left after a signal stops holds no bits.
+        let before = (self.reader.good, self.reader.bad);
         let ch = self.reader.push(bit && !faint).filter(|_| self.started);
+        if self.started {
+            self.codes.0 += self.reader.good - before.0;
+            self.codes.1 += self.reader.bad - before.1;
+        }
         self.held.extend(ch);
         if !self.open || self.held.is_empty() {
             return None;

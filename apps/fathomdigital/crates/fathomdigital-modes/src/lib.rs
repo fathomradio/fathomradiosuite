@@ -17,6 +17,7 @@ mod ita2;
 pub mod packet;
 mod probe;
 pub mod psk;
+pub mod psk_find;
 pub mod rtty;
 pub mod rtty_find;
 mod varicode;

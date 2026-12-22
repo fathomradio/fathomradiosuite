@@ -68,7 +68,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 
 | Mode | Notes | Catalog id |
 | --- | --- | --- |
-| PSK31, 63, 125, 250, 500 | BPSK, Varicode. Baud is the number in the name (31.25 for PSK31). In tree: `psk.rs`, alphabet in `varicode.rs` from ITU-R M.2034 | `psk31` … `psk500` |
+| PSK31, 63, 125, 250, 500 | BPSK, Varicode. Baud is the number in the name (31.25 for PSK31). In tree: `psk.rs`, alphabet in `varicode.rs` from ITU-R M.2034. `psk_find.rs` finds signals and their settings | `psk31` … `psk500` |
 | QPSK31, 63, 125, 250, 500 | Same alphabet, QPSK, convolutional code from the PSK31 specification. In tree: `psk.rs` | `qpsk31` … `qpsk500` |
 | 8PSK 125, 250, 500, 1000 | 8PSK keyboard modes at those bauds | `8psk125` … `8psk1000` |
 | PSK robust variants (`R`, `F`) | Follow the base PSK modes. Not separate catalog rows until a variant has its own vector | — |

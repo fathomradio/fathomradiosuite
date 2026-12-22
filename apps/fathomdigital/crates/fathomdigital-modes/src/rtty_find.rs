@@ -48,11 +48,11 @@ const MOST_GAP: f64 = 4.0;
 /// Signals followed at once.
 const MOST_SIGNALS: usize = 16;
 
-/// What the finder has to say.
+/// What a finder has to say. `C` describes a signal.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Found {
+pub enum Found<C = RttyConfig> {
     /// A signal was found, with these settings. `id` names it from now on.
-    Signal { id: u32, config: RttyConfig },
+    Signal { id: u32, config: C },
     /// Text from a signal.
     Text { id: u32, text: String },
     /// The signal has been gone for a while.
@@ -414,15 +414,15 @@ fn tone_pairs(spectrum: &mut Spectrum, samples: &[f32], rate: SampleRate) -> Vec
 }
 
 /// Low-pass filter that keeps one sample in `factor`.
-struct Decimator {
-    factor: usize,
+pub(crate) struct Decimator {
+    pub(crate) factor: usize,
     taps: Vec<f32>,
     history: VecDeque<f32>,
     until_next: usize,
 }
 
 impl Decimator {
-    fn new(factor: usize) -> Self {
+    pub(crate) fn new(factor: usize) -> Self {
         let length = if factor == 1 { 1 } else { 24 * factor + 1 };
         let middle = (length - 1) as f64 / 2.0;
         // Cut just under the new half rate, with a Hann window.
@@ -448,7 +448,7 @@ impl Decimator {
         }
     }
 
-    fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) {
+    pub(crate) fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) {
         for &sample in samples {
             let sample = if sample.is_finite() { sample } else { 0.0 };
             self.history.pop_front();

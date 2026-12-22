@@ -4,14 +4,15 @@
 use std::io::Write;
 
 use crate::listen::Listener;
-use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, SampleRate};
+use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
+use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
 
 pub const USAGE: &str = "\
-usage: fathomdigital decode FILE.wav [--find | MODE OPTIONS]
+usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
        fathomdigital encode FILE.wav TEXT [MODE OPTIONS]
 ";
 
@@ -93,27 +94,125 @@ impl ModeOptions {
 }
 
 /// What `decode` and `listen` read with: one signal at a chosen place, or
-/// every RTTY signal in the audio.
+/// every RTTY or PSK signal in the audio.
 pub(crate) enum Reader {
     One(Box<dyn ModeDecoder>),
-    Find(Box<RttyFinder>, Signals),
+    Find(Finder, Signals),
+}
+
+/// What `--find` looks for.
+pub(crate) enum Finder {
+    Rtty(Box<RttyFinder>),
+    Psk(Box<PskFinder>),
+}
+
+impl Finder {
+    fn push(&mut self, samples: &[f32], rate: SampleRate) -> Result<Vec<Found<String>>, String> {
+        let why = |e: ModeError| e.to_string();
+        match self {
+            Self::Rtty(finder) => {
+                let mut found = Vec::new();
+                finder.push(samples, rate, &mut found).map_err(why)?;
+                Ok(described(found, rtty_signal))
+            }
+            Self::Psk(finder) => {
+                let mut found = Vec::new();
+                finder.push(samples, rate, &mut found).map_err(why)?;
+                Ok(described(found, psk_signal))
+            }
+        }
+    }
+
+    fn reset(&mut self) -> Vec<Found<String>> {
+        match self {
+            Self::Rtty(finder) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                described(found, rtty_signal)
+            }
+            Self::Psk(finder) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                described(found, psk_signal)
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Result<Vec<Found<String>>, String> {
+        let why = |e: ModeError| e.to_string();
+        match self {
+            Self::Rtty(finder) => {
+                let mut found = Vec::new();
+                finder.finish(&mut found).map_err(why)?;
+                Ok(described(found, rtty_signal))
+            }
+            Self::Psk(finder) => {
+                let mut found = Vec::new();
+                finder.finish(&mut found).map_err(why)?;
+                Ok(described(found, psk_signal))
+            }
+        }
+    }
+}
+
+/// The same news, with each signal's settings as text.
+fn described<C>(found: Vec<Found<C>>, signal: impl Fn(&C) -> String) -> Vec<Found<String>> {
+    let text = |item| match item {
+        Found::Signal { id, config } => Found::Signal {
+            id,
+            config: signal(&config),
+        },
+        Found::Text { id, text } => Found::Text { id, text },
+        Found::Lost { id } => Found::Lost { id },
+    };
+    found.into_iter().map(text).collect()
+}
+
+fn rtty_signal(config: &RttyConfig) -> String {
+    let (mark, space) = config.tones();
+    format!(
+        "{}, {:.0} Hz shift, mark {mark:.0} Hz, space {space:.0} Hz{}",
+        config.speed.id(),
+        config.shift_hz,
+        if config.reverse { ", reversed" } else { "" },
+    )
+}
+
+fn psk_signal(signal: &PskSignal) -> String {
+    let config = &signal.config;
+    format!(
+        "{}psk{:.0}, {:.0} Hz, {:.0} dB{}",
+        if config.quadrature { "q" } else { "" },
+        config.speed.baud().round(),
+        config.centre_hz,
+        signal.snr_db,
+        if config.reverse { ", reversed" } else { "" },
+    )
 }
 
 impl Reader {
     /// Take `--find` or the mode options out of `args`.
     pub(crate) fn take(args: &[String]) -> Result<(Self, Vec<String>), String> {
-        if !args.iter().any(|arg| arg == "--find") {
+        let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
-        }
+        };
         for arg in args {
             if ["--mode", "--shift", "--center", "--reverse"].contains(&arg.as_str()) {
                 return Err(format!("--find works out {arg} by itself"));
             }
         }
-        let rest = args.iter().filter(|arg| *arg != "--find").cloned();
-        let finder = Self::Find(Box::default(), Signals::default());
-        Ok((finder, rest.collect()))
+        let mut rest = args.to_vec();
+        rest.remove(at);
+        let (finder, named) = match rest.get(at).map(String::as_str) {
+            Some("psk") => (Finder::Psk(Box::default()), true),
+            Some("rtty") => (Finder::Rtty(Box::default()), true),
+            _ => (Finder::Rtty(Box::default()), false),
+        };
+        if named {
+            rest.remove(at);
+        }
+        Ok((Self::Find(finder, Signals::default()), rest))
     }
 }
 
@@ -132,13 +231,7 @@ impl Listener for Reader {
                     .map_err(|e| e.to_string())?;
                 print(&events, out)
             }
-            Self::Find(finder, signals) => {
-                let mut found = Vec::new();
-                finder
-                    .push(samples, rate, &mut found)
-                    .map_err(|e| e.to_string())?;
-                signals.print(found, out)
-            }
+            Self::Find(finder, signals) => signals.print(finder.push(samples, rate)?, out),
         }
     }
 
@@ -148,11 +241,7 @@ impl Listener for Reader {
                 decoder.reset();
                 Ok(())
             }
-            Self::Find(finder, signals) => {
-                let mut found = Vec::new();
-                finder.reset(&mut found);
-                signals.print(found, out)
-            }
+            Self::Find(finder, signals) => signals.print(finder.reset(), out),
         }
     }
 
@@ -160,9 +249,7 @@ impl Listener for Reader {
         match self {
             Self::One(_) => writeln!(out).map_err(io_err),
             Self::Find(finder, signals) => {
-                let mut found = Vec::new();
-                finder.finish(&mut found).map_err(|e| e.to_string())?;
-                signals.print(found, out)?;
+                signals.print(finder.finish()?, out)?;
                 signals.flush(out)
             }
         }
@@ -179,19 +266,11 @@ const LINE: usize = 60;
 const LONGEST_LINE: usize = 72;
 
 impl Signals {
-    fn print(&mut self, found: Vec<Found>, out: &mut dyn Write) -> Result<(), String> {
+    fn print(&mut self, found: Vec<Found<String>>, out: &mut dyn Write) -> Result<(), String> {
         for item in found {
             match item {
                 Found::Signal { id, config } => {
-                    let (mark, space) = config.tones();
-                    writeln!(
-                        out,
-                        "{id}\tfound\t{}, {:.0} Hz shift, mark {mark:.0} Hz, space {space:.0} Hz{}",
-                        config.speed.id(),
-                        config.shift_hz,
-                        if config.reverse { ", reversed" } else { "" },
-                    )
-                    .map_err(io_err)?;
+                    writeln!(out, "{id}\tfound\t{config}").map_err(io_err)?;
                     self.0.push((id, String::new()));
                 }
                 Found::Text { id, text } => {
@@ -228,12 +307,18 @@ impl Signals {
     }
 }
 
-/// Print a line that has text in it, and empty it.
+/// Print a line that has text in it, and empty it. A call to anyone is marked.
 fn print_line(id: u32, line: &mut String, out: &mut dyn Write) -> Result<(), String> {
     let text = std::mem::take(line);
     match text.trim() {
         "" => Ok(()),
-        text => writeln!(out, "{id}\ttext\t{text}").map_err(io_err),
+        text => {
+            let calling = text
+                .split(|ch: char| !ch.is_ascii_alphanumeric())
+                .any(|word| word.eq_ignore_ascii_case("cq"));
+            let kind = if calling { "cq" } else { "text" };
+            writeln!(out, "{id}\t{kind}\t{text}").map_err(io_err)
+        }
     }
 }
 
