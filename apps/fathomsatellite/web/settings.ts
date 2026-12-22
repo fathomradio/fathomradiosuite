@@ -1,0 +1,55 @@
+// What the page keeps between visits, on this device only.
+import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
+
+export interface Settings {
+  grid: string
+  heightM: number
+  maskDeg: number
+  hours: number
+  minPeak: number
+  favourites: number[]
+  onlyFavourites: boolean
+  localTime: boolean
+  /** The downlink the operator listens to on each satellite, Hz, by catalog number. */
+  downlinks: Record<string, number>
+  /** Calendar reminders: minutes before, and the lowest peak that reminds. */
+  remindMin: number
+  remindPeak: number
+  announce: Announce
+}
+
+export const DEFAULTS: Settings = {
+  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
+  downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
+}
+
+/** Downlinks a person may enter. */
+export const MIN_HZ = 1e6
+export const MAX_HZ = 100e9
+
+const within = (v: unknown, low: number, high: number, other: number) =>
+  typeof v === "number" && v >= low && v <= high ? v : other
+
+/** Stored settings, with a default for anything missing or out of range. */
+export function parseSettings(text: string | null): Settings {
+  let v: Record<string, unknown> = {}
+  try {
+    const read: unknown = JSON.parse(text ?? "{}")
+    if (read && typeof read === "object") v = read as Record<string, unknown>
+  } catch { /* unreadable settings are the defaults */ }
+  return {
+    grid: typeof v.grid === "string" ? v.grid.slice(0, 8) : DEFAULTS.grid,
+    heightM: within(v.heightM, -500, 10000, DEFAULTS.heightM),
+    maskDeg: within(v.maskDeg, 0, 60, DEFAULTS.maskDeg),
+    hours: within(v.hours, 1, 72, DEFAULTS.hours),
+    minPeak: within(v.minPeak, 0, 90, DEFAULTS.minPeak),
+    favourites: Array.isArray(v.favourites) ? v.favourites.filter(Number.isSafeInteger) : [],
+    onlyFavourites: v.onlyFavourites === true,
+    localTime: v.localTime === true,
+    downlinks: Object.fromEntries(Object.entries(v.downlinks && typeof v.downlinks === "object" ? v.downlinks : {})
+      .filter(([id, hz]) => /^\d+$/.test(id) && typeof hz === "number" && hz >= MIN_HZ && hz <= MAX_HZ)) as Record<string, number>,
+    remindMin: within(v.remindMin, 0, 120, DEFAULTS.remindMin),
+    remindPeak: within(v.remindPeak, 0, 90, DEFAULTS.remindPeak),
+    announce: parseAnnounce(v.announce),
+  }
+}

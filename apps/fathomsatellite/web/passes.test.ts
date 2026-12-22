@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { clock, compass, DEFAULTS, describePass, findPass, mapItems, notice, parseSettings, passKey, skyPoint, span, upcoming, type Pass } from "./passes.ts"
+import { clock, compass, describePass, findPass, mapItems, passKey, skyPoint, span, upcoming, type Pass } from "./passes.ts"
+import { DEFAULTS, parseSettings } from "./settings.ts"
 
 const pass = (over: Partial<Pass> = {}): Pass => ({
   satellite: 25544, name: "ISS (ZARYA)", start: 1000, upAtStart: false, startAzimuth: 222, end: 1600, upAtEnd: false,
@@ -41,20 +42,6 @@ test("times and directions read plainly", () => {
   assert.equal(describePass(pass(), 700, false),
     "ISS (ZARYA), rises in 5 min at 1970-01-01 00:16:40Z in the SW, peaks at 49 degrees, sets at 1970-01-01 00:26:40Z in the NE")
   assert.match(describePass(pass({ upAtEnd: true }), 1200, false), /up now.*still up when the search ends/)
-})
-
-test("each event is announced for one minute and in the order it happened", () => {
-  const p = [pass()]
-  assert.equal(notice(p, 699), "")
-  assert.match(notice(p, 700), /rises in 5 minutes in the SW/)
-  assert.equal(notice(p, 700), notice(p, 759))
-  assert.equal(notice(p, 760), "")
-  assert.match(notice(p, 1000), /is rising/)
-  assert.match(notice(p, 1600), /has set/)
-  // A search that starts or ends inside a pass knows no rise or set.
-  assert.equal(notice([pass({ upAtStart: true, upAtEnd: true })], 1000), "")
-  const two = notice([pass({ name: "B", start: 1010 }), pass({ name: "A" })], 1020)
-  assert.ok(two.indexOf("A is") < two.indexOf("B is"))
 })
 
 test("the sky chart has north up and the zenith in the middle", () => {

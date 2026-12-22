@@ -1,0 +1,53 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { DEFAULT_ANNOUNCE, events, HOLD_S, parseAnnounce, unknownWords, unsaid, wording, type Announce } from "./announce.ts"
+import type { Pass } from "./passes.ts"
+
+const pass = (over: Partial<Pass> = {}): Pass => ({
+  satellite: 25544, name: "ISS (ZARYA)", start: 1000, upAtStart: false, startAzimuth: 222, end: 1600, upAtEnd: false,
+  endAzimuth: 59, peak: 1300, peakAzimuth: 140, peakElevation: 49, peakLat: 38, peakLon: -70, footprintKm: 2200,
+  sky: [], track: [], ...over,
+})
+const texts = (passes: Pass[], now: number, over: Partial<Announce> = {}) =>
+  events(passes, now, { ...DEFAULT_ANNOUNCE, ...over }, false).map(e => e.text)
+
+test("each event stays for its time and in the order it happened", () => {
+  const p = [pass()]
+  assert.deepEqual(texts(p, 699), [])
+  assert.deepEqual(texts(p, 700), ["ISS (ZARYA) rises in 5 minutes in the south-west, peaking at 49 degrees"])
+  assert.deepEqual(texts(p, 699 + HOLD_S), texts(p, 700))
+  assert.deepEqual(texts(p, 700 + HOLD_S), [])
+  assert.deepEqual(texts(p, 1000), ["ISS (ZARYA) is rising in the south-west"])
+  assert.deepEqual(texts(p, 1600), ["ISS (ZARYA) has set"])
+  // A search that starts or ends inside a pass knows no rise or set.
+  assert.deepEqual(texts([pass({ upAtStart: true })], 1000), [])
+  assert.deepEqual(texts([pass({ upAtEnd: true })], 1600), [])
+  assert.deepEqual(texts([pass({ name: "B", start: 1010 }), pass({ name: "A" })], 1020).map(t => t[0]), ["A", "B"])
+})
+
+test("the lead, the words and silence are the operator's", () => {
+  assert.deepEqual(texts([pass()], 940, { leadMin: 1 }), ["ISS (ZARYA) rises in 1 minute in the south-west, peaking at 49 degrees"])
+  assert.equal(texts([pass()], 1000, { leadMin: 0 }).length, 1)
+  assert.deepEqual(texts([pass()], 1000, { how: "off" }), [])
+  assert.deepEqual(texts([pass()], 1000, { words: { ...DEFAULT_ANNOUNCE.words, rise: "  " } }), [])
+  assert.equal(wording("{Name} {time} {azimuth} {peak} {peakdirection} {what}", pass(), "rise", 5, false), "ISS (ZARYA) 00:16 UTC 222 49 south-east {what}")
+  assert.equal(wording("{time} {azimuth} {direction}", pass({ endAzimuth: 359.7 }), "set", 5, false), "00:26 UTC 0 north")
+  assert.deepEqual(unknownWords("{name} {what} {}"), ["{what}", "{}"])
+})
+
+test("an event is said once, also when a new search moves the pass", () => {
+  const at = (p: Pass, now: number) => events([p], now, DEFAULT_ANNOUNCE, false)
+  const said = at(pass(), 1000)
+  assert.equal(unsaid(at(pass(), 1001), said).length, 0)
+  assert.equal(unsaid(at(pass({ start: 1004 }), 1005), said).length, 0)
+  assert.equal(unsaid(at(pass({ start: 7000, end: 7600 }), 7000), said).length, 1)
+  assert.equal(unsaid(at(pass({ satellite: 1 }), 1000), said).length, 1)
+})
+
+test("stored choices fall back one by one", () => {
+  assert.deepEqual(parseAnnounce(undefined), DEFAULT_ANNOUNCE)
+  const mine: Announce = { how: "speech", leadMin: 0, words: { soon: "", rise: "Up", set: "Down" } }
+  assert.deepEqual(parseAnnounce(JSON.parse(JSON.stringify(mine))), mine)
+  assert.deepEqual(parseAnnounce({ how: "shout", leadMin: 90, words: { rise: 3, set: "x".repeat(500) } }),
+    { ...DEFAULT_ANNOUNCE, words: { ...DEFAULT_ANNOUNCE.words, set: "x".repeat(200) } })
+})

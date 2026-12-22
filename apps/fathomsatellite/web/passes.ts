@@ -43,61 +43,8 @@ export interface Position {
   footprintKm: number
 }
 
-export interface Settings {
-  grid: string
-  heightM: number
-  maskDeg: number
-  hours: number
-  minPeak: number
-  favourites: number[]
-  onlyFavourites: boolean
-  localTime: boolean
-  /** The downlink the operator listens to on each satellite, Hz, by catalog number. */
-  downlinks: Record<string, number>
-  /** Calendar reminders: minutes before, and the lowest peak that reminds. */
-  remindMin: number
-  remindPeak: number
-}
-
-export const DEFAULTS: Settings = {
-  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
-  downlinks: {}, remindMin: 10, remindPeak: 30,
-}
-
-/** How long before a pass the page speaks up. */
-export const LEAD_S = 300
 /** More satellites than this are not searched at once. */
 export const MAX_SEARCHED = 300
-
-/** Downlinks a person may enter. */
-export const MIN_HZ = 1e6
-export const MAX_HZ = 100e9
-
-const within = (v: unknown, low: number, high: number, other: number) =>
-  typeof v === "number" && v >= low && v <= high ? v : other
-
-/** Stored settings, with a default for anything missing or out of range. */
-export function parseSettings(text: string | null): Settings {
-  let v: Record<string, unknown> = {}
-  try {
-    const read: unknown = JSON.parse(text ?? "{}")
-    if (read && typeof read === "object") v = read as Record<string, unknown>
-  } catch { /* unreadable settings are the defaults */ }
-  return {
-    grid: typeof v.grid === "string" ? v.grid.slice(0, 8) : DEFAULTS.grid,
-    heightM: within(v.heightM, -500, 10000, DEFAULTS.heightM),
-    maskDeg: within(v.maskDeg, 0, 60, DEFAULTS.maskDeg),
-    hours: within(v.hours, 1, 72, DEFAULTS.hours),
-    minPeak: within(v.minPeak, 0, 90, DEFAULTS.minPeak),
-    favourites: Array.isArray(v.favourites) ? v.favourites.filter(Number.isSafeInteger) : [],
-    onlyFavourites: v.onlyFavourites === true,
-    localTime: v.localTime === true,
-    downlinks: Object.fromEntries(Object.entries(v.downlinks && typeof v.downlinks === "object" ? v.downlinks : {})
-      .filter(([id, hz]) => /^\d+$/.test(id) && typeof hz === "number" && hz >= MIN_HZ && hz <= MAX_HZ)) as Record<string, number>,
-    remindMin: within(v.remindMin, 0, 120, DEFAULTS.remindMin),
-    remindPeak: within(v.remindPeak, 0, 90, DEFAULTS.remindPeak),
-  }
-}
 
 /** Identifies a pass within one search. */
 export const passKey = (p: Pass) => `${p.satellite}:${Math.round(p.peak)}`
@@ -151,24 +98,6 @@ export function describePass(p: Pass, now: number, local: boolean): string {
     : `rises in ${span(p.start - now)} at ${clock(p.start, local)} in the ${compass(p.startAzimuth)}`
   const sets = p.upAtEnd ? "still up when the search ends" : `sets at ${clock(p.end, local)} in the ${compass(p.endAzimuth)}`
   return `${p.name}, ${rises}, peaks at ${Math.round(p.peakElevation)} degrees, ${sets}`
-}
-
-/** What just happened: a pass coming up, starting or ending in the last minute. Empty otherwise. */
-export function notice(passes: readonly Pass[], now: number): string {
-  const events: [number, string][] = passes.flatMap(p => {
-    const list: [number, string][] = []
-    if (!p.upAtStart) {
-      list.push([p.start - LEAD_S, `${p.name} rises in ${LEAD_S / 60} minutes in the ${compass(p.startAzimuth)}, peaking at ${Math.round(p.peakElevation)} degrees`])
-      list.push([p.start, `${p.name} is rising in the ${compass(p.startAzimuth)}`])
-    }
-    if (!p.upAtEnd) list.push([p.end, `${p.name} has set`])
-    return list
-  })
-  return events
-    .filter(([t]) => t <= now && t > now - 60)
-    .sort((a, b) => a[0] - b[0])
-    .map(([, text]) => text)
-    .join(". ")
 }
 
 /** Sky chart position: the zenith is 0,0, the horizon is one from it, north is up. */

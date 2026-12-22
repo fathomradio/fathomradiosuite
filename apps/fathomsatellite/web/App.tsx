@@ -2,12 +2,15 @@ import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId,
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
+import { Announcements } from "./Announcements.tsx"
+import { events, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
 import {
-  clock, compass, describePass, findPass, heardHz, mapItems, MAX_HZ, MAX_SEARCHED, MIN_HZ, notice, parseSettings, passKey, span, step, upcoming,
-  type Pass, type Settings,
+  clock, compass, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
+  type Pass,
 } from "./passes.ts"
 import { Catalog, contents, positionAt, search, type Found, type Observer } from "./search.ts"
+import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { SkyChart } from "./SkyChart.tsx"
 import { ElevationChart, Timeline } from "./Timeline.tsx"
 
@@ -65,6 +68,8 @@ export function App() {
   const [projectionId, setProjectionId] = useState(projectionChoiceId({ kind: "azimuthal", home: { lat: 0, lon: 0 } }))
   const [view, setView] = useState(AROUND_HOME)
   const list = useRef<HTMLUListElement>(null)
+  const spoken = useRef<Said[]>([])
+  const [log, setLog] = useState<string[]>([])
 
   useEffect(() => {
     const timer = setInterval(() => setDevice(deviceNow()), 1000)
@@ -123,7 +128,23 @@ export function App() {
     [selected, positions, lat, lon, now],
   )
   // A planning time stands still, so it has nothing to announce.
-  const said = from === null ? notice((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now) : ""
+  const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local) : []
+  const said = current.map(e => e.text).join(". ")
+  useEffect(() => {
+    const fresh = unsaid(current, spoken.current)
+    if (!fresh.length) return
+    spoken.current = [...spoken.current, ...fresh].slice(-1000)
+    setLog(old => [...fresh.map(e => `${clock(now, local).slice(11)} ${e.text}`).reverse(), ...old].slice(0, 50))
+    if (settings.announce.how === "speech") speak(fresh.map(e => e.text).join(". "))
+  }, [said])
+  const testAnnouncement = () => {
+    if (!selected) return "There is no pass to test with."
+    const { how, leadMin, words } = settings.announce
+    const text = `Test: ${wording(words.soon || words.rise || words.set, selected, "soon", leadMin, local)}`
+    setLog(old => [`${clock(device, local).slice(11)} ${text}`, ...old].slice(0, 50))
+    if (how === "speech") speak(text)
+    return how === "off" ? "Announcements are off, so passes will not be announced." : text
+  }
 
   const open = async (file: File | undefined) => {
     if (!file) return
@@ -277,6 +298,7 @@ export function App() {
                 </label>
               ))}
             </details>
+            <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
             <details className="text-sm">
               <summary>Calendar</summary>
               <div className="flex flex-wrap items-end gap-2 py-1">

@@ -189,7 +189,9 @@ npm run build
 npm run preview      # http://127.0.0.1:43121, this computer only
 ```
 
-Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map. While the page is open it says when a pass is 5 minutes away, when it starts and when it ends.
+Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
+
+**Announcements** under the list says when a pass is coming, when it rises and when it has set, for as long as the page is open. Choose how many minutes ahead, and whether it is shown, also spoken, or off. You can change the wording: `{name} rises in {lead} in the {direction}` fills in the satellite, the lead and the direction. **Test** announces the selected pass. Only voices on this device are used, never ones that send the words to a service.
 
 The timeline above the map shows the next 24 hours. A taller bar means a higher peak, and passes that overlap are on separate rows. The selected pass has a countdown, its elevation over time, the age of its elements, and the satellite's range, speed and heading. Enter a downlink in MHz to see where you would hear it now. It is kept for each satellite.
 
