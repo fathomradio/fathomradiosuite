@@ -2,7 +2,9 @@
 
 use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
-use crate::decode::{decode_envelope_at, levenshtein, DecodedStream, SpeedRange, TimedChar};
+use crate::decode::{
+    decode_envelope_at, join_stretched_words, levenshtein, DecodedStream, SpeedRange, TimedChar,
+};
 use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
 use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
@@ -977,7 +979,8 @@ fn pick_read(reads: Vec<(i32, DecodedStream)>) -> (DecodedStream, bool) {
                 .iter()
                 .enumerate()
                 .any(|(j, cs)| j != k && cs.iter().any(|call| !calls[k].contains(call)));
-            let read = reads.into_iter().nth(k).map(|(_, d)| d).unwrap();
+            let mut read = reads.into_iter().nth(k).map(|(_, d)| d).unwrap();
+            join_stretched_words(&mut read);
             (read, alone && rival)
         }
         None => (

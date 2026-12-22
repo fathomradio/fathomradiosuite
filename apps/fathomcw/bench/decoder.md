@@ -64,7 +64,19 @@ Public code-practice recordings, decoded as whole files at their native sample r
 | 2026-01-07-05 | 5 | Farnsworth | 1% | 98% | 15 WPM |
 | 2026-01-06-20 | 20 | standard | 0% | 99% | 19 WPM |
 
-Decoded the way an upload is, in overlapping 90 second slices, the 5 WPM file is 2% CER and 86% word accuracy. The remaining errors are words cut at a slice boundary; see the [roadmap](../docs/ROADMAP.md).
+Decoded the way an upload is, in overlapping 90 second slices, 28 made-up recordings of 400 s (plain words, 15 dB SNR in 500 Hz) read as follows. The slices now share 12 seconds and are joined where both copies pause, and the last slice is full length. Words that a reader broke into single letters because of stretched pauses are joined again.
+
+| Character / overall WPM | CER before | CER now |
+| --- | ---: | ---: |
+| 22 / 22 | 0.37% | 0% |
+| 12 / 12 | 0.71% | 0% |
+| 8 / 8 | 1.07% | 0% |
+| 20 / 12 | 55.94% | 0% |
+| 18 / 8 | 44.74% | 0.08% |
+| 13 / 5 | 37.03% | 1.95% |
+| 18 / 5 | 7.31% | 3.29% |
+
+The public practice files above were not decoded again for this change.
 
 ## Synthetic scenarios
 

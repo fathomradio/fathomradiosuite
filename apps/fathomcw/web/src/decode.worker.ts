@@ -1,10 +1,10 @@
 import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, prepare_offline } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis, Channel, Spectrogram, Spot } from "./types"
-import { charsBetween, joinChars, mergeChannels } from "./timed-copy.ts"
+import { SliceCopy, sliceStarts } from "./slices.ts"
 
 const CHUNK_SECONDS = 90
-const OVERLAP_SECONDS = 4
+const OVERLAP_SECONDS = 12
 const MAX_COLUMNS = 900
 
 type TuneJob = {
@@ -105,7 +105,8 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
   const frames = Math.floor(samples.length / stride)
   const totalSeconds = frames / Math.max(1, sampleRate)
   const chunkFrames = Math.max(1, Math.round(CHUNK_SECONDS * sampleRate))
-  const stepFrames = Math.max(1, Math.round((CHUNK_SECONDS - OVERLAP_SECONDS) * sampleRate))
+  const overlapFrames = Math.round(OVERLAP_SECONDS * sampleRate)
+  const copy = new SliceCopy()
   let columns: ColumnBuf | null = null
   let channels: Channel[] = []
   let spots: Spot[] = []
@@ -113,7 +114,8 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
   const quality = new SpotQuality(msg.masterText, msg.copies, msg.masterCopies, 600, 0.2)
 
   post(progress(id, 0, totalSeconds, 0, null))
-  for (let frame = 0; frame < frames; ) {
+  let done = 0
+  for (const frame of sliceStarts(frames, chunkFrames, overlapFrames)) {
     if (active !== id) return
     const end = Math.min(frames, frame + chunkFrames)
     const slice = samples.subarray(frame * stride, end * stride)
@@ -122,28 +124,15 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
       : analyze_pcm(slice, sampleRate, dial, msg.sensitivity ?? 1, msg.pitchHz, msg.sideband, msg.dialReference)
     const analysis = JSON.parse(json) as Analysis
     dialKhz = analysis.dialKhz || dialKhz
-    const duration = (end - frame) / sampleRate
-    const first = frame === 0
-    const last = end === frames
-    const keepFrom = first ? 0 : OVERLAP_SECONDS / 2
-    const keepTo = last ? duration + 1 : duration - OVERLAP_SECONDS / 2
-    const startSec = frame / sampleRate
-    const spoken = analysis.channels.map((channel) => {
-      if (!channel.chars || channel.chars.length === 0) return { ...channel, chars: undefined }
-      const chars = charsBetween(channel.chars, keepFrom, keepTo, startSec)
-      return { ...channel, text: joinChars(chars), chars }
-    })
-    const spec = first ? analysis.spectrogram : dropLeading(analysis.spectrogram, OVERLAP_SECONDS, sampleRate)
+    const shared = (done - frame) / sampleRate
+    const spec = shared > 0 ? dropLeading(analysis.spectrogram, shared, sampleRate) : analysis.spectrogram
     columns = appendColumns(columns, spec)
-    channels = mergeChannels(channels, spoken)
-    spots = JSON.parse(quality.assess(JSON.stringify(analysis.spots), end / sampleRate)) as Spot[]
+    channels = copy.add(analysis.channels, frame / sampleRate, end / sampleRate)
+    spots = JSON.parse(quality.assess(JSON.stringify(copy.fresh(analysis.spots)), end / sampleRate)) as Spot[]
     const shown = view(columns, dialKhz, sampleRate, channels, spots)
     post(progress(id, end / sampleRate, totalSeconds, channels.length, shown))
+    done = end
     await yieldThread()
-    if (last) break
-    const next = frame + stepFrames
-    if (next <= frame) break
-    frame = next
   }
 
   if (active !== id) return

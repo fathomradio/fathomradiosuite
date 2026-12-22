@@ -6,7 +6,7 @@
 //! fist stretches a few dits.
 
 use crate::callsign::{extract_sending_calls, is_plausible_callsign};
-use crate::morse::{char_for, prosign_for, UNKNOWN};
+use crate::morse::{char_for, encode_morse, prosign_for, UNKNOWN};
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -86,6 +86,7 @@ impl SpeedRange {
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct TimedChar {
     pub ch: char,
+    /// When the character ended. A word space has the time of the character after it.
     pub time_sec: f32,
 }
 
@@ -635,6 +636,75 @@ fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
         // the word space, so stretching the limit past it glues the words.
         fallback
     }
+}
+
+/// How long a character lasts at a sending speed, first key-down to last key-up.
+fn letter_seconds(ch: char, wpm: f32) -> f32 {
+    let code = encode_morse(&ch.to_string());
+    let marks: usize = code.chars().map(|e| if e == '-' { 3 } else { 1 }).sum();
+    let gaps = code.chars().count().saturating_sub(1);
+    (marks + gaps) as f32 * 1.2 / wpm.max(1.0)
+}
+
+/// Fewer letters than this say too little about the sender's spacing.
+const STRETCHED_LETTERS: usize = 12;
+
+/// Join words that a reader broke into single letters.
+///
+/// Some readers hold a word gap to seven dits. A learner's (Farnsworth)
+/// sending stretches the pause between letters past that, so every letter
+/// comes back as a word of its own. When nearly all of them do, the
+/// sender's own pauses still fall into two groups, and only the longer
+/// group ends a word. Copy without two clear groups is left alone.
+pub(crate) fn join_stretched_words(d: &mut DecodedStream) {
+    if d.wpm < 5.0 {
+        return;
+    }
+    let dit = 1.2 / d.wpm;
+    let words = d.text.split_whitespace().count();
+    let alone = d
+        .text
+        .split_whitespace()
+        .filter(|word| word.chars().count() == 1)
+        .count();
+    if words < STRETCHED_LETTERS || alone * 10 < words * 9 {
+        return;
+    }
+    // Each space: where it is, and how long the pause there lasted.
+    let pauses: Vec<(usize, f32)> = (1..d.chars.len().saturating_sub(1))
+        .filter(|&k| d.chars[k].ch == ' ')
+        .map(|k| {
+            let (before, after) = (&d.chars[k - 1], &d.chars[k + 1]);
+            // Characters are stamped where they end.
+            let length = letter_seconds(after.ch, d.wpm);
+            (k, after.time_sec - length - before.time_sec)
+        })
+        .collect();
+    let mut sorted: Vec<f32> = pauses.iter().map(|p| p.1.max(dit)).collect();
+    sorted.sort_unstable_by(f32::total_cmp);
+    // Most pauses end a letter, so the split leaves a good share below it.
+    let least = (sorted.len() / 4).max(3);
+    let Some((at, ratio)) = (least..sorted.len().saturating_sub(1))
+        .map(|i| (i, sorted[i] / sorted[i - 1]))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    else {
+        return;
+    };
+    if ratio < 1.4 {
+        return;
+    }
+    let split = (sorted[at - 1] * sorted[at]).sqrt();
+    let joined: Vec<usize> = pauses
+        .iter()
+        .filter(|(_, pause)| *pause < split)
+        .map(|(k, _)| *k)
+        .collect();
+    let mut k = 0;
+    d.chars.retain(|_| {
+        k += 1;
+        joined.binary_search(&(k - 1)).is_err()
+    });
+    d.text = d.chars.iter().map(|timed| timed.ch).collect();
 }
 
 fn timing_cost(marks: &[f32], spaces: &[f32], dit: f32, ratio: f32) -> f32 {
@@ -1588,8 +1658,7 @@ fn trim_noise_words(
     let mut keep = vec![true; words.len()];
     for (k, word) in words.iter().enumerate() {
         let begins = word[0].time_sec;
-        // Characters are stamped where they start; allow the last one a
-        // little time to finish.
+        // Characters are stamped where they end; allow for a loose stamp.
         let ends = word[word.len() - 1].time_sec + 0.15;
         if begins > core_end + MARGIN_SEC || ends < core_start - MARGIN_SEC {
             keep[k] = false;
@@ -1904,6 +1973,58 @@ mod tests {
         paint(&mut env, ".....", dit * 8);
         let decoded = decode_envelope_window(&env, rate, 1.2);
         assert_eq!(decoded.text, "NOW 5", "{}", decoded.text);
+    }
+
+    /// `text` read with a space after every letter, at 20 WPM characters.
+    fn spaced_out(text: &str, letter_dits: f32, word_dits: f32) -> DecodedStream {
+        let dit = 0.06f32;
+        let mut at = 1.0f32;
+        let mut chars = Vec::new();
+        for word in text.split(' ') {
+            for ch in word.chars() {
+                if !chars.is_empty() {
+                    chars.push(TimedChar {
+                        ch: ' ',
+                        time_sec: at,
+                    });
+                }
+                at += letter_seconds(ch, 20.0);
+                chars.push(TimedChar { ch, time_sec: at });
+                at += letter_dits * dit;
+            }
+            at += (word_dits - letter_dits) * dit;
+        }
+        DecodedStream {
+            text: chars.iter().map(|timed| timed.ch).collect(),
+            wpm: 20.0,
+            snr_db: 20.0,
+            confidence: 0.9,
+            chars,
+        }
+    }
+
+    #[test]
+    fn words_broken_into_letters_by_stretched_pauses_are_joined() {
+        // 20 WPM characters at 12 WPM overall: pauses of 8.3 and 19.3 dits.
+        let mut read = spaced_out("THE RIVER AND A COIL OF WIRE", 8.3, 19.3);
+        assert!(read.text.starts_with("T H E R I"));
+        join_stretched_words(&mut read);
+        assert_eq!(read.text, "THE RIVER AND A COIL OF WIRE");
+        assert_eq!(read.chars.len(), read.text.len());
+    }
+
+    #[test]
+    fn letters_sent_one_at_a_time_stay_apart() {
+        // One even pause throughout: nothing says where a word would end.
+        let mut read = spaced_out("KMRSUAPTLOWI", 9.0, 9.0);
+        let before = read.text.clone();
+        join_stretched_words(&mut read);
+        assert_eq!(read.text, before);
+        // Too little to judge by.
+        let mut read = spaced_out("CQ DE K1ABC", 8.3, 19.3);
+        let before = read.text.clone();
+        join_stretched_words(&mut read);
+        assert_eq!(read.text, before);
     }
 
     #[test]

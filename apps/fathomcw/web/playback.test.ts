@@ -1,8 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { clampSeconds, playedLength, recordingFrames, recordingSeconds } from "./src/player.ts"
-import { appendChars, charsBetween, joinChars, mergeChannels, trimChars } from "./src/timed-copy.ts"
-import type { Channel, TimedChar } from "./src/types.ts"
+import { appendChars, joinChars, trimChars } from "./src/timed-copy.ts"
+import type { TimedChar } from "./src/types.ts"
 
 const timed = (text: string, start: number, step = 0.5): TimedChar[] =>
   [...text].map((ch, i) => ({ ch, timeSec: start + i * step }))
@@ -35,12 +35,7 @@ test("played length follows the character times", () => {
   assert.equal(playedLength(chars, text.length + 1, text, 0), text.length)
 })
 
-test("chunk characters move to recording time and keep only their window", () => {
-  const chars = timed("ABCDEF", 0, 1)
-  assert.deepEqual(charsBetween(chars, 2, 4, 86), [
-    { ch: "C", timeSec: 88 },
-    { ch: "D", timeSec: 89 },
-  ])
+test("blank ends are trimmed", () => {
   assert.equal(joinChars(trimChars(timed("  K1AMXT ", 0))), "K1AMXT")
 })
 
@@ -49,26 +44,4 @@ test("appending squeezes blanks and adds a missing space", () => {
   assert.equal(joinChars(appendChars(timed("CQ ", 0), timed(" DE", 5))), "CQ DE")
   const joined = appendChars(timed("CQ", 0), timed("DE", 5))
   assert.equal(joined[2].timeSec, 5)
-})
-
-test("stitched chunks keep timed copy aligned with the text", () => {
-  const channel = (text: string, start: number, hz = 900): Channel => ({
-    id: 1,
-    frequencyHz: hz,
-    wpm: 22,
-    snrDb: 10,
-    text,
-    chars: timed(text, start),
-    callsigns: [],
-  })
-  let merged = mergeChannels([], [channel("CQ CQ DE W8IXAA", 0), channel("TEST K1AMXT", 1, 1500)])
-  merged = mergeChannels(merged, [channel("W8IXAA K", 88, 930)])
-  assert.equal(merged.length, 2)
-  assert.equal(merged[0].text, "CQ CQ DE W8IXAA W8IXAA K")
-  assert.equal(joinChars(merged[0].chars!), merged[0].text)
-  assert.equal(merged[0].chars!.at(-1)!.timeSec, 88 + 7 * 0.5)
-  // A chunk without timing falls back to plain text.
-  merged = mergeChannels(merged, [{ ...channel("TU", 0, 1490), chars: undefined }])
-  assert.equal(merged[1].text, "TEST K1AMXT TU")
-  assert.equal(merged[1].chars, undefined)
 })

@@ -39,7 +39,7 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 ## Decoder
 
-- **Upload slices.** Long files are decoded in overlapping 90 second slices. Stitching slices on word boundaries would remove the remaining errors at slice edges on very slow (Farnsworth) recordings.
+- **Very slow sending.** Long files are decoded in overlapping 90 second slices, joined where both copies pause. What remains at 5 WPM overall is a first word that is trimmed away when none of its letters has three elements.
 - **Weak signals.** Copy currently becomes unreliable between -6 and -8 dB SNR in 500 Hz. Tracking the carrier phase across a whole transmission, rather than one mark at a time, is expected to gain roughly 3 dB.
 - **Deep fades.** Improve copy of a carrier that is only slightly above the noise at the peak of a deep fade.
 - **Pileup separation.** Separate stations that send at the same moment on nearly the same frequency.
