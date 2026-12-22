@@ -629,7 +629,14 @@ fn received_text(got: &str) -> String {
 fn a_session_goes_on_after_the_programs_restart() {
     let dir = std::env::temp_dir().join(format!("fathommodem-sessions-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let log: String = (0..3_000).map(|i| format!("QSO {i:04} ")).collect();
+    // Letters at random, which hardly compress.
+    let mut seed = 5u32;
+    let log: String = std::iter::repeat_with(|| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        char::from(b'a' + (seed >> 24) as u8 % 26)
+    })
+    .take(30_000)
+    .collect();
 
     let server = keeping_sessions(&dir, 20.0);
     let ports = server.ports().to_vec();

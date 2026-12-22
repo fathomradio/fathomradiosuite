@@ -893,6 +893,7 @@ mod resuming {
     use crate::codec::{LocalDecoder, OverKind, Transmission};
     use crate::crc::crc32;
     use crate::exchange::{Log, Side};
+    use crate::record::Records;
     use crate::station::{Event, FailReason, Station, StationConfig, MAX_CHECKPOINTS};
     use crate::{Callsign, LinkError};
 
@@ -965,7 +966,7 @@ mod resuming {
                 .any(|e| matches!(e, Event::Disconnected { .. }))
         }
 
-        fn resumed(&self, side: usize) -> Option<(u32, u32)> {
+        fn resumed(&self, side: usize) -> Option<(u64, u64)> {
             self.events[side].iter().find_map(|e| match e {
                 Event::Resumed { sent, received, .. } => Some((*sent, *received)),
                 _ => None,
@@ -1092,8 +1093,11 @@ mod resuming {
             changed.sent = 0;
             changed.sent_crc = crate::crc::Crc32::new();
             // As long as before, with one byte different at the start.
-            changed.unsent = data(sizes[liar]);
-            changed.unsent[0] ^= 1;
+            let mut contents = data(sizes[liar]);
+            contents[0] ^= 1;
+            changed.unsent = Vec::new();
+            changed.records = Records::default();
+            changed.records.push(&contents, 0, &mut changed.unsent);
             let true_received = stations[peer].checkpoints()[0].received;
             assert!(true_received > 0);
             stations[liar].keep(changed);
@@ -1206,6 +1210,51 @@ mod resuming {
         let mut whole = stream(&before.events[1]);
         whole.extend(stream(&after.events[1]));
         assert_eq!(whole, [&there[..], b"and more"].concat());
+    }
+
+    #[test]
+    fn a_record_that_is_not_allowed_ends_the_session_for_good() {
+        let (old, _) = broken(&data(60_000), &[]);
+        let mut stations = restart(&old);
+        let mut bad = stations[0].checkpoints()[0].clone();
+        // From the first record that has not arrived, an empty one.
+        let received = stations[1].checkpoints()[0].received;
+        let (at, _) = *bad.records.ends().iter().find(|e| e.0 >= received).unwrap();
+        bad.unsent.truncate((at - bad.sent) as usize);
+        bad.unsent.extend([0, 0]);
+        let to = bad.remote;
+        stations[0].keep(bad);
+        stations[0].resume(to, TOKEN).unwrap();
+        let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        assert_eq!(run.failed(1), Some(FailReason::BadData));
+        assert!(stations[1].checkpoints().is_empty());
+    }
+
+    #[test]
+    fn text_goes_compressed_and_comes_back_whole() {
+        let log: Vec<u8> = (0..1_500u32)
+            .flat_map(|i| std::format!("K1ABC 20M CW 599 {:04}\n", i * 7).into_bytes())
+            .collect();
+        let air_ms = |resumable: bool| {
+            let mut stations = pair();
+            let to = stations[1].config().call;
+            if resumable {
+                stations[0].connect_resumable(to, TOKEN).unwrap();
+            } else {
+                stations[0].connect(to).unwrap();
+            }
+            stations[0].send(&log).unwrap();
+            stations[0].disconnect();
+            let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+            assert!(stream(&run.events[1]) == log);
+            let through = run.events[0].iter().rev().find_map(|e| match e {
+                Event::Delivered { bytes, .. } => Some(*bytes),
+                _ => None,
+            });
+            assert_eq!(through, Some(log.len() as u64));
+            stations[0].stats().data_air_ms
+        };
+        assert!(air_ms(true) * 3 < air_ms(false));
     }
 
     #[test]

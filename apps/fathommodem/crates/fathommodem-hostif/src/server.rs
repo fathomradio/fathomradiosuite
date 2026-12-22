@@ -700,8 +700,8 @@ impl Hub {
                 object([
                     ("session", session_id(s.remote, s.token).into()),
                     ("peer", s.remote.as_str().into()),
-                    ("sent", u64::from(s.sent()).into()),
-                    ("received", u64::from(s.received()).into()),
+                    ("sent", s.sent().into()),
+                    ("received", s.received().into()),
                     ("waiting", s.waiting().into()),
                 ])
             });
@@ -1234,6 +1234,7 @@ impl Hub {
                     fathommodem_link::FailReason::LinkLost => "link lost with",
                     fathommodem_link::FailReason::Idle => "nothing heard from",
                     fathommodem_link::FailReason::CannotResume => "cannot resume with",
+                    fathommodem_link::FailReason::BadData => "bad data from",
                 };
                 self.notify(station, &format!("FAULT {why} {}", remote.as_str()));
                 self.notify(station, "DISCONNECTED");

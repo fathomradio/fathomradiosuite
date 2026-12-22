@@ -1,6 +1,6 @@
 # FathomModem on-air format, version 4 (draft)
 
-Version 4 is version 3 with connected sessions that can be resumed after they break. It is a draft: it has been tested on the channel simulator only, and it can still change until it is frozen. [Version 3](on-air-format.md) is frozen and stays the default. A station uses version 4 only when its operator or host turns it on.
+Version 4 is version 3 with connected sessions that can be resumed after they break, and that carry their data compressed where that helps. It is a draft: it has been tested on the channel simulator only, and it can still change until it is frozen. [Version 3](on-air-format.md) is frozen and stays the default. A station uses version 4 only when its operator or host turns it on.
 
 Everything version 3 defines holds in version 4, except what this document says.
 
@@ -23,6 +23,25 @@ Version 4 has every link message of version 3 except the connect request (kind 1
 
 - The token names the session when it is resumed. The caller picks it at random, and it is never 0. A receiver ignores a request with the token 0. It is sent in the clear and is only a name: it does not prove who is calling, any more than a callsign does.
 - `received` counts the bytes of the other station's stream that the sender of the message has received in one piece from the start and passed on to its host. The CRC-32 is over exactly those bytes, and is 0 when there are none.
+
+## Records
+
+In version 3 a station's stream is the host's data as it is. In version 4 the stream is a row of records:
+
+| Bytes | Field |
+|---|---|
+| 2 | Bit 15: the contents are compressed. Bits 14 to 0: length of the contents, n, from 1 to 4096 |
+| n | The contents |
+
+- Compressed contents are one raw DEFLATE stream (RFC 1951) with no wrapper. It decodes to 1 to 4096 bytes of the host's data and needs nothing from other records.
+- Other contents are the host's data as it is.
+- The data is the contents of all records in order. Record borders mean nothing to the host.
+- A sender compresses only where that makes the record smaller. It may send short records, so that data arrives sooner on a slow link.
+- A receiver ends the session when a length is out of range or the contents do not decode, and does not resume it.
+
+Offsets, prefixes, `received` and the CRC-32s all count the stream, headers included. A record can be split between data messages, and a session can be resumed in the middle of one: the receiver keeps the part it has.
+
+Everything stays readable by anyone who follows this document. Compression hides nothing.
 
 ## Opening
 
@@ -49,7 +68,7 @@ How a station stores a session between programs is its own business and never go
 
 ## Not in this draft
 
-Extra parity on request was measured and left out: the [roadmap](roadmap.md) has the figures. Compression of the byte stream goes in only if the simulator shows a gain.
+Extra parity on request was measured and left out: the [roadmap](roadmap.md) has the figures.
 
 ## Test vectors
 
@@ -89,3 +108,8 @@ Resume refusal: session 8, `K1AMXT` to `N0CALL`:
 4C 4C 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F A0
 ```
+
+Records:
+
+- `QTC 1 FN31` as it is: `00 0A 51 54 43 20 31 20 46 4E 33 31`
+- `73` followed by 98 more times `73`, compressed: any DEFLATE stream that decodes to those 198 bytes will do, such as `80 07 33 37 36 1F 06 10 00`

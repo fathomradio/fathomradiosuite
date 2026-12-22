@@ -139,6 +139,7 @@ After a restart the station does nothing with what it finds until a native clien
 - A native client opens a session with `{"op":"connect","to":CALL,"resumable":true}`. The reply has its `session` ID. All other sessions stay on version 3.
 - If the link breaks, or either program stops, `{"op":"saved"}` lists the session under `sessions`. `{"op":"resume","session":ID}` calls the other station and goes on, and `{"op":"discard","session":ID}` forgets it. Either station can call back. A station never calls by itself.
 - Each station says how much it has, with a checksum. If they do not agree, `failed` gives the reason `cannot_resume`.
+- Data goes compressed where that makes it smaller. Byte counts in events are always of the data itself.
 - After `resumed`, a client gets only what it has not had yet. A client that lost data it was given should discard the session and start again.
 
 The file holds what is still waiting to be sent, unencrypted. A station keeps up to 16 broken sessions and drops the oldest first.

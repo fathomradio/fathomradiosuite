@@ -14,7 +14,7 @@ Follow [the implementation issue](https://github.com/fathomradio/fathommodem/iss
 
 Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. The maintainer approved the remaining items on 2026-12-22.
 
-On-air format version 4 will carry resumable connected sessions, extra parity on request and session compression. The [draft](on-air-format-v4.md) has resumable sessions, tested in the simulator. Version 3 stays frozen and stays the default. Extra parity and compression go in only if the simulator shows a gain. Extra parity did not (gap 1).
+On-air format version 4 will carry resumable connected sessions, extra parity on request and session compression. The [draft](on-air-format-v4.md) has resumable sessions, tested in the simulator. Version 3 stays frozen and stays the default. Extra parity and compression go in only if the simulator shows a gain. Extra parity did not (gap 1); compression did (gap 5).
 
 ### Gaps
 
@@ -35,7 +35,15 @@ On-air format version 4 will carry resumable connected sessions, extra parity on
 
 ### Lower priority
 
-5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Part of version 4. Content must stay readable by any receiver that follows the published format.
+5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Done for resumable sessions, in the draft of version 4. Content stays readable by any receiver that follows the published format. In the simulator, 20 kB took this long on average, handshake included, six seeds each:
+
+   | Contents | Version 3, moderate, 8 dB | Version 4, moderate, 8 dB | Version 3, AWGN, 20 dB | Version 4, AWGN, 20 dB |
+   |---|---|---|---|---|
+   | English text | 185 s | 88 s | 51 s | 30 s |
+   | ADIF log | 184 s | 21 s | 51 s | 12 s |
+   | Random bytes | 181 s | 184 s | 51 s | 51 s |
+
+   Mail that is already compressed gains nothing, like the random bytes.
 6. **Let the operator list trusted signing keys for received broadcasts.** Done: `--known-keys` in `serve` and `rx`.
 
 ### Already planned

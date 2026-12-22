@@ -429,6 +429,7 @@ fn reason(reason: FailReason) -> &'static str {
         FailReason::LinkLost => "link_lost",
         FailReason::Idle => "idle",
         FailReason::CannotResume => "cannot_resume",
+        FailReason::BadData => "bad_data",
     }
 }
 
@@ -483,8 +484,8 @@ pub fn event(event: &HostEvent, id: Option<&Value>, known: Option<&KnownKeys>) -
         } => {
             f.push(("remote".into(), remote.as_str().into()));
             f.push(("session".into(), session.as_str().into()));
-            f.push(("sent".into(), u64::from(*sent).into()));
-            f.push(("received".into(), u64::from(*received).into()));
+            f.push(("sent".into(), (*sent).into()));
+            f.push(("received".into(), (*received).into()));
             "resumed"
         }
         HostEvent::Disconnected { remote } => {

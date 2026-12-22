@@ -148,9 +148,9 @@ pub enum HostEvent {
         /// The session's ID.
         session: String,
         /// Bytes of this station's data the other one already has.
-        sent: u32,
+        sent: u64,
         /// Bytes of the other station's data that arrived before.
-        received: u32,
+        received: u64,
     },
     /// A session ended normally.
     Disconnected {
@@ -1172,7 +1172,7 @@ impl Engine {
                 self.set_state(LinkState::Connecting);
                 if let Some(kept) = self.station.checkpoint() {
                     // Going on: the request is what was still waiting.
-                    self.confirmed = u64::from(kept.sent());
+                    self.confirmed = kept.sent();
                     self.stream_end = self.confirmed + kept.waiting() as u64;
                     self.session_tags
                         .push_back((self.stream_end, kept.waiting(), tag));
@@ -1430,9 +1430,9 @@ impl Engine {
                     received,
                 } => {
                     if let Some(track) = self.session.as_mut() {
-                        track.received = u64::from(received);
+                        track.received = received;
                     }
-                    self.stream_end = u64::from(sent) + self.station.queued() as u64;
+                    self.stream_end = sent + self.station.queued() as u64;
                     let session = self
                         .station
                         .session_token()
@@ -1443,7 +1443,7 @@ impl Engine {
                         sent,
                         received,
                     });
-                    self.confirm(remote, u64::from(sent));
+                    self.confirm(remote, sent);
                 }
                 Event::Received { remote, data } => {
                     self.track_session(remote, None);

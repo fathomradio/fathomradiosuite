@@ -34,6 +34,7 @@ pub mod exchange;
 pub mod message;
 pub mod mode;
 pub mod ranges;
+pub mod record;
 pub mod station;
 
 pub use callsign::Callsign;

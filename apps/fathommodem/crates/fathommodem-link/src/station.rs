@@ -80,7 +80,8 @@
 //! the session breaks, each station keeps a [`Checkpoint`] of it, and either
 //! one can go on with it with [`Station::resume`]. A host that wants a
 //! session to outlive the program saves [`Station::checkpoint`] and gives it
-//! back with [`Station::keep`]. Each station says how much of the other's
+//! back with [`Station::keep`]. Its data goes in [records](crate::record),
+//! compressed where that helps. Each station says how much of the other's
 //! stream it has, with a CRC-32 of it, and neither goes on unless that
 //! matches what it sent. Every other session is version 3, unchanged.
 //!
@@ -122,6 +123,7 @@ use crate::mode::{
     FAST_CONTROL_CLEAN_BURSTS, FAST_CONTROL_CLEAN_SNR_DB, FAST_CONTROL_MIN_SNR_DB, MODES, TOP_MODE,
 };
 use crate::ranges::RangeSet;
+use crate::record::{BadRecord, Records, Unpacker};
 
 /// Most bytes a station keeps queued and not yet confirmed.
 pub const MAX_TRANSFER_BYTES: usize = 1 << 24;
@@ -211,6 +213,8 @@ pub enum FailReason {
     /// The two stations do not agree on the session to resume, or the other
     /// one no longer has it.
     CannotResume,
+    /// The other station sent something this format does not allow.
+    BadData,
 }
 
 /// Something that happened, for the host to show or act on.
@@ -227,10 +231,10 @@ pub enum Event {
     Resumed {
         /// The other station.
         remote: Callsign,
-        /// Bytes of this station's stream the other one already has.
-        sent: u32,
-        /// Bytes of the other station's stream already passed on.
-        received: u32,
+        /// Bytes of this station's data the other one already has.
+        sent: u64,
+        /// Bytes of the other station's data already passed on.
+        received: u64,
     },
     /// The next bytes of the other station's stream arrived.
     Received {
@@ -361,9 +365,11 @@ struct Outbound {
     crc: Crc32,
     /// The stream from `base` to the end of what the host has queued.
     data: Vec<u8>,
+    /// The records in `data`, in a session that can be resumed.
+    records: Option<Records>,
     confirmed: RangeSet,
-    /// Confirmed bytes last reported to the host.
-    reported: u32,
+    /// Confirmed bytes of the host's data last reported to it.
+    reported: u64,
     mode: u8,
     /// Codewords of the last burst that did not decode, in order.
     resend: Vec<Segment>,
@@ -377,6 +383,7 @@ impl Outbound {
             base: 0,
             crc: Crc32::new(),
             data,
+            records: None,
             confirmed: RangeSet::new(),
             reported: 0,
             mode: 0,
@@ -394,7 +401,8 @@ impl Outbound {
             base: from.sent,
             crc: from.sent_crc,
             confirmed,
-            reported: from.sent,
+            reported: from.sent(),
+            records: Some(from.records.clone()),
             ..Self::new(from.unsent.clone())
         }
     }
@@ -411,13 +419,8 @@ impl Outbound {
 
     /// Add `bytes` to the queue.
     fn push(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
-        if self.data.len() + bytes.len() > MAX_TRANSFER_BYTES
-            || u64::from(self.end()) + bytes.len() as u64 > MAX_STREAM_BYTES
-        {
-            return Err(LinkError::TooLong);
-        }
-        self.data.extend_from_slice(bytes);
-        Ok(())
+        let end = self.end();
+        add_data(&mut self.data, end, self.records.as_mut(), bytes)
     }
 
     /// Drop confirmed bytes from the front of the queue.
@@ -428,8 +431,37 @@ impl Outbound {
             self.crc.update(&self.data[..n]);
             self.data.drain(..n);
             self.base = prefix;
+            if let Some(records) = &mut self.records {
+                records.confirm(prefix);
+            }
         }
     }
+}
+
+/// Add the host's `bytes` to `stream`, which ends at offset `end`.
+fn add_data(
+    stream: &mut Vec<u8>,
+    end: u32,
+    records: Option<&mut Records>,
+    bytes: &[u8],
+) -> Result<(), LinkError> {
+    let waiting = records.as_ref().map_or(stream.len(), |r| r.waiting());
+    // Records may add two bytes to each kilobyte.
+    let most = bytes.len()
+        + if records.is_some() {
+            bytes.len() / 256 + 2
+        } else {
+            0
+        };
+    if waiting + bytes.len() > MAX_TRANSFER_BYTES || u64::from(end) + most as u64 > MAX_STREAM_BYTES
+    {
+        return Err(LinkError::TooLong);
+    }
+    match records {
+        Some(records) => records.push(bytes, end, stream),
+        None => stream.extend_from_slice(bytes),
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
@@ -448,6 +480,8 @@ struct Inbound {
     crc: Crc32,
     /// The stream from `base`, with holes where `have` has gaps.
     buffer: Vec<u8>,
+    /// Takes the host's data out, in a session that can be resumed.
+    unpacker: Option<Unpacker>,
     have: RangeSet,
     last_burst: Option<u8>,
     slots: Vec<SlotState>,
@@ -463,6 +497,7 @@ impl Inbound {
             base: 0,
             crc: Crc32::new(),
             buffer: Vec::new(),
+            unpacker: None,
             have: RangeSet::new(),
             last_burst: None,
             slots: Vec::new(),
@@ -477,6 +512,7 @@ impl Inbound {
         Self {
             base: from.received,
             crc: from.received_crc,
+            unpacker: Some(from.unpacker.clone()),
             have,
             ..Self::new(top_mode)
         }
@@ -501,17 +537,20 @@ impl Inbound {
         self.have.insert(start, end);
     }
 
-    /// Bytes that now follow on from those already passed on, if any.
-    fn take_ready(&mut self) -> Option<Vec<u8>> {
+    /// The host's data that now follows on from what was already passed on.
+    fn take_ready(&mut self) -> Result<Vec<u8>, BadRecord> {
         let prefix = self.have.prefix();
         if prefix <= self.base {
-            return None;
+            return Ok(Vec::new());
         }
         let n = (prefix - self.base) as usize;
         let ready: Vec<u8> = self.buffer.drain(..n).collect();
         self.crc.update(&ready);
         self.base = prefix;
-        Some(ready)
+        match &mut self.unpacker {
+            Some(unpacker) => unpacker.take(&ready),
+            None => Ok(ready),
+        }
     }
 }
 
@@ -594,8 +633,10 @@ impl Session {
             sent: self.out.base,
             sent_crc: self.out.crc,
             unsent: self.out.data.clone(),
+            records: self.out.records.clone()?,
             received: self.inbound.base,
             received_crc: self.inbound.crc,
+            unpacker: self.inbound.unpacker.clone()?,
         })
     }
 
@@ -768,9 +809,10 @@ impl Station {
     pub fn queued(&self) -> usize {
         match &self.state {
             State::Calling(c) => c.data.len() + c.resume.as_ref().map_or(0, Checkpoint::waiting),
-            State::Connected(s) => {
-                (s.out.end() - s.out.confirmed.prefix().min(s.out.end())) as usize
-            }
+            State::Connected(s) => match &s.out.records {
+                Some(records) => records.waiting(),
+                None => (s.out.end() - s.out.confirmed.prefix().min(s.out.end())) as usize,
+            },
             _ => 0,
         }
     }
@@ -956,16 +998,11 @@ impl Station {
     pub fn send(&mut self, data: &[u8]) -> Result<(), LinkError> {
         match &mut self.state {
             State::Calling(c) => {
-                let (start, queue) = match &mut c.resume {
-                    Some(from) => (from.sent, &mut from.unsent),
-                    None => (0, &mut c.data),
-                };
-                let len = queue.len() + data.len();
-                if len > MAX_TRANSFER_BYTES || u64::from(start) + len as u64 > MAX_STREAM_BYTES {
-                    return Err(LinkError::TooLong);
+                if let Some(from) = &mut c.resume {
+                    let end = from.sent + from.unsent.len() as u32;
+                    return add_data(&mut from.unsent, end, Some(&mut from.records), data);
                 }
-                queue.extend_from_slice(data);
-                Ok(())
+                add_data(&mut c.data, 0, None, data)
             }
             State::Connected(s) => s.out.push(data),
             _ => Err(LinkError::NotConnected),
@@ -1931,7 +1968,7 @@ impl Station {
         let top = self.shared_top(top_mode);
         let (out, inbound) = match resume {
             Some((c, _)) => (Outbound::resumed(c), Inbound::resumed(top, c)),
-            None => (Outbound::new(Vec::new()), Inbound::new(top)),
+            None => new_streams(Vec::new(), top, token),
         };
         self.state = State::Connected(alloc::boxed::Box::new(Session {
             remote: from,
@@ -1961,8 +1998,8 @@ impl Station {
     fn push_resumed(&mut self, from: &Checkpoint) {
         self.events.push(Event::Resumed {
             remote: from.remote,
-            sent: from.sent,
-            received: from.received,
+            sent: from.sent(),
+            received: from.received(),
         });
     }
 
@@ -2013,7 +2050,10 @@ impl Station {
                     Some(moved),
                 )
             }
-            _ => (Outbound::new(c.data), Inbound::new(top), None),
+            _ => {
+                let (out, inbound) = new_streams(c.data, top, c.token);
+                (out, inbound, None)
+            }
         };
         let mode = mode.min(top).min(TOP_MODE);
         out.mode = mode;
@@ -2129,12 +2169,15 @@ impl Station {
         h.due = now + turnaround;
         s.remote_wants = ack.wants_turn;
         s.remote_data = ack.has_data;
-        let prefix = out.confirmed.prefix().min(out.end());
-        if prefix > out.reported {
-            out.reported = prefix;
+        let through = match &out.records {
+            Some(records) => records.done(),
+            None => u64::from(out.confirmed.prefix().min(out.end())),
+        };
+        if through > out.reported {
+            out.reported = through;
             self.events.push(Event::Delivered {
                 remote: s.remote,
-                bytes: u64::from(prefix),
+                bytes: through,
             });
         }
         let mode = ack.mode.min(top).min(TOP_MODE);
@@ -2307,11 +2350,20 @@ impl Station {
                 decoded |= 1 << i;
             }
         }
-        if let Some(data) = r.take_ready() {
-            self.events.push(Event::Received {
+        match r.take_ready() {
+            Ok(data) if data.is_empty() => {}
+            Ok(data) => self.events.push(Event::Received {
                 remote: s.remote,
                 data,
-            });
+            }),
+            Err(BadRecord) => {
+                // It cannot get better by going on, now or later.
+                self.events.push(Event::Failed {
+                    remote: s.remote,
+                    reason: FailReason::BadData,
+                });
+                return;
+            }
         }
         let r = &mut s.inbound;
         let ack = Ack {
@@ -2339,6 +2391,21 @@ impl Station {
         });
         self.state = State::Connected(s);
     }
+}
+
+/// Both streams of a new session, with `data` waiting to go. With a token
+/// they are made of records.
+fn new_streams(data: Vec<u8>, top_mode: u8, token: Option<u64>) -> (Outbound, Inbound) {
+    let mut inbound = Inbound::new(top_mode);
+    if token.is_none() {
+        return (Outbound::new(data), inbound);
+    }
+    inbound.unpacker = Some(Unpacker::default());
+    let mut out = Outbound::new(Vec::new());
+    let mut records = Records::default();
+    records.push(&data, 0, &mut out.data);
+    out.records = Some(records);
+    (out, inbound)
 }
 
 /// A codeword of `out`'s stream from `start` to `end`.
