@@ -127,6 +127,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     )? {
         Outcome::Sent => writeln!(out, "sent").map_err(io_err),
         Outcome::Stopped => Err("stopped before the end".into()),
+        Outcome::Station => Err("the station ended the transmission".into()),
         Outcome::Watchdog => Err("the watchdog ended the transmission".into()),
     }
 }

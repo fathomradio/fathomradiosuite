@@ -142,6 +142,12 @@ impl RigLink {
     pub fn watchdog_trips(&self) -> u64 {
         self.switch.as_ref().map_or(0, PttSwitch::watchdog_trips)
     }
+
+    /// Keys on the armed switch that the station ended first.
+    #[must_use]
+    pub fn ended_by_others(&self) -> u64 {
+        self.switch.as_ref().map_or(0, PttSwitch::ended_by_others)
+    }
 }
 
 impl Cat for RigLink {

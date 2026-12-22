@@ -152,6 +152,27 @@ fn an_interrupt_unkeys_and_a_kill_is_ended_by_the_station() {
 }
 
 #[test]
+fn a_key_the_station_ends_is_not_called_sent() {
+    let fake = FakePtt::new();
+    // The lease allows the message and the station's own watchdog does not.
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        passive_rx: false,
+        max_key: Duration::from_millis(500),
+        ..Config::default()
+    };
+    let running = fathom_stationd::start_with(config, Some(Box::new(fake.clone()))).unwrap();
+    let out = send(&["CQ DE N0CALL", "--station", &running.addr().to_string()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("the station ended"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!fake.is_keyed());
+}
+
+#[test]
 fn a_bad_request_never_reaches_the_station() {
     let (running, fake) = station(false, Duration::from_secs(120));
     let addr = running.addr().to_string();

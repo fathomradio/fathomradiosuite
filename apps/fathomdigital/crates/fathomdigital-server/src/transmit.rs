@@ -162,6 +162,8 @@ pub enum Outcome {
     Stopped,
     /// The watchdog ended it.
     Watchdog,
+    /// The station ended it.
+    Station,
 }
 
 /// Key `rig`, play `samples`, and unkey.
@@ -183,20 +185,25 @@ pub fn transmit(
     if stop.load(Ordering::SeqCst) {
         return Ok(Outcome::Stopped);
     }
-    let trips = rig.watchdog_trips();
+    let (trips, ended) = (rig.watchdog_trips(), rig.ended_by_others());
     let played = rig
         .set_ptt(true)
         .map_err(|e| e.to_string())
         .and_then(|()| play(rig, playback, samples, timing, stop));
     let watchdog = rig.watchdog_trips() > trips;
+    let station = rig.ended_by_others() > ended;
     // Unkeying comes first, whatever else went wrong.
     let released = rig.set_ptt(false).map_err(|e| e.to_string());
     let whole = played?;
     released?;
-    Ok(match (whole, watchdog) {
-        (_, true) => Outcome::Watchdog,
-        (true, false) => Outcome::Sent,
-        (false, false) => Outcome::Stopped,
+    Ok(if watchdog {
+        Outcome::Watchdog
+    } else if station {
+        Outcome::Station
+    } else if whole {
+        Outcome::Sent
+    } else {
+        Outcome::Stopped
     })
 }
 
