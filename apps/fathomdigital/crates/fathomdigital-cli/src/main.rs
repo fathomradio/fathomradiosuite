@@ -2,10 +2,13 @@ use std::io::{self, Write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The packet monitor prints frames as they arrive.
-    if args.first().map(String::as_str) == Some("packet") {
+    // These print as they go.
+    if let Some(run) = args
+        .first()
+        .and_then(|name| fathomdigital_cli::printing(name))
+    {
         let mut stdout = io::stdout();
-        if let Err(e) = fathomdigital_cli::packet::run(&args[1..], &mut stdout) {
+        if let Err(e) = run(&args[1..], &mut stdout) {
             let _ = writeln!(io::stderr(), "{e}");
             std::process::exit(1);
         }

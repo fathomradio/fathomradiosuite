@@ -39,7 +39,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps.
 - [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging.
 - [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection.
-- [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters.
+- [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters. Progress: one signal at a chosen frequency, at 45.45 or 75 baud and any of those shifts, with a squelch. Open: finding signals, several at once, and 50 baud.
 
 ## Packet and satellite data
 

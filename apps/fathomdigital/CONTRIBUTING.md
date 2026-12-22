@@ -76,7 +76,7 @@ See the [crate graph and responsibilities](docs/architecture.md#crate-graph) bef
 
 The audio callback only pushes or pops a lock-free ring. That thread takes no locks, does no allocation, and does no decoding.
 
-The only in-tree codec is the channel probe (`probe`). It is an aligned tone used to test the traits. It stays out of the catalog and off the air.
+RTTY is the first catalog codec in the tree. The channel probe (`probe`) is an aligned tone used to test the traits. It stays out of the catalog and off the air.
 
 ## Shared foundation
 

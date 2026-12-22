@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
 
 ## Clean-room MIT
 
@@ -36,13 +36,13 @@ crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
-crates/fathomdigital-modes    catalog, the channel probe, and receive-only KISS/AX.25/APRS
+crates/fathomdigital-modes    catalog, RTTY, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode` and the receive-only `packet` monitor
 ```
 
-The only in-tree audio codec is the channel probe (`probe`). It is an aligned 1 kHz tone used to test the traits. It is not an on-air mode and it is not in the catalog.
+RTTY at 45.45 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
 
 ## Build and test
 
@@ -54,6 +54,20 @@ Inspect the catalog and server status locally.
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
 ```
+
+### RTTY
+
+`decode` prints the text in a WAV file of any common sample rate. `encode` writes one, and never replaces a file. Neither opens a device or a radio.
+
+```bash
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/rtty-45.wav
+```
+
+```text
+CQ CQ DE N0CALL N0CALL FN31 K
+```
+
+The defaults are `--mode rtty-45`, a 170 Hz `--shift` and tones around `--center` 2210 Hz with mark on the lower one, which suits lower sideband. Add `--reverse` for a recording made on upper sideband.
 
 ### Packet monitor
 

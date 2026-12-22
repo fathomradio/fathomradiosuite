@@ -13,6 +13,7 @@ fathomdigital-core = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fathom-ipc = { workspace = true }
+hound = { workspace = true }
 
 [dev-dependencies]
 fathom-stationd = { workspace = true }

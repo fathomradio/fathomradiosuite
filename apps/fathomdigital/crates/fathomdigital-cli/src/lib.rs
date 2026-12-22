@@ -1,14 +1,17 @@
 //! Text interface over the mode catalog.
 //!
 //! `fathomdigital version` prints the workspace version. `fathomdigital modes`
-//! lists every catalog entry. `fathomdigital packet` monitors APRS and
+//! lists every catalog entry. `fathomdigital decode` and `encode` read and
+//! write keyboard modes in WAV files. `fathomdigital packet` monitors APRS and
 //! AX.25 from a KISS file or TNC, receive only. There is no transmit command.
 
 #![forbid(unsafe_code)]
 
+pub mod keyboard;
 pub mod packet;
 
 use std::fmt::Write as _;
+use std::io::Write;
 
 /// Status and text from one invocation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +21,20 @@ pub struct Exit {
     pub stderr: String,
 }
 
+/// A command that writes to its output as it goes.
+pub type Printing = fn(&[String], &mut dyn Write) -> Result<(), String>;
+
+/// The printing command called `name`.
+#[must_use]
+pub fn printing(name: &str) -> Option<Printing> {
+    match name {
+        "decode" => Some(keyboard::decode),
+        "encode" => Some(keyboard::encode),
+        "packet" => Some(packet::run),
+        _ => None,
+    }
+}
+
 /// Run `args` as the program would see them, without the binary name.
 #[must_use]
 pub fn command(args: &[String]) -> Exit {
@@ -25,8 +42,9 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}",
-                packet::USAGE.replace("usage: ", "")
+                "fathomdigital version\nfathomdigital modes\n{}{}",
+                usage_lines(keyboard::USAGE),
+                usage_lines(packet::USAGE)
             ),
             stderr: String::new(),
         },
@@ -40,27 +58,31 @@ pub fn command(args: &[String]) -> Exit {
             stdout: mode_table(),
             stderr: String::new(),
         },
-        Some("packet") => {
+        Some(name) => {
+            let Some(run) = printing(name) else {
+                return Exit {
+                    code: 2,
+                    stdout: String::new(),
+                    stderr: format!("unknown command {name}\n"),
+                };
+            };
             let mut out = Vec::new();
-            match packet::run(&args[1..], &mut out) {
-                Ok(()) => Exit {
-                    code: 0,
-                    stdout: String::from_utf8_lossy(&out).into_owned(),
-                    stderr: String::new(),
-                },
-                Err(e) => Exit {
-                    code: 1,
-                    stdout: String::from_utf8_lossy(&out).into_owned(),
-                    stderr: format!("{e}\n"),
-                },
+            let result = run(&args[1..], &mut out);
+            Exit {
+                code: i32::from(result.is_err()),
+                stdout: String::from_utf8_lossy(&out).into_owned(),
+                stderr: result.map_or_else(|e| format!("{e}\n"), |()| String::new()),
             }
         }
-        Some(other) => Exit {
-            code: 2,
-            stdout: String::new(),
-            stderr: format!("unknown command {other}\n"),
-        },
     }
+}
+
+/// Usage text without its label, for the command list.
+fn usage_lines(usage: &str) -> String {
+    usage
+        .lines()
+        .map(|line| format!("{}\n", line.trim_start_matches("usage: ").trim_start()))
+        .collect()
 }
 
 fn mode_table() -> String {

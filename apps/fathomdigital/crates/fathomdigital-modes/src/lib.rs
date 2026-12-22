@@ -1,7 +1,8 @@
 //! Operator-facing mode catalog, plus the in-tree channel probe.
 //!
-//! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] returns an
-//! error that says why a catalog mode has no codec yet. [`probe`] is an
+//! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
+//! [`open_encoder`] open the modes whose codec is in this tree, which is
+//! [`rtty`] so far, and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
@@ -12,10 +13,12 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+mod ita2;
 pub mod packet;
 mod probe;
+pub mod rtty;
 
-pub use catalog::{catalog, open_decoder};
+pub use catalog::{catalog, open_decoder, open_encoder, rtty_speed};
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
 
 use fathomdigital_core::{ModeInfo, ModeRegistry};
@@ -121,12 +124,15 @@ mod tests {
     }
 
     #[test]
-    fn catalog_ids_are_unique_and_nothing_is_in_tree_yet() {
+    fn catalog_ids_are_unique_and_in_tree_modes_open() {
         let registry = builtin_registry();
         assert_eq!(registry.list().len(), catalog().len());
-        assert!(catalog()
-            .iter()
-            .all(|info| info.status != ModeStatus::InTree));
+        for info in catalog() {
+            let in_tree = info.status == ModeStatus::InTree;
+            assert_eq!(open_decoder(info.id).is_ok(), in_tree, "{}", info.id);
+            assert_eq!(open_encoder(info.id).is_ok(), in_tree, "{}", info.id);
+        }
+        assert_eq!(mode("rtty-45").unwrap().status, ModeStatus::InTree);
         assert!(mode("probe").is_none());
         assert_eq!(mode("ardop").unwrap().status, ModeStatus::FathomModem);
         assert_eq!(mode("vara-bridge").unwrap().status, ModeStatus::ExternalTnc);

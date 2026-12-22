@@ -1,4 +1,6 @@
-use fathomdigital_core::{ModeDecoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
+use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
+
+use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 
 const fn m(
     id: &'static str,
@@ -241,17 +243,17 @@ const CATALOG: &[ModeInfo] = &[
         "rtty-45",
         ModeFamily::Keyboard,
         "RTTY 45",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         250.0,
-        "ITA2, 45.45 baud, 170 Hz shift",
+        "ITU-T S.1 (ITA2), 45.45 baud, 170 Hz shift",
     ),
     m(
         "rtty-75",
         ModeFamily::Keyboard,
         "RTTY 75",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         250.0,
-        "ITA2, 75 baud, 170 Hz shift",
+        "ITU-T S.1 (ITA2), 75 baud, 170 Hz shift",
     ),
     m(
         "olivia",
@@ -503,16 +505,39 @@ const CATALOG: &[ModeInfo] = &[
     ),
 ];
 
-/// Why a catalog mode cannot decode in this process.
+/// Open the decoder for a catalog mode with its usual parameters, or say why
+/// there is none.
 pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
-    let info = CATALOG
-        .iter()
-        .find(|mode| mode.id == id)
-        .copied()
-        .ok_or_else(|| ModeError::Unknown(id.to_string()))?;
-    Err(match info.status {
-        ModeStatus::ExternalTnc => ModeError::ExternalOnly(id.to_string()),
-        ModeStatus::FathomModem => ModeError::ModemOnly(id.to_string()),
-        ModeStatus::Planned | ModeStatus::InTree => ModeError::NotImplemented(id.to_string()),
-    })
+    match rtty_speed(id) {
+        Some(speed) => Ok(Box::new(RttyDecoder::new(RttyConfig::new(speed)))),
+        None => Err(no_codec(id)),
+    }
+}
+
+/// Open the encoder for a catalog mode with its usual parameters, or say why
+/// there is none.
+pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
+    match rtty_speed(id) {
+        Some(speed) => Ok(Box::new(RttyEncoder::new(RttyConfig::new(speed)))),
+        None => Err(no_codec(id)),
+    }
+}
+
+/// Speed of an RTTY row.
+#[must_use]
+pub fn rtty_speed(id: &str) -> Option<RttySpeed> {
+    [RttySpeed::Baud45, RttySpeed::Baud75]
+        .into_iter()
+        .find(|speed| speed.id() == id)
+}
+
+fn no_codec(id: &str) -> ModeError {
+    match CATALOG.iter().find(|mode| mode.id == id) {
+        None => ModeError::Unknown(id.to_string()),
+        Some(info) => match info.status {
+            ModeStatus::ExternalTnc => ModeError::ExternalOnly(id.to_string()),
+            ModeStatus::FathomModem => ModeError::ModemOnly(id.to_string()),
+            ModeStatus::Planned | ModeStatus::InTree => ModeError::NotImplemented(id.to_string()),
+        },
+    }
 }

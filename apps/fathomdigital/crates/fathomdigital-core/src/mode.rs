@@ -24,7 +24,7 @@ pub enum ModeStatus {
     FathomModem,
     /// Closed protocol. The operator's TNC is reached over TCP.
     ExternalTnc,
-    /// Codec is in this tree. The channel probe is the only one so far.
+    /// Codec is in this tree and its golden vector passes.
     InTree,
 }
 

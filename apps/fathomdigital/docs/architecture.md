@@ -62,10 +62,10 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-fec` | CRC-16/ISO-HDLC and the rate-1/2 K=7 code (generators 171 and 133 octal) |
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
-| `fathomdigital-modes` | Static catalog, `open_decoder`, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
+| `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -116,13 +116,15 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 - `Planned` — public specification, codec not in this tree yet.
 - `FathomModem` — the waveform runs in FathomModem. This process keeps the session.
 - `ExternalTnc` — closed protocol, TCP only.
-- `InTree` — a codec in this workspace. Only the channel probe uses it today, and the probe is not in the catalog.
+- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45` and `rtty-75` today. The channel probe uses it too, and is not in the catalog.
 
 `ModeDecoder::push_samples` appends to a caller-owned `Vec<DecodeEvent>`. `ModeEncoder::encode` appends to a caller-owned sample buffer and leaves that buffer unchanged on error.
 
-`open_decoder` is the catalog's answer until a codec exists: `NotImplemented`, `ModemOnly`, or `ExternalOnly`. The probe is constructed with `probe_decoder` / `probe_encoder` so tests can run the whole path without pretending FT8 works.
+`open_decoder` and `open_encoder` return the codec, or say why there is none: `NotImplemented`, `ModemOnly`, or `ExternalOnly`. The probe is constructed with `probe_decoder` / `probe_encoder` so tests can run the whole path without pretending FT8 works.
 
 The probe is 160 samples at 8 kHz (20 ms). A `1` is a 1 kHz tone at amplitude 0.5. A `0` is silence. The decoder assumes the block is aligned, which is enough to prove the ring, the session, and the traits. Clock recovery is per mode and is not this type.
+
+The RTTY receiver mixes each tone to zero and sums it over one bit. A character starts where the stronger tone changes from mark to space, and its bits are read when the sum holds exactly one bit. Each tone's recent peak sets the decision level, so one faded tone does not stop reception. Text prints once three characters in a row average enough contrast between the tones. At 45.45 baud, simulated white noise gives about 1 % wrong characters at −4 dB in 2500 Hz and 8 % at −6 dB, and ten minutes of noise alone prints 3 characters at most. A 48 kHz input takes about 0.3 % of one core on x86_64. Raspberry Pi 5 not tested.
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 
@@ -189,7 +191,7 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 `fathomdigital-wasm` is an `rlib` so the host test run covers it. The `cdylib` and wasm-bindgen exports arrive with the Tauri shell, wrapping `mode_catalog` and `waterfall_column`.
 
-`fathomdigital` (the CLI crate) prints the version or the catalog. It has no transmit command.
+`fathomdigital` (the CLI crate) prints the version or the catalog, reads and writes RTTY in WAV files, and monitors packet. It has no transmit command.
 
 ## Desktop shell
 
@@ -199,6 +201,6 @@ Workspace tests exercise the Rust crates. Desktop packaging will require a syste
 
 ## What this scaffold implements
 
-Implemented and tested: the traits, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
+Implemented and tested: the traits, RTTY with its golden recordings, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
 The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, GPU rendering, amateur codecs, Winlink sessions and the Tauri window.

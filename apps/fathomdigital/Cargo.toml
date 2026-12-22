@@ -32,6 +32,7 @@ fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "4c98e50a69e
 fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "4c98e50a69e1713e442303705453e0cf5423838b" }
 fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "4c98e50a69e1713e442303705453e0cf5423838b" }
 fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "4c98e50a69e1713e442303705453e0cf5423838b" }
+hound = "3.5"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 

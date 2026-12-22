@@ -10,3 +10,6 @@ readme = "../../README.md"
 [dependencies]
 fathomdigital-core = { workspace = true }
 fathomdigital-fec = { workspace = true }
+
+[dev-dependencies]
+hound = { workspace = true }
