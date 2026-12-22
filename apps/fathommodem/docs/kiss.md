@@ -17,7 +17,7 @@ The checksum of an AX.25 frame is left out, as usual with KISS. The modem has it
 ## Limits
 
 - A payload is at most 357 bytes. A longer one is dropped, and no error goes back, because KISS has none. `serve --verbose` logs it. Set the packet length of an AX.25 program (often called PACLEN) to 256 or less to leave room for the address and control fields.
-- Frames are sent once, as a datagram to every station, without acknowledgement. Any retry is up to the program.
+- Each payload goes out as one datagram to every station, without acknowledgement. The modem sends the datagram twice in the same over, and a receiver reports it once. Any other retry is up to the program.
 - The modem does not read what is inside. It does not check callsigns or digipeat. The modem adds its own callsign on the air, whatever address the frame carries.
 - Only FathomModem stations hear these frames. This is not 300 baud or 1200 baud packet, and cannot reach stations that use it.
 - Overs take seconds, not the fraction of a second usual on VHF. Connected AX.25 needs long retry timers and a window of one frame to work at all, so prefer unconnected (UI) frames. For reliable transfers use the modem's own sessions through the command and data ports or the native API.
