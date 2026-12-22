@@ -442,3 +442,38 @@ fn memories_are_added_exchanged_and_never_half_written() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn noise_options_are_recorded_and_checked() {
+    let dir = scratch("noise");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let recording = example("scan-net.sigmf-meta");
+    let spec = "7106000:3000:am";
+    let (plain, treated) = (path("plain.wav"), path("treated.wav"));
+    assert!(cli(&["audio", &recording, spec, &plain]).status.success());
+    let options = ["--blanker", "--reduce", "12"];
+    let mut args = vec!["audio", &recording, spec, &treated];
+    args.extend(options);
+    assert!(cli(&args).status.success());
+    let log = std::fs::read_to_string(path("treated.json")).unwrap();
+    assert!(log.contains("\"blanker\": true") && log.contains("\"noise_reduction_db\": 12.0"));
+    let (a, b) = (
+        std::fs::read(&plain).unwrap(),
+        std::fs::read(&treated).unwrap(),
+    );
+    assert_eq!(a.len(), b.len());
+    assert_ne!(a, b);
+    // A pipe carries the same samples as the file.
+    let mut args = vec!["pipe", &recording, spec];
+    args.extend(options);
+    assert_eq!(cli(&args).stdout, b[44..]);
+    for bad in ["0", "31", "x", "nan"] {
+        assert_eq!(
+            cli(&["pipe", &recording, spec, "--reduce", bad])
+                .status
+                .code(),
+            Some(2)
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

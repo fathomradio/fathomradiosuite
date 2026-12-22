@@ -11,6 +11,7 @@ mod bank;
 mod fanout;
 mod listen;
 mod negotiate;
+mod noise;
 mod receiver;
 mod recording;
 mod replay;
@@ -28,6 +29,7 @@ pub use negotiate::{
     negotiate, Agreement, Continuity, NegotiationError, Payload, Step, StreamOffer, StreamRequest,
     MAX_QUEUE_BLOCKS, STREAM_VERSIONS,
 };
+pub use noise::{NoiseBlanker, NoiseReducer};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use replay::{Replay, ReplayBuffer};

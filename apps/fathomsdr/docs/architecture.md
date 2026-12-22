@@ -83,6 +83,29 @@ A `Bank` is a CSV file whose first row names its columns, in any order. `label`,
 
 CHIRP lists map `FM`, `NFM` and `WFM` to 5, 2.5 and 75 kHz deviation with 16, 11 and 200 kHz widths, `AM` to 8 kHz, `USB` and `LSB` to 2.7 kHz and `CW` to 500 Hz. `Skip` `S` is a lockout. Tones, offsets and transmit settings are ignored on import. Exports set `Duplex` to `off`, which CHIRP defines as transmit disabled. The mapping follows CHIRP's published column descriptions and used none of its code.
 
+## Noise treatment
+
+Both parts are for listening and are off unless asked for. A decoder does better with the untouched audio.
+
+`NoiseBlanker` works on the capture, before the receiver filters can stretch an impulse into a click. It predicts each sample from the two before it and silences the samples around an error more than five times the average. Narrow signals are predictable, so their peaks pass. A burst longer than 0.5 ms is taken for a new signal and let through.
+
+`NoiseReducer` works on the audio in frames of 30 ms or a little more, using the shared FFT and windows. In each frequency bin, the noise is judged from the lowest power of the last 1.6 s, and the bin is lowered by up to the chosen depth when it holds little else. An unbroken tone looks like noise and is lowered too. The squelch still measures the passband before reduction. `Listener` keeps the reduced audio in step: spans and UTC still place each sample, and `finish` returns the last frame. Up to one frame before a retune or a loss is not kept.
+
+`cargo run --release --locked -p fathomsdr-core --example noise_report` measures both on synthetic signals in a 192 kHz capture and prints the CPU cost on the computer it runs on. The table is the SNR of the audio in dB, with 12 dB reduction. Impulses are 25 µs long, 40 dB above the noise and 100 a second.
+
+| Signal and passband SNR | Impulses | Off | Blanker | Reducer | Both |
+| --- | --- | --- | --- | --- | --- |
+| USB voice, 20 dB | None | 19.1 | 19.1 | 24.4 | 24.4 |
+| USB voice, 20 dB | Yes | 0.9 | 18.6 | 4.5 | 23.4 |
+| USB voice, 3 dB | None | 2.1 | 2.1 | 8.7 | 8.7 |
+| USB voice, 3 dB | Yes | -16.0 | 2.0 | -16.7 | 8.6 |
+| CW, 10 dB | None | 9.1 | 9.1 | 15.7 | 15.8 |
+| CW, 10 dB | Yes | -9.2 | 9.0 | -8.6 | 15.7 |
+| USB voice, 50 dB | None | 49.1 | 39.9 | 52.3 | 40.3 |
+| USB voice, 50 dB | Yes | 30.8 | 28.0 | 34.3 | 28.0 |
+
+The blanker clips the sudden start of a very strong signal, so on a clean, loud one it does more harm than good. The voice is a synthetic harmonic series, and the settings were chosen on these same signals. SNR here is not a measure of how clear speech sounds, and neither part has been tried on recorded air noise.
+
 ## Audio recordings
 
 `Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.
@@ -98,6 +121,8 @@ Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, versi
 | `complete` | `false` when capture samples were lost or the passband was unavailable at any point. |
 | `receiver` | `dial_hz`, `bandwidth_hz`, `mode` (`am`, `fm`, `usb`, `lsb`, `cw`), and `deviation_hz` for FM or `pitch_hz` for CW. |
 | `squelch` | `open_db` and `close_db`, or `null` when ungated. |
+| `blanker` | `true` when impulses were silenced. |
+| `noise_reduction_db` | Most noise reduction applied, or `null` when off. |
 | `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
 
 `fathomsdr pipe` runs the same `Listener` and writes its audio to standard output as raw s16le mono instead of a WAV file, optionally paced by the capture's sample count (`--speed`). It is an interim route to the decoders' existing standard-input readers until the foundation defines a stream contract; it carries no device control.

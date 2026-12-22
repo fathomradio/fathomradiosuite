@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 
 use crate::recording::format_utc;
 use crate::scan::{NoiseFloor, Squelch};
-use crate::{Block, Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
+use crate::{
+    Block, Demod, Iq, NoiseBlanker, NoiseReducer, ReceiverConfig, ReceiverError, VirtualReceiver,
+};
 
 /// Seconds per squelch measurement, as in the scanner.
 const WINDOW_S: f64 = 0.02;
@@ -87,6 +89,18 @@ pub struct Listener {
     window_len: u64,
     window_left: u64,
     chunk: Vec<f32>,
+    blank: bool,
+    blanker: Option<NoiseBlanker>,
+    blanked: Vec<Iq>,
+    /// Noise reduction wanted, dB.
+    reduce_db: Option<f64>,
+    reducer: Option<NoiseReducer>,
+    reduced: Vec<f32>,
+    /// Receiver outputs since the filters settled, less those come out of
+    /// the reducer.
+    held: u64,
+    /// Audio to keep after the squelch closes: what the reducer still held.
+    tail: u64,
     spans: Vec<AudioSpan>,
     written: u64,
     /// The next audio kept starts a new span.
@@ -112,12 +126,37 @@ impl Listener {
             window_len: 1,
             window_left: 1,
             chunk: Vec::new(),
+            blank: false,
+            blanker: None,
+            blanked: Vec::new(),
+            reduce_db: None,
+            reducer: None,
+            reduced: Vec::new(),
+            held: 0,
+            tail: 0,
             spans: Vec::new(),
             written: 0,
             need_span: true,
             pending_loss: false,
             lost: false,
         }
+    }
+
+    /// Silence impulses in the capture before the receiver. Off by default,
+    /// and best left off for a decoder.
+    #[must_use]
+    pub fn with_blanker(mut self) -> Self {
+        self.blank = true;
+        self
+    }
+
+    /// Reduce steady noise in the audio by up to `depth_db`. Off by default,
+    /// and best left off for a decoder. The squelch still measures the
+    /// passband before reduction.
+    #[must_use]
+    pub fn with_noise_reduction(mut self, depth_db: f64) -> Self {
+        self.reduce_db = Some(depth_db);
+        self
     }
 
     pub fn config(&self) -> &ReceiverConfig {
@@ -153,6 +192,7 @@ impl Listener {
     /// [`Delivery::Gap`](crate::Delivery) reports for a slow consumer.
     pub fn mark_lost(&mut self) {
         self.break_run(true);
+        self.reset_noise();
         if let Some(rx) = &mut self.rx {
             rx.reset();
             self.settle_left = rx.settle_samples();
@@ -160,6 +200,17 @@ impl Listener {
         if let Some(floor) = &mut self.floor {
             floor.reset();
         }
+    }
+
+    fn reset_noise(&mut self) {
+        if let Some(blanker) = &mut self.blanker {
+            blanker.reset();
+        }
+        if let Some(reducer) = &mut self.reducer {
+            reducer.reset();
+        }
+        self.held = 0;
+        self.tail = 0;
     }
 
     fn break_run(&mut self, loss: bool) {
@@ -175,6 +226,24 @@ impl Listener {
                 events.push(ListenEvent::Closed { at_sample });
             }
         }
+    }
+
+    /// Take the last audio out of the noise reducer when the source ends.
+    /// Without noise reduction there is none.
+    pub fn finish(&mut self, audio: &mut Vec<f32>) {
+        let open = self.squelch.as_ref().is_none_or(Squelch::is_open);
+        let left = if open { self.held } else { self.tail };
+        if let Some(reducer) = &mut self.reducer {
+            if !self.need_span && left > 0 {
+                self.reduced.clear();
+                reducer.process(&vec![0.0; reducer.delay()], &mut self.reduced);
+                self.reduced.truncate(left as usize);
+                audio.extend_from_slice(&self.reduced);
+                self.written += self.reduced.len() as u64;
+            }
+        }
+        self.need_span = true;
+        self.reset_noise();
     }
 
     /// Follow one block; kept audio is appended to `audio`.
@@ -200,9 +269,14 @@ impl Listener {
             self.floor = Some(NoiseFloor::new(block.sample_rate));
             self.window_len = ((WINDOW_S * block.sample_rate).round() as u64).max(1);
             self.window_left = self.window_len;
+            self.reset_noise();
+            self.blanker = self.blank.then(|| NoiseBlanker::new(block.sample_rate));
             match VirtualReceiver::new(self.config, center, block.sample_rate) {
                 Ok(rx) => {
                     self.settle_left = rx.settle_samples();
+                    self.reducer = self
+                        .reduce_db
+                        .map(|db| NoiseReducer::new(rx.audio_rate(), db));
                     self.rx = Some(rx);
                     self.unavailable = false;
                 }
@@ -225,21 +299,29 @@ impl Listener {
             self.break_run(true);
             return Ok(events);
         }
+        let samples = match &mut self.blanker {
+            Some(blanker) => {
+                self.blanked.clone_from(&block.samples);
+                blanker.process(&mut self.blanked);
+                &self.blanked
+            }
+            None => &block.samples,
+        };
         if let Some(floor) = &mut self.floor {
-            floor.push(&block.samples);
+            floor.push(samples);
         }
         let rx = self.rx.as_mut().expect("available");
         let mut pos = 0;
-        while pos < block.samples.len() {
+        while pos < samples.len() {
             let settling = self.settle_left > 0;
             let step = if settling {
                 self.settle_left
             } else {
                 self.window_left
             };
-            let take = step.min((block.samples.len() - pos) as u64) as usize;
+            let take = step.min((samples.len() - pos) as u64) as usize;
             self.chunk.clear();
-            rx.process(&block.samples[pos..pos + take], &mut self.chunk);
+            rx.process(&samples[pos..pos + take], &mut self.chunk);
             let start = pos;
             pos += take;
             if settling {
@@ -249,13 +331,28 @@ impl Listener {
                 }
                 continue;
             }
-            let keep = self.squelch.as_ref().is_none_or(Squelch::is_open);
-            if keep && !self.chunk.is_empty() {
+            // What the reducer held before this chunk is what comes out first.
+            let held = self.held;
+            if let Some(reducer) = &mut self.reducer {
+                self.reduced.clear();
+                reducer.process(&self.chunk, &mut self.reduced);
+                self.held += self.chunk.len() as u64;
+                self.held -= self.reduced.len() as u64;
+                std::mem::swap(&mut self.chunk, &mut self.reduced);
+            }
+            let open = self.squelch.as_ref().is_none_or(Squelch::is_open);
+            if !open {
+                self.chunk.truncate(self.tail as usize);
+                self.tail -= self.chunk.len() as u64;
+            }
+            if !self.chunk.is_empty() {
                 if self.need_span {
+                    let delay = self.blanker.as_ref().map_or(0, NoiseBlanker::delay) as i128;
+                    let start = start as i128 - delay - i128::from(held) * rx.decimation() as i128;
                     let offset_ns = (start as f64 * 1e9 / block.sample_rate).round() as i128;
                     self.spans.push(AudioSpan {
                         audio_sample: self.written,
-                        source_sample: block.start_sample + start as u64,
+                        source_sample: (i128::from(block.start_sample) + start).max(0) as u64,
                         utc_ns: block.utc_ns.map(|t| t + offset_ns),
                         after_loss: std::mem::take(&mut self.pending_loss),
                     });
@@ -263,6 +360,9 @@ impl Listener {
                 }
                 audio.extend_from_slice(&self.chunk);
                 self.written += self.chunk.len() as u64;
+            }
+            if !open && self.tail == 0 {
+                self.need_span = true;
             }
             self.window_left -= take as u64;
             if self.window_left > 0 {
@@ -285,7 +385,8 @@ impl Listener {
                     snr_db: snr.unwrap_or(f64::NAN),
                 }),
                 Some(false) => {
-                    self.need_span = true;
+                    self.tail = self.held;
+                    self.need_span = self.tail == 0;
                     events.push(ListenEvent::Closed { at_sample });
                 }
                 None => {}
@@ -303,6 +404,10 @@ pub struct AudioLog {
     pub squelch: Option<Squelch>,
     pub samples: u64,
     pub complete: bool,
+    /// Impulses were silenced before the receiver.
+    pub blanker: bool,
+    /// Most noise reduction applied, dB.
+    pub noise_reduction_db: Option<f64>,
     pub spans: Vec<AudioSpan>,
 }
 
@@ -315,6 +420,8 @@ impl AudioLog {
             squelch: listener.squelch,
             samples: listener.written,
             complete: listener.complete(),
+            blanker: listener.blank,
+            noise_reduction_db: listener.reduce_db,
             spans: listener.spans.clone(),
         }
     }
@@ -360,6 +467,8 @@ impl AudioLog {
             "complete": self.complete,
             "receiver": receiver,
             "squelch": squelch,
+            "blanker": self.blanker,
+            "noise_reduction_db": self.noise_reduction_db,
             "spans": spans,
         });
         let mut text = serde_json::to_string_pretty(&doc).expect("plain JSON");
@@ -493,6 +602,69 @@ mod tests {
     }
 
     #[test]
+    fn noise_reduction_keeps_the_audio_in_place() {
+        // Depth 0 changes nothing, so every kept sample must match the
+        // plain receiver's audio at the place its span gives.
+        let mut l = Listener::new(config(), None);
+        let (plain, _) = run(&mut l, &two_seconds());
+        let origin = l.spans()[0].source_sample;
+        for squelch in [None, Some(Squelch::new(8.0, 5.0))] {
+            let mut gated = Listener::new(config(), squelch);
+            let (reference, _) = run(&mut gated, &two_seconds());
+            let mut l = Listener::new(config(), squelch).with_noise_reduction(0.0);
+            let (mut audio, _) = run(&mut l, &two_seconds());
+            l.finish(&mut audio);
+            assert_eq!(l.audio_written(), audio.len() as u64);
+            assert_eq!(l.spans().len(), 1);
+            let span = &l.spans()[0];
+            assert_eq!(
+                span.utc_ns,
+                Some(
+                    1_767_225_600_000_000_000
+                        + (span.source_sample as f64 * 1e9 / RATE).round() as i128
+                )
+            );
+            let at = ((span.source_sample - origin) / 3) as usize;
+            for (i, (a, b)) in audio.iter().zip(&plain[at..]).enumerate() {
+                assert!((a - b).abs() < 1e-5, "{i}: {a} {b}");
+            }
+            // It ends where the plain recording ends.
+            let end = |l: &Listener| l.spans()[0].source_sample + 3 * l.audio_written();
+            assert_eq!(end(&l), end(&gated));
+            assert!(audio.len() >= reference.len());
+        }
+    }
+
+    #[test]
+    fn blanker_removes_clicks_from_the_audio() {
+        let clean = two_seconds();
+        let mut hit = clean.clone();
+        for b in &mut hit {
+            for at in (100..2_400).step_by(600) {
+                b.samples[at][0] += 5.0;
+            }
+        }
+        let audio = |blocks: &[Block], blank: bool| {
+            let mut l = Listener::new(config(), None);
+            if blank {
+                l = l.with_blanker();
+            }
+            let audio = run(&mut l, blocks).0;
+            (audio, l.spans()[0].source_sample as usize / 3)
+        };
+        let (quiet, from) = audio(&clean, false);
+        // Compared after the blanker has learned, by the place each span
+        // gives.
+        let error = |(got, at): (Vec<f32>, usize)| -> f32 {
+            let pairs = got[from - at..].iter().zip(&quiet).skip(400);
+            pairs.map(|(a, b)| (a - b).powi(2)).sum()
+        };
+        let off = error(audio(&hit, false));
+        let on = error(audio(&hit, true));
+        assert!(on < off / 20.0, "{on} vs {off}");
+    }
+
+    #[test]
     fn same_audio_every_time() {
         let a = run(
             &mut Listener::new(config(), Some(Squelch::new(8.0, 5.0))),
@@ -572,6 +744,9 @@ mod tests {
         assert_eq!(doc["receiver"]["mode"], "am");
         assert_eq!(doc["receiver"]["dial_hz"], 7_106_000.0);
         assert_eq!(doc["squelch"]["open_db"], 8.0);
+        // Neither changes the audio unless asked.
+        assert_eq!(doc["blanker"], false);
+        assert_eq!(doc["noise_reduction_db"], Value::Null);
         assert_eq!(doc["spans"][0]["audio_sample"], 0);
         assert!(doc["spans"][0]["utc"]
             .as_str()
