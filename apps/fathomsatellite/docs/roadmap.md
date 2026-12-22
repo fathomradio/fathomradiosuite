@@ -22,7 +22,7 @@ Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot obser
 
 [Implementation issue #4](https://github.com/fathomradio/fathomsatellite/issues/4)
 
-Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. Hand one reviewed contact with satellite, band pair and UTC to Logger.
+Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. The station owns the rotator and tuning: this app asks for a short tracking lease that the operator approves, and it ends on any lost link. Hand one reviewed contact with satellite, band pair and UTC to Logger.
 
 ## Feature-gap audit
 
@@ -31,17 +31,17 @@ Refs [suite roadmap audit](https://github.com/fathomradio/fathom/issues/64). The
 - [Rotator path planning #20](https://github.com/fathomradio/fathomsatellite/issues/20): plan, as a preview, the rotator route for passes that cross a cable wrap, dead spot or azimuth limit. The station owner decides whether any motion happens.
 - [Doppler calibration and tuning strategy #21](https://github.com/fathomradio/fathomsatellite/issues/21): add frequency calibration offsets to the Doppler preview, which S012 already plans to retain as manual offsets, and let the preview choose which side of the link stays fixed at the satellite. The choice of strategy is the new part. Display only.
 
-### Planned coverage without an issue
+### Planned coverage
 
-These acceptance rows in [operating-coverage.md](operating-coverage.md) are planned, but no GitHub issue tracks them yet. Whether to link them from issues is still open.
+Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) has an issue.
 
-- S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources.
-- S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export.
-- S007 and S019: pass announcements.
-- S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling.
-- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording.
-- S016: satellite fields for Logger.
-- S017 and S021: eclipse and optical visibility.
+- S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources ([#30](https://github.com/fathomradio/fathomsatellite/issues/30)).
+- S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)).
+- S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)).
+- S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)).
+- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)).
+- S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)).
+- S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)).
 
 ### Low priority
 
