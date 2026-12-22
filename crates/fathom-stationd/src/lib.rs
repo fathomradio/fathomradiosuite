@@ -33,7 +33,7 @@ use fathom_ipc::DEFAULT_PORT;
 use fathom_rig::RigOptions;
 
 /// Where the panel is served unless the operator names another address.
-pub const DEFAULT_PANEL_PORT: u16 = 7312;
+pub const DEFAULT_PANEL_PORT: u16 = 7310;
 
 /// How to run the station. The defaults are passive, with no managed `rigctld`.
 #[derive(Clone, Debug)]

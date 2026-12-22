@@ -307,7 +307,7 @@ PTT is not sent, and the rigctl t command is not sent.
   --clock-offset-ms N  Report an offset entered by hand instead
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --panel [ADDR]       Show the station in a browser on this computer.
-                       Default 127.0.0.1:7312. Off unless this flag is set.
+                       Default 127.0.0.1:7310. Off unless this flag is set.
                        It changes nothing
   --audio              Open the default capture and playback devices
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
@@ -328,8 +328,12 @@ mod tests {
     fn the_panel_is_off_until_asked_for() {
         assert_eq!(args("--audio").unwrap().panel, None);
         let panel = |text: &str| args(text).unwrap().panel.unwrap().to_string();
-        assert_eq!(panel("--panel --audio"), "127.0.0.1:7312");
+        assert_eq!(panel("--panel --audio"), "127.0.0.1:7310");
         assert_eq!(panel("--panel [::1]:9000"), "[::1]:9000");
+        // Every program of the suite can run at once on its default port.
+        for port in [fathom_ipc::DEFAULT_PORT, fathom_stream::DEFAULT_PORT] {
+            assert_ne!(fathom_stationd::DEFAULT_PANEL_PORT, port);
+        }
     }
 
     #[test]

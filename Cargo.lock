@@ -345,6 +345,7 @@ dependencies = [
  "fathom-audio",
  "fathom-ipc",
  "fathom-rig",
+ "fathom-stream",
  "libc",
  "serde",
  "serde_json",

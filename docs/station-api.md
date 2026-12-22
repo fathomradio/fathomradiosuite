@@ -203,7 +203,7 @@ cargo run -p fathom-client --example station-watch -- --export --full   # everyt
 
 ## Station panel
 
-`fathom-stationd --panel` serves a page at `http://127.0.0.1:7312/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
+`fathom-stationd --panel` serves a page at `http://127.0.0.1:7310/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
 
 The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. Nothing on the page changes the station, and no request to it reaches the radio.
 
