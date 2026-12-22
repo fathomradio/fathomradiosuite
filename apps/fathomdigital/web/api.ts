@@ -44,6 +44,29 @@ export type Transfer = {
 
 export type Transfers = { call: string | null; entries: Transfer[]; problem: string | null }
 
+export type Device = { label: string; default: boolean }
+
+export type Order = {
+  text: string
+  mode: string
+  center_hz: number
+  reverse: boolean
+  output: { kind: "default" } | { kind: "device"; name: string }
+  rigctld: string | null
+  max_tx_s: number
+}
+
+export type Sending =
+  | { type: "started"; text: string; seconds: number; through: string }
+  | { type: "ended"; outcome: "sent" | "stopped" | "watchdog" | "station" | "failed"; why: string | null; keyed: boolean }
+
+export type Macros = { station: Record<string, string>; texts: Record<string, string> }
+
+export type MacroChange =
+  | { op: "save"; name: string; text: string }
+  | { op: "remove"; name: string }
+  | { op: "station"; field: string; value: string }
+
 export type Ask =
   | { op: "modem"; addr: string | null }
   | { op: "send"; to: string; path: string; resumable: boolean }
@@ -54,14 +77,20 @@ export type Ask =
 export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
-  soundInputs(): Promise<{ label: string; default: boolean }[]>
+  soundDevices(): Promise<{ inputs: Device[]; outputs: Device[] }>
   listen(source: Source, reading: Reading): Promise<void>
   readAs(reading: Reading): Promise<void>
   stopListening(): Promise<void>
+  /** Keys the radio. Only the Send button calls it. */
+  send(order: Order): Promise<void>
+  stopSending(): Promise<void>
+  macros(change: MacroChange | null): Promise<Macros>
+  fillMacro(name: string, given: Record<string, string>): Promise<string>
   transfers(ask: Ask): Promise<void>
   pickFile(): Promise<string | null>
   pickSave(name: string): Promise<string | null>
   onHeard(hear: (heard: Heard) => void): Promise<() => void>
+  onSending(hear: (news: Sending) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
 }
 
@@ -72,10 +101,14 @@ export async function connect(): Promise<Backend> {
   const dialog = await import("@tauri-apps/plugin-dialog")
   return {
     preview: false,
-    soundInputs: () => invoke("sound_inputs"),
+    soundDevices: () => invoke("sound_devices"),
     listen: (source, reading) => invoke("listen", { source, reading }),
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
+    send: (order) => invoke("send", { order }),
+    stopSending: () => invoke("stop_sending"),
+    macros: (change) => invoke("macros", { change }),
+    fillMacro: (name, given) => invoke("fill_macro", { name, given }),
     transfers: (ask) => invoke("transfers", { ask }),
     async pickFile() {
       const path = await dialog.open({ multiple: false })
@@ -83,6 +116,7 @@ export async function connect(): Promise<Backend> {
     },
     pickSave: (name) => dialog.save({ defaultPath: name }),
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
+    onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),
   }
 }

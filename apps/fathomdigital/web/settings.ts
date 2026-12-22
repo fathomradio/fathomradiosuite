@@ -1,6 +1,6 @@
 // What the page keeps between visits, on this device only.
 
-import type { Reading, Source } from "./api.ts"
+import type { Order, Reading, Source } from "./api.ts"
 
 export type Settings = {
   source: "device" | "stream" | "test"
@@ -12,6 +12,11 @@ export type Settings = {
   centerHz: number
   reverse: boolean
   running: boolean
+  /** Null until the operator picks what feeds the radio. */
+  output: Order["output"] | null
+  /** Keyed only when no station runs. Null is never. */
+  rigctld: string | null
+  maxTxS: number
   theme: string
   palette: string
   topHz: number
@@ -22,6 +27,7 @@ export type Settings = {
 
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, reverse: false, running: false,
+  output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, modem: "127.0.0.1:8303", files: false,
 }
 
@@ -42,6 +48,14 @@ const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/
 
 export const isLocal = (addr: string) => LOCAL.test(addr) && Number(addr.split(":").at(-1)) < 65536
 
+export const MAX_TX_S = [30, 60, 120, 300, 600]
+
+function outputOf(v: unknown): Settings["output"] {
+  if (!v || typeof v !== "object" || !("kind" in v)) return null
+  if (v.kind === "default") return { kind: "default" }
+  return v.kind === "device" && "name" in v && typeof v.name === "string" ? { kind: "device", name: v.name } : null
+}
+
 export function parseSettings(raw: string | null): Settings {
   let v: Partial<Record<keyof Settings, unknown>> = {}
   try {
@@ -58,6 +72,9 @@ export function parseSettings(raw: string | null): Settings {
     centerHz: typeof v.centerHz === "number" && v.centerHz >= 100 && v.centerHz <= 3900 ? v.centerHz : DEFAULTS.centerHz,
     reverse: v.reverse === true,
     running: v.running === true,
+    output: outputOf(v.output),
+    rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
+    maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
     topHz: v.topHz === 4000 ? 4000 : 3000,
@@ -83,3 +100,16 @@ export function readingOf(s: Settings): Reading {
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
+
+/** Why Send is off, or null when it is on. */
+export function whyNotSend(s: Settings, text: string): string | null {
+  if (!isOne(s.mode)) return "To send, choose one mode or pick a signal"
+  if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (!s.output) return "To send, choose a sound output in Settings"
+  return text.trim() ? null : "Nothing to send"
+}
+
+export const orderOf = (s: Settings, text: string): Order | null =>
+  whyNotSend(s, text) || !s.output
+    ? null
+    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }

@@ -3,15 +3,24 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use fathomdigital_core::macros::Macros;
+use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
+use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::receive::{Reading, Receiver, Source};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 struct Ears(Mutex<Option<Receiver>>);
+
+/// The transmission under way, if there is one.
+#[derive(Default)]
+struct Mouth(Mutex<Option<Sender>>);
 
 /// The transfers, or why they cannot be used.
 struct Transfers(Mutex<Result<Worker, String>>);
@@ -22,15 +31,31 @@ struct Input {
     default: bool,
 }
 
-/// The sound devices that can be listened to.
+#[derive(Serialize)]
+struct Devices {
+    inputs: Vec<Input>,
+    outputs: Vec<Input>,
+}
+
+/// The sound devices of this computer.
 #[tauri::command(async)]
-fn sound_inputs() -> Result<Vec<Input>, String> {
-    let devices = fathomdigital_audio::input_devices().map_err(|e| e.to_string())?;
-    let inputs = devices.into_iter().map(|d| Input {
-        label: d.label,
-        default: d.is_default,
-    });
-    Ok(inputs.collect())
+fn sound_devices() -> Result<Devices, String> {
+    macro_rules! list {
+        ($devices:expr) => {
+            $devices
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|d| Input {
+                    label: d.label,
+                    default: d.is_default,
+                })
+                .collect()
+        };
+    }
+    Ok(Devices {
+        inputs: list!(fathomdigital_audio::input_devices()),
+        outputs: list!(fathomdigital_audio::output_devices()),
+    })
 }
 
 /// Receive from `source`. The one before is closed first.
@@ -63,6 +88,76 @@ fn stop_listening(ears: State<'_, Ears>) {
     *ears.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
+/// Send one message, once. This is the only command here that keys a radio.
+#[tauri::command(async)]
+fn send(app: tauri::AppHandle, mouth: State<'_, Mouth>, order: Order) -> Result<(), String> {
+    let mut mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
+        return Err("a message is being sent".into());
+    }
+    *mouth = Some(Sender::start(
+        order,
+        fathomdigital_server::compose::station_addr(),
+        move |news| {
+            let _ = app.emit("sending", news);
+        },
+    ));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn stop_sending(mouth: State<'_, Mouth>) {
+    if let Some(sender) = &*mouth.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        sender.stop();
+    }
+}
+
+/// The same file as `fathomdigital macro`.
+fn macro_store() -> Result<Store<Macros>, String> {
+    Store::new(None, "macros.json")
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum MacroChange {
+    Save { name: String, text: String },
+    Remove { name: String },
+    Station { field: String, value: String },
+}
+
+/// The saved messages, after `change` if there is one.
+#[tauri::command(async)]
+fn macros(change: Option<MacroChange>) -> Result<Macros, String> {
+    let store = macro_store()?;
+    let Some(change) = change else {
+        return store.read();
+    };
+    store.change(|macros| {
+        match change {
+            MacroChange::Save { name, text } => macros.save(name.trim(), &text)?,
+            MacroChange::Remove { name } => {
+                macros.texts.remove(&name);
+            }
+            MacroChange::Station { field, value } if value.trim().is_empty() => {
+                macros.station.remove(&field);
+            }
+            MacroChange::Station { field, value } => macros.set(&field, &value)?,
+        }
+        Ok::<_, fathomdigital_core::macros::MacroError>(macros.clone())
+    })
+}
+
+/// Message `name` with its fields filled in. This only makes text.
+#[tauri::command(async)]
+fn fill_macro(name: &str, given: BTreeMap<String, String>) -> Result<String, String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let minutes = now.map_or(0, |d| d.as_secs() / 60 % (24 * 60)) as u32;
+    let macros = macro_store()?.read()?;
+    macros
+        .fill(name, &given, minutes)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 fn transfers(files: State<'_, Transfers>, ask: Ask) -> Result<(), String> {
     match &*files.0.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -76,6 +171,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Ears::default())
+        .manage(Mouth::default())
         .setup(|app| {
             let handle = app.handle().clone();
             // The same folder as `fathomdigital files`.
@@ -90,12 +186,23 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            sound_inputs,
+            sound_devices,
+            send,
+            stop_sending,
+            macros,
+            fill_macro,
             listen,
             read_as,
             stop_listening,
             transfers
         ])
-        .run(tauri::generate_context!())
-        .expect("the FathomDigital window could not start");
+        .build(tauri::generate_context!())
+        .expect("the FathomDigital window could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Unkeys before the process ends.
+                let mouth = app.state::<Mouth>();
+                *mouth.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            }
+        });
 }

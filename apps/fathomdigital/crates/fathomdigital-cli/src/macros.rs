@@ -6,10 +6,10 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use fathomdigital_core::macros::Macros;
+use fathomdigital_core::store::Store;
 
 use crate::keyboard::io_err;
 use crate::packet::now_ms;
-use crate::store::Store;
 
 pub const USAGE: &str = "\
 usage: fathomdigital macro list

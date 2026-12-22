@@ -13,7 +13,7 @@ export type Row = {
   snrDb: number | null
   mode: string
   text: string
-  kind: "text" | "packet" | "repeat" | "note"
+  kind: "text" | "packet" | "repeat" | "note" | "sent"
   /** More text of the same line may come. */
   open: boolean
   /** The frame as it came. */
@@ -95,6 +95,10 @@ function say(state: Decodes, id: number, text: string, atMs: number): Decodes {
   return next
 }
 
+/** What the operator sent, between what was heard. */
+export const sent = (state: Decodes, atMs: number, hz: number, mode: string, text: string) =>
+  add(state, { signal: null, atMs, hz, snrDb: null, mode, text, kind: "sent", open: false })
+
 /** Whether a line calls anyone. */
 export const isCq = (text: string) => /(^|[^A-Za-z0-9])cq([^A-Za-z0-9]|$)/i.test(text)
 
@@ -102,7 +106,7 @@ export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 
 /** One line to copy. */
 export function rowLine(row: Row): string {
-  const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.mode]
+  const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
   return [...about.filter(Boolean), row.text].join("  ")
 }
 

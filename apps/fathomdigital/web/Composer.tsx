@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react"
+import { Button, cn } from "@fathom/ui"
+
+import type { Backend, MacroChange, Macros, Order } from "./api.ts"
+import { FIELD, Layer } from "./Layer.tsx"
+
+export type Progress = { seconds: number; endsAt: number; through: string } | "asking" | null
+
+const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
+const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"]] as const
+
+/** The row at the bottom. Its Send button is the only thing in the window that sends text. */
+export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }: {
+  backend: Backend
+  whyNot: (text: string) => string | null
+  orderOf: (text: string) => Order | null
+  progress: Progress
+  now: number
+  onProblem: (why: string) => void
+}) {
+  const [text, setText] = useState("")
+  const [contact, setContact] = useState<Record<string, string>>({})
+  const [macros, setMacros] = useState<Macros>({ station: {}, texts: {} })
+  const [editing, setEditing] = useState(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const fail = (e: unknown) => onProblem(String(e))
+
+  useEffect(() => {
+    backend.macros(null).then(setMacros, (e) => onProblem(String(e)))
+  }, [backend])
+  useEffect(() => {
+    if (!progress) return
+    const stop = (e: KeyboardEvent) => {
+      if (e.key === "Escape") backend.stopSending().catch(() => {})
+    }
+    window.addEventListener("keydown", stop)
+    return () => window.removeEventListener("keydown", stop)
+  }, [backend, progress === null])
+
+  // The text stays in the box until the transmitter was granted.
+  const started = progress !== null && progress !== "asking"
+  useEffect(() => {
+    if (started) setText("")
+  }, [started])
+
+  const why = whyNot(text)
+  const send = () => {
+    const order = orderOf(text)
+    if (!order || progress) return
+    backend.send(order).catch(fail)
+  }
+  const insert = async (name: string) => {
+    try {
+      const filled = await backend.fillMacro(name, Object.fromEntries(Object.entries(contact).filter(([, v]) => v.trim())))
+      setText((old) => (old.trim() ? `${old.trimEnd()} ${filled}` : filled))
+      box.current?.focus()
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const left = progress && progress !== "asking" ? Math.max(0, Math.ceil((progress.endsAt - now) / 1000)) : null
+  return (
+    <section aria-label="Send" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
+      <select aria-label="Insert a saved message" className={cn(FIELD, "w-28")} value="" onChange={(e) => insert(e.target.value)}>
+        <option value="" disabled>Insert…</option>
+        {Object.keys(macros.texts).map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+      {CONTACT.map(([field, label]) => (
+        <input
+          key={field} aria-label={`Contact: ${label}`} placeholder={label} maxLength={32} className={cn(FIELD, "w-20 font-mono")} value={contact[field] ?? ""}
+          onChange={(e) => setContact({ ...contact, [field]: e.target.value })}
+        />
+      ))}
+      <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
+      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
+      <textarea
+        ref={box} rows={1} aria-label="Text to send" placeholder="Text to send" maxLength={2000} spellCheck={false}
+        className={cn(FIELD, "h-10 min-w-48 flex-1 resize-none py-2 font-mono")} value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            send()
+          }
+        }}
+      />
+      <span role="status" className={cn("max-w-52 text-xs", progress ? "text-amber" : "text-muted")}>
+        {progress === "asking" ? "Asking for the transmitter…" : left !== null && progress ? <span title={progress.through}>Sending, {left} s left</span> : why && text.trim() ? why : ""}
+      </span>
+      {progress ? (
+        <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>Stop sending</Button>
+      ) : (
+        <Button disabled={why !== null} title={why ?? "Ctrl+Enter. Keys the radio."} onClick={send}>Send</Button>
+      )}
+      {editing && (
+        <Layer title="Messages" onClose={() => setEditing(false)}>
+          <MessagesPanel macros={macros} onChange={(change) => backend.macros(change).then(setMacros)} />
+        </Layer>
+      )}
+    </section>
+  )
+}
+
+function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change: MacroChange) => Promise<void> }) {
+  const [name, setName] = useState("")
+  const [text, setText] = useState("")
+  const [problem, setProblem] = useState<string | null>(null)
+  const change = async (what: MacroChange) => {
+    setProblem(null)
+    try {
+      await onChange(what)
+      return true
+    } catch (e) {
+      setProblem(String(e))
+      return false
+    }
+  }
+  return (
+    <>
+      <section className="flex flex-col gap-2 text-sm">
+        <h3 className="font-medium">My station</h3>
+        {STATION.map(([field, label]) => (
+          <label key={field} className="flex items-center justify-between gap-2">
+            {label}
+            <input
+              key={macros.station[field]} className={cn(FIELD, "w-56 font-mono")} maxLength={32} defaultValue={macros.station[field] ?? ""}
+              onBlur={(e) => e.target.value.trim() !== (macros.station[field] ?? "") && change({ op: "station", field, value: e.target.value })}
+            />
+          </label>
+        ))}
+      </section>
+      <form
+        className="flex flex-col gap-2 border-t border-line pt-4 text-sm"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (await change({ op: "save", name, text })) {
+            setName("")
+            setText("")
+          }
+        }}
+      >
+        <h3 className="font-medium">{name.trim() in macros.texts ? `Change ${name.trim()}` : "New message"}</h3>
+        <input aria-label="Message name" placeholder="Name" maxLength={32} className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
+        <textarea aria-label="Message text" placeholder="CQ CQ de {mycall} {mycall} k" rows={3} maxLength={1000} spellCheck={false} className={cn(FIELD, "h-auto py-2 font-mono")} value={text} onChange={(e) => setText(e.target.value)} />
+        <p className="text-xs text-muted">Fields: {"{mycall} {mygrid} {myname} {call} {grid} {name} {report} {time}"}. A message goes into the text box. Nothing is sent until you press Send.</p>
+        <Button type="submit" size="sm" className="self-start" disabled={!name.trim() || !text.trim()}>Save</Button>
+        {problem && <p role="alert" className="text-amber">{problem}</p>}
+      </form>
+      <ul aria-label="Saved messages" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
+        {!Object.keys(macros.texts).length && <li className="text-muted">No saved messages.</li>}
+        {Object.entries(macros.texts).map(([key, value]) => (
+          <li key={key} className="flex items-start gap-2 rounded-md border border-line p-2">
+            <span className="min-w-0 flex-1"><span className="block font-medium">{key}</span><span className="block font-mono text-xs break-words text-muted">{value}</span></span>
+            <Button size="sm" variant="ghost" onClick={() => { setName(key); setText(value) }}>Edit</Button>
+            <Button size="sm" variant="ghost" onClick={() => change({ op: "remove", name: key })}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

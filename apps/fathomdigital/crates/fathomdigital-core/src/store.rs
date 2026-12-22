@@ -5,20 +5,25 @@ use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use fathomdigital_core::data_dir;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::data_dir;
+
 /// One saved value. Each change is a read and a write under one lock, so two
-/// commands can run at once.
-pub(crate) struct Store<T> {
+/// programs can use the file at once.
+pub struct Store<T> {
     file: PathBuf,
     kind: PhantomData<T>,
 }
 
 impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     /// `file`, or `name` in the user's data folder.
-    pub(crate) fn new(file: Option<PathBuf>, name: &str) -> Result<Self, String> {
+    ///
+    /// # Errors
+    ///
+    /// No file is named and there is no home directory.
+    pub fn new(file: Option<PathBuf>, name: &str) -> Result<Self, String> {
         let file = file
             .or_else(|| Some(data_dir()?.join(name)))
             .ok_or("no home directory; name the file with --file")?;
@@ -29,7 +34,11 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     }
 
     /// What is saved, or the empty value when nothing is.
-    pub(crate) fn read(&self) -> Result<T, String> {
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read as this kind of value.
+    pub fn read(&self) -> Result<T, String> {
         match fs::read(&self.file) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|e| format!("{} cannot be read: {e}", self.file.display())),
@@ -39,7 +48,11 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     }
 
     /// Change the value and save it. Nothing is saved when `change` fails.
-    pub(crate) fn change<R, E: ToString>(
+    ///
+    /// # Errors
+    ///
+    /// `change` failed, or the file cannot be read or written.
+    pub fn change<R, E: ToString>(
         &self,
         change: impl FnOnce(&mut T) -> Result<R, E>,
     ) -> Result<R, String> {

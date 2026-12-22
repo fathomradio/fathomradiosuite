@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Heard } from "./api.ts"
-import { EMPTY, hear, isCq, rawHex, rowLine, type Decodes } from "./decodes.ts"
+import { EMPTY, hear, isCq, rawHex, rowLine, sent, type Decodes } from "./decodes.ts"
 
 const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, mode: "psk31", center_hz, width_hz: 62, snr_db: 9.6, reversed: false })
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
@@ -46,4 +46,10 @@ test("packets show repeats and their bytes, and the list has an end", () => {
 
 test("only a whole word is a CQ", () => {
   assert.ok(isCq("cq de N0CALL") && isCq("RY CQ") && !isCq("ACQUIRE"))
+})
+
+test("a sent message is marked, and does not cut a signal that is talking", () => {
+  const s = hear(sent(all([signal(1, 820), text(1, "N0")]), 0, 1000, "psk31", "K"), text(1, "CALL"))
+  assert.deepEqual(s.rows.map((r) => [r.kind, r.text]), [["text", "N0CALL"], ["sent", "K"]])
+  assert.equal(rowLine(s.rows[1]!), "00:00:00  1000 Hz  psk31 sent  K")
 })

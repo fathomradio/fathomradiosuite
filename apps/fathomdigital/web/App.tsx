@@ -3,17 +3,20 @@ import { Button, cn } from "@fathom/ui"
 import { applyTheme, THEMES } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Transfers } from "./api.ts"
-import { EMPTY, hear, isCq, rawHex, rowLine, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
+import type { Backend, Device, Order, Transfers } from "./api.ts"
+import { Composer, type Progress } from "./Composer.tsx"
+import { EMPTY, hear, isCq, rawHex, rowLine, sent, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { isLocal, isOne, MODES, readingOf, readSettings, saveSettings, sourceOf, type Settings } from "./settings.ts"
+import { isLocal, isOne, MAX_TX_S, MODES, orderOf, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 
-const reduce = (state: Decodes, act: Heard | { type: "clear" }) =>
-  act.type === "clear" ? { ...state, rows: [] } : hear(state, act)
+const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "sent"; order: Order; text: string }) => {
+  if (act.type === "clear") return { ...state, rows: [] }
+  return act.type === "sent" ? sent(state, Date.now(), act.order.center_hz, act.order.mode, act.text) : hear(state, act)
+}
 
 export function App({ backend }: { backend: Backend }) {
   const [settings, setSettings] = useState(readSettings)
@@ -26,6 +29,8 @@ export function App({ backend }: { backend: Backend }) {
   const [open, setOpen] = useState<"files" | "settings" | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const feed = useRef<Feed | null>(null)
+  const [progress, setProgress] = useState<Progress>(null)
+  const ordered = useRef<Order | null>(null)
 
   const change = (next: Partial<Settings>) => setSettings((old) => {
     const all = { ...old, ...next }
@@ -60,6 +65,17 @@ export function App({ backend }: { backend: Backend }) {
         dispatch(heard)
       }),
       backend.onTransfers((view) => !gone && setFiles(view)),
+      backend.onSending((news) => {
+        if (gone) return
+        if (news.type === "started") {
+          setProgress({ seconds: news.seconds, endsAt: Date.now() + 1000 * news.seconds, through: news.through })
+          if (ordered.current) dispatch({ type: "sent", order: ordered.current, text: news.text })
+          return
+        }
+        setProgress(null)
+        const why = { sent: null, stopped: news.keyed ? "Sending was stopped before the end" : null, station: "The station ended the transmission", watchdog: "The watchdog ended the transmission", failed: `Not sent: ${news.why}` }[news.outcome]
+        if (why) setProblem(news.outcome === "failed" && news.keyed ? `Sending failed: ${news.why}` : why)
+      }),
     ]).then((all) => {
       if (gone) all.forEach((end) => end())
       else {
@@ -105,6 +121,21 @@ export function App({ backend }: { backend: Backend }) {
     setHover(null)
     if (!one) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
   }
+  // Remembers the order, so the row that shows it has its place and mode.
+  const [sender] = useState<Backend>(() => ({
+    ...backend,
+    async send(order) {
+      ordered.current = order
+      setProblem(null)
+      setProgress("asking")
+      try {
+        await backend.send(order)
+      } catch (e) {
+        setProgress(null)
+        throw e
+      }
+    },
+  }))
   const transferring = files.entries.find(isActive)
 
   return (
@@ -161,6 +192,10 @@ export function App({ backend }: { backend: Backend }) {
         />
         <DecodeColumn decodes={decodes} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} />
       </main>
+      <Composer
+        backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text)}
+        progress={progress} now={now} onProblem={setProblem}
+      />
       {open === "files" && (
         <Layer title="Files" onClose={() => setOpen(null)}>
           <FilesPanel backend={backend} view={files} settings={settings} onSettings={change} />
@@ -229,7 +264,7 @@ function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   return (
     <li
-      className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", row.kind === "repeat" && "opacity-60")}
+      className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", row.kind === "repeat" && "opacity-60", row.kind === "sent" && "border-amber")}
       onPointerEnter={() => signal && onHover(signal.id)}
       onPointerLeave={() => onHover(null)}
     >
@@ -237,10 +272,10 @@ function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?
         <span>{utcTime(row.atMs)}</span>
         {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
-        <span>{row.kind === "repeat" ? "repeat" : row.mode}</span>
+        <span>{row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode}</span>
         {signal && row.hz !== null && <button type="button" className="ml-auto font-sans hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>}
       </span>
-      <span className={cn("break-words whitespace-pre-wrap select-text", isCq(row.text) && "font-medium text-amber")}>{row.text}</span>
+      <span className={cn("break-words whitespace-pre-wrap select-text", isCq(row.text) && row.kind !== "sent" && "font-medium text-amber")}>{row.text}</span>
       {row.octets && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer font-sans">Raw frame, {row.octets.length} bytes</summary>
@@ -252,11 +287,13 @@ function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?
 }
 
 function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void }) {
-  const [inputs, setInputs] = useState<{ label: string; default: boolean }[]>([])
+  const [{ inputs, outputs }, setDevices] = useState<{ inputs: Device[]; outputs: Device[] }>({ inputs: [], outputs: [] })
+  const [rigctld, setRigctld] = useState(settings.rigctld ?? "127.0.0.1:4532")
+  const chosen = settings.output?.kind === "device" ? settings.output.name : null
   const [problem, setProblem] = useState("")
   const [stream, setStream] = useState(settings.stream)
   useEffect(() => {
-    backend.soundInputs().then(setInputs, (e) => setProblem(String(e)))
+    backend.soundDevices().then(setDevices, (e) => setProblem(String(e)))
   }, [backend])
   const row = "flex items-center justify-between gap-2 text-sm"
   return (
@@ -284,7 +321,38 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         </label>
         <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
       </fieldset>
-      <label className="flex items-center gap-2 text-sm">
+      <fieldset className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
+        <legend className="sr-only">Sending</legend>
+        <h3 className="font-medium">Sending</h3>
+        <label className={row}>Sound output to the radio
+          <select
+            className={cn(FIELD, "w-56")} value={settings.output ? (chosen === null ? "default" : `=${chosen}`) : ""}
+            onChange={(e) => onSettings({ output: e.target.value === "default" ? { kind: "default" } : e.target.value ? { kind: "device", name: e.target.value.slice(1) } : null })}
+          >
+            <option value="">Not chosen, sending is off</option>
+            <option value="default">System default</option>
+            {chosen !== null && !outputs.some((o) => o.label === chosen) && <option value={`=${chosen}`}>{chosen} (not found)</option>}
+            {outputs.map((o) => <option key={o.label} value={`=${o.label}`}>{o.label}</option>)}
+          </select>
+        </label>
+        <label className={row}>Longest message
+          <select className={cn(FIELD, "w-56")} value={settings.maxTxS} onChange={(e) => onSettings({ maxTxS: Number(e.target.value) })}>
+            {MAX_TX_S.map((s) => <option key={s} value={s}>{s < 120 ? `${s} seconds` : `${s / 60} minutes`}</option>)}
+          </select>
+        </label>
+        <p className="text-xs text-muted">Fathom Station keys the radio, and it must allow transmitting.</p>
+        <label className={row}>
+          <span className="flex items-center gap-2"><input type="checkbox" checked={settings.rigctld !== null} onChange={(e) => onSettings({ rigctld: e.target.checked && isLocal(rigctld) ? rigctld : null })} />Without a station, use rigctld</span>
+          <input
+            aria-label="Address of rigctld" className={cn(FIELD, "w-44 font-mono")} value={rigctld} aria-invalid={!isLocal(rigctld)}
+            onChange={(e) => {
+              setRigctld(e.target.value)
+              if (settings.rigctld !== null && isLocal(e.target.value)) onSettings({ rigctld: e.target.value })
+            }}
+          />
+        </label>
+      </fieldset>
+      <label className="flex items-center gap-2 border-t border-line pt-4 text-sm">
         <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
         Reversed signal (one RTTY or QPSK signal)
       </label>
@@ -304,7 +372,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
           {THEMES.map((t) => <option key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</option>)}
         </select>
       </label>
-      <p className="text-xs text-muted">This window receives. It does not key a radio, apart from files that you send through FathomModem.</p>
+      <p className="text-xs text-muted">A radio is keyed only when you press Send, here or under Files.</p>
     </>
   )
 }

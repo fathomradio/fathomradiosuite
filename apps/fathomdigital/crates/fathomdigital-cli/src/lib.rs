@@ -23,7 +23,6 @@ pub mod mail;
 pub mod packet;
 pub mod send;
 pub mod split;
-mod store;
 
 use std::fmt::Write as _;
 use std::io::Write;

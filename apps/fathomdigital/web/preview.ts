@@ -1,7 +1,7 @@
 // A made-up station, so the page can be tried in a browser. Nothing here
 // listens or sends.
 
-import type { Backend, Heard, Reading, Transfers } from "./api.ts"
+import type { Backend, Heard, Macros, Reading, Sending, Transfers } from "./api.ts"
 
 const SIGNALS = [
   { hz: 820, level: 200, width: 31, text: "CQ CQ CQ de N0CALL N0CALL FN31 pse k\r\n" },
@@ -12,6 +12,9 @@ const SIGNALS = [
 export function preview(): Backend {
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
+  let tell: (news: Sending) => void = () => {}
+  let sending: ReturnType<typeof setTimeout> | undefined
+  const macros: Macros = { station: { mycall: "N0CALL", mygrid: "FN31" }, texts: { CQ: "CQ CQ CQ de {mycall} {mycall} {mygrid} pse k", Answer: "{call} de {mycall} {mycall} k" } }
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
@@ -37,7 +40,28 @@ export function preview(): Backend {
   }
   return {
     preview: true,
-    soundInputs: async () => [{ label: "Preview input", default: true }],
+    soundDevices: async () => ({ inputs: [{ label: "Preview input", default: true }], outputs: [{ label: "Preview output", default: true }] }),
+    async send(order) {
+      tell({ type: "started", text: order.text, seconds: 4, through: "nothing, this is a preview" })
+      sending = setTimeout(() => tell({ type: "ended", outcome: "sent", why: null, keyed: true }), 4000)
+    },
+    async stopSending() {
+      clearTimeout(sending)
+      tell({ type: "ended", outcome: "stopped", why: null, keyed: true })
+    },
+    async macros(change) {
+      if (change?.op === "save") macros.texts[change.name] = change.text
+      if (change?.op === "remove") delete macros.texts[change.name]
+      if (change?.op === "station") macros.station[change.field] = change.value
+      return structuredClone(macros)
+    },
+    async fillMacro(name, given) {
+      return macros.texts[name]!.replace(/\{(\w+)\}/g, (_, field: string) => {
+        const value = given[field] || macros.station[field]
+        if (!value) throw `{${field}} has no value`
+        return value
+      })
+    },
     async listen(_, as) {
       clearInterval(timer)
       reading = as
@@ -74,6 +98,10 @@ export function preview(): Backend {
     pickSave: async (name) => `/preview/${name}`,
     onHeard: async (to) => {
       hear = to
+      return () => {}
+    },
+    onSending: async (to) => {
+      tell = to
       return () => {}
     },
     onTransfers: async (to) => {

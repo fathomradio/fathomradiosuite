@@ -9,13 +9,13 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use fathomdigital_core::store::Store;
 use fathomdigital_modes::packet::mailbox::{Change, Mailbox, State};
 use fathomdigital_modes::packet::{kiss, Frame, Receiver};
 use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
 
 use crate::keyboard::io_err;
 use crate::packet::now_ms;
-use crate::store::Store;
 
 pub const USAGE: &str = "\
 usage: fathomdigital mail list

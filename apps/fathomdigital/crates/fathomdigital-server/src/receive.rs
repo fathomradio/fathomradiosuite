@@ -31,6 +31,10 @@ const TOP_HZ: f32 = 4_000.0;
 /// Range of a spectrum line, around the noise floor.
 const BELOW_FLOOR_DB: f32 = 6.0;
 const ABOVE_FLOOR_DB: f32 = 54.0;
+/// Below this there is no receiver on the input: it is muted or unplugged.
+const SILENT_DB: f32 = -100.0;
+/// Noise floor to draw with until one has been measured.
+const FIRST_FLOOR_DB: f32 = -70.0;
 
 /// Where the audio comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -322,8 +326,12 @@ impl Lines {
             let middle = sorted.len() / 2;
             let now = *sorted.select_nth_unstable_by(middle, f32::total_cmp).1;
             // Slow enough that one loud signal does not darken the rest.
-            let floor = self.floor_db.map_or(now, |old| old + 0.1 * (now - old));
-            self.floor_db = Some(floor);
+            // Silence is no noise floor. Most radios mute while they transmit,
+            // and the lines before and after have to keep their colors.
+            if now > SILENT_DB {
+                self.floor_db = Some(self.floor_db.map_or(now, |old| old + 0.1 * (now - old)));
+            }
+            let floor = self.floor_db.unwrap_or(FIRST_FLOOR_DB);
             let (db_min, db_max) = (floor - BELOW_FLOOR_DB, floor + ABOVE_FLOOR_DB);
             let mut levels = vec![0; self.db.len()];
             quantize_db(&self.db, db_min, db_max, &mut levels);
@@ -354,27 +362,53 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             shift_hz,
             reverse,
         } => {
-            let known = |hz: &f64| (100.0..=3_900.0).contains(hz);
-            if center_hz.iter().chain(shift_hz).any(|hz| !known(hz)) {
-                return Err("choose a place between 100 and 3900 Hz".into());
-            }
-            if let Some(speed) = rtty_speed(mode) {
-                let mut config = RttyConfig::new(speed);
-                config.centre_hz = center_hz.unwrap_or(config.centre_hz);
-                config.shift_hz = shift_hz.unwrap_or(config.shift_hz);
-                config.reverse = *reverse;
-                out.push(rtty_signal(0, &config));
-                Reader::One(Box::new(RttyDecoder::new(config)))
-            } else if let Some(mut config) = psk_config(mode) {
-                config.centre_hz = center_hz.unwrap_or(config.centre_hz);
-                config.reverse = *reverse;
-                out.push(psk_at(0, &config, None));
-                Reader::One(Box::new(PskDecoder::new(config)))
-            } else {
-                return Err(format!("{mode} cannot be received yet"));
-            }
+            let signal = Keyboard::new(mode, *center_hz, *shift_hz, *reverse)?;
+            Reader::One(match signal {
+                Keyboard::Rtty(config) => {
+                    out.push(rtty_signal(0, &config));
+                    Box::new(RttyDecoder::new(config))
+                }
+                Keyboard::Psk(config) => {
+                    out.push(psk_at(0, &config, None));
+                    Box::new(PskDecoder::new(config))
+                }
+            })
         }
     })
+}
+
+/// A keyboard mode and where its signal is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Keyboard {
+    Rtty(RttyConfig),
+    Psk(PskConfig),
+}
+
+impl Keyboard {
+    pub(crate) fn new(
+        mode: &str,
+        center_hz: Option<f64>,
+        shift_hz: Option<f64>,
+        reverse: bool,
+    ) -> Result<Self, String> {
+        let known = |hz: &f64| (100.0..=3_900.0).contains(hz);
+        if center_hz.iter().chain(&shift_hz).any(|hz| !known(hz)) {
+            return Err("choose a place between 100 and 3900 Hz".into());
+        }
+        if let Some(speed) = rtty_speed(mode) {
+            let mut config = RttyConfig::new(speed);
+            config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+            config.shift_hz = shift_hz.unwrap_or(config.shift_hz);
+            config.reverse = reverse;
+            Ok(Self::Rtty(config))
+        } else if let Some(mut config) = psk_config(mode) {
+            config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+            config.reverse = reverse;
+            Ok(Self::Psk(config))
+        } else {
+            Err(format!("{mode} is not one of the keyboard modes"))
+        }
+    }
 }
 
 fn news<C>(found: Found<C>, at_ms: i64, signal: impl Fn(u32, &C) -> Heard) -> Heard {
@@ -686,6 +720,32 @@ mod tests {
             }
         }
         (signals.into_iter().map(|s| (s.1, s.2)).collect(), all)
+    }
+
+    #[test]
+    fn a_muted_receiver_does_not_move_the_colors() {
+        let mut ear = Ear::new(&Reading::FindPsk).unwrap();
+        let rate = SampleRate::HZ_12K;
+        let mut noise = 1_u32;
+        let mut hiss = |loud: f32| {
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            loud * (noise as f32 / u32::MAX as f32 - 0.5)
+        };
+        let audio: Vec<f32> = (0..12_000).map(|_| hiss(0.05)).collect();
+        let mut range = |samples: &[f32]| {
+            ear.push(samples, rate).unwrap();
+            let last = ear.take().into_iter().rev().find_map(|h| match h {
+                Heard::Line { db_min, .. } => Some(db_min),
+                _ => None,
+            });
+            last.unwrap()
+        };
+        let before = range(&audio);
+        let muted = range(&vec![0.0; 60_000]);
+        assert!((before - muted).abs() < 6.0, "{before} {muted}");
+        assert!((range(&audio) - before).abs() < 6.0);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod bind;
+pub mod compose;
 mod messages;
 pub mod receive;
 mod session;

@@ -11,6 +11,7 @@ mod folder;
 pub mod forms;
 pub mod macros;
 mod mode;
+pub mod store;
 mod waterfall;
 
 pub use audio::{AudioRingBuffer, SampleRate};

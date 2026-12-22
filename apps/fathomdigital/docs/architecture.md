@@ -76,7 +76,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-files` | `Files`: transfers over FathomModem's native port, their states and the received files. See [files.md](files.md) |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
-| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit` |
+| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit`, `compose` (one message from the window) |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
 | `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, and the receive-only `packet` monitor |
 
@@ -224,7 +224,12 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 The shell in `src-tauri/` and the page in `web/` follow [shared-ui-spec.md](shared-ui-spec.md) and the suite stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117, FathomModem on 43119, and FathomLogger on 43120. The window identifier is `radio.fathom.digital`. Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
 
-The window receives. It has no command that keys a radio by itself: files go out through FathomModem, which owns the radio.
+The Send button is the only control in the window that keys a radio for text. Files go out through FathomModem, which owns the radio.
+
+- `fathomdigital-server::compose` turns one press of Send into one transmission. The audio exists and the sound device is open before the station is asked for the transmitter. A message that is longer than the limit is refused, not cut. Nothing repeats or waits in a queue.
+- **Stop sending**, Escape and closing the window unkey at once. The station's watchdog is set to the length of the message and 2 seconds.
+- Send stays off until the operator has chosen one mode and a sound output, and while the test signals are on. The text stays in the box until the transmitter was granted.
+- Saved messages are the same file as `fathomdigital macro`. Choosing one only fills in the text box.
 
 - `fathomdigital-server::receive` runs on its own thread. It reads a sound device, the audio stream of another Fathom app on this computer, or test signals that never leave the program. It sends 12 spectrum lines a second for 0 to 4000 Hz, and the text of each signal.
 - A change of mode keeps the sound device open. Audio that was lost and a retuned receiver are shown between the lines of text.
@@ -238,4 +243,4 @@ The window receives. It has no command that keys a radio by itself: files go out
 
 Implemented and tested: the traits, RTTY with its golden recordings, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
-The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, amateur codecs, Winlink sessions and sending from the window.
+The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, amateur codecs and Winlink sessions.
