@@ -77,7 +77,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1#eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1"
+source = "git+https://github.com/fathomradio/fathom?rev=c4460b1ffde61109359b3e1cefef2ed514b0bd74#c4460b1ffde61109359b3e1cefef2ed514b0bd74"
 dependencies = [
  "serde",
  "serde_json",
