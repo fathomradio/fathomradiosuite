@@ -19,8 +19,13 @@ export function spotKhz(dialHz: number, offsetHz: number, tune: TuneSettings) {
   return tune_spot_khz(dialHz, offsetHz, tune.pitchHz, tune.sideband, tune.dialReference, tune.iq) as number
 }
 
+/**
+ * I/Q spectra start near minus half the sample rate. The live waterfall's
+ * audio starts half an FFT bin below 0 Hz, the lower edge of its first bin.
+ */
 export function recordingIsIq(analysis: Analysis | null) {
-  return (analysis?.spectrogram.freqMinHz ?? 0) < 0
+  const spec = analysis?.spectrogram
+  return spec !== undefined && spec.freqMinHz < -spec.binHz
 }
 
 type QsyReply = { ok?: boolean; reason?: string; frequencyHz?: number; mode?: string | null }
