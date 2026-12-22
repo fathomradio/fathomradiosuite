@@ -658,6 +658,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       bus = { ...bus, drafts: bus.drafts.filter((d) => d.id !== id) }
       showBus()
     },
+    async setHunt() {},
     async setBusSpots(on) {
       const spots = on ? previewSpots(now().getTime()) : []
       // As if the operator picked the first one in FathomCW.

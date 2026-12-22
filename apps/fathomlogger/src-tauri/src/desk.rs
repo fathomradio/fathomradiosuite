@@ -24,6 +24,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
+use fathomlogger_spots::{Hunt, HuntScope, Hunted, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +48,9 @@ pub struct Desk {
     path: PathBuf,
     /// What the log has worked, for marking spots needed. Cleared whenever a
     /// contact is stored, rebuilt on the next read.
-    worked: Mutex<Option<WorkedSet>>,
+    worked: Mutex<Option<Arc<Hunted>>>,
+    /// What the operator hunts, and the confirmations that count toward it.
+    hunt: Mutex<(Hunt, Vec<QslSource>)>,
     /// The contest session last asked for, with its contacts. Cleared with
     /// the worked cache.
     contest: Mutex<Option<(ContestSetup, ContestSession)>>,
@@ -817,6 +820,7 @@ impl Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
             worked: Mutex::new(None),
+            hunt: Mutex::default(),
             contest: Mutex::new(None),
             from_log: Mutex::new(None),
             files: Mutex::new((None, None)),
@@ -827,10 +831,24 @@ impl Desk {
 
     /// Everything worked in the log, for marking spots needed.
     pub fn worked(&self) -> Result<WorkedSet, String> {
+        Ok(self.hunted()?.log.clone())
+    }
+
+    /// Hunt for something else from now on.
+    pub fn set_hunt(&self, hunt: Hunt, sources: Vec<QslSource>) {
+        *self.hunt.lock().unwrap_or_else(|p| p.into_inner()) = (hunt, sources);
+        *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// What the log holds toward the operator's hunt.
+    pub fn hunted(&self) -> Result<Arc<Hunted>, String> {
         let mut cache = self.worked.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(worked) = cache.as_ref() {
             return Ok(worked.clone());
         }
+        let (hunt, sources) = self.hunt.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let mut parts: BTreeMap<Part, AwardTracker> = BTreeMap::new();
+        let mut confirmed = parts.clone();
         let today = now().0;
         let mut tracker = AwardTracker::new();
         let mut chases = BTreeSet::new();
@@ -839,11 +857,29 @@ impl Desk {
             if qso.qso_date >= today {
                 chases.extend(Chase::of(&qso));
             }
+            let Some(part) = hunt.scope.part(qso.band, qso.mode.as_ref()) else {
+                continue;
+            };
+            if hunt.scope != HuntScope::Log {
+                parts.entry(part).or_default().observe(&qso, false);
+            }
+            if hunt.confirmed && qso.confirmed_by_any(&sources) {
+                confirmed.entry(part).or_default().observe(&qso, false);
+            }
         }
-        let worked = WorkedSet {
-            chases,
-            ..tracker.worked_set()
+        let sets = |parts: BTreeMap<Part, AwardTracker>| {
+            let sets = parts.into_iter().map(|(part, t)| (part, t.worked_set()));
+            sets.collect()
         };
+        let worked = Arc::new(Hunted {
+            hunt,
+            log: WorkedSet {
+                chases,
+                ..tracker.worked_set()
+            },
+            worked: sets(parts),
+            confirmed: sets(confirmed),
+        });
         *cache = Some(worked.clone());
         Ok(worked)
     }
@@ -2117,6 +2153,58 @@ mod tests {
     }
 
     #[test]
+    fn a_hunt_by_band_waits_for_the_chosen_confirmation() {
+        use fathomlogger_spots::{needs_for, HuntScope, NeedKind, Spot, SpotSource};
+
+        let dir = scratch("hunt");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut typed = line("K1ABC");
+        typed.grid = Some(Grid::parse("FN31").unwrap());
+        desk.log(&typed, false, at("194400")).unwrap();
+        let said = |desk: &Desk, freq_hz| -> Vec<String> {
+            let spot = Spot {
+                source: SpotSource::Suite,
+                spotter: String::new(),
+                call: Callsign::parse("K1ABC").unwrap(),
+                freq_hz,
+                mode: Some(fathomlogger_core::Mode::Cw),
+                comment: String::new(),
+                spotted_at_ms: 0,
+                dxcc: None,
+                entity: None,
+                continent: None,
+                state: None,
+                grid: Some(Grid::parse("FN31").unwrap()),
+                cqz: None,
+                iota: None,
+                activations: Vec::new(),
+            };
+            let needs = needs_for(&spot, &desk.hunted().unwrap());
+            needs.iter().map(ToString::to_string).collect()
+        };
+        assert!(said(&desk, 14_025_000).is_empty());
+        let hunt = Hunt {
+            scope: HuntScope::Band,
+            confirmed: true,
+            kinds: [NeedKind::Vucc].into(),
+        };
+        desk.set_hunt(hunt, vec![QslSource::Lotw]);
+        assert_eq!(said(&desk, 14_025_000), ["unconfirmed grid on 20M"]);
+        assert_eq!(said(&desk, 7_025_000), ["new grid on 40M"]);
+        // A card arrives, which does not count until the operator says so.
+        let id = desk.search("K1ABC", 1).unwrap()[0].id;
+        let received = QslAction::Received {
+            route: QslRoute::Bureau,
+        };
+        desk.mark_qsl(&[id], &received, now().0).unwrap();
+        assert_eq!(said(&desk, 14_025_000), ["unconfirmed grid on 20M"]);
+        desk.set_hunt(desk.hunted().unwrap().hunt.clone(), vec![QslSource::Card]);
+        assert!(said(&desk, 14_025_000).is_empty());
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_park_spot_follows_the_log_through_the_utc_day() {
         use crate::bus::{mark_dupes, Bus};
         use fathomlogger_ipc::{SpotNotice, SuitePeer};
@@ -2165,7 +2253,7 @@ mod tests {
         let mut typed = line("K1ABC");
         typed.their_ref = "US-9998".into();
         desk.log(&typed, true, utc_from_ms(now).unwrap()).unwrap();
-        assert!(bus.set_worked(desk.worked().unwrap(), now));
+        assert!(bus.set_hunted(desk.hunted().unwrap(), now));
         assert_eq!(shown(&bus), (name.clone(), "today", vec![]));
         // The activator moves: one row, and it counts again on this band.
         hear(&mut bus, 7_030_000, "US-9998");

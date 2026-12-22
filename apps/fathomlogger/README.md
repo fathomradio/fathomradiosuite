@@ -68,6 +68,21 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 `CA-`, because some radio models look like references. A station that spots
 `QRT` leaves the list.
 
+## Hunt, watch and ignore
+
+**Rules…** above the spot list sets what it marks and hides.
+
+- **Hunt** picks what counts as needed: entities, states, grids, zones, islands,
+  parks or summits, over the whole log, by band, by mode group or both, until
+  worked or until confirmed. The badge says why, such as `new grid on 20M`.
+- **Watch** marks stations by call, park or summit, grid, entity, spotter or
+  comment. Give a watch a name and a last day if you like.
+- **Ignore** hides a call, entity, zone, grid or spotter. The count of hidden
+  spots stays visible.
+
+Select a spot first to watch or ignore it with one click. Rules stay on this
+computer and never change the log.
+
 ## Band map
 
 Choose **Band map** in the spot pane to see one band drawn to scale, with the

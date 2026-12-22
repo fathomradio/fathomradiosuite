@@ -27,7 +27,7 @@ export function bandOf(freqHz: number | null | undefined): string | null {
 }
 
 /** The spots on `band`, low to high, which is the order they are drawn and stepped through in. */
-export function onBand(spots: SpotRow[], band: string): SpotRow[] {
+export function onBand<T extends SpotRow>(spots: T[], band: string): T[] {
   return spots.filter((s) => s.band === band).sort((a, b) => a.freqHz - b.freqHz || b.heardMs - a.heardMs)
 }
 

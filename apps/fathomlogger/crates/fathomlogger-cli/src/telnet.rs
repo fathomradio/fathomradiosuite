@@ -1,10 +1,10 @@
 //! Local, receive-only FathomCW cluster client.
 use fathomlogger_core::{
     draft_from_spot, Activation, Band, Callsign, Draft, LogbookStore, Mode, Saved, SpotEvidence,
-    UtcTime, WorkedSet,
+    UtcTime,
 };
 use fathomlogger_db::SqliteLogbook;
-use fathomlogger_spots::{Aggregator, Spot, SpotSource};
+use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -69,6 +69,8 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
             comment,
             spotted_at_ms: at,
             dxcc: None,
+            entity: None,
+            continent: None,
             state: None,
             grid: None,
             cqz: None,
@@ -119,7 +121,7 @@ fn listen(call: Callsign, check: bool) -> Result<String, Box<dyn std::error::Err
     let mut reader = BufReader::new(socket);
     let mut logged_in = false;
     let mut list = Aggregator::default();
-    let worked = WorkedSet::default();
+    let hunted = Hunted::default();
     loop {
         let mut line = String::new();
         let n = reader.by_ref().take(2049).read_line(&mut line)?;
@@ -161,7 +163,7 @@ fn listen(call: Callsign, check: bool) -> Result<String, Box<dyn std::error::Err
                 if list.spots().len() >= 4096 {
                     list = Aggregator::default();
                 }
-                let index = list.ingest(s, &worked);
+                let index = list.ingest(s, &hunted);
                 let row = &list.spots()[index];
                 let target = row.qsy();
                 println!(

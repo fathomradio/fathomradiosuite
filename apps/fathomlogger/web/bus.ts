@@ -20,6 +20,10 @@ export type SpotRow = {
   dupe: boolean
   /** What working it would add that the log lacks, such as "new grid". */
   needs: string[]
+  /** From the operator's country file. */
+  entity?: string | null
+  continent?: string | null
+  cqZone?: number | null
   /** The parks and summit the station says it is at. */
   activations: Activation[]
 }

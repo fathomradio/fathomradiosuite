@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { BANDS, LABEL_PX, mapHeight, placeHz, placeLabels, ticks } from "./bandmap.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
+import type { RosterRow } from "./rules.ts"
 import { formatFrequency } from "./entry.ts"
 
 const SCALE_PX = 84
@@ -22,7 +23,7 @@ export function BandMap({
   onQsy,
 }: {
   /** The spots on this band, low to high. */
-  spots: SpotRow[]
+  spots: RosterRow[]
   band: string
   /** The radio's dial, or null when there is none or its reading is old. */
   dialHz: number | null
@@ -91,6 +92,7 @@ export function BandMap({
                 <span className="font-mono text-xs text-muted">{s.mhz} {s.mode}</span>
                 {s.dupe && <span className="text-xs">worked</span>}
                 {s.activations.map((a) => <span key={`${a.program}${a.reference}`} className="font-mono text-xs">{a.reference ?? a.program}</span>)}
+                {s.watched.map((name) => <span key={name} title="Matches a watch" className="rounded border border-amber px-1 text-xs">{name}</span>)}
                 {s.needs.map((n) => <span key={n} className="rounded border border-line px-1 text-xs text-amber">{n}</span>)}
               </div>
             ))}

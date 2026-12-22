@@ -8,9 +8,11 @@
 
 use std::collections::BTreeSet;
 
-use fathomlogger_core::{
-    is_us_state, says_qrt, Activation, Callsign, Grid, Mode, Program, WorkedSet,
-};
+mod hunt;
+
+use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode};
+
+pub use hunt::{needs_for, Hunt, HuntScope, Hunted, Need, NeedKind, Part, Why};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
@@ -23,32 +25,6 @@ pub enum SpotSource {
     PskReporter,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum NeedKind {
-    Dxcc,
-    Was,
-    Vucc,
-    Waz,
-    Iota,
-    Pota,
-    Sota,
-}
-
-impl NeedKind {
-    /// What the spot would add, in words for a badge.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Dxcc => "new entity",
-            Self::Was => "new state",
-            Self::Vucc => "new grid",
-            Self::Waz => "new zone",
-            Self::Iota => "new island",
-            Self::Pota => "new park",
-            Self::Sota => "new summit",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub source: SpotSource,
@@ -59,6 +35,9 @@ pub struct Spot {
     pub comment: String,
     pub spotted_at_ms: i64,
     pub dxcc: Option<u16>,
+    /// The entity's name and continent, from the operator's country file.
+    pub entity: Option<String>,
+    pub continent: Option<String>,
     pub state: Option<String>,
     pub grid: Option<Grid>,
     pub cqz: Option<u8>,
@@ -79,7 +58,7 @@ pub struct AggregatedSpot {
     pub spot: Spot,
     pub sources: BTreeSet<SpotSource>,
     pub count: u32,
-    pub needs: Vec<NeedKind>,
+    pub needs: Vec<Need>,
 }
 
 impl AggregatedSpot {
@@ -147,7 +126,7 @@ impl Aggregator {
     /// Take in a report. An activator is at one place at a time, so a report
     /// that names a park or summit replaces the same call's older activation
     /// on another frequency.
-    pub fn ingest(&mut self, mut spot: Spot, worked: &WorkedSet) -> usize {
+    pub fn ingest(&mut self, mut spot: Spot, hunted: &Hunted) -> usize {
         if spot.activations.iter().any(|a| a.reference.is_some()) {
             let tolerance = self.tolerance_hz;
             self.spots.retain(|row| {
@@ -174,10 +153,10 @@ impl Aggregator {
                     std::mem::take(&mut row.spot.activations),
                 );
             }
-            row.needs = needs_for(&row.spot, worked);
+            row.needs = needs_for(&row.spot, hunted);
             index
         } else {
-            let needs = needs_for(&spot, worked);
+            let needs = needs_for(&spot, hunted);
             let source = spot.source;
             self.spots.push(AggregatedSpot {
                 spot,
@@ -214,9 +193,9 @@ impl Aggregator {
     }
 
     /// Recompute every row's needs, after the log changed.
-    pub fn renew_needs(&mut self, worked: &WorkedSet) {
+    pub fn renew_needs(&mut self, hunted: &Hunted) {
         for row in &mut self.spots {
-            row.needs = needs_for(&row.spot, worked);
+            row.needs = needs_for(&row.spot, hunted);
         }
     }
 
@@ -229,49 +208,6 @@ impl Aggregator {
     }
 }
 
-pub fn needs_for(spot: &Spot, worked: &WorkedSet) -> Vec<NeedKind> {
-    let mut needs = Vec::new();
-    if let Some(entity) = spot.dxcc {
-        if !worked.dxcc.contains(&entity) {
-            needs.push(NeedKind::Dxcc);
-        }
-    }
-    if let Some(state) = spot.state.as_deref() {
-        let state = state.to_ascii_uppercase();
-        if is_us_state(&state) && !worked.states.contains(&state) {
-            needs.push(NeedKind::Was);
-        }
-    }
-    if let Some(grid) = &spot.grid {
-        if !worked.grids.contains(grid.square()) {
-            needs.push(NeedKind::Vucc);
-        }
-    }
-    if let Some(zone) = spot.cqz {
-        if (1..=40).contains(&zone) && !worked.zones.contains(&zone) {
-            needs.push(NeedKind::Waz);
-        }
-    }
-    if let Some(iota) = spot.iota.as_deref() {
-        let iota = iota.to_ascii_uppercase();
-        if !worked.iota.contains(&iota) {
-            needs.push(NeedKind::Iota);
-        }
-    }
-    for (program, known, need) in [
-        (Program::Pota, &worked.parks, NeedKind::Pota),
-        (Program::Sota, &worked.summits, NeedKind::Sota),
-    ] {
-        let new = |a: &Activation| {
-            a.program == program && a.reference.as_ref().is_some_and(|r| !known.contains(r))
-        };
-        if spot.activations.iter().any(new) {
-            needs.push(need);
-        }
-    }
-    needs
-}
-
 fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
     left.abs_diff(right) <= tolerance
 }
@@ -279,6 +215,7 @@ fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathomlogger_core::{Band, ModeFamily, WorkedSet};
 
     fn spot(source: SpotSource, freq: u64, at: i64) -> Spot {
         Spot {
@@ -290,6 +227,8 @@ mod tests {
             comment: "CQ".into(),
             spotted_at_ms: at,
             dxcc: Some(291),
+            entity: None,
+            continent: None,
             state: Some("MA".into()),
             grid: Some(Grid::parse("FN31").unwrap()),
             cqz: Some(5),
@@ -298,17 +237,72 @@ mod tests {
         }
     }
 
+    fn wants(needs: &[Need], kind: NeedKind) -> bool {
+        needs.iter().any(|need| need.kind == kind)
+    }
+
+    #[test]
+    fn a_hunt_tells_new_from_new_here_and_unconfirmed() {
+        let set = |grid: &str, park: &str| WorkedSet {
+            grids: [grid.to_string()].into(),
+            parks: [park.to_string()].into(),
+            ..WorkedSet::default()
+        };
+        let mut hunted = Hunted {
+            hunt: Hunt {
+                scope: HuntScope::BandMode,
+                confirmed: true,
+                kinds: [NeedKind::Vucc, NeedKind::Pota].into(),
+            },
+            log: set("FN31", ""),
+            ..Hunted::default()
+        };
+        let mut heard = spot(SpotSource::Suite, 14_025_000, 0);
+        let said = |spot: &Spot, hunted: &Hunted| -> Vec<String> {
+            needs_for(spot, hunted)
+                .iter()
+                .map(|n| n.to_string())
+                .collect()
+        };
+        assert_eq!(said(&heard, &hunted), ["new grid on 20M CW", "new park"]);
+        let here = (Some(Band::M20), Some(ModeFamily::Cw));
+        hunted.log.parks.insert("US-9998".into());
+        hunted.worked.insert(here, set("FN31", "US-9998"));
+        assert_eq!(
+            said(&heard, &hunted),
+            ["unconfirmed grid on 20M CW", "unconfirmed park on 20M CW"]
+        );
+        hunted.confirmed.insert(here, set("FN31", "US-9998"));
+        assert!(said(&heard, &hunted).is_empty());
+        // Another band counts apart. An unknown mode cannot be judged.
+        heard.freq_hz = 7_030_000;
+        assert_eq!(
+            said(&heard, &hunted),
+            ["new grid on 40M CW", "new park on 40M CW"]
+        );
+        heard.mode = None;
+        assert!(said(&heard, &hunted).is_empty());
+        hunted.hunt.scope = HuntScope::Log;
+        hunted.confirmed.clear();
+        assert_eq!(
+            said(&heard, &hunted),
+            ["unconfirmed grid", "unconfirmed park"]
+        );
+        hunted.hunt.confirmed = false;
+        assert!(said(&heard, &hunted).is_empty());
+    }
+
     #[test]
     fn duplicates_collapse_and_a_new_entity_is_marked() {
         let mut agg = Aggregator::default();
-        let worked = WorkedSet::default();
+        let worked = Hunted::default();
         agg.ingest(spot(SpotSource::TelnetDxCluster, 14_025_000, 0), &worked);
         let index = agg.ingest(spot(SpotSource::Rbn, 14_025_400, 1_000), &worked);
         assert_eq!(agg.spots().len(), 1);
         assert_eq!(agg.spots()[index].count, 2);
         assert!(agg.spots()[index].sources.contains(&SpotSource::Rbn));
-        assert!(agg.spots()[index].needs.contains(&NeedKind::Dxcc));
-        assert!(agg.spots()[index].needs.contains(&NeedKind::Pota));
+        assert!(wants(&agg.spots()[index].needs, NeedKind::Dxcc));
+        assert!(wants(&agg.spots()[index].needs, NeedKind::Pota));
         let qsy = agg.spots()[index].qsy();
         assert_eq!(qsy.freq_hz, 14_025_400);
         assert_eq!(qsy.call.as_str(), "N0CALL");
@@ -325,7 +319,7 @@ mod tests {
     #[test]
     fn an_activation_follows_its_station() {
         let mut agg = Aggregator::default();
-        let worked = WorkedSet::default();
+        let worked = Hunted::default();
         let at = |comment: &str, freq, at| Spot {
             comment: comment.into(),
             activations: Activation::in_comment(comment),
@@ -357,7 +351,7 @@ mod tests {
         assert_eq!(refs(&agg), [(7_030_000, vec!["US-9998".to_string()])]);
         agg.ingest(at("W1/XX-001", 10_110_000, 3_000), &worked);
         assert_eq!(refs(&agg), [(10_110_000, vec!["W1/XX-001".to_string()])]);
-        assert!(agg.spots()[0].needs.contains(&NeedKind::Sota));
+        assert!(wants(&agg.spots()[0].needs, NeedKind::Sota));
         // An old report arriving late does not move it back.
         agg.ingest(at("POTA US-9999", 7_030_000, 500), &worked);
         assert_eq!(refs(&agg).len(), 2);
@@ -375,7 +369,7 @@ mod tests {
             (SpotSource::TelnetDxCluster, 14_040_000, 2),
             (SpotSource::Suite, 14_030_000, 1),
         ] {
-            agg.ingest(spot(source, hz, at), &WorkedSet::default());
+            agg.ingest(spot(source, hz, at), &Hunted::default());
         }
         agg.keep_latest(2);
         assert_eq!(agg.spots().len(), 2);
@@ -387,7 +381,7 @@ mod tests {
     #[test]
     fn old_rows_expire() {
         let mut agg = Aggregator::new(60_000, 1_000);
-        let worked = WorkedSet::default();
+        let worked = Hunted::default();
         for (freq, at) in [(14_025_000, 0), (7_030_000, 50_000)] {
             let mut heard = spot(SpotSource::Suite, freq, at);
             heard.activations.clear();
@@ -400,12 +394,12 @@ mod tests {
 
     #[test]
     fn a_worked_entity_is_not_needed() {
-        let mut worked = WorkedSet::default();
-        worked.dxcc.insert(291);
-        worked.states.insert("MA".into());
-        worked.grids.insert("FN31".into());
-        worked.zones.insert(5);
-        worked.parks.insert("US-9998".into());
+        let mut worked = Hunted::default();
+        worked.log.dxcc.insert(291);
+        worked.log.states.insert("MA".into());
+        worked.log.grids.insert("FN31".into());
+        worked.log.zones.insert(5);
+        worked.log.parks.insert("US-9998".into());
         let needs = needs_for(&spot(SpotSource::PskReporter, 14_025_000, 0), &worked);
         assert!(needs.is_empty());
     }
@@ -413,16 +407,12 @@ mod tests {
     #[test]
     fn needs_follow_the_log() {
         let mut agg = Aggregator::new(60_000, 500);
-        agg.ingest(
-            spot(SpotSource::Suite, 14_025_000, 0),
-            &WorkedSet::default(),
-        );
-        assert!(agg.spots()[0].needs.contains(&NeedKind::Vucc));
+        agg.ingest(spot(SpotSource::Suite, 14_025_000, 0), &Hunted::default());
+        assert!(wants(&agg.spots()[0].needs, NeedKind::Vucc));
         // The grid is logged: the row is no longer needed for it.
-        let mut worked = WorkedSet::default();
-        worked.grids.insert("FN31".into());
+        let mut worked = Hunted::default();
+        worked.log.grids.insert("FN31".into());
         agg.renew_needs(&worked);
-        assert!(!agg.spots()[0].needs.contains(&NeedKind::Vucc));
-        assert_eq!(NeedKind::Vucc.label(), "new grid");
+        assert!(!wants(&agg.spots()[0].needs, NeedKind::Vucc));
     }
 }

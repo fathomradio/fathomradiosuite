@@ -1,0 +1,215 @@
+//! What the operator is hunting, and what the log holds toward it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fathomlogger_core::{is_us_state, Activation, Band, Mode, ModeFamily, Program, WorkedSet};
+use serde::Deserialize;
+
+use crate::Spot;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NeedKind {
+    Dxcc,
+    Was,
+    Vucc,
+    Waz,
+    Iota,
+    Pota,
+    Sota,
+}
+
+impl NeedKind {
+    pub const ALL: [Self; 7] = [
+        Self::Dxcc,
+        Self::Was,
+        Self::Vucc,
+        Self::Waz,
+        Self::Iota,
+        Self::Pota,
+        Self::Sota,
+    ];
+
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Dxcc => "entity",
+            Self::Was => "state",
+            Self::Vucc => "grid",
+            Self::Waz => "zone",
+            Self::Iota => "island",
+            Self::Pota => "park",
+            Self::Sota => "summit",
+        }
+    }
+}
+
+/// Whether each band, each mode group, or both count apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HuntScope {
+    #[default]
+    Log,
+    Band,
+    Mode,
+    BandMode,
+}
+
+/// The part of the log a contact counts in.
+pub type Part = (Option<Band>, Option<ModeFamily>);
+
+impl HuntScope {
+    /// None when the band or mode this scope needs is not known.
+    pub fn part(self, band: Option<Band>, mode: Option<&Mode>) -> Option<Part> {
+        let family = mode.map(Mode::family);
+        Some(match self {
+            Self::Log => (None, None),
+            Self::Band => (Some(band?), None),
+            Self::Mode => (None, Some(family?)),
+            Self::BandMode => (Some(band?), Some(family?)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Hunt {
+    pub scope: HuntScope,
+    /// Go on hunting until a contact is confirmed.
+    pub confirmed: bool,
+    pub kinds: BTreeSet<NeedKind>,
+}
+
+impl Default for Hunt {
+    fn default() -> Self {
+        Self {
+            scope: HuntScope::Log,
+            confirmed: false,
+            kinds: NeedKind::ALL.into(),
+        }
+    }
+}
+
+/// What the log holds toward a [`Hunt`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hunted {
+    pub hunt: Hunt,
+    /// Everything ever worked.
+    pub log: WorkedSet,
+    /// Worked in each part of the log. Empty when the scope is the whole log.
+    pub worked: BTreeMap<Part, WorkedSet>,
+    /// Confirmed in each part. Empty unless the hunt asks for confirmation.
+    pub confirmed: BTreeMap<Part, WorkedSet>,
+}
+
+impl From<WorkedSet> for Hunted {
+    fn from(log: WorkedSet) -> Self {
+        Self {
+            log,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Never worked at all.
+    Ever,
+    /// Worked, but not on this band or mode.
+    Here(Part),
+    /// Worked here and not confirmed yet.
+    Unconfirmed(Part),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Need {
+    pub kind: NeedKind,
+    pub why: Why,
+}
+
+impl std::fmt::Display for Need {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let noun = self.kind.noun();
+        let (band, mode) = match self.why {
+            Why::Ever => return write!(f, "new {noun}"),
+            Why::Here(part) => {
+                write!(f, "new {noun}")?;
+                part
+            }
+            Why::Unconfirmed(part) => {
+                write!(f, "unconfirmed {noun}")?;
+                part
+            }
+        };
+        if band.is_some() || mode.is_some() {
+            write!(f, " on")?;
+        }
+        if let Some(band) = band {
+            write!(f, " {}", band.as_adif())?;
+        }
+        if let Some(mode) = mode {
+            write!(f, " {}", mode.label())?;
+        }
+        Ok(())
+    }
+}
+
+/// What working `spot` would add to the hunt.
+pub fn needs_for(spot: &Spot, hunted: &Hunted) -> Vec<Need> {
+    let hunt = &hunted.hunt;
+    let part = hunt
+        .scope
+        .part(Band::from_hz(spot.freq_hz), spot.mode.as_ref());
+    let nothing = WorkedSet::default();
+    let mut needs = Vec::new();
+    for kind in hunt.kinds.iter().copied() {
+        let why = if lacks(kind, spot, &hunted.log) {
+            Why::Ever
+        } else {
+            // The spot's band or mode is not known, so nothing more can be said.
+            let Some(part) = part else { continue };
+            let here = match hunt.scope {
+                HuntScope::Log => &hunted.log,
+                _ => hunted.worked.get(&part).unwrap_or(&nothing),
+            };
+            let confirmed = hunted.confirmed.get(&part).unwrap_or(&nothing);
+            if lacks(kind, spot, here) {
+                Why::Here(part)
+            } else if hunt.confirmed && lacks(kind, spot, confirmed) {
+                Why::Unconfirmed(part)
+            } else {
+                continue;
+            }
+        };
+        needs.push(Need { kind, why });
+    }
+    needs
+}
+
+/// Whether the spot has something of this kind that `set` does not.
+fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
+    let place = |program, known: &BTreeSet<String>| {
+        spot.activations.iter().any(|a: &Activation| {
+            a.program == program && a.reference.as_ref().is_some_and(|r| !known.contains(r))
+        })
+    };
+    match kind {
+        NeedKind::Dxcc => spot.dxcc.is_some_and(|entity| !set.dxcc.contains(&entity)),
+        NeedKind::Was => spot.state.as_deref().is_some_and(|state| {
+            let state = state.to_ascii_uppercase();
+            is_us_state(&state) && !set.states.contains(&state)
+        }),
+        NeedKind::Vucc => spot
+            .grid
+            .as_ref()
+            .is_some_and(|grid| !set.grids.contains(grid.square())),
+        NeedKind::Waz => spot
+            .cqz
+            .is_some_and(|zone| (1..=40).contains(&zone) && !set.zones.contains(&zone)),
+        NeedKind::Iota => spot
+            .iota
+            .as_deref()
+            .is_some_and(|iota| !set.iota.contains(&iota.to_ascii_uppercase())),
+        NeedKind::Pota => place(Program::Pota, &set.parks),
+        NeedKind::Sota => place(Program::Sota, &set.summits),
+    }
+}

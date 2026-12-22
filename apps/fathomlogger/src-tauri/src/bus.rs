@@ -20,13 +20,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
-    mhz_string, utc_from_ms, Activation, Band, Countries, Heard, Mode, UtcDate, WorkedSet,
+    mhz_string, utc_from_ms, Activation, Band, Countries, Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest,
     MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
 };
-use fathomlogger_spots::{Aggregator, Spot, SpotSource};
+use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
 use serde::Serialize;
 
 use crate::desk::{self, Desk};
@@ -35,6 +35,8 @@ use crate::desk::{self, Desk};
 fn place(spot: &mut Spot, countries: Option<&Countries>) {
     let place = countries.and_then(|countries| countries.place(&spot.call));
     spot.dxcc = place.as_ref().and_then(|place| place.number);
+    spot.entity = place.as_ref().map(|place| place.entity.clone());
+    spot.continent = place.as_ref().map(|place| place.continent.clone());
     spot.cqz = place.and_then(|place| u8::try_from(place.cq).ok());
 }
 
@@ -125,6 +127,10 @@ pub struct SpotRow {
     /// What working it would add that the log does not have yet, such as
     /// "new grid". Empty when nothing is new or nothing is known.
     pub needs: Vec<String>,
+    /// From the operator's country file.
+    pub entity: Option<String>,
+    pub continent: Option<String>,
+    pub cq_zone: Option<u8>,
     /// The parks and summit the station says it is at.
     pub activations: Vec<ActivationRow>,
 }
@@ -190,7 +196,7 @@ pub struct Bus {
     view: BusView,
     spots: Aggregator,
     /// What the log has worked, for the spots' needs.
-    worked: WorkedSet,
+    hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
     countries: Option<Arc<Countries>>,
     cat_stale: bool,
@@ -212,7 +218,7 @@ impl Bus {
                 ..BusView::default()
             },
             spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
-            worked: WorkedSet::default(),
+            hunted: Arc::default(),
             countries: None,
             cat_stale: false,
             heard: Vec::new(),
@@ -245,7 +251,7 @@ impl Bus {
         }
         place(&mut spot, self.countries.as_deref());
         if !self.spots.close(&spot) {
-            self.spots.ingest(spot, &self.worked);
+            self.spots.ingest(spot, &self.hunted);
             self.spots.keep_latest(MAX_SPOTS);
         }
         self.refresh_spots(now);
@@ -403,6 +409,8 @@ impl Bus {
                         comment: spot.comment.clone(),
                         spotted_at_ms: heard.heard_at_ms,
                         dxcc: None,
+                        entity: None,
+                        continent: None,
                         state: None,
                         grid: heard.grid,
                         cqz: None,
@@ -431,6 +439,9 @@ impl Bus {
                         freq_hz: heard.freq_hz,
                         mhz: mhz_string(heard.freq_hz),
                         band: Band::from_hz(heard.freq_hz).map(|b| b.as_adif().to_string()),
+                        entity: None,
+                        continent: None,
+                        cq_zone: None,
                         activations: self.activation_rows(
                             &Activation::in_comment(&request.note),
                             heard.call.as_str(),
@@ -475,11 +486,11 @@ impl Bus {
     }
 
     /// Use what the log has now worked. True when any spot's needs changed.
-    pub fn set_worked(&mut self, worked: WorkedSet, now_ms: i64) -> bool {
-        if worked == self.worked {
+    pub fn set_hunted(&mut self, hunted: Arc<Hunted>, now_ms: i64) -> bool {
+        if Arc::ptr_eq(&hunted, &self.hunted) || hunted == self.hunted {
             return false;
         }
-        self.worked = worked;
+        self.hunted = hunted;
         self.renew_needs(now_ms)
     }
 
@@ -493,7 +504,7 @@ impl Bus {
     }
 
     fn renew_needs(&mut self, now_ms: i64) -> bool {
-        self.spots.renew_needs(&self.worked);
+        self.spots.renew_needs(&self.hunted);
         let before = self.view.spots.clone();
         self.refresh_spots(now_ms);
         // Carry each surviving row's dupe flag across the rebuild.
@@ -536,7 +547,7 @@ impl Bus {
                     .as_ref()
                     .and_then(|r| self.names.get(r))
                     .cloned(),
-                status: a.status(&self.worked, call, band, mode, day).as_str(),
+                status: a.status(&self.hunted.log, call, band, mode, day).as_str(),
                 reference: a.reference.clone(),
             })
             .collect()
@@ -565,7 +576,10 @@ impl Bus {
                 comment: row.spot.comment.clone(),
                 heard_ms: row.spot.spotted_at_ms,
                 dupe: false,
-                needs: row.needs.iter().map(|n| n.label().to_string()).collect(),
+                needs: row.needs.iter().map(|n| n.to_string()).collect(),
+                entity: row.spot.entity.clone(),
+                continent: row.spot.continent.clone(),
+                cq_zone: row.spot.cqz,
                 activations: self.activation_rows(
                     &row.spot.activations,
                     row.spot.call.as_str(),
@@ -743,10 +757,10 @@ pub fn run(
                     notify(Note::Logged(said));
                 }
                 // Read before locking: a rebuild after a new contact scans the log.
-                let worked = desk.worked().ok();
+                let hunted = desk.hunted().ok();
                 let mut b = lock(&bus);
                 let now = desk::now_ms();
-                let renewed = worked.is_some_and(|w| b.set_worked(w, now));
+                let renewed = hunted.is_some_and(|h| b.set_hunted(h, now));
                 let changed = b.apply(&event, now);
                 keep_heard(&mut b, &desk);
                 if changed || renewed {
@@ -778,6 +792,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathomlogger_core::WorkedSet;
     use fathomlogger_ipc::{
         CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server, SpotNotice,
         StationReport,
@@ -853,13 +868,13 @@ mod tests {
 
         let mut worked = WorkedSet::default();
         worked.grids.insert("FN31".into());
-        assert!(bus.set_worked(worked.clone(), 2_000));
+        assert!(bus.set_hunted(Arc::new(worked.clone().into()), 2_000));
         let row = &bus.view().spots[0];
         assert!(row.needs.is_empty(), "{row:?}");
         // The rebuild keeps the row's dupe flag.
         assert!(row.dupe);
         // The same set again changes nothing.
-        assert!(!bus.set_worked(worked, 2_000));
+        assert!(!bus.set_hunted(Arc::new(worked.into()), 2_000));
     }
 
     #[test]
@@ -879,6 +894,8 @@ mod tests {
                     comment: String::new(),
                     spotted_at_ms: 1_000,
                     dxcc: None,
+                    entity: None,
+                    continent: None,
                     state: None,
                     grid: None,
                     cqz: None,
@@ -902,7 +919,7 @@ mod tests {
         let mut worked = WorkedSet::default();
         worked.dxcc.insert(291);
         worked.zones.extend([4, 5]);
-        bus.set_worked(worked, 1_000);
+        bus.set_hunted(Arc::new(worked.into()), 1_000);
         assert!(needs(&bus, "K1ABC").is_empty());
         assert_eq!(needs(&bus, "VE/N0CALL"), ["new entity"]);
         assert!(needs(&bus, "K1AMXT/MM").is_empty());

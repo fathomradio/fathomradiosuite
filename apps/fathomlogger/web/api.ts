@@ -4,6 +4,7 @@
 // lives in memory and says so on screen.
 
 import type { BusView, SpotRow } from "./bus.ts"
+import type { Hunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
 import type { MessageKind } from "./messages.ts"
@@ -412,6 +413,8 @@ export interface Backend {
   postSpot(session: number, call: string, freqHz: number, note: string): Promise<void>
   clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
+  /** What the spot list marks as needed, and which confirmations count. */
+  setHunt(hunt: Hunt, sources: QslSource[]): Promise<void>
   /** Forget a contact another app asked to open. */
   dropDraft(id: string): Promise<void>
   /** Keep heard stations beside the log, or stop. What was kept stays. */
@@ -521,6 +524,7 @@ async function tauriBackend(): Promise<Backend> {
     postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
     clearSpots: () => invoke("clear_spots"),
     dropDraft: (id) => invoke("drop_draft", { id }),
+    setHunt: (hunt, sources) => invoke("set_hunt", { hunt, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),

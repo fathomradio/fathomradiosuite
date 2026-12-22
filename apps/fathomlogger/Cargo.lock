@@ -386,6 +386,7 @@ name = "fathomlogger-spots"
 version = "0.1.0"
 dependencies = [
  "fathomlogger-core",
+ "serde",
 ]
 
 [[package]]

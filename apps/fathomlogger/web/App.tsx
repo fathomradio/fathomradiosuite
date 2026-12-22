@@ -80,6 +80,8 @@ import {
 } from "./messages.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { RulesPanel } from "./RulesPanel.tsx"
+import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
 import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
 import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
@@ -181,6 +183,9 @@ export function App({ backend }: { backend: Backend }) {
   const [spotBand, setSpotBand] = useState("")
   const [spotMode, setSpotMode] = useState("")
   const [spotShow, setSpotShow] = useState<Show>("all")
+  const [rules, setRules] = useState(() => readRules(localStorage))
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today()), [rules, bus.spots, line.call])
   const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
   const dialBand = bandOf(rigDial(bus)?.freqHz)
   // The band map shows one band. It starts on the radio's and follows it to a new one.
@@ -189,10 +194,10 @@ export function App({ backend }: { backend: Backend }) {
   }, [bandMap, dialBand])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
   const spots = useMemo(() => {
-    const shown = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode) && shows(spotShow, s))
+    const shown = roster.rows.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
-  }, [bus.spots, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
+  }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
@@ -344,6 +349,11 @@ export function App({ backend }: { backend: Backend }) {
     },
     [backend, changed],
   )
+
+  // Awards decides which confirmations count, so ask again when it closes.
+  useEffect(() => {
+    if (!awards) backend.setHunt(rules.hunt, readQslSources()).catch((e) => setStatus(String(e)))
+  }, [backend, rules.hunt, awards])
 
   useEffect(() => {
     if (drawer) backend.deletedContacts().then(setDeletedRows, (e) => setStatus(String(e)))
@@ -637,7 +647,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || seatOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || seatOpen || rulesOpen) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -652,7 +662,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || sharedOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || sharedOpen || rulesOpen) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -663,12 +673,12 @@ export function App({ backend }: { backend: Backend }) {
         setTimeout(() => searchRef.current?.focus(), 0)
         return
       }
-      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer && !mapOpen) {
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer && !mapOpen && !rulesOpen) {
         e.preventDefault()
         setSpotSel(moveSpot(spotSel, e.key === "ArrowDown" ? 1 : -1, spots.length))
         return
       }
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer && !mapOpen) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer && !mapOpen && !rulesOpen) {
         e.preventDefault()
         const spot = spots[spotSel]
         if (spot) qsyTo(spot)
@@ -690,7 +700,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, info])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -996,6 +1006,8 @@ export function App({ backend }: { backend: Backend }) {
                   setBandMap(!bandMap)
                 }}>Band map</Button>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
+                <Button variant="ghost" size="sm" onClick={() => setRulesOpen(true)}>Rules…</Button>
+                {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} ignored</span>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
@@ -1012,6 +1024,14 @@ export function App({ backend }: { backend: Backend }) {
           )}
         </div>
 
+        {rulesOpen && (
+          <Layer label="Spot rules" wide onClose={() => setRulesOpen(false)}>
+            <RulesPanel rules={rules} spot={spots[spotSel] ?? null} field={FIELD} onChange={(next) => {
+              saveRules(localStorage, next)
+              setRules(next)
+            }} />
+          </Layer>
+        )}
         {post && (
           <Layer label="Post a public spot" onClose={() => setPost(null)}>
             <p className="mb-3 text-sm">{post.call} · {formatFrequency(post.hz)} MHz via {post.cluster}</p>
@@ -1540,6 +1560,9 @@ function ClusterSettings({ backend, cluster }: { backend: Backend; cluster: stri
   )
 }
 
+/** Today in UTC, as `2026-12-22`. */
+const today = () => new Date().toISOString().slice(0, 10)
+
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
 function SpotPane({
   spots,
@@ -1548,7 +1571,7 @@ function SpotPane({
   onSelect,
   onQsy,
 }: {
-  spots: SpotRow[]
+  spots: RosterRow[]
   /** This station's own park or summit. */
   myRef: string
   selected: number
@@ -1585,6 +1608,9 @@ function SpotPane({
                   <td className="px-2 py-1 font-mono">{s.mhz}</td>
                   <td className="px-2 py-1 font-mono">{s.mode}</td>
                   <td className="px-2 py-1 text-xs">
+                    {s.watched.map((name) => (
+                      <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>
+                    ))}
                     {s.needs.map((n) => (
                       <span key={n} className="mr-1 whitespace-nowrap rounded border border-line px-1">
                         {n}

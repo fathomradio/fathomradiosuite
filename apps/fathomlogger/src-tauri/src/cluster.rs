@@ -59,6 +59,8 @@ fn parse(line: &str, now: i64) -> Option<Spot> {
         comment,
         spotted_at_ms,
         dxcc: None,
+        entity: None,
+        continent: None,
         state: None,
         grid: None,
         cqz: None,

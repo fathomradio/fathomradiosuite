@@ -35,26 +35,26 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 - [ ] **L020** Combine decoded stations from selected instances. Show visible and total counts, transmitting station, directed CQ or called party, full message and the station being worked.
 - [ ] **L021** Switch between detailed rows and compact tiles with entity choices. Collapse to one control line, hide controls, pin above other windows, adjust visual filters and reset them.
-- [ ] **L022** Explain each match, caller, outgoing call and active conversation. Distinguish current target, transmitting, new, previously worked, confirmed, other-band, new mode and all-time-first status.
+- [ ] **L022** Explain each match, caller, outgoing call and active conversation. Distinguish current target, transmitting, new, previously worked, confirmed, other-band, new mode and all-time-first status. Progress: the spot list tells never worked from new on this band or mode and from still unconfirmed, and names the watch a station matches. Open: digital decodes, callers and the current conversation.
 - [ ] **L023** Show inferred grid, ambiguous county, activity, service participation, last upload and park or summit markers without relying on color alone.
-- [ ] **L024** Select worked or confirmed hunting. Compare current band and mode, current band with all or digital modes, all bands with current, all or digital modes, or tracked awards.
-- [ ] **L025** Hunt calls, grids, entities, annual marathon entities and zones, prefixes, parks, summits, CQ and ITU zones, states, counties, continents and named watchers. Keep direct callers visible.
+- [ ] **L024** Select worked or confirmed hunting. Compare current band and mode, current band with all or digital modes, all bands with current, all or digital modes, or tracked awards. Progress: a hunt counts the whole log, each band, each mode group, or both, for worked or confirmed contacts. Open: hunting one mode rather than its group, and tracked awards.
+- [ ] **L025** Hunt calls, grids, entities, annual marathon entities and zones, prefixes, parks, summits, CQ and ITU zones, states, counties, continents and named watchers. Keep direct callers visible. Progress: entities, US states, grids, CQ zones, islands, parks and summits can each be hunted or left out, and named watchers follow a call, reference, grid, entity, spotter or comment. A spot rarely gives a state or island. Open: the marathon, prefixes, ITU zones, counties, continents and direct callers.
 - [ ] **L026** Combine wanted-only, CQ-only, closing messages as CQ, new calls, grid present, same or other entity and heard-me rules. Preserve new activation exceptions.
 - [ ] **L027** Limit by minimum signal, maximum time error, audio range, confirmation membership and upload recency, electronic card and online request availability.
 - [ ] **L028** Select, reorder, recolor, sort both ways and reset columns. Freeze headers and primary call. Reveal band and mode when multiple sources require it.
 - [ ] **L029** Include station and target, radio, reason, message, grid, park, summit, flag, entity, marathon, state, county, continent, zones, prefix, dB, DT, frequency, range, azimuth and service indicators.
 - [ ] **L030** Track lifetime, age, last reciprocal spot strength and age, UTC and even or odd periods. Offer one-second refresh, row expiry, band-change clearing and delay while focused.
 - [ ] **L031** Dispatch context actions for lookup, message preparation, clipboard, antenna aim, watch, ignore and map focus or entity flash from the relevant cell.
-- [ ] **L032** Create case-insensitive exact or regex watchers for caller, target, grid or full message. Name, enable and date-limit them in UTC. Create rules directly from a cell.
-- [ ] **L033** Ignore individual calls, directed CQs globally or by entity, grids, entities and zones. Remove one or all rules. Preserve a station in an active exchange.
+- [ ] **L032** Create case-insensitive exact or regex watchers for caller, target, grid or full message. Name, enable and date-limit them in UTC. Create rules directly from a cell. Progress: watches match exactly, in part or by a case-insensitive pattern, have a name, can be switched off and end on a UTC date. The selected spot makes one with a click. Open: targets and messages of decoded stations.
+- [ ] **L033** Ignore individual calls, directed CQs globally or by entity, grids, entities and zones. Remove one or all rules. Preserve a station in an active exchange. Progress: calls, entities, CQ zones, grids and spotters can be ignored and restored one at a time or all together, and the station in the entry line stays. Open: directed CQs and stations in an exchange in another app.
 - [ ] **L034** Track multiple sponsor awards and endorsements, pause or remove each, explain contributions on hover and distinguish progress, qualification and completion.
 
 ## Feed roster and spot routing
 
 - [ ] **L035** Combine cluster and CW skimmer feeds across voice, CW and digital modes. Deduplicate by source and time. Filter modes and bands, clear both views and expire spots after a selectable 1–60 minutes.
-- [ ] **L036** Maintain independent hunting scope, exceptions, alerts, ignores, watchers, layout and columns for feeds. Include band-specific and mixed phone and CW scopes.
+- [ ] **L036** Maintain independent hunting scope, exceptions, alerts, ignores, watchers, layout and columns for feeds. Include band-specific and mixed phone and CW scopes. Progress: cluster and suite spots share one set of hunting, watch and ignore rules, saved on this computer. Open: separate rules for each feed, band-specific rules and a column layout.
 - [ ] **L037** Show spotter, spotted and reporting entities and continents, MHz, comment and CQ status excluding contest CQs. Offer spotter lookup, copy and watch.
-- [ ] **L038** Hide self-spots, follow active band and mode and suppress individual spotters or their regions on both list and map. Match variants of a skimmer identifier.
+- [ ] **L038** Hide self-spots, follow active band and mode and suppress individual spotters or their regions on both list and map. Match variants of a skimmer identifier. Progress: a spotter can be ignored, with every numbered or skimmer form of its call, on the list, band map and map. Open: hiding self-spots, following the radio's band and mode, and ignoring a spotter's region.
 - [ ] **L039** Prefer a matching radio, then a configured logger endpoint, then the active decoder message draft. Show the selected destination, target and reason an unavailable spot cannot be worked.
 - [ ] **L040** Offer manual logging for any spot, preserve activation references and allow independent sound, push and script permissions for feeds.
 

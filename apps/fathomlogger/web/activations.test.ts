@@ -28,8 +28,9 @@ test("the note and the filter follow the log", () => {
   assert.equal(activationNote(park("US-9998")), "")
   assert.equal(activationNote(park(null, "unknown")), "no reference given")
   assert.equal(activationNote(summit), "worked today")
-  const plain = { needs: [], activations: [] }
+  const plain = { needs: [], watched: [], activations: [] }
   assert.deepEqual([shows("all", plain), shows("needed", plain), shows("activations", plain)], [true, false, false])
   assert.equal(shows("needed", { ...plain, needs: ["new grid"] }), true)
+  assert.equal(shows("needed", { ...plain, watched: ["Friend"] }), true)
   assert.equal(shows("activations", { ...plain, activations: [summit] }), true)
 })

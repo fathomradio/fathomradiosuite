@@ -18,6 +18,7 @@ use fathomlogger_core::{
     BulkFix, ContactEdit, ContestDefinition, EntryLine, ProfileEdit, QslRoute, QslSource,
     SyncTarget,
 };
+use fathomlogger_spots::Hunt;
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
@@ -317,12 +318,12 @@ fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
 
 /// After the log changed, recompute what each spot would add and show it.
 fn renew_needs(app: &tauri::AppHandle, desk: &Desk, link: &Link) {
-    let Ok(worked) = desk.worked() else {
+    let Ok(hunted) = desk.hunted() else {
         return;
     };
     let view = {
         let mut bus = link.bus();
-        if !bus.set_worked(worked, desk::now_ms()) {
+        if !bus.set_hunted(hunted, desk::now_ms()) {
             return;
         }
         bus.view().clone()
@@ -359,6 +360,19 @@ fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, Stri
 #[tauri::command]
 fn bus_view(link: State<'_, Link>) -> BusView {
     link.bus().view().clone()
+}
+
+/// What the spot list marks as needed.
+#[tauri::command]
+fn set_hunt(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    hunt: Hunt,
+    sources: Vec<QslSource>,
+) {
+    desk.set_hunt(hunt, sources);
+    renew_needs(&app, &desk, &link);
 }
 
 #[tauri::command]
@@ -607,6 +621,7 @@ fn main() {
             drop_draft,
             clear_spots,
             bus_view,
+            set_hunt,
             set_bus_spots,
             set_history,
             activity,

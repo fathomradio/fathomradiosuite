@@ -36,10 +36,10 @@ export function draftRef(activations: Activation[]): string {
   return parks.length ? parks.join(",") : known("SOTA")[0] ?? ""
 }
 
-export const SHOW = { all: "All spots", needed: "Needed", activations: "Parks and summits" } as const
+export const SHOW = { all: "All spots", needed: "Needed or watched", activations: "Parks and summits" } as const
 export type Show = keyof typeof SHOW
 
-export function shows(show: Show, spot: { needs: string[]; activations: Activation[] }): boolean {
-  if (show === "needed") return spot.needs.length > 0
+export function shows(show: Show, spot: { needs: string[]; watched: string[]; activations: Activation[] }): boolean {
+  if (show === "needed") return spot.needs.length > 0 || spot.watched.length > 0
   return show === "all" || spot.activations.length > 0
 }
