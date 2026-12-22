@@ -5,7 +5,7 @@
  */
 
 import { isValidPosition, normalizeLon, type LatLon } from "./geo.ts"
-import { rangeRings } from "./projection.ts"
+import { rangeRings, type Point } from "./projection.ts"
 import type { MapObservation } from "./stations.ts"
 
 export interface OverlayDefinition {
@@ -284,4 +284,28 @@ export function observationShapes(o: Pick<MapObservation, "position" | "path" | 
       ? rangeRings(o.position, [km])[0]
       : undefined
   return { path, footprint: footprint && [...footprint, footprint[0]] }
+}
+
+/** `stroke-dasharray` for an item's line, or for its coverage circle. */
+export function dashes(o: Pick<MapObservation, "predicted" | "style">, circle = false): string | undefined {
+  const dash = o.style?.dash ?? (circle ? "dotted" : o.predicted ? "dashed" : "solid")
+  return { solid: undefined, dashed: "4 3", dotted: "1 3" }[dash]
+}
+
+/**
+ * An arrowhead of length `size` at the end of a projected line, as three
+ * points. Nothing when the line has no direction.
+ */
+export function arrowHead(line: readonly Point[], size: number): Point[] | undefined {
+  const tip = line.at(-1)
+  const from = tip && line.filter((p) => Math.hypot(tip.x - p.x, tip.y - p.y) > 1e-9).at(-1)
+  if (!tip || !from) return undefined
+  const length = Math.hypot(tip.x - from.x, tip.y - from.y)
+  const x = ((tip.x - from.x) / length) * size
+  const y = ((tip.y - from.y) / length) * size
+  return [
+    { x: tip.x - x - y / 2, y: tip.y - y + x / 2 },
+    tip,
+    { x: tip.x - x + y / 2, y: tip.y - y - x / 2 },
+  ]
 }

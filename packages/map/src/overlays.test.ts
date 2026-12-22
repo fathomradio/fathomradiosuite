@@ -4,6 +4,8 @@ import { test } from "node:test"
 import {
   OVERLAYS,
   applyOverlays,
+  arrowHead,
+  dashes,
   defaultOverlaySettings,
   observationFromEvent,
   observationShapes,
@@ -184,4 +186,24 @@ test("1.5 map observations carry a ground track and a footprint", () => {
   for (const km of [0, -1, Number.NaN, 30_000]) {
     assert.equal(observationShapes({ position: { lat: 0, lon: 0 }, footprintKm: km }).footprint, undefined)
   }
+})
+
+test("an app's own style decides the dashes and otherwise the kind of item does", () => {
+  assert.deepEqual([dashes({}), dashes({ predicted: true }), dashes({}, true)], [undefined, "4 3", "1 3"])
+  assert.deepEqual([dashes({ predicted: true, style: { dash: "solid" } }), dashes({ style: { dash: "dashed" } }, true)], [undefined, "4 3"])
+  // The station cannot restyle or label an item.
+  const o = observationFromEvent({ event: "map_observation", observation: { event_id: "a", utc_ms: now, layer: "aprs", label: "A", source: "x", text: "B", style: { width: 99 } } })
+  assert.deepEqual([o?.text, o?.style], [undefined, undefined])
+})
+
+test("an arrowhead points along the end of the line", () => {
+  const near = (a: { x: number; y: number }, x: number, y: number) => assert.ok(Math.hypot(a.x - x, a.y - y) < 1e-9)
+  const head = arrowHead([{ x: 5, y: 5 }, { x: 0, y: 0 }, { x: 10, y: 0 }], 2)!
+  near(head[1], 10, 0)
+  near(head[0], 8, 1)
+  near(head[2], 8, -1)
+  // The last point may come twice.
+  near(arrowHead([{ x: 0, y: 0 }, { x: 0, y: 9 }, { x: 0, y: 9 }], 3)![0], -1.5, 6)
+  assert.equal(arrowHead([{ x: 1, y: 1 }, { x: 1, y: 1 }], 2), undefined)
+  assert.equal(arrowHead([], 2), undefined)
 })

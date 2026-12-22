@@ -15,6 +15,21 @@ import {
 } from "./geo.ts"
 import type { LiveKind } from "./cells.ts"
 
+/** How an app draws one of its own items. Anything left out follows the layer. */
+export interface ObservationStyle {
+  /** A CSS color. */
+  color?: string
+  /** 0 to 1, for the line and the coverage circle. */
+  opacity?: number
+  /** Line width in screen pixels. */
+  width?: number
+  dash?: "solid" | "dashed" | "dotted"
+  /** An arrowhead where the path ends. */
+  arrow?: boolean
+  /** Marker radius. The usual one is 4. */
+  size?: number
+}
+
 /**
  * One thing to place on the map, as an app publishes it. Positions come from
  * a reported coordinate or a Maidenhead locator only. A callsign or prefix
@@ -45,6 +60,10 @@ export interface MapObservation {
   path?: LatLon[]
   /** Radius of a coverage circle around `position`, kilometres along the ground. */
   footprintKm?: number
+  /** Words drawn beside the marker. Too many of them hide the map. */
+  text?: string
+  /** Set by the app that draws the map. The station does not pass it on. */
+  style?: ObservationStyle
   /**
    * What live traffic this is, for cell colouring: a CQ, a directed CQ, a DX
    * call, another conversation, or the operator's own traffic.

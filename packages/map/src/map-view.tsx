@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPrecision, type CellState, type CellStyle } from "./cells.ts"
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
-import { observationShapes, overlay } from "./overlays.ts"
+import { arrowHead, dashes, observationShapes, overlay } from "./overlays.ts"
 import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
@@ -58,6 +58,8 @@ export interface MapViewProps {
   selectedKey?: string
   /** Selection only highlights. Tuning, pointing and logging are separate actions. */
   onSelect?: (row: StationRow) => void
+  /** Called as a mouse, pen or finger comes onto a marker, and with nothing as it leaves. */
+  onHover?: (row: StationRow | undefined) => void
   /** Zoom and centre. Omit to let the map keep its own. */
   view?: ViewState
   /** Called when the operator zooms or pans by wheel or keyboard. */
@@ -96,6 +98,7 @@ export function MapView({
   cellPrecision = 4,
   selectedKey,
   onSelect,
+  onHover,
   view: controlledView,
   onViewChange,
   distanceUnit = "km",
@@ -304,25 +307,30 @@ export function MapView({
           {rows.map((row) => {
             const { path, footprint } = observationShapes(row.observation)
             if (path.length < 2 && !footprint) return null
-            const color = overlay(row.observation.layer)?.color ?? "currentColor"
-            const dash = row.observation.predicted ? "4 3" : undefined
-            const opacity = row.fresh ? 0.9 : 0.4
+            const style = row.observation.style
+            const color = style?.color ?? overlay(row.observation.layer)?.color ?? "currentColor"
+            const opacity = style?.opacity ?? (row.fresh ? 0.9 : 0.4)
+            const runs = projectLine(projection, path)
+            const head = style?.arrow ? arrowHead(runs.at(-1) ?? [], (9 * px) / S) : undefined
             return (
               <g key={`shape:${row.key}`} stroke={color} strokeOpacity={opacity} pointerEvents="none">
                 {path.length > 1 ? (
                   <path
                     vectorEffect="non-scaling-stroke"
-                    d={toPathData(projectLine(projection, path), S)}
-                    strokeWidth={row.key === selectedKey ? 2 : 1.2}
-                    strokeDasharray={dash}
+                    d={toPathData(runs, S)}
+                    strokeWidth={style?.width ?? (row.key === selectedKey ? 2 : 1.2)}
+                    strokeDasharray={dashes(row.observation)}
                   />
+                ) : null}
+                {head ? (
+                  <path vectorEffect="non-scaling-stroke" d={toPathData([head], S)} strokeWidth={style?.width ?? 1.2} />
                 ) : null}
                 {footprint ? (
                   <path
                     vectorEffect="non-scaling-stroke"
                     d={toPathData(projectLine(projection, footprint), S)}
-                    strokeWidth={1}
-                    strokeDasharray="1 3"
+                    strokeWidth={style?.width ?? 1}
+                    strokeDasharray={dashes(row.observation, true)}
                   />
                 ) : null}
               </g>
@@ -332,8 +340,16 @@ export function MapView({
             const loc = row.location
             if (loc.kind === "unknown") return null
             const isSelected = row.key === selectedKey
-            const color = overlay(row.observation.layer)?.color ?? "currentColor"
-            const select = () => onSelect?.(row)
+            const { style, text } = row.observation
+            const color = style?.color ?? overlay(row.observation.layer)?.color ?? "currentColor"
+            const events = {
+              onClick: (event: MouseEvent) => {
+                event.stopPropagation()
+                onSelect?.(row)
+              },
+              onPointerEnter: () => onHover?.(row),
+              onPointerLeave: () => onHover?.(undefined),
+            }
             if (loc.kind === "area") {
               return (
                 <path
@@ -344,10 +360,7 @@ export function MapView({
                   fillOpacity={row.fresh ? 0.25 : 0.1}
                   stroke={isSelected ? "var(--color-amber)" : color}
                   strokeWidth={isSelected ? 2 : 1}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    select()
-                  }}
+                  {...events}
                 >
                   <title>{describeRow(row)}</title>
                 </path>
@@ -355,24 +368,40 @@ export function MapView({
             }
             const q = project(projection, loc.position)
             if (!q) return null
+            const x = q.x * S
+            const y = q.y * S
+            const r = (isSelected ? 6 : (style?.size ?? 4)) * px
             return (
-              <circle
-                vectorEffect="non-scaling-stroke"
-                key={row.key}
-                cx={q.x * S}
-                cy={q.y * S}
-                r={(isSelected ? 6 : 4) * px}
-                fill={isSelected ? "var(--color-amber)" : color}
-                fillOpacity={row.fresh ? 1 : 0.4}
-                strokeDasharray={row.observation.predicted ? "2 2" : undefined}
-                stroke="var(--color-ink)"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  select()
-                }}
-              >
+              <g key={row.key} {...events}>
+                {/* A small marker is hard to hit, so the area around it counts too. */}
+                {onHover ? <circle cx={x} cy={y} r={r + 8 * px} fill="none" pointerEvents="all" /> : null}
+                <circle
+                  vectorEffect="non-scaling-stroke"
+                  cx={x}
+                  cy={y}
+                  r={r}
+                  fill={isSelected ? "var(--color-amber)" : color}
+                  fillOpacity={row.fresh ? 1 : 0.4}
+                  strokeDasharray={row.observation.predicted ? "2 2" : undefined}
+                  stroke="var(--color-ink)"
+                />
+                {text ? (
+                  <text
+                    x={x + r + 5 * px}
+                    y={y}
+                    fontSize={16 * px}
+                    dominantBaseline="central"
+                    fill={isSelected ? "var(--color-amber)" : color}
+                    stroke="var(--color-abyss)"
+                    strokeWidth={3 * px}
+                    paintOrder="stroke"
+                    pointerEvents="none"
+                  >
+                    {text}
+                  </text>
+                ) : null}
                 <title>{describeRow(row)}</title>
-              </circle>
+              </g>
             )
           })}
           {moonMark ? (
