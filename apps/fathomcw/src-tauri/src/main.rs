@@ -10,7 +10,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
-mod capture_loop;
 mod contact_log;
 mod managed_rig;
 mod native_audio;

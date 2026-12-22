@@ -105,7 +105,7 @@ case "$server" in
         jack_connect fathom_tone:60_bpm "$port"
       done
     ) & pids+=($!)
-    export FATHOM_TEST_SOURCE="Fathom's input ports" FATHOM_TEST_SERVER=JACK FATHOM_TEST_CHANNELS=1
+    export FATHOM_TEST_SOURCE="Fathom input ports" FATHOM_TEST_SERVER=JACK FATHOM_TEST_CHANNELS=1
     ;;
   *)
     echo "unknown server: $server" >&2

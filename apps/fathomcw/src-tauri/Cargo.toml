@@ -26,22 +26,22 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["sync", "time"] }
 
 [dev-dependencies]
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "504e50844bcc44dcbf8a468d86342e4b8b1c43a5" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "504e50844bcc44dcbf8a468d86342e4b8b1c43a5" }
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "504e50844bcc44dcbf8a468d86342e4b8b1c43a5" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
-[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-cpal = "0.18"
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux sound servers: PipeWire first, else PulseAudio (pure-Rust client) and
-# JACK (libjack loaded at run time, so it is not a hard dependency).
-cpal = { version = "0.18", features = ["pipewire", "pulseaudio", "jack"] }
+# JACK (libjack loaded at run time, so it is not a hard dependency). Cards are
+# also read directly through ALSA.
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "c4460b1ffde61109359b3e1cefef2ed514b0bd74", features = ["pipewire", "pulseaudio", "jack", "alsa-direct"] }
 # Names the window's application so Wayland desktops find FathomCW.desktop and its icon.
 glib = "0.22"
 webkit2gtk = "=3.1.0"
-alsa = "0.11"
