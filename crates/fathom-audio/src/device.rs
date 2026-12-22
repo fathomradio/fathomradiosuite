@@ -1377,14 +1377,13 @@ fn refusal(device: &str, err: &cpal::Error) -> String {
     format!("the system did not allow {device} to open. {fix}")
 }
 
-/// A device that is gone. A PulseAudio server says "No such entity" for a
-/// source that was unplugged.
+/// A device that is gone. For a source that was unplugged, a PulseAudio
+/// server says "No such entity" and PipeWire says "target not found".
 fn unplugged(err: &cpal::Error) -> bool {
+    let words = err.to_string().to_ascii_lowercase();
     err.kind() == cpal::ErrorKind::DeviceNotAvailable
-        || err
-            .to_string()
-            .to_ascii_lowercase()
-            .contains("no such entity")
+        || words.contains("no such entity")
+        || words.contains("target not found")
 }
 
 /// Keep the backend's last error, with the device's name, for
@@ -1525,11 +1524,14 @@ mod tests {
         }
         let health = StreamHealth(health);
         assert_eq!(health.fault(), None);
-        report(cpal::Error::with_message(
-            cpal::ErrorKind::BackendError,
-            "No such entity",
-        ));
-        assert_eq!(health.fault_detail().unwrap().kind, FaultKind::Unplugged);
+        for words in ["No such entity", "target not found"] {
+            health.0.fault.lock().unwrap().take();
+            report(cpal::Error::with_message(
+                cpal::ErrorKind::BackendError,
+                words,
+            ));
+            assert_eq!(health.fault_detail().unwrap().kind, FaultKind::Unplugged);
+        }
     }
 
     #[test]
