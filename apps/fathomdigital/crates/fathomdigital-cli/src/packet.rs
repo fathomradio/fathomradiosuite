@@ -372,7 +372,7 @@ impl Monitor {
 }
 
 /// `ms` after the start of 1970 as a date and time.
-fn utc(ms: i64) -> String {
+pub(crate) fn utc(ms: i64) -> String {
     let seconds = ms.div_euclid(1000);
     let (mut days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let leap = |year: i64| year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);

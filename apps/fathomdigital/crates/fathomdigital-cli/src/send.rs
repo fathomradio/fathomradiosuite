@@ -12,13 +12,16 @@ use std::time::Duration;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use fathomdigital_server::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
 
+use crate::capture::{self, Capture};
+use crate::form;
 use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
 use crate::macros::Fields;
 
 pub const USAGE: &str = "\
 usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7311]
        fathomdigital send --macro NAME [--with FIELD=VALUE]... --output NAME|default|none
-       [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
+       fathomdigital send --form FILE --output NAME|default|none
+       [--save FILE] [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
 ";
 
 /// Longest transmission that can be asked for.
@@ -39,6 +42,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let (fields, args) = Fields::take(args)?;
     let usage = || format!("{USAGE}{MODE_USAGE}");
     let (mut text, mut output, mut rigctld, mut saved) = (None, None, None, None);
+    let mut form = None;
     let mut station = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));
     let (mut max_tx, mut timing) = (60, Timing::default());
     let mut args = args.iter();
@@ -61,6 +65,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 .map_err(|_| format!("{arg}: {value} is not an address"))
         };
         match arg.as_str() {
+            "--form" => form = Some(form::to_send(value)?),
             "--macro" => saved = Some(value.clone()),
             "--output" => output = Some(value.clone()),
             "--station" => station = addr()?,
@@ -75,8 +80,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         return Err(format!("--max-tx-s must be 1 to {MAX_TX_S}"));
     }
     let text = match saved {
-        Some(name) if text.is_none() => Some(fields.fill(&name)?),
-        None if fields.is_empty() => text,
+        Some(name) if text.is_none() && form.is_none() => Some(fields.fill(&name)?),
+        None if fields.is_empty() && (text.is_none() || form.is_none()) => text.or(form),
         _ => return Err(usage()),
     };
     Ok(Options {
@@ -93,7 +98,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
 
 /// `send TEXT`.
 pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mode, rest) = ModeOptions::take(args)?;
+    let (file, rest) = capture::take(args)?;
+    let (mode, rest) = ModeOptions::take(&rest)?;
     let options = parse(&rest)?;
 
     // Everything that can fail without the radio comes first.
@@ -102,6 +108,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         "default" => Box::new(Card::open(None)?),
         name => Box::new(Card::open(Some(name))?),
     };
+    let mut capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;
     let samples = mode.encode(&options.text, playback.rate())?;
     let keyed = options.timing.keyed(samples.len(), playback.rate());
     if keyed > options.max_tx {
@@ -128,13 +135,25 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     // From here Ctrl-C, a kill or a crash unkeys, and the loop sees it.
     install_tx_release();
     let running = AtomicBool::new(false);
-    match transmit(
+    let outcome = transmit(
         &mut rig,
         playback.as_mut(),
         &samples,
         options.timing,
         &running,
-    )? {
+    )?;
+    if let Some(capture) = &mut capture {
+        let cut = if outcome == Outcome::Sent {
+            ""
+        } else {
+            "[cut off] "
+        };
+        capture
+            .add(&format!("{cut}{}", options.text))
+            .and_then(|()| capture.finish())
+            .map_err(|e| format!("the transmission is over, but not saved: {e}"))?;
+    }
+    match outcome {
         Outcome::Sent => writeln!(out, "sent").map_err(io_err),
         Outcome::Stopped => Err("stopped before the end".into()),
         Outcome::Station => Err("the station ended the transmission".into()),

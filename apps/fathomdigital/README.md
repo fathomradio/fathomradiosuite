@@ -39,7 +39,7 @@ crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-modes    catalog, RTTY, PSK, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. PSK31 and QPSK31, with their faster forms up to 500 baud, are the third. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -142,6 +142,32 @@ cargo run -p fathomdigital-cli -- send --macro reply --with call=N0CALL --with r
 ```
 
 `show` only prints the text. A field without a value stops the message. Only your own call, grid and name are saved, so one contact's details never go to the next. A macro is sent only by a `send` command.
+
+### Saving text
+
+Add `--save FILE` to `listen` or `send` to keep the text in a file on this computer. It is off unless you ask. Text is added to the end of the file as it comes, with the time in UTC and `rx` or `tx` in front of each line. Both commands can use the same file at once. A transmission that was cut short is marked.
+
+### Message form
+
+`form` writes a general message in the layout of ICS form 213 as plain text, and reads one back. It sends nothing.
+
+```bash
+cargo run -p fathomdigital-cli -- form new --to "SHELTER MANAGER" --from "NET CONTROL" --subject COTS --message "SEND 20 COTS TO THE SCHOOL." --out cots.txt
+cargo run -p fathomdigital-cli -- send --form cots.txt --output default
+cargo run -p fathomdigital-cli -- form read cots.txt
+```
+
+The date and time are filled in as UTC. `--incident` and `--approved` can be left out. The text carries a count of the message's words, and `form read` warns when the count is wrong. `form read` also takes a file that `listen --save` made without `--find`. The form does not identify your station, so send your callsign as well.
+
+### Split
+
+```bash
+cargo run -p fathomdigital-cli -- split 14.085
+cargo run -p fathomdigital-cli -- split show
+cargo run -p fathomdigital-cli -- split off
+```
+
+`split` asks `fathom-stationd` to transmit on one frequency, in MHz, and receive on the dial. It never keys the radio, and split stays on until it is turned off. It works on radios the station reaches through `rigctld`. Any other is refused. `show` gives what the station last set, so a change made on the radio's front panel is not seen.
 
 ### Packet monitor
 

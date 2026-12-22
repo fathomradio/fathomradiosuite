@@ -163,10 +163,10 @@ A phase can start before the previous one is finished when the traits it needs a
 
 Decided on 2026-12-22. Planned:
 
-- **Text capture.** Save received and sent text to a file on this computer. Off by default.
-- **Winlink position reports.** Send only a position the operator typed, only when they ask.
-- **Structured message forms.** Start with one plain, documented form.
-- **Split operation.** Transmit and receive on different frequencies through the station owner.
+- **Text capture.** Done: `--save FILE` on `listen` and `send`. Off by default.
+- **Winlink position reports.** Send only a position the operator typed, only when they ask. This waits for a Winlink client.
+- **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213.
+- **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
 - **FT contest messages and Fox/Hound.** After basic FT8 works. They need the same published description.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.

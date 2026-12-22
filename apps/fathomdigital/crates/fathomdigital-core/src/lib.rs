@@ -7,6 +7,7 @@
 
 mod audio;
 mod error;
+pub mod forms;
 pub mod macros;
 mod mode;
 mod waterfall;

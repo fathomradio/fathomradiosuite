@@ -13,18 +13,9 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/i
 
 **Acceptance.** Replay a packet capture offline with duplicate, delayed and malformed reports. Show one current marker and no network or radio output. Disconnect the TNC mid-message and preserve the pending item without replaying a transmit command. Recover an interrupted file and compare its contents. Deliver a completed digital contact to Logger twice and verify one stored contact.
 
-## Pending decisions
+## Decided additions
 
-These items are not planned work. They stay held until the maintainer decides. A mode still needs a public specification before it can enter the catalog.
-
-- Outbound logging of completed contacts to outside loggers over the widely used weak-signal decoder UDP logging protocol. Ownership is undecided. The question overlaps the logger repository's L006 to L008. Log storage and ADIF stay with the logger repository.
-- Throb and ThrobX keyboard modes, and SSTV FSKID callsign identification.
-- FT contest message formats and Fox/Hound.
-- EME Doppler tracking.
-- RX/TX text capture.
-- Winlink position reports.
-- Structured message forms.
-- Split operation.
+The [modes roadmap](modes-roadmap.md#decided-additions) lists what was decided on 2026-12-22 and what is done.
 
 ## Suite milestones
 

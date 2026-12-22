@@ -257,3 +257,110 @@ fn a_bad_request_never_reaches_the_station() {
     }
     assert_eq!(keys(&fake), 0);
 }
+
+#[test]
+fn a_form_is_sent_whole_and_saved() {
+    let dir = std::env::temp_dir().join(format!("fathomdigital-form-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).display().to_string();
+    let (file, log) = (path("form.txt"), path("log.txt"));
+    let form = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+            .arg("form")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let new = [
+        "new",
+        "--to",
+        "A",
+        "--from",
+        "B",
+        "--subject",
+        "C",
+        "--message",
+        "D E",
+        "--out",
+        &file,
+    ];
+    let out = form(&new);
+    assert!(out.status.success(), "{}", stderr(&out));
+    // The file is there now and is left alone.
+    assert!(!form(&new).status.success());
+    assert!(!form(&new[..7]).status.success());
+
+    let radio = FakeRigctld::start();
+    let (none, rigctld) = (nobody().to_string(), radio.addr().to_string());
+    let to = ["--station", &none, "--rigctld", &rigctld, "--save", &log];
+    let sent = send(&[&["--form", &file][..], &to].concat());
+    assert!(sent.status.success(), "{}", stderr(&sent));
+    let saved = std::fs::read_to_string(&log).unwrap();
+    assert!(saved.lines().all(|line| line.contains(" UTC\ttx\t")));
+    assert!(saved.ends_with("tx\tWORDS: 2\n"), "{saved}");
+
+    // What another station saves reads back as the form.
+    let heard = path("heard.txt");
+    std::fs::write(&heard, saved.replace("\ttx\t", "\trx\t")).unwrap();
+    let read = String::from_utf8(form(&["read", &heard]).stdout).unwrap();
+    assert!(
+        read.starts_with("to\tA\nfrom\tB\nsubject\tC\ndate\t"),
+        "{read}"
+    );
+    assert!(read.ends_with("message\tD E\n"), "{read}");
+
+    // Neither a form that lost a word nor two messages at once are sent.
+    let keyed = radio.state().commands.len();
+    let whole = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, whole.replace("D E", "D")).unwrap();
+    let read = String::from_utf8(form(&["read", &file]).stdout).unwrap();
+    assert!(read.contains("warning\tthe message has 1 words and was sent with 2"));
+    assert!(!send(&[&["--form", &file][..], &to].concat())
+        .status
+        .success());
+    std::fs::write(&file, whole).unwrap();
+    assert!(!send(&[&["K", "--form", &file][..], &to].concat())
+        .status
+        .success());
+    assert_eq!(radio.state().commands.len(), keyed);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn split_is_set_by_the_station_and_never_keys() {
+    let split = |addr: SocketAddr, word: &str| {
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+            .args(["split", word, "--station", &addr.to_string()])
+            .output()
+            .unwrap()
+    };
+    let (running, fake) = station(false, Duration::from_secs(5));
+    for (word, want) in [
+        ("show", "split is off, "),
+        ("14.085", "transmit 14.085000 MHz\n"),
+        ("show", "transmit 14.085000 MHz\n"),
+        ("14.085", "transmit 14.085000 MHz\n"),
+        ("off", "split is off, "),
+    ] {
+        let out = split(running.addr(), word);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(want), "{word}: {text} {}", stderr(&out));
+    }
+    assert_eq!(keys(&fake), 0);
+    assert!(stderr(&split(running.addr(), "up")).contains("not a frequency"));
+    assert!(stderr(&split(nobody(), "off")).contains("needs the station"));
+
+    // A radio that cannot do it says so.
+    let radio = FakeRigctld::start();
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        rig: fathom_rig::RigOptions {
+            backend: fathom_rig::Backend::Rigctld { addr: radio.addr() },
+            ..fathom_rig::RigOptions::default()
+        },
+        ..Config::default()
+    };
+    let running = fathom_stationd::start_with(config, None).unwrap();
+    let out = split(running.addr(), "14.085");
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+}

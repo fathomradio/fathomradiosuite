@@ -1,7 +1,7 @@
 //! `fathomdigital listen`: decode live audio, receive only.
 //!
 //! Audio comes from a sound device or from a receive stream another Fathom
-//! program offers on loopback. Nothing here opens a radio, so it cannot key
+//! program offers on loopback. `--save` keeps the text too. Nothing here opens a radio, so it cannot key
 //! one.
 
 use std::io::Write;
@@ -14,12 +14,13 @@ use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
 use fathomdigital_audio::{input_devices, open_input, output_devices, samples_for, SpscRing};
 use fathomdigital_core::SampleRate;
 
+use crate::capture::{self, Capture, Tee};
 use crate::keyboard::{io_err, Reader, MODE_USAGE};
 
 pub const USAGE: &str = "\
 usage: fathomdigital devices
-       fathomdigital listen [--input NAME] [--seconds N] [--find [rtty|psk] | MODE OPTIONS]
-       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--find [rtty|psk] | MODE OPTIONS]
+       fathomdigital listen [--input NAME] [--seconds N] [--save FILE] [--find [rtty|psk] | MODE OPTIONS]
+       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--save FILE] [--find [rtty|psk] | MODE OPTIONS]
 ";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -61,8 +62,16 @@ pub fn devices(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 
 /// `listen`: print text as it is decoded, until the source ends.
 pub fn listen(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mut reader, rest) = Reader::take(args)?;
-    hear(&mut reader, parse(&rest)?, out)
+    let (file, rest) = capture::take(args)?;
+    let (mut reader, rest) = Reader::take(&rest)?;
+    let chosen = parse(&rest)?;
+    let Some(file) = file else {
+        return hear(&mut reader, chosen, out);
+    };
+    let capture = Capture::open(&file, "rx")?;
+    let mut both = Tee { out, capture };
+    let result = hear(&mut reader, chosen, &mut both);
+    result.and(both.capture.finish())
 }
 
 /// Read a sound device or a receive stream, chosen as `listen` does.
@@ -265,6 +274,47 @@ mod tests {
         listen(&args(&["--stream", &addr]), &mut out).unwrap();
         source.join().unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "CQ DE N0CALFN31 K\n");
+    }
+
+    #[test]
+    fn heard_text_is_saved_as_well() {
+        let offer = StreamOffer::new(Payload::Audio, 12_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let addr = server.local_addr().to_string();
+        let source = thread::spawn(move || {
+            assert!(server.wait_for_clients(1, Duration::from_secs(5)));
+            for (n, values) in signal("CQ DE N0CALL\r\nFN31 K").chunks(1200).enumerate() {
+                server
+                    .publish(Block {
+                        epoch: 1,
+                        start_sample: n as u64 * 1200,
+                        center_hz: None,
+                        utc_ns: None,
+                        gain_db: None,
+                        clipped: 0,
+                        discontinuity: n == 0,
+                        payload: Payload::Audio,
+                        values: values.to_vec(),
+                    })
+                    .unwrap();
+                thread::sleep(Duration::from_millis(2));
+            }
+            server.end("done");
+            server.drain(Duration::from_secs(5));
+        });
+        let file = std::env::temp_dir().join(format!("fathomdigital-rx-{}", std::process::id()));
+        let name = file.display().to_string();
+        let mut out = Vec::new();
+        listen(&args(&["--stream", &addr, "--save", &name]), &mut out).unwrap();
+        source.join().unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let text: Vec<_> = saved
+            .lines()
+            .map(|l| l.split_once(" UTC\t").unwrap().1)
+            .collect();
+        assert_eq!(text, ["rx\tCQ DE N0CALL", "rx\tFN31 K"]);
+        assert!(String::from_utf8(out).unwrap().contains("CQ DE N0CALL"));
     }
 
     #[test]
