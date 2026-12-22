@@ -706,6 +706,12 @@ mod tests {
         // phases, and 16 s of audio so several seconds of noise follow the
         // message. One letter is under 1% of a row, so a row moves only
         // when the decoder does.
+        // `FATHOM_BENCH_SHIFT` gives other noise, speeds and fades, to check
+        // that a change is not fitted to these.
+        let shift: u64 = std::env::var("FATHOM_BENCH_SHIFT")
+            .ok()
+            .and_then(|shift| shift.parse().ok())
+            .unwrap_or(0);
         const RATE: u32 = 8000;
         const SECONDS: f32 = 16.0;
         const WIDE_CALLS: [&str; 6] = ["W1AMXY", "K8AXLR", "N7AMQX", "K6AXSS", "W8IXAA", "K1ABC"];
@@ -743,41 +749,65 @@ mod tests {
             ("straight +3", 3.0, Fist::Straight, 1.0, 0.0, 0.0),
             ("machine 0 dB", 0.0, Fist::Machine, 1.0, 0.0, 0.0),
         ];
-        let (mut all_errors, mut all_chars, mut all_elapsed, mut all_audio) = (0, 0, 0.0, 0.0);
-        for (name, snr, fist, spacing, qsb_hz, depth) in cases {
-            let (mut errors, mut chars) = (0, 0);
+        let row = |(name, snr, fist, spacing, qsb_hz, depth): (&str, f32, Fist, f32, f32, f32)| {
+            let (mut errors, mut chars, mut seconds) = (0, 0, 0.0);
             for (i, call) in WIDE_CALLS.iter().enumerate() {
                 for phase in 0..2u64 {
                     let message = format!("CQ DE {call} {call} K");
                     let expected = message.replace(' ', "");
-                    let seed = 1 + i as u64 * 2 + phase;
-                    let mut station =
-                        Station::new(&message, 750.0, 24.0 + i as f32, snr_500(snr, RATE));
+                    let seed = 1 + i as u64 * 2 + phase + shift;
+                    let step = (i as u64 + shift / 100) % 6;
+                    let wpm = 24.0 + step as f32 + (shift % 7) as f32 * 0.3;
+                    let mut station = Station::new(&message, 750.0, wpm, snr_500(snr, RATE));
                     station.seed = seed;
                     station.fist = fist;
                     station.spacing = spacing;
                     station.qsb_hz = qsb_hz;
                     station.qsb_depth = depth;
-                    station.qsb_phase = phase as f32 * std::f32::consts::PI;
+                    station.qsb_phase =
+                        phase as f32 * std::f32::consts::PI + (shift % 5) as f32 * 0.7;
                     let audio = render_audio(&[station], RATE, SECONDS, 0.02, seed + 80);
                     let (copy, elapsed) = monitor_copy(&audio, RATE);
                     errors += levenshtein(&expected, &copy.replace(' ', ""));
                     chars += expected.len();
-                    all_elapsed += elapsed;
-                    all_audio += SECONDS;
+                    seconds += elapsed;
                     if std::env::var_os("FATHOM_BENCH_COPY").is_some() {
                         println!("  {name} {call} phase {phase}: {copy:?}");
                     }
                 }
             }
             println!("{name}: CER {:.1}%", 100.0 * errors as f32 / chars as f32);
-            all_errors += errors;
-            all_chars += chars;
-        }
+            (errors, chars, seconds)
+        };
+        // The rows are independent, so they share the processors. The time is
+        // then only a rough guide; `live_monitor_accuracy` measures it alone.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let totals: Vec<(usize, usize, f32)> = std::thread::scope(|scope| {
+            let work = || {
+                let mut done = Vec::new();
+                loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(case) = cases.get(at) else {
+                        return done;
+                    };
+                    done.push(row(*case));
+                }
+            };
+            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().unwrap())
+                .collect()
+        });
+        let errors: usize = totals.iter().map(|total| total.0).sum();
+        let chars: usize = totals.iter().map(|total| total.1).sum();
+        let seconds: f32 = totals.iter().map(|total| total.2).sum();
+        let audio = SECONDS * (cases.len() * WIDE_CALLS.len() * 2) as f32;
         println!(
             "all: CER {:.2}% wall/audio {:.2}%",
-            100.0 * all_errors as f32 / all_chars as f32,
-            100.0 * all_elapsed / all_audio
+            100.0 * errors as f32 / chars as f32,
+            100.0 * seconds / audio
         );
     }
 

@@ -344,6 +344,13 @@ fn mended_rescue(
 /// fade measures about 1.8. A fade can bend a clean-looking copy (NQ7X read
 /// as NZ7X), so the rescues get a look.
 const FADE_SWING: f32 = 1.5;
+/// Points a perfect fit to the keying adds to a reading of a faded signal.
+/// Finding a call is worth 90. See `live_monitor_wide` in `bench.rs`.
+const FIT_WEIGHT: f32 = 300.0;
+/// How far around a sample its mark and space levels are taken from.
+const FIT_REACH_SEC: f32 = 0.35;
+/// What an average mark a factor of e from its proper length costs the fit.
+const UNTIDY_COST: f32 = 1.5;
 
 /// A silence this many dits long inside a short copy is a fade, not a pause.
 const HOLE_DITS: f32 = 14.0;
@@ -948,7 +955,17 @@ pub fn decode_envelope_at(
             || (!has_call(&text) && !clean_text)
             || hole);
     let faded = !long_clean && !practice && fade_swing(&blanked, rate_hz) > FADE_SWING;
+    // The words in a reading say little about a faded one: a wrong letter
+    // often spells more. There, how well it fits the keying counts as well.
+    let merit = |score: i32, bits: &[bool]| {
+        if faded {
+            score + (FIT_WEIGHT * keying_fit(&blanked, bits, rate_hz)) as i32
+        } else {
+            score
+        }
+    };
     if shaky || faded {
+        hard_score = merit(hard_score, &snr_bits);
         // A fade the peak tracker cannot follow leaves the weak half of the
         // copy under the threshold. Level by the loudest nearby element and
         // slice again; keep it only when it reads better.
@@ -956,7 +973,7 @@ pub fn decode_envelope_at(
         let level_bits = binarize_window(&level, window);
         let level_runs = bits_to_runs(&level_bits);
         let (t2, c2, w2, conf2) = decode_runs(&level_runs, rate_hz, speed);
-        let s2 = copy_score(&t2, conf2);
+        let s2 = merit(copy_score(&t2, conf2), &level_bits);
         if s2 > hard_score {
             hard_score = s2;
             text = t2;
@@ -973,8 +990,9 @@ pub fn decode_envelope_at(
     if shaky || faded {
         if let Some(soft) = mended_rescue(&runs, &bits_for_mend, rate_hz, speed) {
             // Mending is a guess; it may only win with a call in hand.
-            if soft.score > hard_score && has_call(&soft.text) {
-                hard_score = soft.score;
+            let score = merit(soft.score, &soft.bits);
+            if score > hard_score && has_call(&soft.text) {
+                hard_score = score;
                 text = soft.text;
                 chars = soft.chars;
                 wpm = soft.wpm;
@@ -985,8 +1003,9 @@ pub fn decode_envelope_at(
         if let Some(soft) =
             soft_rescue(&flat, rate_hz, speed.center().unwrap_or(wpm), speed).filter(|_| !fade_only)
         {
-            if soft.score > hard_score {
-                hard_score = soft.score;
+            let score = merit(soft.score, &soft.bits);
+            if score > hard_score {
+                hard_score = score;
                 text = soft.text;
                 chars = soft.chars;
                 wpm = soft.wpm;
@@ -1012,11 +1031,14 @@ pub fn decode_envelope_at(
                 .filter_map(|w| segment_read(&blanked, rate_hz, 1.2 / w))
                 .collect();
             fitted.sort_by(|a, b| a.1.total_cmp(&b.1));
-            let fitted = fitted.into_iter().max_by_key(|(soft, _)| soft.score);
+            let fitted = fitted
+                .into_iter()
+                .max_by_key(|(soft, _)| merit(soft.score, &soft.bits));
             {
                 if let Some((soft, _)) = fitted {
-                    if soft.score > hard_score {
-                        hard_score = soft.score;
+                    let score = merit(soft.score, &soft.bits);
+                    if score > hard_score {
+                        hard_score = score;
                         text = soft.text;
                         chars = soft.chars;
                         wpm = soft.wpm;
@@ -1029,7 +1051,7 @@ pub fn decode_envelope_at(
         if let Some(soft) =
             viterbi_rescue(&flat, rate_hz, speed.center().unwrap_or(wpm)).filter(|_| !fade_only)
         {
-            if soft.score > hard_score {
+            if merit(soft.score, &soft.bits) > hard_score {
                 text = soft.text;
                 chars = soft.chars;
                 wpm = soft.wpm;
@@ -1213,6 +1235,63 @@ fn has_call(text: &str) -> bool {
     extract_sending_calls(text)
         .iter()
         .any(|call| is_plausible_callsign(call))
+}
+
+/// How well `bits` explains the envelope, about 1 at best: the share of the
+/// change in level that keying between the nearby mark and space levels
+/// accounts for, less how far the marks are from one and three dits.
+///
+/// Slicing at a threshold always explains the level well, noise included, so
+/// neither half is worth much without the other.
+fn keying_fit(env: &[f32], bits: &[bool], rate_hz: f32) -> f32 {
+    let n = env.len().min(bits.len());
+    let mut marks: Vec<f32> = bits_to_runs(&bits[..n])
+        .iter()
+        .filter(|(mark, _)| *mark)
+        .map(|(_, len)| *len as f32)
+        .collect();
+    if marks.len() < 4 {
+        return 0.0;
+    }
+
+    // Running totals and counts of the samples keyed one way.
+    let totals = |keyed: bool| {
+        let mut sums = Vec::with_capacity(n + 1);
+        let (mut total, mut count) = (0.0f64, 0.0f64);
+        sums.push((total, count));
+        for (value, bit) in env.iter().zip(&bits[..n]) {
+            if *bit == keyed {
+                total += f64::from(*value);
+                count += 1.0;
+            }
+            sums.push((total, count));
+        }
+        sums
+    };
+    let (down, up) = (totals(true), totals(false));
+    let reach = (FIT_REACH_SEC * rate_hz) as usize;
+    let mean = env[..n].iter().map(|v| f64::from(*v)).sum::<f64>() / n as f64;
+    let (mut unexplained, mut all) = (0.0, f64::MIN_POSITIVE);
+    for i in 0..n {
+        let sums = if bits[i] { &down } else { &up };
+        // The sample itself is in this stretch, so it is never empty.
+        let (from, to) = (sums[i.saturating_sub(reach)], sums[(i + reach + 1).min(n)]);
+        let level = (to.0 - from.0) / (to.1 - from.1);
+        unexplained += (f64::from(env[i]) - level).powi(2);
+        all += (f64::from(env[i]) - mean).powi(2);
+    }
+
+    marks.sort_unstable_by(f32::total_cmp);
+    let short = marks[marks.len() / 4];
+    let off = |dit: f32| {
+        let one = |len: &f32| (len / dit).ln().abs().min((len / dit / 3.0).ln().abs());
+        marks.iter().map(one).sum::<f32>() / marks.len() as f32
+    };
+    // From 0.6 to 1.9 of a short mark, 3% apart.
+    let untidy = (0..40)
+        .map(|step| off(short * 0.6 * 1.03f32.powi(step)))
+        .fold(f32::MAX, f32::min);
+    (1.0 - unexplained / all) as f32 - UNTIDY_COST * untidy
 }
 
 /// Prefer a short exchange that contains a call over a longer string of noise.
@@ -1917,6 +1996,38 @@ fn fit_levels(bins: &[f32]) -> Option<((f32, f32), (f32, f32))> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_right_keying_fits_a_fading_signal_best() {
+        // Dits and dahs whose level falls to a quarter and comes back.
+        let rate = 200.0;
+        let keyed: Vec<bool> = [1, 3, 1, 1, 3, 3, 1, 3, 1, 1, 1, 3]
+            .iter()
+            .flat_map(|dits| [(true, dits * 10), (false, 10)])
+            .flat_map(|(mark, len)| std::iter::repeat_n(mark, len))
+            .collect();
+        let n = keyed.len() as f32;
+        let env: Vec<f32> = keyed
+            .iter()
+            .enumerate()
+            .map(|(i, mark)| {
+                let fade = 0.625 + 0.375 * (i as f32 / n * std::f32::consts::TAU).cos();
+                let noise = 0.03 * ((i * 7919 % 101) as f32 / 101.0);
+                noise + if *mark { fade } else { 0.02 }
+            })
+            .collect();
+        let right = keying_fit(&env, &keyed, rate);
+        assert!(right > 0.85, "{right}");
+        // One threshold for the whole signal loses the marks in the fade.
+        let fixed: Vec<bool> = env.iter().map(|level| *level > 0.5).collect();
+        let wrong = keying_fit(&env, &fixed, rate);
+        assert!(wrong < right - 0.2, "{wrong} {right}");
+        // Marks chopped up by noise fit the level but not the timing.
+        let chopped: Vec<bool> = (0..keyed.len()).map(|i| keyed[i] && i % 7 != 0).collect();
+        assert!(keying_fit(&env, &chopped, rate) < right - 0.1);
+        assert_eq!(keying_fit(&env, &vec![false; env.len()], rate), 0.0);
+        assert_eq!(keying_fit(&[], &[], rate), 0.0);
+    }
 
     #[test]
     fn perfect_square_envelope_roundtrips() {
