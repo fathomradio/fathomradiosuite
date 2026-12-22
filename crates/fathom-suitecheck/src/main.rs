@@ -4,7 +4,8 @@
 //! a Markdown report.
 //!
 //! ```text
-//! fathom-suitecheck [--logger BIN] [--cw BIN] [--modem BIN] [--note NAME=VALUE]...
+//! fathom-suitecheck [--logger BIN] [--cw BIN] [--modem BIN]
+//!                   [--digital BIN] [--note NAME=VALUE]...
 //! fathom-suitecheck hold-key --station ADDR
 //! ```
 
@@ -21,6 +22,7 @@ a CAT disconnect. Nothing touches a real radio.
   --logger BIN         Also run the fathomlogger binary
   --cw BIN             Also run the FathomCW listener (fathom)
   --modem BIN          Also run the fathommodem binary
+  --digital BIN        Also run the FathomDigital command line
   --note NAME=VALUE    Add a line to the report header (revisions, OS)
   --help
 
@@ -73,6 +75,7 @@ fn main() -> ExitCode {
         logger: value(&args, "--logger").map(PathBuf::from),
         cw: value(&args, "--cw").map(PathBuf::from),
         modem: value(&args, "--modem").map(PathBuf::from),
+        digital: value(&args, "--digital").map(PathBuf::from),
     };
     apps::run(&bins, &mut report);
     print!("{}", report.markdown());

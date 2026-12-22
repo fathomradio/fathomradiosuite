@@ -39,6 +39,9 @@ use fathom_rig::Ptt;
 /// How long to wait for the station to answer one lease message.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Events read each time a keyed lease is checked.
+const MAX_EVENTS_PER_CHECK: usize = 64;
+
 /// The station's default loopback address, `127.0.0.1:7311`.
 #[must_use]
 pub fn default_addr() -> SocketAddr {
@@ -202,6 +205,27 @@ impl Ptt for LeasePtt {
 
     fn describe(&self) -> String {
         format!("station lease {} for {}", self.lease, self.client)
+    }
+
+    /// False once the station has unkeyed or ended this lease, or is gone.
+    fn still_keyed(&mut self) -> bool {
+        // Bounded, so a busy bus cannot hold up an unkey.
+        for _ in 0..MAX_EVENTS_PER_CHECK {
+            match self.session.recv_timeout(Duration::from_millis(1)) {
+                Ok(None) => return true,
+                Ok(Some(
+                    SuiteEvent::PttReleased { client, lease, .. }
+                    | SuiteEvent::PttState {
+                        client,
+                        lease,
+                        keyed: false,
+                    },
+                )) if client == self.client && lease == self.lease => return false,
+                Ok(Some(_)) => {}
+                Err(_) => return false,
+            }
+        }
+        true
     }
 }
 

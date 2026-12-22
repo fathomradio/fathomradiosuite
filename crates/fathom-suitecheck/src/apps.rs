@@ -4,8 +4,7 @@
 //!
 //! FathomLogger and FathomCW find the station only on its default address,
 //! so these scenarios listen on `127.0.0.1:7311` and are skipped when that
-//! port is in use. FathomModem is told the address. FathomDigital has no
-//! binary that opens the station yet.
+//! port is in use. FathomModem and FathomDigital are told the address.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -30,6 +29,8 @@ pub struct Binaries {
     pub cw: Option<PathBuf>,
     /// `fathommodem`.
     pub modem: Option<PathBuf>,
+    /// `fathomdigital-cli`.
+    pub digital: Option<PathBuf>,
 }
 
 fn default_station() -> SocketAddr {
@@ -80,10 +81,125 @@ pub fn run(bins: &Binaries, report: &mut Report) {
             );
         }
     }
-    report.skip(
-        "Digital",
-        "no FathomDigital binary opens the station yet; its transmit_switch is covered by its own tests",
-    );
+    let scenarios: [(&str, Scenario); 4] = [
+        ("Digital keys through the station lease", digital_lease),
+        ("Digital send refused in passive receive", digital_passive),
+        ("Digital send refused with no station", digital_no_station),
+        ("Digital interrupted while keyed", digital_interrupted),
+    ];
+    for (name, scenario) in scenarios {
+        match &bins.digital {
+            None => report.skip(name, "no --digital binary"),
+            Some(bin) => report.record(name, scenario(bin)),
+        }
+    }
+}
+
+/// A check of one app binary.
+type Scenario = fn(&Path) -> Checked;
+
+/// `fathomdigital send` with no sound device.
+fn digital_send(bin: &Path, text: &str, station: SocketAddr, more: &[&str]) -> Command {
+    let mut command = Command::new(bin);
+    command
+        .args(["send", text, "--output", "none", "--station"])
+        .arg(station.to_string())
+        .args(more)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+fn finish(command: &mut Command) -> Result<(bool, String), String> {
+    let out = command.output().map_err(|e| format!("start: {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok((out.status.success(), text.trim().replace('\n', "; ")))
+}
+
+fn sets(fake: &FakeRigctld) -> Vec<String> {
+    ptt_commands(fake)
+        .into_iter()
+        .filter(|c| c.starts_with("T ") && c != "T 0")
+        .collect()
+}
+
+/// `fathomdigital send` keys once through the station and unkeys.
+///
+/// # Errors
+///
+/// What failed.
+pub fn digital_lease(bin: &Path) -> Checked {
+    let fake = FakeRigctld::start();
+    let running = station(&fake, true, Duration::from_secs(20)).map_err(|e| e.to_string())?;
+    let (ok, text) = finish(&mut digital_send(bin, "N0CALL", running.addr(), &[]))?;
+    let unkeyed = wait_until(Duration::from_secs(3), || !fake.state().ptt).is_some();
+    let keys = sets(&fake);
+    if !ok || !unkeyed || keys.len() != 1 {
+        return Err(format!("{text}; keyed {keys:?}; unkeyed {unkeyed}"));
+    }
+    Ok(vec![text, format!("keyed once with {}", keys[0])])
+}
+
+/// A passive station refuses, and the rigctld named beside it is not keyed.
+///
+/// # Errors
+///
+/// What failed.
+pub fn digital_passive(bin: &Path) -> Checked {
+    let (fake, other) = (FakeRigctld::start(), FakeRigctld::start());
+    let running = station(&fake, false, Duration::from_secs(20)).map_err(|e| e.to_string())?;
+    let named = other.addr().to_string();
+    let mut command = digital_send(bin, "N0CALL", running.addr(), &["--rigctld", &named]);
+    let (ok, text) = finish(&mut command)?;
+    let ptt = [ptt_commands(&fake), ptt_commands(&other)].concat();
+    if ok || !ptt.is_empty() {
+        return Err(format!("not refused: {text}; {ptt:?}"));
+    }
+    Ok(vec![text])
+}
+
+/// With no station and no named rigctld there is no transmitter.
+///
+/// # Errors
+///
+/// What failed.
+pub fn digital_no_station(bin: &Path) -> Checked {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let addr = free.local_addr().map_err(|e| e.to_string())?;
+    drop(free);
+    let (ok, text) = finish(&mut digital_send(bin, "N0CALL", addr, &[]))?;
+    if ok || !text.contains("no transmitter") {
+        return Err(format!("not refused: {text}"));
+    }
+    Ok(vec![text])
+}
+
+/// SIGTERM while keyed unkeys the radio, long before the message would end.
+///
+/// # Errors
+///
+/// What failed.
+pub fn digital_interrupted(bin: &Path) -> Checked {
+    let fake = FakeRigctld::start();
+    let running = station(&fake, true, Duration::from_secs(60)).map_err(|e| e.to_string())?;
+    let text = "N0CALL ".repeat(20);
+    let mut child = digital_send(bin, &text, running.addr(), &[])
+        .spawn()
+        .map_err(|e| format!("start {}: {e}", bin.display()))?;
+    let keyed = wait_until(Duration::from_secs(10), || fake.state().ptt);
+    let asked = Instant::now();
+    stop(&mut child);
+    let unkeyed = wait_until(Duration::from_secs(5), || !fake.state().ptt);
+    match (keyed, unkeyed) {
+        (Some(_), Some(_)) => Ok(vec![format!(
+            "ended and unkeyed {} ms after SIGTERM",
+            asked.elapsed().as_millis()
+        )]),
+        (None, _) => Err("the radio was never keyed".into()),
+        (Some(_), None) => Err("the radio stayed keyed".into()),
+    }
 }
 
 fn output(bin: &Path, args: &[&str]) -> Result<String, String> {

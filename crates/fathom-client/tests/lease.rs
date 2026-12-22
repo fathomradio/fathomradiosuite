@@ -199,3 +199,45 @@ fn keying_renews_a_lease_that_ran_out() {
     );
     assert!(cw.is_ok());
 }
+
+/// Long enough that only the station can have ended the key.
+const LONG: Duration = Duration::from_secs(60);
+
+#[test]
+fn a_key_the_station_ends_is_noticed() {
+    let fake = FakePtt::new();
+    let running = fathom_stationd::start_with(
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            passive_rx: false,
+            max_key: Duration::from_millis(400),
+            ..Config::default()
+        },
+        Some(Box::new(fake.clone())),
+    )
+    .unwrap();
+    let me = who(SuitePeer::FathomModem, "modem");
+    let lease = LeasePtt::request(running.addr(), &me, LONG).unwrap();
+    let switch = PttSwitch::new(Box::new(lease), LONG).unwrap();
+
+    // The station's own watchdog.
+    let guard = switch.key().unwrap();
+    assert!(guard.holds());
+    wait_until(|| !guard.holds());
+    drop(guard);
+    assert_eq!((switch.ended_by_others(), switch.watchdog_trips()), (1, 0));
+
+    // The next key takes a new lease, and an ordinary unkey is not counted.
+    let guard = switch.key().unwrap();
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(guard.holds());
+    guard.release().unwrap();
+    assert_eq!(switch.ended_by_others(), 1);
+
+    // The station goes away while the radio is keyed.
+    let guard = switch.key().unwrap();
+    drop(running);
+    wait_until(|| !guard.holds());
+    assert_eq!(switch.ended_by_others(), 2);
+    assert!(!fake.is_keyed());
+}

@@ -22,6 +22,13 @@ pub trait Ptt: Send {
 
     /// What this is, for messages.
     fn describe(&self) -> String;
+
+    /// Whether the transmitter is still keyed for this app, asked a few times
+    /// a second while it should be. Answer from what is already known, within
+    /// a few milliseconds. The default is for a radio nobody else unkeys.
+    fn still_keyed(&mut self) -> bool {
+        true
+    }
 }
 
 /// No keying: the radio keys itself from the audio, or the operator keys it.
@@ -119,6 +126,8 @@ impl Ptt for FakePtt {
 }
 
 const RELEASE_TRIES: u32 = 3;
+/// How often a keyed transmitter is asked whether it still is.
+const KEYED_CHECK: Duration = Duration::from_millis(100);
 
 struct Watch {
     deadline: Option<Instant>,
@@ -130,6 +139,7 @@ struct Inner {
     keyed: AtomicBool,
     generation: AtomicU64,
     trips: AtomicU64,
+    ended: AtomicU64,
     max_key: Duration,
     watch: Mutex<Watch>,
     wake: Condvar,
@@ -152,6 +162,20 @@ impl Inner {
         }
         self.keyed.store(false, Ordering::SeqCst);
         result
+    }
+
+    /// Notice a key that something else ended. A busy transmitter is asked
+    /// next time.
+    fn check_keyed(&self) {
+        let mut ptt = match self.ptt.try_lock() {
+            Ok(ptt) => ptt,
+            Err(TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        if self.keyed.load(Ordering::SeqCst) && !ptt.still_keyed() {
+            self.ended.fetch_add(1, Ordering::SeqCst);
+            let _ = self.release(ptt.as_mut());
+        }
     }
 
     fn release_urgently(&self) {
@@ -211,6 +235,7 @@ impl PttSwitch {
             keyed: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             trips: AtomicU64::new(0),
+            ended: AtomicU64::new(0),
             max_key,
             watch: Mutex::new(Watch {
                 deadline: None,
@@ -276,6 +301,13 @@ impl PttSwitch {
     #[must_use]
     pub fn watchdog_trips(&self) -> u64 {
         self.inner.trips.load(Ordering::SeqCst)
+    }
+
+    /// Keys something else ended first, such as the station.
+    /// [`is_keyed`](Self::is_keyed) turns false within about 100 ms of one.
+    #[must_use]
+    pub fn ended_by_others(&self) -> u64 {
+        self.inner.ended.load(Ordering::SeqCst)
     }
 
     /// What keys the radio.
@@ -350,11 +382,17 @@ fn watchdog(inner: &Inner) {
             Some(at) => {
                 let now = Instant::now();
                 if now < at {
-                    watch = inner
+                    let (held, wait) = inner
                         .wake
-                        .wait_timeout(watch, at - now)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0;
+                        .wait_timeout(watch, KEYED_CHECK.min(at - now))
+                        .unwrap_or_else(PoisonError::into_inner);
+                    watch = held;
+                    if wait.timed_out() && !watch.stop {
+                        // Keying takes the transmitter's lock before this one.
+                        drop(watch);
+                        inner.check_keyed();
+                        watch = lock(&inner.watch);
+                    }
                     continue;
                 }
                 watch.deadline = None;
@@ -390,6 +428,47 @@ mod tests {
         let (_switch, fake) = switch(Duration::from_secs(5));
         assert_eq!(fake.log().len(), 1);
         assert!(!fake.is_keyed());
+    }
+
+    #[test]
+    fn a_key_ended_elsewhere_is_noticed_and_the_next_one_works() {
+        struct Shared(FakePtt, Arc<AtomicBool>);
+        impl Ptt for Shared {
+            fn set(&mut self, on: bool) -> io::Result<()> {
+                self.0.set(on)
+            }
+            fn describe(&self) -> String {
+                "shared".into()
+            }
+            fn still_keyed(&mut self) -> bool {
+                !self.1.load(Ordering::SeqCst)
+            }
+        }
+        let _serial = serial();
+        let (fake, ended) = (FakePtt::new(), Arc::new(AtomicBool::new(false)));
+        let shared = Shared(fake.clone(), Arc::clone(&ended));
+        let switched = PttSwitch::new(Box::new(shared), Duration::from_secs(20)).unwrap();
+        let guard = switched.key().unwrap();
+        thread::sleep(KEYED_CHECK * 3);
+        assert!(guard.holds());
+        ended.store(true, Ordering::SeqCst);
+        let since = Instant::now();
+        while guard.holds() {
+            assert!(since.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!fake.is_keyed());
+        assert_eq!(
+            (switched.ended_by_others(), switched.watchdog_trips()),
+            (1, 0)
+        );
+        drop(guard);
+
+        ended.store(false, Ordering::SeqCst);
+        let guard = switched.key().unwrap();
+        thread::sleep(KEYED_CHECK * 3);
+        assert!(guard.holds());
+        assert_eq!(switched.ended_by_others(), 1);
     }
 
     #[test]

@@ -17,7 +17,7 @@ Foundation commit `a100b5e8cf53a58c114fe10ba254b2f31008754c`, once the app PRs b
 | --- | --- | --- | --- |
 | FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. |
 | FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
-| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-stationd` (tests) | 1.97.0 | Transmit keys through the station lease when it answers, otherwise through a loopback rigctld. No transmit path is wired yet. |
+| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 
 Apps that pin a different commit are not checked against this table.
@@ -33,7 +33,7 @@ Run on Linux x86_64 (Ubuntu 24.04.5, Hamlib 4.5.5) on 2026-12-18. The radio was 
 | FathomModem `serve --ptt station` | Lease 1 granted. A KISS frame on `8302` gave `ptt_state` keyed, then unkeyed | Refused: `station at 127.0.0.1:7311: Connection refused` |
 | FathomModem `serve --ptt rigctld` | Refused: the station owns the radio, use `--ptt station` | Serves `8300`–`8303` and keys through rigctld |
 | FathomModem `rig-status` against rigctld | A rigctld trace shows `get_freq` and `get_mode` only; no PTT set or query | Same |
-| FathomDigital | No binary opens the station yet. `transmit_switch` is tested against an in-process `fathom-stationd`. | Same tests cover the rigctld fallback and the no-transmitter error |
+| FathomDigital | Not part of that run. The [suite check](#suite-check) covers `send` since 2026-12-22 | `send` refuses unless a loopback rigctld is named |
 
 The station ran passive (no `--arm-tx`) for the CW run, and armed with a 20 s watchdog and the dummy rigctld for the Logger and Modem runs.
 
@@ -47,10 +47,12 @@ With sibling checkouts and default Cargo target directories, run from `fathom/`.
 (cd ../fathomlogger && cargo build -p fathomlogger-cli)
 (cd ../fathomcw && cargo build -p fathom-server --release)
 (cd ../fathommodem && cargo build -p fathommodem --release)
+(cd ../fathomdigital && cargo build -p fathomdigital-cli)
 cargo run -p fathom-suitecheck -- \
   --logger ../fathomlogger/target/debug/fathomlogger \
   --cw ../fathomcw/target/release/fathom \
-  --modem ../fathommodem/target/release/fathommodem
+  --modem ../fathommodem/target/release/fathommodem \
+  --digital ../fathomdigital/target/debug/fathomdigital-cli
 ```
 
 Run this check separately from the Modem workspace tests, which need the default station port free.
@@ -73,6 +75,9 @@ Leave out an app path to skip that app. FathomLogger and FathomCW find the stati
 | Modem keys through the station lease | A KISS frame keys and then unkeys the radio through `--ptt station` |
 | Modem `--ptt rigctld` refused | It is refused while a station runs, and sends no PTT command |
 | Modem `--ptt station` with no station | It stops with an error |
+| Digital keys through the station lease | `send` keys once and unkeys |
+| Digital refused | A passive station refuses `send`, and a `rigctld` named beside it is not keyed. With no station and none named, there is no transmitter |
+| Digital interrupted while keyed | SIGTERM during a long message unkeys |
 
 Run on Linux x86_64 on 2026-12-18 against the station from this branch, with FathomLogger `b6c6d4e`, FathomCW `07657a7`, and FathomModem `d978c98`. Those apps pin `fathom` at `545e561`. All twelve scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 141 ms. A stalled radio delayed a new client's welcome by 0 ms, and the radio was unkeyed 2.3 s after it answered again.
 

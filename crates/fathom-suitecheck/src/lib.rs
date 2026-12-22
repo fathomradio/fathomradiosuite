@@ -8,8 +8,8 @@
 //! here opens a serial port, a sound card or a real rigctld, and nothing
 //! keys a real transmitter.
 //!
-//! The app scenarios in [`apps`] run the FathomLogger, FathomCW and
-//! FathomModem binaries against the same fake when their paths are given.
+//! The app scenarios in [`apps`] run the FathomLogger, FathomCW,
+//! FathomModem and FathomDigital binaries against the same fake when their paths are given.
 
 pub mod apps;
 pub mod report;
