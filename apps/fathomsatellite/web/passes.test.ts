@@ -1,17 +1,17 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { clock, compass, describePass, findPass, mapItems, passKey, skyPoint, span, upcoming, type Pass } from "./passes.ts"
+import { clock, compass, daylight, describePass, findPass, mapItems, passKey, skyPoint, span, upcoming, type Pass } from "./passes.ts"
 import { DEFAULTS, parseSettings } from "./settings.ts"
 
 const pass = (over: Partial<Pass> = {}): Pass => ({
   satellite: 25544, name: "ISS (ZARYA)", start: 1000, upAtStart: false, startAzimuth: 222, end: 1600, upAtEnd: false,
   endAzimuth: 59, peak: 1300, peakAzimuth: 140, peakElevation: 49, peakLat: 38, peakLon: -70, footprintKm: 2200,
-  sky: [[1000, 222, 0], [1300, 140, 49], [1600, 59, 0]], track: [[20, -90], [38, -70], [50, -40]], ...over,
+  sky: [[1000, 222, 0], [1300, 140, 49], [1600, 59, 0]], track: [[20, -90], [38, -70], [50, -40]], byEye: [], ...over,
 })
 
 test("settings survive a round trip and bad ones fall back", () => {
   const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true, downlinks: { 25544: 145_800_000 }, remindMin: 5,
-    call: "N0CALL", partners: [{ call: "K1ABC", grid: "FN31aa", heightM: 10, minElevation: 5, notes: "FM", active: false }], minShared: 2, pick: "only" as const, stay: true }
+    call: "N0CALL", partners: [{ call: "K1ABC", grid: "FN31aa", heightM: 10, minElevation: 5, notes: "FM", active: false }], minShared: 2, pick: "only" as const, stay: true, twilight: 12, onlyByEye: true }
   assert.deepEqual(parseSettings(JSON.stringify(mine)), mine)
   for (const bad of [null, "", "nonsense", "[]", "null", "7"]) assert.deepEqual(parseSettings(bad), DEFAULTS)
   const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1,"downlinks":{"1":5,"x":145800000,"2":"3"},"remindMin":999,"partners":[{"call":"x"}],"pick":"best"}')
@@ -45,6 +45,10 @@ test("times and directions read plainly", () => {
   assert.match(describePass(pass({ upAtEnd: true }), 1200, false), /up now.*still up when the search ends/)
 })
 
+test("the sun's height names the light", () => {
+  assert.deepEqual([10, -0.5, -1, -7, -13, -20].map(daylight), ["Daylight", "Daylight", "Civil twilight", "Nautical twilight", "Astronomical twilight", "Night"])
+})
+
 test("the sky chart has north up and the zenith in the middle", () => {
   const near = (a: [number, number], b: [number, number]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]!) < 1e-9))
   near(skyPoint(0, 0), [0, -1])
@@ -55,7 +59,7 @@ test("the sky chart has north up and the zenith in the middle", () => {
 })
 
 test("map items are marked as predictions", () => {
-  const at = { utc: 1200, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11 }
+  const at = { utc: 1200, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11, sunlight: "full" as const, sunElevation: 12 }
   const items = mapItems(pass(), [{ id: 25544, name: "ISS (ZARYA)", at }])
   assert.equal(items.length, 2)
   assert.ok(items.every(i => i.predicted && i.layer === "satellite"))

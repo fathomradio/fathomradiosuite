@@ -25,12 +25,16 @@ export interface Settings {
   pick: Pick
   /** Stay with a satellite the operator chose after it sets. */
   stay: boolean
+  /** How far below the horizon the sun must be to see a satellite, degrees. */
+  twilight: number
+  onlyByEye: boolean
 }
 
 export const DEFAULTS: Settings = {
   grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
+  twilight: 6, onlyByEye: false,
 }
 
 /** Downlinks a person may enter. */
@@ -66,5 +70,7 @@ export function parseSettings(text: string | null): Settings {
     minShared: within(v.minShared, 0, 30, DEFAULTS.minShared),
     pick: v.pick === "first" || v.pick === "only" ? v.pick : "next",
     stay: v.stay === true,
+    twilight: within(v.twilight, 0, 18, DEFAULTS.twilight),
+    onlyByEye: v.onlyByEye === true,
   }
 }

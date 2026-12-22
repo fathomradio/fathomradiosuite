@@ -19,6 +19,9 @@ export function SkyChart({ pass, now, local }: { pass: Pass; now: Position | nul
         <text x={0.03} y={-1 / 3 + 0.08} fontSize={0.08} fill="var(--color-muted)">60°</text>
         <text x={0.03} y={-2 / 3 + 0.08} fontSize={0.08} fill="var(--color-muted)">30°</text>
         <polyline points={line} fill="none" stroke="var(--color-amber)" strokeWidth={0.025} />
+        {pass.byEye.map(([from, to]) => (
+          <polyline key={from} points={pass.sky.filter(([t]) => t >= from && t <= to).map(([, az, el]) => skyPoint(az, el).map(v => v.toFixed(4)).join(",")).join(" ")} fill="none" stroke="var(--color-foam)" strokeWidth={0.07} opacity={0.5} />
+        ))}
         {minutes.map(([t, az, el]) => {
           const [x, y] = skyPoint(az, el)
           return <circle key={t} cx={x} cy={y} r={0.018} fill="var(--color-amber)" />
@@ -28,7 +31,7 @@ export function SkyChart({ pass, now, local }: { pass: Pass; now: Position | nul
         {here && <circle cx={here[0]} cy={here[1]} r={0.06} fill="var(--color-foam)" />}
       </svg>
       <figcaption className="text-xs text-muted">
-        Open ring: rise. Filled: peak at {clock(pass.peak, local)}. Dots are minutes.
+        Open ring: rise. Filled: peak at {clock(pass.peak, local)}. Dots are minutes.{pass.byEye.length > 0 && " Wide: may be seen by eye."}
       </figcaption>
     </figure>
   )

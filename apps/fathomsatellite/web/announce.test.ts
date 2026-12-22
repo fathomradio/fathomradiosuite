@@ -6,7 +6,7 @@ import type { Pass } from "./passes.ts"
 const pass = (over: Partial<Pass> = {}): Pass => ({
   satellite: 25544, name: "ISS (ZARYA)", start: 1000, upAtStart: false, startAzimuth: 222, end: 1600, upAtEnd: false,
   endAzimuth: 59, peak: 1300, peakAzimuth: 140, peakElevation: 49, peakLat: 38, peakLon: -70, footprintKm: 2200,
-  sky: [], track: [], ...over,
+  sky: [], track: [], byEye: [], ...over,
 })
 const texts = (passes: Pass[], now: number, over: Partial<Announce> = {}) =>
   events(passes, now, { ...DEFAULT_ANNOUNCE, ...over }, false).map(e => e.text)

@@ -13,6 +13,7 @@ mod handoff;
 mod mutual;
 mod predict;
 mod route;
+mod sun;
 mod track;
 mod tracking;
 mod tuning;
@@ -32,6 +33,7 @@ pub use predict::{
 pub use route::{
     plan_route, Axis, Mode, Rotator, Route, RouteError, RouteIssue, RoutePoint, SkyPoint,
 };
+pub use sun::{sun_km, sun_look, Sunlight};
 pub use track::{
     geodetic, ground_distance_km, split_at_antimeridian, wrap_longitude, Alert, AlertBook,
     AlertKind, AlertPlan, Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS,

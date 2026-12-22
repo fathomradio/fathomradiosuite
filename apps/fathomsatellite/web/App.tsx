@@ -6,7 +6,7 @@ import { Announcements } from "./Announcements.tsx"
 import { events, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
 import {
-  clock, compass, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
+  clock, compass, daylight, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
   type Pass,
 } from "./passes.ts"
 import { Catalog, contents, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
@@ -106,8 +106,8 @@ export function App() {
     setSearched(0)
     if (!catalog || lat === undefined || lon === undefined) return
     const at: Observer = [lat, lon, settings.heightM, settings.maskDeg]
-    return search(catalog, wanted.slice(0, MAX_SEARCHED), at, slot - 7200, slot + settings.hours * 3600 + 3600, setFound, setSearched)
-  }, [catalog, wanted, lat, lon, settings.heightM, settings.maskDeg, settings.hours, slot])
+    return search(catalog, wanted.slice(0, MAX_SEARCHED), at, slot - 7200, slot + settings.hours * 3600 + 3600, settings.twilight, setFound, setSearched)
+  }, [catalog, wanted, lat, lon, settings.heightM, settings.maskDeg, settings.hours, settings.twilight, slot])
 
   const active = useMemo(() => settings.partners.filter(p => p.active), [settings.partners])
   const [plan, setPlan] = useState(NO_PLAN)
@@ -120,8 +120,9 @@ export function App() {
   // A shared time that is over does not make a pass worth choosing.
   const isShared = (p: Pass) => sharedIn(p).some(w => w.end > now)
   const passes = useMemo(
-    () => picked(upcoming(found?.passes ?? [], now, settings.minPeak, settings.hours), settings.pick, isShared),
-    [found, now, settings.minPeak, settings.hours, settings.pick, plan],
+    () => picked(upcoming(found?.passes ?? [], now, settings.minPeak, settings.hours), settings.pick, isShared)
+      .filter(p => !settings.onlyByEye || p.byEye.some(([, to]) => to > now)),
+    [found, now, settings.minPeak, settings.hours, settings.pick, settings.onlyByEye, plan],
   )
   const selected = choose(passes, chosen, findPass(passes, chosen), settings.pick, settings.stay, isShared)
   const observer: Observer | null = home ? [home.lat, home.lon, settings.heightM, settings.maskDeg] : null
@@ -213,7 +214,7 @@ export function App() {
   const toggle = (id: number) => set({
     favourites: settings.favourites.includes(id) ? settings.favourites.filter(f => f !== id) : [...settings.favourites, id],
   })
-  const number = (key: "heightM" | "maskDeg" | "hours" | "minPeak" | "remindMin" | "remindPeak", low: number, high: number) => (
+  const number = (key: "heightM" | "maskDeg" | "hours" | "minPeak" | "twilight" | "remindMin" | "remindPeak", low: number, high: number) => (
     <input type="number" className={`${FIELD} w-20`} min={low} max={high} value={settings[key]}
       onChange={e => {
         const v = e.target.valueAsNumber
@@ -277,7 +278,7 @@ export function App() {
               <p className="text-sm">Only the first {MAX_SEARCHED} of {wanted.length} satellites are searched. Mark your favourites to choose them.</p>
             )}
             {found && passes.length === 0 && (
-              <p className="text-sm">{settings.pick === "only" ? "No pass is shared with an active partner. Shared passes only is set under Partners." : settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
+              <p className="text-sm">{settings.onlyByEye ? "No pass can be seen by eye. Showing only those is set under Seen by eye." : settings.pick === "only" ? "No pass is shared with an active partner. Shared passes only is set under Partners." : settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
             )}
             <ul ref={list} role="listbox" aria-label="Passes by start time" tabIndex={0} onKeyDown={onKey}
               aria-activedescendant={selected ? `pass-${passKey(selected)}` : undefined}
@@ -294,6 +295,7 @@ export function App() {
                     <span className="font-mono">{clock(p.start, local)}</span>
                     <span>{compass(p.startAzimuth)} to {compass(p.endAzimuth)}, {Math.round(p.peakElevation)}°, {span(p.end - p.start)}</span>
                   </div>
+                  {p.byEye.length > 0 && <div className="text-xs text-muted">By eye from {clock(p.byEye[0]![0], local).slice(11)}</div>}
                   {isShared(p) && <div className="text-xs text-foam">Shared with {[...new Set(sharedIn(p).map(w => w.call))].join(", ")}</div>}
                 </li>
               ))}
@@ -312,6 +314,14 @@ export function App() {
               ))}
             </details>
             <Partners settings={settings} field={FIELD} onChange={set} />
+            <details className="text-sm">
+              <summary>Seen by eye</summary>
+              <div className="py-1"><Field label="Sun at least this far below the horizon, °">{number("twilight", 0, 18)}</Field></div>
+              <label className="flex items-center gap-1 py-1">
+                <input type="checkbox" checked={settings.onlyByEye} onChange={e => set({ onlyByEye: e.target.checked })} /> Show only passes that may be seen by eye
+              </label>
+              <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
+            </details>
             <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
             <details className="text-sm">
               <summary>Calendar</summary>
@@ -358,6 +368,7 @@ export function App() {
                     ["Peaks", `${clock(selected.peak, local)}, ${Math.round(selected.peakAzimuth)}° ${compass(selected.peakAzimuth)}, ${selected.peakElevation.toFixed(1)}° high`],
                     [selected.upAtEnd ? "Still up at" : "Sets", `${clock(selected.end, local)}, ${Math.round(selected.endAzimuth)}° ${compass(selected.endAzimuth)}`],
                     ["Length", span(selected.end - selected.start)],
+                    ["By eye", selected.byEye.map(([a, b]) => `${clock(a, local).slice(11)} to ${clock(b, local).slice(11)}`).join(", ") || "not visible"],
                     [selected.start > now ? "Rises in" : "Sets in", countdown((selected.start > now ? selected.start : selected.end) - now)],
                     ...(epoch === undefined ? [] : [["Elements", age(now - epoch)]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
@@ -389,6 +400,8 @@ export function App() {
                         ["Over ground", `${Math.round(live.groundKm)} km to the point below it`],
                         ["Altitude", `${Math.round(live.altitudeKm)} km`],
                         ["Speed", `${live.speedKmS.toFixed(2)} km/s, heading ${Math.round(live.heading)}° ${compass(live.heading)}`],
+                        ["Sunlight", { full: "In sunlight", partial: "Partly shaded by the Earth", eclipse: "In the Earth's shadow" }[live.sunlight]],
+                        ["Your sky", `${daylight(live.sunElevation)}, sun at ${live.sunElevation.toFixed(1)}°`],
                         ["Coverage", `${Math.round(live.footprintKm)} km around the point below it`],
                       ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                     </dl>

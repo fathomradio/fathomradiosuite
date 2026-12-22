@@ -197,6 +197,8 @@ The timeline above the map shows the next 24 hours. A taller bar means a higher 
 
 **Partners** plans passes with other stations. Add one on each line, such as `K1ABC FN31pr 120 ft 5° evenings`: call and grid, then height, lowest elevation and notes if you like. A line with a call you already have updates it. Passes that you share for long enough are marked in the list and on the timeline, and the selected pass shows from when to when. A partner too far away for a satellite's orbit is marked as such. You can have shared passes selected first, or show only those. **Copy my details** gives you a line to send. Partners stay in the browser on this device.
 
+**Seen by eye** marks the passes in which the satellite is in sunlight while your sky is dark, and from when to when. You choose how far below the horizon the sun must be, and can show only those passes. Many satellites are too faint to see, and the page knows nothing of the weather.
+
 **Calendar** saves the coming passes in the list as an `.ics` file. Set how early to be reminded and how high a pass must peak to remind you. The file does not hold your location. Predictions drift as elements age, so save a new file after you open newer elements. Its times move a little, so remove the older events first.
 
 It shows predictions only and never tunes or points anything. There is no installer yet.

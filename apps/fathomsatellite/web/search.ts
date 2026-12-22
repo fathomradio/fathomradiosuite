@@ -22,7 +22,7 @@ export function positionAt(catalog: Catalog, id: number, observer: Observer, utc
  * stays responsive. Returns a function that stops the search.
  */
 export function search(
-  catalog: Catalog, satellites: readonly Satellite[], observer: Observer, start: number, end: number,
+  catalog: Catalog, satellites: readonly Satellite[], observer: Observer, start: number, end: number, twilight: number,
   done: (found: Found) => void, progress: (count: number) => void,
 ): () => void {
   const found: Found = { passes: [], warnings: [] }
@@ -32,7 +32,7 @@ export function search(
     const until = performance.now() + 30
     while (next < satellites.length && performance.now() < until) {
       const s = satellites[next++]!
-      const result = JSON.parse(catalog.passes(s.id, Float64Array.from(observer), start, end)) as Found | { error: string }
+      const result = JSON.parse(catalog.passes(s.id, Float64Array.from(observer), start, end, twilight)) as Found | { error: string }
       if ("error" in result) found.warnings.push(`${s.name}: ${result.error}`)
       else {
         found.passes.push(...result.passes)

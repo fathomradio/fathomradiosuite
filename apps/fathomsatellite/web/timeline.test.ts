@@ -8,7 +8,7 @@ import { hourMarks, timeline } from "./timeline.ts"
 const pass = (over: Partial<Pass> = {}): Pass => ({
   satellite: 25544, name: "ISS (ZARYA)", start: 1000, upAtStart: false, startAzimuth: 222, end: 1600, upAtEnd: false,
   endAzimuth: 59, peak: 1300, peakAzimuth: 140, peakElevation: 45, peakLat: 38, peakLon: -70, footprintKm: 2200,
-  sky: [], track: [], ...over,
+  sky: [], track: [], byEye: [], ...over,
 })
 
 test("overlapping passes go on rows of their own, and a free row is used again", () => {

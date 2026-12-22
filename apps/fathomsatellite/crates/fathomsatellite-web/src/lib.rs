@@ -5,9 +5,9 @@
 //! equipment. Times are UTC Unix seconds.
 
 use fathomsatellite_core::{
-    geodetic, ground_distance_km, import_omm_json, import_tle, look, ElementSet, Footprint,
-    GroundPoint, Observer, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, SubPoint,
-    Warning,
+    geodetic, ground_distance_km, import_omm_json, import_tle, look, sun_look, ElementSet,
+    Footprint, GroundPoint, Observer, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions,
+    SubPoint, Sunlight, Warning,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -76,9 +76,10 @@ impl Catalog {
     }
 
     /// Passes of one satellite from `start` to `end`, with the warnings
-    /// about its elements: `{passes, warnings}` or `{error}`.
-    pub fn passes(&self, id: f64, observer: &[f64], start: f64, end: f64) -> String {
-        self.try_passes(id, observer, start, end)
+    /// about its elements: `{passes, warnings}` or `{error}`. It can be seen
+    /// by eye once the sun is `twilight` degrees below the horizon.
+    pub fn passes(&self, id: f64, observer: &[f64], start: f64, end: f64, twilight: f64) -> String {
+        self.try_passes(id, observer, start, end, twilight)
             .unwrap_or_else(|error| json!({ "error": error }))
             .to_string()
     }
@@ -117,11 +118,21 @@ impl Catalog {
             .ok_or_else(|| "no such satellite".into())
     }
 
-    fn try_passes(&self, id: f64, at: &[f64], start: f64, end: f64) -> Result<Value, String> {
+    fn try_passes(
+        &self,
+        id: f64,
+        at: &[f64],
+        start: f64,
+        end: f64,
+        twilight: f64,
+    ) -> Result<Value, String> {
         let observer = observer(at)?;
         let predictor = self.find(id)?;
         if !(start.is_finite() && end > start && end - start <= 10.0 * 86_400.0) {
             return Err("the search must be between 0 and 10 days long".into());
+        }
+        if !(0.0..=18.0).contains(&twilight) {
+            return Err("twilight must be 0 to 18 degrees".into());
         }
         let search = predictor
             .passes(&observer, start, end, &SearchOptions::default())
@@ -136,7 +147,7 @@ impl Catalog {
         let passes = search
             .passes
             .iter()
-            .map(|pass| describe(predictor, &observer, pass))
+            .map(|pass| describe(predictor, &observer, pass, twilight))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(json!({"passes": passes, "warnings": warnings}))
     }
@@ -189,6 +200,12 @@ impl Catalog {
             "rangeKm": look.range_km,
             "rangeRateKmS": look.range_rate_km_s,
             "altitudeKm": sub.altitude_km,
+            "sunlight": match state.sunlight() {
+                Sunlight::Full => "full",
+                Sunlight::Partial => "partial",
+                Sunlight::Eclipse => "eclipse",
+            },
+            "sunElevation": sun_look(&observer, utc).elevation_deg,
             "speedKmS": state.speed_km_s(),
             "heading": state.heading_deg(),
             "groundKm": ground_distance_km(home, ground),
@@ -220,6 +237,7 @@ fn describe(
     predictor: &Predictor,
     observer: &Observer,
     pass: &PredictedPass,
+    twilight: f64,
 ) -> Result<Value, String> {
     let (start, end) = (pass.start.utc(), pass.end.utc());
     let step = ((end - start) / STEPS).max(1.0);
@@ -237,6 +255,13 @@ fn describe(
         track.push(json!([ground.latitude_deg, ground.longitude_deg]));
     }
     let peak = below(predictor, pass.peak_utc)?;
+    let by_eye: Vec<(f64, f64)> = predictor
+        .eye_windows(observer, start, end, twilight)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        // Too short to find and see.
+        .filter(|(from, to)| to - from >= 10.0)
+        .collect();
     Ok(json!({
         "satellite": pass.catalog_id,
         "name": label(predictor.set()),
@@ -254,6 +279,7 @@ fn describe(
         "footprintKm": Footprint::new(&peak, 0.0, 8).radius_km,
         "sky": sky,
         "track": track,
+        "byEye": by_eye,
     }))
 }
 
@@ -274,7 +300,7 @@ mod tests {
         let contents = parse(&catalog.contents());
         assert_eq!(contents["satellites"][0]["id"], 25_544);
         assert_eq!(contents["satellites"][0]["name"], "ISS (ZARYA)");
-        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_038_000.0, 1_222_041_600.0));
+        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_038_000.0, 1_222_041_600.0, 6.0));
         assert_eq!(found["passes"].as_array().unwrap().len(), 1);
         assert_eq!(found["warnings"].as_array().unwrap().len(), 0);
         let pass = &found["passes"][0];
@@ -291,6 +317,13 @@ mod tests {
         near("endAzimuth", 58.7, 0.1);
         assert_eq!(pass["upAtStart"], false);
         assert_eq!(pass["upAtEnd"], false);
+        // An evening pass, seen until the ISS enters the Earth's shadow.
+        let by_eye = pass["byEye"].as_array().unwrap();
+        assert_eq!(by_eye.len(), 1);
+        let shadow = by_eye[0][1].as_f64().unwrap();
+        let light = |utc| parse(&catalog.at(25_544.0, &FN31, utc))["sunlight"].clone();
+        assert_eq!(light(shadow - 5.0), "full");
+        assert_ne!(light(shadow + 5.0), "full");
         // The path starts and ends with the pass, on the horizon.
         let sky = pass["sky"].as_array().unwrap();
         assert_eq!(sky.len(), pass["track"].as_array().unwrap().len());
@@ -312,7 +345,7 @@ mod tests {
     #[test]
     fn a_pass_cut_by_the_search_says_so() {
         let catalog = Catalog::new(ISS, 0.0);
-        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_039_000.0, 1_222_039_100.0));
+        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_039_000.0, 1_222_039_100.0, 6.0));
         assert_eq!(found["passes"][0]["upAtStart"], true);
         assert_eq!(found["passes"][0]["upAtEnd"], true);
     }
@@ -342,15 +375,15 @@ mod tests {
     fn old_elements_and_bad_input_are_reported() {
         let catalog = Catalog::new(ISS, 0.0);
         let late = 1_222_038_000.0 + 20.0 * 86_400.0;
-        let found = parse(&catalog.passes(25_544.0, &FN31, late, late + 3600.0));
+        let found = parse(&catalog.passes(25_544.0, &FN31, late, late + 3600.0, 6.0));
         assert!(found["warnings"][0].as_str().unwrap().contains("stale"));
         for bad in [
-            catalog.passes(1.0, &FN31, 0.0, 10.0),
-            catalog.passes(25_544.0, &[41.5], 0.0, 10.0),
-            catalog.passes(25_544.0, &[95.0, 0.0, 0.0, 0.0], 0.0, 10.0),
-            catalog.passes(25_544.0, &FN31, 10.0, 10.0),
-            catalog.passes(25_544.0, &FN31, f64::NAN, 10.0),
-            catalog.passes(25_544.0, &FN31, 0.0, 20.0 * 86_400.0),
+            catalog.passes(1.0, &FN31, 0.0, 10.0, 6.0),
+            catalog.passes(25_544.0, &[41.5], 0.0, 10.0, 6.0),
+            catalog.passes(25_544.0, &[95.0, 0.0, 0.0, 0.0], 0.0, 10.0, 6.0),
+            catalog.passes(25_544.0, &FN31, 10.0, 10.0, 6.0),
+            catalog.passes(25_544.0, &FN31, f64::NAN, 10.0, 6.0),
+            catalog.passes(25_544.0, &FN31, 0.0, 20.0 * 86_400.0, 6.0),
             catalog.at(1.0, &FN31, 0.0),
         ] {
             assert!(parse(&bad)["error"].is_string(), "{bad}");

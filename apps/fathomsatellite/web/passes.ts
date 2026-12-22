@@ -22,6 +22,8 @@ export interface Pass {
   sky: [number, number, number][]
   /** Latitude and longitude below the satellite along the pass. */
   track: [number, number][]
+  /** From when to when it can be seen by eye, weather and brightness aside. */
+  byEye: [number, number][]
 }
 
 /** Where a satellite is at one instant. */
@@ -38,6 +40,10 @@ export interface Position {
   heading: number
   /** Over the ground from the observer to the point below it. */
   groundKm: number
+  /** What reaches the satellite of the sun's light. */
+  sunlight: "full" | "partial" | "eclipse"
+  /** The sun above the observer's horizon, degrees. */
+  sunElevation: number
   lat: number
   lon: number
   footprintKm: number
@@ -99,6 +105,10 @@ export function describePass(p: Pass, now: number, local: boolean): string {
   const sets = p.upAtEnd ? "still up when the search ends" : `sets at ${clock(p.end, local)} in the ${compass(p.endAzimuth)}`
   return `${p.name}, ${rises}, peaks at ${Math.round(p.peakElevation)} degrees, ${sets}`
 }
+
+/** Daylight, a twilight or night, for the sun's elevation in degrees. */
+export const daylight = (sun: number) =>
+  sun > -0.833 ? "Daylight" : sun > -6 ? "Civil twilight" : sun > -12 ? "Nautical twilight" : sun > -18 ? "Astronomical twilight" : "Night"
 
 /** Sky chart position: the zenith is 0,0, the horizon is one from it, north is up. */
 export function skyPoint(azimuth: number, elevation: number): [number, number] {
