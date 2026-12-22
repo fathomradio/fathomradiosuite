@@ -9,7 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
-use fathomlogger_awards::{AwardId, AwardTracker, Marathon, MarathonGroup, MarathonScore, Scope};
+use fathomlogger_awards::{
+    AwardId, AwardTracker, Marathon, MarathonGroup, MarathonScore, Scope, Slot,
+};
 use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
     spawn_logbook, utc_from_ms, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised,
@@ -476,6 +478,33 @@ pub struct AwardBoard {
     pub from_calls: usize,
 }
 
+/// The parts of one award, needed or not.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AwardSlots {
+    /// The bands with a contact, lowest first.
+    pub bands: Vec<String>,
+    pub slots: Vec<SlotRow>,
+    /// Whether `slots` has the ones still needed. Entities are only known in
+    /// full from a country file.
+    pub complete: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotRow {
+    /// `KH6 Hawaii`, `CT` or `Zone 5`.
+    pub name: String,
+    /// The DXCC number, state or zone.
+    pub key: String,
+    pub worked: bool,
+    pub confirmed: bool,
+    pub granted: bool,
+    /// For each of the bands: `null` when not worked there, else whether it
+    /// was confirmed.
+    pub cells: Vec<Option<bool>>,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
@@ -807,6 +836,73 @@ impl Desk {
         let worked = tracker.worked_set();
         *cache = Some(worked.clone());
         Ok(worked)
+    }
+
+    /// What is worked and what is still needed for DXCC, WAS or WAZ.
+    pub fn award_slots(&self, award: &str, sources: &[QslSource]) -> Result<AwardSlots, String> {
+        let id = match award {
+            "dxcc" => AwardId::Dxcc,
+            "was" => AwardId::Was,
+            "waz" => AwardId::Waz,
+            _ => return Err(format!("no list for {award}")),
+        };
+        let mut tracker = AwardTracker::new();
+        for qso in self.placed_contacts()?.0 {
+            tracker.observe(&qso, qso.confirmed_by_any(sources));
+        }
+        let bands = tracker.bands();
+        let row = |slot: Slot, name: String| SlotRow {
+            name,
+            worked: slot.worked,
+            confirmed: slot.confirmed,
+            granted: slot.granted,
+            cells: bands
+                .iter()
+                .map(|band| Some(slot.bands.iter().find(|(b, _)| b == band)?.1))
+                .collect(),
+            key: slot.key,
+        };
+        let mut slots: Vec<SlotRow> = Vec::new();
+        let mut complete = true;
+        let countries = self.countries.lock().unwrap_or_else(|p| p.into_inner());
+        if id == AwardId::Dxcc {
+            let mut worked = tracker.slots(id);
+            let mut entities = countries.as_ref().map(|c| c.entities()).unwrap_or_default();
+            entities.sort_unstable_by_key(|(_, prefix, _)| *prefix);
+            complete = !entities.is_empty();
+            for (number, prefix, name) in entities {
+                let key = number.to_string();
+                let slot = match worked.iter().position(|slot| slot.key == key) {
+                    Some(at) => worked.remove(at),
+                    None => Slot {
+                        key,
+                        worked: false,
+                        confirmed: false,
+                        granted: false,
+                        bands: Vec::new(),
+                    },
+                };
+                slots.push(row(slot, format!("{prefix} {name}")));
+            }
+            // Deleted entities, or every one when there is no file.
+            slots.extend(worked.into_iter().map(|slot| {
+                let name = format!("Entity {}", slot.key);
+                row(slot, name)
+            }));
+        } else {
+            slots.extend(tracker.slots(id).into_iter().map(|slot| {
+                let name = match id {
+                    AwardId::Waz => format!("Zone {}", slot.key),
+                    _ => slot.key.clone(),
+                };
+                row(slot, name)
+            }));
+        }
+        Ok(AwardSlots {
+            bands: bands.iter().map(|b| b.as_adif().to_string()).collect(),
+            slots,
+            complete,
+        })
     }
 
     /// Award progress from the whole log, counting a slot confirmed when any
@@ -2937,11 +3033,26 @@ mod tests {
         let score = || desk.contest(&session, at("1300")).unwrap().multipliers;
         assert_eq!((count("DXCC entities"), score()), (0, 0));
         assert_eq!(desk.call_aids("K1ABC").unwrap().country, None);
+        let list = desk.award_slots("dxcc", &[]).unwrap();
+        assert_eq!((list.complete, list.slots.len()), (false, 0));
+        assert_eq!(desk.award_slots("was", &[]).unwrap().slots.len(), 50);
+        assert_eq!(desk.award_slots("waz", &[]).unwrap().slots.len(), 40);
+        assert!(desk.award_slots("iota", &[]).is_err());
 
         let loaded = desk.load_country_file(Some(&file)).unwrap().unwrap();
         assert_eq!((loaded.prefixes, loaded.numbers), (5, true));
         assert_eq!((count("DXCC entities"), count("CQ zones (WAZ)")), (2, 2));
         assert_eq!(desk.awards(&[]).unwrap().from_calls, 2);
+        // The file names what was worked, and what is still needed.
+        let list = desk.award_slots("dxcc", &[]).unwrap();
+        assert!(list.complete);
+        assert_eq!(list.bands, ["20M"]);
+        let us = list.slots.iter().find(|s| s.key == "291").unwrap();
+        assert!(us.name.ends_with(" United States"), "{}", us.name);
+        assert_eq!((us.worked, &us.cells[..]), (true, &[Some(false)][..]));
+        assert_eq!(list.slots.iter().filter(|s| s.worked).count(), 2);
+        let needed: Vec<_> = list.slots.iter().filter(|s| !s.worked).collect();
+        assert!(!needed.is_empty() && needed.iter().all(|s| s.cells == [None]));
         assert_eq!(score(), 2);
         let mult = |call: &str| {
             let check = desk.check_in(&line(call), at("1300"), Some(&session));

@@ -28,6 +28,14 @@ impl Countries {
         self.0.has_numbers()
     }
 
+    /// The number, prefix and name of every entity on the DXCC list.
+    pub fn entities(&self) -> Vec<(u16, &str, &str)> {
+        let listed = self.0.entities().iter().filter(|entity| !entity.cq_only);
+        listed
+            .filter_map(|e| Some((e.number?, e.prefix.as_str(), e.entity.as_str())))
+            .collect()
+    }
+
     /// Where `call` is, or `None` when the file does not know or the station
     /// is at sea or in the air.
     pub fn place(&self, call: &Callsign) -> Option<Dxcc> {

@@ -19,9 +19,9 @@ repository = "https://github.com/fathomradio/fathomlogger"
 readme = "README.md"
 
 [workspace.dependencies]
-fathom-adif = { git = "https://github.com/fathomradio/fathom", rev = "89410b88a623849bfe28ef58d9b4c04745d9723d" }
-fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "89410b88a623849bfe28ef58d9b4c04745d9723d" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "89410b88a623849bfe28ef58d9b4c04745d9723d" }
+fathom-adif = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
 fathomlogger-core = { path = "crates/fathomlogger-core" }
 fathomlogger-adif = { path = "crates/fathomlogger-adif" }
 fathomlogger-db = { path = "crates/fathomlogger-db" }

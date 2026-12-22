@@ -270,6 +270,15 @@ export type QslSource = "card" | "lotw" | "eqsl"
 /** `granted` counts slots a sponsor's credit report granted (`CREDIT_GRANTED`); null where ADIF names no credit. */
 export type AwardRow = { name: string; worked: number; confirmed: number | null; granted: number | null; total: number | null }
 
+/** The awards whose parts can be listed one by one. */
+export type SlotAward = "dxcc" | "was" | "waz"
+
+/** One entity, state or zone. A cell is null where it was not worked on that band, else whether it was confirmed. */
+export type AwardSlot = { name: string; key: string; worked: boolean; confirmed: boolean; granted: boolean; cells: (boolean | null)[] }
+
+/** `complete` is false when the entities still needed are not known, for want of a country file. */
+export type AwardSlots = { bands: string[]; slots: AwardSlot[]; complete: boolean }
+
 /** Worked and confirmed counts in one cell of a breakdown. */
 export type AwardCount = { worked: number; confirmed: number | null; granted: number | null }
 
@@ -335,6 +344,8 @@ export interface Backend {
   operators(): Promise<OperatorTotal[]>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
+  /** Each part of one award, worked or still needed. */
+  awardSlots(award: SlotAward, sources: QslSource[]): Promise<AwardSlots>
   /** The CQ DX Marathon, this year and the four before it. */
   marathon(): Promise<MarathonYear[]>
   /** The readouts for the line, scored against `contest` when one is running. */
@@ -443,6 +454,7 @@ async function tauriBackend(): Promise<Backend> {
     saveProfile: (edit) => invoke("save_profile", { edit }),
     operators: () => invoke("operators"),
     awards: (sources) => invoke("awards", { sources }),
+    awardSlots: (award, sources) => invoke("award_slots", { award, sources }),
     marathon: () => invoke("marathon"),
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),

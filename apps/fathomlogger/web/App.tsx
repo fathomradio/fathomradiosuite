@@ -13,8 +13,10 @@ import {
   type ActivityRow,
   type AwardBoard,
   type AwardRow,
+  type AwardSlots,
   type AwardSplit,
   type QslSource,
+  type SlotAward,
   type Backend,
   type CabrilloHeader,
   type CallAids,
@@ -63,6 +65,7 @@ import {
   SCP_KEY,
 } from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
+import { SLOT_FILTERS, slotStatus, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
@@ -1852,11 +1855,12 @@ function readQslSources(): QslSource[] {
 }
 
 const AWARD_VIEW_KEY = "fathomlogger.awards.view"
-type AwardView = "total" | "band" | "mode" | "marathon"
+type AwardView = "total" | "band" | "mode" | "needed" | "marathon"
 const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
   ["total", "Whole log"],
   ["band", "By band"],
   ["mode", "By mode"],
+  ["needed", "Needed"],
   ["marathon", "DX Marathon"],
 ]
 
@@ -1937,6 +1941,8 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
       {problem ? <p role="alert">{problem}</p> : null}
       {view === "marathon" ? (
         <MarathonTable years={years} />
+      ) : view === "needed" ? (
+        <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} />
       ) : !board ? (
         <p className="text-muted">Counting…</p>
       ) : view === "total" ? (
@@ -1964,13 +1970,107 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
         </p>
       ) : null}
       <p className="text-xs text-muted">
-        {view === "marathon"
+        {view === "needed"
+          ? "C is confirmed and W is worked but not confirmed, on that band. Entities are the current DXCC list in your country file. One you worked that is no longer on it shows by number."
+          : view === "marathon"
           ? "The score is countries + CQ zones worked in a UTC year, on 160 to 6 m. Satellite, repeater, /MM and /AM contacts do not count. The rules have no image class, so image contacts count in all modes only. Contacts from more than one location count together here, but not in an entry."
           : view === "total"
           ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. Granted is credit a sponsor's report gave (CREDIT_GRANTED); import the report as ADIF. POTA credit comes from log uploads, so parks show worked only."
           : "Each cell is worked / confirmed, plus any granted by a credit report. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}
       </p>
     </div>
+  )
+}
+
+const SLOT_AWARDS: readonly (readonly [SlotAward, string])[] = [
+  ["dxcc", "DXCC entities"],
+  ["was", "US states"],
+  ["waz", "CQ zones"],
+]
+
+function SlotList({ backend, sources, logged, report }: { backend: Backend; sources: QslSource[]; logged: number; report: (problem: string) => void }) {
+  const [award, setAward] = useState<SlotAward>("dxcc")
+  const [show, setShow] = useState<SlotFilter>("needed")
+  const [list, setList] = useState<AwardSlots | null>(null)
+  useEffect(() => {
+    let live = true
+    setList(null)
+    backend.awardSlots(award, sources).then(
+      (l) => live && setList(l),
+      (e) => live && report(String(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, award, sources, logged, report])
+  const rows = list ? slotsShown(list.slots, show) : []
+  return (
+    <>
+      <div className="flex flex-wrap gap-3">
+        <label className="flex items-center gap-2">
+          Award
+          <select className={FIELD} value={award} onChange={(e) => setAward(e.target.value as SlotAward)}>
+            {SLOT_AWARDS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          List
+          <select className={FIELD} value={show} onChange={(e) => setShow(e.target.value as SlotFilter)}>
+            {SLOT_FILTERS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {!list ? (
+        <p className="text-muted">Counting…</p>
+      ) : (
+        <>
+          {!list.complete ? (
+            <p>Load a country file in Settings to see the entities you still need. Without one, this lists only those you have worked.</p>
+          ) : null}
+          <p role="status" className="text-muted">
+            {rows.length} of {list.slots.length}
+          </p>
+          {rows.length ? (
+            <div className="max-h-96 overflow-auto">
+              <table aria-label="Award list" className="tabular-nums whitespace-nowrap">
+                <thead className="text-left text-xs text-muted">
+                  <tr>
+                    {["Name", "Status", ...list.bands].map((h) => (
+                      <th key={h} scope="col" className={`${CELL} font-medium`}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((s) => (
+                    <tr key={s.key} className="border-t border-line">
+                      <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
+                        {s.name}
+                      </th>
+                      <td className={CELL}>{slotStatus(s)}</td>
+                      {s.cells.map((c, i) => (
+                        <td key={list.bands[i]} className={CELL}>
+                          {c === null ? "" : <abbr title={c ? "Confirmed" : "Worked, not confirmed"}>{c ? "C" : "W"}</abbr>}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </>
+      )}
+    </>
   )
 }
 

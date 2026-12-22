@@ -23,9 +23,9 @@ use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
-    ActivityRow, AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView,
-    ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, Info, Logged, MarathonYear,
-    OperatorTotal, QslAction, Row, SharedView, TargetView,
+    ActivityRow, AwardBoard, AwardSlots, CabrilloHeader, CallAids, CallFiles, CardView, Check,
+    ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, Info, Logged,
+    MarathonYear, OperatorTotal, QslAction, Row, SharedView, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -71,6 +71,15 @@ fn operators(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
 #[tauri::command]
 fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<AwardBoard, String> {
     desk.awards(&sources)
+}
+
+#[tauri::command]
+fn award_slots(
+    desk: State<'_, Arc<Desk>>,
+    award: String,
+    sources: Vec<QslSource>,
+) -> Result<AwardSlots, String> {
+    desk.award_slots(&award, &sources)
 }
 
 #[tauri::command]
@@ -560,6 +569,7 @@ fn main() {
             save_profile,
             operators,
             awards,
+            award_slots,
             contest_score,
             export_cabrillo,
             check_entry,

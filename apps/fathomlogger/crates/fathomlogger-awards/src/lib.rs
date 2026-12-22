@@ -92,6 +92,19 @@ impl VuccBand {
     }
 }
 
+/// One entity, state or zone of an award.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    /// The DXCC number, state or zone.
+    pub key: String,
+    pub worked: bool,
+    pub confirmed: bool,
+    pub granted: bool,
+    /// The bands it was worked on, lowest first, and whether that contact
+    /// was confirmed.
+    pub bands: Vec<(Band, bool)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VuccProgress {
     pub band: VuccBand,
@@ -328,6 +341,45 @@ impl AwardTracker {
             .collect()
     }
 
+    /// Each part of `award`, worked or not, where the award has a fixed list:
+    /// every state for WAS and every zone for WAZ. For DXCC, the entities
+    /// worked. Empty for the others.
+    pub fn slots(&self, award: AwardId) -> Vec<Slot> {
+        match award {
+            AwardId::Dxcc => self.list(self.all.dxcc.keys().copied(), |s| &s.dxcc),
+            AwardId::Was => {
+                let mut states: Vec<String> = US_STATES.iter().map(|s| s.to_string()).collect();
+                states.sort_unstable();
+                self.list(states, |s| &s.states)
+            }
+            AwardId::Waz => self.list(1..=WAZ_ZONES as u8, |s| &s.zones),
+            _ => Vec::new(),
+        }
+    }
+
+    fn list<K: Ord + ToString>(
+        &self,
+        keys: impl IntoIterator<Item = K>,
+        of: impl Fn(&Slots) -> &BTreeMap<K, Mark>,
+    ) -> Vec<Slot> {
+        keys.into_iter()
+            .map(|key| {
+                let mark = of(&self.all).get(&key).copied();
+                Slot {
+                    worked: mark.is_some(),
+                    confirmed: mark.is_some_and(|m| m.confirmed),
+                    granted: mark.is_some_and(|m| m.granted),
+                    bands: self
+                        .bands
+                        .iter()
+                        .filter_map(|(band, slots)| Some((*band, of(slots).get(&key)?.confirmed)))
+                        .collect(),
+                    key: key.to_string(),
+                }
+            })
+            .collect()
+    }
+
     /// Slots that have been worked, confirmed or not. Spot highlighting uses this.
     pub fn worked_set(&self) -> WorkedSet {
         let all = &self.all;
@@ -427,6 +479,34 @@ mod tests {
         let vucc = tracker.progress(AwardId::Vucc);
         assert_eq!(vucc.worked, 2);
         assert_eq!(vucc.total, Some(100));
+    }
+
+    #[test]
+    fn slots_list_what_is_needed_and_each_band() {
+        let mut tracker = AwardTracker::new();
+        let mut first = qso();
+        first.dxcc = Some(USA_DXCC);
+        first.state = Some("MA".into());
+        first.cqz = Some(5);
+        tracker.observe(&first, true);
+        let mut second = first.clone();
+        second.band = Some(Band::M40);
+        second.freq_hz = Some(7_025_000);
+        tracker.observe(&second, false);
+
+        let states = tracker.slots(AwardId::Was);
+        assert_eq!(states.len(), 50);
+        let ma = states.iter().find(|s| s.key == "MA").unwrap();
+        assert!(ma.worked && ma.confirmed && !ma.granted);
+        assert_eq!(ma.bands, [(Band::M40, false), (Band::M20, true)]);
+        assert_eq!(states.iter().filter(|s| !s.worked).count(), 49);
+
+        let zones = tracker.slots(AwardId::Waz);
+        assert_eq!((zones.len(), zones[4].key.as_str()), (40, "5"));
+        assert!(zones[4].confirmed && !zones[5].worked);
+        let entities = tracker.slots(AwardId::Dxcc);
+        assert_eq!((entities.len(), entities[0].key.as_str()), (1, "291"));
+        assert!(tracker.slots(AwardId::Iota).is_empty());
     }
 
     #[test]
