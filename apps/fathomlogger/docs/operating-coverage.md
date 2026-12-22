@@ -81,11 +81,11 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Alerts and automation
 
-- [ ] **L056** Remember roster and alert profiles by band and mode. Allow different alert and highlight selections while sharing log scope, hunting and exception rules.
-- [ ] **L057** Announce one, multiple and all-time-first matches separately, including parks and summits. Choose per-decode behavior and preview substitutions, media or speech.
+- [ ] **L056** Remember roster and alert profiles by band and mode. Allow different alert and highlight selections while sharing log scope, hunting and exception rules. Progress: watched, never worked, otherwise needed, and park and summit spots alert separately, using the list's hunting and ignore rules. Open: profiles by band and mode.
+- [ ] **L057** Announce one, multiple and all-time-first matches separately, including parks and summits. Choose per-decode behavior and preview substitutions, media or speech. Progress: one notice covers one station or several, first-ever matches and parks and summits have their own sounds, and each sound can be played beforehand. Open: decodes, substitutions and media.
 - [ ] **L058** Match direct calls, exact, partial or regex calls and four-character grids on live decodes including WSPR. Keep these rules distinct from feed alerts.
-- [ ] **L059** Trigger speech, a selectable library of over 200 licensed sounds, custom media, a popup or map centering. Record last trigger and message, flag the event and clear transient notices on band changes.
-- [ ] **L060** Repeat until deletion or exit or fire once until explicitly reset. Allow editing, removal and rearming.
+- [ ] **L059** Trigger speech, a selectable library of over 200 licensed sounds, custom media, a popup or map centering. Record last trigger and message, flag the event and clear transient notices on band changes. Progress: an alert shows a notice, plays a generated sound and can speak where the system has a voice. The last alert is kept until the window closes, and notices clear when the radio changes band. Open: a sound library, custom media and centering the map.
+- [ ] **L060** Repeat until deletion or exit or fire once until explicitly reset. Allow editing, removal and rearming. Progress: a station alerts once for a band and mode, or again after a set time when it is heard again, and a reset arms everything. Watches can be switched off and removed. Open: editing a watch and rearming one alone.
 - [ ] **L061** Offer two independent phone push providers with device credentials, test delivery, enablement and provider limits. Keep secrets out of diagnostics.
 - [ ] **L062** When a newly wanted station appears, pass the full roster as documented JSON to an explicitly authorized local script on Windows, macOS and Linux. Provide a keyboard toggle, feed permission and failure log. Never execute received content.
 

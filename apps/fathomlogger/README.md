@@ -83,6 +83,21 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log.
 
+## Alerts
+
+**Alerts…** above the spot list says so when a station worth working appears.
+Alerts are off until you turn them on.
+
+- Choose watched stations, anything never worked before, other needed stations,
+  and parks and summits. Each has its own sound.
+- A notice in the corner gives the time, station and reason. Speech is
+  there where the system has a voice.
+- A station alerts once on each band and mode, or again after a time you set.
+  **Reset** lets every station alert again.
+
+Ignored and already worked stations never alert. An alert never tunes the radio
+or changes the entry line.
+
 ## Band map
 
 Choose **Band map** in the spot pane to see one band drawn to scale, with the

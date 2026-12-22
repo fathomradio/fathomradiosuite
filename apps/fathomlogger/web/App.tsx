@@ -80,6 +80,8 @@ import {
 } from "./messages.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { AlertsPanel } from "./AlertsPanel.tsx"
+import { alertText, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { RulesPanel } from "./RulesPanel.tsx"
 import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
 import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
@@ -184,8 +186,15 @@ export function App({ backend }: { backend: Backend }) {
   const [spotMode, setSpotMode] = useState("")
   const [spotShow, setSpotShow] = useState<Show>("all")
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | null>(null)
   const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today()), [rules, bus.spots, line.call])
+  const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [lastNotice, setLastNotice] = useState<Notice | null>(null)
+  const fired = useRef<Fired>(new Map())
+  // Until then, spots are noted without an alert: at the start, and after the
+  // operator changes what counts.
+  const quietUntil = useRef(Infinity)
   const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
   const dialBand = bandOf(rigDial(bus)?.freqHz)
   // The band map shows one band. It starts on the radio's and follows it to a new one.
@@ -352,8 +361,40 @@ export function App({ backend }: { backend: Backend }) {
 
   // Awards decides which confirmations count, so ask again when it closes.
   useEffect(() => {
-    if (!awards) backend.setHunt(rules.hunt, readQslSources()).catch((e) => setStatus(String(e)))
+    if (awards) return
+    quietUntil.current = Infinity
+    let live = true
+    backend.setHunt(rules.hunt, readQslSources())
+      .catch((e) => setStatus(String(e)))
+      // The list with the new marks may arrive just after the answer.
+      .finally(() => { if (live) quietUntil.current = Date.now() + 1000 })
+    return () => { live = false }
   }, [backend, rules.hunt, awards])
+
+  useEffect(() => {
+    const now = Date.now()
+    const due = newAlerts(roster.rows, alerts, fired.current, now)
+      .filter((a) => a.call !== line.call.trim().toUpperCase())
+    if (!due.length || now < quietUntil.current) return
+    const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due) }
+    setNotices((shown) => [notice, ...shown].slice(0, 3))
+    setLastNotice(notice)
+    if (alerts.sound) {
+      playAlert(due[0].kind, alerts.volume)
+        .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
+        .catch((e) => setStatus(String(e)))
+    }
+    if (alerts.speak && !speakAlert(spokenText(due), alerts.volume)) setStatus("This system offers no voice for alerts")
+  }, [roster, alerts, line.call])
+
+  // Alerts for the band just left are out of date. Losing the dial is not a
+  // band change.
+  const alertBand = useRef(dialBand)
+  useEffect(() => {
+    if (!dialBand || dialBand === alertBand.current) return
+    if (alertBand.current) setNotices([])
+    alertBand.current = dialBand
+  }, [dialBand])
 
   useEffect(() => {
     if (drawer) backend.deletedContacts().then(setDeletedRows, (e) => setStatus(String(e)))
@@ -849,6 +890,16 @@ export function App({ backend }: { backend: Backend }) {
               </label>
             ))}
           </div>
+          {/* Over the page, so an arriving alert never moves a spot under the pointer. */}
+          <div role="status" aria-label="Alerts" className="pointer-events-none fixed bottom-4 right-4 z-[5] w-96 max-w-[90vw]">
+            {notices.map((n) => (
+              <p key={n.id} className="pointer-events-auto mt-2 flex items-center gap-2 rounded border border-amber bg-panel px-2 py-1 text-sm shadow-lg">
+                <span className="font-mono text-xs text-muted">{n.at}</span>
+                <span className="min-w-0 flex-1 break-words">{n.text}</span>
+                <Button size="sm" variant="ghost" aria-label={`Dismiss the alert ${n.text}`} onClick={() => setNotices((shown) => shown.filter((other) => other.id !== n.id))}>×</Button>
+              </p>
+            ))}
+          </div>
           <p className="mt-2 min-h-5 text-sm" role="status" aria-live="polite">
             {line.operator !== undefined && (
               <span className="mr-3 text-amber">For {operatorName(line.operator)}</span>
@@ -1006,7 +1057,8 @@ export function App({ backend }: { backend: Backend }) {
                   setBandMap(!bandMap)
                 }}>Band map</Button>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
-                <Button variant="ghost" size="sm" onClick={() => setRulesOpen(true)}>Rules…</Button>
+                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
+                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
                 {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} ignored</span>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
@@ -1024,9 +1076,24 @@ export function App({ backend }: { backend: Backend }) {
           )}
         </div>
 
-        {rulesOpen && (
-          <Layer label="Spot rules" wide onClose={() => setRulesOpen(false)}>
+        {rulesOpen === "alerts" && (
+          <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
+            <AlertsPanel settings={alerts} last={lastNotice} field={FIELD} onReset={() => fired.current.clear()} onChange={(next) => {
+              // Turning alerts on, or a kind of them, is not news about spots already here.
+              quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
+              if (!next.on) {
+                fired.current.clear()
+                setNotices([])
+              }
+              saveAlerts(localStorage, next)
+              setAlerts(next)
+            }} />
+          </Layer>
+        )}
+        {rulesOpen === "rules" && (
+          <Layer label="Spot rules" wide onClose={() => setRulesOpen(null)}>
             <RulesPanel rules={rules} spot={spots[spotSel] ?? null} field={FIELD} onChange={(next) => {
+              quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
               saveRules(localStorage, next)
               setRules(next)
             }} />

@@ -1,0 +1,80 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { alertFor, alertText, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import type { RosterRow } from "./rules.ts"
+
+const row = (over: Partial<RosterRow> = {}): RosterRow => ({
+  call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "N0CALL",
+  comment: "", heardMs: 1, dupe: false, needs: [], activations: [], watched: [], ...over,
+})
+const ALL: AlertKind[] = ["watched", "ever", "needed", "activations"]
+const on = (over: Partial<AlertSettings> = {}): AlertSettings => ({ ...NO_ALERTS, on: true, kinds: ALL, ...over })
+const park = (status: "today" | "before") => [{ program: "POTA" as const, reference: "US-9998", name: null, status }]
+
+test("the most important reason wins, and a kind that is off is skipped", () => {
+  const kind = (over: Partial<RosterRow>, kinds = ALL) => alertFor(row(over), kinds)?.kind
+  assert.equal(kind({}), undefined)
+  assert.equal(kind({ needs: ["new grid"], watched: ["Friend"] }), "ever")
+  assert.equal(kind({ needs: ["new grid"], watched: ["Friend"] }, ["watched"]), "watched")
+  assert.equal(kind({ needs: ["new grid on 20M"] }), "needed")
+  assert.equal(kind({ needs: ["new grid on 20M"] }, ["ever"]), undefined)
+  assert.equal(kind({ needs: ["unconfirmed grid"] }), "needed")
+  assert.equal(kind({ activations: park("before") }), "activations")
+  assert.equal(kind({ activations: park("today") }), undefined)
+  assert.equal(kind({ needs: ["new grid"], dupe: true }), undefined)
+})
+
+test("a station alerts once for a band and mode until it is reset", () => {
+  const fired: Fired = new Map()
+  const heard = (over: Partial<RosterRow>, now: number, settings = on()) => newAlerts([row({ watched: ["Friend"], ...over })], settings, fired, now).length
+  assert.equal(heard({}, 1000, NO_ALERTS), 0)
+  assert.equal(heard({}, 1000), 1)
+  assert.equal(heard({ freqHz: 14_026_000, heardMs: 2000 }, 2000), 0)
+  assert.equal(heard({ band: "40M" }, 2000), 1)
+  assert.equal(heard({ needs: ["new park"], heardMs: 3000 }, 3000), 1, "it matters more now")
+  assert.equal(heard({ heardMs: 4000 }, 4000), 0)
+  fired.clear()
+  assert.equal(heard({}, 5000), 1)
+})
+
+test("a repeat waits its time and needs a fresh report", () => {
+  const fired: Fired = new Map()
+  const settings = on({ again: 10 })
+  const heard = (heardMs: number, now: number) => newAlerts([row({ watched: ["Friend"], heardMs })], settings, fired, now).length
+  assert.equal(heard(0, 0), 1)
+  assert.equal(heard(500_000, 599_999), 0)
+  assert.equal(heard(0, 600_000), 0, "not heard since")
+  assert.equal(heard(500_000, 600_000), 1)
+})
+
+test("spots already listed stay quiet when alerts are turned on", () => {
+  const rows = [row({ watched: ["Friend"] })]
+  const fired: Fired = new Map()
+  // The window drops what this first pass finds.
+  newAlerts(rows, on(), fired, 0)
+  const later = [...rows, row({ call: "K1AMXT", needs: ["new grid"] })]
+  assert.deepEqual(newAlerts(later, on(), fired, 1).map((a) => a.call), ["K1AMXT"])
+})
+
+test("one notice covers one station or several", () => {
+  const alerts = (n: number) => Array.from({ length: n }, () => alertFor(row({ watched: ["Friend"] }), ALL)!)
+  assert.equal(alertText(alerts(1)), "K1ABC 14.025 CW: watched: Friend")
+  assert.equal(alertText(alerts(2)), "2 stations: K1ABC 14.025 CW, K1ABC 14.025 CW")
+  assert.match(alertText(alerts(7)), /^7 stations: .* and more$/)
+  assert.equal(spokenText([{ ...alerts(1)[0], call: "VE3/N0CALL", why: "new entity" }]), "V E 3 stroke N 0 C A L L, 20 meters, new entity")
+  assert.match(spokenText(alerts(2)), /^2 stations\. K 1 A B C/)
+})
+
+test("settings survive a restart and are off unless saved on", () => {
+  let saved: string | null = null
+  const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
+  assert.deepEqual(readAlerts(store), NO_ALERTS)
+  const chosen = on({ again: 15, speak: true, volume: 0.2, sound: false, kinds: ["needed"] })
+  saveAlerts(store, chosen)
+  assert.deepEqual(readAlerts(store), chosen)
+  saved = '{"on":"yes","volume":9,"again":-1,"kinds":["x","ever"]}'
+  assert.deepEqual(readAlerts(store), { ...NO_ALERTS, kinds: ["ever"] })
+  saved = "{"
+  assert.deepEqual(readAlerts(store), NO_ALERTS)
+})
