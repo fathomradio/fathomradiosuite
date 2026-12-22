@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, sends PSK and RTTY text, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
 
 ## Clean-room MIT
 

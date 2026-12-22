@@ -1,7 +1,7 @@
 // A made-up station, so the page can be tried in a browser. Nothing here
 // listens or sends.
 
-import type { Backend, Heard, Macros, Reading, Sending, Transfers } from "./api.ts"
+import type { Backend, Heard, Macros, Mail, Reading, Sending, Transfers } from "./api.ts"
 
 const SIGNALS = [
   { hz: 820, level: 200, width: 31, text: "CQ CQ CQ de N0CALL N0CALL FN31 pse k\r\n" },
@@ -15,6 +15,13 @@ export function preview(): Backend {
   let tell: (news: Sending) => void = () => {}
   let sending: ReturnType<typeof setTimeout> | undefined
   const macros: Macros = { station: { mycall: "N0CALL", mygrid: "FN31" }, texts: { CQ: "CQ CQ CQ de {mycall} {mycall} {mygrid} pse k", Answer: "{call} de {mycall} {mycall} k" } }
+  let showMail: (view: Mail) => void = () => {}
+  const mail: Mail = {
+    call: null,
+    problem: null,
+    inbox: [{ number: 1, from: "N0CALL-7", to: "N0CALL", text: "net at seven", id: "42", first_heard_ms: Date.now(), last_heard_ms: Date.now(), acknowledged: 0 }],
+    outbox: [{ number: 1, to: "N0CALL-7", from: "N0CALL", text: "hello from the hill", transmissions: 1, state: "acknowledged", at_ms: Date.now() }],
+  }
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
@@ -88,6 +95,17 @@ export function preview(): Backend {
       clearInterval(timer)
       hear({ type: "ended", why: null })
     },
+    async formText(fields) {
+      return `ICS 213 GENERAL MESSAGE\nTO: ${fields.to}\nMESSAGE:\n${fields.message}\nEND MESSAGE\n`
+    },
+    async mail(ask) {
+      if (ask.op === "tnc") mail.call = ask.addr ? ask.call : null
+      if (ask.op === "queue") mail.outbox.push({ number: mail.outbox.length + 1, to: ask.to, from: null, text: ask.text, transmissions: 0, state: "queued" })
+      if (ask.op === "remove_sent") mail.outbox = mail.outbox.filter((m) => m.number !== ask.number)
+      if (ask.op === "remove_received") mail.inbox = mail.inbox.filter((m) => m.number !== ask.number)
+      if (ask.op === "send" || ask.op === "acknowledge") throw "The preview has no TNC"
+      showMail(structuredClone(mail))
+    },
     async transfers(ask) {
       if (ask.op === "modem") view.call = ask.addr ? "N0CALL" : null
       else if (ask.op === "remove") view.entries = view.entries.filter((e) => e.number !== ask.number)
@@ -102,6 +120,10 @@ export function preview(): Backend {
     },
     onSending: async (to) => {
       tell = to
+      return () => {}
+    },
+    onMail: async (to) => {
+      showMail = to
       return () => {}
     },
     onTransfers: async (to) => {

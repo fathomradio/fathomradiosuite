@@ -67,6 +67,36 @@ export type MacroChange =
   | { op: "remove"; name: string }
   | { op: "station"; field: string; value: string }
 
+export type Outgoing = {
+  number: number
+  to: string
+  from: string | null
+  text: string
+  transmissions: number
+  state: "queued" | "sending" | "sent" | "acknowledged" | "expired" | "failed"
+  at_ms?: number
+  why?: string
+}
+
+export type Incoming = {
+  number: number
+  from: string
+  to: string
+  text: string
+  id: string | null
+  first_heard_ms: number
+  last_heard_ms: number
+  acknowledged: number
+}
+
+export type Mail = { call: string | null; outbox: Outgoing[]; inbox: Incoming[]; problem: string | null }
+
+export type MailAsk =
+  | { op: "tnc"; addr: string | null; call: string }
+  | { op: "queue"; to: string; text: string }
+  | { op: "send" | "acknowledge"; number: number; path: string[] }
+  | { op: "remove_sent" | "remove_received"; number: number }
+
 export type Ask =
   | { op: "modem"; addr: string | null }
   | { op: "send"; to: string; path: string; resumable: boolean }
@@ -86,11 +116,15 @@ export interface Backend {
   stopSending(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
+  /** An ICS 213 general message as text. */
+  formText(fields: Record<string, string>): Promise<string>
+  mail(ask: MailAsk): Promise<void>
   transfers(ask: Ask): Promise<void>
   pickFile(): Promise<string | null>
   pickSave(name: string): Promise<string | null>
   onHeard(hear: (heard: Heard) => void): Promise<() => void>
   onSending(hear: (news: Sending) => void): Promise<() => void>
+  onMail(show: (view: Mail) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
 }
 
@@ -109,6 +143,8 @@ export async function connect(): Promise<Backend> {
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
+    formText: (fields) => invoke("form_text", { fields }),
+    mail: (ask) => invoke("mail", { ask }),
     transfers: (ask) => invoke("transfers", { ask }),
     async pickFile() {
       const path = await dialog.open({ multiple: false })
@@ -117,6 +153,7 @@ export async function connect(): Promise<Backend> {
     pickSave: (name) => dialog.save({ defaultPath: name }),
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
     onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),
+    onMail: (show) => listen<Mail>("mail", (e) => show(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),
   }
 }

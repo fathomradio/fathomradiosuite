@@ -3,7 +3,7 @@ import { Button, cn } from "@fathom/ui"
 import { applyTheme, THEMES } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Device, Order, Transfers } from "./api.ts"
+import type { Backend, Device, Mail, Order, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { EMPTY, hear, isCq, rawHex, rowLine, sent, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
@@ -11,6 +11,8 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { isLocal, isOne, MAX_TX_S, MODES, orderOf, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { newMail } from "./mail.ts"
+import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 
 const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "sent"; order: Order; text: string }) => {
@@ -26,7 +28,8 @@ export function App({ backend }: { backend: Backend }) {
   const [level, setLevel] = useState<{ peak_db: number; clipped: boolean } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
-  const [open, setOpen] = useState<"files" | "settings" | null>(null)
+  const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
+  const [open, setOpen] = useState<"files" | "mail" | "settings" | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const feed = useRef<Feed | null>(null)
   const [progress, setProgress] = useState<Progress>(null)
@@ -64,6 +67,7 @@ export function App({ backend }: { backend: Backend }) {
         }
         dispatch(heard)
       }),
+      backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSending((news) => {
         if (gone) return
@@ -111,6 +115,11 @@ export function App({ backend }: { backend: Backend }) {
     const addr = settings.files ? settings.modem.replace("localhost", "127.0.0.1") : null
     backend.transfers({ op: "modem", addr }).catch((e) => setFiles((f) => ({ ...f, problem: String(e) })))
   }, [backend, ready, settings.files, settings.modem])
+  useEffect(() => {
+    if (!ready) return
+    const addr = settings.mail ? settings.tnc.replace("localhost", "127.0.0.1") : null
+    backend.mail({ op: "tnc", addr, call: settings.mailCall }).catch((e) => setMail((m) => ({ ...m, problem: String(e) })))
+  }, [backend, ready, settings.mail, settings.tnc, settings.mailCall])
 
   const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
   const one = isOne(settings.mode)
@@ -174,6 +183,7 @@ export function App({ backend }: { backend: Backend }) {
           </span>
         )}
         <span className="ml-auto font-mono text-sm">{utcTime(now)} UTC</span>
+        <Button size="sm" variant="ghost" onClick={() => setOpen("mail")}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
           Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
         </Button>
@@ -199,6 +209,11 @@ export function App({ backend }: { backend: Backend }) {
       {open === "files" && (
         <Layer title="Files" onClose={() => setOpen(null)}>
           <FilesPanel backend={backend} view={files} settings={settings} onSettings={change} />
+        </Layer>
+      )}
+      {open === "mail" && (
+        <Layer title="Mail" onClose={() => setOpen(null)}>
+          <MailPanel backend={backend} view={mail} settings={settings} onSettings={change} />
         </Layer>
       )}
       {open === "settings" && (
@@ -372,7 +387,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
           {THEMES.map((t) => <option key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</option>)}
         </select>
       </label>
-      <p className="text-xs text-muted">A radio is keyed only when you press Send, here or under Files.</p>
+      <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files.</p>
     </>
   )
 }

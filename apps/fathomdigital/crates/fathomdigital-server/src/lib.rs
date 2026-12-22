@@ -15,6 +15,7 @@
 
 mod bind;
 pub mod compose;
+pub mod mail;
 mod messages;
 pub mod receive;
 mod session;

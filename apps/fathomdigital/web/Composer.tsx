@@ -22,6 +22,7 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
   const [contact, setContact] = useState<Record<string, string>>({})
   const [macros, setMacros] = useState<Macros>({ station: {}, texts: {} })
   const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const fail = (e: unknown) => onProblem(String(e))
 
@@ -73,9 +74,11 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
       ))}
       <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
+      <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>
+      <div className="flex min-w-80 flex-1 items-center gap-2">
       <textarea
         ref={box} rows={1} aria-label="Text to send" placeholder="Text to send" maxLength={2000} spellCheck={false}
-        className={cn(FIELD, "h-10 min-w-48 flex-1 resize-none py-2 font-mono")} value={text}
+        className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -84,13 +87,19 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
           }
         }}
       />
-      <span role="status" className={cn("max-w-52 text-xs", progress ? "text-amber" : "text-muted")}>
+      <span role="status" className={cn("max-w-40 text-xs", progress ? "text-amber" : "text-muted")}>
         {progress === "asking" ? "Asking for the transmitter…" : left !== null && progress ? <span title={progress.through}>Sending, {left} s left</span> : why && text.trim() ? why : ""}
       </span>
       {progress ? (
         <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>Stop sending</Button>
       ) : (
         <Button disabled={why !== null} title={why ?? "Ctrl+Enter. Keys the radio."} onClick={send}>Send</Button>
+      )}
+      </div>
+      {form && (
+        <Layer title="General message, ICS 213" onClose={() => setForm(false)}>
+          <FormPanel backend={backend} from={macros.station.mycall ?? ""} onText={(filled) => { setText(filled); setForm(false) }} />
+        </Layer>
       )}
       {editing && (
         <Layer title="Messages" onClose={() => setEditing(false)}>
@@ -157,5 +166,39 @@ function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change
         ))}
       </ul>
     </>
+  )
+}
+
+const FORM = [["incident", "Incident (optional)"], ["to", "To"], ["from", "From"], ["subject", "Subject"], ["date", "Date"], ["time", "Time"], ["approved", "Approved by (optional)"]] as const
+
+function FormPanel({ backend, from, onText }: { backend: Backend; from: string; onText: (text: string) => void }) {
+  const [fields, setFields] = useState<Record<string, string>>(() => {
+    const now = new Date().toISOString()
+    return { from, date: now.slice(0, 10), time: `${now.slice(11, 13)}${now.slice(14, 16)}Z` }
+  })
+  const [problem, setProblem] = useState<string | null>(null)
+  const set = (field: string, value: string) => setFields({ ...fields, [field]: value })
+  return (
+    <form
+      className="flex flex-col gap-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault()
+        backend.formText(fields).then(onText, (why) => setProblem(String(why)))
+      }}
+    >
+      {FORM.map(([field, label]) => (
+        <label key={field} className="flex items-center justify-between gap-2">
+          {label}
+          <input className={cn(FIELD, "w-56")} maxLength={80} value={fields[field] ?? ""} onChange={(e) => set(field, e.target.value)} />
+        </label>
+      ))}
+      <label className="flex flex-col gap-1">
+        Message
+        <textarea rows={6} maxLength={1500} className={cn(FIELD, "h-auto py-2 font-mono")} value={fields.message ?? ""} onChange={(e) => set("message", e.target.value)} />
+      </label>
+      {problem && <p role="alert" className="text-amber">{problem}</p>}
+      <Button type="submit" size="sm" className="self-start">Put in the text box</Button>
+      <p className="text-xs text-muted">Nothing is sent until you press Send. A form takes minutes in PSK31, so check the longest message in Settings.</p>
+    </form>
   )
 }

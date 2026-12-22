@@ -165,7 +165,7 @@ Decided on 2026-12-22. Planned:
 
 - **Text capture.** Done: `--save FILE` on `listen` and `send`. Off by default.
 - **Winlink position reports.** Send only a position the operator typed, only when they ask. This waits for a Winlink client.
-- **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213.
+- **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213. The desktop window writes it too. Reading a received one is on the command line only.
 - **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
 - **FT contest messages and Fox/Hound.** After basic FT8 works. They need the same published description.
 

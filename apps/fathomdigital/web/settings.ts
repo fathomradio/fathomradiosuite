@@ -23,12 +23,18 @@ export type Settings = {
   modem: string
   /** Stay connected to the modem for files. */
   files: boolean
+  /** The KISS TNC for messages, and whether to stay connected to it. */
+  tnc: string
+  mail: boolean
+  mailCall: string
+  mailPath: string
 }
 
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, modem: "127.0.0.1:8303", files: false,
+  tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
 }
 
 /** The modes the receiver has, by family. */
@@ -62,8 +68,8 @@ export function parseSettings(raw: string | null): Settings {
     const read: unknown = JSON.parse(raw ?? "{}")
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
-  const text = (key: "theme" | "palette", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
-  const addr = (key: "stream" | "modem") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
+  const text = (key: "theme" | "palette" | "mailCall" | "mailPath", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
+  const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   return {
     source: v.source === "stream" || v.source === "test" ? v.source : "device",
     device: typeof v.device === "string" ? v.device : null,
@@ -80,6 +86,10 @@ export function parseSettings(raw: string | null): Settings {
     topHz: v.topHz === 4000 ? 4000 : 3000,
     modem: addr("modem"),
     files: v.files === true,
+    tnc: addr("tnc"),
+    mail: v.mail === true,
+    mailCall: text("mailCall", ""),
+    mailPath: text("mailPath", DEFAULTS.mailPath),
   }
 }
 

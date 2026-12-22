@@ -4,18 +4,17 @@
 //! frame to a KISS TNC on loopback, which keys its own radio. Each is one
 //! operator action. Nothing is ever sent again or acknowledged by itself.
 
-use std::io::{self, Read, Write};
+use std::io::Write;
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use fathomdigital_core::store::Store;
-use fathomdigital_modes::packet::mailbox::{Change, Mailbox, State};
-use fathomdigital_modes::packet::{kiss, Frame, Receiver};
+use fathomdigital_modes::packet::mailbox::{Mailbox, State};
 use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
+use fathomdigital_server::mail::{self, connect, Listener, CLOSED};
 
 use crate::keyboard::io_err;
-use crate::packet::now_ms;
 
 pub const USAGE: &str = "\
 usage: fathomdigital mail list
@@ -25,8 +24,6 @@ usage: fathomdigital mail list
        fathomdigital mail ack NUMBER --kiss ADDR [--path WIDE1-1]
        every mail command takes [--file MAILBOX.json]
 ";
-
-const TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Options {
@@ -84,7 +81,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         ["listen"] => {
             let call = options.call.as_deref().ok_or(USAGE)?;
             let tnc = options.kiss.unwrap_or_else(default_kiss);
-            let stream = connect(tnc)?;
+            let stream = connect(tnc.addr)?;
             writeln!(out, "listening at {} for {call}; receive only", tnc.addr).map_err(io_err)?;
             let limit = options.seconds.map(Duration::from_secs);
             watch(stream, &store, call, limit, None, out)
@@ -105,13 +102,8 @@ fn send(
         return Err(USAGE.into());
     };
     // Without a TNC the message stays queued.
-    let mut stream = connect(tnc)?;
-    let path: Vec<&str> = options.path.iter().map(String::as_str).collect();
-    // Saved before the first byte leaves, so a crash cannot hide a transmission.
-    let frame = store.change(|mailbox| mailbox.start(number, call, &path, now_ms()))?;
-    let result = hand_over(&mut stream, &frame);
-    store.change(|mailbox| mailbox.handed_over(number, result.clone(), now_ms()))?;
-    result?;
+    let mut stream = connect(tnc.addr)?;
+    mail::send(store, &mut stream, number, call, &options.path)?;
     writeln!(out, "message {number} handed to the TNC at {}", tnc.addr).map_err(io_err)?;
     let wait = Duration::from_secs(options.wait.unwrap_or(30));
     watch(stream, store, call, Some(wait), Some(number), out)?;
@@ -132,32 +124,11 @@ fn acknowledge(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let tnc = options.kiss.ok_or(USAGE)?;
-    let path: Vec<&str> = options.path.iter().map(String::as_str).collect();
-    let frame = store
-        .read()?
-        .acknowledgement(number, &path)
-        .map_err(|e| e.to_string())?;
-    hand_over(&mut connect(tnc)?, &frame)?;
-    store.change(|mailbox| {
-        mailbox.acknowledged(number);
-        Ok::<_, String>(())
-    })?;
+    // A message that wants none is refused before the TNC is opened.
+    let known = store.read()?.acknowledgement(number, &[]);
+    known.map_err(|e| e.to_string())?;
+    mail::acknowledge(store, &mut connect(tnc.addr)?, number, &options.path)?;
     writeln!(out, "acknowledgement of {number} handed to the TNC").map_err(io_err)
-}
-
-fn connect(tnc: TncEndpoint) -> Result<TcpStream, String> {
-    let why = |e: io::Error| format!("KISS TNC at {}: {e}", tnc.addr);
-    let stream = TcpStream::connect_timeout(&tnc.addr, TIMEOUT).map_err(why)?;
-    stream.set_write_timeout(Some(TIMEOUT)).map_err(why)?;
-    let poll = Some(Duration::from_millis(250));
-    stream.set_read_timeout(poll).map_err(why)?;
-    Ok(stream)
-}
-
-fn hand_over(stream: &mut TcpStream, frame: &Frame) -> Result<(), String> {
-    stream
-        .write_all(&kiss::encode(0, kiss::DATA, &frame.encode()))
-        .map_err(|e| format!("the TNC did not take it: {e}"))
 }
 
 /// Take in what the TNC hears until `limit`, or until `awaited` is answered.
@@ -170,50 +141,14 @@ fn watch(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let started = Instant::now();
-    let mut receiver = Receiver::new();
-    let mut buffer = [0; 4096];
+    let mut listener = Listener::default();
     while limit.is_none_or(|limit| started.elapsed() < limit) {
-        let read = match stream.read(&mut buffer) {
-            Ok(0) => return writeln!(out, "the TNC closed the connection").map_err(io_err),
-            Ok(read) => read,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                0
-            }
-            Err(e) => return Err(format!("KISS TNC: {e}")),
+        let (changes, mailbox) = match listener.poll(&mut stream, store, call) {
+            Ok(Some(news)) => news,
+            Ok(None) => continue,
+            Err(why) if why == CLOSED => return writeln!(out, "{why}").map_err(io_err),
+            Err(why) => return Err(why),
         };
-        let now = now_ms();
-        let mut changes = Vec::new();
-        let mut reports = receiver.push(&buffer[..read], now);
-        // Files are touched only when something can have changed.
-        let due = |mailbox: &Mailbox| !mailbox.clone().expire(now).is_empty();
-        if reports.is_empty() && !due(&store.read()?) {
-            continue;
-        }
-        let mailbox = store.change(|mailbox| {
-            for number in mailbox.expire(now) {
-                changes.push(format!("message {number} expired without an answer"));
-            }
-            for report in reports.drain(..).flatten() {
-                match mailbox.receive(&report, call) {
-                    Some(Change::New(n)) => {
-                        let message = mailbox.inbox.last().expect("just added");
-                        changes.push(format!("{n} from {}: {}", message.from, message.text));
-                    }
-                    Some(Change::Again(n)) => changes.push(format!("{n} was sent again")),
-                    Some(Change::Acknowledged(n)) => {
-                        changes.push(format!("message {n} acknowledged"));
-                    }
-                    Some(Change::Rejected(n)) => changes.push(format!("message {n} rejected")),
-                    None => {}
-                }
-            }
-            Ok::<_, String>(mailbox.clone())
-        })?;
         for change in changes {
             writeln!(out, "{change}").map_err(io_err)?;
         }

@@ -7,10 +7,12 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use fathomdigital_core::forms::GeneralMessage;
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
 use fathomdigital_server::compose::{Order, Sender};
+use fathomdigital_server::mail;
 use fathomdigital_server::receive::{Reading, Receiver, Source};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -21,6 +23,9 @@ struct Ears(Mutex<Option<Receiver>>);
 /// The transmission under way, if there is one.
 #[derive(Default)]
 struct Mouth(Mutex<Option<Sender>>);
+
+/// The APRS messages, or why they cannot be used.
+struct Mail(Mutex<Result<mail::Worker, String>>);
 
 /// The transfers, or why they cannot be used.
 struct Transfers(Mutex<Result<Worker, String>>);
@@ -158,6 +163,28 @@ fn fill_macro(name: &str, given: BTreeMap<String, String>) -> Result<String, Str
         .map_err(|e| e.to_string())
 }
 
+/// An ICS 213 general message as text, from its fields and `message`.
+#[tauri::command(async)]
+fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
+    let mut form = GeneralMessage::default();
+    for (name, value) in fields {
+        if name == "message" {
+            form.message = value;
+        } else {
+            form.set(&name, &value).map_err(|e| e.to_string())?;
+        }
+    }
+    form.to_text().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn mail(mail: State<'_, Mail>, ask: mail::Ask) -> Result<(), String> {
+    match &*mail.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        Ok(worker) => worker.ask(ask),
+        Err(why) => Err(why.clone()),
+    }
+}
+
 #[tauri::command(async)]
 fn transfers(files: State<'_, Transfers>, ask: Ask) -> Result<(), String> {
     match &*files.0.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -183,6 +210,14 @@ fn main() {
                     })
                 });
             app.manage(Transfers(Mutex::new(worker)));
+            let handle = app.handle().clone();
+            // The same file as `fathomdigital mail`.
+            let desk = Store::new(None, "mail.json").map(|store| {
+                mail::Worker::start(store, move |view| {
+                    let _ = handle.emit("mail", view);
+                })
+            });
+            app.manage(Mail(Mutex::new(desk)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -191,6 +226,8 @@ fn main() {
             stop_sending,
             macros,
             fill_macro,
+            form_text,
+            mail,
             listen,
             read_as,
             stop_listening,

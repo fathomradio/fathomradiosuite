@@ -76,7 +76,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-files` | `Files`: transfers over FathomModem's native port, their states and the received files. See [files.md](files.md) |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
-| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit`, `compose` (one message from the window) |
+| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit`, `compose` (one message from the window), `mail` (APRS messages over a KISS TNC) |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
 | `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, and the receive-only `packet` monitor |
 
@@ -229,6 +229,8 @@ The Send button is the only control in the window that keys a radio for text. Fi
 - `fathomdigital-server::compose` turns one press of Send into one transmission. The audio exists and the sound device is open before the station is asked for the transmitter. A message that is longer than the limit is refused, not cut. Nothing repeats or waits in a queue.
 - **Stop sending**, Escape and closing the window unkey at once. The station's watchdog is set to the length of the message and 2 seconds.
 - Send stays off until the operator has chosen one mode and a sound output, and while the test signals are on. The text stays in the box until the transmitter was granted.
+- `fathomdigital-server::mail` listens to a KISS TNC for APRS messages. Sending and acknowledging hand one frame to the TNC, once, when the operator asks. The mailbox is the same file as `fathomdigital mail`.
+- **Form** writes an ICS 213 general message into the text box. The operator still presses Send.
 - Saved messages are the same file as `fathomdigital macro`. Choosing one only fills in the text box.
 
 - `fathomdigital-server::receive` runs on its own thread. It reads a sound device, the audio stream of another Fathom app on this computer, or test signals that never leave the program. It sends 12 spectrum lines a second for 0 to 4000 Hz, and the text of each signal.
