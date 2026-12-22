@@ -315,3 +315,83 @@ fn invalid_route_requests_fail_cleanly() {
         assert!(!output.stderr.is_empty(), "{args}");
     }
 }
+
+fn next(file: &str, args: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_fathomsatellite"))
+        .args(["next", file])
+        .args(args.split_whitespace())
+        .output()
+        .unwrap()
+}
+
+const NEXT: &str = "3 passes in 12 h from 2008-09-21T19:00:00-04:00
+warning: clock accuracy unknown
+ISS (ZARYA) 25544: in 15 min, rises 2008-09-21T19:15:31-04:00 222 SW, peaks 49 degrees at 2008-09-21T19:20:24-04:00 140 SE, sets 2008-09-21T19:25:18-04:00 059 NE, up 9 min
+ISS (ZARYA) 25544: in 1 h 51 min, rises 2008-09-21T20:51:12-04:00 266 W, peaks 22 degrees at 2008-09-21T20:55:53-04:00 338 N, sets 2008-09-21T21:00:35-04:00 049 NE, up 9 min
+ISS (ZARYA) 25544: in 6 h 39 min, rises 2008-09-22T01:39:01-04:00 305 NW, peaks 89 degrees at 2008-09-22T01:43:57-04:00 034 NE, sets 2008-09-22T01:48:51-04:00 126 SE, up 9 min";
+
+#[test]
+fn documented_next_passes() {
+    let output = next(
+        &elements(),
+        "41.5 -73 0 1222038000 12 --min-peak 20 --utc-offset -04:00",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), NEXT);
+}
+
+#[test]
+fn next_merges_satellites_in_time_order_and_keeps_favourites() {
+    let both =
+        std::env::temp_dir().join(format!("fathomsatellite-next-{}.tle", std::process::id()));
+    let text = std::fs::read_to_string(elements()).unwrap();
+    std::fs::write(
+        &both,
+        format!("{}\n{}", text.trim_end(), include_str!("molniya.tle")),
+    )
+    .unwrap();
+    let file = both.to_str().unwrap();
+    // Starts while both are up.
+    let run = |extra: &str| {
+        let output = next(file, &format!("41.5 -73 0 1222039000 6 {extra}"));
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let all = run("");
+    let passes: Vec<&str> = all.lines().filter(|l| l.contains(", peaks ")).collect();
+    assert!(
+        all.starts_with(&format!("{} passes", passes.len())),
+        "{all}"
+    );
+    assert_eq!(
+        passes.iter().filter(|l| l.contains(": up now, ")).count(),
+        2
+    );
+    assert_eq!(all.matches("clock accuracy unknown").count(), 1, "{all}");
+    let rises: Vec<&str> = passes
+        .iter()
+        .filter_map(|l| l.split("rises ").nth(1))
+        .collect();
+    assert!(rises.len() >= 3 && rises.is_sorted(), "{all}");
+    let iss = run("--only 25544");
+    assert!(!iss.contains("MOLNIYA"));
+    assert_eq!(
+        iss.matches(", peaks ").count(),
+        passes.iter().filter(|l| l.starts_with("ISS")).count()
+    );
+    assert_eq!(run("--limit 1").matches(", peaks ").count(), 1);
+    for bad in [
+        "--only 99",
+        "--only iss",
+        "--min-peak 91",
+        "--limit 0",
+        "--utc-offset 4",
+        "--utc-offset +15:00",
+        "--sideways",
+    ] {
+        let output = next(file, &format!("41.5 -73 0 1222039000 6 {bad}"));
+        assert_eq!(output.status.code(), Some(2), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
+    }
+    std::fs::remove_file(both).unwrap();
+}

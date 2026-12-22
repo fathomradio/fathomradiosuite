@@ -3,13 +3,15 @@ use fathomsatellite_core::{
     Observer, Pass, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, Transponder,
 };
 use fathomsatellite_core::{
-    plan_route, Calibration, DopplerOptions, Rotator, RouteIssue, Strategy,
+    plan_route, Calibration, DopplerOptions, Rotator, RouteIssue, Strategy, Warning,
 };
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
   fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
   fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS] [--publish [127.0.0.1:7311]]
+  fathomsatellite next ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG]
+      [--only CATALOG,CATALOG] [--min-peak DEG] [--limit N] [--utc-offset +HH:MM]
   fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
   fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
       [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
@@ -19,6 +21,9 @@ const USAGE: &str = "Usage:
 ELEMENTS_FILE holds TLE text or OMM JSON (.json). Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
 predicted map observation. Nothing is tuned or pointed.
+next lists the passes of every satellite in time order, one line each, with
+the time left before each starts. --only keeps your favourites, by catalog
+number. --utc-offset shows times at your clock's offset instead of UTC.
 For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
 downlink high to low for an inverting transponder. --strategy keeps the
 frequency at the satellite fixed (default) or holds the ground downlink or
@@ -44,6 +49,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("Offline preview | {phase:?} | downlink {received} Hz");
         }
         [cmd, rest @ ..] if cmd == "passes" => passes(rest)?,
+        [cmd, rest @ ..] if cmd == "next" => next(rest)?,
         [cmd, rest @ ..] if cmd == "track" => track(rest)?,
         [cmd, rest @ ..] if cmd == "doppler" => doppler(rest)?,
         [cmd, rest @ ..] if cmd == "route" => route(rest)?,
@@ -152,6 +158,207 @@ fn passes(args: &[String]) -> Result<(), String> {
     if let Some(addr) = publish {
         println!("{}", publish_notices(addr, notices)?);
     }
+    Ok(())
+}
+
+/// `+HH:MM` or `-HH:MM`, in seconds.
+fn utc_offset(text: &str) -> Option<i64> {
+    let (sign, rest) = match text.split_at_checked(1)? {
+        ("+", rest) => (1, rest),
+        ("-", rest) => (-1, rest),
+        _ => return None,
+    };
+    let (h, m) = rest.split_once(':')?;
+    let digits = |s: &str| {
+        (s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<i64>().ok())?
+    };
+    let (h, m) = (digits(h)?, digits(m)?);
+    (h <= 14 && m < 60).then_some(sign * (h * 3600 + m * 60))
+}
+
+/// Whole minutes in words, such as `1 h 05 min`.
+fn minutes(seconds: f64) -> String {
+    let total = (seconds / 60.0).floor() as i64;
+    match (total / 60, total % 60) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m:02} min"),
+    }
+}
+
+/// The nearest of eight compass points.
+fn compass(azimuth_deg: f64) -> &'static str {
+    const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    POINTS[(azimuth_deg / 45.0).round() as usize % 8]
+}
+
+/// Passes of all satellites in the order they start. Each line reads on its
+/// own, so it works with a screen reader.
+fn next(args: &[String]) -> Result<(), String> {
+    let number = |text: &str, what: &str| -> Result<f64, String> {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {what}"))
+    };
+    let mut positional = Vec::new();
+    let mut only: Option<Vec<u64>> = None;
+    let (mut min_peak, mut limit, mut offset) = (0.0, usize::MAX, None);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .map(String::as_str)
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--only" => {
+                let ids = value()?
+                    .split(',')
+                    .map(|id| {
+                        id.trim()
+                            .parse()
+                            .map_err(|_| format!("invalid catalog number {id}"))
+                    })
+                    .collect::<Result<_, _>>()?;
+                only = Some(ids);
+            }
+            "--min-peak" => {
+                min_peak = number(value()?, "minimum peak")?;
+                if !(0.0..=90.0).contains(&min_peak) {
+                    return Err("minimum peak must be 0 to 90 degrees".into());
+                }
+            }
+            "--limit" => {
+                limit = value()?
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or("invalid limit")?;
+            }
+            "--utc-offset" => {
+                let text = value()?;
+                let seconds = utc_offset(text)
+                    .ok_or_else(|| format!("invalid UTC offset {text}: expected +HH:MM"))?;
+                offset = Some((text.to_owned(), seconds));
+            }
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option {other}\n{USAGE}"))
+            }
+            _ => positional.push(arg.as_str()),
+        }
+    }
+    let (file, lat, lon, height, start, hours, mask) = match positional[..] {
+        [f, la, lo, h, s, hr] => (f, la, lo, h, s, hr, "0"),
+        [f, la, lo, h, s, hr, m] => (f, la, lo, h, s, hr, m),
+        _ => return Err(USAGE.into()),
+    };
+    let observer = Observer::new(
+        number(lat, "latitude")?,
+        number(lon, "longitude")?,
+        number(height, "height")?,
+        number(mask, "mask")?,
+    )?;
+    let from: i64 = start.parse().map_err(|_| "invalid start time")?;
+    let hours = number(hours, "hours")?;
+    if !(hours > 0.0 && hours <= 240.0) {
+        return Err("hours must be greater than 0 and at most 240".into());
+    }
+    let mut sets = load(file, from)?;
+    if let Some(only) = &only {
+        if let Some(id) = only
+            .iter()
+            .find(|id| !sets.iter().any(|s| s.catalog_id() == **id))
+        {
+            return Err(format!("no elements for catalog number {id}"));
+        }
+        sets.retain(|s| only.contains(&s.catalog_id()));
+    }
+    let start = from as f64;
+    let mut warnings = Vec::new();
+    let mut found = Vec::new();
+    for set in sets {
+        let name = set.name().unwrap_or("unnamed").to_owned();
+        let label = format!("{name} {}", set.catalog_id());
+        let search = Predictor::new(set)
+            .map_err(|err| format!("{label}: {err}"))?
+            .passes(
+                &observer,
+                start,
+                start + hours * 3600.0,
+                &SearchOptions::default(),
+            )
+            .map_err(|err| format!("{label}: {err}"))?;
+        for w in &search.warnings {
+            // The clock is the same for every satellite, so say it once.
+            let text = match w {
+                Warning::ClockUnknown | Warning::ClockPoor { .. } => format!("warning: {w}"),
+                _ => format!("warning: {label}: {w}"),
+            };
+            if !warnings.contains(&text) {
+                warnings.push(text);
+            }
+        }
+        found.extend(
+            search
+                .passes
+                .into_iter()
+                .filter(|p| p.peak.elevation_deg >= min_peak)
+                .map(|p| (label.clone(), p)),
+        );
+    }
+    let begins = |p: &PredictedPass| match p.start {
+        PassStart::Acquired(t) | PassStart::AlreadyVisible(t) => t,
+    };
+    found.sort_by(|a, b| {
+        begins(&a.1)
+            .total_cmp(&begins(&b.1))
+            .then(a.1.catalog_id.cmp(&b.1.catalog_id))
+    });
+    let shown = |t: f64| match &offset {
+        None => utc(t),
+        Some((text, seconds)) => {
+            let local = utc(t + *seconds as f64);
+            format!("{}{text}", local.trim_end_matches('Z'))
+        }
+    };
+    let total = found.len();
+    let mut lines = vec![format!(
+        "{total} {} in {hours} h from {}",
+        if total == 1 { "pass" } else { "passes" },
+        shown(start)
+    )];
+    lines.extend(warnings);
+    for (label, pass) in found.into_iter().take(limit) {
+        let when = match pass.start {
+            PassStart::Acquired(t) => format!(
+                "in {}, rises {} {:03.0} {}",
+                minutes(t - start),
+                shown(t),
+                pass.start_look.azimuth_deg,
+                compass(pass.start_look.azimuth_deg)
+            ),
+            PassStart::AlreadyVisible(_) => "up now".into(),
+        };
+        let set = match pass.end {
+            PassEnd::Lost(t) => format!(
+                "sets {} {:03.0} {}, up {}",
+                shown(t),
+                pass.end_look.azimuth_deg,
+                compass(pass.end_look.azimuth_deg),
+                minutes(t - begins(&pass))
+            ),
+            PassEnd::StillVisible(_) => "still up at the end of the search".into(),
+        };
+        lines.push(format!(
+            "{label}: {when}, peaks {:.0} degrees at {} {:03.0} {}, {set}",
+            pass.peak.elevation_deg,
+            shown(pass.peak_utc),
+            pass.peak.azimuth_deg,
+            compass(pass.peak.azimuth_deg),
+        ));
+    }
+    println!("{}", lines.join("\n"));
     Ok(())
 }
 

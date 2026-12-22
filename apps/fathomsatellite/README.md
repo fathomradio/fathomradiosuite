@@ -99,6 +99,22 @@ Preview only: nothing tunes or keys a radio.
 
 A held frequency can drive the link out of a narrow passband. The command then stops with the time it happens rather than printing figures outside the transponder.
 
+### See what is up next
+
+```sh
+cargo run --locked -q -p fathomsatellite-cli -- next examples/iss-2008.tle 41.5 -73 0 1222038000 12 --min-peak 20 --utc-offset -04:00
+```
+
+```text
+3 passes in 12 h from 2008-09-21T19:00:00-04:00
+warning: clock accuracy unknown
+ISS (ZARYA) 25544: in 15 min, rises 2008-09-21T19:15:31-04:00 222 SW, peaks 49 degrees at 2008-09-21T19:20:24-04:00 140 SE, sets 2008-09-21T19:25:18-04:00 059 NE, up 9 min
+ISS (ZARYA) 25544: in 1 h 51 min, rises 2008-09-21T20:51:12-04:00 266 W, peaks 22 degrees at 2008-09-21T20:55:53-04:00 338 N, sets 2008-09-21T21:00:35-04:00 049 NE, up 9 min
+ISS (ZARYA) 25544: in 6 h 39 min, rises 2008-09-22T01:39:01-04:00 305 NW, peaks 89 degrees at 2008-09-22T01:43:57-04:00 034 NE, sets 2008-09-22T01:48:51-04:00 126 SE, up 9 min
+```
+
+`next` merges the passes of every satellite in the file in the order they start, one line each, so it also reads well aloud. Times left count from the start time you give. `--only 25544,43017` keeps your favourites by catalog number, `--min-peak` drops low passes, and `--limit` shortens the list. Times are UTC unless you give your clock's offset with `--utc-offset`. The offset is fixed for the whole list, so change it yourself when daylight saving starts or ends.
+
 ### Plan a rotator route
 
 ```sh
