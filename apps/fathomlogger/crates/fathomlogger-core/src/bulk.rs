@@ -121,7 +121,7 @@ impl BulkFix {
 }
 
 /// Contacts that look logged more than once: the same call, band and mode
-/// within `minutes` of the one before. Each group is oldest first, and the
+/// within `minutes` of the one before, through the same satellite if any. Each group is oldest first, and the
 /// groups are in log order. `qsos` may be in any order.
 pub fn find_duplicates(qsos: &[Qso], minutes: u32) -> Vec<Vec<QsoId>> {
     let at = |q: &Qso| {
@@ -134,6 +134,8 @@ pub fn find_duplicates(qsos: &[Qso], minutes: u32) -> Vec<Vec<QsoId>> {
             q.call.as_str().to_string(),
             q.band,
             q.mode.as_ref().map(|m| m.as_adif().to_string()),
+            q.via_satellite(),
+            q.satellite().map(str::to_ascii_uppercase),
             at(q),
         )
     });
@@ -148,7 +150,11 @@ pub fn find_duplicates(qsos: &[Qso], minutes: u32) -> Vec<Vec<QsoId>> {
     };
     for q in sorted {
         let same = run.last().is_some_and(|p| {
-            p.call == q.call && p.band == q.band && p.mode == q.mode && at(q) - at(p) <= window
+            p.call == q.call
+                && p.band == q.band
+                && p.mode == q.mode
+                && p.same_path(q)
+                && at(q) - at(p) <= window
         });
         if !same {
             close(&mut run);

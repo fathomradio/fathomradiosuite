@@ -50,6 +50,10 @@ pub enum ContactFilter {
     MyPark(String),
     Summit(String),
     MySummit(String),
+    /// Through a satellite, or not.
+    ViaSatellite(bool),
+    /// `AO-7`, with `_` for a space.
+    Satellite(String),
 }
 
 impl ContactFilter {
@@ -81,6 +85,11 @@ impl ContactFilter {
             "MYPARK" => Some(Self::MyPark(text)),
             "SUMMIT" => Some(Self::Summit(text)),
             "MYSUMMIT" => Some(Self::MySummit(text)),
+            "SAT" => Some(match value {
+                "YES" => Self::ViaSatellite(true),
+                "NO" => Self::ViaSatellite(false),
+                _ => Self::Satellite(text.replace('_', " ")),
+            }),
             _ => return None,
         })
     }
@@ -113,6 +122,10 @@ impl ContactFilter {
             Self::Summit(summit) => activity()
                 .and_then(|a| a.sota?.their_summit)
                 .is_some_and(|s| s.as_str() == summit),
+            Self::ViaSatellite(want) => qso.via_satellite() == *want,
+            Self::Satellite(name) => qso
+                .satellite()
+                .is_some_and(|sat| sat.eq_ignore_ascii_case(name)),
             Self::MySummit(summit) => activity()
                 .and_then(|a| a.sota?.my_summit)
                 .is_some_and(|s| s.as_str() == summit),
@@ -284,6 +297,8 @@ mod tests {
             field("POTA_REF", "US-9998"),
             field("MY_SOTA_REF", "W1/HA-999"),
             field("LOTW_QSL_RCVD", "Y"),
+            field("PROP_MODE", "SAT"),
+            field("SAT_NAME", "Test Sat"),
         ])
         .unwrap();
         let today = UtcDate::new(2026, 12, 17).unwrap();
@@ -309,6 +324,8 @@ mod tests {
             ("county:ct,new_haven", "county:ma,new_haven"),
             ("park:us-9998", "mypark:us-9998"),
             ("mysummit:w1/ha-999", "summit:w1/ha-999"),
+            ("sat:yes", "sat:no"),
+            ("sat:test_sat", "sat:test"),
             ("confirmed:yes", "confirmed:no"),
             ("confirmed:lotw", "confirmed:card"),
             ("date:today", "date:2026-12-16"),
@@ -329,6 +346,7 @@ mod tests {
             "grid:fn31prx",
             "grid:3",
             "park:",
+            "sat:",
             "state:",
             "confirmed:",
             "confirmed:maybe",

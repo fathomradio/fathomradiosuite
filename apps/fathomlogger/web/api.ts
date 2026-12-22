@@ -28,6 +28,8 @@ export type Row = {
   theirRef: string
   myRef: string
   comment: string
+  /** The satellite's name, `SAT` when the record does not name it, or empty. */
+  satellite?: string
 }
 
 /** What a contact on the entry line would add to the contest. */
@@ -130,6 +132,8 @@ export type ContactEdit = {
   comment: string
   theirRef: string
   myRef: string
+  satellite: string
+  mhzRx: string
 }
 
 export type ChangeKind = "edit" | "delete" | "restore"

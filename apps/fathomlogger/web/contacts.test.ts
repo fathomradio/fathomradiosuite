@@ -101,3 +101,19 @@ test("the preview corrects many contacts and finds duplicates", async () => {
   await backend.correctContacts(ids, { kind: "shiftTime", minutes: 60 });
   assert.ok((await backend.search("")).every((r) => r.time.startsWith("20")));
 });
+
+test("a satellite contact is named, found and is not a dupe of a direct one", async () => {
+  const backend = previewBackend(() => new Date("2026-12-20T19:51:00Z"));
+  const up = { ...line("K1ABC"), freqHz: 145_950_000 };
+  assert.equal((await backend.log(up, false)).kind, "saved");
+  const unnamed = await backend.log({ ...up, satellite: " " }, false);
+  assert.equal(unnamed.kind === "refused" && unnamed.problem.field, "satellite");
+  const via = { ...up, satellite: "ao-7", downHz: 29_450_000 };
+  const logged = await backend.log(via, false);
+  assert.equal(logged.kind === "saved" && logged.row.satellite, "AO-7");
+  assert.equal((await backend.log(via, false)).kind, "dupe");
+  for (const [query, count] of [["sat:yes", 1], ["sat:no", 1], ["sat:ao-7", 1], ["sat:so-50", 0]] as const)
+    assert.equal((await backend.search(query)).length, count, query);
+  const edit = (await backend.contact(logged.kind === "saved" ? logged.row.id : 0)).edit;
+  assert.deepEqual([edit.satellite, edit.mhzRx], ["AO-7", "29.45"]);
+});

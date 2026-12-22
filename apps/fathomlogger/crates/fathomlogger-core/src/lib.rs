@@ -29,6 +29,7 @@ mod qso;
 mod rates;
 mod refs;
 mod revision;
+mod satellite;
 mod search;
 mod station;
 mod store;

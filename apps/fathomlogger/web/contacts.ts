@@ -20,6 +20,8 @@ export const CONTACT_FIELDS: [keyof ContactEdit, string][] = [
   ["state", "State"],
   ["theirRef", "Their park or summit"],
   ["myRef", "My park or summit"],
+  ["satellite", "Satellite"],
+  ["mhzRx", "Downlink MHz"],
   ["comment", "Comment"],
 ]
 

@@ -433,7 +433,9 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, refresh])
 
   // With a radio open, frequency and mode come from it, not the entry line.
-  const dial = capture ? null : rigDial(bus)
+  // Through a satellite that reading may be the downlink, so it stays out.
+  const satellite = line.satellite !== undefined
+  const dial = capture || satellite ? null : rigDial(bus)
   const dialKey = dial ? `${dial.freqHz} ${dial.mode}` : ""
   useEffect(() => {
     if (!dial) return
@@ -484,6 +486,10 @@ export function App({ backend }: { backend: Backend }) {
   const qsyTo = async (spot: SpotRow) => {
     if (capture) {
       setStatus("Release the held frequency or finish this entry before tuning")
+      return
+    }
+    if (satellite) {
+      setStatus("Turn Satellite off before tuning to a spot")
       return
     }
     const how = await backend.qsy(spot)
@@ -803,6 +809,16 @@ export function App({ backend }: { backend: Backend }) {
             }}>
             {capture ? "Release hold" : "Hold dial"}
           </Button>
+          <Button size="sm" variant="outline" aria-pressed={satellite}
+            title="Log contacts through a satellite, with its name and downlink"
+            onClick={() => {
+              setConfirmDupe(false)
+              if (satellite) setLine(({ satellite: _, downHz: __, ...direct }) => direct)
+              else setLine((old) => ({ ...old, satellite: "", downHz: null }))
+              setStatus(satellite ? "Contacts no longer go through a satellite" : "Name the satellite. The radio no longer fills in the frequency.")
+            }}>
+            Satellite
+          </Button>
           <span className="font-mono text-sm" aria-label="Band">
             {check?.band ?? "—"}
           </span>
@@ -890,6 +906,19 @@ export function App({ backend }: { backend: Backend }) {
               </label>
             ))}
           </div>
+          {satellite && (
+            <SatelliteFields
+              name={line.satellite ?? ""}
+              downHz={line.downHz ?? null}
+              problem={problemFor("satellite")?.message}
+              onKeyDown={onEntryKey}
+              onChange={(next) => {
+                setConfirmDupe(false)
+                setClearArmed(false)
+                setLine((old) => (old.satellite === undefined ? old : { ...old, ...next }))
+              }}
+            />
+          )}
           {/* Over the page, so an arriving alert never moves a spot under the pointer. */}
           <div role="status" aria-label="Alerts" className="pointer-events-none fixed bottom-4 right-4 z-[5] w-96 max-w-[90vw]">
             {notices.map((n) => (
@@ -1029,7 +1058,7 @@ export function App({ backend }: { backend: Backend }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, state:CT or confirmed:no · Esc closes</span>
+            <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, sat:yes, sat:AO-7, state:CT or confirmed:no · Esc closes</span>
           </div>
         )}
 
@@ -1499,7 +1528,7 @@ function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void 
               <td className="px-3 py-1 font-mono font-medium">{r.call}</td>
               <td className="px-3 py-1 font-mono">{r.band}</td>
               <td className="px-3 py-1 font-mono">{r.mode}</td>
-              <td className="px-3 py-1 font-mono">{r.mhz}</td>
+              <td className="px-3 py-1 font-mono">{r.mhz}{r.satellite && <span className="ml-2 rounded border border-line px-1 text-xs">{r.satellite}</span>}</td>
               <td className="px-3 py-1 font-mono">{r.rstSent}</td>
               <td className="px-3 py-1 font-mono">{r.rstRcvd}</td>
               <td className="px-3 py-1 font-mono">{[r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")}</td>
@@ -3338,6 +3367,43 @@ function Layer({
         </div>
         {children}
       </div>
+    </div>
+  )
+}
+
+/** The satellite's name and downlink. The top bar's frequency is the uplink. */
+function SatelliteFields({ name, downHz, problem, onKeyDown, onChange }: {
+  name: string
+  downHz: number | null
+  problem?: string
+  onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void
+  onChange: (next: { satellite?: string; downHz?: number | null }) => void
+}) {
+  const [text, setText] = useState(() => formatFrequency(downHz))
+  // A parked contact brings its own downlink.
+  useEffect(() => {
+    if (parseFrequency(text) !== downHz) setText(formatFrequency(downHz))
+  }, [downHz])
+  const unread = text.trim() !== "" && parseFrequency(text) === null
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-2">
+      <label className="flex w-40 flex-col gap-1 text-xs text-muted">
+        Satellite
+        <input name="satellite" autoComplete="off" spellCheck={false} value={name} placeholder="AO-7"
+          aria-invalid={problem ? true : undefined} className={cn(FIELD, "uppercase")} onKeyDown={onKeyDown}
+          onChange={(e) => onChange({ satellite: e.target.value.toUpperCase() })} />
+      </label>
+      <label className="flex w-32 flex-col gap-1 text-xs text-muted">
+        Downlink MHz
+        <input name="downlink" autoComplete="off" value={text} aria-invalid={unread || undefined} className={FIELD} onKeyDown={onKeyDown}
+          onChange={(e) => {
+            setText(e.target.value)
+            onChange({ downHz: parseFrequency(e.target.value) })
+          }} />
+      </label>
+      <p className="py-1 text-xs text-muted">
+        {unread ? "The downlink is not a frequency and will not be logged." : "MHz at the top is your uplink."}
+      </p>
     </div>
   )
 }

@@ -614,6 +614,8 @@ pub struct Row {
     pub their_ref: String,
     pub my_ref: String,
     pub comment: String,
+    /// The satellite's name, or `SAT` when the record does not name it.
+    pub satellite: String,
 }
 
 impl Row {
@@ -626,6 +628,11 @@ impl Row {
                 .into_iter()
                 .filter(|source| qso.confirmed_by(*source))
                 .collect(),
+            satellite: match qso.satellite() {
+                Some(name) => name.to_string(),
+                None if qso.via_satellite() => "SAT".into(),
+                None => String::new(),
+            },
             id: qso.id.map_or(0, |id| id.0),
             date: format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..8]),
             time: qso.time_on.to_adif()[..4].to_string(),

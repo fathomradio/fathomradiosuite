@@ -119,7 +119,7 @@ function previewConflicts(): Conflict[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
-  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string }
+  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string }
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
@@ -150,6 +150,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     comment: r.comment,
     theirRef: r.theirRef,
     myRef: r.myRef,
+    satellite: r.satellite ?? "",
+    mhzRx: r.mhzRx ?? "",
   })
   const stored = (id: number) => {
     const r = rows.find((x) => x.id === id)
@@ -181,11 +183,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       lastError: null,
     }))
   /** The preview's own small reading of the logbook's search language. */
-  const finds = (query: string, r: Pick<Row, "call" | "band" | "mode" | "date" | "time" | "comment"> & Partial<Pick<Stored, "station" | "operator" | "theirRef" | "myRef" | "grid">>) => {
+  const finds = (query: string, r: Pick<Row, "call" | "band" | "mode" | "date" | "time" | "comment"> & Partial<Pick<Stored, "station" | "operator" | "theirRef" | "myRef" | "grid" | "satellite">>) => {
     const filters = new Map<string, string>()
     const words: string[] = []
     for (const term of query.toUpperCase().split(/\s+/)) {
-      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE|GRID|PARK|MYPARK|SUMMIT|MYSUMMIT|CONFIRMED|DXCC|STATE|COUNTY):(.*)$/.exec(term)
+      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE|GRID|PARK|MYPARK|SUMMIT|MYSUMMIT|CONFIRMED|DXCC|STATE|COUNTY|SAT):(.*)$/.exec(term)
       if (!match) {
         words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
         continue
@@ -206,6 +208,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         case "CALL": return like(value, r.call.toUpperCase())
         case "MODE": return value === "PHONE" || value === "DIGITAL" ? family === value : r.mode.toUpperCase() === value
         case "DATE": return /^(\d{4}|\d{6}|\d{8})$/.test(value) && fields.DATE.startsWith(value)
+        case "SAT": return value === "YES" ? !!r.satellite : value === "NO" ? !r.satellite : r.satellite === value.replaceAll("_", " ")
         case "GRID": return !!r.grid?.toUpperCase().startsWith(value)
         case "PARK": case "SUMMIT": return r.theirRef?.toUpperCase() === value
         case "MYPARK": case "MYSUMMIT": return r.myRef?.toUpperCase() === value
@@ -245,10 +248,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     if (line.freqHz === null) out.push({ field: "freqHz", message: "no frequency" })
     else if (!band(line.freqHz)) out.push({ field: "freqHz", message: `${line.freqHz} Hz is outside the amateur bands` })
     if (!line.mode.trim()) out.push({ field: "mode", message: "no mode" })
+    if (line.satellite !== undefined && !line.satellite.trim()) out.push({ field: "satellite", message: "name the satellite" })
     return out
   }
 
-  function dupeOf(line: Pick<EntryFields, "call" | "freqHz" | "mode">): Row | null {
+  function dupeOf(line: Pick<EntryFields, "call" | "freqHz" | "mode" | "satellite">): Row | null {
     const b = band(line.freqHz)
     const t = now().getTime()
     return (
@@ -257,6 +261,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
           r.call === line.call.trim() &&
           r.band === b &&
           r.mode === line.mode.trim().toUpperCase() &&
+          (r.satellite ?? "") === (line.satellite?.trim().toUpperCase() ?? "") &&
           t - r.at < DUPE_MINUTES * 60_000,
       ) ?? null
     )
@@ -421,6 +426,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         theirRef: line.theirRef,
         myRef: line.myRef,
         comment: line.comment.trim(),
+        satellite: line.satellite?.trim().toUpperCase() ?? "",
+        mhzRx: line.satellite === undefined ? "" : formatFrequency(line.downHz ?? null),
         contest: contest?.id ?? null,
         name: "",
         grid: line.grid ?? "",
@@ -466,6 +473,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         state: edit.state.trim().toUpperCase(),
         theirRef: edit.theirRef.trim().toUpperCase(),
         myRef: edit.myRef.trim().toUpperCase(),
+        satellite: edit.satellite.trim().toUpperCase(),
+        mhzRx: edit.mhzRx.trim(),
         comment: edit.comment.trim(),
       }
       const before = editOf(r)

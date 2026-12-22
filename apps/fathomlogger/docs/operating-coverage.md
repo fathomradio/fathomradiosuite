@@ -20,7 +20,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **L010** Choose authoritative location per confirmation source, last loaded or none. Rebuild derived fields without changing imported records. Progress: entity and CQ zone are worked out from the call while counting, only where the record has none, and never saved. Open: the choice of location per confirmation source.
 - [ ] **L011** Apply independent station callsign, operating grid and UTC start filters to log-derived views and reveal excluded records.
 - [ ] **L012** Create drafts from the active VFO, feed, decoder, map or manual entry. Lock captured values against further radio changes and review before save.
-- [ ] **L013** Validate ADIF types, permitted lengths and values. Offer QSO and own-station tabs, station defaults, propagation and other fields, park and summit context, and preserve unknown fields.
+- [ ] **L013** Validate ADIF types, permitted lengths and values. Offer QSO and own-station tabs, station defaults, propagation and other fields, park and summit context, and preserve unknown fields. Progress: a satellite contact takes its satellite and downlink on the entry line and in the contact form, and other propagation modes are preserved. Open: choosing other propagation modes, further own-station fields and permitted lengths.
 - [ ] **L014** Let operators add, hide, resize, reorder and reset responsive entry tiles. Remember field widths and maintain a readable minimum size.
 
 ## Identity and lookup

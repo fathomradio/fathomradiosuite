@@ -18,6 +18,10 @@ export type EntryFields = {
   mode: string
   /** Who made the contact, when a parked draft belongs to someone else. */
   operator?: string
+  /** Set while contacts go through a satellite. `freqHz` is then the uplink. */
+  satellite?: string
+  /** The satellite's downlink. */
+  downHz?: number | null
 }
 
 /** Tab order of the entry line, as the UI spec lists it. */
@@ -40,8 +44,8 @@ export function defaultReport(mode: string): string {
   return ["SSB", "AM", "FM", "USB", "LSB", "DIGITALVOICE"].includes(m) ? "59" : "599"
 }
 
-/** A fresh line for the next contact. Frequency and mode carry over. */
-export function nextLine(previous: Pick<EntryFields, "freqHz" | "mode" | "myRef">): EntryFields {
+/** A fresh line for the next contact. Frequency, mode and satellite carry over. */
+export function nextLine(previous: Pick<EntryFields, "freqHz" | "mode" | "myRef" | "satellite" | "downHz">): EntryFields {
   const report = defaultReport(previous.mode)
   return {
     call: "",
@@ -54,6 +58,7 @@ export function nextLine(previous: Pick<EntryFields, "freqHz" | "mode" | "myRef"
     myRef: previous.myRef,
     freqHz: previous.freqHz,
     mode: previous.mode,
+    ...(previous.satellite === undefined ? {} : { satellite: previous.satellite, downHz: previous.downHz ?? null }),
   }
 }
 

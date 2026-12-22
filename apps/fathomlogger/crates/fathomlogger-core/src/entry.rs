@@ -16,6 +16,7 @@ use crate::callsign::Callsign;
 use crate::mode::Mode;
 use crate::qso::{Qso, QsoId};
 use crate::refs::{parse_park_list, SummitRef};
+use crate::satellite::satellite_name;
 use crate::station::StationProfile;
 use crate::time::{UtcDate, UtcTime};
 
@@ -44,12 +45,17 @@ pub struct EntryLine {
     /// Who made the contact, when that is not the profile's operator: a draft
     /// parked before the operator changed. Empty is the station call itself.
     pub operator: Option<String>,
+    /// The satellite the contact went through. `freq_hz` is then the uplink.
+    /// `None` for a contact without one, and empty when it is not named yet.
+    pub satellite: Option<String>,
+    /// The downlink the other station was heard on, with a satellite only.
+    pub down_hz: Option<u64>,
 }
 
 /// A field that stops the contact from logging.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryProblem {
-    /// `call`, `freqHz`, `mode`, `theirRef`, `myRef` or `operator`.
+    /// `call`, `freqHz`, `mode`, `theirRef`, `myRef`, `operator` or `satellite`.
     pub field: &'static str,
     pub message: String,
 }
@@ -153,12 +159,26 @@ pub fn check_entry(
             message,
         });
     }
+    let satellite = match line.satellite.as_deref().map(satellite_name).transpose() {
+        Ok(name) => name,
+        Err(message) => {
+            check.problems.push(EntryProblem {
+                field: "satellite",
+                message,
+            });
+            None
+        }
+    };
     if let (Some(call), Some(band)) = (call, check.band) {
         let mode = Mode::parse(line.mode.trim());
         let now = minutes(at);
         check.dupe_of = recent
             .iter()
             .filter(|q| q.call == call && q.band == Some(band) && q.mode.as_ref() == Some(&mode))
+            .filter(|q| {
+                let name = q.satellite().map(str::to_ascii_uppercase);
+                q.via_satellite() == satellite.is_some() && name == satellite
+            })
             .filter(|q| {
                 let then = minutes((q.qso_date, q.time_on));
                 now >= then && now - then < i64::from(dupe_minutes)
@@ -237,6 +257,11 @@ pub fn build_qso(
         }
         qso.adif_fields = extra;
     }
+    if let Some(name) = &line.satellite {
+        let name = satellite_name(name).map_err(|m| problem("satellite", m))?;
+        qso.set_satellite(&name);
+        qso.set_downlink(line.down_hz.filter(|hz| *hz > 0));
+    }
     match reference(&line.my_ref).map_err(|m| problem("myRef", m))? {
         Some(Reference::Parks(parks)) => {
             qso.my_sig = Some("POTA".into());
@@ -289,6 +314,41 @@ mod tests {
         let check = check_entry(&line("N0CALL"), &[], at("20261217", "194400"), 30);
         assert_eq!(check.band, Some(Band::parse("20M").unwrap()));
         assert!(check.ready(), "{check:?}");
+    }
+
+    #[test]
+    fn a_satellite_contact_keeps_its_name_and_both_frequencies() {
+        let mut up = line("N0CALL");
+        up.freq_hz = Some(145_950_000);
+        up.satellite = Some(" ao-7 ".into());
+        up.down_hz = Some(29_450_000);
+        let time = at("20261217", "194400");
+        let mut qso = build_qso(&up, None, time).unwrap();
+        for (name, value) in [
+            ("PROP_MODE", "SAT"),
+            ("SAT_NAME", "AO-7"),
+            ("FREQ_RX", "29.45"),
+            ("BAND_RX", "10M"),
+        ] {
+            assert_eq!(qso.adif_value(name), Some(value), "{name}");
+        }
+        assert_eq!(qso.band.unwrap().as_adif(), "2M");
+        let written = Qso::from_fields(&qso.to_fields()).unwrap();
+        assert_eq!(written.freq_hz, qso.freq_hz);
+        assert_eq!(written.satellite(), Some("AO-7"));
+        // Another satellite, or none, is another contact.
+        qso.id = Some(QsoId(1));
+        let dupe = |line: &EntryLine| check_entry(line, &[qso.clone()], time, 30).dupe_of;
+        assert_eq!(dupe(&up), Some(QsoId(1)));
+        up.satellite = Some("SO-50".into());
+        assert_eq!(dupe(&up), None);
+        up.satellite = None;
+        assert_eq!(dupe(&up), None);
+        let direct = build_qso(&up, None, time).unwrap();
+        assert_eq!(direct.adif_value("FREQ_RX"), None);
+        // Turned on and not named: refused, never logged as a direct contact.
+        up.satellite = Some(" ".into());
+        assert_eq!(build_qso(&up, None, time).unwrap_err().field, "satellite");
     }
 
     #[test]

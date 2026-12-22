@@ -12,6 +12,7 @@ use crate::freq::{mhz_string, parse_mhz_to_hz};
 use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::qso::Qso;
+use crate::satellite::{downlink_hz, satellite_name};
 use crate::time::{UtcDate, UtcTime};
 
 /// The editable values of a contact, as text. Empty clears a value.
@@ -39,6 +40,10 @@ pub struct ContactEdit {
     pub their_ref: String,
     /// The operator's own park list or summit.
     pub my_ref: String,
+    /// `SAT_NAME`. Naming one marks the contact as through a satellite.
+    pub satellite: String,
+    /// Megahertz received on, when that differs.
+    pub mhz_rx: String,
 }
 
 /// A park list or summit for the form: the `SIG_INFO` of a POTA or SOTA
@@ -115,6 +120,8 @@ impl ContactEdit {
             comment: text(&qso.comment),
             their_ref: shown_ref(&qso.sig, &qso.sig_info),
             my_ref: shown_ref(&qso.my_sig, &qso.my_sig_info),
+            satellite: qso.satellite().unwrap_or_default().to_string(),
+            mhz_rx: qso.adif_value("FREQ_RX").unwrap_or_default().to_string(),
         }
     }
 
@@ -177,6 +184,23 @@ impl ContactEdit {
 
         set_reference(&self.their_ref, "theirRef", &mut qso.sig, &mut qso.sig_info)?;
         set_reference(&self.my_ref, "myRef", &mut qso.my_sig, &mut qso.my_sig_info)?;
+
+        // Only what changed, so a record written another way stays as it is.
+        let shown = Self::from_qso(stored);
+        if self.satellite.trim() != shown.satellite {
+            if self.satellite.trim().is_empty() {
+                qso.set_adif_value("SAT_NAME", None);
+                if qso.via_satellite() {
+                    qso.set_adif_value("PROP_MODE", None);
+                }
+            } else {
+                let name = satellite_name(&self.satellite).map_err(|m| problem("satellite", m))?;
+                qso.set_satellite(&name);
+            }
+        }
+        if self.mhz_rx.trim() != shown.mhz_rx {
+            qso.set_downlink(downlink_hz(&self.mhz_rx).map_err(|m| problem("mhzRx", m))?);
+        }
 
         qso.validate().map_err(|e| {
             let message = e.to_string();
@@ -301,5 +325,54 @@ mod tests {
         assert_eq!(form.their_ref, "");
         let edited = form.apply(&qso).unwrap();
         assert_eq!(edited.sig_info.as_deref(), Some("KFF-9998"));
+    }
+
+    #[test]
+    fn a_satellite_is_added_changed_and_removed() {
+        let mut stored = Qso::new(
+            Callsign::parse("N0CALL").unwrap(),
+            UtcDate::parse_adif("20261217").unwrap(),
+            UtcTime::parse_adif("194400").unwrap(),
+        );
+        let edited = |stored: &Qso, set: &dyn Fn(&mut ContactEdit)| {
+            let mut edit = ContactEdit::from_qso(stored);
+            set(&mut edit);
+            edit.apply(stored)
+        };
+        let sat = edited(&stored, &|e| {
+            e.satellite = "ao-7".into();
+            e.mhz_rx = "29.45".into();
+        })
+        .unwrap();
+        assert!(sat.via_satellite());
+        assert_eq!(sat.satellite(), Some("AO-7"));
+        assert_eq!(sat.adif_value("BAND_RX"), Some("10M"));
+        let direct = edited(&sat, &|e| {
+            e.satellite.clear();
+            e.mhz_rx.clear();
+        })
+        .unwrap();
+        assert_eq!(direct, stored);
+        let bad = edited(&sat, &|e| e.mhz_rx = "high".into());
+        assert_eq!(bad.unwrap_err().field, "mhzRx");
+
+        // Editing something else leaves the record's own spelling, another
+        // propagation mode and an unnamed satellite alone.
+        for fields in [
+            vec![("PROP_MODE", "TR")],
+            vec![("PROP_MODE", "SAT")],
+            vec![
+                ("PROP_MODE", "sat"),
+                ("SAT_NAME", "Ao-7"),
+                ("FREQ_RX", "29.4500"),
+            ],
+        ] {
+            stored.adif_fields = fields
+                .into_iter()
+                .map(|(name, value)| AdifField::new(name, value))
+                .collect();
+            let noted = edited(&stored, &|e| e.comment = "loud".into()).unwrap();
+            assert_eq!(noted.adif_fields, stored.adif_fields);
+        }
     }
 }

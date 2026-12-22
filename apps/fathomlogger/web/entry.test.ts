@@ -81,3 +81,10 @@ test("a mode filled in after drafting updates only the suggested reports", () =>
   assert.equal(phone.rstSent, "59")
   assert.equal(phone.rstRcvd, "55")
 })
+
+test("a satellite carries over, and a spot leaves it", () => {
+  const line = nextLine({ freqHz: 145_950_000, mode: "SSB", myRef: "", satellite: "AO-7", downHz: 29_450_000 })
+  assert.deepEqual([nextLine(line).satellite, nextLine(line).downHz], ["AO-7", 29_450_000])
+  assert.equal("satellite" in spotDraft(line, { call: "K1ABC", freqHz: 14_025_000, mode: "CW" })!, false)
+  assert.equal("satellite" in nextLine({ freqHz: 1, mode: "", myRef: "" }), false)
+})

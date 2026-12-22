@@ -44,9 +44,22 @@ filters return no contacts. The window shows the newest 200 matches.
 | `dxcc:291`, `state:CT` | The entity number and state in the record. `dxcc:0` finds stations in no entity |
 | `county:HARTFORD`, `county:CT,NEW_HAVEN` | The county, with `_` for a space |
 | `park:US-9998`, `mypark:US-9998` | The other station's park, or yours. `summit:` and `mysummit:` do the same |
+| `sat:yes`, `sat:no`, `sat:AO-7` | Contacts through a satellite, the others, or one satellite, with `_` for a space |
 
 A contact whose entity comes from your country file and not from the record is
 not found by `dxcc:`.
+
+## Satellite contacts
+
+Press **Satellite** in the top bar and name the satellite. The frequency at the
+top is your uplink, and you can add the downlink. While Satellite is on, the
+radio does not fill in the frequency, because its reading may be the downlink.
+The name and frequencies stay for the next contact until you turn it off.
+
+The contact is saved with `PROP_MODE` `SAT`, `SAT_NAME`, `FREQ_RX` and
+`BAND_RX`. The same station through another satellite is not a dupe. Open a
+saved contact to add, correct or clear its satellite; clearing it removes the
+satellite marking and changes nothing else.
 
 ## Activity
 
