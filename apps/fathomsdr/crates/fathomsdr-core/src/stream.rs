@@ -85,6 +85,14 @@ impl<R: Read> BlockReader<R> {
         }
     }
 
+    /// Start at capture sample `sample`, which is where `data` begins. For
+    /// a program that reads part of a recording at a time.
+    #[must_use]
+    pub fn starting_at(mut self, sample: u64) -> Self {
+        self.position = sample;
+        self
+    }
+
     pub fn recording(&self) -> &Recording {
         &self.recording
     }

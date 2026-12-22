@@ -18,6 +18,7 @@ mod replay;
 mod samples;
 mod scan;
 mod schedule;
+mod spectrum;
 mod stream;
 mod wav;
 mod writer;
@@ -35,6 +36,7 @@ pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Sq
 pub use schedule::{
     Conflict, Entry, Issue, Occurrence, Outcome, Schedule, ScheduleError, ScheduledRecorder,
 };
+pub use spectrum::Spectrum;
 pub use stream::{Block, BlockReader, StreamError};
 pub use wav::WavWriter;
 pub use writer::{RecordingWriter, Tuning};

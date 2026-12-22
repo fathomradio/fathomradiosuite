@@ -1,0 +1,37 @@
+{
+  "name": "fathomsdr-web",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    ".foundation/packages/theme",
+    ".foundation/packages/ui",
+    ".foundation/packages/waterfall"
+  ],
+  "scripts": {
+    "foundation": "node web/foundation.mjs",
+    "dev": "vite --config web/vite.config.ts",
+    "typecheck": "tsc --noEmit -p web",
+    "lint": "oxlint web",
+    "test": "node --experimental-strip-types --test web/*.test.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "wasm": "sh scripts/build-wasm.sh",
+    "preview": "vite preview --config web/vite.config.ts"
+  },
+  "dependencies": {
+    "@fathom/waterfall": "*",
+    "@fathom/theme": "*",
+    "@fathom/ui": "*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4"
+  }
+}

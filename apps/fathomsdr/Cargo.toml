@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/fathomsdr-core", "crates/fathomsdr-cli"]
+members = ["crates/fathomsdr-core", "crates/fathomsdr-cli", "crates/fathomsdr-web"]
 resolver = "2"
 
 [workspace.package]
@@ -13,6 +13,6 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }
-fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "0671e570829588616df444db72d074e53e6011ca" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "eb55fe03d3e5517ffbf8c051aacd878df3e8c9b1" }

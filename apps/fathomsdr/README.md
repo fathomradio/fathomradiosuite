@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Plan multiple virtual receivers inside one complex I/Q capture, and read timestamped I/Q recordings. This offline CLI checks channel placement, reports signed frequency offsets and summarizes SigMF recordings. Device capture, demodulation and a desktop UI are planned.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. Input from a live receiver is planned.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -161,6 +161,22 @@ ft8-1 | 0 samples | 0 captures | missed: no samples in the window; source tuned 
 
 Each line of [`examples/net.schedule`](examples/net.schedule) is `NAME START SECONDS`, with optional `every=SECONDS` and `count=N` to repeat it and `center=HZ` for the frequency it needs. Every window the source covers is copied, with its original samples, into `out/NAME-N.sigmf-meta` and `.sigmf-data`. A window the source covered only in part is still written and says why. The third beacon falls after the source ends and is not listed. `ft8` needs 14.074 MHz, so it conflicts with `beacon-2` and gets nothing from a capture on 7.1 MHz. Add `--check` to print the plan without writing. The scheduler never starts or retunes a receiver. See [scheduled recordings](docs/architecture.md#scheduled-recordings).
 
+## App view
+
+The app view shows a recording as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
+
+```sh
+npm run foundation   # checks out the pinned waterfall, theme and UI packages
+npm ci
+npm run wasm         # builds the receiver for the browser
+npm run build
+npm run preview      # http://127.0.0.1:43122, this computer only
+```
+
+Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or **Show an example**. Click a signal to put a receiver on it, or type a frequency. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so.
+
+The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
@@ -172,4 +188,6 @@ cargo test --workspace --locked
 cargo deny check
 ```
 
-Both crates are private to the workspace. [MIT license](LICENSE).
+For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).
+
+The crates are private to the workspace. [MIT license](LICENSE).

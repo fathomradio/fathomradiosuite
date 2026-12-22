@@ -1,0 +1,129 @@
+// What the recording view works out. No DOM, no audio device and no files here.
+
+/** One capture segment, as `Workspace.info` in the WebAssembly package gives it. */
+export interface Segment { start: number; centerHz: number | null; utcMs: number | null; gainDb: number | null; lost: boolean }
+export interface Info { rate: number; format: string; sampleBytes: number; segments: Segment[] }
+
+export type Mode = "am" | "fm" | "usb" | "lsb" | "cw"
+export interface Receiver {
+  id: number
+  dialHz: number
+  widthHz: number
+  mode: Mode
+  squelch: boolean
+  blanker: boolean
+  reduceDb: number
+  volume: number
+  muted: boolean
+}
+
+export const MODES: Record<Mode, { name: string; widthHz: number }> = {
+  am: { name: "AM", widthHz: 6000 },
+  fm: { name: "FM", widthHz: 12500 },
+  usb: { name: "USB", widthHz: 2700 },
+  lsb: { name: "LSB", widthHz: 2700 },
+  cw: { name: "CW", widthHz: 500 },
+}
+
+/** Columns and lines the waterfall is computed at. */
+export const COLUMNS = 1024
+export const LINES = 400
+
+/** The segment that holds a sample. */
+export function segmentAt(info: Info, sample: number): Segment {
+  let found = info.segments[0]!
+  for (const s of info.segments) if (s.start <= sample) found = s
+  return found
+}
+
+/** Part of the capture shown: offsets from its centre in Hz, and capture samples. */
+export interface View { low: number; high: number; from: number; to: number }
+
+/** Zoom about `around`, never past the edges of the capture. */
+export function zoomed(view: View, rate: number, factor: number, around: number): View {
+  const span = Math.min(rate, Math.max(rate / 1024, (view.high - view.low) / factor))
+  const low = Math.min(rate / 2 - span, Math.max(-rate / 2, around - span / 2))
+  return { ...view, low, high: low + span }
+}
+
+/** The page of `lengthS` seconds that holds a sample, or everything for 0. */
+export function timePage(view: View, rate: number, total: number, sample: number, lengthS: number): View {
+  const length = Math.round(lengthS * rate)
+  if (length <= 0 || length >= total) return { ...view, from: 0, to: total }
+  const from = Math.floor(Math.min(sample, total - 1) / length) * length
+  return { ...view, from, to: Math.min(total, from + length) }
+}
+
+/** FFT length that gives every column its own bin, where the samples allow. */
+export function fftSize(rate: number, view: View): number {
+  const want = (COLUMNS * rate) / (view.high - view.low)
+  return Math.min(65536, Math.max(1024, 2 ** Math.ceil(Math.log2(want))))
+}
+
+/** The samples one line is computed from: up to four frames from where the line starts. */
+export function lineSamples(view: View, line: number, size: number, total: number): [number, number] {
+  const step = (view.to - view.from) / LINES
+  // At the end of the recording a line looks back, so its frame is full.
+  const from = Math.max(0, Math.min(Math.floor(view.from + line * step), total - size))
+  return [from, Math.min(total, from + Math.max(size, Math.min(4 * size, Math.ceil(step))))]
+}
+
+/** Levels to colour between: just under the noise to a strong signal. */
+export function levels(lines: Iterable<Float32Array>): [number, number] {
+  const sample: number[] = []
+  for (const line of lines) for (let i = 0; i < line.length; i += 7) if (line[i]! > -199) sample.push(line[i]!)
+  if (sample.length === 0) return [-120, -60]
+  sample.sort((a, b) => a - b)
+  const middle = sample[Math.floor(sample.length / 2)]!
+  return [middle - 5, Math.max(middle + 30, sample[Math.floor(sample.length * 0.999)]!)]
+}
+
+/** The passband of a receiver: one side of the dial for SSB, both for the rest. */
+export function passband(r: Pick<Receiver, "dialHz" | "widthHz" | "mode">): [number, number] {
+  if (r.mode === "usb") return [r.dialHz, r.dialHz + r.widthHz]
+  if (r.mode === "lsb") return [r.dialHz - r.widthHz, r.dialHz]
+  return [r.dialHz - r.widthHz / 2, r.dialHz + r.widthHz / 2]
+}
+
+/** Round, evenly spaced frequencies for the scale. */
+export function ticks(lowHz: number, highHz: number, about = 8): number[] {
+  const rough = (highHz - lowHz) / about
+  const power = 10 ** Math.floor(Math.log10(rough))
+  const step = [1, 2, 5, 10].map(m => m * power).find(s => s >= rough) ?? 10 * power
+  const out: number[] = []
+  for (let n = Math.ceil(lowHz / step); n * step <= highHz; n += 1) out.push(n * step)
+  return out
+}
+
+/** Frequency in kHz to the hertz, without needless zeros. */
+export const kHz = (hz: number) => (hz / 1000).toFixed(3).replace(/\.?0+$/, "")
+
+/** Hertz from kHz as typed, or null. */
+export function parseKHz(text: string): number | null {
+  const v = Number(text.trim().replace(",", "."))
+  return text.trim() !== "" && Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : null
+}
+
+/** Time into the recording. */
+export function elapsed(samples: number, rate: number): string {
+  const s = Math.max(0, samples / rate)
+  const m = Math.floor(s / 60)
+  const rest = (s - m * 60).toFixed(1).padStart(4, "0")
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${rest}` : `${m}:${rest}`
+}
+
+/** UTC of a sample when the recording says when it was made. */
+export function utcAt(info: Info, sample: number): string | null {
+  const s = segmentAt(info, sample)
+  if (s.utcMs === null) return null
+  return new Date(s.utcMs + ((sample - s.start) / info.rate) * 1000).toISOString().replace("T", " ").slice(0, 19) + "Z"
+}
+
+/** The two files of a recording among those the operator chose, or what is missing. */
+export function pairFiles<T extends { name: string }>(files: readonly T[]): { meta: T; data: T } | { error: string } {
+  const meta = files.filter(f => f.name.endsWith(".sigmf-meta"))
+  if (meta.length !== 1) return { error: meta.length === 0 ? "Choose the .sigmf-meta file together with its .sigmf-data file." : "Choose one recording at a time." }
+  const base = meta[0]!.name.slice(0, -"meta".length)
+  const data = files.find(f => f.name === `${base}data`)
+  return data ? { meta: meta[0]!, data } : { error: `Choose ${base}data together with ${meta[0]!.name}.` }
+}
