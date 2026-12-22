@@ -22,6 +22,7 @@ use fathommodem_broadcast::{
 };
 use fathommodem_fec::{BlockSize, Interleaver, LdpcCode, Rate};
 use fathommodem_link::{CodewordDecoder, Datagram, TxFrame, DATAGRAM_OVERHEAD};
+use fathommodem_phy::tx::frame_len;
 use fathommodem_phy::{FrameHeader, FrameType, Modulation, Profile, RxFrame};
 
 /// Codewords in each broadcast frame, at most.
@@ -91,6 +92,40 @@ impl BroadcastFormat {
         })
     }
 
+    /// Header of a frame of `blocks` codewords.
+    fn header(
+        self,
+        profile: &Profile,
+        frame_type: FrameType,
+        sequence: u8,
+        blocks: usize,
+    ) -> FrameHeader {
+        FrameHeader {
+            frame_type,
+            profile: profile.id,
+            modulation: self.modulation(),
+            rate: Some(self.rate()),
+            block_size: self.block_size(),
+            blocks: blocks as u8,
+            sequence,
+            redundancy: 0,
+        }
+    }
+
+    /// Codewords that fit one over of at most `max_samples` of audio: full
+    /// frames, then one shorter frame.
+    #[must_use]
+    pub fn over_blocks(self, profile: &Profile, max_samples: usize) -> usize {
+        let len = |blocks| frame_len(&self.header(profile, FrameType::Broadcast, 0, blocks));
+        let full = (max_samples / len(BLOCKS_PER_FRAME)).min(MAX_OVER_FRAMES);
+        if full == MAX_OVER_FRAMES {
+            return full * BLOCKS_PER_FRAME;
+        }
+        let left = max_samples - full * len(BLOCKS_PER_FRAME);
+        let rest = (1..BLOCKS_PER_FRAME).rev().find(|&n| len(n) <= left);
+        full * BLOCKS_PER_FRAME + rest.unwrap_or(0)
+    }
+
     fn index(self) -> usize {
         match self {
             Self::Robust => 0,
@@ -152,16 +187,7 @@ impl FrameCodes {
         self.interleaver(n, blocks)
             .interleave(&coded, &mut bits)
             .expect("frame length");
-        let header = FrameHeader {
-            frame_type,
-            profile: profile.id,
-            modulation: format.modulation(),
-            rate: Some(format.rate()),
-            block_size: format.block_size(),
-            blocks: blocks as u8,
-            sequence,
-            redundancy: 0,
-        };
+        let header = format.header(profile, frame_type, sequence, blocks);
         TxFrame { header, bits }
     }
 
@@ -200,6 +226,8 @@ pub enum BroadcastError {
     Send(SendError),
     /// The datagram does not fit one frame.
     TooLong,
+    /// One over would be longer than allowed.
+    OverLimit,
 }
 
 impl std::fmt::Display for BroadcastError {
@@ -208,6 +236,7 @@ impl std::fmt::Display for BroadcastError {
             Self::Data(e) => e.fmt(f),
             Self::Send(e) => write!(f, "{e:?}"),
             Self::TooLong => f.write_str("datagram too long"),
+            Self::OverLimit => f.write_str("does not fit the transmit time limit"),
         }
     }
 }
@@ -314,12 +343,30 @@ impl OutgoingBroadcast {
         self.next >= self.total
     }
 
+    /// Whether an over of at most `max_samples` of audio holds the metadata
+    /// and at least one data packet.
+    #[must_use]
+    pub fn fits(&self, profile: &Profile, max_samples: usize) -> bool {
+        self.format.over_blocks(profile, max_samples) > self.sender.meta_packets()
+    }
+
     /// The frames of the next over: the metadata, then data packets,
-    /// with the metadata again after every [`META_INTERVAL`] of them.
-    pub fn next_over(&mut self, profile: &Profile, codes: &mut FrameCodes) -> Vec<TxFrame> {
+    /// with the metadata again after every [`META_INTERVAL`] of them. The
+    /// over is at most `max_samples` of audio when the broadcast
+    /// [`fits`](Self::fits).
+    pub fn next_over(
+        &mut self,
+        profile: &Profile,
+        max_samples: usize,
+        codes: &mut FrameCodes,
+    ) -> Vec<TxFrame> {
         let unit = self.format.info_bytes();
-        let budget = MAX_OVER_FRAMES * BLOCKS_PER_FRAME;
         let segments = self.sender.meta_packets();
+        // Never less than the metadata and one packet, so it always ends.
+        let budget = self
+            .format
+            .over_blocks(profile, max_samples)
+            .max(segments + 1);
         let mut stream = Vec::with_capacity(budget * unit);
         let mut since_meta = META_INTERVAL;
         while self.next < self.total {
@@ -359,17 +406,19 @@ impl OutgoingBroadcast {
 }
 
 /// The frames of an over that sends `datagram` `copies` times, in
-/// `format`.
+/// `format`, or as many times as fit `max_samples` of audio.
 ///
 /// # Errors
 ///
 /// [`BroadcastError::TooLong`] if the datagram does not fit one frame
-/// of [`BLOCKS_PER_FRAME`] codewords.
+/// of [`BLOCKS_PER_FRAME`] codewords, and [`BroadcastError::OverLimit`] if
+/// that frame is longer than `max_samples`.
 pub fn datagram_over(
     datagram: &Datagram,
     format: BroadcastFormat,
     copies: usize,
     profile: &Profile,
+    max_samples: usize,
     codes: &mut FrameCodes,
 ) -> Result<Vec<TxFrame>, BroadcastError> {
     let unit = format.info_bytes();
@@ -382,7 +431,11 @@ pub fn datagram_over(
         return Err(BroadcastError::TooLong);
     }
     let frame = codes.encode_frame(profile, format, FrameType::Datagram, 0, &bytes);
-    Ok(vec![frame; copies.max(1)])
+    let fit = max_samples / frame_len(&frame.header);
+    if fit == 0 {
+        return Err(BroadcastError::OverLimit);
+    }
+    Ok(vec![frame; copies.clamp(1, fit)])
 }
 
 /// Counts from a [`BroadcastReceiver`].
@@ -513,7 +566,8 @@ mod tests {
         OutgoingBroadcast, BLOCKS_PER_FRAME, MAX_DATAGRAM, MAX_OVER_FRAMES,
     };
     use fathommodem_link::{Callsign, Datagram, LocalDecoder};
-    use fathommodem_phy::{FrameType, Profile, RxFrame};
+    use fathommodem_phy::tx::frame_len;
+    use fathommodem_phy::{FrameType, Profile, RxFrame, AUDIO_RATE};
 
     /// What a perfect receiver would hand on for `frame`.
     fn perfect(frame: &fathommodem_link::TxFrame) -> RxFrame {
@@ -568,7 +622,7 @@ mod tests {
             let mut overs = 0;
             let mut lost = 0;
             while !tx.is_done() {
-                let frames = tx.next_over(&profile, &mut codes);
+                let frames = tx.next_over(&profile, usize::MAX, &mut codes);
                 assert!(frames.len() <= MAX_OVER_FRAMES);
                 overs += 1;
                 for frame in &frames {
@@ -593,13 +647,78 @@ mod tests {
     }
 
     #[test]
+    fn overs_keep_to_the_time_limit_on_every_profile() {
+        let file = contents(4000);
+        let mut codes = FrameCodes::new();
+        for profile in [Profile::WIDE_2300, Profile::NARROW_500, Profile::WIDE_2800] {
+            for format in BroadcastFormat::ALL {
+                for limit_s in [15, 20, 42] {
+                    let limit = limit_s * AUDIO_RATE as usize;
+                    let mut tx = OutgoingBroadcast::new(&request(&file, format)).unwrap();
+                    if !tx.fits(&profile, limit) {
+                        // Only the slowest way to send needs longer.
+                        assert_eq!(profile.id, Profile::NARROW_500.id);
+                        assert_eq!((format, limit_s), (BroadcastFormat::Robust, 15));
+                        continue;
+                    }
+                    let (mut blocks, mut longest) = (0, 0);
+                    while !tx.is_done() {
+                        let frames = tx.next_over(&profile, limit, &mut codes);
+                        let len: usize = frames.iter().map(|f| frame_len(&f.header)).sum();
+                        assert!(len <= limit, "{len} samples in {limit_s} s");
+                        longest = longest.max(len);
+                        blocks += frames
+                            .iter()
+                            .map(|f| usize::from(f.header.blocks))
+                            .sum::<usize>();
+                    }
+                    assert!(blocks as u64 > tx.packets());
+                    // The time allowed is used, to within one codeword.
+                    let one = frame_len(&format.header(&profile, FrameType::Broadcast, 0, 1));
+                    let whole = MAX_OVER_FRAMES
+                        * frame_len(&format.header(&profile, FrameType::Broadcast, 0, 4));
+                    if blocks > 32 {
+                        assert!(longest + one > limit.min(whole), "{longest} of {limit}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_datagram_drops_copies_rather_than_overrun_the_limit() {
+        let mut codes = FrameCodes::new();
+        let d = Datagram {
+            from: Callsign::new("N0CALL").unwrap(),
+            to: None,
+            port: 0,
+            data: vec![7; MAX_DATAGRAM],
+        };
+        let mut copies = |limit_s: usize| {
+            datagram_over(
+                &d,
+                BroadcastFormat::Robust,
+                2,
+                &Profile::WIDE_2300,
+                limit_s * AUDIO_RATE as usize,
+                &mut codes,
+            )
+            .map(|frames| frames.len())
+        };
+        // One copy takes about 5 s.
+        assert_eq!(copies(20), Ok(2));
+        assert_eq!(copies(8), Ok(1));
+        assert_eq!(copies(3), Err(super::BroadcastError::OverLimit));
+    }
+
+    #[test]
     fn every_over_starts_with_the_callsign() {
         let profile = Profile::WIDE_2300;
         let file = contents(20_000);
         let mut tx = OutgoingBroadcast::new(&request(&file, BroadcastFormat::Robust)).unwrap();
         let mut codes = FrameCodes::new();
-        let first = tx.next_over(&profile, &mut codes);
-        let second = tx.next_over(&profile, &mut codes);
+        let first = tx.next_over(&profile, usize::MAX, &mut codes);
+        let second = tx.next_over(&profile, usize::MAX, &mut codes);
         let n = 2304;
         let lead = |frames: &[fathommodem_link::TxFrame]| {
             let blocks = usize::from(frames[0].header.blocks);
@@ -625,7 +744,7 @@ mod tests {
                 port: 3,
                 data: vec![0x41; MAX_DATAGRAM],
             };
-            let frames = datagram_over(&d, format, 2, &profile, &mut codes).unwrap();
+            let frames = datagram_over(&d, format, 2, &profile, usize::MAX, &mut codes).unwrap();
             assert_eq!(frames.len(), 2);
             for frame in &frames {
                 assert_eq!(frame.header.frame_type, FrameType::Datagram);
@@ -638,7 +757,7 @@ mod tests {
                 data: vec![0; MAX_DATAGRAM + 1],
                 ..d
             };
-            let fits = datagram_over(&long, format, 1, &profile, &mut codes).is_ok();
+            let fits = datagram_over(&long, format, 1, &profile, usize::MAX, &mut codes).is_ok();
             assert_eq!(fits, format == BroadcastFormat::Robust);
         }
     }

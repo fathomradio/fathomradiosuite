@@ -60,6 +60,10 @@ pub type Tag = u64;
 /// passed on again, in milliseconds.
 const DATAGRAM_MEMORY_MS: u64 = 10_000;
 
+/// Default [`EngineConfig::max_over_ms`]: under the 45 s a transmitter is
+/// kept keyed by default, with room for switching over.
+pub const DEFAULT_MAX_OVER_MS: u64 = 42_000;
+
 /// Largest session transfer, in bytes.
 pub const MAX_SESSION: usize = fathommodem_link::station::MAX_TRANSFER_BYTES;
 
@@ -218,6 +222,9 @@ pub enum EngineError {
     BadName,
     /// A setting is out of range.
     BadConfig,
+    /// The broadcast or datagram cannot go out in overs as short as
+    /// [`EngineConfig::max_over_ms`].
+    OverLimit,
 }
 
 impl std::fmt::Display for EngineError {
@@ -228,6 +235,7 @@ impl std::fmt::Display for EngineError {
             Self::TooLong => "too long",
             Self::BadName => "bad file name",
             Self::BadConfig => "bad setting",
+            Self::OverLimit => "does not fit the transmit time limit",
         })
     }
 }
@@ -247,6 +255,10 @@ pub struct EngineConfig {
     pub repair_percent: u32,
     /// Times each datagram frame is sent, at least one.
     pub datagram_copies: usize,
+    /// Longest over of a broadcast or datagram, in milliseconds of audio.
+    /// Broadcasts take more overs and datagrams fewer copies to keep to
+    /// it. Session overs have a shorter limit of their own.
+    pub max_over_ms: u64,
 }
 
 impl EngineConfig {
@@ -259,6 +271,7 @@ impl EngineConfig {
             format: BroadcastFormat::Robust,
             repair_percent: 50,
             datagram_copies: 2,
+            max_over_ms: DEFAULT_MAX_OVER_MS,
         }
     }
 }
@@ -770,6 +783,12 @@ impl Engine {
         }
     }
 
+    /// [`EngineConfig::max_over_ms`] in samples.
+    fn max_over_samples(&self) -> usize {
+        let samples = self.config.max_over_ms.saturating_mul(AUDIO_RATE.into()) / 1000;
+        usize::try_from(samples).unwrap_or(usize::MAX)
+    }
+
     fn queue_broadcast(
         &mut self,
         contents: &[u8],
@@ -793,6 +812,9 @@ impl Engine {
             BroadcastError::Data(fathommodem_broadcast::DataError::BadName) => EngineError::BadName,
             _ => EngineError::TooLong,
         })?;
+        if !out.fits(self.station.profile(), self.max_over_samples()) {
+            return Err(EngineError::OverLimit);
+        }
         let size = contents.len() as u64;
         self.broadcast_report(
             out.file_id(),
@@ -813,7 +835,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// [`EngineError::TooLong`] if `data` is over [`MAX_DATAGRAM`].
+    /// [`EngineError::TooLong`] if `data` is over [`MAX_DATAGRAM`], and
+    /// [`EngineError::OverLimit`] if one copy takes too long to send.
     pub fn datagram(
         &mut self,
         to: Addressee,
@@ -839,9 +862,13 @@ impl Engine {
             self.config.format,
             self.config.datagram_copies,
             &profile,
+            self.max_over_samples(),
             &mut self.codes,
         )
-        .map_err(|_| EngineError::TooLong)?;
+        .map_err(|e| match e {
+            BroadcastError::OverLimit => EngineError::OverLimit,
+            _ => EngineError::TooLong,
+        })?;
         self.jobs.push_back(Job::Datagram { frames, tag });
         Ok(())
     }
@@ -850,8 +877,9 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// [`EngineError::BadName`] if the name is not valid, and
-    /// [`EngineError::TooLong`] if the file is too large.
+    /// [`EngineError::BadName`] if the name is not valid,
+    /// [`EngineError::TooLong`] if the file is too large, and
+    /// [`EngineError::OverLimit`] if one packet takes too long to send.
     pub fn broadcast_file(
         &mut self,
         name: &str,
@@ -971,12 +999,13 @@ impl Engine {
         if !self.station.is_idle() || self.state != LinkState::Idle {
             return None;
         }
+        let max_over = self.max_over_samples();
         let (sending, tag) = self.sending.as_mut()?;
         let tag = *tag;
         let profile = *self.station.profile();
         let (frames, done, progress) = match sending {
             Sending::Broadcast(out) => {
-                let frames = out.next_over(&profile, &mut self.codes);
+                let frames = out.next_over(&profile, max_over, &mut self.codes);
                 let progress = (out.file_id(), out.bytes_sent(), out.size());
                 (frames, out.is_done(), Some(progress))
             }

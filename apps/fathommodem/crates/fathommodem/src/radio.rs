@@ -194,7 +194,20 @@ pub struct Radio {
     pub summary: String,
 }
 
+/// Kept free under the push-to-talk limit for the sound card's own delay.
+const KEY_MARGIN_MS: u64 = 2_000;
+
 impl RadioArgs {
+    /// Audio that fits one key-down with time to spare, so the watchdog
+    /// never has to cut a planned over short.
+    pub fn max_over_ms(&self) -> u64 {
+        self.max_tx_s
+            .saturating_mul(1000)
+            .saturating_sub(self.ptt_lead_ms)
+            .saturating_sub(self.ptt_tail_ms)
+            .saturating_sub(KEY_MARGIN_MS)
+    }
+
     /// Open the sound card and set up push-to-talk.
     pub fn open(&self, single_thread: bool) -> Result<Radio, String> {
         let ptt_kind = self
@@ -359,6 +372,16 @@ mod tests {
         T::try_parse_from(std::iter::once("t").chain(args.iter().copied()))
             .unwrap()
             .radio
+    }
+
+    #[test]
+    fn planned_overs_leave_room_under_the_key_limit() {
+        assert_eq!(parse(&[]).max_over_ms(), 42_880);
+        assert_eq!(
+            parse(&["--max-tx-s", "20", "--ptt-lead-ms", "500"]).max_over_ms(),
+            17_480
+        );
+        assert_eq!(parse(&["--max-tx-s", "1"]).max_over_ms(), 0);
     }
 
     #[test]

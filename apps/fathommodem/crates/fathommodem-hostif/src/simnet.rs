@@ -300,7 +300,7 @@ impl SimNet {
 #[cfg(test)]
 mod tests {
     use super::SimNet;
-    use crate::engine::{Addressee, Engine, EngineConfig, HostEvent, LinkState};
+    use crate::engine::{Addressee, Engine, EngineConfig, EngineError, HostEvent, LinkState};
     use crate::transfer::{Direction, Peer, Transfer, TransferKind, TransferState};
     use fathommodem_link::{Callsign, FailReason};
     use fathommodem_sim::ChannelConfig;
@@ -352,6 +352,30 @@ mod tests {
         }));
         assert_eq!(net.engine(0).state(), LinkState::Idle);
         assert_eq!(net.engine(1).state(), LinkState::Idle);
+    }
+
+    #[test]
+    fn a_long_broadcast_keeps_to_the_over_limit() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        let file: Vec<u8> = (0..9000u32).map(|i| (i * i % 251) as u8).collect();
+        net.engine_mut(0)
+            .broadcast_file("a.bin", &file, false, None)
+            .unwrap();
+        let events = run(&mut net, 600_000);
+        assert!(events[1]
+            .iter()
+            .any(|e| matches!(e, HostEvent::File(f) if f.contents == file)));
+        let longest = net.log().iter().map(|o| o.end_ms - o.start_ms).max();
+        assert!((38_000..=42_000).contains(&longest.unwrap()), "{longest:?}");
+
+        let mut config = EngineConfig::new(call("N0CALL"));
+        config.max_over_ms = 1_000;
+        let mut engine = Engine::new(config).unwrap();
+        assert_eq!(
+            engine.broadcast_file("a.bin", &file, false, None),
+            Err(EngineError::OverLimit)
+        );
+        assert!(engine.is_idle() && engine.take_transfers().is_empty());
     }
 
     fn received(events: &[HostEvent]) -> Vec<u8> {

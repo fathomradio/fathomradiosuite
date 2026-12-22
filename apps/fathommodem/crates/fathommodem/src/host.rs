@@ -256,6 +256,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     engine.format = args.format.format();
     engine.repair_percent = args.repair;
     engine.station.turnaround_ms = args.radio.turnaround_ms;
+    engine.max_over_ms = args.radio.max_over_ms();
     let station = Engine::new(engine).map_err(|e| e.to_string())?;
     let radio = args.radio.open(single_thread)?;
     let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
@@ -394,7 +395,7 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
     let mut audio = vec![0.0f32; GAP];
     let (mut overs, mut frames, mut codewords) = (0, 0, 0);
     while !out.is_done() {
-        for frame in out.next_over(&profile, &mut codes) {
+        for frame in out.next_over(&profile, usize::MAX, &mut codes) {
             codewords += usize::from(frame.header.blocks);
             frames += 1;
             tx.modulate(&frame.header, &frame.bits, &mut audio)
