@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/006_user_defs.sql"),
     include_str!("../sql/007_qso_revisions.sql"),
     include_str!("../sql/008_sync_targets.sql"),
+    include_str!("../sql/009_field_versions.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -1373,6 +1374,11 @@ mod tests {
         );
     }
 
+    fn counts(done: field::FieldImport) -> (usize, usize) {
+        assert_eq!((done.updated, done.conflicts), (0, 0));
+        (done.added, done.unchanged)
+    }
+
     #[test]
     fn field_laptops_converge_after_restarts_and_duplicate_delivery() {
         let (a, b) = (TempDb::new(), TempDb::new());
@@ -1393,13 +1399,13 @@ mod tests {
         assert!(left.verify_field(&key, &other).is_err());
         drop(left);
         let mut left = a.open();
-        assert_eq!(left.import_field(&key, &other).unwrap(), (25, 0));
-        assert_eq!(right.import_field(&key, &old).unwrap(), (25, 0));
+        assert_eq!(counts(left.import_field(&key, &other).unwrap()), (25, 0));
+        assert_eq!(counts(right.import_field(&key, &old).unwrap()), (25, 0));
         drop(right);
         let mut right = b.open();
         for _ in 0..2 {
-            assert_eq!(right.import_field(&key, &old).unwrap(), (0, 25));
-            assert_eq!(left.import_field(&key, &other).unwrap(), (0, 25));
+            assert_eq!(counts(right.import_field(&key, &old).unwrap()), (0, 25));
+            assert_eq!(counts(left.import_field(&key, &other).unwrap()), (0, 25));
         }
         let final_log = right.export_field(&key).unwrap();
         left.verify_field(&key, &final_log).unwrap();
@@ -1412,13 +1418,16 @@ mod tests {
         let mut restored = spare.open();
         restored.import_field(&key, &old).unwrap();
         assert!(restored.verify_field(&key, &final_log).is_err());
-        assert_eq!(restored.import_field(&key, &final_log).unwrap(), (25, 25));
+        assert_eq!(
+            counts(restored.import_field(&key, &final_log).unwrap()),
+            (25, 25)
+        );
         drop(restored);
         spare.open().verify_field(&key, &final_log).unwrap();
     }
 
     #[test]
-    fn damaged_or_conflicting_field_snapshots_leave_no_partial_import() {
+    fn damaged_field_snapshots_leave_no_partial_import_and_a_conflict_blocks_only_itself() {
         let key = [4; 32];
         let mut a = SqliteLogbook::open_in_memory().unwrap();
         let mut b = SqliteLogbook::open_in_memory().unwrap();
@@ -1429,8 +1438,10 @@ mod tests {
         b.save_field(&key, [2; 16], changed).unwrap();
         assert!(b.save_field(&key, [2; 16], sample()).is_err());
         let mut data = a.export_field(&key).unwrap();
-        assert!(b.import_field(&key, &data).is_err());
-        assert_eq!(events(&b).len(), 1);
+        let done = b.import_field(&key, &data).unwrap();
+        assert_eq!((done.added, done.unchanged, done.conflicts), (1, 1, 1));
+        assert!(b.verify_field(&key, &data).is_err());
+        assert_eq!(events(&b).len(), 2);
         assert_eq!(b.search("different", 10).unwrap().len(), 1);
         let mut fresh = SqliteLogbook::open_in_memory().unwrap();
         assert!(fresh.import_field(&[8; 32], &data).is_err());

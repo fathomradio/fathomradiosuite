@@ -225,6 +225,8 @@ fathomlogger field id
 fathomlogger field save DB KEY EVENT_ID CONTACT.adi
 fathomlogger field sync DB KEY DIRECTORY
 fathomlogger field export|import|verify DB KEY SNAPSHOT
+fathomlogger field conflicts DB KEY
+fathomlogger field resolve DB KEY CONTACT VERSION
 fathomlogger check-adif FILE
 fathomlogger cabrillo FILE --call CALL --contest CONTEST --operator CATEGORY --band BAND --power POWER [--score N] [--grid GRID] [--operators CALLS]
 fathomlogger validate --call CALL --date YYYYMMDD --time HHMMSS [--band 20M] [--mode CW] [--freq 14.025]"

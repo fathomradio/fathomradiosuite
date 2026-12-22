@@ -148,20 +148,34 @@ Independently migrated copies will have different IDs.
 
 A creation record identifies a local row. It is neither a replica nor
 permission to share the row. Sync destinations remain off by default.
-Future edits, tombstones, acknowledgements and activation membership
-need their own rules before enabling replication.
+Version 9 below adds the rules for exchanging edits and deletions.
+Acknowledgements and activation membership still need their own.
 
 Version 7 records local edits. A correction, delete or restore raises
 the creation record's revision by one and stores a `qso_revisions` row
 with the contact before and after as JSON, in the same transaction. A
 delete sets `qsos.deleted_at_ms` and keeps the row, so reads, search,
 awards and export skip it while the fingerprint still blocks a replayed
-import. Restore clears the mark. Replicating these revisions, and
-resolving competing ones, still needs the sync rules above.
+import. Restore clears the mark.
 
 Version 8 adds `sync_targets`: one row per upload target the operator
 switched on, with when. A target with no row is off. It also indexes
 `sync_jobs` by target and contact.
+
+Version 9 adds `field_versions` and `field_heads` for contacts shared
+through an activation. A version is one state of a contact (its values, or
+a deletion) plus the versions it replaced. Its ID is a SHA-256 over all of
+that and the event ID, so equal IDs mean equal history, and no version ever
+changes. Importing a bundle adds the versions this log lacks. A set union
+gives the same result for any order, repeat or restored backup. A version
+nothing has replaced is a leaf. If the shown version has been built on, the
+log moves to the newer one through the same `qso_revisions` path as a local
+change. Leaves that differ are a conflict: the shown contact stays, both
+sides are listed, and resolving adds a version that replaces every leaf.
+No timestamp takes part. Local edits are already durable in `qsos`, and
+the next export, import or check records the current state as a version, so
+several edits between two exchanges travel as one. `docs/field-sync.md`
+describes the workflow.
 
 ### Migrations
 

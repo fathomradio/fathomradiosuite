@@ -1,8 +1,9 @@
 use fathomlogger_db::{
-    field::{random, ActivationKey, MAX_BYTES},
+    field::{random, ActivationKey, FieldChoice, FieldImport, MAX_BYTES},
     SqliteLogbook,
 };
 use std::{
+    fmt::Write as _,
     fs::{File, OpenOptions},
     io::{Read, Write},
     path::Path,
@@ -36,8 +37,8 @@ fn create(path: &str, data: &[u8]) -> Result<(), String> {
 /// One reconciliation pass over an operator-selected exchange directory.
 /// Only complete snapshots with the field extension participate.
 fn sync(db: &mut SqliteLogbook, key: &ActivationKey, folder: &str) -> Result<String, String> {
-    let mut added = 0;
-    let mut covered = false;
+    let mut total = FieldImport::default();
+    let mut matched = None;
     let mut checked = 0;
     for entry in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -50,22 +51,40 @@ fn sync(db: &mut SqliteLogbook, key: &ActivationKey, folder: &str) -> Result<Str
         }
         let name = path.to_str().ok_or("invalid snapshot path")?;
         let data = read(name, MAX_BYTES)?;
-        let (new, _) = db
-            .import_field(key, &data)
+        db.import_field(key, &data)
+            .map(|done| {
+                total.added += done.added;
+                total.updated += done.updated;
+            })
             .map_err(|e| format!("{name}: {e}"))?;
         checked += 1;
-        added += new;
-        if new > 0 {
-            covered = false;
-        }
-        if !covered && db.verify_field(key, &data).is_ok() {
-            covered = true;
+        // A later bundle can add to what this one matches, so the last
+        // match is checked again at the end.
+        if db
+            .check_field(key, &data)
+            .map_err(|e| format!("{name}: {e}"))?
+            .same()
+        {
+            matched = Some(data);
         }
     }
-    if covered {
-        return Ok(format!(
-            "checked {checked} bundles, added {added}, local activation matches a snapshot"
-        ));
+    // Conflicts do not stop the exchange: every computer should see them.
+    let waiting = db.field_conflicts(key).map_err(|e| e.to_string())?.len();
+    let summary = format!(
+        "checked {checked} bundles, added {}, updated {}{}",
+        total.added,
+        total.updated,
+        if waiting > 0 {
+            format!(", {waiting} in conflict (see field conflicts)")
+        } else {
+            String::new()
+        }
+    );
+    if let Some(data) = matched {
+        let check = db.check_field(key, &data).map_err(|e| e.to_string())?;
+        if check.same() {
+            return Ok(format!("{summary}, local activation matches a snapshot"));
+        }
     }
     let data = db.export_field(key).map_err(|e| e.to_string())?;
     let stem = format!(
@@ -76,9 +95,106 @@ fn sync(db: &mut SqliteLogbook, key: &ActivationKey, folder: &str) -> Result<Str
     let partial = path.with_extension("partial");
     create(partial.to_str().ok_or("invalid folder path")?, &data)?;
     std::fs::rename(&partial, &path).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "checked {checked} bundles, added {added}, published {stem}.fqs"
-    ))
+    Ok(format!("{summary}, published {stem}.fqs"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// One side of a conflict, named by UTC, call and originating station.
+fn describe(choice: &FieldChoice) -> String {
+    let q = &choice.qso;
+    let mut out = format!(
+        "  {} {} {} {}",
+        &hex(&choice.version)[..12],
+        q.qso_date.to_adif(),
+        q.time_on.to_adif(),
+        q.call.as_str()
+    );
+    if let Some(station) = &q.station_call {
+        let _ = write!(out, " logged by {}", station.as_str());
+    }
+    if choice.deleted {
+        out.push_str(" DELETED");
+    }
+    if choice.shown {
+        out.push_str(" (shown here)");
+    }
+    out
+}
+
+/// Every open conflict, with the fields that differ between its sides.
+fn conflicts(db: &mut SqliteLogbook, key: &ActivationKey) -> Result<String, String> {
+    let open = db.field_conflicts(key).map_err(|e| e.to_string())?;
+    if open.is_empty() {
+        return Ok("No conflicts".into());
+    }
+    let mut lines = Vec::new();
+    for conflict in &open {
+        lines.push(format!("contact {}", hex(&conflict.event)));
+        let fields: Vec<Vec<(String, String)>> = conflict
+            .choices
+            .iter()
+            .map(|c| {
+                c.qso
+                    .to_fields()
+                    .into_iter()
+                    .map(|f| (f.name.to_ascii_uppercase(), f.value))
+                    .collect()
+            })
+            .collect();
+        for (choice, own) in conflict.choices.iter().zip(&fields) {
+            lines.push(describe(choice));
+            if choice.deleted {
+                continue;
+            }
+            let names = fields.iter().flatten().map(|(name, _)| name);
+            let mut seen = std::collections::BTreeSet::new();
+            for name in names.filter(|name| seen.insert(name.as_str())) {
+                let of = |side: &[(String, String)]| {
+                    side.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+                };
+                let mine = of(own);
+                if fields.iter().any(|side| of(side) != mine) {
+                    lines.push(format!(
+                        "    {name}: {}",
+                        mine.as_deref().unwrap_or("(none)")
+                    ));
+                }
+            }
+        }
+    }
+    lines.push("Choose with: fathomlogger field resolve DB KEY CONTACT VERSION".into());
+    Ok(lines.join("\n"))
+}
+
+fn resolve(
+    db: &mut SqliteLogbook,
+    key: &ActivationKey,
+    contact: &str,
+    version: &str,
+) -> Result<String, String> {
+    let open = db.field_conflicts(key).map_err(|e| e.to_string())?;
+    // At least 8 digits, so a slip cannot pick a side by chance.
+    let matches = |full: &[u8], given: &str| {
+        given.len() >= 8 && hex(full).starts_with(&given.to_ascii_lowercase())
+    };
+    let mut found = open.iter().flat_map(|c| {
+        c.choices
+            .iter()
+            .filter(|side| matches(&c.event, contact) && matches(&side.version, version))
+            .map(|side| (c.event, side.version))
+    });
+    let (Some((event, version)), None) = (found.next(), found.next()) else {
+        return Err("no single open conflict matches; see field conflicts".into());
+    };
+    db.resolve_field(key, &event, &version)
+        .map_err(|e| e.to_string())?;
+    Ok("Resolved. Run field sync so the other computers take it.".into())
 }
 
 pub fn run(args: Vec<String>) -> Result<String, String> {
@@ -89,14 +205,16 @@ pub fn run(args: Vec<String>) -> Result<String, String> {
             return Ok("Activation key created. Share separately with trusted stations.".into());
         }
         ["id"] => return Ok(u128::from_be_bytes(random().map_err(|e| e.to_string())?).to_string()),
-        ["save", _, _, _, _] | ["import" | "export" | "verify" | "sync", _, _, _] => {}
+        ["save" | "resolve", _, _, _, _]
+        | ["import" | "export" | "verify" | "sync", _, _, _]
+        | ["conflicts", _, _] => {}
         _ => return Err(super::help()),
     }
     let (cmd, path) = (args[0], args[1]);
     let key: ActivationKey = read(args[2], 32)?
         .try_into()
         .map_err(|_| "expected a 32-byte activation key")?;
-    if matches!(cmd, "verify" | "export") && !Path::new(path).is_file() {
+    if matches!(cmd, "verify" | "export" | "conflicts" | "resolve") && !Path::new(path).is_file() {
         return Err("missing logbook".into());
     }
     if cmd == "save" {
@@ -119,8 +237,14 @@ pub fn run(args: Vec<String>) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         return Ok(format!("saved locally: {}", saved.0));
     }
-    let file = args[3];
     let mut db = SqliteLogbook::open(path).map_err(|e| e.to_string())?;
+    if cmd == "conflicts" {
+        return conflicts(&mut db, &key);
+    }
+    let file = args[3];
+    if cmd == "resolve" {
+        return resolve(&mut db, &key, file, args[4]);
+    }
     if cmd == "sync" {
         return sync(&mut db, &key, file);
     }
@@ -133,8 +257,11 @@ pub fn run(args: Vec<String>) -> Result<String, String> {
         db.verify_field(&key, &data).map_err(|e| e.to_string())?;
         return Ok("Local activation matches this snapshot".into());
     }
-    let (added, existing) = db.import_field(&key, &data).map_err(|e| e.to_string())?;
-    Ok(format!("added: {added}, already present: {existing}"))
+    let done = db.import_field(&key, &data).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "added: {}, updated: {}, already present: {}, in conflict: {}",
+        done.added, done.updated, done.unchanged, done.conflicts
+    ))
 }
 
 #[cfg(test)]
@@ -180,5 +307,65 @@ mod tests {
             std::fs::remove_file(entry.unwrap().path()).unwrap();
         }
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn a_conflict_is_listed_by_what_differs_and_resolved_by_version() {
+        use fathomlogger_core::{LogbookStore, QsoChange};
+        let root =
+            std::env::temp_dir().join(format!("field-{}", u128::from_be_bytes(random().unwrap())));
+        std::fs::create_dir(&root).unwrap();
+        let try_call = |args: &[&str]| run(args.iter().map(|arg| arg.to_string()).collect());
+        let call = |args: &[&str]| try_call(args).unwrap();
+        let paths = ["key", "one.db", "two.db", "sample.adi"]
+            .map(|name| root.join(name).to_str().unwrap().to_string());
+        let [key, a, b, adif] = paths.each_ref().map(String::as_str);
+        let folder = root.to_str().unwrap();
+        call(&["key", key]);
+        create(
+            adif,
+            b"<CALL:6>N0CALL<QSO_DATE:8>20261217<TIME_ON:6>194400<BAND:3>20M<MODE:2>CW<EOR>",
+        )
+        .unwrap();
+        call(&["save", a, key, "7", adif]);
+        call(&["sync", a, key, folder]);
+        call(&["sync", b, key, folder]);
+        assert_eq!(call(&["conflicts", a, key]), "No conflicts");
+        for (db, name) in [(a, "Ann"), (b, "Bob")] {
+            let mut log = SqliteLogbook::open(db).unwrap();
+            let mut qso = log.contacts().unwrap().remove(0);
+            qso.name = Some(name.into());
+            log.change_qsos(&[QsoChange::Update(qso.id.unwrap(), Box::new(qso))])
+                .unwrap();
+        }
+        call(&["sync", a, key, folder]);
+        assert!(call(&["sync", b, key, folder]).contains("1 in conflict"));
+        assert!(call(&["sync", a, key, folder]).contains("1 in conflict"));
+        // Waiting for a choice does not publish the same thing again.
+        assert!(call(&["sync", a, key, folder]).contains("matches a snapshot"));
+        let list = call(&["conflicts", a, key]);
+        assert!(
+            list.contains("NAME: Ann") && list.contains("NAME: Bob"),
+            "{list}"
+        );
+        assert!(!list.contains("BAND"), "only what differs: {list}");
+        let contact = "00000000000000000000000000000007";
+        let bob = list
+            .lines()
+            .take_while(|line| !line.contains("Bob"))
+            .filter(|line| line.contains("N0CALL"))
+            .last()
+            .and_then(|line| line.split_whitespace().next())
+            .unwrap();
+        assert!(try_call(&["resolve", a, key, contact, "0000"]).is_err());
+        call(&["resolve", a, key, contact, bob]);
+        call(&["sync", a, key, folder]);
+        assert!(call(&["sync", b, key, folder]).contains("matches a snapshot"));
+        for db in [a, b] {
+            let log = SqliteLogbook::open(db).unwrap();
+            assert_eq!(log.contacts().unwrap()[0].name.as_deref(), Some("Bob"));
+            assert_eq!(call(&["conflicts", db, key]), "No conflicts");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
