@@ -120,6 +120,7 @@ Status: the desktop accepts a callsign-only DX cluster feed alongside suite spot
 
 The queue in `fathomlogger-sync` gains real transports. Each target has its own switch and defaults to off.
 
+- Completed contacts to other logging programs on the operator's network by datagram. This app is the only sender in the suite, so a contact cannot go out twice.
 - LoTW through TQSL and ADIF.
 - QRZ Logbook.
 - ClubLog.
@@ -200,7 +201,7 @@ Start receive-only. Show stale data after missed updates, stop filling new entri
 
 **7A. Disconnected first.** A lead prepares an activation package with its ID, roster, stations and assignments. Each laptop keeps its own SQLite file behind `spawn_logbook`. Exchange authenticated change bundles by removable media. Never open a shared SQLite file over a network drive. Importing the same bundle twice must produce identical totals.
 
-**7B. Live field network.** Add an optional coordinator on a designated laptop. Pair devices with a short-lived invitation and verify the coordinator fingerprint. Use an authenticated encrypted transport scoped to one activation. Keep Logger, CAT and suite listeners on loopback. A separate, explicitly enabled transport for field networking requires a reviewed suite design before implementation. No internet dependency or automatic discovery on public networks.
+**7B. Live field network.** The operator chooses between a coordinator on a designated laptop and laptops that exchange directly with each other. Both use the same IDs, revisions and conflict review. Build the coordinator first. Pair devices with a short-lived invitation and verify the coordinator fingerprint. Use an authenticated encrypted transport scoped to one activation. Keep Logger, CAT and suite listeners on loopback. A separate, explicitly enabled transport for field networking requires a reviewed suite design before implementation. No internet dependency or automatic discovery on public networks.
 
 Commit each QSO and its outgoing change atomically. Use unique event IDs, per-device sequence numbers, base revisions and durable acknowledgements. Replay missing events after reconnect. Deduplicate retransmissions by ID. Keep competing edits and deletions for review. Never use laptop clock order to choose a winner. Show last contact, pending count and stale totals for each device.
 
