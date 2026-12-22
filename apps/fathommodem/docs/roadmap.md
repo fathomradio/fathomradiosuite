@@ -5,14 +5,16 @@
 Follow [the implementation issue](https://github.com/fathomradio/fathommodem/issues/37), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
 
 1. **Report a transfer consistently.** Expose an opaque transfer ID, station, peer, direction, byte counts, retries, link quality, UTC and completion state through the versioned host API. Distinguish queued, transmitting, interrupted, received and verified states. A sender finishing a broadcast cannot infer that every receiver has the file.
-2. **Resume safely.** Persist checkpoints against peer, file digest, length and transfer parameters. Verify the full file before reporting success. Reject a changed source or incompatible checkpoint. Let the operator explicitly resume or discard incomplete work. Test connected sessions and broadcast recovery separately. Done for received broadcasts: `serve --save-broadcasts`, and `saved`, `resume` and `discard` in the native API. Connected sessions wait for a new on-air version.
+2. **Resume safely.** Persist checkpoints against peer, file digest, length and transfer parameters. Verify the full file before reporting success. Reject a changed source or incompatible checkpoint. Let the operator explicitly resume or discard incomplete work. Test connected sessions and broadcast recovery separately. Done for received broadcasts: `serve --save-broadcasts`, and `saved`, `resume` and `discard` in the native API. Connected sessions come with on-air version 4.
 3. **Serve other apps.** [Digital](https://github.com/fathomradio/fathomdigital/issues/16) owns FathomPacket, the file window and session history. Keep the transport headless. Preserve command, data, KISS and JSON ports 8300–8303. KISS frame types and limitations for AX.25 clients are [documented](kiss.md). Supply peer events to the station timeline and FathomMap consumers without guessing a position from a call. Keep message text and file contents out of activity events.
 
 **Acceptance.** Use the channel simulator to interrupt a transfer, restart both endpoints and verify the final digest. Repeat with a changed file and duplicate resume requests. Confirm that closing the observing UI leaves the local session alone. Reconnect an older client and verify that it can still use the original ports.
 
 ## Feature-gap audit findings
 
-Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. Items wait for the maintainer to set priorities unless marked done.
+Refs fathomradio/fathom#64. These findings come from comparing the modem with the published manuals and feature lists of established HF data modems and TNC transports. The maintainer approved the remaining items on 2026-12-22.
+
+On-air format version 4 will carry resumable connected sessions, extra parity on request and session compression. Write the format and test it in the simulator first. Version 3 stays frozen and stays the default. Extra parity and compression go in only if the simulator shows a gain.
 
 ### Gaps
 
@@ -23,16 +25,16 @@ Refs fathomradio/fathom#64. These findings come from comparing the modem with th
 
 ### Lower priority
 
-5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Decide whether this fits on-air format version 3; if not, wait for the next format version. Content must stay readable by any receiver that follows the published format.
+5. **Compress the connected-session byte stream when it helps.** Broadcasts can be compressed, but connected sessions send the host's bytes as they are. Part of version 4. Content must stay readable by any receiver that follows the published format.
 6. **Let the operator list trusted signing keys for received broadcasts.** Done: `--known-keys` in `serve` and `rx`.
 
 ### Already planned
 
 - KISS frame types and limitations: done, see [the KISS port](kiss.md).
 
-### Minor items pending a decision
+### Minor items, approved
 
-- A two-tone test signal for setting the transmit drive level.
+- A two-tone test signal for setting the transmit drive level. The operator starts it by hand and it stops after a short time limit.
 - Counting audio overruns on macOS and Windows, where dropped samples are not counted yet.
 
 ## Suite milestones
