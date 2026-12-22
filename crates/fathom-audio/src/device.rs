@@ -26,11 +26,14 @@ pub enum Direction {
 /// A sound device the host reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioDevice {
+    /// The host's own id for the device. It tells two cards with one name
+    /// apart, and is the best thing to save and open again.
+    pub id: String,
     /// Name reported by the host.
     pub name: String,
     /// Name to show the operator: the host's name, tagged with the sound
-    /// server it comes through. See [`device_label`]. Either this or
-    /// [`Self::name`] opens the device.
+    /// server it comes through. See [`device_label`]. This,
+    /// [`Self::name`] or [`Self::id`] opens the device.
     pub label: String,
     /// Sound server the device comes through, when it is one.
     pub server: Option<SoundServer>,
@@ -685,6 +688,9 @@ fn list(host_id: Option<&str>, direction: Direction) -> Result<Vec<AudioDevice>,
         let name = device_name(&device);
         let is_default = default_name.as_deref() == Some(name.as_str());
         out.push(AudioDevice {
+            id: device
+                .id()
+                .map_or_else(|_| name.clone(), |id| id.to_string()),
             label: device_label(server, &name, direction, is_default),
             name,
             server,
@@ -693,6 +699,50 @@ fn list(host_id: Option<&str>, direction: Direction) -> Result<Vec<AudioDevice>,
         });
     }
     Ok(out)
+}
+
+/// What an input offers, for a picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputDetails {
+    /// Rates to offer, lowest first, as [`input_rates`] gives them for mono.
+    pub rates: Vec<u32>,
+    /// The rate the device runs at now, when the host knows it.
+    pub default_rate_hz: Option<u32>,
+    /// Most channels it gives in a sample format that can be read.
+    pub max_channels: u16,
+}
+
+/// Describe `device` on `host` (each `None` for the default).
+///
+/// # Errors
+///
+/// Returns [`AudioError`] when the host or device cannot be found or
+/// described, or gives no sample format that can be read.
+pub fn describe_input(
+    host: Option<&str>,
+    device: Option<&str>,
+) -> Result<InputDetails, AudioError> {
+    let found = find(host, Direction::Input, device)?;
+    let max_channels = found
+        .supported_input_configs()
+        .map_err(|err| AudioError::Device(err.to_string()))?
+        .filter(|range| format_rank(range.sample_format()).is_some())
+        .map(|range| range.channels())
+        .max()
+        .ok_or_else(|| {
+            AudioError::Format(format!(
+                "{} gives no f32, i16 or u16 audio",
+                device_name(&found)
+            ))
+        })?;
+    Ok(InputDetails {
+        rates: device_rates(&found, server_of(host), InputChannels::Mono)?,
+        default_rate_hz: found
+            .default_input_config()
+            .ok()
+            .map(|config| config.sample_rate()),
+        max_channels,
+    })
 }
 
 /// Rates offered by `device` on `host` (each `None` for the default) in a
@@ -706,8 +756,15 @@ pub fn input_rates(
     device: Option<&str>,
     channels: InputChannels,
 ) -> Result<Vec<u32>, AudioError> {
-    let server = server_of(host);
-    let device = find(host, Direction::Input, device)?;
+    let found = find(host, Direction::Input, device)?;
+    device_rates(&found, server_of(host), channels)
+}
+
+fn device_rates(
+    device: &cpal::Device,
+    server: Option<SoundServer>,
+    channels: InputChannels,
+) -> Result<Vec<u32>, AudioError> {
     if server.is_some_and(SoundServer::resamples_any_rate) {
         let native = device
             .default_input_config()
@@ -893,7 +950,7 @@ pub fn open_input_with(
         if busy {
             AudioError::Device(busy_refusal(&device_name, options.busy_wait))
         } else {
-            AudioError::Stream(err.to_string())
+            AudioError::Stream(refusal(&device_name, &err))
         }
     })?;
     Ok(AudioStream {
@@ -1085,12 +1142,22 @@ fn find(
             Direction::Output => host.default_output_device(),
         }
         .map(|device| device_name(&device));
+        // An id names one device. A name can fit several, and the first is taken.
+        let mut named = None;
         for device in devices {
-            let found = device_name(&device);
-            let is_default = default_name.as_deref() == Some(found.as_str());
-            if found == name || device_label(server, &found, direction, is_default) == name {
+            if device.id().is_ok_and(|id| id.to_string() == name) {
                 return Ok(device);
             }
+            let found = device_name(&device);
+            let is_default = default_name.as_deref() == Some(found.as_str());
+            if named.is_none()
+                && (found == name || device_label(server, &found, direction, is_default) == name)
+            {
+                named = Some(device);
+            }
+        }
+        if let Some(device) = named {
+            return Ok(device);
         }
         return Err(AudioError::Device(format!("no device named {name}")));
     }
@@ -1294,14 +1361,49 @@ where
         .map_err(|err| AudioError::Stream(err.to_string()))
 }
 
+/// Why an input did not open, with the setting to change when the system
+/// blocks audio capture.
+fn refusal(device: &str, err: &cpal::Error) -> String {
+    if err.kind() != cpal::ErrorKind::PermissionDenied {
+        return format!("{device} did not open: {err}");
+    }
+    let fix = if cfg!(target_os = "windows") {
+        "Turn on Settings, Privacy & security, Microphone, \"Let desktop apps access your microphone\""
+    } else if cfg!(target_os = "macos") {
+        "Allow this app in System Settings, Privacy & Security, Microphone"
+    } else {
+        "A sandbox or portal may be blocking audio capture"
+    };
+    format!("the system did not allow {device} to open. {fix}")
+}
+
+/// A device that is gone. A PulseAudio server says "No such entity" for a
+/// source that was unplugged.
+fn unplugged(err: &cpal::Error) -> bool {
+    err.kind() == cpal::ErrorKind::DeviceNotAvailable
+        || err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("no such entity")
+}
+
 /// Keep the backend's last error, with the device's name, for
-/// [`AudioStream::fault`].
+/// [`AudioStream::fault`]. Notices that leave the stream running are skipped.
 fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::Error) + Send + 'static {
     let health = Arc::clone(health);
     move |err| {
-        let kind = match err.kind() {
-            cpal::ErrorKind::DeviceNotAvailable => FaultKind::Unplugged,
-            _ => FaultKind::Backend(err.to_string()),
+        if matches!(
+            err.kind(),
+            cpal::ErrorKind::DeviceChanged
+                | cpal::ErrorKind::RealtimeDenied
+                | cpal::ErrorKind::Xrun
+        ) {
+            return;
+        }
+        let kind = if unplugged(&err) {
+            FaultKind::Unplugged
+        } else {
+            FaultKind::Backend(err.to_string())
         };
         health.set_fault(StreamFault {
             device: health.device.clone(),
@@ -1408,6 +1510,34 @@ mod tests {
                 kind: FaultKind::Unplugged,
             })
         );
+    }
+
+    #[test]
+    fn a_notice_that_leaves_the_stream_running_is_not_a_fault() {
+        let health = Arc::new(Health::new("USB Audio CODEC"));
+        let mut report = error_callback(&health);
+        for kind in [
+            cpal::ErrorKind::DeviceChanged,
+            cpal::ErrorKind::RealtimeDenied,
+            cpal::ErrorKind::Xrun,
+        ] {
+            report(kind.into());
+        }
+        let health = StreamHealth(health);
+        assert_eq!(health.fault(), None);
+        report(cpal::Error::with_message(
+            cpal::ErrorKind::BackendError,
+            "No such entity",
+        ));
+        assert_eq!(health.fault_detail().unwrap().kind, FaultKind::Unplugged);
+    }
+
+    #[test]
+    fn a_refusal_names_the_device_and_the_setting() {
+        let denied = refusal("USB Audio CODEC", &cpal::ErrorKind::PermissionDenied.into());
+        assert!(denied.contains("did not allow USB Audio CODEC"), "{denied}");
+        let other = refusal("hw:1,0", &cpal::ErrorKind::UnsupportedConfig.into());
+        assert!(other.starts_with("hw:1,0 did not open: "), "{other}");
     }
 
     #[test]
