@@ -62,7 +62,7 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
           <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)} onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) / 100 })} />
         </label>
       </div>
-      {!voice && <p className="text-xs text-muted">This system offers no voice for speech.</p>}
+      {!voice && <p className="text-xs text-muted">This computer has no voice of its own for speech.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <label>
           Each station alerts{" "}

@@ -91,7 +91,7 @@ Alerts are off until you turn them on.
 - Choose watched stations, anything never worked before, other needed stations,
   and parks and summits. Each has its own sound.
 - A notice in the corner gives the time, station and reason. Speech is
-  there where the system has a voice.
+  there where the computer has a voice of its own. Online voices are never used.
 - A station alerts once on each band and mode, or again after a time you set.
   **Reset** lets every station alert again.
 

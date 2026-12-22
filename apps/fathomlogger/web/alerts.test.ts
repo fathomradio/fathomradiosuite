@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { alertFor, alertText, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import { alertFor, alertText, localVoice, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (over: Partial<RosterRow> = {}): RosterRow => ({
@@ -64,6 +64,15 @@ test("one notice covers one station or several", () => {
   assert.match(alertText(alerts(7)), /^7 stations: .* and more$/)
   assert.equal(spokenText([{ ...alerts(1)[0], call: "VE3/N0CALL", why: "new entity" }]), "V E 3 stroke N 0 C A L L, 20 meters, new entity")
   assert.match(spokenText(alerts(2)), /^2 stations\. K 1 A B C/)
+})
+
+test("only a voice on this computer speaks", () => {
+  const online = { name: "Online", localService: false, default: true }
+  const first = { name: "First", localService: true, default: false }
+  const usual = { name: "Usual", localService: true, default: true }
+  assert.equal(localVoice([online]), undefined)
+  assert.equal(localVoice([online, first]), first)
+  assert.equal(localVoice([first, usual]), usual)
 })
 
 test("settings survive a restart and are off unless saved on", () => {

@@ -158,15 +158,27 @@ export async function playAlert(kind: AlertKind, volume: number): Promise<boolea
   return true
 }
 
-export function canSpeak(): boolean {
-  return typeof speechSynthesis !== "undefined" && speechSynthesis.getVoices().length > 0
+/**
+ * The voice to use, or undefined. Some systems also list voices that send the
+ * words to a service, and those are never used.
+ */
+export function localVoice<V extends { localService: boolean; default: boolean }>(voices: readonly V[]): V | undefined {
+  const local = voices.filter((v) => v.localService)
+  return local.find((v) => v.default) ?? local[0]
 }
 
+const voice = () => (typeof speechSynthesis === "undefined" ? undefined : localVoice(speechSynthesis.getVoices()))
+
+export const canSpeak = (): boolean => voice() !== undefined
+
 export function speakAlert(text: string, volume: number): boolean {
-  if (!canSpeak()) return false
+  const chosen = voice()
+  if (!chosen) return false
   // A newer alert replaces one still waiting to be read.
   speechSynthesis.cancel()
   const said = new SpeechSynthesisUtterance(text)
+  said.voice = chosen
+  said.lang = chosen.lang
   said.volume = volume
   speechSynthesis.speak(said)
   return true

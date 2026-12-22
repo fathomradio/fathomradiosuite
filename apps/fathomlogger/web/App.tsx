@@ -384,7 +384,7 @@ export function App({ backend }: { backend: Backend }) {
         .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
         .catch((e) => setStatus(String(e)))
     }
-    if (alerts.speak && !speakAlert(spokenText(due), alerts.volume)) setStatus("This system offers no voice for alerts")
+    if (alerts.speak && !speakAlert(spokenText(due), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
   }, [roster, alerts, line.call])
 
   // Alerts for the band just left are out of date. Losing the dial is not a
