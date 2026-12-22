@@ -155,14 +155,14 @@ fn listening_fills_the_inbox_and_never_writes() {
 fn a_lost_tnc_keeps_the_message_and_sends_nothing_again() {
     let mail = Mail::new("lost");
     mail.run(&["queue", "N0CALL-7", "hello"]);
-    let (gone, addr) = tnc();
-    drop(gone);
+    // Not a port just let go: another test here could be handed it.
+    let nobody = "127.0.0.1:1";
     let send = |addr: &str| mail.run(&["send", "1", "--call", "N0CALL-1", "--kiss", addr]);
-    assert!(!send(&addr).0);
+    assert!(!send(nobody).0);
     assert!(mail.list().contains("hello\tqueued\n"));
 
     // The TNC goes away after taking the message.
-    let (tnc, addr) = self::tnc();
+    let (tnc, addr) = tnc();
     let radio = thread::spawn(move || {
         let (mut stream, _) = tnc.accept().unwrap();
         let mut first = [0; 256];
