@@ -40,7 +40,7 @@ Hamlib is LGPL. Load it dynamically or talk to a separate `rigctld` process. Do 
 
 ## Shared UI and cross-suite improvements
 
-Use the suite stack for the planned desktop shell.
+The [desktop shell](docs/architecture.md#desktop-shell) uses the suite stack.
 
 - Tauri v2, React 19, Vite 8, Tailwind CSS v4
 - IBM Plex Sans and IBM Plex Mono
@@ -104,6 +104,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
 ```
+
+The page needs Node 24. The shell in `src-tauri/` is a separate Cargo workspace. On Linux it needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev`.
+
+```bash
+npm run foundation   # checks out the pinned shared UI into .foundation
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo deny check
+```
+
+`npm run foundation` reads the pin from `Cargo.toml`.
 
 `cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust 1.97.0.
 

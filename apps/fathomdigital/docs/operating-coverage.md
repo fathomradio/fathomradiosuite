@@ -15,11 +15,11 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Decoder workspace and spectrum
 
-- [ ] **D005** Run decoding in the background with the window closed when enabled. Show active input, decoder status, UTC, period progress, levels, clear, settings, test signals, mode and frequency selection.
-- [ ] **D006** Link waterfall, scale, tuning bar and decoded rows on hover. Pin and release signals, lock tuning, delete stale rows, copy text and preserve ongoing streams.
-- [ ] **D007** Simulate each decoder with labeled local test signals. Isolate test output from logs, radio actions, spots and alerts. Support playback and live-input restoration.
+- [ ] **D005** Run decoding in the background with the window closed when enabled. Show active input, decoder status, UTC, period progress, levels, clear, settings, test signals, mode and frequency selection. Progress: the desktop window shows the input, decoder status, UTC, level, clear, settings, test signals and mode. Open: decoding with the window closed, period progress and frequency selection.
+- [ ] **D006** Link waterfall, scale, tuning bar and decoded rows on hover. Pin and release signals, lock tuning, delete stale rows, copy text and preserve ongoing streams. Progress: pointing at a signal on the waterfall or at its text marks both. A click reads only that signal. Rows can be copied and cleared. Open: a tuning bar, pinning, tuning lock and stale rows.
+- [ ] **D007** Simulate each decoder with labeled local test signals. Isolate test output from logs, radio actions, spots and alerts. Support playback and live-input restoration. Progress: the window has local test signals for PSK31 and RTTY that are named as test signals and reach nothing else. Open: the other decoders, playback and restoring the live input.
 - [ ] **D008** Detect candidate modes and speeds, mark clickable RSID identifiers and replay buffered signal starts when switching. Report unsupported and ambiguous identifications.
-- [ ] **D009** Meter input level and clipping. Separate software and available hardware gain. Set shared and per-mode input, output and VFO, and retain overrides through device changes.
+- [ ] **D009** Meter input level and clipping. Separate software and available hardware gain. Set shared and per-mode input, output and VFO, and retain overrides through device changes. Progress: the window shows the peak level and warns when the input clips. Open: gain and settings for each mode.
 - [ ] **D010** Allow independent frequency and mode following. Use on-air or audio scales, direct tuning, waterfall context tuning and clickable scope with hover details.
 - [ ] **D011** Show scope width, band plan shading, selected or all modes, out-of-band shading and missing-scope setup instructions. Keep local waterfall usable without the scope.
 - [ ] **D012** Offer evenly stepped waterfall speed from 0.1× to 4×, rendering styles, palette, level, resolution, sharp pixels, bandpass and out-of-band controls. Do not pass menu clicks through to tuning.
@@ -38,7 +38,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D022** Render Feld-Hell as readable strips with signal selection, tuning and saved frequency presets.
 - [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps.
 - [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging.
-- [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode --find psk` and `listen --find psk` read up to 32 signals at once and show the mode, frequency and dB of each, with CQ lines marked. `--mode` and `--center` select one. Checked on synthetic signals. Open: off-air recordings and selection in the desktop app.
+- [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode --find psk` and `listen --find psk` read up to 32 signals at once and show the mode, frequency and dB of each, with CQ lines marked. `--mode` and `--center` select one. The desktop window shows the same signals with their text and selects one by a click. Checked on synthetic signals. Open: off-air recordings and a longer check in the desktop app.
 - [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters. Progress: all of it is in `decode --find` and `listen --find`, checked on synthetic signals. Open: off-air recordings.
 
 ## Packet and satellite data

@@ -8,6 +8,7 @@ description = "Local session API for the FathomDigital UI"
 readme = "../../README.md"
 
 [dependencies]
+fathom-stream = { workspace = true }
 fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }
 fathomdigital-dsp = { workspace = true }

@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, and moves files over FathomModem. It does not send text yet, and it has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
 
 ## Clean-room MIT
 
@@ -54,6 +54,13 @@ Inspect the catalog and server status locally.
 ```bash
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
+```
+
+Open the desktop window. Choose **Settings**, then **Test signals**, to try it without a radio.
+
+```bash
+npm run foundation && npm ci && npm run build
+cd src-tauri && cargo run
 ```
 
 ### RTTY

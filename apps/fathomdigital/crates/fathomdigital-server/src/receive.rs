@@ -1,0 +1,813 @@
+//! Live receive for a window: audio in, spectrum lines and text out.
+//!
+//! [`Receiver::start`] runs one source on its own thread and hands every
+//! [`Heard`] to a sink. Nothing here opens a radio, so it cannot key one.
+
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
+use fathomdigital_audio::{open_input, samples_for, SpscRing};
+use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
+use fathomdigital_dsp::{power_db, Spectrum};
+use fathomdigital_modes::packet::audio::PacketDemodulator;
+use fathomdigital_modes::packet::{self, describe};
+use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
+use fathomdigital_modes::psk_find::PskFinder;
+use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
+use fathomdigital_modes::rtty_find::{Found, RttyFinder};
+use fathomdigital_modes::{packet_speed, psk_config, rtty_speed};
+use serde::{Deserialize, Serialize};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const POLL: Duration = Duration::from_millis(20);
+/// Spectrum lines a second.
+const LINES: u32 = 12;
+/// Highest audio frequency shown.
+const TOP_HZ: f32 = 4_000.0;
+/// Range of a spectrum line, around the noise floor.
+const BELOW_FLOOR_DB: f32 = 6.0;
+const ABOVE_FLOOR_DB: f32 = 54.0;
+
+/// Where the audio comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+    /// A sound device, or the default one.
+    Device { name: Option<String> },
+    /// A receive stream another Fathom program offers on this computer.
+    Stream { addr: SocketAddr },
+    /// Made-up signals, to try the window without a radio.
+    Test,
+}
+
+/// What to read in the audio.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Reading {
+    /// Every PSK signal at once.
+    FindPsk,
+    /// Every RTTY signal at once.
+    FindRtty,
+    /// One signal at a chosen place.
+    One {
+        mode: String,
+        center_hz: Option<f64>,
+        shift_hz: Option<f64>,
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// Packet at `packet-300` or `packet-1200`.
+    Packet { mode: String },
+}
+
+/// What the receiver has to say.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Heard {
+    /// The source is open. Signals named before are gone.
+    Started {
+        source: String,
+        rate_hz: u32,
+    },
+    /// One spectrum line from 0 Hz up. Level 0 is `db_min` and 255 `db_max`.
+    Line {
+        levels: Vec<u8>,
+        hz_per_bin: f32,
+        db_min: f32,
+        db_max: f32,
+    },
+    /// Loudest sample since the last one of these, relative to full scale.
+    Level {
+        peak_db: f32,
+        clipped: bool,
+    },
+    /// A signal is being read. `id` names it from now on.
+    Signal {
+        id: u32,
+        mode: String,
+        /// Its middle, in audio hertz.
+        center_hz: f64,
+        width_hz: f64,
+        snr_db: Option<f32>,
+        reversed: bool,
+    },
+    Text {
+        id: u32,
+        text: String,
+        at_ms: i64,
+    },
+    /// The signal has been gone for a while.
+    Lost {
+        id: u32,
+    },
+    /// A packet, as one line and as it came.
+    Packet {
+        text: String,
+        octets: Vec<u8>,
+        duplicate: bool,
+        at_ms: i64,
+    },
+    /// Audio went missing.
+    Gap {
+        samples: u64,
+    },
+    /// The source was retuned or restarted. Halves are not joined.
+    Retuned,
+    /// The source is closed, and why when that was not asked for.
+    Ended {
+        why: Option<String>,
+    },
+}
+
+fn now_ms() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_millis() as i64)
+}
+
+enum Reader {
+    Psk(Box<PskFinder>),
+    Rtty(Box<RttyFinder>),
+    One(Box<dyn ModeDecoder>),
+    Packet(Box<PacketDemodulator>, packet::Receiver),
+}
+
+/// Turns audio into spectrum lines and text.
+pub struct Ear {
+    reader: Reader,
+    spectrum: Option<Lines>,
+    peak: f32,
+    until_level: usize,
+    out: Vec<Heard>,
+}
+
+impl Ear {
+    /// # Errors
+    ///
+    /// The mode has no decoder in this program.
+    pub fn new(reading: &Reading) -> Result<Self, String> {
+        let mut out = Vec::new();
+        Ok(Self {
+            reader: reader(reading, &mut out)?,
+            spectrum: None,
+            peak: 0.0,
+            until_level: 0,
+            out,
+        })
+    }
+
+    /// Read something else from now on.
+    ///
+    /// # Errors
+    ///
+    /// The mode has no decoder. The one in use stays.
+    pub fn change(&mut self, reading: &Reading) -> Result<(), String> {
+        let mut first = Vec::new();
+        let reader = reader(reading, &mut first)?;
+        self.reset();
+        if matches!(self.reader, Reader::One(_)) {
+            self.out.push(Heard::Lost { id: 0 });
+        }
+        self.reader = reader;
+        self.out.extend(first);
+        Ok(())
+    }
+
+    /// Read `samples`. Collect the result with [`take`](Self::take).
+    ///
+    /// # Errors
+    ///
+    /// The rate does not suit the mode.
+    pub fn push(&mut self, samples: &[f32], rate: SampleRate) -> Result<(), ModeError> {
+        self.look(samples, rate);
+        let (out, at_ms) = (&mut self.out, now_ms());
+        match &mut self.reader {
+            Reader::Psk(finder) => {
+                let mut found = Vec::new();
+                finder.push(samples, rate, &mut found)?;
+                out.extend(found.into_iter().map(|f| news(f, at_ms, psk_signal)));
+            }
+            Reader::Rtty(finder) => {
+                let mut found = Vec::new();
+                finder.push(samples, rate, &mut found)?;
+                out.extend(found.into_iter().map(|f| news(f, at_ms, rtty_signal)));
+            }
+            Reader::One(decoder) => {
+                let mut events = Vec::new();
+                decoder.push_samples(samples, rate, &mut events)?;
+                let text: String = events.into_iter().map(|e| e.text).collect();
+                if !text.is_empty() {
+                    out.push(Heard::Text { id: 0, text, at_ms });
+                }
+            }
+            Reader::Packet(audio, frames) => {
+                for octets in audio.push(samples, rate)? {
+                    let (text, duplicate) = match frames.frame(0, &octets, at_ms) {
+                        Ok(report) => (describe(&report), report.duplicate),
+                        Err(bad) => (format!("unreadable frame: {}", bad.error), false),
+                    };
+                    out.push(Heard::Packet {
+                        text,
+                        octets,
+                        duplicate,
+                        at_ms,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Start over after a retune or a gap.
+    pub fn reset(&mut self) {
+        let (out, at_ms) = (&mut self.out, now_ms());
+        match &mut self.reader {
+            Reader::Psk(finder) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                out.extend(found.into_iter().map(|f| news(f, at_ms, psk_signal)));
+            }
+            Reader::Rtty(finder) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                out.extend(found.into_iter().map(|f| news(f, at_ms, rtty_signal)));
+            }
+            Reader::One(decoder) => decoder.reset(),
+            Reader::Packet(audio, _) => audio.reset(),
+        }
+        self.spectrum = None;
+    }
+
+    /// What there is to say since the last call.
+    pub fn take(&mut self) -> Vec<Heard> {
+        std::mem::take(&mut self.out)
+    }
+
+    fn look(&mut self, samples: &[f32], rate: SampleRate) {
+        for &sample in samples {
+            self.peak = self.peak.max(sample.abs());
+        }
+        self.until_level = self.until_level.saturating_sub(samples.len());
+        if self.until_level == 0 {
+            self.out.push(Heard::Level {
+                peak_db: 20.0 * self.peak.max(1.0e-6).log10(),
+                clipped: self.peak >= 0.999,
+            });
+            self.peak = 0.0;
+            self.until_level = rate.hz() as usize / 4;
+        }
+        if self
+            .spectrum
+            .as_ref()
+            .is_none_or(|lines| lines.rate != rate)
+        {
+            self.spectrum = Lines::new(rate);
+        }
+        if let Some(lines) = &mut self.spectrum {
+            lines.push(samples, &mut self.out);
+        }
+    }
+}
+
+/// The spectrum of the last few tenths of a second, several times a second.
+struct Lines {
+    rate: SampleRate,
+    plan: Spectrum,
+    window: Vec<f32>,
+    fresh: usize,
+    power: Vec<f32>,
+    db: Vec<f32>,
+    floor_db: Option<f32>,
+}
+
+impl Lines {
+    fn new(rate: SampleRate) -> Option<Self> {
+        // About 3 Hz a bin, enough to tell two PSK31 signals apart.
+        let len = (rate.hz() as usize / 4).next_power_of_two();
+        let plan = Spectrum::new(len).ok()?;
+        let bins = plan.bin_count();
+        let shown = (TOP_HZ * len as f32 / rate.hz() as f32) as usize;
+        Some(Self {
+            rate,
+            plan,
+            window: Vec::with_capacity(2 * len),
+            fresh: 0,
+            power: vec![0.0; bins],
+            db: vec![0.0; shown.min(bins)],
+            floor_db: None,
+        })
+    }
+
+    fn push(&mut self, samples: &[f32], out: &mut Vec<Heard>) {
+        let len = 2 * self.power.len();
+        let hop = (self.rate.hz() / LINES) as usize;
+        for part in samples.chunks(hop / 2) {
+            self.window.extend_from_slice(part);
+            self.fresh += part.len();
+            if self.window.len() > len {
+                self.window.drain(..self.window.len() - len);
+            }
+            if self.window.len() < len || self.fresh < hop {
+                continue;
+            }
+            self.fresh = 0;
+            if self.plan.power(&self.window, &mut self.power).is_err() {
+                continue;
+            }
+            power_db(&self.power, &mut self.db);
+            let mut sorted = self.db.clone();
+            let middle = sorted.len() / 2;
+            let now = *sorted.select_nth_unstable_by(middle, f32::total_cmp).1;
+            // Slow enough that one loud signal does not darken the rest.
+            let floor = self.floor_db.map_or(now, |old| old + 0.1 * (now - old));
+            self.floor_db = Some(floor);
+            let (db_min, db_max) = (floor - BELOW_FLOOR_DB, floor + ABOVE_FLOOR_DB);
+            let mut levels = vec![0; self.db.len()];
+            quantize_db(&self.db, db_min, db_max, &mut levels);
+            out.push(Heard::Line {
+                levels,
+                hz_per_bin: self.rate.hz() as f32 / len as f32,
+                db_min,
+                db_max,
+            });
+        }
+    }
+}
+
+fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
+    Ok(match reading {
+        Reading::FindPsk => Reader::Psk(Box::default()),
+        Reading::FindRtty => Reader::Rtty(Box::default()),
+        Reading::Packet { mode } => {
+            let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
+            Reader::Packet(
+                Box::new(PacketDemodulator::new(speed)),
+                packet::Receiver::new(),
+            )
+        }
+        Reading::One {
+            mode,
+            center_hz,
+            shift_hz,
+            reverse,
+        } => {
+            let known = |hz: &f64| (100.0..=3_900.0).contains(hz);
+            if center_hz.iter().chain(shift_hz).any(|hz| !known(hz)) {
+                return Err("choose a place between 100 and 3900 Hz".into());
+            }
+            if let Some(speed) = rtty_speed(mode) {
+                let mut config = RttyConfig::new(speed);
+                config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+                config.shift_hz = shift_hz.unwrap_or(config.shift_hz);
+                config.reverse = *reverse;
+                out.push(rtty_signal(0, &config));
+                Reader::One(Box::new(RttyDecoder::new(config)))
+            } else if let Some(mut config) = psk_config(mode) {
+                config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+                config.reverse = *reverse;
+                out.push(psk_at(0, &config, None));
+                Reader::One(Box::new(PskDecoder::new(config)))
+            } else {
+                return Err(format!("{mode} cannot be received yet"));
+            }
+        }
+    })
+}
+
+fn news<C>(found: Found<C>, at_ms: i64, signal: impl Fn(u32, &C) -> Heard) -> Heard {
+    match found {
+        Found::Signal { id, config } => signal(id, &config),
+        Found::Text { id, text } => Heard::Text { id, text, at_ms },
+        Found::Lost { id } => Heard::Lost { id },
+    }
+}
+
+fn rtty_signal(id: u32, config: &RttyConfig) -> Heard {
+    Heard::Signal {
+        id,
+        mode: config.speed.id().into(),
+        center_hz: config.centre_hz,
+        width_hz: config.shift_hz + config.speed.baud(),
+        snr_db: None,
+        reversed: config.reverse,
+    }
+}
+
+fn psk_signal(id: u32, signal: &fathomdigital_modes::psk_find::PskSignal) -> Heard {
+    psk_at(id, &signal.config, Some(signal.snr_db))
+}
+
+fn psk_at(id: u32, config: &PskConfig, snr_db: Option<f32>) -> Heard {
+    Heard::Signal {
+        id,
+        mode: config.id().into(),
+        center_hz: config.centre_hz,
+        width_hz: 2.0 * config.speed.baud(),
+        snr_db,
+        reversed: config.reverse,
+    }
+}
+
+/// A source being received, until it is dropped.
+pub struct Receiver {
+    stop: Arc<AtomicBool>,
+    wanted: Arc<Mutex<Option<Reading>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Receiver {
+    /// Open `source` and pass what is heard to `sink`, ending with
+    /// [`Heard::Ended`].
+    ///
+    /// # Errors
+    ///
+    /// The mode has no decoder. Faults of the source come through `sink`.
+    pub fn start(
+        source: Source,
+        reading: &Reading,
+        mut sink: impl FnMut(Heard) + Send + 'static,
+    ) -> Result<Self, String> {
+        let mut ear = Ear::new(reading)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let wanted = Arc::new(Mutex::new(None));
+        let mut run = Run {
+            stop: Arc::clone(&stop),
+            wanted: Arc::clone(&wanted),
+        };
+        let thread = thread::spawn(move || {
+            let result = match source {
+                Source::Device { name } => run.device(name.as_deref(), &mut ear, &mut sink),
+                Source::Stream { addr } => run.stream(addr, &mut ear, &mut sink),
+                Source::Test => run.test(&mut ear, &mut sink),
+            };
+            let why = result.err().filter(|_| !run.stopped());
+            sink(Heard::Ended { why });
+        });
+        Ok(Self {
+            stop,
+            wanted,
+            thread: Some(thread),
+        })
+    }
+
+    /// Read something else in the same audio.
+    ///
+    /// # Errors
+    ///
+    /// The mode has no decoder. The one in use stays.
+    pub fn read(&self, reading: Reading) -> Result<(), String> {
+        reader(&reading, &mut Vec::new())?;
+        *self.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
+        Ok(())
+    }
+}
+
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+struct Run {
+    stop: Arc<AtomicBool>,
+    wanted: Arc<Mutex<Option<Reading>>>,
+}
+
+type Sink<'a> = &'a mut dyn FnMut(Heard);
+
+impl Run {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    fn hear(
+        &self,
+        ear: &mut Ear,
+        samples: &[f32],
+        rate: SampleRate,
+        sink: Sink<'_>,
+    ) -> Result<(), String> {
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(reading) = wanted.take() {
+            ear.change(&reading)?;
+        }
+        drop(wanted);
+        ear.push(samples, rate).map_err(|e| e.to_string())?;
+        ear.take().into_iter().for_each(sink);
+        Ok(())
+    }
+
+    fn device(&mut self, name: Option<&str>, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
+        let ring = Arc::new(SpscRing::new(samples_for(SampleRate::HZ_48K, 1_000)));
+        let stream = open_input(name, Arc::clone(&ring)).map_err(|e| e.to_string())?;
+        let rate =
+            SampleRate::new(stream.format().sample_rate_hz).ok_or("the device has no rate")?;
+        sink(Heard::Started {
+            source: stream.format().device.clone(),
+            rate_hz: rate.hz(),
+        });
+        let mut lost = 0;
+        let mut block = vec![0.0; 4096];
+        while !self.stopped() {
+            // Looked at before the ring, so what arrived before a fault is read.
+            let fault = stream.fault();
+            loop {
+                let n = ring.pop_slice(&mut block);
+                if n == 0 {
+                    break;
+                }
+                self.hear(ear, &block[..n], rate, sink)?;
+            }
+            if stream.dropped() > lost {
+                sink(Heard::Gap {
+                    samples: stream.dropped() - lost,
+                });
+                lost = stream.dropped();
+            }
+            if let Some(fault) = fault {
+                return Err(fault);
+            }
+            thread::sleep(POLL);
+        }
+        Ok(())
+    }
+
+    fn stream(&mut self, addr: SocketAddr, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
+        if !addr.ip().is_loopback() {
+            return Err(format!("{addr} is not on this computer"));
+        }
+        let request = StreamRequest::new("FathomDigital", Payload::Audio);
+        let mut client = StreamClient::connect(addr, &request, CONNECT_TIMEOUT)
+            .map_err(|e| format!("no receive stream at {addr}: {e}"))?;
+        let rate =
+            SampleRate::new(client.agreement().sample_rate).ok_or("the stream has no rate")?;
+        sink(Heard::Started {
+            source: format!("receive stream at {addr}"),
+            rate_hz: rate.hz(),
+        });
+        // Reading waits for the next block, so a stop closes it from outside.
+        let close = client.closer().map_err(|e| e.to_string())?;
+        let (stop, over) = (Arc::clone(&self.stop), Arc::new(AtomicBool::new(false)));
+        let done = Arc::clone(&over);
+        let watch = thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) && !done.load(Ordering::SeqCst) {
+                thread::sleep(POLL);
+            }
+            close();
+        });
+        let mut epoch = None;
+        let ended = loop {
+            let step = match client.next_event() {
+                Ok(Some(Event::Block(block))) => {
+                    if block.discontinuity || epoch.is_some_and(|epoch| epoch != block.epoch) {
+                        ear.reset();
+                        if epoch.is_some() {
+                            sink(Heard::Retuned);
+                        }
+                    }
+                    epoch = Some(block.epoch);
+                    self.hear(ear, &block.values, rate, sink)
+                }
+                Ok(Some(Event::Gap { samples, .. })) => {
+                    ear.reset();
+                    sink(Heard::Gap { samples });
+                    Ok(())
+                }
+                Ok(Some(Event::Ended(reason))) => Err(format!("the stream ended: {reason}")),
+                Ok(None) => Err("the source closed the stream".into()),
+                Err(e) => Err(e.to_string()),
+            };
+            if step.is_err() || self.stopped() {
+                break step;
+            }
+        };
+        over.store(true, Ordering::SeqCst);
+        let _ = watch.join();
+        ended
+    }
+
+    fn test(&mut self, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
+        let (samples, rate) = test_signals().map_err(|e| e.to_string())?;
+        sink(Heard::Started {
+            source: "test signals".into(),
+            rate_hz: rate.hz(),
+        });
+        let (started, mut played) = (Instant::now(), Duration::ZERO);
+        let step = Duration::from_millis(50);
+        let count = rate.hz() as usize / 20;
+        for block in samples.chunks_exact(count).cycle() {
+            if self.stopped() {
+                break;
+            }
+            self.hear(ear, block, rate, sink)?;
+            played += step;
+            thread::sleep(played.saturating_sub(started.elapsed()));
+        }
+        Ok(())
+    }
+}
+
+/// Two PSK signals and one RTTY signal in noise, to be played over and over.
+fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
+    let rate = SampleRate::HZ_12K;
+    let mut slow = PskConfig::new(PskSpeed::ALL[0], false);
+    slow.centre_hz = 820.0;
+    let mut other = slow;
+    other.centre_hz = 1_240.0;
+    let mut rtty = RttyConfig::new(RttySpeed::Baud45);
+    rtty.centre_hz = 2_210.0;
+    let signals: [(Box<dyn ModeEncoder>, &str, f32); 3] = [
+        (
+            Box::new(PskEncoder::new(slow)),
+            "CQ CQ CQ de N0CALL N0CALL FN31 pse k\r\n",
+            0.10,
+        ),
+        (
+            Box::new(PskEncoder::new(other)),
+            "N0CALL de N0CALL test signal, not on the air\r\n",
+            0.03,
+        ),
+        (
+            Box::new(RttyEncoder::new(rtty)),
+            "\r\nRYRYRY CQ TEST DE N0CALL N0CALL FN31 K\r\n",
+            0.06,
+        ),
+    ];
+    let mut mixed: Vec<f32> = Vec::new();
+    for (mut encoder, text, gain) in signals {
+        let mut pcm = vec![0.0; rate.hz() as usize];
+        encoder.encode(text, rate, &mut pcm)?;
+        mixed.resize(mixed.len().max(pcm.len() + rate.hz() as usize), 0.0);
+        for (out, sample) in mixed.iter_mut().zip(&pcm) {
+            *out += gain * sample;
+        }
+    }
+    let mut x = 1u32;
+    for sample in &mut mixed {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok((mixed, rate))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use fathom_stream::{Block, StreamOffer, StreamServer};
+
+    use super::*;
+
+    /// Read the test signals once, and return the text of each signal.
+    fn read(reading: &Reading) -> (Vec<(f64, String)>, Vec<Heard>) {
+        let (samples, rate) = test_signals().unwrap();
+        let mut ear = Ear::new(reading).unwrap();
+        let mut all = Vec::new();
+        for block in samples.chunks(700) {
+            ear.push(block, rate).unwrap();
+            all.extend(ear.take());
+        }
+        let mut signals: Vec<(u32, f64, String)> = Vec::new();
+        for heard in &all {
+            match heard {
+                Heard::Signal { id, center_hz, .. } => {
+                    signals.push((*id, *center_hz, String::new()))
+                }
+                Heard::Text { id, text, .. } => {
+                    signals.iter_mut().find(|s| s.0 == *id).unwrap().2 += text;
+                }
+                _ => {}
+            }
+        }
+        (signals.into_iter().map(|s| (s.1, s.2)).collect(), all)
+    }
+
+    #[test]
+    fn every_test_signal_is_found_and_read() {
+        let (psk, all) = read(&Reading::FindPsk);
+        assert_eq!(psk.len(), 2, "{psk:?}");
+        for (hz, text) in [(820.0, "CQ de N0CALL"), (1_240.0, "not on the air")] {
+            let found = psk.iter().find(|s| (s.0 - hz).abs() < 5.0).unwrap();
+            assert!(found.1.contains(text), "{found:?}");
+        }
+        let (rtty, _) = read(&Reading::FindRtty);
+        assert_eq!(rtty.len(), 1, "{rtty:?}");
+        assert!(rtty[0].1.contains("DE N0CALL"), "{rtty:?}");
+
+        // The spectrum has its strongest bin at the strongest signal.
+        let lines: Vec<_> = all
+            .iter()
+            .filter_map(|h| match h {
+                Heard::Line {
+                    levels, hz_per_bin, ..
+                } => Some((levels, *hz_per_bin)),
+                _ => None,
+            })
+            .collect();
+        let (levels, hz) = lines[lines.len() / 2];
+        assert!((levels.len() as f32 * hz - TOP_HZ).abs() < 2.0 * hz);
+        let top = (0..levels.len()).max_by_key(|&bin| levels[bin]).unwrap();
+        assert!(
+            (top as f32 * hz - 820.0).abs() < 40.0,
+            "{}",
+            top as f32 * hz
+        );
+    }
+
+    #[test]
+    fn one_signal_is_read_where_the_operator_points() {
+        let at = |mode: &str, center_hz| Reading::One {
+            mode: mode.into(),
+            center_hz: Some(center_hz),
+            shift_hz: None,
+            reverse: false,
+        };
+        let (one, _) = read(&at("psk31", 1_240.0));
+        assert!(one[0].1.contains("test signal"), "{one:?}");
+        // Another choice ends what was named before.
+        let mut ear = Ear::new(&at("psk31", 1_240.0)).unwrap();
+        ear.change(&at("rtty-45", 2_210.0)).unwrap();
+        let news = ear.take();
+        assert_eq!(news.len(), 3);
+        assert_eq!(news[1], Heard::Lost { id: 0 });
+        assert!(ear.change(&at("ft8", 1_000.0)).is_err());
+        assert!(Ear::new(&at("ft8", 1_000.0)).is_err());
+        assert!(Ear::new(&at("psk31", 20_000.0)).is_err());
+        assert!(Ear::new(&at("psk31", f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn a_stream_is_received_until_the_receiver_is_dropped() {
+        let offer = StreamOffer::new(Payload::Audio, 12_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let source = Source::Stream {
+            addr: server.local_addr(),
+        };
+        let (to, heard) = mpsc::channel();
+        let receiver = Receiver::start(source, &Reading::FindPsk, move |h| {
+            let _ = to.send(h);
+        })
+        .unwrap();
+        assert!(server.wait_for_clients(1, Duration::from_secs(5)));
+        let (samples, _) = test_signals().unwrap();
+        for (n, values) in samples.chunks(1200).enumerate() {
+            let block = Block {
+                epoch: 1,
+                start_sample: n as u64 * 1200,
+                center_hz: None,
+                utc_ns: None,
+                gain_db: None,
+                clipped: 0,
+                discontinuity: n == 0,
+                payload: Payload::Audio,
+                values: values.to_vec(),
+            };
+            server.publish(block).unwrap();
+            thread::sleep(Duration::from_millis(3));
+        }
+        // The quiet stream stays open, and dropping still ends it at once.
+        let asked = Instant::now();
+        drop(receiver);
+        assert!(asked.elapsed() < Duration::from_secs(2));
+        let all: Vec<Heard> = heard.iter().collect();
+        assert!(matches!(
+            all[0],
+            Heard::Started {
+                rate_hz: 12_000,
+                ..
+            }
+        ));
+        assert_eq!(all.last(), Some(&Heard::Ended { why: None }));
+        assert!(all.iter().any(|h| matches!(h, Heard::Signal { .. })));
+
+        let away = Source::Stream {
+            addr: "192.0.2.1:7312".parse().unwrap(),
+        };
+        let (to, heard) = mpsc::channel();
+        let _receiver = Receiver::start(away, &Reading::FindPsk, move |h| {
+            let _ = to.send(h);
+        });
+        let first = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(first, Heard::Ended { why: Some(why) } if why.contains("not on this")));
+    }
+
+    #[test]
+    fn the_page_can_ask_for_every_reading() {
+        for text in [
+            r#"{"kind":"find_psk"}"#,
+            r#"{"kind":"find_rtty"}"#,
+            r#"{"kind":"packet","mode":"packet-1200"}"#,
+            r#"{"kind":"one","mode":"rtty-45","center_hz":2210,"shift_hz":170}"#,
+        ] {
+            Ear::new(&serde_json::from_str(text).unwrap()).unwrap();
+        }
+        let source: Source = serde_json::from_str(r#"{"kind":"device","name":null}"#).unwrap();
+        assert_eq!(source, Source::Device { name: None });
+    }
+}

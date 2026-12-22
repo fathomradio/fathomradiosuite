@@ -18,6 +18,7 @@
 pub mod aprs;
 pub mod audio;
 pub mod ax25;
+mod describe;
 pub mod kiss;
 pub mod mailbox;
 
@@ -25,6 +26,7 @@ use std::collections::VecDeque;
 
 pub use aprs::{parse_frame, Aprs, AprsError, Message, Position};
 pub use ax25::{Address, Ax25Error, Frame, Kind};
+pub use describe::describe;
 pub use kiss::{KissDecoder, KissFrame};
 
 /// A digipeated copy of a packet inside this window is a duplicate, as the

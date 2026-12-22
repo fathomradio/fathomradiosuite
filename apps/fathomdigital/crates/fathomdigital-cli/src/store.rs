@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
+use fathomdigital_core::data_dir;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
@@ -19,7 +20,7 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     /// `file`, or `name` in the user's data folder.
     pub(crate) fn new(file: Option<PathBuf>, name: &str) -> Result<Self, String> {
         let file = file
-            .or_else(|| Some(data_dir()?.join("fathomdigital").join(name)))
+            .or_else(|| Some(data_dir()?.join(name)))
             .ok_or("no home directory; name the file with --file")?;
         Ok(Self {
             file,
@@ -72,15 +73,4 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     fn why(&self, error: &io::Error) -> String {
         format!("{}: {error}", self.file.display())
     }
-}
-
-pub(crate) fn data_dir() -> Option<PathBuf> {
-    let dir = |name| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    dir("XDG_DATA_HOME")
-        .or_else(|| dir("APPDATA"))
-        .or_else(|| Some(dir("HOME")?.join(".local").join("share")))
 }

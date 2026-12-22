@@ -15,6 +15,7 @@
 
 mod bind;
 mod messages;
+pub mod receive;
 mod session;
 pub mod transmit;
 

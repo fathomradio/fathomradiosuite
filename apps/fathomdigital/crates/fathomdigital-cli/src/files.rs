@@ -8,11 +8,11 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use fathomdigital_core::data_dir;
 use fathomdigital_files::{Direction, Entry, Files, State};
 use fathomdigital_rig::ModemEndpoint;
 
 use crate::keyboard::io_err;
-use crate::store::data_dir;
 
 pub const USAGE: &str = "\
 usage: fathomdigital files list
@@ -74,7 +74,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
     let dir = options
         .dir
-        .or_else(|| Some(data_dir()?.join("fathomdigital").join("files")))
+        .or_else(|| Some(data_dir()?.join("files")))
         .ok_or("no home directory; name the folder with --dir")?;
     let mut files = Files::open(&dir)?;
     let modem = options.modem.unwrap_or_else(ModemEndpoint::loopback).api;

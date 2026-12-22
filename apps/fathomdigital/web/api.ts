@@ -1,0 +1,88 @@
+// The page's requests, and where they go: the desktop shell, or a made-up
+// station when the page is opened in a browser.
+
+export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" }
+
+export type Reading =
+  | { kind: "find_psk" }
+  | { kind: "find_rtty" }
+  | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
+  | { kind: "packet"; mode: string }
+
+export type Line = { levels: number[]; hz_per_bin: number; db_min: number; db_max: number }
+
+export type Heard =
+  | { type: "started"; source: string; rate_hz: number }
+  | ({ type: "line" } & Line)
+  | { type: "level"; peak_db: number; clipped: boolean }
+  | { type: "signal"; id: number; mode: string; center_hz: number; width_hz: number; snr_db: number | null; reversed: boolean }
+  | { type: "text"; id: number; text: string; at_ms: number }
+  | { type: "lost"; id: number }
+  | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
+  | { type: "gap"; samples: number }
+  | { type: "retuned" }
+  | { type: "ended"; why: string | null }
+
+export type Transfer = {
+  number: number
+  direction: "send" | "receive"
+  peer: string
+  broadcast: boolean
+  name: string
+  size: number | null
+  done: number
+  state: "calling" | "moving" | "checking" | "verified" | "unchecked" | "damaged" | "sent" | "stopped"
+  why?: string
+  can_resume?: boolean
+  changed_ms: number
+  snr_db: number | null
+  retries: number
+  signature: string | null
+  held: boolean
+  saved_to: string | null
+}
+
+export type Transfers = { call: string | null; entries: Transfer[]; problem: string | null }
+
+export type Ask =
+  | { op: "modem"; addr: string | null }
+  | { op: "send"; to: string; path: string; resumable: boolean }
+  | { op: "broadcast"; path: string }
+  | { op: "pause" | "resume" | "remove"; number: number }
+  | { op: "save"; number: number; path: string }
+
+export interface Backend {
+  /** The page runs in a browser, with made-up signals and files. */
+  preview: boolean
+  soundInputs(): Promise<{ label: string; default: boolean }[]>
+  listen(source: Source, reading: Reading): Promise<void>
+  readAs(reading: Reading): Promise<void>
+  stopListening(): Promise<void>
+  transfers(ask: Ask): Promise<void>
+  pickFile(): Promise<string | null>
+  pickSave(name: string): Promise<string | null>
+  onHeard(hear: (heard: Heard) => void): Promise<() => void>
+  onTransfers(show: (view: Transfers) => void): Promise<() => void>
+}
+
+export async function connect(): Promise<Backend> {
+  if (!("__TAURI_INTERNALS__" in window)) return (await import("./preview.ts")).preview()
+  const { invoke } = await import("@tauri-apps/api/core")
+  const { listen } = await import("@tauri-apps/api/event")
+  const dialog = await import("@tauri-apps/plugin-dialog")
+  return {
+    preview: false,
+    soundInputs: () => invoke("sound_inputs"),
+    listen: (source, reading) => invoke("listen", { source, reading }),
+    readAs: (reading) => invoke("read_as", { reading }),
+    stopListening: () => invoke("stop_listening"),
+    transfers: (ask) => invoke("transfers", { ask }),
+    async pickFile() {
+      const path = await dialog.open({ multiple: false })
+      return typeof path === "string" ? path : null
+    },
+    pickSave: (name) => dialog.save({ defaultPath: name }),
+    onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
+    onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),
+  }
+}

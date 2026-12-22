@@ -2,7 +2,7 @@
 
 FathomDigital owns the digital-mode catalog, codec interfaces, operator sessions and waterfall data. See [suite boundaries](../CONTRIBUTING.md#suite-boundaries) for CW, modem transport and logging. Shared primitives belong in the [foundation](https://github.com/fathomradio/fathom#suite).
 
-The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. The shell is not in this workspace yet. The crates below are the core it will link.
+The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. See [desktop shell](#desktop-shell). The crates below are the core it links.
 
 ## Clean-room boundary
 
@@ -54,6 +54,12 @@ flowchart TD
   server --> dsp
   server --> modes
   server --> rig
+  server --> shared_stream
+  desktop["src-tauri"]
+  desktop --> audio
+  desktop --> core
+  desktop --> files
+  desktop --> server
   wasm --> core
   wasm --> dsp
   wasm --> modes
@@ -70,7 +76,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-files` | `Files`: transfers over FathomModem's native port, their states and the received files. See [files.md](files.md) |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
-| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `transmit` |
+| `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
 | `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, and the receive-only `packet` monitor |
 
@@ -216,12 +222,20 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 ## Desktop shell
 
-When the shell lands it follows [shared-ui-spec.md](shared-ui-spec.md) and FathomCW's stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117, FathomModem on 43119, and FathomLogger on 43120. The window identifier is `radio.fathom.digital`. Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
+The shell in `src-tauri/` and the page in `web/` follow [shared-ui-spec.md](shared-ui-spec.md) and the suite stack: Tauri v2, a 1280×820 resizable window, React 19, TypeScript, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix UI, Lucide, and oxlint. The dev server port is 43118 so it can run next to FathomCW on 43117, FathomModem on 43119, and FathomLogger on 43120. The window identifier is `radio.fathom.digital`. Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
 
-Workspace tests exercise the Rust crates. Desktop packaging will require a system webview.
+The window receives. It has no command that keys a radio by itself: files go out through FathomModem, which owns the radio.
+
+- `fathomdigital-server::receive` runs on its own thread. It reads a sound device, the audio stream of another Fathom app on this computer, or test signals that never leave the program. It sends 12 spectrum lines a second for 0 to 4000 Hz, and the text of each signal.
+- A change of mode keeps the sound device open. Audio that was lost and a retuned receiver are shown between the lines of text.
+- `web/decodes.ts` turns the text into rows. Each signal has its own open row, so signals that talk at the same time do not mix.
+- The waterfall draws with WebGL2. On a software rasterizer it draws the same bytes on the CPU.
+- Settings stay in the page's local storage. Receive starts with the window only if it was running when the window closed.
+
+`src-tauri` is its own Cargo workspace, so the crates build without a system webview. The page opened in a browser shows made-up signals and is marked as a preview.
 
 ## What this scaffold implements
 
 Implemented and tested: the traits, RTTY with its golden recordings, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
-The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, GPU rendering, amateur codecs, Winlink sessions and the Tauri window.
+The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, amateur codecs, Winlink sessions and sending from the window.

@@ -11,8 +11,10 @@
 mod book;
 pub mod envelope;
 mod link;
+mod worker;
 
 pub use book::{Direction, Entry, State};
+pub use worker::{Ask, View, Worker};
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -98,6 +100,15 @@ impl Files {
         self.book.kept(&kept);
         self.link = Some(link);
         self.save()
+    }
+
+    /// Leave the modem. A transfer under way counts as stopped here, though
+    /// the modem may finish it.
+    pub fn disconnect(&mut self) {
+        if self.link.take().is_some() {
+            self.book.modem_gone(now_ms());
+            let _ = self.save();
+        }
     }
 
     fn link(&mut self) -> Result<&mut Link, String> {

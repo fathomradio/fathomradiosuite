@@ -371,6 +371,7 @@ name = "fathomdigital-server"
 version = "0.1.0"
 dependencies = [
  "fathom-rig",
+ "fathom-stream",
  "fathomdigital-audio",
  "fathomdigital-core",
  "fathomdigital-dsp",

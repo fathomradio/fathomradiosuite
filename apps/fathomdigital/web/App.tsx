@@ -1,0 +1,310 @@
+import { useEffect, useReducer, useRef, useState } from "react"
+import { Button, cn } from "@fathom/ui"
+import { applyTheme, THEMES } from "@fathom/theme"
+import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
+
+import type { Backend, Transfers } from "./api.ts"
+import { EMPTY, hear, isCq, rawHex, rowLine, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
+import type { Heard } from "./api.ts"
+import { isActive } from "./files.ts"
+import { FilesPanel } from "./FilesPanel.tsx"
+import { FIELD, Layer } from "./Layer.tsx"
+import { isLocal, isOne, MODES, readingOf, readSettings, saveSettings, sourceOf, type Settings } from "./settings.ts"
+import { Waterfall, type Feed } from "./Waterfall.tsx"
+
+const reduce = (state: Decodes, act: Heard | { type: "clear" }) =>
+  act.type === "clear" ? { ...state, rows: [] } : hear(state, act)
+
+export function App({ backend }: { backend: Backend }) {
+  const [settings, setSettings] = useState(readSettings)
+  const [decodes, dispatch] = useReducer(reduce, EMPTY)
+  const [now, setNow] = useState(() => Date.now())
+  const [live, setLive] = useState<{ source: string; rateHz: number } | null>(null)
+  const [level, setLevel] = useState<{ peak_db: number; clipped: boolean } | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
+  const [open, setOpen] = useState<"files" | "settings" | null>(null)
+  const [hover, setHover] = useState<number | null>(null)
+  const feed = useRef<Feed | null>(null)
+
+  const change = (next: Partial<Settings>) => setSettings((old) => {
+    const all = { ...old, ...next }
+    saveSettings(all)
+    return all
+  })
+
+  useEffect(() => {
+    applyTheme(settings.theme)
+  }, [settings.theme])
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // The page listens before it asks for anything, so nothing is missed.
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let gone = false
+    const ends: (() => void)[] = []
+    Promise.all([
+      backend.onHeard((heard) => {
+        if (gone) return
+        if (heard.type === "line") return feed.current?.push(heard)
+        if (heard.type === "level") return setLevel(heard)
+        if (heard.type === "started") setLive({ source: heard.source, rateHz: heard.rate_hz })
+        if (heard.type === "ended") {
+          setLive(null)
+          setLevel(null)
+          if (heard.why) setProblem(heard.why)
+        }
+        dispatch(heard)
+      }),
+      backend.onTransfers((view) => !gone && setFiles(view)),
+    ]).then((all) => {
+      if (gone) all.forEach((end) => end())
+      else {
+        ends.push(...all)
+        setReady(true)
+      }
+    })
+    return () => {
+      gone = true
+      ends.forEach((end) => end())
+    }
+  }, [backend])
+
+  const source = JSON.stringify(sourceOf(settings))
+  const reading = JSON.stringify(readingOf(settings))
+  const wanted = useRef(reading)
+  useEffect(() => {
+    if (!ready || !settings.running) return
+    setProblem(null)
+    backend.listen(JSON.parse(source), JSON.parse(wanted.current)).catch((e) => setProblem(String(e)))
+    return () => {
+      backend.stopListening().catch(() => {})
+    }
+  }, [backend, ready, settings.running, source])
+  // Another mode in the same audio does not close the sound device.
+  useEffect(() => {
+    if (wanted.current === reading) return
+    wanted.current = reading
+    if (ready) backend.readAs(JSON.parse(reading)).catch((e) => setProblem(String(e)))
+  }, [backend, ready, reading])
+  useEffect(() => {
+    if (!ready) return
+    const addr = settings.files ? settings.modem.replace("localhost", "127.0.0.1") : null
+    backend.transfers({ op: "modem", addr }).catch((e) => setFiles((f) => ({ ...f, problem: String(e) })))
+  }, [backend, ready, settings.files, settings.modem])
+
+  const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
+  const one = isOne(settings.mode)
+  const here = decodes.signals[0]
+  const passband = one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
+  const pick = (signal: Signal) => {
+    // The mark goes away with the choice, so the pointer never leaves it.
+    setHover(null)
+    if (!one) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
+  }
+  const transferring = files.entries.find(isActive)
+
+  return (
+    <div className="flex h-screen min-w-0 flex-col bg-abyss text-ink">
+      <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
+        <h1 className="font-semibold">Fathom Digital</h1>
+        {backend.preview && <span className="rounded-md border border-line px-2 text-xs text-muted">Preview</span>}
+        <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => change({ mode: e.target.value })}>
+          {MODES.map((f) => (
+            <optgroup key={f.label} label={f.label}>
+              {f.modes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </optgroup>
+          ))}
+        </select>
+        {one && (
+          <label className="flex items-center gap-1 text-sm text-muted">
+            <input
+              type="number" min={100} max={3900} step={1} className={cn(FIELD, "w-20 font-mono")} aria-label="Signal place in hertz" value={settings.centerHz}
+              onChange={(e) => {
+                const hz = Number(e.target.value)
+                if (hz >= 100 && hz <= 3900) change({ centerHz: hz })
+              }}
+            />
+            Hz
+          </label>
+        )}
+        <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
+          {settings.running ? "Stop listening" : "Listen"}
+        </Button>
+        <span role="status" className="min-w-0 truncate text-xs text-muted">
+          {live ? `${live.source}, ${live.rateHz} Hz` : settings.running ? "Not receiving" : "Receive is off"}
+        </span>
+        {live && level && (
+          <span className={cn("font-mono text-xs", level.clipped ? "text-amber" : "text-muted")} title="Loudest sample, below full scale">
+            {level.clipped ? "Too loud" : `${Math.round(level.peak_db)} dBFS`}
+          </span>
+        )}
+        <span className="ml-auto font-mono text-sm">{utcTime(now)} UTC</span>
+        <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
+          Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen("settings")}>Settings</Button>
+      </header>
+      {problem && (
+        <p role="alert" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm text-amber">
+          {problem}
+          <Button size="sm" variant="ghost" onClick={() => setProblem(null)}>Dismiss</Button>
+        </p>
+      )}
+      <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
+        <Waterfall
+          feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} passband={passband}
+          onHover={setHover} onSignal={pick} onPlace={(hz) => one && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+        />
+        <DecodeColumn decodes={decodes} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} />
+      </main>
+      {open === "files" && (
+        <Layer title="Files" onClose={() => setOpen(null)}>
+          <FilesPanel backend={backend} view={files} settings={settings} onSettings={change} />
+        </Layer>
+      )}
+      {open === "settings" && (
+        <Layer title="Settings" onClose={() => setOpen(null)}>
+          <SettingsPanel backend={backend} settings={settings} onSettings={change} />
+        </Layer>
+      )}
+    </div>
+  )
+}
+
+function DecodeColumn({ decodes, one, hover, onHover, onPick, onClear }: {
+  decodes: Decodes
+  /** Only one signal is being read. */
+  one: boolean
+  hover: number | null
+  onHover: (id: number | null) => void
+  onPick: (signal: Signal) => void
+  onClear: () => void
+}) {
+  const list = useRef<HTMLOListElement>(null)
+  const follow = useRef(true)
+  const [said, setSaid] = useState("")
+  useEffect(() => {
+    if (follow.current) list.current?.scrollTo({ top: list.current.scrollHeight })
+  }, [decodes.rows])
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(decodes.rows.map(rowLine).join("\n"))
+      setSaid("Copied")
+    } catch {
+      setSaid("Could not copy")
+    }
+  }
+  return (
+    <section aria-label="Decodes" className="flex min-h-0 flex-1 flex-col border-line max-[959px]:border-t min-[960px]:w-[360px] min-[960px]:flex-none min-[960px]:border-l">
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-2 text-xs text-muted">
+        <span className="mr-auto">{decodes.signals.length === 1 ? "1 signal" : `${decodes.signals.length} signals`}</span>
+        <span role="status">{said}</span>
+        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
+        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
+      </div>
+      <ol
+        ref={list}
+        tabIndex={0}
+        aria-label="Decoded text"
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-1 font-mono text-sm"
+        onScroll={(e) => {
+          const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
+          follow.current = scrollHeight - scrollTop - clientHeight < 40
+        }}
+      >
+        {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
+        {decodes.rows.map((row) => (
+          <DecodeRow key={row.key} row={row} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && s.centerHz === row.hz)} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} />
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void }) {
+  if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
+  return (
+    <li
+      className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", row.kind === "repeat" && "opacity-60")}
+      onPointerEnter={() => signal && onHover(signal.id)}
+      onPointerLeave={() => onHover(null)}
+    >
+      <span className="flex gap-2 text-xs text-muted">
+        <span>{utcTime(row.atMs)}</span>
+        {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
+        {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
+        <span>{row.kind === "repeat" ? "repeat" : row.mode}</span>
+        {signal && row.hz !== null && <button type="button" className="ml-auto font-sans hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>}
+      </span>
+      <span className={cn("break-words whitespace-pre-wrap select-text", isCq(row.text) && "font-medium text-amber")}>{row.text}</span>
+      {row.octets && (
+        <details className="text-xs text-muted">
+          <summary className="cursor-pointer font-sans">Raw frame, {row.octets.length} bytes</summary>
+          <span className="break-words select-text">{rawHex(row.octets)}</span>
+        </details>
+      )}
+    </li>
+  )
+}
+
+function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void }) {
+  const [inputs, setInputs] = useState<{ label: string; default: boolean }[]>([])
+  const [problem, setProblem] = useState("")
+  const [stream, setStream] = useState(settings.stream)
+  useEffect(() => {
+    backend.soundInputs().then(setInputs, (e) => setProblem(String(e)))
+  }, [backend])
+  const row = "flex items-center justify-between gap-2 text-sm"
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="pb-2 font-medium">Receive audio from</legend>
+        <label className={row}>
+          <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "device"} onChange={() => onSettings({ source: "device" })} />Sound device</span>
+          <select aria-label="Sound device" className={cn(FIELD, "w-56")} value={settings.device ?? ""} onChange={(e) => onSettings({ device: e.target.value || null, source: "device" })}>
+            <option value="">System default</option>
+            {settings.device && !inputs.some((i) => i.label === settings.device) && <option value={settings.device}>{settings.device} (not found)</option>}
+            {inputs.map((i) => <option key={i.label} value={i.label}>{i.label}</option>)}
+          </select>
+        </label>
+        {problem && <p className="text-xs text-amber">{problem}</p>}
+        <label className={row}>
+          <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "stream"} onChange={() => onSettings({ source: "stream" })} />Another Fathom app</span>
+          <input
+            aria-label="Stream address" className={cn(FIELD, "w-56 font-mono")} value={stream} aria-invalid={!isLocal(stream)}
+            onChange={(e) => {
+              setStream(e.target.value)
+              if (isLocal(e.target.value)) onSettings({ stream: e.target.value })
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
+      </fieldset>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
+        Reversed signal (one RTTY or QPSK signal)
+      </label>
+      <label className={row}>Show up to
+        <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
+          <option value={3000}>3000 Hz</option>
+          <option value={4000}>4000 Hz</option>
+        </select>
+      </label>
+      <label className={row}>Waterfall colors
+        <select className={cn(FIELD, "w-56")} value={settings.palette} onChange={(e) => onSettings({ palette: e.target.value })}>
+          {[...BUILT_IN_PALETTES, ...readUserPalettes(localStorage.getItem(PALETTES_KEY))].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <label className={row}>Theme
+        <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>
+          {THEMES.map((t) => <option key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-muted">This window receives. It does not key a radio, apart from files that you send through FathomModem.</p>
+    </>
+  )
+}
