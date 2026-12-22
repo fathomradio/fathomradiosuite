@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { alertFor, alertText, localVoice, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import { alertFor, alertText, choiceFor, firedList, localVoice, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (over: Partial<RosterRow> = {}): RosterRow => ({
@@ -99,4 +99,33 @@ test("alerts can keep to the radio's band and kind of mode", () => {
   assert.deepEqual(heard("bandMode", dial), ["K1ABD", "W1AMXT"])
   assert.equal(heard("bandMode", null).length, 4)
   assert.deepEqual(newAlerts([row({ watched: ["A"], mine: true })], on(), new Map(), 1000), [])
+})
+
+test("a band and mode can have their own choice", () => {
+  const profile = (band: string, group: "" | "CW" | "Phone" | "Digital", kinds: AlertKind[]) => ({ band, group, kinds, sound: false, speak: false })
+  const settings = on({ profiles: [profile("", "Phone", ["watched"]), profile("20M", "", []), profile("20M", "CW", ["needed"])] })
+  const kinds = (band: string | null, mode: string) => choiceFor(settings, band, mode).kinds
+  assert.deepEqual(kinds("40M", "CW"), ALL)
+  assert.deepEqual(kinds("40M", "SSB"), ["watched"])
+  assert.deepEqual(kinds("20M", "SSB"), [], "a band beats a kind of mode")
+  assert.deepEqual(kinds("20M", "CW"), ["needed"])
+  assert.deepEqual(kinds(null, ""), ALL)
+  const rows = [row({ watched: ["A"] }), row({ band: "40M", watched: ["A"] }), row({ call: "K1ABD", needs: ["new grid on 20M"] })]
+  assert.deepEqual(newAlerts(rows, settings, new Map(), 1000).map((a) => `${a.call} ${a.band}`), ["K1ABC 40M", "K1ABD 20M"])
+})
+
+test("one station can be armed again without the others", () => {
+  const fired: Fired = new Map()
+  const rows = [row({ watched: ["A"] }), row({ band: "40M", watched: ["A"] })]
+  assert.equal(newAlerts(rows, on(), fired, 1000).length, 2)
+  newAlerts([row({ call: "K1ABD", watched: ["A"] })], on(), fired, 2000)
+  assert.deepEqual(firedList(fired).map((f) => f.key), ["K1ABD 20M CW", "K1ABC 20M CW", "K1ABC 40M CW"])
+  fired.delete("K1ABC 40M CW")
+  assert.deepEqual(newAlerts(rows, on(), fired, 3000).map((a) => a.band), ["40M"])
+})
+
+test("saved profiles are checked, and one place has one", () => {
+  const profile = { band: "20M", group: "CW", kinds: ["watched"], sound: true, speak: false }
+  const saved = JSON.stringify({ profiles: [profile, { ...profile, kinds: [] }, { band: "", group: "" }, { band: "9M" }, null, { group: "Digital", kinds: ["x"] }] })
+  assert.deepEqual(readAlerts({ getItem: () => saved }).profiles, [profile, { band: "", group: "Digital", kinds: [], sound: true, speak: false }])
 })

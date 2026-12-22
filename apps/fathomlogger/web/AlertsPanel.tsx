@@ -1,20 +1,32 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
-import { ALERT_KINDS, ALERT_WHERE, canSpeak, playAlert, speakAlert, type AlertSettings, type AlertWhere, type Notice } from "./alerts.ts"
+import {
+  ALERT_KINDS, ALERT_WHERE, canSpeak, firedList, MODE_GROUPS, playAlert, profileName, speakAlert,
+  type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
+} from "./alerts.ts"
+import { BANDS } from "./bandmap.ts"
+import { utcClock } from "./entry.ts"
+
+const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
+  ALERT_KINDS.map(([k]) => k).filter((k) => (k === kind ? on : kinds.includes(k)))
+
+/** The button goes away with its row. The dialog keeps the keyboard, so Escape still closes it. */
+const keepKeyboard = (button: HTMLElement) => button.closest<HTMLElement>("[role=dialog]")?.focus()
 
 /** When to say that a spot is worth working. Every change applies at once. */
-export function AlertsPanel({ settings, last, field, onChange, onReset }: {
+export function AlertsPanel({ settings, last, field, fired, onChange }: {
   settings: AlertSettings
   last: Notice | null
   /** The input style the rest of the window uses. */
   field: string
   onChange: (next: AlertSettings) => void
-  /** Let every station alert again. */
-  onReset: () => void
+  /** Stations that have alerted. Taking one out lets it alert again. */
+  fired: Fired
 }) {
   const [said, setSaid] = useState("")
   const [voice, setVoice] = useState(canSpeak)
+  const [stations, setStations] = useState(() => firedList(fired))
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
     // Some systems list their voices only after a moment.
@@ -34,9 +46,7 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
         {ALERT_KINDS.map(([kind, label]) => (
           <div key={kind} className="flex items-center justify-between">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={settings.kinds.includes(kind)} onChange={(e) => onChange({
-                ...settings, kinds: ALERT_KINDS.map(([k]) => k).filter((k) => (k === kind ? e.target.checked : settings.kinds.includes(k))),
-              })} />
+              <input type="checkbox" checked={settings.kinds.includes(kind)} onChange={(e) => onChange({ ...settings, kinds: toggled(settings.kinds, kind, e.target.checked) })} />
               {label}
             </label>
             <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
@@ -45,6 +55,7 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
           </div>
         ))}
       </section>
+      <Profiles settings={settings} voice={voice} field={field} onChange={onChange} />
       <label>
         On{" "}
         <select className={field} value={settings.where} onChange={(e) => onChange({ ...settings, where: e.target.value as AlertWhere })}>
@@ -79,13 +90,80 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
           </select>
         </label>
         <Button size="sm" variant="outline" onClick={() => {
-          onReset()
+          fired.clear()
+          setStations([])
           setSaid("Every station can alert again")
-        }}>Reset</Button>
+        }}>Reset all</Button>
       </div>
+      {stations.length > 0 && (
+        <section aria-label="Stations that have alerted">
+          <h3 className="mb-1 font-medium">Have alerted</h3>
+          <ul className="max-h-40 overflow-auto">
+            {stations.map(({ key, at }) => (
+              <li key={key} className="flex items-center gap-2">
+                <span className="font-mono text-xs text-muted">{utcClock(new Date(at))}</span>
+                <span className="min-w-0 flex-1 font-mono">{key}</span>
+                <Button size="sm" variant="ghost" aria-label={`Let ${key} alert again`} onClick={(e) => {
+                  keepKeyboard(e.currentTarget)
+                  fired.delete(key)
+                  setStations(firedList(fired))
+                  setSaid(`${key} can alert again`)
+                }}>Rearm</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p role="status" className="min-h-4 text-xs text-muted">{said}</p>
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
       <p className="text-xs text-muted">Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
     </div>
+  )
+}
+
+/** Other choices for a band or a kind of mode. */
+function Profiles({ settings, voice, field, onChange }: { settings: AlertSettings; voice: boolean; field: string; onChange: (next: AlertSettings) => void }) {
+  const [band, setBand] = useState("")
+  const [group, setGroup] = useState<AlertProfile["group"]>("")
+  const { profiles } = settings
+  const taken = profiles.some((p) => p.band === band && p.group === group)
+  const set = (at: number, change: Partial<AlertChoice>) => onChange({ ...settings, profiles: profiles.map((p, n) => (n === at ? { ...p, ...change } : p)) })
+  return (
+    <section aria-label="Bands and modes with their own alerts">
+      <h3 className="mb-1 font-medium">Different on some bands and modes</h3>
+      {profiles.map((p, at) => (
+        <fieldset key={profileName(p)} className="mb-2 rounded border border-line px-2 py-1">
+          <legend className="font-mono text-xs">{profileName(p)}</legend>
+          <div className="flex flex-wrap items-center gap-x-4">
+            {ALERT_KINDS.map(([kind, label]) => (
+              <label key={kind} className="flex items-center gap-2">
+                <input type="checkbox" checked={p.kinds.includes(kind)} onChange={(e) => set(at, { kinds: toggled(p.kinds, kind, e.target.checked) })} />
+                {label}
+              </label>
+            ))}
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.sound} onChange={(e) => set(at, { sound: e.target.checked })} />Sound</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.speak} disabled={!voice && !p.speak} onChange={(e) => set(at, { speak: e.target.checked })} />Speech</label>
+            <Button size="sm" variant="ghost" className="ml-auto" aria-label={`Remove the alerts for ${profileName(p)}`} onClick={(e) => {
+              keepKeyboard(e.currentTarget)
+              onChange({ ...settings, profiles: profiles.filter((_, n) => n !== at) })
+            }}>Remove</Button>
+          </div>
+          {!p.kinds.length && <p className="text-xs text-muted">Quiet: nothing alerts here.</p>}
+        </fieldset>
+      ))}
+      <div className="flex items-center gap-2">
+        <select aria-label="Band with its own alerts" className={field} value={band} onChange={(e) => setBand(e.target.value)}>
+          <option value="">Any band</option>
+          {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
+        </select>
+        <select aria-label="Mode with its own alerts" className={field} value={group} onChange={(e) => setGroup(e.target.value as AlertProfile["group"])}>
+          <option value="">Any mode</option>
+          {MODE_GROUPS.map((g) => <option key={g}>{g}</option>)}
+        </select>
+        <Button size="sm" variant="outline" disabled={taken || !(band || group)} onClick={() => {
+          onChange({ ...settings, profiles: [...profiles, { band, group, kinds: settings.kinds, sound: settings.sound, speak: settings.speak }] })
+        }}>Add</Button>
+      </div>
+    </section>
   )
 }

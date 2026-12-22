@@ -2,6 +2,7 @@
 // spot list shows, so an ignored station never alerts. An alert changes
 // nothing: it does not select, draft, tune or log.
 
+import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
 import type { RosterRow } from "./rules.ts"
 
@@ -20,6 +21,14 @@ export const ALERT_WHERE = [
 ] as const
 export type AlertWhere = (typeof ALERT_WHERE)[number][0]
 
+export const MODE_GROUPS = ["CW", "Phone", "Digital"] as const
+
+/** Which alerts to give, and how. */
+export type AlertChoice = { kinds: AlertKind[]; sound: boolean; speak: boolean }
+
+/** A choice of its own for a band, a kind of mode, or both. "" is any. */
+export type AlertProfile = AlertChoice & { band: string; group: "" | (typeof MODE_GROUPS)[number] }
+
 export type AlertSettings = {
   on: boolean
   kinds: AlertKind[]
@@ -31,9 +40,33 @@ export type AlertSettings = {
   volume: number
   /** Minutes before a station that is still spotted alerts again. 0 for once. */
   again: number
+  profiles: AlertProfile[]
 }
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], where: "all", sound: true, speak: false, volume: 0.5, again: 0 }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], where: "all", sound: true, speak: false, volume: 0.5, again: 0, profiles: [] }
+
+/** The choice for a band and mode. Both named beats a band, which beats a mode. */
+export function choiceFor(settings: AlertSettings, band: string | null, mode: string): AlertChoice {
+  const group = modeGroup(mode)
+  const weight = (p: AlertProfile) => (p.band ? 2 : 0) + (p.group ? 1 : 0)
+  const fits = settings.profiles.filter((p) => (!p.band || p.band === band) && (!p.group || p.group === group))
+  return fits.reduce<AlertProfile | null>((best, p) => (best && weight(best) >= weight(p) ? best : p), null) ?? settings
+}
+
+export const profileName = (p: Pick<AlertProfile, "band" | "group">) => [p.band, p.group].filter(Boolean).join(" ") || "every band"
+
+const kindsOf = (saved: unknown, other: AlertKind[]) =>
+  Array.isArray(saved) ? ALERT_KINDS.map(([k]) => k).filter((k) => saved.includes(k)) : other
+
+function profilesOf(saved: unknown): AlertProfile[] {
+  if (!Array.isArray(saved)) return []
+  const profiles = saved.flatMap((p: Partial<AlertProfile> | null): AlertProfile[] => {
+    const band = typeof p?.band === "string" && p.band in BANDS ? p.band : ""
+    const group = MODE_GROUPS.find((g) => g === p?.group) ?? ""
+    return band || group ? [{ band, group, kinds: kindsOf(p?.kinds, []), sound: p?.sound !== false, speak: p?.speak === true }] : []
+  })
+  return profiles.filter((p, at) => profiles.findIndex((other) => profileName(other) === profileName(p)) === at)
+}
 
 const ALERTS_KEY = "fathomlogger.spots.alerts"
 
@@ -44,12 +77,13 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
       typeof value === "number" && value >= low && value <= high ? value : other
     return {
       on: saved?.on === true,
-      kinds: Array.isArray(saved?.kinds) ? ALERT_KINDS.map(([k]) => k).filter((k) => saved.kinds!.includes(k)) : NO_ALERTS.kinds,
+      kinds: kindsOf(saved?.kinds, NO_ALERTS.kinds),
       where: ALERT_WHERE.find(([w]) => w === saved?.where)?.[0] ?? "all",
       sound: saved?.sound !== false,
       speak: saved?.speak === true,
       volume: number(saved?.volume, 0, 1, NO_ALERTS.volume),
       again: number(saved?.again, 0, 240, 0),
+      profiles: profilesOf(saved?.profiles),
     }
   } catch {
     return NO_ALERTS
@@ -91,6 +125,9 @@ const keyOf = (s: Pick<RosterRow, "call" | "band" | "mode">) => `${s.call} ${s.b
 /** When each station last alerted, and what for. */
 export type Fired = Map<string, { at: number; kind: AlertKind }>
 
+/** The stations that have alerted, the latest first. */
+export const firedList = (fired: Fired) => [...fired].map(([key, { at, kind }]) => ({ key, at, kind })).sort((a, b) => b.at - a.at)
+
 /** An alert on the screen. `at` is the UTC time. */
 export type Notice = { id: number; at: string; text: string }
 
@@ -107,7 +144,7 @@ export function newAlerts(rows: RosterRow[], settings: AlertSettings, fired: Fir
   if (!settings.on) return []
   const due: Alert[] = []
   for (const s of rows) {
-    const alert = inPlace(s, settings.where, dial) ? alertFor(s, settings.kinds) : null
+    const alert = inPlace(s, settings.where, dial) ? alertFor(s, choiceFor(settings, s.band, s.mode).kinds) : null
     if (!alert) continue
     const last = fired.get(keyOf(s))
     // A station that turns out to matter more alerts again.

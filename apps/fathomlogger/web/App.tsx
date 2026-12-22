@@ -85,7 +85,7 @@ import {
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
-import { alertText, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { alertText, choiceFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { RulesPanel } from "./RulesPanel.tsx"
 import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
 import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
@@ -441,12 +441,16 @@ export function App({ backend }: { backend: Backend }) {
     const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due) }
     setNotices((shown) => [notice, ...shown].slice(0, 3))
     setLastNotice(notice)
-    if (alerts.sound) {
-      playAlert(due[0].kind, alerts.volume)
+    // Each band and mode has its own say. The most important that wants a sound makes it.
+    const wants = (how: "sound" | "speak") => due.filter((a) => choiceFor(alerts, a.band, a.mode)[how])
+    const [loud] = wants("sound")
+    if (loud) {
+      playAlert(loud.kind, alerts.volume)
         .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
         .catch((e) => setStatus(String(e)))
     }
-    if (alerts.speak && !speakAlert(spokenText(due), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
+    const spoken = wants("speak")
+    if (spoken.length && !speakAlert(spokenText(spoken), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
   }, [roster, alerts, line.call, dialBand, dialMode])
 
   // Alerts for the band just left are out of date. Losing the dial is not a
@@ -1175,7 +1179,7 @@ export function App({ backend }: { backend: Backend }) {
 
         {rulesOpen === "alerts" && (
           <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
-            <AlertsPanel settings={alerts} last={lastNotice} field={FIELD} onReset={() => fired.current.clear()} onChange={(next) => {
+            <AlertsPanel settings={alerts} last={lastNotice} field={FIELD} fired={fired.current} onChange={(next) => {
               // Turning alerts on, or a kind of them, is not news about spots already here.
               quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
               if (!next.on) {
