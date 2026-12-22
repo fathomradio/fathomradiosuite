@@ -37,6 +37,7 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-ipc` | Loopback frames for rig state, PTT leases, dial and split, spots, QSOs, and audio metadata. WSJT-X UDP codec, both directions. A missing station opens a standalone link. |
 | `fathom-stationd` | The process that owns CAT, PTT, and audio. One transmit lease. Managed `rigctld` is off unless the operator asks. Reports the clock offset from GPS time or an entered value, without reading position. |
 | `fathom-client` | The application side of `fathom-stationd`: a session that falls back to standalone, the transmit lease as a `Ptt` to wrap in a `PttSwitch`, and the station report. The [station API](docs/station-api.md) is versioned; `station-watch` is a read-only sample client. |
+| `fathom-stream` | Receive-only I/Q and audio streams between programs on one computer: a versioned handshake, blocks that carry their tuning and UTC, a loopback server with a bounded queue for each client, and the client. See [receive streams](docs/receive-streams.md). |
 | `fathom-suitecheck` | Runs `fathom-stationd` and the suite apps against a fake rigctld and reports what reached the radio. See [docs/compatibility.md](docs/compatibility.md#suite-check). |
 
 ## Packages

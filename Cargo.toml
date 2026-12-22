@@ -11,6 +11,7 @@ members = [
     "crates/fathom-ipc",
     "crates/fathom-stationd",
     "crates/fathom-client",
+    "crates/fathom-stream",
     "crates/fathom-suitecheck",
 ]
 
@@ -27,6 +28,7 @@ fathom-callsign = { path = "crates/fathom-callsign" }
 fathom-client = { path = "crates/fathom-client" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-rig = { path = "crates/fathom-rig" }
+fathom-stream = { path = "crates/fathom-stream" }
 cpal = "0.18"
 libc = "0.2"
 libloading = "0.9"

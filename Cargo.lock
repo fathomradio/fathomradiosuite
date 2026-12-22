@@ -350,6 +350,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-stream"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathom-suitecheck"
 version = "0.1.0"
 dependencies = [
