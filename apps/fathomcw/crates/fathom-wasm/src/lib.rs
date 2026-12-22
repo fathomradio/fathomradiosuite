@@ -1,6 +1,8 @@
 //! Browser entry points. The sample math is `fathom-core`; this crate only
 //! crosses the JavaScript boundary.
 
+mod practice;
+
 use fathom_core::display::{DisplayConfig, DisplayFft, DisplayNr, DisplayWindow};
 use fathom_core::{
     analyze_audio, analyze_iq, load_offline, AnalyzeOptions, BlankerLevel, ConfirmConfig,

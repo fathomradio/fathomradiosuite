@@ -5,7 +5,7 @@ import { foldSpectrum, EMPTY_COLUMNS, binLabel, displayOf } from "./live-spectru
 import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, savedPrefs, savedText, savedMonitor, BAND_KEY, readBand } from "./receiver-settings"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
-import { CircleHelp, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
+import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import { Button } from "@fathom/ui"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
@@ -65,6 +65,7 @@ import { DigitDial } from "./components/DigitDial"
 import { SnrChart } from "./components/SnrChart"
 import { SnrHistory } from "./snr-history"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
+import { Practice } from "./components/Practice"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
@@ -192,6 +193,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(() => startingMode(savedPrefs(), hasTauri()))
   const [settingsTab, setSettingsTab] = useState("station")
   const [helpOpen, setHelpOpen] = useState(false)
+  const [practiceOpen, setPracticeOpen] = useState(false)
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const [alerts, setAlerts] = useState<{ id: number; call: string; khz: number; rfHz?: number }[]>([])
@@ -2516,6 +2518,8 @@ export default function App() {
   }
 
   const handleKey = (event: KeyboardEvent) => {
+    // Practice has its own keys, and none of them may move the radio.
+    if (practiceOpen) return
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -3699,6 +3703,7 @@ export default function App() {
   const [backupNote, setBackupNote] = useState("")
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
   const closeHelp = useCallback(() => setHelpOpen(false), [])
+  const closePractice = useCallback(() => setPracticeOpen(false), [])
 
   async function importBackup(file: File) {
     try {
@@ -3873,6 +3878,16 @@ export default function App() {
             </ModeButton>
           </div>
           <UtcClock seconds={prefs.utcSeconds} />
+          <button
+            type="button"
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
+            aria-label="Practice"
+            title="Learn and practice Morse"
+            onClick={() => setPracticeOpen(true)}
+          >
+            <GraduationCap size={16} aria-hidden="true" />
+            <span className="hidden sm:inline">Practice</span>
+          </button>
           <button
             type="button"
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
@@ -5150,6 +5165,7 @@ export default function App() {
         ) : null}
       </Drawer>
       <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
+      {practiceOpen ? <Practice live={live} listener={listener} onClose={closePractice} /> : null}
       <ContextMenu menu={menu} onClose={closeMenu} />
     </div>
   )

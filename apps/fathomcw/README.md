@@ -84,7 +84,9 @@ An upload is decoded for the caller only. It is not a cluster spot and it is not
 
 ## Learning Morse
 
-`fathom practice` makes lessons and scores them. It works on files only, with no radio, network or sound device, and nothing in it can reach the spot list or a log.
+Press **Practice** in the web page or desktop app. **Copy** plays a lesson and scores what you typed: the character course, words, made-up calls, contest exchanges, numbered messages or your own text. The course starts with K and R and adds a character when you copy 90% of a lesson. **Send** gives you text and an on-screen straight key or iambic paddles, worked with the mouse, by touch or from the keyboard, then shows your speed and scores what you sent. Your progress stays in this browser. Practice is unavailable while Live runs, so the decoder can't hear it and spot it, and it never keys a radio.
+
+The same lessons work from the command line. `fathom practice` makes lessons and scores them. It works on files only, with no radio, network or sound device, and nothing in it can reach the spot list or a log.
 
 ```bash
 fathom practice lesson monday.wav --progress me.json --wpm 20 --effective 10
