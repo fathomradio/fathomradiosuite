@@ -1,0 +1,505 @@
+//! Packet audio: AX.25 frames as two keyed tones, 1200 baud for VHF FM and
+//! 300 baud for HF.
+//!
+//! Written from the AX.25 2.2 specification (flags, bit stuffing, bit order
+//! and frame check sequence), the Bell 202 tones (1200 and 2200 Hz at 1200
+//! baud) and, for HF, a 200 Hz shift at 300 baud on 1600 and 1800 Hz. A 0 bit
+//! changes the tone and a 1 bit keeps it.
+//!
+//! The receiver mixes each tone to zero and sums it over one bit. FM
+//! equipment often makes one tone much stronger than the other, and an SSB
+//! receiver may be tuned a little off, so several decisions are made side by
+//! side. Any frame whose check sequence is right is kept, once.
+
+use std::f64::consts::TAU;
+
+use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeInfo, SampleRate};
+
+use super::Frame;
+use crate::ax25_fcs;
+use crate::rtty::ToneFilter;
+
+const FLAG: u8 = 0x7E;
+/// Address, control and check sequence of the shortest frame.
+const SHORTEST: usize = 17;
+/// Longest frame kept: ten addresses, control, PID, 256 octets and the check.
+const LONGEST: usize = 70 + 2 + 256 + 2;
+/// Flag time before a frame, for the receiver at the other end to settle.
+const LEAD_SECONDS: f64 = 0.15;
+const TAIL_FLAGS: usize = 3;
+const AMPLITUDE: f64 = 0.5;
+const RAMP_SECONDS: f64 = 0.002;
+
+/// Speed of a packet signal, one per catalog row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketSpeed {
+    /// 300 baud, 1600 and 1800 Hz.
+    Hf300,
+    /// 1200 baud, 1200 and 2200 Hz.
+    Vhf1200,
+}
+
+impl PacketSpeed {
+    pub const ALL: [Self; 2] = [Self::Hf300, Self::Vhf1200];
+
+    /// Bits a second.
+    #[must_use]
+    pub fn baud(self) -> f64 {
+        match self {
+            Self::Hf300 => 300.0,
+            Self::Vhf1200 => 1200.0,
+        }
+    }
+
+    /// The two tones in hertz.
+    #[must_use]
+    pub fn tones(self) -> (f64, f64) {
+        match self {
+            Self::Hf300 => (1600.0, 1800.0),
+            Self::Vhf1200 => (1200.0, 2200.0),
+        }
+    }
+
+    /// Catalog id.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Hf300 => "packet-300",
+            Self::Vhf1200 => "packet-1200",
+        }
+    }
+
+    fn info(self) -> ModeInfo {
+        crate::mode(self.id()).expect("every speed is a catalog row")
+    }
+
+    /// How far off tune each tone filter pair listens.
+    fn offsets(self) -> &'static [f64] {
+        match self {
+            Self::Hf300 => &[-90.0, -45.0, 0.0, 45.0, 90.0],
+            Self::Vhf1200 => &[0.0],
+        }
+    }
+
+    /// Weights of the higher tone's power against the lower one's.
+    fn weights(self) -> &'static [f64] {
+        match self {
+            Self::Hf300 => &[1.0],
+            Self::Vhf1200 => &[0.05, 0.25, 1.0, 4.0, 20.0],
+        }
+    }
+
+    fn check(self, rate: SampleRate) -> Result<(), ModeError> {
+        if f64::from(rate.hz()) < 6.0 * self.baud() || rate.hz() < 6_000 {
+            return Err(ModeError::Invalid("the sample rate is too low for packet"));
+        }
+        Ok(())
+    }
+}
+
+/// Turn a frame into audio, appended to `out`.
+///
+/// # Errors
+///
+/// [`ModeError::Invalid`] when the rate is too low.
+pub fn modulate(
+    frame: &Frame,
+    speed: PacketSpeed,
+    rate: SampleRate,
+    out: &mut Vec<f32>,
+) -> Result<(), ModeError> {
+    speed.check(rate)?;
+    let mut octets = frame.encode();
+    octets.extend(ax25_fcs(&octets).to_le_bytes());
+    let flag = (0..8).map(|bit| FLAG >> bit & 1 == 1);
+    let lead = (LEAD_SECONDS * speed.baud() / 8.0).ceil() as usize;
+    let mut bits: Vec<bool> = flag.clone().cycle().take(8 * lead).collect();
+    let mut ones = 0;
+    for octet in octets {
+        for bit in (0..8).map(|bit| octet >> bit & 1 == 1) {
+            bits.push(bit);
+            ones = if bit { ones + 1 } else { 0 };
+            if ones == 5 {
+                bits.push(false);
+                ones = 0;
+            }
+        }
+    }
+    bits.extend(flag.cycle().take(8 * TAIL_FLAGS));
+
+    let hz = f64::from(rate.hz());
+    let bit_samples = hz / speed.baud();
+    let total = (bits.len() as f64 * bit_samples).round();
+    let ramp = RAMP_SECONDS * hz;
+    let (low, high) = speed.tones();
+    let (mut n, mut phase, mut is_low) = (0.0, 0.0_f64, true);
+    for (at, bit) in bits.into_iter().enumerate() {
+        if !bit {
+            is_low = !is_low;
+        }
+        let step = TAU * if is_low { low } else { high } / hz;
+        let end = ((at + 1) as f64 * bit_samples).min(total);
+        while n < end {
+            let level = (n / ramp).min((total - 1.0 - n) / ramp).min(1.0);
+            out.push((AMPLITUDE * level * phase.sin()) as f32);
+            phase = (phase + step) % TAU;
+            n += 1.0;
+        }
+    }
+    Ok(())
+}
+
+/// Finds frames in a stream of bits, least significant bit first.
+#[derive(Clone, Debug, Default)]
+struct Deframer {
+    /// Last eight bits, newest highest.
+    recent: u8,
+    ones: u32,
+    octets: Vec<u8>,
+    partial: u8,
+    count: u32,
+    inside: bool,
+}
+
+impl Deframer {
+    /// Take a bit. A frame whose check sequence is right comes back without it.
+    fn push(&mut self, bit: bool) -> Option<Vec<u8>> {
+        self.recent = self.recent >> 1 | u8::from(bit) << 7;
+        if self.recent == FLAG {
+            // Seven bits of the flag are already in the partial octet.
+            let whole = self.inside && self.count == 7 && self.octets.len() >= SHORTEST;
+            let frame = whole.then(|| self.checked()).flatten();
+            self.octets.clear();
+            self.partial = 0;
+            self.count = 0;
+            self.ones = 0;
+            self.inside = true;
+            return frame;
+        }
+        let ones = self.ones;
+        self.ones = if bit { ones + 1 } else { 0 };
+        if self.ones >= 7 {
+            self.inside = false;
+        }
+        // The 0 after five 1s was put in by the sender.
+        if !self.inside || (ones == 5 && !bit) {
+            return None;
+        }
+        self.partial = self.partial >> 1 | u8::from(bit) << 7;
+        self.count += 1;
+        if self.count == 8 {
+            self.octets.push(self.partial);
+            self.partial = 0;
+            self.count = 0;
+            self.inside = self.octets.len() <= LONGEST;
+        }
+        None
+    }
+
+    fn checked(&self) -> Option<Vec<u8>> {
+        let (body, sent) = self.octets.split_at(self.octets.len() - 2);
+        (ax25_fcs(body).to_le_bytes() == sent).then(|| body.to_vec())
+    }
+}
+
+/// One decision between the tones, with its own bit clock.
+#[derive(Clone, Debug)]
+struct Slicer {
+    weight: f64,
+    last: f64,
+    /// Where in a bit we are: tone changes fall at 0, bits are read at one half.
+    phase: f64,
+    was_low: bool,
+    deframer: Deframer,
+}
+
+impl Slicer {
+    fn new(weight: f64) -> Self {
+        Self {
+            weight,
+            last: 0.0,
+            phase: 0.0,
+            was_low: true,
+            deframer: Deframer::default(),
+        }
+    }
+
+    fn push(&mut self, low_power: f64, high_power: f64, step: f64) -> Option<Vec<u8>> {
+        let level = low_power - self.weight * high_power;
+        let last = std::mem::replace(&mut self.last, level);
+        let before = self.phase;
+        self.phase += step;
+        let mut frame = None;
+        if before < 0.5 && self.phase >= 0.5 {
+            // The level at the middle of the bit, between two samples.
+            let part = (0.5 - before) / step;
+            let is_low = last + (level - last) * part > 0.0;
+            frame = self.deframer.push(is_low == self.was_low);
+            self.was_low = is_low;
+        }
+        if self.phase >= 1.0 {
+            self.phase -= 1.0;
+        }
+        if (last > 0.0) != (level > 0.0) {
+            let since = level / (level - last) * step;
+            let crossed = (self.phase - since).rem_euclid(1.0);
+            let error = if crossed < 0.5 {
+                crossed
+            } else {
+                crossed - 1.0
+            };
+            // Settle quickly on flags, then ride out noise.
+            let pull = if self.deframer.octets.len() > 2 {
+                0.12
+            } else {
+                0.4
+            };
+            // Never pull back over the reading point, or a bit counts twice.
+            let next = self.phase - pull * error;
+            if (self.phase < 0.5) == (next < 0.5) {
+                self.phase = next.rem_euclid(1.0);
+            }
+        }
+        frame
+    }
+}
+
+/// Filters for one pair of tones.
+#[derive(Clone, Debug)]
+struct Pair {
+    low: ToneFilter,
+    high: ToneFilter,
+    slicers: Vec<Slicer>,
+}
+
+/// Receives packet audio. Any sample rate of six samples a bit works. A
+/// change of rate starts over.
+#[derive(Clone, Debug)]
+pub struct PacketDemodulator {
+    speed: PacketSpeed,
+    rate: Option<SampleRate>,
+    pairs: Vec<Pair>,
+    slot: usize,
+    length: usize,
+    now: u64,
+    /// Frames just heard, so each is reported once.
+    recent: Vec<(u64, Vec<u8>)>,
+}
+
+impl PacketDemodulator {
+    #[must_use]
+    pub fn new(speed: PacketSpeed) -> Self {
+        Self {
+            speed,
+            rate: None,
+            pairs: Vec::new(),
+            slot: 0,
+            length: 1,
+            now: 0,
+            recent: Vec::new(),
+        }
+    }
+
+    /// Read `samples` and return the frames that ended in them, without their
+    /// check sequence.
+    ///
+    /// # Errors
+    ///
+    /// [`ModeError::Invalid`] when the rate is too low.
+    pub fn push(&mut self, samples: &[f32], rate: SampleRate) -> Result<Vec<Vec<u8>>, ModeError> {
+        if self.rate != Some(rate) {
+            self.speed.check(rate)?;
+            self.start(rate);
+        }
+        let step = self.speed.baud() / f64::from(rate.hz());
+        let mut frames = Vec::new();
+        for &sample in samples {
+            // One bad sample would stay in the running sums for good.
+            let sample = if sample.is_finite() {
+                f64::from(sample)
+            } else {
+                0.0
+            };
+            for pair in &mut self.pairs {
+                let low = pair.low.push(sample, self.slot);
+                let high = pair.high.push(sample, self.slot);
+                for slicer in &mut pair.slicers {
+                    if let Some(frame) = slicer.push(low, high, step) {
+                        // Two frames cannot end this close together.
+                        let bits = SHORTEST as f64 * 8.0;
+                        let window = (bits / step) as u64;
+                        self.recent.retain(|(at, _)| self.now - at < window);
+                        if !self.recent.iter().any(|(_, heard)| *heard == frame) {
+                            self.recent.push((self.now, frame.clone()));
+                            frames.push(frame);
+                        }
+                    }
+                }
+            }
+            self.slot = (self.slot + 1) % self.length;
+            self.now += 1;
+        }
+        Ok(frames)
+    }
+
+    fn start(&mut self, rate: SampleRate) {
+        *self = Self::new(self.speed);
+        let hz = f64::from(rate.hz());
+        let length = (hz / self.speed.baud()).round() as usize;
+        let (low, high) = self.speed.tones();
+        let slicers: Vec<Slicer> = self
+            .speed
+            .weights()
+            .iter()
+            .copied()
+            .map(Slicer::new)
+            .collect();
+        self.pairs = (self.speed.offsets().iter())
+            .map(|off| Pair {
+                low: ToneFilter::new(low + off, hz, length),
+                high: ToneFilter::new(high + off, hz, length),
+                slicers: slicers.clone(),
+            })
+            .collect();
+        self.length = length;
+        self.rate = Some(rate);
+    }
+
+    /// Forget what was half received.
+    pub fn reset(&mut self) {
+        *self = Self::new(self.speed);
+    }
+}
+
+/// Packet as text: `N0CALL>APZ001,WIDE1-1:information`, one line a frame.
+#[derive(Clone, Debug)]
+pub struct PacketDecoder(PacketDemodulator);
+
+impl PacketDecoder {
+    #[must_use]
+    pub fn new(speed: PacketSpeed) -> Self {
+        Self(PacketDemodulator::new(speed))
+    }
+}
+
+impl ModeDecoder for PacketDecoder {
+    fn info(&self) -> ModeInfo {
+        self.0.speed.info()
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn push_samples(
+        &mut self,
+        samples: &[f32],
+        rate: SampleRate,
+        out: &mut Vec<DecodeEvent>,
+    ) -> Result<(), ModeError> {
+        for octets in self.0.push(samples, rate)? {
+            let Ok(frame) = Frame::parse(&octets) else {
+                continue;
+            };
+            out.push(DecodeEvent {
+                mode_id: self.0.speed.id().to_string(),
+                text: format!("{frame}:{}\n", String::from_utf8_lossy(&frame.info)),
+                snr_db: None,
+                offset_hz: None,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Makes audio from the same text, one UI frame a line.
+#[derive(Clone, Debug)]
+pub struct PacketEncoder(PacketSpeed);
+
+impl PacketEncoder {
+    #[must_use]
+    pub fn new(speed: PacketSpeed) -> Self {
+        Self(speed)
+    }
+}
+
+impl ModeEncoder for PacketEncoder {
+    fn info(&self) -> ModeInfo {
+        self.0.info()
+    }
+
+    fn encode(
+        &mut self,
+        text: &str,
+        rate: SampleRate,
+        out: &mut Vec<f32>,
+    ) -> Result<(), ModeError> {
+        self.0.check(rate)?;
+        let frames = text
+            .lines()
+            .map(line_to_frame)
+            .collect::<Option<Vec<_>>>()
+            .filter(|frames| !frames.is_empty())
+            .ok_or(ModeError::Invalid(
+                "a packet is written SOURCE>DEST,PATH:information",
+            ))?;
+        for frame in frames {
+            modulate(&frame, self.0, rate, out)?;
+        }
+        Ok(())
+    }
+}
+
+fn line_to_frame(line: &str) -> Option<Frame> {
+    let (header, info) = line.split_once(':')?;
+    let (source, route) = header.split_once('>')?;
+    let mut route = route.split(',');
+    let dest = route.next()?;
+    let path: Vec<&str> = route.collect();
+    Frame::ui(source, dest, &path, info.as_bytes()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bits(octets: &[u8]) -> impl Iterator<Item = bool> + '_ {
+        octets
+            .iter()
+            .flat_map(|octet| (0..8).map(move |bit| octet >> bit & 1 == 1))
+    }
+
+    #[test]
+    fn frames_share_a_flag_and_broken_ones_are_dropped() {
+        let mut octets: Vec<u8> = (1..=20).collect();
+        octets.extend(ax25_fcs(&octets).to_le_bytes());
+        let mut wrong = octets.clone();
+        wrong[4] ^= 8;
+        let mut deframer = Deframer::default();
+        let mut found = Vec::new();
+        for part in [
+            &[FLAG][..],
+            &octets,
+            &[FLAG],
+            &octets,
+            &[FLAG],
+            &wrong,
+            &[FLAG],
+        ] {
+            found.extend(bits(part).filter_map(|bit| deframer.push(bit)));
+        }
+        assert_eq!(found, [&octets[..20], &octets[..20]]);
+
+        // Seven 1s abort a frame, and one cut short is not a frame.
+        for part in [
+            &octets[..9],
+            &[0xFF, 0xFF],
+            &octets,
+            &[FLAG],
+            &[1, 2, 3],
+            &[FLAG],
+        ] {
+            assert_eq!(bits(part).find_map(|bit| deframer.push(bit)), None);
+        }
+    }
+}

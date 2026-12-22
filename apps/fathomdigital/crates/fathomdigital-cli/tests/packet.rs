@@ -6,6 +6,10 @@ use std::net::TcpListener;
 use std::process::Command;
 use std::time::Duration;
 
+use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
+use fathomdigital_core::{ModeEncoder, SampleRate};
+use fathomdigital_modes::packet::audio::{PacketEncoder, PacketSpeed};
+
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../fathomdigital-modes/tests/data/aprs-sample.kiss"
@@ -151,4 +155,88 @@ fn positions_are_published_to_the_station_as_map_observations() {
     // A file has no reception time, so none is claimed.
     assert_eq!(mic_e.utc_ms, None);
     assert_eq!(got[1].precision_km, Some(0.926));
+}
+
+/// Packet audio of the same beacon `count` times, `gap` seconds apart.
+fn beacons(rate: SampleRate, count: usize, gap: usize) -> Vec<f32> {
+    let mut encoder = PacketEncoder::new(PacketSpeed::Vhf1200);
+    let mut pcm = Vec::new();
+    for _ in 0..count {
+        encoder
+            .encode("N0CALL-9>APZ001:>on the hill", rate, &mut pcm)
+            .unwrap();
+        pcm.extend(std::iter::repeat_n(0.0, gap * rate.hz() as usize));
+    }
+    pcm
+}
+
+const BEACON: &str = "N0CALL-9>APZ001 status \"on the hill\"";
+
+#[test]
+fn a_recording_is_read_and_a_later_beacon_is_not_a_duplicate() {
+    let dir = std::env::temp_dir().join(format!("fathomdigital-packet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, gap, tail) in [("near", 5, " (duplicate)"), ("far", 40, "")] {
+        let file = dir.join(format!("{name}.WAV"));
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(&file, spec).unwrap();
+        for sample in beacons(SampleRate::HZ_8K, 2, gap) {
+            wav.write_sample((sample * 32767.0) as i16).unwrap();
+        }
+        wav.finalize().unwrap();
+        let out = digital(&["packet", file.to_str().unwrap()]);
+        let printed = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            printed.starts_with(&format!("{BEACON}\n{BEACON}{tail}\nframes 2")),
+            "{name}: {printed}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn packet_audio_on_a_stream_is_read() {
+    let offer = StreamOffer::new(Payload::Audio, 12_000);
+    let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+    let addr = server.local_addr().to_string();
+    let source = std::thread::spawn(move || {
+        assert!(server.wait_for_clients(1, Duration::from_secs(5)));
+        let mut at = 0;
+        for values in beacons(SampleRate::HZ_12K, 1, 1).chunks(1200) {
+            server
+                .publish(Block {
+                    epoch: 1,
+                    start_sample: at,
+                    center_hz: None,
+                    utc_ns: None,
+                    gain_db: None,
+                    clipped: 0,
+                    discontinuity: false,
+                    payload: Payload::Audio,
+                    values: values.to_vec(),
+                })
+                .unwrap();
+            at += values.len() as u64;
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        server.end("done");
+        server.drain(Duration::from_secs(5));
+    });
+    let out = digital(&["packet", "--audio", "--stream", &addr]);
+    source.join().unwrap();
+    let printed = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        printed.starts_with(&format!("{BEACON}\nframes 1")),
+        "{printed}"
+    );
+    let bad = digital(&["packet", "--audio", "--baud", "9600"]);
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("300 or 1200"));
+    assert!(!digital(&["packet", FIXTURE, "--baud", "300"])
+        .status
+        .success());
 }

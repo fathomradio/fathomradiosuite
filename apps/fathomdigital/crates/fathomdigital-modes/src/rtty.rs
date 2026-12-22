@@ -190,7 +190,7 @@ impl ModeEncoder for RttyEncoder {
 
 /// One tone mixed to zero and summed over the last bit.
 #[derive(Clone, Debug)]
-struct ToneFilter {
+pub(crate) struct ToneFilter {
     step: f64,
     phase: f64,
     history: Vec<(f64, f64)>,
@@ -198,7 +198,7 @@ struct ToneFilter {
 }
 
 impl ToneFilter {
-    fn new(tone_hz: f64, rate_hz: f64, length: usize) -> Self {
+    pub(crate) fn new(tone_hz: f64, rate_hz: f64, length: usize) -> Self {
         Self {
             step: TAU * tone_hz / rate_hz,
             phase: 0.0,
@@ -208,7 +208,7 @@ impl ToneFilter {
     }
 
     /// Power of the tone over the last bit, 1 for a full-scale sine.
-    fn push(&mut self, sample: f64, slot: usize) -> f64 {
+    pub(crate) fn push(&mut self, sample: f64, slot: usize) -> f64 {
         let (sin, cos) = self.phase.sin_cos();
         self.phase = (self.phase + self.step) % TAU;
         let new = (sample * cos, sample * sin);

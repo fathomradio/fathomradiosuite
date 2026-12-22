@@ -3,6 +3,7 @@
 
 use std::io::Write;
 
+use crate::listen::Listener;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, SampleRate};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
@@ -91,9 +92,10 @@ impl Reader {
         let finder = Self::Find(Box::default(), Signals::default());
         Ok((finder, rest.collect()))
     }
+}
 
-    /// Decode `samples` and print what comes of it.
-    pub(crate) fn push(
+impl Listener for Reader {
+    fn push(
         &mut self,
         samples: &[f32],
         rate: SampleRate,
@@ -117,8 +119,7 @@ impl Reader {
         }
     }
 
-    /// Start over after a retune or a gap.
-    pub(crate) fn reset(&mut self, out: &mut dyn Write) -> Result<(), String> {
+    fn reset(&mut self, out: &mut dyn Write) -> Result<(), String> {
         match self {
             Self::One(decoder) => {
                 decoder.reset();
@@ -132,8 +133,7 @@ impl Reader {
         }
     }
 
-    /// The audio has ended: print what is left.
-    pub(crate) fn finish(&mut self, out: &mut dyn Write) -> Result<(), String> {
+    fn finish(&mut self, out: &mut dyn Write) -> Result<(), String> {
         match self {
             Self::One(_) => writeln!(out).map_err(io_err),
             Self::Find(finder, signals) => {
@@ -276,7 +276,7 @@ pub fn encode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 }
 
 /// The first channel of a WAV file, scaled to one.
-fn read_wav(file: &str) -> Result<(SampleRate, Vec<f32>), String> {
+pub(crate) fn read_wav(file: &str) -> Result<(SampleRate, Vec<f32>), String> {
     let why = |e: hound::Error| format!("{file}: {e}");
     let mut reader = hound::WavReader::open(file).map_err(why)?;
     let spec = reader.spec();

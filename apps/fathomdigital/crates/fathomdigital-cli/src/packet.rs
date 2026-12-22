@@ -1,8 +1,9 @@
 //! `fathomdigital packet`: receive-only APRS and AX.25 monitor.
 //!
-//! Reads KISS from a file or from a TNC on loopback and prints one line per
-//! frame. It never writes to the TNC, so it cannot transmit, digipeat or
-//! gate.
+//! Reads KISS from a file or from a TNC on loopback, or packet audio from a
+//! WAV file, a sound device or a receive stream, and prints one line per
+//! frame. It never writes to the TNC and opens no radio, so it cannot
+//! transmit, digipeat or gate.
 
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
@@ -10,11 +11,17 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathom_ipc::{MapNotice, Session, StationLink, SuiteEvent};
+use fathomdigital_core::SampleRate;
 use fathomdigital_modes::packet::aprs::maidenhead;
+use fathomdigital_modes::packet::audio::{PacketDemodulator, PacketSpeed};
 use fathomdigital_modes::packet::{Aprs, Message, Position, Receiver, Report, Unreadable};
+use fathomdigital_modes::packet_speed;
 use fathomdigital_rig::{default_kiss, station, TncEndpoint, TncKind};
 
-pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--publish [127.0.0.1:7311]]\n";
+use crate::keyboard::read_wav;
+use crate::listen::{hear_args, Listener};
+
+pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss|FILE.wav [--baud 1200] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --audio [--input NAME | --stream [127.0.0.1:7312]] [--baud 1200] [--seconds N] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--publish [127.0.0.1:7311]]\n";
 
 /// Where positions go: nowhere, or the station as map observations.
 #[derive(Default)]
@@ -114,16 +121,38 @@ struct Tally {
 /// Run the monitor, writing lines to `out` as frames arrive.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (args, publish) = publish_flag(args)?;
+    let (baud, args) = baud_flag(args)?;
+    let args = args.as_slice();
     let mut publisher = match publish {
         Some(addr) => Publisher::open(addr, out)?,
         None => Publisher::default(),
     };
     match args {
+        [file] if is_wav(file) => {
+            let (rate, pcm) = read_wav(file)?;
+            let mut heard = Heard::new(baud.unwrap_or(PacketSpeed::Vhf1200), publisher);
+            // A recording does not say when it was made, so frames are timed
+            // back from its end. That still tells a copy from a new beacon.
+            let blocks = pcm.chunks(rate.hz() as usize);
+            let mut left = blocks.len() as i64;
+            for block in blocks {
+                left -= 1;
+                heard.clock = Some(-1000 * left);
+                heard.push(block, rate, out)?;
+            }
+            heard.finish(out)
+        }
+        [flag, rest @ ..] if flag == "--audio" => {
+            let mut heard = Heard::new(baud.unwrap_or(PacketSpeed::Vhf1200), publisher);
+            hear_args(&mut heard, rest, out).unwrap_or_else(|| Err(USAGE.into()))
+        }
+        // Only audio has a speed to choose.
+        _ if baud.is_some() => Err(USAGE.into()),
         [file] if !file.starts_with("--") => {
             let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
             let mut rx = Receiver::new();
             let mut tally = Tally::default();
-            emit(&mut rx, &bytes, 0, &mut tally, &mut publisher, out)?;
+            emit_all(&mut rx, &bytes, 0, &mut tally, &mut publisher, out)?;
             summary(&rx, &tally, &publisher, out)
         }
         [flag, rest @ ..] if flag == "--kiss" => {
@@ -150,6 +179,75 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
 }
 
+fn is_wav(file: &str) -> bool {
+    !file.starts_with("--") && file.to_ascii_lowercase().ends_with(".wav")
+}
+
+/// Take `--baud N` out of `args`.
+fn baud_flag(args: &[String]) -> Result<(Option<PacketSpeed>, Vec<String>), String> {
+    let mut args = args.to_vec();
+    let Some(at) = args.iter().position(|a| a == "--baud") else {
+        return Ok((None, args));
+    };
+    let speed = args
+        .get(at + 1)
+        .and_then(|baud| packet_speed(&format!("packet-{baud}")))
+        .ok_or("--baud takes 300 or 1200")?;
+    args.drain(at..at + 2);
+    Ok((Some(speed), args))
+}
+
+/// Packet audio on its way to the monitor's output.
+struct Heard {
+    demodulator: PacketDemodulator,
+    rx: Receiver,
+    tally: Tally,
+    publisher: Publisher,
+    /// Milliseconds to use in place of the time of day.
+    clock: Option<i64>,
+}
+
+impl Heard {
+    fn new(speed: PacketSpeed, publisher: Publisher) -> Self {
+        Self {
+            demodulator: PacketDemodulator::new(speed),
+            rx: Receiver::new(),
+            tally: Tally::default(),
+            publisher,
+            clock: None,
+        }
+    }
+}
+
+impl Listener for Heard {
+    fn push(
+        &mut self,
+        samples: &[f32],
+        rate: SampleRate,
+        out: &mut dyn Write,
+    ) -> Result<(), String> {
+        let frames = self
+            .demodulator
+            .push(samples, rate)
+            .map_err(|e| e.to_string())?;
+        let now = self.clock.unwrap_or_else(now_ms);
+        for frame in frames {
+            let result = self.rx.frame(0, &frame, now);
+            emit(result, &mut self.tally, &mut self.publisher, out)?;
+        }
+        out.flush().map_err(io_err)
+    }
+
+    fn reset(&mut self, _: &mut dyn Write) -> Result<(), String> {
+        self.demodulator.reset();
+        Ok(())
+    }
+
+    fn finish(&mut self, out: &mut dyn Write) -> Result<(), String> {
+        summary(&self.rx, &self.tally, &self.publisher, out)
+    }
+}
+
 fn listen(
     endpoint: TncEndpoint,
     seconds: Option<u64>,
@@ -173,7 +271,7 @@ fn listen(
                 writeln!(out, "the TNC closed the connection").map_err(io_err)?;
                 break;
             }
-            Ok(n) => emit(&mut rx, &buf[..n], now_ms(), &mut tally, publisher, out)?,
+            Ok(n) => emit_all(&mut rx, &buf[..n], now_ms(), &mut tally, publisher, out)?,
             Err(e)
                 if matches!(
                     e.kind(),
@@ -185,7 +283,7 @@ fn listen(
     summary(&rx, &tally, publisher, out)
 }
 
-fn emit(
+fn emit_all(
     rx: &mut Receiver,
     bytes: &[u8],
     now: i64,
@@ -194,23 +292,32 @@ fn emit(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     for result in rx.push(bytes, now) {
-        let line = match result {
-            Ok(report) => {
-                tally.frames += 1;
-                if report.duplicate {
-                    tally.duplicates += 1;
-                }
-                publisher.report(&report);
-                describe(&report)
-            }
-            Err(Unreadable { port, error }) => {
-                tally.unreadable += 1;
-                format!("port {port}: unreadable frame: {error}")
-            }
-        };
-        writeln!(out, "{line}").map_err(io_err)?;
+        emit(result, tally, publisher, out)?;
     }
     Ok(())
+}
+
+fn emit(
+    result: Result<Report, Unreadable>,
+    tally: &mut Tally,
+    publisher: &mut Publisher,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let line = match result {
+        Ok(report) => {
+            tally.frames += 1;
+            if report.duplicate {
+                tally.duplicates += 1;
+            }
+            publisher.report(&report);
+            describe(&report)
+        }
+        Err(Unreadable { port, error }) => {
+            tally.unreadable += 1;
+            format!("port {port}: unreadable frame: {error}")
+        }
+    };
+    writeln!(out, "{line}").map_err(io_err)
 }
 
 fn summary(

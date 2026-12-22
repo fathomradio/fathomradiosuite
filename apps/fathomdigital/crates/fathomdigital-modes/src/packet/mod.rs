@@ -13,8 +13,10 @@
 //! digipeating and no gating. [`mailbox`] keeps messages and builds the frame
 //! for one when the operator sends it. [`kiss::encode`] and
 //! [`ax25::Frame::encode`] put that frame, and test fixtures, into bytes.
+//! [`audio`] turns frames into tones and back, for signals with no TNC.
 
 pub mod aprs;
+pub mod audio;
 pub mod ax25;
 pub mod kiss;
 pub mod mailbox;
@@ -75,22 +77,24 @@ impl Receiver {
             .push(bytes)
             .into_iter()
             .filter(KissFrame::is_data)
-            .map(|k| self.report(&k, now_ms))
+            .map(|k| self.frame(k.port, &k.data, now_ms))
             .collect()
     }
 
-    fn report(&mut self, k: &KissFrame, now_ms: i64) -> Result<Report, Unreadable> {
-        let frame = Frame::parse(&k.data).map_err(|error| Unreadable {
-            port: k.port,
-            error,
-        })?;
+    /// Read one AX.25 frame, without its check sequence, heard at `now_ms`.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] when it is not an AX.25 frame.
+    pub fn frame(&mut self, port: u8, octets: &[u8], now_ms: i64) -> Result<Report, Unreadable> {
+        let frame = Frame::parse(octets).map_err(|error| Unreadable { port, error })?;
         let duplicate = self.seen(&frame, now_ms);
         let aprs = frame
             .is_ui_text()
             .then(|| aprs::parse_frame(&frame.dest.call, &frame.info));
         Ok(Report {
             heard_at_ms: now_ms,
-            port: k.port,
+            port,
             frame,
             aprs,
             duplicate,

@@ -2,7 +2,7 @@
 //!
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
-//! [`rtty`] so far, and otherwise say why there is none. [`probe`] is an
+//! [`rtty`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
@@ -19,7 +19,7 @@ mod probe;
 pub mod rtty;
 pub mod rtty_find;
 
-pub use catalog::{catalog, open_decoder, open_encoder, rtty_speed};
+pub use catalog::{catalog, open_decoder, open_encoder, packet_speed, rtty_speed};
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
 
 use fathomdigital_core::{ModeInfo, ModeRegistry};
@@ -97,6 +97,7 @@ mod tests {
             "hamdrm",
             "winlink-b2f",
             "ax25",
+            "packet-300",
             "packet-1200",
             "packet-9600",
             "ardop",

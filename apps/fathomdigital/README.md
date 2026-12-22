@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, decodes packet audio, and reads and writes RTTY in WAV files. Keep it out of operator release bundles until the desktop app can decode contacts. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8, PSK31 and SSTV.
 
 ## Clean-room MIT
 
@@ -36,13 +36,13 @@ crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
-crates/fathomdigital-modes    catalog, RTTY, the channel probe, and receive-only KISS/AX.25/APRS
+crates/fathomdigital-modes    catalog, RTTY, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
 crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro` and the receive-only `packet` monitor
 ```
 
-RTTY at 45.45, 50 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
+RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
 
 ## Build and test
 
@@ -115,7 +115,7 @@ cargo run -p fathomdigital-cli -- send --macro reply --with call=N0CALL --with r
 
 ### Packet monitor
 
-`packet` reads KISS frames and prints the AX.25 header and APRS report of each, including Mic-E positions. It never writes to the TNC, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
+`packet` reads KISS frames, or packet audio at 1200 or 300 baud, and prints the AX.25 header and APRS report of each, including Mic-E positions. It never writes to the TNC and opens no radio, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
 
 ```bash
 cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/data/aprs-sample.kiss
@@ -132,6 +132,14 @@ N0CALL-9>APZ001 ack to N0CALL-1 for 12
 N0CALL-5>TQ3T5P Mic-E En Route position 41.57500 -72.76250 FN31on ±9 m symbol /> 36 kn course 270 "mobile on the net"
 port 0: unreadable frame: address field is incomplete
 frames 8, duplicates 1, unreadable 1, dropped 0
+```
+
+Without a TNC, `packet` decodes the audio itself from a WAV file, a sound input or a receive stream. Add `--baud 300` for HF packet, which is found within 100 Hz of the usual 1600 and 1800 Hz tones.
+
+```bash
+cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/vectors/packet-1200.wav
+cargo run -p fathomdigital-cli -- packet --audio
+cargo run -p fathomdigital-cli -- packet --audio --stream
 ```
 
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.

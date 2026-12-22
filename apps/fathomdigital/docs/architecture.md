@@ -121,7 +121,7 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 - `Planned` — public specification, codec not in this tree yet.
 - `FathomModem` — the waveform runs in FathomModem. This process keeps the session.
 - `ExternalTnc` — closed protocol, TCP only.
-- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45`, `rtty-50` and `rtty-75` today. The channel probe uses it too, and is not in the catalog.
+- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45`, `rtty-50`, `rtty-75`, `packet-300` and `packet-1200` today. The channel probe uses it too, and is not in the catalog.
 
 `ModeDecoder::push_samples` appends to a caller-owned `Vec<DecodeEvent>`. `ModeEncoder::encode` appends to a caller-owned sample buffer and leaves that buffer unchanged on error.
 
@@ -139,7 +139,9 @@ Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says w
 
 ## Packet receive
 
-`fathomdigital_modes::packet` is the receive side of FathomPacket. It takes bytes from a KISS TNC and produces reports. It has no audio path: the TNC, or FathomModem's KISS port, does the demodulation. The catalog row `ax25` stays `Planned` until the 1200 baud audio path and a supervised transmit path exist.
+`fathomdigital_modes::packet` is the receive side of FathomPacket. It takes bytes from a KISS TNC and produces reports. `packet::audio` does the same for a sound signal, so no TNC is needed. The catalog row `ax25` stays `Planned` until a supervised transmit path exists.
+
+The audio receiver mixes each tone to zero and sums it over one bit. At 1200 baud it makes five decisions with different weights for the two tones, because FM equipment often favours one. At 300 baud it listens at five tunings 45 Hz apart. Each decision has its own bit clock and looks for flags, bit stuffing and a correct check sequence. A frame found by several is reported once. The command line only receives: no command sends packet audio.
 
 | Layer | Source document | What is read |
 | --- | --- | --- |

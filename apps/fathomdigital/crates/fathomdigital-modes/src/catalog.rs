@@ -1,5 +1,6 @@
 use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
 
+use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 
 const fn m(
@@ -416,12 +417,20 @@ const CATALOG: &[ModeInfo] = &[
         "TAPR AX.25 2.2",
     ),
     m(
+        "packet-300",
+        ModeFamily::Winlink,
+        "Packet 300",
+        ModeStatus::InTree,
+        500.0,
+        "AX.25 2.2, 300 baud, 200 Hz shift",
+    ),
+    m(
         "packet-1200",
         ModeFamily::Winlink,
         "Packet 1200",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         2000.0,
-        "Bell 202 AFSK, 1200 baud",
+        "AX.25 2.2, Bell 202 tones, 1200 baud",
     ),
     m(
         "packet-9600",
@@ -516,8 +525,11 @@ const CATALOG: &[ModeInfo] = &[
 /// Open the decoder for a catalog mode with its usual parameters, or say why
 /// there is none.
 pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
-    match rtty_speed(id) {
-        Some(speed) => Ok(Box::new(RttyDecoder::new(RttyConfig::new(speed)))),
+    if let Some(speed) = rtty_speed(id) {
+        return Ok(Box::new(RttyDecoder::new(RttyConfig::new(speed))));
+    }
+    match packet_speed(id) {
+        Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
     }
 }
@@ -525,8 +537,11 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
 /// Open the encoder for a catalog mode with its usual parameters, or say why
 /// there is none.
 pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
-    match rtty_speed(id) {
-        Some(speed) => Ok(Box::new(RttyEncoder::new(RttyConfig::new(speed)))),
+    if let Some(speed) = rtty_speed(id) {
+        return Ok(Box::new(RttyEncoder::new(RttyConfig::new(speed))));
+    }
+    match packet_speed(id) {
+        Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),
         None => Err(no_codec(id)),
     }
 }
@@ -535,6 +550,12 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
 #[must_use]
 pub fn rtty_speed(id: &str) -> Option<RttySpeed> {
     RttySpeed::ALL.into_iter().find(|speed| speed.id() == id)
+}
+
+/// Speed of a packet audio row.
+#[must_use]
+pub fn packet_speed(id: &str) -> Option<PacketSpeed> {
+    PacketSpeed::ALL.into_iter().find(|speed| speed.id() == id)
 }
 
 fn no_codec(id: &str) -> ModeError {
