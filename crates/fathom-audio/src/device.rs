@@ -592,7 +592,7 @@ pub fn render_from(ring: &SpscRing<f32>, out: &mut [f32]) -> usize {
 /// server runs.
 #[must_use]
 pub fn hosts() -> Vec<AudioHost> {
-    let default = cpal::default_host().id();
+    let default = default_host().id();
     let mut out: Vec<AudioHost> = cpal::available_hosts()
         .into_iter()
         .map(|id| AudioHost {
@@ -614,9 +614,9 @@ fn device_name(device: &cpal::Device) -> String {
 }
 
 /// The host with `id` (case ignored), or the default host.
-fn host(id: Option<&str>) -> Result<cpal::Host, AudioError> {
+fn host(id: Option<&str>) -> Result<Arc<cpal::Host>, AudioError> {
     let Some(wanted) = id else {
-        return Ok(cpal::default_host());
+        return Ok(default_host());
     };
     let available = cpal::available_hosts();
     let found = available
@@ -629,7 +629,47 @@ fn host(id: Option<&str>) -> Result<cpal::Host, AudioError> {
                 names.join(", ")
             ))
         })?;
-    cpal::host_from_id(*found).map_err(|err| AudioError::Host(err.to_string()))
+    connect(*found)
+}
+
+/// The host used when none is chosen, in cpal's order: PipeWire, PulseAudio,
+/// then the platform's own. Asking cpal for it would open a PulseAudio
+/// connection each time.
+fn default_host() -> Arc<cpal::Host> {
+    let up = cpal::available_hosts();
+    let server = |wanted| {
+        up.iter()
+            .find(|id| SoundServer::of_host(id.name()) == Some(wanted))
+            .and_then(|id| connect(*id).ok())
+    };
+    server(SoundServer::PipeWire)
+        .or_else(|| server(SoundServer::PulseAudio))
+        .unwrap_or_else(|| Arc::new(cpal::default_host()))
+}
+
+/// Reach a host. A PulseAudio server is reached over one connection kept for
+/// the life of the process: the client library leaves a dropped one open, and
+/// a server takes 64 clients in all. It is replaced when the server has gone.
+fn connect(id: cpal::HostId) -> Result<Arc<cpal::Host>, AudioError> {
+    static PULSEAUDIO: Mutex<Option<Arc<cpal::Host>>> = Mutex::new(None);
+    let open = || {
+        cpal::host_from_id(id)
+            .map(Arc::new)
+            .map_err(|err| AudioError::Host(err.to_string()))
+    };
+    if SoundServer::of_host(id.name()) != Some(SoundServer::PulseAudio) {
+        return open();
+    }
+    let mut kept = PULSEAUDIO
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(host) = kept.as_ref().filter(|host| host.devices().is_ok()) {
+        return Ok(Arc::clone(host));
+    }
+    *kept = None;
+    let host = open()?;
+    *kept = Some(Arc::clone(&host));
+    Ok(host)
 }
 
 /// Input devices on the default host.
@@ -1326,7 +1366,7 @@ fn resampled_rate_refusal(device: &str, native: u32, asked: u32) -> String {
 fn server_of(host_id: Option<&str>) -> Option<SoundServer> {
     match host_id {
         Some(id) => SoundServer::of_host(id),
-        None => SoundServer::of_host(cpal::default_host().id().name()),
+        None => SoundServer::of_host(default_host().id().name()),
     }
 }
 
