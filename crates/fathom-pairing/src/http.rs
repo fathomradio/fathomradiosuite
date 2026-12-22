@@ -25,6 +25,9 @@ const IDLE: Duration = Duration::from_secs(20);
 const CHECK: Duration = Duration::from_millis(500);
 /// A request line and headers, and the usual limit for a body.
 pub const MAX_REQUEST: usize = 8 * 1024;
+/// What a page may do, unless its site says otherwise: use its own files, and
+/// talk to nobody else.
+pub const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_CONNECTIONS: usize = 32;
 const MAX_FROM_ONE_ADDRESS: usize = 8;
 
@@ -134,6 +137,10 @@ pub trait Site: Send + Sync + 'static {
     /// Give more than the usual only to a sender who is let in.
     fn room(&self, _request: &Request) -> usize {
         MAX_REQUEST
+    }
+    /// The Content-Security-Policy of every answer, on one line.
+    fn policy(&self) -> &'static str {
+        POLICY
     }
 }
 
@@ -337,14 +344,14 @@ fn converse(conn: &mut impl Conn, from: IpAddr, site: &dyn Site) -> io::Result<(
             Ok(request) => request,
             Err(err) if err.kind() == ErrorKind::InvalidData => {
                 let reply = Reply::say("400 Bad Request", "This request was not understood");
-                return write(conn, reply, false, true);
+                return write(conn, reply, site.policy(), false, true);
             }
             Err(err) => return Err(err),
         };
         let reply = site.answer(&request, from);
         let close = request.close;
         conn.set_until(Instant::now() + time_for(reply.body.len()));
-        write(conn, reply, request.method == "HEAD", close)?;
+        write(conn, reply, site.policy(), request.method == "HEAD", close)?;
         if close {
             return Ok(());
         }
@@ -483,7 +490,13 @@ fn parse(head: &[u8]) -> io::Result<(Request, usize)> {
     Ok((request, length))
 }
 
-fn write(conn: &mut impl Write, reply: Reply, head_only: bool, close: bool) -> io::Result<()> {
+fn write(
+    conn: &mut impl Write,
+    reply: Reply,
+    policy: &str,
+    head_only: bool,
+    close: bool,
+) -> io::Result<()> {
     let cookie = reply
         .cookie
         .map(|c| format!("Set-Cookie: {c}\r\n"))
@@ -493,7 +506,7 @@ fn write(conn: &mut impl Write, reply: Reply, head_only: bool, close: bool) -> i
          Content-Type: {}\r\n\
          Content-Length: {}\r\n\
          Cache-Control: no-store\r\n\
-         Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n\
+         Content-Security-Policy: {policy}\r\n\
          Cross-Origin-Opener-Policy: same-origin\r\n\
          Cross-Origin-Resource-Policy: same-origin\r\n\
          Referrer-Policy: no-referrer\r\n\
@@ -587,6 +600,48 @@ mod tests {
             ErrorKind::InvalidData,
             "too long"
         );
+    }
+
+    #[test]
+    fn a_site_may_set_its_own_policy_and_the_usual_one_is_strict() {
+        struct Plain;
+        impl Site for Plain {
+            fn answer(&self, _: &Request, _: IpAddr) -> Reply {
+                Reply::done()
+            }
+            fn known(&self, _: &Request) -> bool {
+                true
+            }
+        }
+        struct Own;
+        impl Site for Own {
+            fn answer(&self, _: &Request, _: IpAddr) -> Reply {
+                Reply::done()
+            }
+            fn known(&self, _: &Request) -> bool {
+                true
+            }
+            fn policy(&self) -> &'static str {
+                "default-src 'self'"
+            }
+        }
+        let sites: [(Arc<dyn Site>, &str); 2] = [
+            (Arc::new(Plain), POLICY),
+            (Arc::new(Own), "default-src 'self'"),
+        ];
+        for (site, policy) in sites {
+            let here = SocketAddr::from(([127, 0, 0, 1], 0));
+            let listener = Listener::start(here, None, site).unwrap();
+            // A request that is refused gets it too.
+            for first in ["GET / HTTP/1.1", "nonsense"] {
+                let mut line = TcpStream::connect(listener.addr()).unwrap();
+                write!(line, "{first}\r\nHost: a\r\nConnection: close\r\n\r\n").unwrap();
+                let mut text = String::new();
+                line.read_to_string(&mut text).unwrap();
+                let want = format!("Content-Security-Policy: {policy}\r\n");
+                assert_eq!(text.matches(&want).count(), 1, "{text}");
+            }
+        }
     }
 
     #[test]
