@@ -13,9 +13,11 @@
 
 pub mod keyboard;
 pub mod listen;
+pub mod macros;
 pub mod mail;
 pub mod packet;
 pub mod send;
+mod store;
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -39,6 +41,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "devices" => Some(listen::devices),
         "encode" => Some(keyboard::encode),
         "listen" => Some(listen::listen),
+        "macro" => Some(macros::run),
         "mail" => Some(mail::run),
         "packet" => Some(packet::run),
         "send" => Some(send::send),
@@ -53,12 +56,13 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
                 usage_lines(mail::USAGE),
                 usage_lines(send::USAGE),
+                usage_lines(macros::USAGE),
                 keyboard::MODE_USAGE
             ),
             stderr: String::new(),

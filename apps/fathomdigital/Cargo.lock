@@ -258,6 +258,7 @@ dependencies = [
  "fathomdigital-rig",
  "fathomdigital-server",
  "hound",
+ "serde",
  "serde_json",
 ]
 

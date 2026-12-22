@@ -70,7 +70,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `transmit` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -183,6 +183,8 @@ The GPU contract, shared with FathomCW, FathomModem, and FathomLogger, is in [sh
 `Cat` reads and sets the dial and the emission, and it is the only PTT surface. `MemoryRig` starts at 14.074 MHz, USB, PTT released. `Session` stores a requested dial and does not call `set_ptt`. Only an operator-started transmission may key the radio. Release PTT after playback.
 
 `fathomdigital_server::transmit` is that path. The caller opens the sound device and encodes the text, then asks for the transmitter, so neither can fail with the radio keyed. It arms a `RigLink`, keys, waits the lead time, plays, waits until the device has taken everything, waits the tail time and unkeys. Only 250 ms of audio is ever queued. Every 20 ms it checks for a stop and that the switch is still keyed. A failed or stalled device, the watchdog, a signal and a panic all unkey. A key the station ends stops the audio and is reported as such. The CLI's `send` uses it, and refuses a message longer than its own limit or the station's.
+
+`fathomdigital_core::macros` holds saved messages and fills in their fields. Filling one in only makes text. A missing or unknown field is an error, and the contact's fields are not saved.
 
 `RigLink` starts passive. When the station answers, `transmit_switch` requires its lease. A refusal ends the request. The direct loopback `rigctld` fallback applies only when the station is absent.
 

@@ -124,6 +124,71 @@ fn without_a_station_only_a_named_rigctld_is_keyed() {
         .any(|c| c.starts_with("T ") && c != "T 0"));
 }
 
+#[test]
+fn a_macro_is_filled_in_and_sent_once() {
+    let file =
+        std::env::temp_dir().join(format!("fathomdigital-macros-{}.json", std::process::id()));
+    let file = file.to_str().unwrap();
+    let edit = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+            .arg("macro")
+            .args(args)
+            .args(["--macros", file])
+            .output()
+            .unwrap();
+        let text = [out.stdout.clone(), out.stderr.clone()].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    assert!(edit(&["set", "mycall", "N0CALL"]).0);
+    assert!(edit(&["save", "reply", "{call} DE {mycall} {report} K"]).0);
+    assert!(!edit(&["save", "bad", "{rst}"]).0);
+    let shown = edit(&[
+        "show",
+        "reply",
+        "--with",
+        "call=N0CALL",
+        "--with",
+        "report=599",
+    ]);
+    assert_eq!(shown, (true, "N0CALL DE N0CALL 599 K\n".into()));
+    assert_eq!(
+        edit(&["list"]).1,
+        "mycall\tN0CALL\nreply\t{call} DE {mycall} {report} K\n"
+    );
+
+    let (running, fake) = station(false, Duration::from_secs(60));
+    let addr = running.addr().to_string();
+    let usual = ["--macro", "reply", "--macros", file, "--station", &addr];
+    // A field without a value stops it before the station is asked.
+    let out = send(&[&usual[..], &["--with", "call=N0CALL"]].concat());
+    assert!(
+        stderr(&out).contains("{report} has no value"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!send(&[&usual[..], &["and text"]].concat()).status.success());
+    assert!(!send(&["K", "--with", "call=N0CALL", "--station", &addr])
+        .status
+        .success());
+    assert_eq!(keys(&fake), 0);
+
+    let full = ["--with", "call=N0CALL", "--with", "report=599"];
+    let out = send(&[&usual[..], &full].concat());
+    assert!(out.status.success(), "{}", stderr(&out));
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        said.starts_with("sending \"N0CALL DE N0CALL 599 K\""),
+        "{said}"
+    );
+    assert_eq!(keys(&fake), 1);
+
+    assert!(edit(&["remove", "reply"]).0);
+    assert!(!edit(&["remove", "reply"]).0);
+    for name in [file.to_string(), format!("{file}.lock")] {
+        std::fs::remove_file(name).unwrap();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_interrupt_unkeys_and_a_kill_is_ended_by_the_station() {

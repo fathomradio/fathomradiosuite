@@ -39,7 +39,7 @@ crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-modes    catalog, RTTY, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -88,6 +88,17 @@ cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output defau
 - Set the radio's frequency and mode first. `send` changes neither. The tones suit lower sideband. Add `--reverse` on upper sideband.
 - `--output` takes a name from `devices`, `default`, or `none` to key without sound for a check.
 - Ctrl-C unkeys at once. A watchdog unkeys two seconds after the planned end. `--max-tx-s` (60) refuses longer messages, and so does a station whose own limit is too short.
+
+A macro is a saved message with fields to fill in: `{mycall}`, `{mygrid}`, `{myname}`, `{call}`, `{grid}`, `{name}`, `{report}` and `{time}` (UTC).
+
+```bash
+cargo run -p fathomdigital-cli -- macro set mycall N0CALL
+cargo run -p fathomdigital-cli -- macro save reply "{call} DE {mycall} UR {report} K"
+cargo run -p fathomdigital-cli -- macro show reply --with call=N0CALL --with report=599
+cargo run -p fathomdigital-cli -- send --macro reply --with call=N0CALL --with report=599 --output default
+```
+
+`show` only prints the text. A field without a value stops the message. Only your own call, grid and name are saved, so one contact's details never go to the next. A macro is sent only by a `send` command.
 
 ### Packet monitor
 

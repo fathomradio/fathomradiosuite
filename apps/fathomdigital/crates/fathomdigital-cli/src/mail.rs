@@ -4,10 +4,9 @@
 //! frame to a KISS TNC on loopback, which keys its own radio. Each is one
 //! operator action. Nothing is ever sent again or acknowledged by itself.
 
-use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use fathomdigital_modes::packet::mailbox::{Change, Mailbox, State};
@@ -16,6 +15,7 @@ use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
 
 use crate::keyboard::io_err;
 use crate::packet::now_ms;
+use crate::store::Store;
 
 pub const USAGE: &str = "\
 usage: fathomdigital mail list
@@ -72,7 +72,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
 /// `mail COMMAND`.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let options = parse(args)?;
-    let store = Store::new(options.file.clone())?;
+    let store = Store::<Mailbox>::new(options.file.clone(), "mail.json")?;
     let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
     let number = |text: &str| text.parse::<u32>().map_err(|_| USAGE.to_string());
     match words.as_slice() {
@@ -95,7 +95,12 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
 }
 
-fn send(store: &Store, number: u32, options: &Options, out: &mut dyn Write) -> Result<(), String> {
+fn send(
+    store: &Store<Mailbox>,
+    number: u32,
+    options: &Options,
+    out: &mut dyn Write,
+) -> Result<(), String> {
     let (Some(call), Some(tnc)) = (options.call.as_deref(), options.kiss) else {
         return Err(USAGE.into());
     };
@@ -121,7 +126,7 @@ fn send(store: &Store, number: u32, options: &Options, out: &mut dyn Write) -> R
 }
 
 fn acknowledge(
-    store: &Store,
+    store: &Store<Mailbox>,
     number: u32,
     options: &Options,
     out: &mut dyn Write,
@@ -158,7 +163,7 @@ fn hand_over(stream: &mut TcpStream, frame: &Frame) -> Result<(), String> {
 /// Take in what the TNC hears until `limit`, or until `awaited` is answered.
 fn watch(
     mut stream: TcpStream,
-    store: &Store,
+    store: &Store<Mailbox>,
     call: &str,
     limit: Option<Duration>,
     awaited: Option<u32>,
@@ -256,75 +261,4 @@ fn list(mailbox: &Mailbox, out: &mut dyn Write) -> Result<(), String> {
         .map_err(io_err)?;
     }
     Ok(())
-}
-
-/// The mailbox file. Each change is a read and a write under one lock, so two
-/// commands can run at once.
-struct Store {
-    file: PathBuf,
-}
-
-impl Store {
-    fn new(file: Option<PathBuf>) -> Result<Self, String> {
-        let file = file
-            .or_else(|| Some(data_dir()?.join("fathomdigital").join("mail.json")))
-            .ok_or("no home directory; name the mailbox with --file")?;
-        Ok(Self { file })
-    }
-
-    fn read(&self) -> Result<Mailbox, String> {
-        match fs::read(&self.file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("{} is not a mailbox: {e}", self.file.display())),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Mailbox::default()),
-            Err(e) => Err(self.why(&e)),
-        }
-    }
-
-    /// Change the mailbox and save it. Nothing is saved when `change` fails.
-    fn change<T, E: ToString>(
-        &self,
-        change: impl FnOnce(&mut Mailbox) -> Result<T, E>,
-    ) -> Result<T, String> {
-        if let Some(dir) = self.file.parent().filter(|dir| *dir != Path::new("")) {
-            fs::create_dir_all(dir).map_err(|e| self.why(&e))?;
-        }
-        let lock = File::create(self.beside("lock")).map_err(|e| self.why(&e))?;
-        lock.lock().map_err(|e| self.why(&e))?;
-        let mut mailbox = self.read()?;
-        let result = change(&mut mailbox).map_err(|e| e.to_string())?;
-        // A whole new file replaces the old one, so a crash leaves one of them.
-        let fresh = self.beside("new");
-        let bytes = serde_json::to_vec_pretty(&mailbox).map_err(|e| e.to_string())?;
-        File::create(&fresh)
-            .and_then(|mut file| {
-                file.write_all(&bytes)?;
-                file.sync_all()
-            })
-            .and_then(|()| fs::rename(&fresh, &self.file))
-            .map_err(|e| self.why(&e))?;
-        Ok(result)
-    }
-
-    fn beside(&self, extension: &str) -> PathBuf {
-        let mut name = self.file.clone().into_os_string();
-        name.push(".");
-        name.push(extension);
-        name.into()
-    }
-
-    fn why(&self, error: &io::Error) -> String {
-        format!("{}: {error}", self.file.display())
-    }
-}
-
-fn data_dir() -> Option<PathBuf> {
-    let dir = |name| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    dir("XDG_DATA_HOME")
-        .or_else(|| dir("APPDATA"))
-        .or_else(|| Some(dir("HOME")?.join(".local").join("share")))
 }

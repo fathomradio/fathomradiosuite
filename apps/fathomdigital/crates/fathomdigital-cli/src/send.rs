@@ -13,9 +13,11 @@ use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use fathomdigital_server::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
 
 use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
+use crate::macros::Fields;
 
 pub const USAGE: &str = "\
 usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7311]
+       fathomdigital send --macro NAME [--with FIELD=VALUE]... --output NAME|default|none
        [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
 ";
 
@@ -34,8 +36,9 @@ struct Options {
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
+    let (fields, args) = Fields::take(args)?;
     let usage = || format!("{USAGE}{MODE_USAGE}");
-    let (mut text, mut output, mut rigctld) = (None, None, None);
+    let (mut text, mut output, mut rigctld, mut saved) = (None, None, None, None);
     let mut station = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));
     let (mut max_tx, mut timing) = (60, Timing::default());
     let mut args = args.iter();
@@ -58,6 +61,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 .map_err(|_| format!("{arg}: {value} is not an address"))
         };
         match arg.as_str() {
+            "--macro" => saved = Some(value.clone()),
             "--output" => output = Some(value.clone()),
             "--station" => station = addr()?,
             "--rigctld" => rigctld = Some(addr()?),
@@ -70,6 +74,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
     if !(1..=MAX_TX_S).contains(&max_tx) {
         return Err(format!("--max-tx-s must be 1 to {MAX_TX_S}"));
     }
+    let text = match saved {
+        Some(name) if text.is_none() => Some(fields.fill(&name)?),
+        None if fields.is_empty() => text,
+        _ => return Err(usage()),
+    };
     Ok(Options {
         text: text
             .filter(|text| !text.trim().is_empty())
@@ -109,7 +118,8 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     });
     writeln!(
         out,
-        "sending {:.1} s through {}",
+        "sending {:?}, {:.1} s, through {}",
+        options.text,
         keyed.as_secs_f64(),
         switch.describe()
     )
