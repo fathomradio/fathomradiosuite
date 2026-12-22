@@ -49,7 +49,7 @@ How a station stores a session between programs is its own business and never go
 
 ## Not in this draft
 
-Extra parity on request and compression of the byte stream are planned for version 4. They go in only if the simulator shows a gain.
+Extra parity on request was measured and left out: the [roadmap](roadmap.md) has the figures. Compression of the byte stream goes in only if the simulator shows a gain.
 
 ## Test vectors
 
