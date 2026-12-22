@@ -4,7 +4,7 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Foundation commit `a100b5e8cf53a58c114fe10ba254b2f31008754c`, once the app PRs below merge: [Logger #38](https://github.com/fathomradio/fathomlogger/pull/38), [CW #165](https://github.com/fathomradio/fathomcw/pull/165), [Modem #52](https://github.com/fathomradio/fathommodem/pull/52) and [Digital #29](https://github.com/fathomradio/fathomdigital/pull/29). Each moves its Cargo pins and CI checkout together. Until then CW pins `38750cb06ad0f11168b1a06817f420983683bcbc` and the other apps pin `645794bca327ed341b1b18281f933f57331ae5d5`. All three commits have station API 1.2. Since `645794b` the foundation added the band-memory QSY in `fathom-rig` ([#43](https://github.com/fathomradio/fathom/pull/43)), opt-in FathomRig receive profiles ([#45](https://github.com/fathomradio/fathom/pull/45)), `fathom-audio` host choice, I/Q capture, rate list and stall and unplug reports ([#48](https://github.com/fathomradio/fathom/pull/48)), and cpal 0.18 with the `pipewire` and `pulseaudio` features ([#49](https://github.com/fathomradio/fathom/pull/49)). cpal 0.18 needs Rust 1.85. Existing calls are unchanged.
+Foundation commit `c4460b1ffde61109359b3e1cefef2ed514b0bd74` in FathomLogger ([#73](https://github.com/fathomradio/fathomlogger/pull/73)), FathomDigital ([#45](https://github.com/fathomradio/fathomdigital/pull/45)), FathomModem ([#67](https://github.com/fathomradio/fathommodem/pull/67)), FathomSDR ([#30](https://github.com/fathomradio/fathomsdr/pull/30)) and FathomSatellite ([#29](https://github.com/fathomradio/fathomsatellite/pull/29)). FathomCW pins `504e50844bcc44dcbf8a468d86342e4b8b1c43a5`. It moves with [#188](https://github.com/fathomradio/fathomcw/pull/188), which waits for a check on real sound cards. Both speak station API 1.9.
 
 | Item | Version |
 | --- | --- |
@@ -17,8 +17,10 @@ Foundation commit `a100b5e8cf53a58c114fe10ba254b2f31008754c`, once the app PRs b
 | --- | --- | --- | --- |
 | FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. |
 | FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
-| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. |
+| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
+| FathomSDR | `fathom-dsp`, `fathom-ipc`, `fathom-stream`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes signals found by a scan as map observations when asked. Receive only. |
+| FathomSatellite | `fathom-ipc`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/map` | stable | Publishes map observations when asked. Never tunes or keys. |
 
 Apps that pin a different commit are not checked against this table.
 
@@ -90,6 +92,8 @@ Run on Linux x86_64 on 2026-12-19 at `6e1194b` with the repinned apps: FathomLog
 Run on Linux x86_64 on 2026-12-19 at `645794b` with the repinned apps: FathomLogger `7622393`, FathomCW `2be9bd1` and FathomModem `c4c7499`. All twelve scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.3 s after it answered again.
 
 Run on Linux x86_64 on 2026-12-19 at `a100b5e` with the repinned apps: FathomLogger `9530875`, FathomCW `0922a7a` and FathomModem `ed62c4d`. All twelve scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 5 ms, and the radio was unkeyed 2.5 s after it answered again.
+
+Run on Linux x86_64 on 2026-12-22 at `c4460b1` with FathomLogger, FathomModem and FathomDigital at the pull requests above, and FathomCW `b3bff00`, which pins `504e508`. All sixteen scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.4 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
