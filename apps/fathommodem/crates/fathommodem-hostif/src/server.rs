@@ -31,6 +31,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
@@ -46,11 +47,13 @@ use crate::command::{self, Command, LineReader};
 use crate::engine::{
     Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState, Tag,
 };
-use crate::json::Value;
+use crate::json::{object, Value};
 use crate::kiss;
 use crate::known_keys::KnownKeys;
 use crate::native::{self, Request};
+use crate::saved::SavedBroadcasts;
 use crate::simnet::SimNet;
+use crate::transfer::{Direction, TransferKind, TransferState};
 
 /// Longest command line, in bytes.
 const MAX_COMMAND_LINE: usize = 1024;
@@ -127,6 +130,9 @@ pub struct ServerConfig {
     /// Signing keys the operator knows. With a list, `file` events say
     /// whether a valid signature is by one of them.
     pub known_keys: Option<KnownKeys>,
+    /// Directory to keep unfinished received broadcasts in, one file a
+    /// station. Without it they are lost when the server stops.
+    pub save_broadcasts: Option<PathBuf>,
     /// Print client connections and dropped clients on standard error.
     pub log: bool,
 }
@@ -148,6 +154,7 @@ impl ServerConfig {
             speed: 1.0,
             decode_workers: 0,
             known_keys: None,
+            save_broadcasts: None,
             log: false,
         }
     }
@@ -304,6 +311,22 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
             native: addrs[3],
         });
     }
+    // After the ports are bound, so that a second server on them fails
+    // before it touches the first one's files.
+    let mut saved = Vec::new();
+    for station in &ports {
+        saved.push(match &config.save_broadcasts {
+            None => None,
+            Some(dir) => {
+                let (saved, warning) = SavedBroadcasts::open(dir, station.call.as_str())
+                    .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))?;
+                if let Some(warning) = warning {
+                    eprintln!("{warning}");
+                }
+                Some(saved)
+            }
+        });
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let (input, inputs) = mpsc::sync_channel(INPUT_QUEUE);
     let next_client = Arc::new(AtomicU64::new(1));
@@ -329,8 +352,12 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
     let hub = Hub {
         net: air,
         clients: BTreeMap::new(),
-        stations: (0..config.stations.len())
-            .map(|_| StationIo::default())
+        stations: saved
+            .into_iter()
+            .map(|saved| StationIo {
+                saved,
+                ..StationIo::default()
+            })
             .collect(),
         next_tag: 1,
         known_keys: config.known_keys,
@@ -516,6 +543,8 @@ struct StationIo {
     busy: bool,
     /// When they last got a level.
     level_at: Option<Instant>,
+    /// Unfinished broadcasts on disk, if they are kept.
+    saved: Option<SavedBroadcasts>,
 }
 
 struct Hub {
@@ -549,11 +578,10 @@ impl Hub {
                 )),
                 None => None,
             };
-            let wait = if monitored {
-                Some(wait.map_or(MONITOR_POLL, |w| w.min(MONITOR_POLL)))
-            } else {
-                wait
-            };
+            let wait = [wait, monitored.then_some(MONITOR_POLL), self.save()]
+                .into_iter()
+                .flatten()
+                .min();
             let received = match wait {
                 Some(wait) => inputs.recv_timeout(wait),
                 // Nothing is due: sleep until a client asks for something.
@@ -571,6 +599,56 @@ impl Hub {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        for (station, io) in self.stations.iter_mut().enumerate() {
+            if let Some(saved) = io.saved.take() {
+                saved.close(self.net.engine(station));
+            }
+        }
+    }
+
+    /// Bring the files of unfinished broadcasts up to date. Returns when
+    /// to do it again, if there is more to write.
+    fn save(&mut self) -> Option<Duration> {
+        let mut again = None;
+        for (station, io) in self.stations.iter_mut().enumerate() {
+            let Some(saved) = &mut io.saved else {
+                continue;
+            };
+            let wait = saved.update(self.net.engine(station));
+            again = [again, wait].into_iter().flatten().min();
+        }
+        again
+    }
+
+    /// Answer `saved`, `resume` and `discard`.
+    fn saved(
+        &mut self,
+        station: usize,
+        request: &Request,
+    ) -> Result<Vec<(String, Value)>, &'static str> {
+        let Some(saved) = &mut self.stations[station].saved else {
+            return match request {
+                Request::Saved => Ok(vec![("kept".into(), false.into())]),
+                _ => Err("this station does not keep unfinished broadcasts"),
+            };
+        };
+        match request {
+            Request::Resume(transfer) => saved
+                .resume(transfer.as_deref(), self.net.engine_mut(station))
+                .map(|count| vec![("transfers".into(), count.into())]),
+            Request::Discard(transfer) => saved
+                .discard(transfer.as_deref())
+                .map(|count| vec![("transfers".into(), count.into())]),
+            _ => {
+                let waiting = saved.waiting().map(|(id, packets)| {
+                    object([("transfer", id.into()), ("packets", packets.into())])
+                });
+                Ok(vec![
+                    ("kept".into(), true.into()),
+                    ("transfers".into(), Value::Array(waiting.collect())),
+                ])
             }
         }
     }
@@ -822,8 +900,18 @@ impl Hub {
             Err(e) => return native::error(e.id.as_ref(), &e.message),
         };
         let op = request.op();
+        if matches!(
+            request,
+            Request::Saved | Request::Resume(_) | Request::Discard(_)
+        ) {
+            return match self.saved(station, &request) {
+                Ok(fields) => native::reply(op, id.as_ref(), fields),
+                Err(e) => native::error(id.as_ref(), e),
+            };
+        }
         let engine = self.net.engine_mut(station);
         let result: Result<Vec<(String, Value)>, EngineError> = match request {
+            Request::Saved | Request::Resume(_) | Request::Discard(_) => Ok(Vec::new()),
             Request::Hello => {
                 let mut fields = vec![
                     ("version".into(), env!("CARGO_PKG_VERSION").into()),
@@ -954,6 +1042,14 @@ impl Hub {
             }
             for mut transfer in self.net.engine_mut(station).take_transfers() {
                 transfer.utc_ms = utc_ms();
+                if transfer.kind == TransferKind::Broadcast
+                    && transfer.direction == Direction::Receive
+                    && transfer.state == TransferState::Verified
+                {
+                    if let Some(saved) = &mut self.stations[station].saved {
+                        saved.finished(&transfer.id);
+                    }
+                }
                 let line = Self::json_line(&native::transfer_event(&transfer));
                 let ids: Vec<ClientId> = self
                     .clients

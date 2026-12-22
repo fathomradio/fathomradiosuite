@@ -16,6 +16,7 @@
 //!   ([`command`]), a KISS port ([`kiss`]), and the native API
 //!   ([`native`]), one JSON object per line, for programs that exchange
 //!   small messages.
+//! - [`saved`] keeps unfinished received broadcasts across restarts.
 //! - [`broadcast`] puts broadcast transfers into PHY frames and back.
 //!
 //! Servers bind to 127.0.0.1 unless the operator explicitly chooses
@@ -35,6 +36,7 @@ pub mod known_keys;
 mod modulator;
 pub mod native;
 pub mod radionet;
+pub mod saved;
 pub mod server;
 pub mod simnet;
 pub mod transfer;

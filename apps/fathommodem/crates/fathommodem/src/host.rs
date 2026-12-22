@@ -117,6 +117,11 @@ pub struct ServeArgs {
     /// received either way.
     #[arg(long, value_name = "FILE")]
     known_keys: Option<PathBuf>,
+    /// Keep what was heard of unfinished broadcasts in this directory.
+    /// After a restart a native client can resume or discard them; until
+    /// then nothing is done with them.
+    #[arg(long, value_name = "DIR")]
+    save_broadcasts: Option<PathBuf>,
     /// Do not answer connect requests.
     #[arg(long)]
     no_listen: bool,
@@ -309,6 +314,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         speed: 1.0,
         decode_workers: 0,
         known_keys: known_keys.clone(),
+        save_broadcasts: args.save_broadcasts.clone(),
         log: args.verbose,
     };
     let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
@@ -383,6 +389,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         speed: args.speed,
         decode_workers,
         known_keys: known_keys.clone(),
+        save_broadcasts: args.save_broadcasts.clone(),
         log: args.verbose,
     };
     let server = server::start(config).map_err(|e| e.to_string())?;

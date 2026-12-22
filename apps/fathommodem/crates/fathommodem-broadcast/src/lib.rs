@@ -38,7 +38,9 @@ pub use meta::{
     build, BuildOptions, DataError, Prepared, ReceivedFile, SignatureStatus, SigningKey,
 };
 pub use packet::{Packet, PacketError, DATA_OVERHEAD, META_OVERHEAD};
-pub use transfer::{CheckpointError, Completed, Receiver, SendError, Sender, META_INTERVAL};
+pub use transfer::{
+    Checkpoint, CheckpointError, Completed, Receiver, SendError, Sender, META_INTERVAL,
+};
 
 #[cfg(test)]
 mod vectors {

@@ -424,3 +424,157 @@ fn only_clients_that_ask_hear_when_the_channel_is_busy() {
     assert_eq!(before, after);
     server.shutdown();
 }
+
+/// Two stations whose unfinished broadcasts are kept in `dir`.
+fn keeping(dir: &std::path::Path) -> Server {
+    let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+    channel.snr_db = Some(20.0);
+    let station = |call: &str| StationSetup {
+        engine: EngineConfig::new(Callsign::new(call).unwrap()),
+        signing_key: None,
+        base_port: 0,
+    };
+    let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
+    config.stations = vec![station("N0CALL"), station("K1AMXT")];
+    config.speed = 40.0;
+    config.save_broadcasts = Some(dir.to_path_buf());
+    start(config).unwrap()
+}
+
+fn saved_in(dir: &std::path::Path) -> Vec<(u32, usize)> {
+    std::fs::read(dir.join("K1AMXT.fmrc")).map_or(Vec::new(), |bytes| {
+        let saved = fathommodem_broadcast::Checkpoint::parse(&bytes).unwrap();
+        saved.files().collect()
+    })
+}
+
+#[test]
+fn an_unfinished_broadcast_waits_for_a_decision_after_a_restart() {
+    let dir = std::env::temp_dir().join(format!("fathommodem-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut seed = 1u32;
+    let noise: String = std::iter::repeat_with(|| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        char::from(b'a' + (seed >> 24) as u8 % 26)
+    })
+    .take(24_000)
+    .collect();
+    let request = format!(
+        "{{\"op\":\"broadcast\",\"name\":\"plan\",\"compress\":false,\"text\":\"{noise}\"}}\n"
+    );
+
+    // Stop both stations when one has heard part of the file.
+    let server = keeping(&dir);
+    let ports = server.ports().to_vec();
+    let mut near = Client::new(ports[0].native);
+    near.send(request.as_bytes());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while saved_in(&dir).is_empty() {
+        assert!(Instant::now() < deadline, "nothing was saved");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    server.shutdown();
+    let left = saved_in(&dir);
+    assert_eq!(left.len(), 1);
+    let (id, packets) = (format!("b{:08x}", left[0].0), left[0].1);
+
+    // Another restart changes nothing: it still waits.
+    keeping(&dir).shutdown();
+    assert_eq!(saved_in(&dir), left);
+
+    let server = keeping(&dir);
+    let ports = server.ports().to_vec();
+    let mut far = Client::new(ports[1].native);
+    let mut near = Client::new(ports[0].native);
+    far.send(b"{\"op\":\"saved\",\"id\":1}\n");
+    far.until_text(&format!(
+        "{{\"reply\":\"saved\",\"id\":1,\"kept\":true,\"transfers\":[{{\"transfer\":\"{id}\",\"packets\":{packets}}}]}}"
+    ));
+    // A wrong or malformed ID never means all of them.
+    far.send(b"{\"op\":\"discard\",\"id\":2,\"transfer\":\"b00000000\"}\n");
+    far.until_text("{\"reply\":\"error\",\"id\":2,\"error\":\"no such saved broadcast\"}");
+    far.send(b"{\"op\":\"discard\",\"id\":3,\"transfer\":7}\n");
+    far.until_text("\"id\":3,\"error\":\"transfer must be a transfer ID\"");
+
+    // Resuming works once. A second request finds nothing left to resume.
+    let resume = format!("{{\"op\":\"resume\",\"id\":4,\"transfer\":\"{id}\"}}\n");
+    far.send(resume.as_bytes());
+    far.until_text("{\"reply\":\"resume\",\"id\":4,\"transfers\":1}");
+    far.send(b"{\"op\":\"resume\",\"id\":5}\n");
+    far.until_text("\"id\":5,\"error\":\"no such saved broadcast\"");
+    // The rest arrives, and one whole file is reported.
+    near.send(request.as_bytes());
+    far.until_text("\"event\":\"file\"");
+    let text = far.until("the last line", |got| got.ends_with(b"\n"));
+    assert_eq!(text.matches("\"event\":\"file\"").count(), 1);
+    assert!(text.contains(&noise), "the file changed");
+    server.shutdown();
+    assert!(saved_in(&dir).is_empty(), "a finished file is still saved");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn saved_broadcasts_can_be_discarded_and_a_damaged_file_is_set_aside() {
+    use fathommodem_broadcast::{build, BuildOptions, Checkpoint, Receiver, Sender};
+
+    let dir = std::env::temp_dir().join(format!("fathommodem-discard-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("K1AMXT.fmrc");
+    let mut receiver = Receiver::new();
+    for contents in [[1u8; 3000], [2; 3000]] {
+        let options = BuildOptions {
+            compress: false,
+            ..BuildOptions::default()
+        };
+        let file = build(&contents, "plan", "N0CALL", options).unwrap();
+        let mut sender = Sender::new(&file, 144).unwrap();
+        let mut packet = Vec::new();
+        sender.data_packet(0, &mut packet);
+        receiver.push(&packet).unwrap();
+    }
+    std::fs::write(&path, receiver.checkpoint()).unwrap();
+    let ids: Vec<u32> = saved_in(&dir).iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids.len(), 2);
+
+    let server = keeping(&dir);
+    let mut client = Client::new(server.ports()[1].native);
+    let one = format!(
+        "{{\"op\":\"discard\",\"id\":1,\"transfer\":\"b{:08x}\"}}\n",
+        ids[0]
+    );
+    client.send(one.as_bytes());
+    client.until_text("{\"reply\":\"discard\",\"id\":1,\"transfers\":1}");
+    server.shutdown();
+    assert_eq!(saved_in(&dir), [(ids[1], 1)]);
+
+    let server = keeping(&dir);
+    let mut client = Client::new(server.ports()[1].native);
+    client.send(b"{\"op\":\"discard\",\"id\":2}\n");
+    client.until_text("{\"reply\":\"discard\",\"id\":2,\"transfers\":1}");
+    client.send(b"{\"op\":\"saved\",\"id\":3}\n");
+    client.until_text("\"id\":3,\"kept\":true,\"transfers\":[]");
+    server.shutdown();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        Checkpoint::default().to_bytes()
+    );
+
+    std::fs::write(&path, b"FMRC and then nonsense").unwrap();
+    keeping(&dir).shutdown();
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(dir.join("K1AMXT.damaged")).unwrap(),
+        b"FMRC and then nonsense"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // A station that keeps nothing says so.
+    let server = self::server();
+    let mut client = Client::new(server.ports()[1].native);
+    client.send(b"{\"op\":\"saved\"}\n");
+    client.until_text("{\"reply\":\"saved\",\"kept\":false}");
+    client.send(b"{\"op\":\"resume\"}\n");
+    client.until_text("does not keep unfinished broadcasts");
+    server.shutdown();
+}

@@ -23,6 +23,17 @@
 //! | `abort`     |                                            | drops the session or broadcast        |
 //! | `transfers` | `on`                                       | whether this client gets `transfer` events |
 //! | `monitor`   | `on`                                       | whether this client gets `busy` and `level` events |
+//! | `saved`     |                                            | unfinished broadcasts left from before a restart |
+//! | `resume`    | optional `transfer`                        | carries on with one of them, or all   |
+//! | `discard`   | optional `transfer`                        | forgets one of them, or all           |
+//!
+//! A station started with `--save-broadcasts` keeps what it has heard of
+//! unfinished broadcasts. After a restart it does nothing with them until
+//! a client decides. The reply to `saved` has `kept`, and `transfers` with
+//! the `transfer` ID, as in `transfer` events, and `packets` of each. The
+//! reply to `resume` and `discard` has the number of `transfers`. A resumed
+//! file is reported like any other, once it is whole and verified.
+//! Sessions are not saved.
 //!
 //! `bandwidth_hz` is 500, 2300 or 2800 and picks the profile of one
 //! datagram or broadcast; without it the station's own is used, which
@@ -128,6 +139,12 @@ pub enum Request {
     Transfers(bool),
     /// Whether this client gets `busy` and `level` events.
     Monitor(bool),
+    /// List the unfinished broadcasts left from before a restart.
+    Saved,
+    /// Carry on with one of them by transfer ID, or all.
+    Resume(Option<String>),
+    /// Forget one of them by transfer ID, or all.
+    Discard(Option<String>),
 }
 
 impl Request {
@@ -148,6 +165,9 @@ impl Request {
             Self::Disconnect => "disconnect",
             Self::Transfers(_) => "transfers",
             Self::Monitor(_) => "monitor",
+            Self::Saved => "saved",
+            Self::Resume(_) => "resume",
+            Self::Discard(_) => "discard",
         }
     }
 }
@@ -201,6 +221,16 @@ fn bandwidth(v: &Value) -> Result<Option<ProfileId>, String> {
     .find(|&p| value.as_f64() == Some(bandwidth_hz(p) as f64))
     .map(Some)
     .ok_or_else(|| "bandwidth_hz must be 500, 2300 or 2800".to_string())
+}
+
+/// One transfer, or all when none is named. A name that is not text is
+/// refused, so it can never mean all.
+fn transfer(v: &Value) -> Result<Option<String>, String> {
+    match v.get("transfer") {
+        None => Ok(None),
+        Some(Value::String(id)) => Ok(Some(id.clone())),
+        Some(_) => Err("transfer must be a transfer ID".to_string()),
+    }
 }
 
 fn callsign(text: &str) -> Result<Callsign, String> {
@@ -278,6 +308,9 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
                 .and_then(Value::as_bool)
                 .ok_or_else(|| fail("expected on".to_string()))?,
         ),
+        "saved" => Request::Saved,
+        "resume" => Request::Resume(transfer(&value).map_err(fail)?),
+        "discard" => Request::Discard(transfer(&value).map_err(fail)?),
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,

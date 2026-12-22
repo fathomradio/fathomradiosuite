@@ -5,8 +5,8 @@
 Follow [the implementation issue](https://github.com/fathomradio/fathommodem/issues/37), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
 
 1. **Report a transfer consistently.** Expose an opaque transfer ID, station, peer, direction, byte counts, retries, link quality, UTC and completion state through the versioned host API. Distinguish queued, transmitting, interrupted, received and verified states. A sender finishing a broadcast cannot infer that every receiver has the file.
-2. **Resume safely.** Persist checkpoints against peer, file digest, length and transfer parameters. Verify the full file before reporting success. Reject a changed source or incompatible checkpoint. Let the operator explicitly resume or discard incomplete work. Test connected sessions and broadcast recovery separately.
-3. **Serve other apps.** [Digital](https://github.com/fathomradio/fathomdigital/issues/16) owns FathomPacket, the file window and session history. Keep the transport headless. Preserve command, data, KISS and JSON ports 8300–8303. Document KISS frame types and limitations for AX.25 clients. Supply peer events to the station timeline and FathomMap consumers without guessing a position from a call. Keep message text and file contents out of activity events.
+2. **Resume safely.** Persist checkpoints against peer, file digest, length and transfer parameters. Verify the full file before reporting success. Reject a changed source or incompatible checkpoint. Let the operator explicitly resume or discard incomplete work. Test connected sessions and broadcast recovery separately. Done for received broadcasts: `serve --save-broadcasts`, and `saved`, `resume` and `discard` in the native API. Connected sessions wait for a new on-air version.
+3. **Serve other apps.** [Digital](https://github.com/fathomradio/fathomdigital/issues/16) owns FathomPacket, the file window and session history. Keep the transport headless. Preserve command, data, KISS and JSON ports 8300–8303. KISS frame types and limitations for AX.25 clients are [documented](kiss.md). Supply peer events to the station timeline and FathomMap consumers without guessing a position from a call. Keep message text and file contents out of activity events.
 
 **Acceptance.** Use the channel simulator to interrupt a transfer, restart both endpoints and verify the final digest. Repeat with a changed file and duplicate resume requests. Confirm that closing the observing UI leaves the local session alone. Reconnect an older client and verify that it can still use the original ports.
 
@@ -28,7 +28,7 @@ Refs fathomradio/fathom#64. These findings come from comparing the modem with th
 
 ### Already planned
 
-- Documenting KISS frame types and limitations is already planned in item 3 of [Transfer recovery and link quality](#transfer-recovery-and-link-quality). KISS frames currently go out as unacknowledged datagrams to every station, up to 357 bytes.
+- KISS frame types and limitations: done, see [the KISS port](kiss.md).
 
 ### Minor items pending a decision
 

@@ -18,7 +18,7 @@
 //! restarted receiver carries on exactly where the old one stopped, and a
 //! file is still only handed back once its file ID and checksum match.
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -581,18 +581,7 @@ impl Receiver {
     /// CRC-32 of everything before it, big-endian.
     #[must_use]
     pub fn checkpoint(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(&CHECKPOINT_MAGIC);
-        out.push(CHECKPOINT_VERSION);
-        let units: Vec<&Vec<u8>> = self.journal.values().flatten().collect();
-        out.extend_from_slice(&(units.len() as u32).to_be_bytes());
-        for unit in units {
-            out.extend_from_slice(&(unit.len() as u16).to_be_bytes());
-            out.extend_from_slice(unit);
-        }
-        let crc = crate::meta::crc32(&out);
-        out.extend_from_slice(&crc.to_be_bytes());
-        out
+        write_checkpoint(&self.journal)
     }
 
     /// Feed a [`checkpoint`](Self::checkpoint) back in, and return any
@@ -614,6 +603,84 @@ impl Receiver {
             }
         }
         Ok(done)
+    }
+}
+
+fn write_checkpoint(files: &BTreeMap<u32, Vec<Vec<u8>>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&CHECKPOINT_MAGIC);
+    out.push(CHECKPOINT_VERSION);
+    let units: Vec<&Vec<u8>> = files.values().flatten().collect();
+    out.extend_from_slice(&(units.len() as u32).to_be_bytes());
+    for unit in units {
+        out.extend_from_slice(&(unit.len() as u16).to_be_bytes());
+        out.extend_from_slice(unit);
+    }
+    let crc = crate::meta::crc32(&out);
+    out.extend_from_slice(&crc.to_be_bytes());
+    out
+}
+
+/// The unfinished files in a receiver's
+/// [`checkpoint`](Receiver::checkpoint), to list, combine or drop without
+/// decoding anything.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checkpoint {
+    files: BTreeMap<u32, Vec<Vec<u8>>>,
+}
+
+impl Checkpoint {
+    /// Read a checkpoint.
+    ///
+    /// # Errors
+    ///
+    /// If it is not one, is damaged, or holds a bad packet.
+    pub fn parse(bytes: &[u8]) -> Result<Self, CheckpointError> {
+        let mut files: BTreeMap<u32, Vec<Vec<u8>>> = BTreeMap::new();
+        for unit in parse_checkpoint(bytes)? {
+            let id = match Packet::decode(unit) {
+                Ok(Packet::Meta(segment)) => segment.file_id,
+                Ok(Packet::Data(packet)) => packet.file_id,
+                Err(PacketError::Fill) => continue,
+                Err(e) => return Err(CheckpointError::Packet(e)),
+            };
+            files.entry(id).or_default().push(unit.to_vec());
+        }
+        Ok(Self { files })
+    }
+
+    /// The checkpoint a [`Receiver`] resumes from.
+    #[must_use]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        write_checkpoint(&self.files)
+    }
+
+    /// Whether it holds nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    /// The file ID and packet count of each file.
+    pub fn files(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
+        self.files.iter().map(|(&id, units)| (id, units.len()))
+    }
+
+    /// Add the packets of `other` that this one lacks.
+    pub fn merge(&mut self, other: Self) {
+        for (id, units) in other.files {
+            let kept = self.files.entry(id).or_default();
+            let have: BTreeSet<Vec<u8>> = kept.iter().cloned().collect();
+            kept.extend(units.into_iter().filter(|unit| !have.contains(unit)));
+        }
+    }
+
+    /// Take out one file, if it is there.
+    pub fn take(&mut self, file_id: u32) -> Option<Self> {
+        let units = self.files.remove(&file_id)?;
+        Some(Self {
+            files: BTreeMap::from([(file_id, units)]),
+        })
     }
 }
 
@@ -659,7 +726,7 @@ fn parse_checkpoint(bytes: &[u8]) -> Result<Vec<&[u8]>, CheckpointError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Admission, CheckpointError, Receiver, SendError, Sender, TransferTable,
+        Admission, Checkpoint, CheckpointError, Receiver, SendError, Sender, TransferTable,
         MAX_ACTIVE_TRANSFERS, META_INTERVAL,
     };
     use crate::fountain::{LayoutError, SymbolId};
@@ -953,6 +1020,47 @@ mod tests {
         assert_eq!(done.result.unwrap().contents, changed);
         // The original is still incomplete, and still saved.
         assert_eq!(after.checkpoint(), saved);
+    }
+
+    #[test]
+    fn checkpoints_are_combined_and_split_by_file() {
+        let (one, two) = (file(3_000, 21), file(3_000, 22));
+        let half = |contents: &[u8], packets: std::ops::Range<u64>| {
+            let mut sender = sender(contents, "notes.txt", 100);
+            let mut receiver = Receiver::new();
+            for n in packets {
+                let mut unit = Vec::new();
+                sender.data_packet(n, &mut unit);
+                receiver.push(&unit).unwrap();
+            }
+            Checkpoint::parse(&receiver.checkpoint()).unwrap()
+        };
+        let mut all = half(&one, 0..4);
+        let first = all.clone();
+        all.merge(half(&two, 0..3));
+        all.merge(half(&one, 2..6));
+        all.merge(first.clone());
+        let mut counts: Vec<usize> = all.files().map(|(_, packets)| packets).collect();
+        counts.sort_unstable();
+        assert_eq!(counts, [3, 6]);
+
+        // It reads back the same, and a receiver resumes from it.
+        assert_eq!(Checkpoint::parse(&all.to_bytes()).unwrap(), all);
+        let mut receiver = Receiver::new();
+        receiver.resume(&all.to_bytes()).unwrap();
+        assert_eq!(receiver.checkpoint(), all.to_bytes());
+
+        let id = first.files().next().unwrap().0;
+        let taken = all.take(id).unwrap();
+        assert_eq!(taken.files().collect::<Vec<_>>(), [(id, 6)]);
+        assert_eq!(all.files().count(), 1);
+        assert!(all.take(id).is_none());
+        assert!(!all.is_empty() && Checkpoint::default().is_empty());
+        assert_eq!(
+            Checkpoint::default().to_bytes(),
+            Receiver::new().checkpoint()
+        );
+        assert!(Checkpoint::parse(&all.to_bytes()[1..]).is_err());
     }
 
     #[test]
