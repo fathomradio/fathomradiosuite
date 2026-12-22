@@ -31,6 +31,7 @@ flowchart TD
   fec["fathomdigital-fec"]
   modes["fathomdigital-modes"]
   rig["fathomdigital-rig"]
+  files["fathomdigital-files"]
   server["fathomdigital-server"]
   wasm["fathomdigital-wasm"]
 
@@ -66,11 +67,12 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-dsp` | Hann window, planned FFT, Goertzel, `map_parallel` |
 | `fathomdigital-fec` | CRC-16/ISO-HDLC and the rate-1/2 K=7 code (generators 171 and 133 octal) |
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
+| `fathomdigital-files` | `Files`: transfers over FathomModem's native port, their states and the received files. See [files.md](files.md) |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `transmit` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 

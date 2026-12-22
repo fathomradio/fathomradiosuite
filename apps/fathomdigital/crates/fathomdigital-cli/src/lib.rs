@@ -6,13 +6,15 @@
 //! from a sound device or a receive stream. `fathomdigital packet` monitors APRS and
 //! AX.25 from a KISS file or TNC, receive only. `fathomdigital send`
 //! transmits one keyboard-mode message and is the only command that keys a
-//! radio. `fathomdigital mail` keeps APRS messages, and hands one to a TNC when
+//! radio itself. `fathomdigital mail` keeps APRS messages, and hands one to a TNC when
 //! the operator says so. `fathomdigital form` writes and reads a message form.
+//! `fathomdigital files` sends and receives files over a running modem.
 //! `fathomdigital split` asks the station for a separate transmit frequency.
 
 #![forbid(unsafe_code)]
 
 mod capture;
+pub mod files;
 pub mod form;
 pub mod keyboard;
 pub mod listen;
@@ -44,6 +46,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "decode" => Some(keyboard::decode),
         "devices" => Some(listen::devices),
         "encode" => Some(keyboard::encode),
+        "files" => Some(files::run),
         "form" => Some(form::run),
         "listen" => Some(listen::listen),
         "macro" => Some(macros::run),
@@ -62,7 +65,7 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
@@ -71,6 +74,7 @@ pub fn command(args: &[String]) -> Exit {
                 usage_lines(macros::USAGE),
                 usage_lines(form::USAGE),
                 usage_lines(split::USAGE),
+                usage_lines(files::USAGE),
                 keyboard::MODE_USAGE
             ),
             stderr: String::new(),

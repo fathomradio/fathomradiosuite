@@ -11,6 +11,7 @@ readme = "../../README.md"
 [dependencies]
 fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }
+fathomdigital-files = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fathomdigital-server = { workspace = true }

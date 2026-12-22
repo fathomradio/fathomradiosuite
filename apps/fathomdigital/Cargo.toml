@@ -6,6 +6,7 @@ members = [
     "crates/fathomdigital-fec",
     "crates/fathomdigital-audio",
     "crates/fathomdigital-rig",
+    "crates/fathomdigital-files",
     "crates/fathomdigital-modes",
     "crates/fathomdigital-server",
     "crates/fathomdigital-wasm",
@@ -23,6 +24,7 @@ fathomdigital-core = { path = "crates/fathomdigital-core" }
 fathomdigital-dsp = { path = "crates/fathomdigital-dsp" }
 fathomdigital-fec = { path = "crates/fathomdigital-fec" }
 fathomdigital-audio = { path = "crates/fathomdigital-audio" }
+fathomdigital-files = { path = "crates/fathomdigital-files" }
 fathomdigital-rig = { path = "crates/fathomdigital-rig" }
 fathomdigital-modes = { path = "crates/fathomdigital-modes" }
 fathomdigital-server = { path = "crates/fathomdigital-server" }

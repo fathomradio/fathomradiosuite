@@ -36,10 +36,11 @@ crates/fathomdigital-dsp      Hann, FFT, Goertzel, worker pool
 crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
+crates/fathomdigital-files    file transfers over a running FathomModem
 crates/fathomdigital-modes    catalog, RTTY, PSK, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split`, `files` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. PSK31 and QPSK31, with their faster forms up to 500 baud, are the third. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -121,7 +122,7 @@ cargo run -p fathomdigital-cli -- listen --stream
 
 The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). Any address that is not loopback is refused.
 
-`send` transmits one message and ends. It is the only command that keys a radio itself. `mail send` and `mail ack` ask a TNC to.
+`send` transmits one message and ends. It is the only command that keys a radio itself. `mail send` and `mail ack` ask a TNC to, and `files` asks a running FathomModem.
 
 ```bash
 cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output default
@@ -227,6 +228,7 @@ Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 
 ## Docs
 
 - [docs/architecture.md](docs/architecture.md) — crate graph, audio path, scheduler, waterfall, rig and modem
+- [docs/files.md](docs/files.md) — sending and receiving files over FathomModem
 - [docs/modes-roadmap.md](docs/modes-roadmap.md) — mode inventory, specifications, proprietary edges, phases, golden WAVs
 - [docs/shared-ui-spec.md](docs/shared-ui-spec.md) — theme, type, window, waterfall, and the cross-suite parity rule
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contributor and agent rules

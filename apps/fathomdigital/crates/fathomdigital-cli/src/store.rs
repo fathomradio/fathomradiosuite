@@ -74,7 +74,7 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     }
 }
 
-fn data_dir() -> Option<PathBuf> {
+pub(crate) fn data_dir() -> Option<PathBuf> {
     let dir = |name| {
         std::env::var_os(name)
             .filter(|value| !value.is_empty())
