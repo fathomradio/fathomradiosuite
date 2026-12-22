@@ -18,16 +18,18 @@ use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
     spawn_logbook, utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind,
     Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates,
-    ContestRules, ContestSession, Countries, EntryLine, Heard, HistoryHint, LogbookHandle,
-    Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision,
-    Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
-    DEFAULT_DUPE_MINUTES,
+    ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Heard, HistoryHint,
+    LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId,
+    QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime,
+    WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
 use fathomlogger_spots::{Hunt, HuntScope, Hunted, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
+
+use crate::share;
 
 /// The dashboard's awards, in order, and whether QSLs confirm them. POTA
 /// credit comes from log uploads rather than QSLs.
@@ -66,6 +68,8 @@ pub struct Desk {
     /// The upload queue, read from `sync_jobs` on first use. Every change
     /// goes through this lock and is saved before it is released.
     sync: Mutex<Option<SyncQueue>>,
+    /// Held during an exchange with the shared folder, one at a time.
+    sharing: Mutex<()>,
 }
 
 /// The upload targets the Sync settings offer, in order, and what each takes.
@@ -128,6 +132,57 @@ fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
         header: Vec::new(),
         records: vec![record],
     }))
+}
+
+/// How this computer shares its log. The page keeps it.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareSetup {
+    pub key_file: PathBuf,
+    pub folder: PathBuf,
+    /// What the other computers call this one.
+    pub label: String,
+    /// 16 hex digits the page made up once.
+    pub device: String,
+    /// UTC, as `2026-12-17T12:00`. Contacts made earlier stay private.
+    pub since: String,
+}
+
+fn share_start(text: &str) -> Result<(UtcDate, UtcTime), String> {
+    let bad = |_| format!("{text} is not a UTC date and time");
+    let digits: String = text
+        .chars()
+        .filter(|c| !matches!(c, '-' | ':' | 'T'))
+        .collect();
+    let (date, time) = digits.split_at_checked(8).unwrap_or((&digits, ""));
+    Ok((
+        UtcDate::parse_adif(date).map_err(bad)?,
+        UtcTime::parse_adif(time).map_err(bad)?,
+    ))
+}
+
+/// Another computer with a file in the folder.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct ShareComputer {
+    pub name: String,
+    /// Shared contacts it had not taken when it last wrote its file.
+    pub behind: usize,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareView {
+    /// Contacts of this log that were shared for the first time.
+    pub joined: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub shared: usize,
+    pub conflicts: usize,
+    /// Contacts no other computer has shown that it holds.
+    pub only_here: usize,
+    pub computers: Vec<ShareComputer>,
+    /// Files that were left out, and why.
+    pub problems: Vec<String>,
 }
 
 /// The contacts shared with other field computers, for the Shared log dialog.
@@ -899,6 +954,7 @@ impl Desk {
             files: Mutex::new((None, None)),
             countries: Mutex::new(None),
             sync: Mutex::new(None),
+            sharing: Mutex::new(()),
         })
     }
 
@@ -1814,6 +1870,50 @@ impl Desk {
                         .collect(),
                 })
                 .collect(),
+        })
+    }
+
+    /// One exchange with the other field computers through a folder. Contacts
+    /// made here at `setup.since` or later join the activation first.
+    pub fn share(&self, setup: &ShareSetup) -> Result<ShareView, String> {
+        let Ok(_one) = self.sharing.try_lock() else {
+            return Err("an exchange is still running".into());
+        };
+        let key = activation_key(&setup.key_file)?;
+        let own = share::Computer::new(&setup.label, &setup.device)?;
+        let since = share_start(&setup.since)?;
+        let (found, mut problems) = share::read(&setup.folder, &own)?;
+        let bundles = found.iter().map(|f| f.bundle.clone()).collect();
+        let pass = {
+            let _changed = self.writing();
+            self.logbook
+                .exchange_field(&key, since, bundles)
+                .map_err(err)?
+        };
+        let mut computers = Vec::new();
+        for (file, standing) in found.iter().zip(&pass.standing) {
+            match (standing, &file.computer) {
+                (FieldStanding::Refused(why), _) => problems.push(format!("{}: {why}", file.name)),
+                (FieldStanding::Behind(behind), Some(name)) => computers.push(ShareComputer {
+                    name: name.clone(),
+                    behind: *behind,
+                }),
+                (FieldStanding::Behind(_), None) => {}
+            }
+        }
+        if let Some(data) = &pass.publish {
+            share::publish(&setup.folder, &own, data)?;
+        }
+        share::retire(&setup.folder, &own, &found);
+        Ok(ShareView {
+            joined: pass.joined,
+            added: pass.added,
+            updated: pass.updated,
+            shared: pass.shared,
+            conflicts: pass.conflicts,
+            only_here: pass.only_here,
+            computers,
+            problems,
         })
     }
 
@@ -3625,5 +3725,89 @@ mod tests {
             .unwrap();
         assert!(other.field_conflicts(&key).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn three_computers_share_a_folder_and_survive_a_lost_drive_and_a_bad_file() {
+        let dir = scratch("share");
+        let folder = dir.join("exchange");
+        std::fs::create_dir_all(&folder).unwrap();
+        let key_file = dir.join("park.key");
+        share::new_key(&key_file).unwrap();
+        assert!(share::new_key(&key_file).is_err());
+        let desk = |name: &str| Desk::open(&dir.join(name)).unwrap();
+        let desks = [desk("a.sqlite"), desk("b.sqlite"), desk("c.sqlite")];
+        let setup = |n: usize| ShareSetup {
+            key_file: key_file.clone(),
+            folder: folder.clone(),
+            label: format!("Tent {n}"),
+            device: format!("{n:016x}"),
+            since: "2026-12-17T12:00".into(),
+        };
+        let log = |n: usize, call: &str, time: &str| {
+            let done = desks[n].log(&line(call), false, at(time)).unwrap();
+            assert!(matches!(done, Logged::Saved { .. }));
+        };
+        log(0, "K1ABC", "1100");
+        log(0, "K1ABD", "1200");
+        log(1, "W1AMXY", "1201");
+        log(2, "W1AMXT", "1202");
+        let share = |n: usize| desks[n].share(&setup(n)).unwrap();
+        assert_eq!((share(0).only_here, share(1).added), (1, 1));
+        assert_eq!(share(2).shared, 3);
+        let first = share(0);
+        assert_eq!((first.shared, first.added, first.only_here), (3, 2, 0));
+        let names: Vec<_> = first.computers.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Tent 1", "Tent 2"]);
+        assert_eq!(first.computers.iter().map(|c| c.behind).max(), Some(1));
+        share(1);
+        // Everyone has everything, one file each, and nothing is written again.
+        let files = || {
+            let entries = std::fs::read_dir(&folder).unwrap().flatten();
+            let mut all: Vec<_> = entries
+                .map(|e| (e.file_name(), e.metadata().unwrap().modified().unwrap()))
+                .collect();
+            all.sort();
+            all
+        };
+        (0..3).for_each(|n| drop(share(n)));
+        let quiet = files();
+        for n in 0..3 {
+            let view = share(n);
+            assert!(view.computers.iter().all(|c| c.behind == 0));
+            assert_eq!((view.shared, view.only_here), (3, 0));
+        }
+        assert_eq!((files(), quiet.len()), (quiet, 3));
+        // The contact from before the activation stayed private.
+        assert_eq!(desks[0].search("", 50).unwrap().len(), 4);
+        assert_eq!(desks[1].search("", 50).unwrap().len(), 3);
+
+        // The drive goes away. Logging goes on, and the next exchange counts it.
+        std::fs::rename(&folder, dir.join("away")).unwrap();
+        log(0, "N0CALL", "1300");
+        assert!(desks[0].share(&setup(0)).is_err());
+        std::fs::rename(dir.join("away"), &folder).unwrap();
+        // A damaged file is named, and the rest of the exchange goes on.
+        let stray = folder.join("Tent 9.00000000000000ff.fqs");
+        std::fs::write(&stray, [7; 99]).unwrap();
+        let view = share(0);
+        assert_eq!((view.joined, view.only_here), (1, 1));
+        assert_eq!(view.problems.len(), 1);
+        assert!(view.problems[0].contains("Tent 9"));
+        assert_eq!(share(1).added, 1);
+
+        // A new name takes the place of the old one.
+        let mut renamed = setup(1);
+        renamed.label = "Radio 2".into();
+        desks[1].share(&renamed).unwrap();
+        assert!(!files()
+            .iter()
+            .any(|(name, _)| name == "Tent 1.0000000000000001.fqs"));
+        assert!(share(0).computers.iter().any(|c| c.name == "Radio 2"));
+        for bad in ["", "a/b", "..", "x.y"] {
+            renamed.label = bad.into();
+            assert!(desks[1].share(&renamed).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

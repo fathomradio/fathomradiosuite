@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::adif_field::UserDef;
 use crate::error::{DomainError, StoreError};
-use crate::field::FieldReview;
+use crate::field::{FieldBundle, FieldPass, FieldReview};
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::heard::Heard;
 use crate::qso::{Qso, QsoId};
@@ -13,6 +13,7 @@ use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
 use crate::search::HistoryQuery;
 use crate::station::StationProfile;
 use crate::sync_job::{SyncJob, SyncTarget};
+use crate::time::{UtcDate, UtcTime};
 
 /// Persistence for the log. The UI never calls this on its own thread.
 /// [`spawn_logbook`] owns the implementation and answers over a channel.
@@ -68,6 +69,17 @@ pub trait LogbookStore: Send {
     fn save_sync_jobs(&mut self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError>;
     /// Competing edits of the contacts shared under an activation `key`.
     fn field_review(&mut self, _key: &[u8; 32]) -> Result<FieldReview, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// Put contacts made at `since` or later into the activation, take in
+    /// `bundles`, and compare. The caller reads and writes the files, so a
+    /// slow disk never holds up the log.
+    fn exchange_field(
+        &mut self,
+        _key: &[u8; 32],
+        _since: (UtcDate, UtcTime),
+        _bundles: &[FieldBundle],
+    ) -> Result<FieldPass, StoreError> {
         Err(StoreError::Storage("this log cannot share contacts".into()))
     }
     /// Settle a conflict with one of its versions, which this log then shows.
@@ -459,6 +471,12 @@ enum Job {
         key: [u8; 32],
         ack: Sender<Result<FieldReview, StoreError>>,
     },
+    ExchangeField {
+        key: [u8; 32],
+        since: (UtcDate, UtcTime),
+        bundles: Vec<FieldBundle>,
+        ack: Sender<Result<FieldPass, StoreError>>,
+    },
     ResolveField {
         key: [u8; 32],
         event: [u8; 16],
@@ -648,6 +666,23 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::exchange_field`].
+    pub fn exchange_field(
+        &self,
+        key: &[u8; 32],
+        since: (UtcDate, UtcTime),
+        bundles: Vec<FieldBundle>,
+    ) -> Result<FieldPass, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::ExchangeField {
+            key: *key,
+            since,
+            bundles,
+            ack,
+        })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::resolve_field`].
     pub fn resolve_field(
         &self,
@@ -799,6 +834,14 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::FieldReview { key, ack } => {
                 let _ = ack.send(store.field_review(&key));
+            }
+            Job::ExchangeField {
+                key,
+                since,
+                bundles,
+                ack,
+            } => {
+                let _ = ack.send(store.exchange_field(&key, since, &bundles));
             }
             Job::ResolveField {
                 key,

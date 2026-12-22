@@ -360,6 +360,21 @@ export type ActivityRow = {
   comment: string
 }
 
+/** How this computer shares its log through a folder. */
+export type ShareSetup = { keyFile: string; folder: string; label: string; device: string; since: string }
+
+/** What one exchange did, and who holds what. `onlyHere` contacts have not been shown to be on another computer. */
+export type ShareView = {
+  joined: number
+  added: number
+  updated: number
+  shared: number
+  conflicts: number
+  onlyHere: number
+  computers: { name: string; behind: number }[]
+  problems: string[]
+}
+
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
@@ -394,6 +409,11 @@ export interface Backend {
   restoreContact(id: number): Promise<Row>
   /** Contacts shared under the activation key in `keyFile`, and their conflicts. */
   sharedContacts(keyFile: string): Promise<SharedLog>
+  /** Exchange with the other computers through the shared folder, once. */
+  shareLog(setup: ShareSetup): Promise<ShareView>
+  /** Make an activation key where the operator chooses. Null when they cancel. */
+  newActivationKey(): Promise<string | null>
+  pickFolder(): Promise<string | null>
   /** Keep one side of a conflict, here and, after a sync, on every computer. Resolves to what is left. */
   resolveConflict(keyFile: string, contact: string, version: string): Promise<SharedLog>
   /** Deleted contacts, most recently deleted first. */
@@ -500,6 +520,16 @@ async function tauriBackend(): Promise<Backend> {
     editContact: (id, edit) => invoke("edit_contact", { id, edit }),
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
+    shareLog: (setup) => invoke("share_log", { setup }),
+    async newActivationKey() {
+      const path = await dialog.save({ defaultPath: "activation.key" })
+      if (path) await invoke("new_activation_key", { path })
+      return path
+    },
+    async pickFolder() {
+      const path = await dialog.open({ multiple: false, directory: true })
+      return typeof path === "string" ? path : null
+    },
     sharedContacts: (keyFile) => invoke("shared_contacts", { keyFile }),
     resolveConflict: (keyFile, contact, version) => invoke("resolve_conflict", { keyFile, contact, version }),
     deletedContacts: () => invoke("deleted_contacts"),

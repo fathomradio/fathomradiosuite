@@ -11,8 +11,10 @@
 //! version.
 use super::{change_in, insert, json, now_ms, qso_from_row, sql, SqliteLogbook, QSO_COLUMNS};
 use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
+use fathomlogger_core::{
+    FieldBundle, FieldPass, FieldStanding, Qso, QsoChange, QsoId, StoreError, UtcDate, UtcTime,
+};
 pub use fathomlogger_core::{FieldChoice, FieldConflict, FieldReview};
-use fathomlogger_core::{Qso, QsoChange, QsoId, StoreError};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -554,7 +556,14 @@ impl SqliteLogbook {
     /// [`field_conflicts`](Self::field_conflicts). A bad bundle changes
     /// nothing.
     pub fn import_field(&mut self, key: &ActivationKey, data: &[u8]) -> Result<FieldImport> {
-        let remote = decode(key, data)?;
+        self.import_versions(key, decode(key, data)?)
+    }
+
+    fn import_versions(
+        &mut self,
+        key: &ActivationKey,
+        remote: BTreeMap<EventId, Versions>,
+    ) -> Result<FieldImport> {
         let tx = self.conn.transaction().map_err(sql)?;
         let mut local = load_all(&tx, key)?;
         let mut done = FieldImport::default();
@@ -605,6 +614,91 @@ impl SqliteLogbook {
         }
         tx.commit().map_err(sql)?;
         Ok(done)
+    }
+
+    /// Put this log's own contacts made at `since` or later into the
+    /// activation. One that belongs to another activation stays there.
+    pub fn join_field(&mut self, key: &ActivationKey, since: (UtcDate, UtcTime)) -> Result<usize> {
+        self.conn
+            .execute(
+                "INSERT INTO activation_contacts(event_id, activation)
+                 SELECT c.event_id, ?1 FROM qso_creations c JOIN qsos q ON q.id = c.qso_id
+                 WHERE q.deleted_at_ms IS NULL AND (q.qso_date, q.time_on) >= (?2, ?3)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM activation_contacts a WHERE a.event_id = c.event_id)",
+                params![
+                    &Sha256::digest(key)[..],
+                    since.0.to_adif(),
+                    since.1.to_adif()
+                ],
+            )
+            .map_err(sql)
+    }
+
+    /// One pass with every bundle of an activation. A bundle that cannot be
+    /// taken in is reported and the others still count.
+    pub fn exchange_field(
+        &mut self,
+        key: &ActivationKey,
+        since: (UtcDate, UtcTime),
+        bundles: &[FieldBundle],
+    ) -> Result<FieldPass> {
+        let mut pass = FieldPass {
+            joined: self.join_field(key, since)?,
+            ..FieldPass::default()
+        };
+        let mut local = self.load_field(key)?;
+        let mut opened = Vec::with_capacity(bundles.len());
+        for bundle in bundles {
+            let taken = decode(key, &bundle.data).and_then(|remote| {
+                let check = compare(&local, &remote)?;
+                // Mostly nothing has changed since the pass before.
+                if check.missing + check.different > 0 {
+                    let done = self.import_versions(key, remote.clone())?;
+                    pass.added += done.added;
+                    pass.updated += done.updated;
+                    local = self.load_field(key)?;
+                }
+                Ok(remote)
+            });
+            opened.push(taken);
+        }
+        let mut elsewhere = BTreeSet::new();
+        let mut published = false;
+        for (bundle, taken) in bundles.iter().zip(opened) {
+            pass.standing.push(match taken {
+                Err(e) => FieldStanding::Refused(e.to_string()),
+                Ok(remote) => {
+                    let check = compare(&local, &remote)?;
+                    published |= bundle.own && check.same();
+                    let has = |event: &&EventId| {
+                        let versions = remote.get(*event);
+                        versions.is_some_and(|v| v.contains_key(&local[*event].head))
+                    };
+                    if bundle.other_computer {
+                        elsewhere.extend(local.keys().filter(has).copied());
+                    }
+                    FieldStanding::Behind(check.local_only + check.different)
+                }
+            });
+        }
+        pass.shared = local.len();
+        pass.only_here = local.len() - elsewhere.len();
+        for shared in local.values() {
+            pass.conflicts += usize::from(choices(&shared.versions, &shared.head)?.len() > 1);
+        }
+        if !published && !local.is_empty() {
+            pass.publish = Some(self.export_field(key)?);
+        }
+        Ok(pass)
+    }
+
+    fn load_field(&mut self, key: &ActivationKey) -> Result<BTreeMap<EventId, Shared>> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let all = load_all(&tx, key)?;
+        // Local edits became versions while loading.
+        tx.commit().map_err(sql)?;
+        Ok(all)
     }
 
     /// Compare the stored contacts and their whole history with a bundle, in

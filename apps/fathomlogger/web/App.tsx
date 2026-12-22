@@ -37,6 +37,7 @@ import {
   type ProfileEdit,
   type Row,
   type SharedLog,
+  type ShareView,
   type SyncTarget,
   type TargetView,
 } from "./api.ts"
@@ -66,6 +67,7 @@ import {
   SCP_KEY,
 } from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
+import { computerLine, copiesLine, readShare, saveShare, SHARE_EVERY, shareBadge, shareProblem, shareSetup, type Share } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
@@ -358,6 +360,52 @@ export function App({ backend }: { backend: Backend }) {
     setCheck(null)
     backend.deletedContacts().then(setDeletedRows, () => {})
   }, [backend, refresh])
+
+  const [share, setShare] = useState(() => readShare(localStorage))
+  const [exchange, setExchange] = useState<Exchange>({ view: null, problem: null, at: "", busy: false })
+  const exchangeNow = useRef(() => {})
+  useEffect(() => {
+    const setup = share.on ? shareSetup(share, localStorage.getItem(ACTIVATION_KEY)) : null
+    if (!setup) {
+      setExchange({ view: null, problem: null, at: "", busy: false })
+      return
+    }
+    let live = true
+    let busy = false
+    const run = async () => {
+      if (busy) return
+      busy = true
+      setExchange((old) => ({ ...old, busy: true }))
+      const at = () => utcClock(new Date())
+      try {
+        const view = await backend.shareLog(setup)
+        if (!live) return
+        setExchange({ view, problem: null, at: at(), busy: false })
+        if (view.added + view.updated > 0) changed()
+      } catch (e) {
+        if (live) setExchange((old) => ({ ...old, problem: String(e), busy: false }))
+      } finally {
+        busy = false
+      }
+    }
+    exchangeNow.current = run
+    // Typing a name does not leave a file for each letter.
+    const soon = setTimeout(run, 1000)
+    const timer = setInterval(run, SHARE_EVERY * 1000)
+    return () => {
+      live = false
+      clearTimeout(soon)
+      clearInterval(timer)
+      exchangeNow.current = () => {}
+    }
+  }, [backend, share, changed])
+  // A contact just logged is only here. Say so at once instead of at the next turn.
+  useEffect(() => {
+    const soon = setTimeout(() => exchangeNow.current(), 500)
+    return () => clearTimeout(soon)
+  }, [rows])
+
+  const badge = shareBadge(share.on, exchange.view, exchange.problem)
 
   const restore = useCallback(
     async (id: number) => {
@@ -882,7 +930,7 @@ export function App({ backend }: { backend: Backend }) {
               QSL
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
-              Shared log
+              Shared log{badge && <span className={cn("ml-1 text-xs", exchange.problem ? "text-amber" : "text-muted")}>({badge})</span>}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
               ?
@@ -1248,9 +1296,17 @@ export function App({ backend }: { backend: Backend }) {
           <Layer label="Shared log" onClose={() => setSharedOpen(false)}>
             <SharedPanel
               backend={backend}
+              share={share}
+              exchange={exchange}
+              onShare={(next) => {
+                saveShare(localStorage, next)
+                setShare(next)
+              }}
+              onExchange={() => exchangeNow.current()}
               onChanged={(said) => {
                 setStatus(said)
                 changed()
+                exchangeNow.current()
               }}
             />
           </Layer>
@@ -2881,7 +2937,16 @@ function QslPrint({ cards, layout, station }: { cards: CardView[]; layout: QslLa
 const ACTIVATION_KEY = "fathomlogger.field.key"
 
 /** Contacts that two field computers changed differently, for the operator to settle. */
-function SharedPanel({ backend, onChanged }: { backend: Backend; onChanged: (said: string) => void }) {
+type Exchange = { view: ShareView | null; problem: string | null; at: string; busy: boolean }
+
+function SharedPanel({ backend, share, exchange, onShare, onExchange, onChanged }: {
+  backend: Backend
+  share: Share
+  exchange: Exchange
+  onShare: (next: Share) => void
+  onExchange: () => void
+  onChanged: (said: string) => void
+}) {
   // Where the key is, never the key itself.
   const [keyFile, setKeyFile] = useState<string | null>(() => localStorage.getItem(ACTIVATION_KEY))
   const [log, setLog] = useState<SharedLog | null>(null)
@@ -2889,10 +2954,13 @@ function SharedPanel({ backend, onChanged }: { backend: Backend; onChanged: (sai
   const [busy, setBusy] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!keyFile) return
-    let live = true
     setLog(null)
     setSaid(null)
+  }, [keyFile])
+  // An exchange can bring or settle conflicts. The list stays in place meanwhile.
+  useEffect(() => {
+    if (!keyFile) return
+    let live = true
     backend.sharedContacts(keyFile).then(
       (l) => live && setLog(l),
       (e) => live && setSaid({ ok: false, text: String(e) }),
@@ -2900,13 +2968,20 @@ function SharedPanel({ backend, onChanged }: { backend: Backend; onChanged: (sai
     return () => {
       live = false
     }
-  }, [backend, keyFile])
-  const choose = async () => {
-    const path = await backend.pickFile("activationKey")
-    if (!path) return
-    localStorage.setItem(ACTIVATION_KEY, path)
-    setKeyFile(path)
+  }, [backend, keyFile, exchange.view])
+  const useKey = async (from: Promise<string | null>) => {
+    try {
+      const path = await from
+      if (!path) return
+      localStorage.setItem(ACTIVATION_KEY, path)
+      setKeyFile(path)
+      // Another key is another activation, so sharing starts again by hand.
+      onShare({ ...share, on: false })
+    } catch (e) {
+      setSaid({ ok: false, text: String(e) })
+    }
   }
+  const missing = shareProblem(share, keyFile)
   const keep = async (contact: string, side: ConflictSide) => {
     if (!keyFile || busy) return
     setBusy(true)
@@ -2935,10 +3010,64 @@ function SharedPanel({ backend, onChanged }: { backend: Backend; onChanged: (sai
             {keyFile ?? "Not chosen"}
           </span>
         </span>
-        <Button size="sm" variant="outline" onClick={choose}>
-          Choose…
-        </Button>
+        <span className="flex shrink-0 gap-2">
+          <Button size="sm" variant="ghost" onClick={() => useKey(backend.newActivationKey())}>
+            New key…
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => useKey(backend.pickFile("activationKey"))}>
+            Choose…
+          </Button>
+        </span>
       </div>
+      <section aria-label="Shared folder" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0">
+            Shared folder
+            <span className="block truncate text-xs text-muted" title={share.folder ?? undefined}>
+              {share.folder ?? "Not chosen"}
+            </span>
+          </span>
+          <Button size="sm" variant="outline" aria-label="Choose the shared folder" onClick={async () => {
+            const folder = await backend.pickFolder()
+            if (folder) onShare({ ...share, folder })
+          }}>
+            Choose…
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            This computer's name
+            <input className={cn(FIELD, "w-40")} maxLength={24} value={share.label} placeholder="Tent 1" onChange={(e) => onShare({ ...share, label: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            Share contacts from (UTC)
+            <input type="datetime-local" className={FIELD} value={share.since} onChange={(e) => e.target.value && onShare({ ...share, since: e.target.value.slice(0, 16) })} />
+          </label>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={share.on} disabled={!share.on && missing !== null} onChange={(e) => onShare({ ...share, on: e.target.checked })} />
+            Share this log
+          </label>
+          {share.on && <Button size="sm" variant="ghost" disabled={exchange.busy} onClick={onExchange}>Exchange now</Button>}
+        </div>
+        {missing && <p className="text-xs text-muted">{missing}.</p>}
+        {share.on && exchange.problem && (
+          <p role="alert" className="text-xs text-amber">
+            {exchange.problem}. Contacts are saved here and are exchanged once the folder can be used.
+          </p>
+        )}
+        {share.on && exchange.view && (
+          <div role="status">
+            <p>{copiesLine(exchange.view)}</p>
+            <ul className="text-xs text-muted">
+              {exchange.view.computers.map((c) => <li key={c.name}>{computerLine(c)}</li>)}
+              {exchange.view.problems.map((p) => <li key={p} className="text-amber">Left out {p}</li>)}
+            </ul>
+            <p className="text-xs text-muted">Last exchange {exchange.at} UTC</p>
+          </div>
+        )}
+      </section>
       {log ? <p className="text-sm">{sharedLine(log)}</p> : null}
       {said ? (
         <p role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>

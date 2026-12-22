@@ -16,7 +16,7 @@ test("a conflict is settled once, with words that name the side kept", async () 
   for (const c of log.conflicts) for (const d of c.differences) assert.equal(d.values.length, c.sides.length)
   const [edited, removed] = log.conflicts
   assert.deepEqual(removed.sides.map(sideTitle), ["This log", "Another computer (deleted)"])
-  assert.match(settledNote(edited.sides[1]), /^Kept the version of K1ABC from the other computer\. Run field sync/)
+  assert.match(settledNote(edited.sides[1]), /^Kept the version of K1ABC from the other computer\. The other computers/)
   assert.match(settledNote(removed.sides[1]), /^Kept W1AMXY deleted\./)
   await assert.rejects(backend.resolveConflict("preview.key", edited.contact, removed.sides[0].version))
   const left = await backend.resolveConflict("preview.key", edited.contact, edited.sides[1].version)

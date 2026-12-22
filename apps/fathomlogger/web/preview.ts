@@ -519,6 +519,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
       return plain(r)
     },
+    shareLog: async () => ({
+      joined: 0, added: 0, updated: 0, shared: 12, conflicts: conflicts.length, onlyHere: 2,
+      computers: [{ name: "Tent 2", behind: 2 }], problems: [],
+    }),
+    newActivationKey: async () => "preview.key",
+    pickFolder: async () => "preview folder",
     sharedContacts: async () => ({ shared: 12, conflicts: [...conflicts] }),
     async resolveConflict(_keyFile, contact, version) {
       const at = conflicts.findIndex((c) => c.contact === contact && c.sides.some((s) => s.version === version))

@@ -7,6 +7,7 @@
 mod bus;
 mod cluster;
 mod desk;
+mod share;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -162,6 +163,26 @@ fn delete_contact(
 #[tauri::command]
 fn shared_contacts(desk: State<'_, Arc<Desk>>, key_file: PathBuf) -> Result<SharedView, String> {
     desk.shared_contacts(&key_file)
+}
+
+/// Off the main thread: the folder may be a slow or absent drive.
+#[tauri::command(async)]
+fn share_log(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    setup: desk::ShareSetup,
+) -> Result<desk::ShareView, String> {
+    let view = desk.share(&setup)?;
+    if view.added + view.updated > 0 {
+        renew_needs(&app, &desk, &link);
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+fn new_activation_key(path: PathBuf) -> Result<(), String> {
+    share::new_key(&path)
 }
 
 #[tauri::command]
@@ -603,6 +624,8 @@ fn main() {
             restore_contact,
             shared_contacts,
             resolve_conflict,
+            share_log,
+            new_activation_key,
             deleted_contacts,
             qsl_queue,
             contacts_with,

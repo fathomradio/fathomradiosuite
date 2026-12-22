@@ -203,6 +203,8 @@ Start receive-only. Show stale data after missed updates, stop filling new entri
 
 **7B. Live field network.** The operator chooses between a coordinator on a designated laptop and laptops that exchange directly with each other. Both use the same IDs, revisions and conflict review. Build the coordinator first. Pair devices with a short-lived invitation and verify the coordinator fingerprint. Use an authenticated encrypted transport scoped to one activation. Keep Logger, CAT and suite listeners on loopback. A separate, explicitly enabled transport for field networking requires a reviewed suite design before implementation. No internet dependency or automatic discovery on public networks.
 
+**Built so far.** The window exchanges through a shared folder every 30 seconds, without a network listener. Each computer keeps one encrypted file there. The **Shared log** button counts contacts that no other computer has shown to hold. See [field-sync.md](field-sync.md). The coordinator, pairing, a roster and verification of every participating computer wait for the reviewed transport design. The test with two laptops is still open.
+
 Commit each QSO and its outgoing change atomically. Use unique event IDs, per-device sequence numbers, base revisions and durable acknowledgements. Replay missing events after reconnect. Deduplicate retransmissions by ID. Keep competing edits and deletions for review. Never use laptop clock order to choose a winner. Show last contact, pending count and stale totals for each device.
 
 #### A saved contact must survive a broken connection

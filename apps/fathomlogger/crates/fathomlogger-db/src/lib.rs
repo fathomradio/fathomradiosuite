@@ -9,9 +9,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldReview,
-    Grid, Heard, HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision,
-    Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
+    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldBundle,
+    FieldPass, FieldReview, Grid, Heard, HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange,
+    QsoId, QsoRevision, Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef,
+    UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -845,6 +846,15 @@ impl LogbookStore for SqliteLogbook {
     fn field_review(&mut self, key: &[u8; 32]) -> Result<FieldReview, StoreError> {
         // The method of the same name in `field`.
         SqliteLogbook::field_review(self, key)
+    }
+
+    fn exchange_field(
+        &mut self,
+        key: &[u8; 32],
+        since: (UtcDate, UtcTime),
+        bundles: &[FieldBundle],
+    ) -> Result<FieldPass, StoreError> {
+        SqliteLogbook::exchange_field(self, key, since, bundles)
     }
 
     fn resolve_field(

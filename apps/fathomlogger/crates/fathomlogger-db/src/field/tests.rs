@@ -488,3 +488,118 @@ fn three_logs_converge_after_any_order_of_delivery() {
         assert!(written.is_subset(&kept), "seed {seed}");
     }
 }
+
+fn since(time: &str) -> (UtcDate, UtcTime) {
+    (
+        UtcDate::parse_adif("20261217").unwrap(),
+        UtcTime::parse_adif(time).unwrap(),
+    )
+}
+
+/// What the other computers of a folder left, and this one's own bundle.
+fn folder(others: &[&Vec<u8>], own: Option<&Vec<u8>>) -> Vec<FieldBundle> {
+    let bundle = |own: bool, data: &Vec<u8>| FieldBundle {
+        other_computer: !own,
+        own,
+        data: data.clone(),
+    };
+    let others = others.iter().map(|data| bundle(false, data));
+    others.chain(own.map(|data| bundle(true, data))).collect()
+}
+
+#[test]
+fn contacts_of_the_day_join_and_the_exchange_shows_who_has_them() {
+    let (mut a, mut b) = (log(), log());
+    let mut early = contact(1);
+    early.time_on = UtcTime::parse_adif("0100").unwrap();
+    a.insert_qso(&early).unwrap();
+    let gone = a.insert_qso(&contact(2)).unwrap();
+    a.change_qsos(&[QsoChange::Delete(gone)]).unwrap();
+    a.insert_qso(&contact(3)).unwrap();
+    a.insert_qso(&contact(4)).unwrap();
+
+    let start = since("1200");
+    let first = a.exchange_field(&KEY, start, &[]).unwrap();
+    assert_eq!((first.joined, first.shared, first.only_here), (2, 2, 2));
+    let from_a = first.publish.unwrap();
+    // Nothing new: the bundle left there still says it all.
+    let again = a.exchange_field(&KEY, start, &folder(&[], Some(&from_a)));
+    let again = again.unwrap();
+    assert_eq!((again.joined, again.publish), (0, None));
+    assert_eq!(again.only_here, 2);
+
+    let taken = b.exchange_field(&KEY, start, &folder(&[&from_a], None));
+    let taken = taken.unwrap();
+    assert_eq!((taken.added, taken.shared, taken.only_here), (2, 2, 0));
+    let from_b = taken.publish.unwrap();
+    let both = a.exchange_field(&KEY, start, &folder(&[&from_b], Some(&from_a)));
+    let both = both.unwrap();
+    assert_eq!((both.only_here, both.publish.is_none()), (0, true));
+    assert_eq!(both.standing, vec![FieldStanding::Behind(0); 2]);
+
+    // An edit is on one computer only until the other has it.
+    let id = a.contacts().unwrap()[1].id.unwrap();
+    let mut qso = a.get_qso(id).unwrap().unwrap();
+    qso.comment = Some("corrected".into());
+    a.change_qsos(&[QsoChange::Update(id, Box::new(qso))])
+        .unwrap();
+    let edited = a.exchange_field(&KEY, start, &folder(&[&from_b], Some(&from_a)));
+    let edited = edited.unwrap();
+    assert_eq!(edited.only_here, 1);
+    assert_eq!(edited.standing[0], FieldStanding::Behind(1));
+    let newer = edited.publish.unwrap();
+    let taken = b.exchange_field(&KEY, start, &folder(&[&newer], Some(&from_b)));
+    assert_eq!(taken.unwrap().updated, 1);
+}
+
+#[test]
+fn a_damaged_bundle_is_named_and_the_others_still_count() {
+    let (mut a, mut b) = (log(), log());
+    a.insert_qso(&contact(1)).unwrap();
+    let start = since("0000");
+    let good = a.exchange_field(&KEY, start, &[]).unwrap().publish.unwrap();
+    let mut bad = good.clone();
+    bad[50] ^= 1;
+    let pass = b.exchange_field(&KEY, start, &folder(&[&bad, &good], None));
+    let pass = pass.unwrap();
+    assert!(matches!(pass.standing[0], FieldStanding::Refused(_)));
+    assert_eq!(pass.standing[1], FieldStanding::Behind(0));
+    assert_eq!((pass.added, pass.only_here), (1, 0));
+    // A key that is not this activation's takes nothing in.
+    let mut other = log();
+    let pass = other
+        .exchange_field(&[8; 32], start, &folder(&[&good], None))
+        .unwrap();
+    assert_eq!((pass.shared, pass.publish), (0, None));
+}
+
+#[test]
+fn a_restored_backup_takes_back_what_it_had_not_shared_yet() {
+    let (mut a, mut b) = (log(), log());
+    let start = since("0000");
+    a.insert_qso(&contact(1)).unwrap();
+    // The backup holds the contact from before it joined the activation.
+    let mut backup = log();
+    let event: EventId = a
+        .conn
+        .query_row("SELECT event_id FROM qso_creations", [], |r| r.get(0))
+        .unwrap();
+    let id = backup.insert_qso(&contact(1)).unwrap();
+    backup
+        .conn
+        .execute(
+            "UPDATE qso_creations SET event_id = ?1 WHERE qso_id = ?2",
+            params![event, id.0],
+        )
+        .unwrap();
+    let from_a = a.exchange_field(&KEY, start, &[]).unwrap().publish.unwrap();
+    b.exchange_field(&KEY, start, &folder(&[&from_a], None))
+        .unwrap();
+    b.insert_qso(&contact(2)).unwrap();
+    let pass = b.exchange_field(&KEY, start, &folder(&[&from_a], None));
+    let from_b = pass.unwrap().publish.unwrap();
+    let pass = backup.exchange_field(&KEY, start, &folder(&[&from_b, &from_a], None));
+    let pass = pass.unwrap();
+    assert_eq!((pass.shared, pass.added, pass.conflicts), (2, 1, 0));
+    assert_eq!(backup.contacts().unwrap().len(), 2);
+}

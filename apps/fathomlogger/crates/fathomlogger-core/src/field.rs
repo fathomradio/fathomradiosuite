@@ -31,6 +31,43 @@ pub struct FieldReview {
     pub conflicts: Vec<FieldConflict>,
 }
 
+/// What one computer offers in an exchange, as an encrypted bundle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldBundle {
+    /// This computer's own bundle from an earlier pass, or a loose snapshot,
+    /// does not show that another computer has a contact.
+    pub other_computer: bool,
+    /// The bundle this computer left there, which a new one would replace.
+    pub own: bool,
+    pub data: Vec<u8>,
+}
+
+/// How the log compares with a bundle after the exchange.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldStanding {
+    /// Contacts here that the bundle lacks, or has in an older version.
+    Behind(usize),
+    /// The bundle could not be read or taken in, and changed nothing.
+    Refused(String),
+}
+
+/// One exchange with the bundles of an activation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldPass {
+    /// Contacts of this log that joined the activation in this pass.
+    pub joined: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub shared: usize,
+    pub conflicts: usize,
+    /// Contacts whose shown version is in no other computer's bundle.
+    pub only_here: usize,
+    /// In the order of the bundles.
+    pub standing: Vec<FieldStanding>,
+    /// A new bundle to leave, when the own one is missing or out of date.
+    pub publish: Option<Vec<u8>>,
+}
+
 /// An ADIF field whose value is not the same on every side.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldDifference {

@@ -20,5 +20,5 @@ export function sideTitle(side: ConflictSide): string {
 /** What a choice did. */
 export function settledNote(side: ConflictSide): string {
   const done = side.deleted ? `Kept ${side.row.call} deleted` : `Kept the version of ${side.row.call} from ${side.shown ? "this log" : "the other computer"}`
-  return `${done}. Run field sync so the other computers take it.`
+  return `${done}. The other computers take it at their next exchange.`
 }
