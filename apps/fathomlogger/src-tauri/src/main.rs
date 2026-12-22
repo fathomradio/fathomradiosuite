@@ -7,6 +7,7 @@
 mod bus;
 mod cluster;
 mod desk;
+mod live;
 mod share;
 
 use std::path::PathBuf;
@@ -178,6 +179,81 @@ fn share_log(
         renew_needs(&app, &desk, &link);
     }
     Ok(view)
+}
+
+/// These wait for a network or for connections to end, so none runs on the
+/// main thread.
+#[tauri::command(async)]
+fn live_start(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    live: State<'_, live::Live>,
+    setup: live::Setup,
+) -> Result<(), String> {
+    let handle = app.clone();
+    let stored = move || {
+        let (desk, link) = (handle.state::<Arc<Desk>>(), handle.state::<Link>());
+        renew_needs(&handle, &desk, &link);
+    };
+    live.start(&desk, &setup, stored)
+}
+
+#[tauri::command(async)]
+fn live_stop(live: State<'_, live::Live>) {
+    live.stop();
+}
+
+/// Null while sharing is off.
+#[tauri::command(async)]
+fn live_view(live: State<'_, live::Live>) -> Option<live::LiveView> {
+    live.view()
+}
+
+#[tauri::command]
+fn live_nudge(live: State<'_, live::Live>) {
+    live.nudge();
+}
+
+#[tauri::command]
+fn live_addresses() -> Vec<String> {
+    live::addresses()
+}
+
+#[tauri::command(async)]
+fn live_invite(live: State<'_, live::Live>, open: bool) -> Result<(), String> {
+    live.invite(open)
+}
+
+#[tauri::command(async)]
+fn live_decide(live: State<'_, live::Live>, id: String, accept: bool) -> Result<(), String> {
+    live.decide(&id, accept)
+}
+
+#[tauri::command(async)]
+fn live_remove(live: State<'_, live::Live>, id: String) -> Result<(), String> {
+    live.remove(&id)
+}
+
+#[tauri::command(async)]
+fn live_look(address: String) -> Result<String, String> {
+    live::look(&address)
+}
+
+#[tauri::command(async)]
+fn live_join(
+    desk: State<'_, Arc<Desk>>,
+    live: State<'_, live::Live>,
+    address: String,
+    fingerprint: String,
+    code: String,
+    label: String,
+) -> Result<(), String> {
+    live.join(&desk, &address, &fingerprint, &code, &label)
+}
+
+#[tauri::command(async)]
+fn live_leave(desk: State<'_, Arc<Desk>>, live: State<'_, live::Live>) -> Result<(), String> {
+    live.leave(&desk)
 }
 
 #[tauri::command]
@@ -591,6 +667,7 @@ fn main() {
         .manage(desk.clone())
         .manage(link)
         .manage(cluster::Cluster::default())
+        .manage(live::Live::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             let link = app.state::<Link>();
@@ -626,6 +703,17 @@ fn main() {
             resolve_conflict,
             share_log,
             new_activation_key,
+            live_start,
+            live_stop,
+            live_view,
+            live_nudge,
+            live_addresses,
+            live_invite,
+            live_decide,
+            live_remove,
+            live_look,
+            live_join,
+            live_leave,
             deleted_contacts,
             qsl_queue,
             contacts_with,
@@ -665,6 +753,7 @@ fn main() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             // Say goodbye to the station before the process ends.
+            app.state::<live::Live>().stop();
             let link = app.state::<Link>();
             app.state::<cluster::Cluster>()
                 .disconnect(&link.bus, |_| {});

@@ -30,7 +30,7 @@ The window does not load fonts from the network. The packages are bundled, the s
 | Chrome | the platform window, not a custom title bar |
 | Dev server | `http://127.0.0.1:43120`, bound to loopback |
 
-The shell restores size and position on the next launch. The page is not served on a LAN port. A helper socket, including the suite bus, binds to `127.0.0.1` only.
+The shell restores size and position on the next launch. The page is not served on a LAN port. A helper socket, including the suite bus, binds to `127.0.0.1` only. The logger's club log coordinator is the exception, off until the operator turns it on.
 
 FathomCW's identifier is `radio.fathom.app` and its dev server is `127.0.0.1:43117`. FathomDigital is `127.0.0.1:43118`. FathomModem is `127.0.0.1:43119`. FathomLogger is `127.0.0.1:43120`. The four ports stay distinct so the apps can run together.
 

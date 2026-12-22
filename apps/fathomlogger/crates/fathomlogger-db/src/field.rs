@@ -12,7 +12,8 @@
 use super::{change_in, insert, json, now_ms, qso_from_row, sql, SqliteLogbook, QSO_COLUMNS};
 use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
 use fathomlogger_core::{
-    FieldBundle, FieldPass, FieldStanding, Qso, QsoChange, QsoId, StoreError, UtcDate, UtcTime,
+    FieldBundle, FieldHolding, FieldPass, FieldStanding, FieldTaken, Qso, QsoChange, QsoId,
+    StoreError, UtcDate, UtcTime,
 };
 pub use fathomlogger_core::{FieldChoice, FieldConflict, FieldReview};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -154,6 +155,13 @@ fn choices(versions: &Versions, head: &VersionId) -> Result<Vec<VersionId>> {
     Ok(out)
 }
 
+/// An answer of [`SqliteLogbook::field_holding`] and what it was for.
+pub(crate) struct Kept {
+    asked: (ActivationKey, (UtcDate, UtcTime)),
+    stamp: (u64, i64),
+    holding: FieldHolding,
+}
+
 struct Shared {
     id: QsoId,
     versions: Versions,
@@ -165,6 +173,28 @@ struct Shared {
 struct Record {
     event: EventId,
     versions: Vec<Version>,
+}
+
+impl Record {
+    fn checked(self) -> Result<Versions> {
+        let mut versions = Versions::new();
+        for version in self.versions {
+            if !version.parents.windows(2).all(|w| w[0] < w[1]) {
+                return Err(invalid("invalid contact history"));
+            }
+            version.contact()?;
+            versions.insert(version.id(&self.event), version);
+        }
+        // Hashes rule out loops. A gap would hide what an edit replaced.
+        let complete = versions
+            .values()
+            .flat_map(|v| &v.parents)
+            .all(|parent| versions.contains_key(parent));
+        if versions.is_empty() || !complete {
+            return Err(invalid("incomplete contact history"));
+        }
+        Ok(versions)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -238,23 +268,8 @@ fn parse(plain: &[u8]) -> Result<BTreeMap<EventId, Versions>> {
     };
     let mut out = BTreeMap::new();
     for record in records {
-        let mut versions = Versions::new();
-        for version in record.versions {
-            if !version.parents.windows(2).all(|w| w[0] < w[1]) {
-                return Err(invalid("invalid contact history"));
-            }
-            version.contact()?;
-            versions.insert(version.id(&record.event), version);
-        }
-        // Hashes rule out loops. A gap would hide what an edit replaced.
-        let complete = versions
-            .values()
-            .flat_map(|v| &v.parents)
-            .all(|parent| versions.contains_key(parent));
-        if versions.is_empty() || !complete {
-            return Err(invalid("incomplete contact history"));
-        }
-        if out.insert(record.event, versions).is_some() {
+        let event = record.event;
+        if out.insert(event, record.checked()?).is_some() {
             return Err(invalid("invalid or repeated event identity"));
         }
     }
@@ -458,6 +473,82 @@ fn create(conn: &Connection, key: &ActivationKey, event: &EventId, qso: &Qso) ->
     Ok(id)
 }
 
+/// The stored row of a contact in this activation.
+fn find(conn: &Connection, key: &ActivationKey, event: &EventId) -> Result<Option<QsoId>> {
+    conn.prepare_cached(
+        "SELECT qso_id FROM activation_contacts JOIN qso_creations USING(event_id)
+         WHERE event_id = ?1 AND activation = ?2",
+    )
+    .map_err(sql)?
+    .query_row(params![event, &Sha256::digest(key)[..]], |r| r.get(0))
+    .optional()
+    .map_err(sql)
+    .map(|id| id.map(QsoId))
+}
+
+/// Equal for two logs that hold the same versions of a contact.
+fn digest(versions: &Versions) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    for id in versions.keys() {
+        hash.update(id);
+    }
+    hash.finalize().into()
+}
+
+/// Take in every version of one contact.
+fn import_one(
+    conn: &Connection,
+    key: &ActivationKey,
+    event: EventId,
+    versions: Versions,
+    done: &mut FieldImport,
+) -> Result<Shared> {
+    let shared = match find(conn, key, &event)? {
+        Some(id) => {
+            let mut here = load(conn, &event, id)?;
+            for (id, version) in versions {
+                if let Entry::Vacant(slot) = here.versions.entry(id) {
+                    add_version(conn, &event, &id, &version)?;
+                    slot.insert(version);
+                }
+            }
+            let tips = leaves(&here.versions);
+            let mut changed = false;
+            if !tips.contains(&here.head) {
+                // Someone built on what this log shows. If two did,
+                // show the lower ID until the operator chooses.
+                let next = tips
+                    .into_iter()
+                    .find(|tip| is_ancestor(&here.versions, &here.head, tip))
+                    .ok_or_else(|| invalid("invalid contact history"))?;
+                set_head(conn, &event, &next)?;
+                here.head = next;
+                changed = show(conn, here.id, &here.versions[&next])?;
+            }
+            if changed {
+                done.updated += 1;
+            } else {
+                done.unchanged += 1;
+            }
+            here
+        }
+        None => {
+            let head = *leaves(&versions)
+                .first()
+                .ok_or_else(|| invalid("invalid contact history"))?;
+            let id = create(conn, key, &event, &versions[&head].contact()?)?;
+            for (version_id, version) in &versions {
+                add_version(conn, &event, version_id, version)?;
+            }
+            set_head(conn, &event, &head)?;
+            show(conn, id, &versions[&head])?;
+            done.added += 1;
+            Shared { id, versions, head }
+        }
+    };
+    Ok(shared)
+}
+
 fn compare(
     local: &BTreeMap<EventId, Shared>,
     remote: &BTreeMap<EventId, Versions>,
@@ -565,55 +656,120 @@ impl SqliteLogbook {
         remote: BTreeMap<EventId, Versions>,
     ) -> Result<FieldImport> {
         let tx = self.conn.transaction().map_err(sql)?;
-        let mut local = load_all(&tx, key)?;
         let mut done = FieldImport::default();
         for (event, versions) in remote {
-            let shared = match local.remove(&event) {
-                Some(mut here) => {
-                    for (id, version) in versions {
-                        if let Entry::Vacant(slot) = here.versions.entry(id) {
-                            add_version(&tx, &event, &id, &version)?;
-                            slot.insert(version);
-                        }
-                    }
-                    let tips = leaves(&here.versions);
-                    let mut changed = false;
-                    if !tips.contains(&here.head) {
-                        // Someone built on what this log shows. If two did,
-                        // show the lower ID until the operator chooses.
-                        let next = tips
-                            .into_iter()
-                            .find(|tip| is_ancestor(&here.versions, &here.head, tip))
-                            .ok_or_else(|| invalid("invalid contact history"))?;
-                        set_head(&tx, &event, &next)?;
-                        here.head = next;
-                        changed = show(&tx, here.id, &here.versions[&next])?;
-                    }
-                    if changed {
-                        done.updated += 1;
-                    } else {
-                        done.unchanged += 1;
-                    }
-                    here
-                }
-                None => {
-                    let head = *leaves(&versions)
-                        .first()
-                        .ok_or_else(|| invalid("invalid contact history"))?;
-                    let id = create(&tx, key, &event, &versions[&head].contact()?)?;
-                    for (version_id, version) in &versions {
-                        add_version(&tx, &event, version_id, version)?;
-                    }
-                    set_head(&tx, &event, &head)?;
-                    show(&tx, id, &versions[&head])?;
-                    done.added += 1;
-                    Shared { id, versions, head }
-                }
-            };
+            let shared = import_one(&tx, key, event, versions, &mut done)?;
             done.conflicts += usize::from(choices(&shared.versions, &shared.head)?.len() > 1);
         }
         tx.commit().map_err(sql)?;
         Ok(done)
+    }
+
+    /// What is stored of the activation, after contacts made at `since` or
+    /// later join it. Quick while nothing was written since the last call.
+    pub fn field_holding(
+        &mut self,
+        key: &ActivationKey,
+        since: (UtcDate, UtcTime),
+    ) -> Result<FieldHolding> {
+        let asked = (*key, since);
+        let stamp = self.stamp()?;
+        if let Some(kept) = &self.holding {
+            if kept.asked == asked && kept.stamp == stamp {
+                return Ok(kept.holding.clone());
+            }
+        }
+        self.join_field(key, since)?;
+        let mut holding = FieldHolding::default();
+        for (event, shared) in self.load_field(key)? {
+            holding.conflicts += usize::from(choices(&shared.versions, &shared.head)?.len() > 1);
+            holding.contacts.insert(event, digest(&shared.versions));
+        }
+        self.holding = Some(Kept {
+            asked,
+            stamp: self.stamp()?,
+            holding: holding.clone(),
+        });
+        Ok(holding)
+    }
+
+    /// Changes with every write, by this connection or another program.
+    fn stamp(&self) -> Result<(u64, i64)> {
+        let others = self
+            .conn
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .map_err(sql)?;
+        Ok((self.conn.total_changes(), others))
+    }
+
+    /// The named contacts with their whole history, for
+    /// [`take_field`](Self::take_field) of another log. Stops after about
+    /// `limit` bytes, but not before the first. Unknown ones are left out.
+    pub fn field_records(
+        &mut self,
+        key: &ActivationKey,
+        events: &[EventId],
+        limit: usize,
+    ) -> Result<String> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let (mut records, mut size) = (Vec::new(), 0);
+        for event in events {
+            if size >= limit {
+                break;
+            }
+            let Some(id) = find(&tx, key, event)? else {
+                continue;
+            };
+            let versions = load(&tx, event, id)?.versions.into_values().collect();
+            let record = Record {
+                event: *event,
+                versions,
+            };
+            size += record.versions.iter().map(|v| v.qso.len()).sum::<usize>();
+            records.push(record);
+        }
+        let text = serde_json::to_string(&Snapshot {
+            version: 2,
+            records,
+        })
+        .map_err(json)?;
+        // Another computer may keep what leaves here, so record it first.
+        tx.commit().map_err(sql)?;
+        Ok(text)
+    }
+
+    /// Take in contacts from another log. One that cannot be taken is named
+    /// and the others still count. The receipts are read back from what is
+    /// stored, and returned only once it is committed.
+    pub fn take_field(&mut self, key: &ActivationKey, records: &str) -> Result<FieldTaken> {
+        let sent: Snapshot = serde_json::from_str(records).map_err(json)?;
+        if sent.version != 2 {
+            return Err(invalid("unsupported field bundle version"));
+        }
+        let mut tx = self.conn.transaction().map_err(sql)?;
+        let mut taken = FieldTaken::default();
+        let mut done = FieldImport::default();
+        for record in sent.records {
+            let event = record.event;
+            let part = tx.savepoint().map_err(sql)?;
+            let one = record.checked().and_then(|versions| {
+                import_one(&part, key, event, versions, &mut done)?;
+                let id = find(&part, key, &event)?.ok_or_else(|| invalid("not stored"))?;
+                Ok(digest(&load(&part, &event, id)?.versions))
+            });
+            match one {
+                Ok(held) => {
+                    part.commit().map_err(sql)?;
+                    taken.held.push((event, held));
+                }
+                // Dropping the savepoint undoes this contact alone.
+                Err(StoreError::Invalid(why)) => taken.refused.push((event, why)),
+                Err(e) => return Err(e),
+            }
+        }
+        tx.commit().map_err(sql)?;
+        (taken.added, taken.updated) = (done.added, done.updated);
+        Ok(taken)
     }
 
     /// Put this log's own contacts made at `since` or later into the

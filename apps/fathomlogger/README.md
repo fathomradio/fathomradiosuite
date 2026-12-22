@@ -187,6 +187,7 @@ crates/fathomlogger-db       SQLite WAL, FTS5, parks, summits, sync rows
 crates/fathomlogger-awards   DXCC, WAS, VUCC, WAZ, IOTA, POTA
 crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
+crates/fathomlogger-live     club log exchange over a private network
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
 crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, from-cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract

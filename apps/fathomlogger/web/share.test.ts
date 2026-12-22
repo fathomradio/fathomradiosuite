@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { ShareView } from "./api.ts"
-import { computerLine, copiesLine, readShare, saveShare, shareBadge, shareProblem, shareSetup } from "./share.ts"
+import type { LiveView, ShareView } from "./api.ts"
+import { computerLine, copiesLine, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, shareBadge, shareProblem, shareSetup, spokenCode } from "./share.ts"
 
 const view = (over: Partial<ShareView> = {}): ShareView => ({
   joined: 0, added: 0, updated: 0, shared: 3, conflicts: 0, onlyHere: 0, computers: [{ name: "Tent 2", behind: 0 }], problems: [], ...over,
@@ -22,7 +22,7 @@ test("the settings survive, and this computer keeps its id", () => {
 })
 
 test("sharing needs a key, a folder and a name", () => {
-  const share = { on: true, folder: null, label: "", device: "0".repeat(16), since: "2026-12-17T00:00" }
+  const share = { on: true, way: "folder" as const, address: "", joined: false, folder: null, label: "", device: "0".repeat(16), since: "2026-12-17T00:00" }
   assert.match(shareProblem(share, null)!, /key/)
   assert.match(shareProblem(share, "k")!, /folder/)
   assert.match(shareProblem({ ...share, folder: "f" }, "k")!, /Name/)
@@ -41,4 +41,48 @@ test("a contact on one computer never reads as copied", () => {
   assert.equal(shareBadge(true, view({ onlyHere: 2 }), null), "2 only here")
   assert.equal(shareBadge(true, view({ onlyHere: 2, conflicts: 1 }), null), "1 to settle")
   assert.equal(shareBadge(true, view(), null), "all copied")
+})
+
+const live = (over: Partial<LiveView> = {}): LiveView => ({
+  state: "together", problem: null, address: "192.168.1.20:7330", fingerprint: "AB", lead: "Lead tent", invitation: null, asking: [],
+  computers: [{ id: "1", name: "Tent 2", behind: 0, heard: 1, own: true }], shared: 3, onlyHere: 0, conflicts: 0, verified: false, changes: 0, keyFile: null, ...over,
+})
+
+test("live sharing is off until chosen, and needs what its way needs", () => {
+  const store = { getItem: () => null, setItem: () => {} }
+  const share = { ...readShare(store, new Date("2026-12-22T01:00:00Z")), label: " Tent 1 " }
+  assert.deepEqual([share.way, share.on, share.joined], ["folder", false, false])
+  const lead = { ...share, way: "lead" as const, on: true }
+  assert.match(shareProblem(lead, null)!, /key/)
+  assert.match(shareProblem(lead, "k")!, /address/)
+  assert.equal(liveSetup(lead, "k"), null)
+  const ready = { ...lead, address: " 192.168.1.20 " }
+  assert.deepEqual(liveSetup(ready, "k"), { lead: true, keyFile: "k", address: "192.168.1.20", label: "Tent 1", since: "2026-12-22T00:00" })
+  assert.equal(liveSetup({ ...ready, on: false }, "k"), null)
+  assert.equal(shareSetup({ ...ready, folder: "f" }, "k"), null, "one way at a time")
+  const join = { ...share, way: "join" as const, on: true }
+  assert.match(shareProblem(join, null)!, /Join/)
+  assert.equal(liveSetup({ ...join, joined: true }, null)!.lead, false)
+})
+
+test("live sharing never claims more copies than were confirmed", () => {
+  assert.match(liveCopies(live({ onlyHere: 1 })), /1 contact not confirmed/)
+  assert.match(liveCopies(live()), /at least two/)
+  assert.match(liveCopies(live({ verified: true })), /same on all 2 computers/)
+  assert.equal(liveBadge(true, live({ state: "lost", onlyHere: 2 }), null), "not reached, 2 only here")
+  assert.equal(liveBadge(true, live({ state: "closed" }), null), "not shared")
+  assert.equal(liveBadge(true, live({ state: "waiting" }), null), "waiting")
+  assert.equal(liveBadge(true, live({ asking: [{ id: "2", name: "x", from: "y" }] }), null), "1 asks to join")
+  assert.equal(liveBadge(true, live({ state: "open", computers: [], shared: 0 }), null), "nobody joined")
+  assert.equal(liveBadge(true, live(), null), "all copied")
+  assert.equal(liveBadge(false, live(), "x"), "")
+  assert.match(liveLine(live({ state: "lost" })), /Lead tent does not answer/)
+})
+
+test("each computer says how far behind it is and when it was heard", () => {
+  const c = { id: "2", name: "Tent 3", behind: 2, heard: 95, own: false }
+  assert.equal(liveComputer(c), "Tent 3: 2 contacts behind, last heard 2 min ago")
+  assert.equal(liveComputer({ ...c, behind: null, heard: null }), "Tent 3: not compared yet, not heard since the coordinator started")
+  assert.equal(liveComputer({ ...c, behind: 0, heard: 3 }), "Tent 3: has everything, here now")
+  assert.equal(spokenCode("ABCD2345"), "ABCD-2345")
 })

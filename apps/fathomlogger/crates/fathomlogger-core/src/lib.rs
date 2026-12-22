@@ -57,7 +57,8 @@ pub use entry::{
 };
 pub use error::{DomainError, StoreError};
 pub use field::{
-    FieldBundle, FieldChoice, FieldConflict, FieldDifference, FieldPass, FieldReview, FieldStanding,
+    FieldBundle, FieldChoice, FieldConflict, FieldDifference, FieldHolding, FieldPass, FieldReview,
+    FieldStanding, FieldTaken,
 };
 pub use freq::{mhz_string, parse_mhz_to_hz};
 pub use grid::Grid;

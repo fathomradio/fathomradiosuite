@@ -8,6 +8,7 @@ members = [
     "crates/fathomlogger-spots",
     "crates/fathomlogger-sync",
     "crates/fathomlogger-ipc",
+    "crates/fathomlogger-live",
     "crates/fathomlogger-cli",
 ]
 
@@ -19,15 +20,17 @@ repository = "https://github.com/fathomradio/fathomlogger"
 readme = "README.md"
 
 [workspace.dependencies]
-fathom-adif = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
-fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "279dad3da86c2819b12c991ddf267d7c206e35f1" }
+fathom-adif = { git = "https://github.com/fathomradio/fathom", rev = "077464ba2187fac4946f0955c777ce6abc1c1dd1" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "077464ba2187fac4946f0955c777ce6abc1c1dd1" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "077464ba2187fac4946f0955c777ce6abc1c1dd1" }
+fathom-pairing = { git = "https://github.com/fathomradio/fathom", rev = "077464ba2187fac4946f0955c777ce6abc1c1dd1" }
 fathomlogger-core = { path = "crates/fathomlogger-core" }
 fathomlogger-adif = { path = "crates/fathomlogger-adif" }
 fathomlogger-db = { path = "crates/fathomlogger-db" }
 fathomlogger-awards = { path = "crates/fathomlogger-awards" }
 fathomlogger-spots = { path = "crates/fathomlogger-spots" }
 fathomlogger-sync = { path = "crates/fathomlogger-sync" }
+fathomlogger-live = { path = "crates/fathomlogger-live" }
 fathomlogger-ipc = { path = "crates/fathomlogger-ipc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

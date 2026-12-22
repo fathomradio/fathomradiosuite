@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::adif_field::UserDef;
 use crate::error::{DomainError, StoreError};
-use crate::field::{FieldBundle, FieldPass, FieldReview};
+use crate::field::{FieldBundle, FieldHolding, FieldPass, FieldReview, FieldTaken};
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::heard::Heard;
 use crate::qso::{Qso, QsoId};
@@ -80,6 +80,30 @@ pub trait LogbookStore: Send {
         _since: (UtcDate, UtcTime),
         _bundles: &[FieldBundle],
     ) -> Result<FieldPass, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// What is stored of the activation, after contacts made at `since` or
+    /// later join it.
+    fn field_holding(
+        &mut self,
+        _key: &[u8; 32],
+        _since: (UtcDate, UtcTime),
+    ) -> Result<FieldHolding, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// The named contacts with their whole history, for
+    /// [`LogbookStore::take_field`] of another log. Stops after about `limit`
+    /// bytes, but not before the first.
+    fn field_records(
+        &mut self,
+        _key: &[u8; 32],
+        _events: &[[u8; 16]],
+        _limit: usize,
+    ) -> Result<String, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// Take in contacts from another log, and say what is stored of them.
+    fn take_field(&mut self, _key: &[u8; 32], _records: &str) -> Result<FieldTaken, StoreError> {
         Err(StoreError::Storage("this log cannot share contacts".into()))
     }
     /// Settle a conflict with one of its versions, which this log then shows.
@@ -477,6 +501,22 @@ enum Job {
         bundles: Vec<FieldBundle>,
         ack: Sender<Result<FieldPass, StoreError>>,
     },
+    FieldHolding {
+        key: [u8; 32],
+        since: (UtcDate, UtcTime),
+        ack: Sender<Result<FieldHolding, StoreError>>,
+    },
+    FieldRecords {
+        key: [u8; 32],
+        events: Vec<[u8; 16]>,
+        limit: usize,
+        ack: Sender<Result<String, StoreError>>,
+    },
+    TakeField {
+        key: [u8; 32],
+        records: String,
+        ack: Sender<Result<FieldTaken, StoreError>>,
+    },
     ResolveField {
         key: [u8; 32],
         event: [u8; 16],
@@ -683,6 +723,49 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::field_holding`].
+    pub fn field_holding(
+        &self,
+        key: &[u8; 32],
+        since: (UtcDate, UtcTime),
+    ) -> Result<FieldHolding, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::FieldHolding {
+            key: *key,
+            since,
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::field_records`].
+    pub fn field_records(
+        &self,
+        key: &[u8; 32],
+        events: Vec<[u8; 16]>,
+        limit: usize,
+    ) -> Result<String, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::FieldRecords {
+            key: *key,
+            events,
+            limit,
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::take_field`].
+    pub fn take_field(&self, key: &[u8; 32], records: String) -> Result<FieldTaken, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::TakeField {
+            key: *key,
+            records,
+            ack,
+        })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::resolve_field`].
     pub fn resolve_field(
         &self,
@@ -842,6 +925,20 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
                 ack,
             } => {
                 let _ = ack.send(store.exchange_field(&key, since, &bundles));
+            }
+            Job::FieldHolding { key, since, ack } => {
+                let _ = ack.send(store.field_holding(&key, since));
+            }
+            Job::FieldRecords {
+                key,
+                events,
+                limit,
+                ack,
+            } => {
+                let _ = ack.send(store.field_records(&key, &events, limit));
+            }
+            Job::TakeField { key, records, ack } => {
+                let _ = ack.send(store.take_field(&key, &records));
             }
             Job::ResolveField {
                 key,

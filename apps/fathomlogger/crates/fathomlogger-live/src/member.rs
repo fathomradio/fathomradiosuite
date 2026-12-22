@@ -1,0 +1,420 @@
+//! A computer that joined a coordinator.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use fathom_pairing::client::{self, Client, Failure, HangUp};
+use fathom_pairing::http::lock;
+use fathom_pairing::{address, secret, store};
+use serde::{Deserialize, Serialize};
+
+use crate::host::folder;
+use crate::wire::{self, Ask, Compare, Compared, Join, Joined, Receipt, Standing, Take, Welcome};
+use crate::{lacking, Contacts, Key, Log, Since, State, View, EVERY};
+
+const FILE: &str = "member.json";
+/// How often to ask whether the operator has answered.
+const ASK: Duration = Duration::from_secs(2);
+/// More rounds than any log needs at once. The next comparison goes on.
+const ROUNDS: usize = 500;
+
+/// How this computer joined. Read only by its user.
+#[derive(Clone, Serialize, Deserialize)]
+struct Saved {
+    address: SocketAddr,
+    fingerprint: String,
+    key: String,
+    #[serde(default)]
+    lead: String,
+    /// The activation key in hexadecimal, once accepted.
+    #[serde(default)]
+    activation: Option<String>,
+}
+
+impl Saved {
+    fn read(dir: &Path) -> Result<Self, String> {
+        let path = dir.join(FILE);
+        let text = std::fs::read(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "this computer has not joined a log".to_string(),
+            _ => format!("{}: {e}", path.display()),
+        })?;
+        serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn write(&self, dir: &Path) -> Result<(), String> {
+        let path = dir.join(FILE);
+        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir)
+            .and_then(|()| store::write_private(&path, &text))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn client(&self) -> Client {
+        let mut client = Client::new(self.address, &self.fingerprint);
+        client.set_key(wire::COOKIE, &self.key);
+        client
+    }
+}
+
+/// The fingerprint of whoever listens at `addr`. The operator compares it with
+/// the coordinator's screen before [`join`] sends the code.
+///
+/// # Errors
+///
+/// The address is not private, or nothing answers there.
+pub fn look(addr: SocketAddr) -> Result<String, String> {
+    if let Some(problem) = address::problem(addr) {
+        return Err(problem);
+    }
+    client::look(addr).map_err(|e| e.to_string())
+}
+
+/// Send the code to the coordinator whose fingerprint was compared. What it
+/// answers is kept in `dir`, in place of an earlier log.
+///
+/// # Errors
+///
+/// The code was refused, or it could not be sent.
+pub fn join(
+    dir: &Path,
+    addr: SocketAddr,
+    fingerprint: &str,
+    code: &str,
+    name: &str,
+) -> Result<(), String> {
+    if let Some(problem) = address::problem(addr) {
+        return Err(problem);
+    }
+    let answer: Joined = Client::new(addr, fingerprint)
+        .post(
+            "/join",
+            &Join {
+                protocol: wire::PROTOCOL,
+                code: code.into(),
+                name: name.into(),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    Saved {
+        address: addr,
+        fingerprint: fingerprint.into(),
+        key: answer.key,
+        lead: String::new(),
+        activation: None,
+    }
+    .write(dir)
+}
+
+/// Leave the log. The contacts stay. The coordinator is told when it answers.
+///
+/// # Errors
+///
+/// What was kept in `dir` could not be removed.
+pub fn leave(dir: &Path) -> Result<(), String> {
+    if let Ok(saved) = Saved::read(dir) {
+        let _ = saved
+            .client()
+            .post::<serde_json::Value>("/leave", &serde_json::json!({}));
+    }
+    let path = dir.join(FILE);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+struct Inner {
+    dir: PathBuf,
+    since: Since,
+    log: Arc<dyn Log>,
+    stop: AtomicBool,
+    /// Set when something was logged.
+    nudged: Mutex<bool>,
+    wake: Condvar,
+    view: Mutex<View>,
+    key_file: Mutex<Option<PathBuf>>,
+}
+
+/// Keeps this computer and the coordinator the same. Drop stops it.
+pub struct Member {
+    inner: Arc<Inner>,
+    line: HangUp,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Member {
+    /// Go on with the log that was joined with `dir`.
+    ///
+    /// # Errors
+    ///
+    /// This computer has not joined one.
+    pub fn start(dir: &Path, since: Since, log: Arc<dyn Log>) -> Result<Self, String> {
+        let saved = Saved::read(dir)?;
+        let client = saved.client();
+        let line = client.hang_up();
+        let inner = Arc::new(Inner {
+            dir: dir.into(),
+            since,
+            log,
+            stop: AtomicBool::new(false),
+            nudged: Mutex::default(),
+            wake: Condvar::new(),
+            key_file: Mutex::default(),
+            view: Mutex::new(View {
+                state: if saved.activation.is_some() {
+                    State::Joining
+                } else {
+                    State::Waiting
+                },
+                problem: None,
+                address: saved.address.to_string(),
+                fingerprint: Some(saved.fingerprint.clone()),
+                lead: saved.lead.clone(),
+                invitation: None,
+                asking: Vec::new(),
+                computers: Vec::new(),
+                shared: 0,
+                only_here: 0,
+                conflicts: 0,
+                verified: false,
+                changes: 0,
+            }),
+        });
+        let work = Arc::clone(&inner);
+        let thread = thread::Builder::new()
+            .name("live-member".into())
+            .spawn(move || run(&work, saved, client))
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            inner,
+            line,
+            thread: Some(thread),
+        })
+    }
+
+    /// Something was logged or changed: compare now.
+    pub fn nudge(&self) {
+        *lock(&self.inner.nudged) = true;
+        self.inner.wake.notify_all();
+    }
+
+    /// Everything the window shows.
+    #[must_use]
+    pub fn view(&self) -> View {
+        lock(&self.inner.view).clone()
+    }
+
+    /// The activation key, once the coordinator sent it.
+    #[must_use]
+    pub fn key_file(&self) -> Option<PathBuf> {
+        lock(&self.inner.key_file).clone()
+    }
+}
+
+impl Drop for Member {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::SeqCst);
+        self.nudge();
+        self.line.now();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Inner {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    fn pause(&self, time: Duration) {
+        let nudged = lock(&self.nudged);
+        let (mut nudged, _) = self
+            .wake
+            .wait_timeout_while(nudged, time, |nudged| !*nudged)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *nudged = false;
+    }
+
+    /// Show a failure. False when trying again is of no use.
+    fn failed(&self, failure: &Failure) -> bool {
+        let mut view = lock(&self.view);
+        view.verified = false;
+        let removed = matches!(failure, Failure::Refused { status: 401, .. });
+        let waited = view.state == State::Waiting;
+        view.state = match (removed, waited) {
+            (true, _) => State::Removed,
+            // Still waiting for the answer.
+            (false, true) => State::Waiting,
+            (false, false) => State::Lost,
+        };
+        view.problem = Some(match failure {
+            Failure::Refused { status: 401, .. } if waited => {
+                "The coordinator did not accept this computer".into()
+            }
+            Failure::Refused { status: 401, .. } => {
+                "The coordinator took this computer out of the log".into()
+            }
+            other => other.to_string(),
+        });
+        !removed
+    }
+}
+
+fn run(inner: &Inner, mut saved: Saved, mut client: Client) {
+    let Some(key) = accepted(inner, &mut saved, &mut client) else {
+        return;
+    };
+    // What the coordinator confirmed that it stored.
+    let mut confirmed = Contacts::new();
+    while !inner.stopped() {
+        let done = round(inner, &key, &mut client, &mut confirmed);
+        if inner.stopped() {
+            return;
+        }
+        let goes_on = match &done {
+            Ok(()) => true,
+            Err(failure) => inner.failed(failure),
+        };
+        // Count again, for contacts logged while nothing answered.
+        if let Ok(holding) = inner.log.holding(&key, inner.since) {
+            let mut view = lock(&inner.view);
+            view.shared = holding.contacts.len();
+            view.conflicts = holding.conflicts;
+            view.only_here = lacking(&holding.contacts, &confirmed);
+        }
+        if !goes_on {
+            return;
+        }
+        inner.pause(EVERY);
+    }
+}
+
+/// The activation key, after waiting for the operator's answer if need be.
+fn accepted(inner: &Inner, saved: &mut Saved, client: &mut Client) -> Option<Key> {
+    loop {
+        if inner.stopped() {
+            return None;
+        }
+        if let Some(key) = saved.activation.as_deref().and_then(wire::bytes) {
+            let dir = folder(&inner.dir, &key);
+            let path = dir.join("activation.key");
+            let kept = std::fs::create_dir_all(&dir)
+                .and_then(|()| store::write_private(&path, &key))
+                .map_err(|e| format!("{}: {e}", path.display()));
+            let mut view = lock(&inner.view);
+            view.problem = kept.err();
+            view.state = State::Joining;
+            view.lead.clone_from(&saved.lead);
+            *lock(&inner.key_file) = Some(path);
+            return Some(key);
+        }
+        match client.post::<Welcome>("/welcome", &serde_json::json!({})) {
+            Ok(welcome) => {
+                lock(&inner.view).problem = None;
+                if welcome.activation.is_some() {
+                    saved.lead = welcome.lead;
+                    saved.activation = welcome.activation;
+                    if let Err(text) = saved.write(&inner.dir) {
+                        lock(&inner.view).problem = Some(text);
+                    }
+                    continue;
+                }
+            }
+            Err(failure) => {
+                if !inner.stopped() && !inner.failed(&failure) {
+                    return None;
+                }
+            }
+        }
+        inner.pause(ASK);
+    }
+}
+
+/// Compare and exchange until both sides have stored the same.
+fn round(
+    inner: &Inner,
+    key: &Key,
+    client: &mut Client,
+    confirmed: &mut Contacts,
+) -> Result<(), Failure> {
+    // A fault of this log is shown like one of the line, and tried again.
+    let own = |text: String| Failure::Lost(format!("this log: {text}"));
+    let mut before = None;
+    let mut refused: Option<(usize, String)> = None;
+    for _ in 0..ROUNDS {
+        if inner.stopped() {
+            return Ok(());
+        }
+        let mine = inner.log.holding(key, inner.since).map_err(own)?.contacts;
+        let sum = wire::sum(&mine);
+        let ask = Ask {
+            protocol: wire::PROTOCOL,
+            sum: sum.clone(),
+        };
+        let standing: Standing = client.post("/state", &ask)?;
+        let same = standing.sum == sum;
+        let now = (sum, standing.sum);
+        // Neither side took anything: a contact one of them refuses.
+        let stuck = before.as_ref() == Some(&now);
+        if same || stuck {
+            let mut view = lock(&inner.view);
+            view.computers = standing.computers;
+            view.verified = same && standing.verified;
+            view.state = if same { State::Together } else { State::Behind };
+            view.problem = refused.filter(|_| !same).map(|(n, why)| {
+                let contacts = if n == 1 { "contact" } else { "contacts" };
+                format!("{n} {contacts} could not be exchanged: {why}")
+            });
+            if same {
+                *confirmed = mine;
+            }
+            return Ok(());
+        }
+        before = Some(now);
+
+        let held = wire::text(&mine);
+        let compared: Compared = client.post("/compare", &Compare { held })?;
+        let taken = inner.log.take(key, compared.records).map_err(own)?;
+        if taken.added + taken.updated > 0 {
+            lock(&inner.view).changes += 1;
+        }
+        let mut no = Receipt::from(&taken).refused;
+        let mut want: Vec<[u8; 16]> = compared
+            .want
+            .iter()
+            .filter_map(|event| wire::bytes(event))
+            .collect();
+        // What the coordinator does not want, it has stored the same.
+        *confirmed = mine;
+        for event in &want {
+            confirmed.remove(event);
+        }
+        while !want.is_empty() && !inner.stopped() {
+            let records = inner
+                .log
+                .records(key, want.clone(), wire::BATCH)
+                .map_err(own)?;
+            let receipt: Receipt = client.post("/take", &Take { records })?;
+            let stored = wire::contacts(&receipt.held).unwrap_or_default();
+            let left = want.len();
+            want.retain(|event| {
+                !stored.contains_key(event) && !receipt.refused.contains_key(&secret::hex(event))
+            });
+            confirmed.extend(stored);
+            no.extend(receipt.refused);
+            if want.len() == left {
+                break;
+            }
+        }
+        let n = no.len();
+        refused = no.into_values().next().map(|why| (n, why));
+    }
+    Ok(())
+}

@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use fathomlogger_core::{
     reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldBundle,
-    FieldPass, FieldReview, Grid, Heard, HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange,
-    QsoId, QsoRevision, Reconcile, Saved, SourceKey, StationProfile, StoreError, SummitRef,
-    UserDef, UtcDate, UtcTime,
+    FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Heard, HistoryQuery, LogbookStore,
+    Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, SourceKey, StationProfile,
+    StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -81,19 +81,27 @@ pub fn default_logbook_path() -> Option<std::path::PathBuf> {
 
 pub struct SqliteLogbook {
     conn: Connection,
+    /// The last answer of `field_holding`, good while nothing was written.
+    holding: Option<field::Kept>,
 }
 
 impl SqliteLogbook {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let mut conn = Connection::open(path).map_err(sql)?;
         init(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            holding: None,
+        })
     }
 
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let mut conn = Connection::open_in_memory().map_err(sql)?;
         init(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            holding: None,
+        })
     }
 
     pub fn journal_mode(&self) -> Result<String, StoreError> {
@@ -857,6 +865,27 @@ impl LogbookStore for SqliteLogbook {
         SqliteLogbook::exchange_field(self, key, since, bundles)
     }
 
+    fn field_holding(
+        &mut self,
+        key: &[u8; 32],
+        since: (UtcDate, UtcTime),
+    ) -> Result<FieldHolding, StoreError> {
+        SqliteLogbook::field_holding(self, key, since)
+    }
+
+    fn field_records(
+        &mut self,
+        key: &[u8; 32],
+        events: &[[u8; 16]],
+        limit: usize,
+    ) -> Result<String, StoreError> {
+        SqliteLogbook::field_records(self, key, events, limit)
+    }
+
+    fn take_field(&mut self, key: &[u8; 32], records: &str) -> Result<FieldTaken, StoreError> {
+        SqliteLogbook::take_field(self, key, records)
+    }
+
     fn resolve_field(
         &mut self,
         key: &[u8; 32],
@@ -1393,7 +1422,12 @@ mod tests {
             conn.execute_batch(MIGRATIONS[0]).unwrap();
             conn.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
                 INSERT INTO schema_migrations VALUES (1, 'applied');").unwrap();
-            SqliteLogbook { conn }.insert_qso(&sample()).unwrap()
+            SqliteLogbook {
+                conn,
+                holding: None,
+            }
+            .insert_qso(&sample())
+            .unwrap()
         };
         let saved = {
             let mut db = file.open();

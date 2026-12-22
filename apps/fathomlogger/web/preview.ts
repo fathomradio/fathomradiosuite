@@ -17,6 +17,8 @@ import type {
   ContestSetup,
   ContestView,
   HistoryRow,
+  LiveSetup,
+  LiveView,
   Logged,
   Problem,
   Profile,
@@ -523,6 +525,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       joined: 0, added: 0, updated: 0, shared: 12, conflicts: conflicts.length, onlyHere: 2,
       computers: [{ name: "Tent 2", behind: 2 }], problems: [],
     }),
+    ...previewLive(() => conflicts.length),
     newActivationKey: async () => "preview.key",
     pickFolder: async () => "preview folder",
     sharedContacts: async () => ({ shared: 12, conflicts: [...conflicts] }),
@@ -735,4 +738,54 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     stopMessages: async () => false,
   }
   return backend
+}
+
+/** A pretend network. The first code brings a second computer that asks to join. */
+function previewLive(conflicts: () => number) {
+  const print = "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A 6A05 C3EF 7712 04DB E8B9 2F56 A0CD 913B"
+  const fresh = (): LiveView => ({
+    state: "open", problem: null, address: "", fingerprint: print, lead: "", invitation: null, asking: [], computers: [],
+    shared: 12, onlyHere: 12, conflicts: conflicts(), verified: false, changes: 0, keyFile: null,
+  })
+  let view: LiveView | null = null
+  let looks = 0
+  return {
+    async liveStart(setup: LiveSetup) {
+      looks = 0
+      view = { ...fresh(), address: setup.address || "192.168.1.20:7330", lead: setup.lead ? setup.label : "Lead tent", state: setup.lead ? "open" : "waiting" }
+    },
+    async liveStop() {
+      view = null
+    },
+    async liveView() {
+      looks += 1
+      if (view?.state === "waiting" && looks > 2) {
+        const other = { id: "2", name: "Tent 3", behind: 2, heard: 95, own: false }
+        view = { ...view, state: "together", onlyHere: 0, keyFile: "preview.key", computers: [{ id: "1", name: "This one", behind: 0, heard: 0, own: true }, other] }
+      }
+      if (view?.invitation && looks > 2) view = { ...view, invitation: null, asking: [{ id: "1", name: "Tent 2", from: "192.168.1.31" }] }
+      return view && { ...view, conflicts: conflicts() }
+    },
+    async liveNudge() {},
+    liveAddresses: async () => ["192.168.1.20:7330"],
+    async liveInvite(open: boolean) {
+      looks = 0
+      if (view) view = { ...view, invitation: open ? { code: "K7MQ4R2X", seconds: 600 } : null }
+    },
+    async liveDecide(id: string, accept: boolean) {
+      if (!view) return
+      const joined = view.asking.filter((a) => accept && a.id === id).map((a) => ({ id, name: a.name, behind: 0, heard: 1, own: false }))
+      view = { ...view, asking: view.asking.filter((a) => a.id !== id), computers: [...view.computers, ...joined], onlyHere: joined.length ? 0 : view.onlyHere }
+    },
+    async liveRemove(id: string) {
+      if (view) view = { ...view, computers: view.computers.filter((c) => c.id !== id), onlyHere: 12 }
+    },
+    liveLook: async () => print,
+    async liveJoin({ code }: { code: string }) {
+      if (code.replace(/[\s-]/g, "").length !== 8) throw new Error("This code is wrong or no longer works")
+    },
+    async liveLeave() {
+      view = null
+    },
+  }
 }

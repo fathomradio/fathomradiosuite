@@ -36,6 +36,7 @@ import {
   type Profile,
   type ProfileEdit,
   type Row,
+  type LiveView,
   type SharedLog,
   type ShareView,
   type SyncTarget,
@@ -67,7 +68,10 @@ import {
   SCP_KEY,
 } from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
-import { computerLine, copiesLine, readShare, saveShare, SHARE_EVERY, shareBadge, shareProblem, shareSetup, type Share } from "./share.ts"
+import {
+  computerLine, copiesLine, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
+  shareBadge, shareProblem, shareSetup, spokenCode, type Share,
+} from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
@@ -362,10 +366,15 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, refresh])
 
   const [share, setShare] = useState(() => readShare(localStorage))
+  const [keyFile, setKeyFile] = useState(() => localStorage.getItem(ACTIVATION_KEY))
+  const keepKeyFile = useCallback((path: string) => {
+    localStorage.setItem(ACTIVATION_KEY, path)
+    setKeyFile(path)
+  }, [])
   const [exchange, setExchange] = useState<Exchange>({ view: null, problem: null, at: "", busy: false })
   const exchangeNow = useRef(() => {})
   useEffect(() => {
-    const setup = share.on ? shareSetup(share, localStorage.getItem(ACTIVATION_KEY)) : null
+    const setup = share.on ? shareSetup(share, keyFile) : null
     if (!setup) {
       setExchange({ view: null, problem: null, at: "", busy: false })
       return
@@ -398,14 +407,69 @@ export function App({ backend }: { backend: Backend }) {
       clearInterval(timer)
       exchangeNow.current = () => {}
     }
-  }, [backend, share, changed])
+  }, [backend, share, keyFile, changed])
+
+  const [live, setLive] = useState<LiveStand>({ view: null, problem: null })
+  const liveNow = useRef(() => {})
+  /** Starts and stops one after the other, however long each takes. */
+  const liveTurn = useRef<Promise<unknown>>(Promise.resolve())
+  // A search must not restart the sharing.
+  const tellChanged = useRef(changed)
+  useEffect(() => {
+    tellChanged.current = changed
+  }, [changed])
+  // Joining brings a key of its own, which must not start the join again.
+  const liveKey = share.way === "lead" ? keyFile : null
+  useEffect(() => {
+    const setup = liveSetup(share, liveKey)
+    setLive({ view: null, problem: null })
+    if (!setup) return
+    let on = true
+    let changes = 0
+    const look = async () => {
+      try {
+        const view = await backend.liveView()
+        if (!on || !view) return
+        setLive({ view, problem: null })
+        if (view.keyFile) keepKeyFile(view.keyFile)
+        if (view.changes !== changes) {
+          changes = view.changes
+          tellChanged.current()
+        }
+      } catch (e) {
+        if (on) setLive((old) => ({ ...old, problem: String(e) }))
+      }
+    }
+    let timer: ReturnType<typeof setInterval> | undefined
+    const started = liveTurn.current.then(() => backend.liveStart(setup))
+    liveTurn.current = started.catch(() => {})
+    started.then(
+      () => {
+        if (!on) return
+        void look()
+        timer = setInterval(look, LIVE_EVERY * 1000)
+        liveNow.current = look
+        exchangeNow.current = () => void backend.liveNudge()
+      },
+      (e) => on && setLive({ view: null, problem: String(e) }),
+    )
+    return () => {
+      on = false
+      clearInterval(timer)
+      liveNow.current = () => {}
+      exchangeNow.current = () => {}
+      liveTurn.current = liveTurn.current.then(() => backend.liveStop()).catch(() => {})
+    }
+  }, [backend, share, liveKey, keepKeyFile])
   // A contact just logged is only here. Say so at once instead of at the next turn.
   useEffect(() => {
     const soon = setTimeout(() => exchangeNow.current(), 500)
     return () => clearTimeout(soon)
   }, [rows])
 
-  const badge = shareBadge(share.on, exchange.view, exchange.problem)
+  const byFolder = share.way === "folder"
+  const badge = byFolder ? shareBadge(share.on, exchange.view, exchange.problem) : liveBadge(share.on, live.view, live.problem)
+  const badgeBad = byFolder ? exchange.problem !== null : /^not|asks? to/.test(badge)
 
   const restore = useCallback(
     async (id: number) => {
@@ -934,7 +998,7 @@ export function App({ backend }: { backend: Backend }) {
               QSL
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
-              Shared log{badge && <span className={cn("ml-1 text-xs", exchange.problem ? "text-amber" : "text-muted")}>({badge})</span>}
+              Shared log{badge && <span className={cn("ml-1 text-xs", badgeBad ? "text-amber" : "text-muted")}>({badge})</span>}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
               ?
@@ -1301,7 +1365,11 @@ export function App({ backend }: { backend: Backend }) {
             <SharedPanel
               backend={backend}
               share={share}
+              keyFile={keyFile}
               exchange={exchange}
+              live={live}
+              onKeyFile={keepKeyFile}
+              onLook={() => liveNow.current()}
               onShare={(next) => {
                 saveShare(localStorage, next)
                 setShare(next)
@@ -2941,22 +3009,174 @@ function QslPrint({ cards, layout, station }: { cards: CardView[]; layout: QslLa
 const ACTIVATION_KEY = "fathomlogger.field.key"
 
 /** Contacts that two field computers changed differently, for the operator to settle. */
+type LiveStand = { view: LiveView | null; problem: string | null }
 type Exchange = { view: ShareView | null; problem: string | null; at: string; busy: boolean }
 
-function SharedPanel({ backend, share, exchange, onShare, onExchange, onChanged }: {
+/** Compare the coordinator's fingerprint, then send the code. */
+function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share; onJoined: (address: string) => void }) {
+  const [address, setAddress] = useState(share.address)
+  const [print, setPrint] = useState<string | null>(null)
+  const [code, setCode] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const act = async (what: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      await what()
+    } catch (e) {
+      setProblem(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const named = /^[A-Za-z0-9 -]{1,24}$/.test(share.label.trim())
+  return (
+    <div className="flex flex-col gap-2">
+      <form className="flex items-end gap-2" onSubmit={(e) => {
+        e.preventDefault()
+        void act(async () => {
+          setPrint(null)
+          setPrint(await backend.liveLook(address.trim()))
+        })
+      }}>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Coordinator's address
+          <input className={cn(FIELD, "w-44 font-mono")} value={address} placeholder="192.168.1.20:7330" onChange={(e) => {
+            setAddress(e.target.value)
+            setPrint(null)
+          }} />
+        </label>
+        <Button size="sm" variant="outline" type="submit" disabled={busy || !address.trim()}>Find</Button>
+      </form>
+      {print && (
+        <form className="flex flex-col gap-2" onSubmit={(e) => {
+          e.preventDefault()
+          void act(async () => {
+            await backend.liveJoin({ address: address.trim(), fingerprint: print, code, label: share.label.trim() })
+            onJoined(address.trim())
+          })
+        }}>
+          <p>Compare this with the fingerprint on the coordinator's screen. If any group differs, stop: another computer is answering.</p>
+          <p className="break-words rounded-md border border-line p-2 font-mono text-xs" aria-label="Fingerprint">{print}</p>
+          <div className="flex items-end gap-2">
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Code from the coordinator
+              <input className={cn(FIELD, "w-36 font-mono uppercase")} value={code} autoComplete="off" maxLength={12} onChange={(e) => setCode(e.target.value)} />
+            </label>
+            <Button size="sm" type="submit" disabled={busy || !code.trim() || !named}>They match, join</Button>
+          </div>
+          {!named && <p className="text-xs text-muted">Name this computer first, with up to 24 letters, digits, spaces or dashes.</p>}
+        </form>
+      )}
+      {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
+    </div>
+  )
+}
+
+/** Live sharing while it is on: who is here, who asks, and where the contacts are. */
+function LivePanel({ backend, live, onLook }: { backend: Backend; live: LiveStand; onLook: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null)
+  const [sure, setSure] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const { view } = live
+  const act = async (what: Promise<void>) => {
+    setProblem(null)
+    // The button may go. Focus stays in the dialog, for Esc.
+    box.current?.focus()
+    try {
+      await what
+    } catch (e) {
+      setProblem(String(e))
+    }
+    onLook()
+  }
+  const wrong = problem ?? live.problem ?? view?.problem
+  const lead = view?.state === "open"
+  return (
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-2 outline-none">
+      {wrong && <p role="alert" className="text-xs text-amber">{wrong}. Contacts are saved here in any case.</p>}
+      {view && (
+        <>
+          <div role="status">
+            <p>{liveLine(view)}</p>
+            <p>{liveCopies(view)}</p>
+          </div>
+          {view.computers.length > 0 && (
+            <ul aria-label="Computers in this log" className="flex flex-col gap-1 text-xs text-muted">
+              {view.computers.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-2">
+                  {liveComputer(c)}
+                  {lead && (
+                    <Button size="sm" variant="ghost" onBlur={() => setSure(null)} onClick={() => {
+                      if (sure !== c.id) return setSure(c.id)
+                      setSure(null)
+                      void act(backend.liveRemove(c.id))
+                    }}>
+                      {sure === c.id ? `Really remove ${c.name}?` : "Remove"}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {view.asking.map((a) => (
+            <div key={a.id} role="group" aria-label={`${a.name} asks to join`} className="flex items-center justify-between gap-2 rounded-md border border-line p-2">
+              <span><strong>{a.name}</strong> at {a.from} asks to join</span>
+              <span className="flex shrink-0 gap-2">
+                <Button size="sm" variant="ghost" onClick={() => void act(backend.liveDecide(a.id, false))}>Refuse</Button>
+                <Button size="sm" onClick={() => void act(backend.liveDecide(a.id, true))}>Accept</Button>
+              </span>
+            </div>
+          ))}
+          {lead && !view.invitation && (
+            <Button size="sm" variant="outline" className="self-start" onClick={() => void act(backend.liveInvite(true))}>Add a computer…</Button>
+          )}
+          {lead && view.invitation && (
+            <div className="flex flex-col gap-1 rounded-md border border-line p-2">
+              <p>On the other computer choose <strong>Network: join a coordinator</strong>, then type:</p>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                <dt className="text-muted">Address</dt>
+                <dd className="font-mono">{view.address}</dd>
+                <dt className="text-muted">Code</dt>
+                <dd className="font-mono text-lg">{spokenCode(view.invitation.code)}</dd>
+                <dt className="text-muted">Fingerprint</dt>
+                <dd className="break-words font-mono text-xs">{view.fingerprint}</dd>
+              </dl>
+              <p className="text-xs text-muted">Good once, for {Math.ceil(view.invitation.seconds / 60)} min. Check that the other screen shows the same fingerprint.</p>
+              <Button size="sm" variant="ghost" className="self-start" onClick={() => void act(backend.liveInvite(false))}>Close the code</Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onShare, onExchange, onLook, onChanged }: {
   backend: Backend
   share: Share
+  /** Where the key is, never the key itself. */
+  keyFile: string | null
   exchange: Exchange
+  live: LiveStand
+  onKeyFile: (path: string) => void
+  onLook: () => void
   onShare: (next: Share) => void
   onExchange: () => void
   onChanged: (said: string) => void
 }) {
-  // Where the key is, never the key itself.
-  const [keyFile, setKeyFile] = useState<string | null>(() => localStorage.getItem(ACTIVATION_KEY))
   const [log, setLog] = useState<SharedLog | null>(null)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
+  // Live sharing is looked at often. Read the conflicts again only when they can differ.
+  const stored = live.view && `${live.view.changes} ${live.view.shared} ${live.view.conflicts}`
+  const [addresses, setAddresses] = useState<string[]>([])
+  useEffect(() => {
+    if (share.way === "lead") backend.liveAddresses().then(setAddresses, () => {})
+  }, [backend, share.way])
   useEffect(() => {
     setLog(null)
     setSaid(null)
@@ -2972,13 +3192,12 @@ function SharedPanel({ backend, share, exchange, onShare, onExchange, onChanged 
     return () => {
       live = false
     }
-  }, [backend, keyFile, exchange.view])
+  }, [backend, keyFile, exchange.view, stored])
   const useKey = async (from: Promise<string | null>) => {
     try {
       const path = await from
       if (!path) return
-      localStorage.setItem(ACTIVATION_KEY, path)
-      setKeyFile(path)
+      onKeyFile(path)
       // Another key is another activation, so sharing starts again by hand.
       onShare({ ...share, on: false })
     } catch (e) {
@@ -3007,61 +3226,97 @@ function SharedPanel({ backend, share, exchange, onShare, onExchange, onChanged 
       <p className="text-sm text-muted">
         When two field computers change the same contact, both versions are kept until you choose. The other version stays in the contact's shared history.
       </p>
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="min-w-0">
-          Activation key
-          <span className="block truncate text-xs text-muted" title={keyFile ?? undefined}>
-            {keyFile ?? "Not chosen"}
-          </span>
-        </span>
-        <span className="flex shrink-0 gap-2">
-          <Button size="sm" variant="ghost" onClick={() => useKey(backend.newActivationKey())}>
-            New key…
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => useKey(backend.pickFile("activationKey"))}>
-            Choose…
-          </Button>
-        </span>
-      </div>
-      <section aria-label="Shared folder" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
-        <div className="flex items-center justify-between gap-2">
+      {(share.way !== "join" || keyFile) && (
+        <div className="flex items-center justify-between gap-2 text-sm">
           <span className="min-w-0">
-            Shared folder
-            <span className="block truncate text-xs text-muted" title={share.folder ?? undefined}>
-              {share.folder ?? "Not chosen"}
+            Activation key
+            <span className="block truncate text-xs text-muted" title={keyFile ?? undefined}>
+              {keyFile ?? "Not chosen"}
             </span>
           </span>
-          <Button size="sm" variant="outline" aria-label="Choose the shared folder" onClick={async () => {
-            const folder = await backend.pickFolder()
-            if (folder) onShare({ ...share, folder })
-          }}>
-            Choose…
-          </Button>
+          <span className="flex shrink-0 gap-2">
+            <Button size="sm" variant="ghost" disabled={share.way === "join"} onClick={() => useKey(backend.newActivationKey())}>
+              New key…
+            </Button>
+            <Button size="sm" variant="outline" disabled={share.way === "join"} onClick={() => useKey(backend.pickFile("activationKey"))}>
+              Choose…
+            </Button>
+          </span>
         </div>
+      )}
+      <section aria-label="How to share" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+        <fieldset disabled={share.on} className="flex flex-col gap-1">
+          <legend className="mb-1 text-xs text-muted">{share.on ? "Turn sharing off to change this" : "How the computers share"}</legend>
+          {SHARE_WAYS.map(([way, label]) => (
+            <label key={way} className="flex items-center gap-2">
+              <input type="radio" name="share-way" checked={share.way === way} onChange={() => onShare({ ...share, way })} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        {share.way === "folder" && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0">
+              Shared folder
+              <span className="block truncate text-xs text-muted" title={share.folder ?? undefined}>
+                {share.folder ?? "Not chosen"}
+              </span>
+            </span>
+            <Button size="sm" variant="outline" aria-label="Choose the shared folder" onClick={async () => {
+              const folder = await backend.pickFolder()
+              if (folder) onShare({ ...share, folder })
+            }}>
+              Choose…
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted">
             This computer's name
-            <input className={cn(FIELD, "w-40")} maxLength={24} value={share.label} placeholder="Tent 1" onChange={(e) => onShare({ ...share, label: e.target.value })} />
+            <input className={cn(FIELD, "w-40")} maxLength={24} disabled={share.on && share.way !== "folder"} value={share.label} placeholder="Tent 1" onChange={(e) => onShare({ ...share, label: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted">
             Share contacts from (UTC)
-            <input type="datetime-local" className={FIELD} value={share.since} onChange={(e) => e.target.value && onShare({ ...share, since: e.target.value.slice(0, 16) })} />
+            <input type="datetime-local" className={FIELD} disabled={share.on && share.way !== "folder"} value={share.since} onChange={(e) => e.target.value && onShare({ ...share, since: e.target.value.slice(0, 16) })} />
           </label>
+          {share.way === "lead" && (
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Listen at
+              <input className={cn(FIELD, "w-44 font-mono")} list="own-addresses" disabled={share.on} value={share.address} placeholder="192.168.1.20:7330" onChange={(e) => onShare({ ...share, address: e.target.value })} />
+              <datalist id="own-addresses">{addresses.map((a) => <option key={a} value={a} />)}</datalist>
+            </label>
+          )}
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 font-medium">
-            <input type="checkbox" checked={share.on} disabled={!share.on && missing !== null} onChange={(e) => onShare({ ...share, on: e.target.checked })} />
-            Share this log
-          </label>
-          {share.on && <Button size="sm" variant="ghost" disabled={exchange.busy} onClick={onExchange}>Exchange now</Button>}
-        </div>
-        {missing && <p className="text-xs text-muted">{missing}.</p>}
-        {share.on && exchange.problem && (
+        {share.way === "join" && !share.joined ? (
+          <JoinForm backend={backend} share={share} onJoined={(address) => onShare({ ...share, address, joined: true, on: true })} />
+        ) : (
+          <>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={share.on} disabled={!share.on && missing !== null} onChange={(e) => onShare({ ...share, on: e.target.checked })} />
+                Share this log
+              </label>
+              {share.on && share.way === "folder" && <Button size="sm" variant="ghost" disabled={exchange.busy} onClick={onExchange}>Exchange now</Button>}
+              {share.way === "join" && (
+                <Button size="sm" variant="ghost" onClick={async () => {
+                  onShare({ ...share, on: false, joined: false })
+                  panel.current?.focus()
+                  await backend.liveLeave().catch((e) => setSaid({ ok: false, text: String(e) }))
+                }}>
+                  Leave this log
+                </Button>
+              )}
+            </div>
+            {missing && <p className="text-xs text-muted">{missing}.</p>}
+          </>
+        )}
+        {share.on && share.way !== "folder" && <LivePanel backend={backend} live={live} onLook={onLook} />}
+        {share.on && share.way === "folder" && exchange.problem && (
           <p role="alert" className="text-xs text-amber">
             {exchange.problem}. Contacts are saved here and are exchanged once the folder can be used.
           </p>
         )}
-        {share.on && exchange.view && (
+        {share.on && share.way === "folder" && exchange.view && (
           <div role="status">
             <p>{copiesLine(exchange.view)}</p>
             <ul className="text-xs text-muted">
@@ -3544,7 +3799,7 @@ function Layer({
         }}
         className={cn(
           "absolute border border-line bg-panel p-5 shadow-lg",
-          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : cn("left-1/2 top-24 max-w-[95vw] -translate-x-1/2 rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
+          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : cn("left-1/2 top-24 max-h-[calc(100vh-7rem)] max-w-[95vw] -translate-x-1/2 overflow-y-auto rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
         )}
       >
         <div className="mb-4 flex items-center justify-between">

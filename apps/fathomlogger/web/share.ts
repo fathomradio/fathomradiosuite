@@ -1,14 +1,31 @@
-// Sharing the log with other field computers through a folder. The logbook
-// does the exchange; this keeps the settings and words the result.
+// Sharing the log with other field computers, through a folder or over a
+// private network. The logbook does the exchange; this keeps the settings and
+// words the result.
 
-import type { ShareSetup, ShareView } from "./api.ts"
+import type { LiveSetup, LiveView, ShareSetup, ShareView } from "./api.ts"
 
 const SHARE_KEY = "fathomlogger.field.share"
 /** Seconds between exchanges while sharing is on. */
 export const SHARE_EVERY = 30
 
+/** Seconds between looks at live sharing, which goes on by itself. */
+export const LIVE_EVERY = 2
+
+/** A shared folder, or a network with this computer as coordinator or joined to one. */
+export type ShareWay = "folder" | "lead" | "join"
+export const SHARE_WAYS: readonly (readonly [ShareWay, string])[] = [
+  ["folder", "Shared folder or memory stick"],
+  ["lead", "Network: this computer coordinates"],
+  ["join", "Network: join a coordinator"],
+]
+
 export type Share = {
   on: boolean
+  way: ShareWay
+  /** The private address this computer listens at as coordinator. */
+  address: string
+  /** This computer sent a code and may go on with that log. */
+  joined: boolean
   folder: string | null
   label: string
   /** Made up once, so this computer keeps one file in the folder. */
@@ -30,6 +47,9 @@ export function readShare(store: Pick<Storage, "getItem" | "setItem">, now = new
   const known = /^[0-9a-f]{16}$/.test(text(saved?.device))
   const share: Share = {
     on: saved?.on === true,
+    way: SHARE_WAYS.find(([way]) => way === saved?.way)?.[0] ?? "folder",
+    address: text(saved?.address),
+    joined: saved?.joined === true,
     folder: text(saved?.folder) || null,
     label: text(saved?.label),
     device: known ? saved!.device! : newDevice(),
@@ -45,15 +65,24 @@ export function saveShare(store: Pick<Storage, "setItem">, share: Share): void {
 
 /** Why sharing cannot be turned on yet, or null. */
 export function shareProblem(share: Share, keyFile: string | null): string | null {
+  if (share.way === "join") return share.joined ? null : "Join a coordinator first"
   if (!keyFile) return "Choose the activation key, or make one"
-  if (!share.folder) return "Choose the shared folder"
+  if (share.way === "folder" && !share.folder) return "Choose the shared folder"
+  if (share.way === "lead" && !share.address.trim()) return "Type this computer's address on the private network"
   if (!/^[A-Za-z0-9 -]{1,24}$/.test(share.label.trim())) return "Name this computer with up to 24 letters, digits, spaces or dashes"
   return null
 }
 
+/** What live sharing needs, or null when it is off, incomplete or by folder. */
+export function liveSetup(share: Share, keyFile: string | null): LiveSetup | null {
+  if (!share.on || share.way === "folder" || shareProblem(share, keyFile)) return null
+  const lead = share.way === "lead"
+  return { lead, keyFile: lead ? keyFile : null, address: share.address.trim(), label: share.label.trim(), since: share.since }
+}
+
 /** What the logbook needs, or null while something is missing. */
 export function shareSetup(share: Share, keyFile: string | null): ShareSetup | null {
-  if (shareProblem(share, keyFile)) return null
+  if (share.way !== "folder" || shareProblem(share, keyFile)) return null
   return { keyFile: keyFile!, folder: share.folder!, label: share.label.trim(), device: share.device, since: share.since }
 }
 
@@ -78,4 +107,61 @@ export function shareBadge(on: boolean, view: ShareView | null, problem: string 
   if (!view) return ""
   if (view.conflicts) return `${view.conflicts} to settle`
   return view.onlyHere ? `${view.onlyHere} only here` : "all copied"
+}
+
+const ago = (seconds: number) => (seconds < 15 ? "here now" : seconds < 90 ? `last heard ${seconds} s ago` : `last heard ${Math.round(seconds / 60)} min ago`)
+
+/** How this computer stands with the others on the network. */
+export function liveLine(view: LiveView): string {
+  const lead = view.lead || view.address
+  switch (view.state) {
+    case "open":
+      return `Listening at ${view.address}`
+    case "closed":
+      return "Closed. Turn sharing off and on to open it again"
+    case "waiting":
+      return `Waiting for the operator at ${view.address} to accept this computer`
+    case "joining":
+      return `Comparing with ${lead}`
+    case "together":
+      return `Together with ${lead}`
+    case "behind":
+      return `Not yet the same as ${lead}`
+    case "lost":
+      return `${lead} does not answer. Trying again every few seconds`
+    case "removed":
+      return "No longer in this log. Leave it, then join with a new code"
+  }
+}
+
+/** Where the contacts are. Only contacts another computer stored count as copied. */
+export function liveCopies(view: LiveView): string {
+  if (!view.shared) return "No contacts to share yet."
+  if (view.verified) return `${contacts(view.shared)}, checked to be the same on all ${view.computers.length + 1} computers.`
+  if (!view.onlyHere) return `${contacts(view.shared)} shared, each on at least two computers.`
+  return `${contacts(view.shared)} shared. ${contacts(view.onlyHere)} not confirmed on another computer yet.`
+}
+
+export function liveComputer({ name, behind, heard, own }: LiveView["computers"][number]): string {
+  if (own) return `${name} (this computer)`
+  const stands = behind === null ? "not compared yet" : behind ? `${contacts(behind)} behind` : "has everything"
+  return `${name}: ${stands}, ${heard === null ? "not heard since the coordinator started" : ago(heard)}`
+}
+
+export function liveBadge(on: boolean, view: LiveView | null, problem: string | null): string {
+  if (!on) return ""
+  if (problem) return "not shared"
+  if (!view) return ""
+  if (view.state === "closed" || view.state === "removed") return "not shared"
+  if (view.asking.length) return `${view.asking.length} ${view.asking.length === 1 ? "asks" : "ask"} to join`
+  if (view.state === "waiting") return "waiting"
+  if (view.state === "lost") return view.onlyHere ? `not reached, ${view.onlyHere} only here` : "not reached"
+  if (view.conflicts) return `${view.conflicts} to settle`
+  if (view.onlyHere) return `${view.onlyHere} only here`
+  return view.computers.length || view.state !== "open" ? "all copied" : "nobody joined"
+}
+
+/** `ABCD-2345`, easier to read aloud. */
+export function spokenCode(code: string): string {
+  return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code
 }

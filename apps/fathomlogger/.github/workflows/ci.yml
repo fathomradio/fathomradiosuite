@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: fathomradio/fathom
-          ref: 279dad3da86c2819b12c991ddf267d7c206e35f1
+          ref: 077464ba2187fac4946f0955c777ce6abc1c1dd1
           fetch-depth: 0
           path: .foundation
           token: ${{ secrets.FATHOM_READ_TOKEN }}

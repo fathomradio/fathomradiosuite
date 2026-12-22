@@ -148,7 +148,7 @@ pub struct ShareSetup {
     pub since: String,
 }
 
-fn share_start(text: &str) -> Result<(UtcDate, UtcTime), String> {
+pub(crate) fn share_start(text: &str) -> Result<(UtcDate, UtcTime), String> {
     let bad = |_| format!("{text} is not a UTC date and time");
     let digits: String = text
         .chars()
@@ -241,7 +241,7 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
 }
 
 /// The activation key in `file`. It is read when needed and never kept.
-fn activation_key(file: &Path) -> Result<[u8; 32], String> {
+pub(crate) fn activation_key(file: &Path) -> Result<[u8; 32], String> {
     use std::io::Read;
     let mut data = Vec::new();
     std::fs::File::open(file)
@@ -1915,6 +1915,40 @@ impl Desk {
             computers,
             problems,
         })
+    }
+
+    /// The folder for what this log keeps about live sharing, beside the log.
+    pub fn live_folder(&self) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(".live");
+        name.into()
+    }
+
+    /// Contacts from another computer over the network, as in [`Desk::share`].
+    pub fn take_live(
+        &self,
+        key: &[u8; 32],
+        records: String,
+    ) -> Result<fathomlogger_core::FieldTaken, String> {
+        let _changed = self.writing();
+        self.logbook.take_field(key, records).map_err(err)
+    }
+
+    pub fn live_holding(
+        &self,
+        key: &[u8; 32],
+        since: (UtcDate, UtcTime),
+    ) -> Result<fathomlogger_core::FieldHolding, String> {
+        self.logbook.field_holding(key, since).map_err(err)
+    }
+
+    pub fn live_records(
+        &self,
+        key: &[u8; 32],
+        events: Vec<[u8; 16]>,
+        limit: usize,
+    ) -> Result<String, String> {
+        self.logbook.field_records(key, events, limit).map_err(err)
     }
 
     /// Settle a conflict with the version the operator chose, and show what

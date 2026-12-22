@@ -1,13 +1,15 @@
 # Exchange contacts between field computers
 
 Each computer writes to its own local SQLite logbook. A shared directory
-carries encrypted snapshots. Contacts take part when sharing is on in the
+carries encrypted snapshots, or the computers exchange
+[over a private network](#share-over-a-private-network) through one that
+coordinates. Contacts take part when sharing is on in the
 window, or when they are entered with `field save`.
 Never put a live database, its WAL or the activation key in that directory.
 
 This is a workflow for a trusted team. New contacts, edits, deletions
 and restores all travel. Everyone holding the key can read, add and change
-contacts. It does not identify individual
+contacts. The folder does not identify individual
 devices, enforce a roster or revoke one operator. Use a different key for
 each activation. Use a private directory with restrictive access for keys,
 especially on Windows. Keep a protected backup and share the key separately
@@ -47,6 +49,87 @@ it last wrote. It cannot show a computer that never took part.
 Turning sharing off stops the exchange. It does not remove anything from the
 folder or from the other computers. ADIF files that you import on two computers
 become two contacts when they fall in the shared time, so import on one.
+
+## Share over a private network
+
+One computer coordinates. The others join it once with a code, and from then
+on compare their logs with it every 5 seconds and right after a contact is
+logged or changed. Every contact is saved on the computer that made it first.
+The coordinator only passes copies on, so logging never waits for it and goes
+on without it. No internet connection is used or needed.
+
+It is off until you turn it on. While it is off, the logger listens nowhere on
+the network.
+
+### On the coordinator
+
+1. Open **Shared log** and choose or make the activation key.
+2. Choose **Network: this computer coordinates**, name the computer, and pick
+   the address to listen at. Only one private address is opened, with port
+   7330 unless you type another. Public addresses and "every network" are
+   refused. A firewall on this computer must let that port in.
+3. Turn on **Share this log**, then **Add a computer…**. It shows the address,
+   a code and a fingerprint. The code works once, for 10 minutes, and ends
+   after 5 wrong tries.
+4. When the other computer asks to join, check its name and choose **Accept**.
+   Nothing is exchanged before that.
+
+### On each other computer
+
+1. Open **Shared log**, choose **Network: join a coordinator** and name the
+   computer.
+2. Type the coordinator's address and choose **Find**. Nothing is sent yet.
+3. Compare the fingerprint with the one on the coordinator's screen. If they
+   differ, another computer is answering: stop there.
+4. Type the code and choose **They match, join**.
+
+The activation key comes over the encrypted connection, so no key file has to
+be carried around. Later starts connect again by themselves, and only to the
+same certificate.
+
+### What it shows
+
+| Shown | Means |
+|---|---|
+| 3 only here | No other computer has confirmed that it stored these contacts, since this program started |
+| each on at least two computers | Another computer committed them, and said so afterwards |
+| checked to be the same on all | Every computer that joined was heard from in the last 15 seconds and holds the same contacts, versions and deletions, and no conflict waits |
+| 2 contacts behind | That computer did not have these when it last compared |
+
+The coordinator lists every computer that joined and when it was last heard
+from, and the others see the same list. A computer that is gone for good keeps
+the logs from being called the same until you remove it. One that never joined
+cannot be shown.
+
+### How it stays right
+
+The two sides compare a digest of every contact with all its versions. Where
+they differ they send those contacts whole, history included. There is no queue
+to lose: after a crash, a lost answer or a restored backup, the next comparison
+finds what is missing and repairs it. A contact that arrives twice is stored
+once. A deletion is a version like any other, and a missing contact is never
+taken as a deletion. Competing changes wait for a choice, as with the folder.
+A contact that one side refuses is named and does not hold up the others.
+
+### Who can do what
+
+- A computer that joined can read, add and change contacts of this activation,
+  as with the folder. It cannot reach a radio, a file or a setting: the
+  coordinator has no request for any of these.
+- **Remove** ends a computer's connection at once. It keeps the contacts and the
+  activation key it has. If it must not read a shared folder either, make a new
+  key.
+- Each activation key has its own list of computers. A coordinator started with
+  another key knows none of them.
+- The connection uses TLS 1.3 with a certificate the coordinator makes itself.
+  Computers and certificate are kept beside the log in `LOG.live`, readable
+  only by you. Join codes are not saved.
+- When the coordinator loses its address, sharing closes and stays closed until
+  you turn it off and on: the same address on another network may belong to
+  strangers. The others keep logging and connect again afterwards.
+
+Put the same release on every computer. Tried so far with several logs on one
+computer, not yet with two laptops on a real network.
 
 ## Save while offline
 

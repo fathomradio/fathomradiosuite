@@ -375,6 +375,30 @@ export type ShareView = {
   problems: string[]
 }
 
+/** How this computer shares its log over a private network. */
+export type LiveSetup = { lead: boolean; keyFile: string | null; address: string; label: string; since: string }
+
+/** Where live sharing stands. `onlyHere` contacts were not confirmed by another computer since the program started. */
+export type LiveView = {
+  state: "open" | "closed" | "waiting" | "joining" | "together" | "behind" | "lost" | "removed"
+  problem: string | null
+  address: string
+  /** The coordinator's certificate, for the operators to compare. */
+  fingerprint: string | null
+  lead: string
+  invitation: { code: string; seconds: number } | null
+  asking: { id: string; name: string; from: string }[]
+  computers: { id: string; name: string; behind: number | null; heard: number | null; own: boolean }[]
+  shared: number
+  onlyHere: number
+  conflicts: number
+  verified: boolean
+  /** Goes up when contacts from another computer were saved here. */
+  changes: number
+  /** Where the key that the coordinator sent is kept. */
+  keyFile: string | null
+}
+
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
@@ -411,6 +435,25 @@ export interface Backend {
   sharedContacts(keyFile: string): Promise<SharedLog>
   /** Exchange with the other computers through the shared folder, once. */
   shareLog(setup: ShareSetup): Promise<ShareView>
+  /** Start live sharing in place of what ran. Rejects with the reason it cannot. */
+  liveStart(setup: LiveSetup): Promise<void>
+  liveStop(): Promise<void>
+  /** Null while it is off. */
+  liveView(): Promise<LiveView | null>
+  /** Something was logged: compare now. */
+  liveNudge(): Promise<void>
+  /** Private addresses of this computer. */
+  liveAddresses(): Promise<string[]>
+  /** Open a code for one computer, or close the open one. */
+  liveInvite(open: boolean): Promise<void>
+  liveDecide(id: string, accept: boolean): Promise<void>
+  liveRemove(id: string): Promise<void>
+  /** The fingerprint of whoever answers at an address. Nothing is sent. */
+  liveLook(address: string): Promise<string>
+  /** Send the code to the coordinator with this fingerprint. */
+  liveJoin(join: { address: string; fingerprint: string; code: string; label: string }): Promise<void>
+  /** Leave the joined log. The contacts stay. */
+  liveLeave(): Promise<void>
   /** Make an activation key where the operator chooses. Null when they cancel. */
   newActivationKey(): Promise<string | null>
   pickFolder(): Promise<string | null>
@@ -521,6 +564,17 @@ async function tauriBackend(): Promise<Backend> {
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
     shareLog: (setup) => invoke("share_log", { setup }),
+    liveStart: (setup) => invoke("live_start", { setup }),
+    liveStop: () => invoke("live_stop"),
+    liveView: () => invoke("live_view"),
+    liveNudge: () => invoke("live_nudge"),
+    liveAddresses: () => invoke("live_addresses"),
+    liveInvite: (open) => invoke("live_invite", { open }),
+    liveDecide: (id, accept) => invoke("live_decide", { id, accept }),
+    liveRemove: (id) => invoke("live_remove", { id }),
+    liveLook: (address) => invoke("live_look", { address }),
+    liveJoin: (join) => invoke("live_join", join),
+    liveLeave: () => invoke("live_leave"),
     async newActivationKey() {
       const path = await dialog.save({ defaultPath: "activation.key" })
       if (path) await invoke("new_activation_key", { path })

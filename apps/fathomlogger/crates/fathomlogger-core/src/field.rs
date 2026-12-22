@@ -1,5 +1,7 @@
 //! Competing edits of a contact that several field computers share.
 
+use std::collections::BTreeMap;
+
 use std::collections::BTreeSet;
 
 use crate::qso::{Qso, QsoId};
@@ -66,6 +68,29 @@ pub struct FieldPass {
     pub standing: Vec<FieldStanding>,
     /// A new bundle to leave, when the own one is missing or out of date.
     pub publish: Option<Vec<u8>>,
+}
+
+/// What a log has stored of an activation. Two logs that hold the same are
+/// equal here, whatever their row IDs, counts, order or clocks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldHolding {
+    /// For each shared contact, a digest of all its versions, deletions and
+    /// open conflicts included.
+    pub contacts: BTreeMap<[u8; 16], [u8; 32]>,
+    /// Contacts with competing edits waiting for a choice.
+    pub conflicts: usize,
+}
+
+/// What a log did with contacts sent to it. Told after they were committed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldTaken {
+    pub added: usize,
+    pub updated: usize,
+    /// What the log now has stored of each contact it was sent. Sending one
+    /// again gives the same receipt and stores nothing twice.
+    pub held: Vec<([u8; 16], [u8; 32])>,
+    /// Contacts it would not take, and why. The others still count.
+    pub refused: Vec<([u8; 16], String)>,
 }
 
 /// An ADIF field whose value is not the same on every side.

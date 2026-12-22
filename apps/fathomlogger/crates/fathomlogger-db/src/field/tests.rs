@@ -603,3 +603,115 @@ fn a_restored_backup_takes_back_what_it_had_not_shared_yet() {
     assert_eq!((pass.shared, pass.added, pass.conflicts), (2, 1, 0));
     assert_eq!(backup.contacts().unwrap().len(), 2);
 }
+
+#[test]
+fn receipts_come_from_the_file_and_a_replay_changes_nothing() {
+    let (mut a, mut b) = (log(), log());
+    let start = since("1200");
+    for n in 0..3 {
+        a.insert_qso(&contact(n)).unwrap();
+    }
+    b.insert_qso(&contact(9)).unwrap();
+    let (ours, theirs) = (
+        a.field_holding(&KEY, start).unwrap(),
+        b.field_holding(&KEY, start).unwrap(),
+    );
+    // Asking again reads nothing, and a new contact is still noticed.
+    assert_eq!(a.field_holding(&KEY, start).unwrap(), ours);
+    assert_eq!((ours.contacts.len(), theirs.contacts.len()), (3, 1));
+
+    let events: Vec<EventId> = ours.contacts.keys().copied().collect();
+    let one = a.field_records(&KEY, &events, 1).unwrap();
+    assert_eq!(b.take_field(&KEY, &one).unwrap().added, 1);
+    let all = a.field_records(&KEY, &events, 1 << 20).unwrap();
+    let taken = b.take_field(&KEY, &all).unwrap();
+    assert_eq!((taken.added, taken.refused.len()), (2, 0));
+    let receipts: BTreeMap<_, _> = taken.held.iter().copied().collect();
+    assert_eq!(receipts, ours.contacts);
+    let again = b.take_field(&KEY, &all).unwrap();
+    assert_eq!((again.added, again.updated, again.held), (0, 0, taken.held));
+    assert_eq!(b.contacts().unwrap().len(), 4);
+
+    // An edit changes the digest of that contact alone.
+    let id = a.contacts().unwrap()[0].id.unwrap();
+    a.change_qsos(&[QsoChange::Delete(id)]).unwrap();
+    let after = a.field_holding(&KEY, start).unwrap();
+    let changed = after
+        .contacts
+        .iter()
+        .filter(|(event, sum)| ours.contacts[*event] != **sum);
+    assert_eq!(changed.count(), 1);
+}
+
+#[test]
+fn a_contact_that_cannot_be_taken_does_not_hold_up_the_others() {
+    let (mut a, mut b) = (log(), log());
+    let start = since("0000");
+    for n in 1..4 {
+        a.save_field(&KEY, [n; 16], contact(n)).unwrap();
+    }
+    // This computer has contact 2 in another activation.
+    b.save_field(&[8; 32], [2; 16], contact(2)).unwrap();
+    let events = [[1; 16], [2; 16], [3; 16], [77; 16]];
+    let sent = a.field_records(&KEY, &events, 1 << 20).unwrap();
+    let taken = b.take_field(&KEY, &sent).unwrap();
+    assert_eq!((taken.added, taken.held.len()), (2, 2));
+    assert_eq!(taken.refused.len(), 1);
+    assert_eq!(taken.refused[0].0, [2; 16]);
+    assert_eq!(b.field_holding(&KEY, start).unwrap().contacts.len(), 2);
+
+    // A history with a gap is refused too, and noise changes nothing.
+    edit(&mut a, 3, "corrected");
+    let sent = a.field_records(&KEY, &[[3; 16]], 1 << 20).unwrap();
+    let mut cut: Snapshot = serde_json::from_str(&sent).unwrap();
+    cut.records[0].versions.retain(|v| !v.parents.is_empty());
+    let cut = serde_json::to_string(&cut).unwrap();
+    let taken = b.take_field(&KEY, &cut).unwrap();
+    assert_eq!((taken.held.len(), taken.refused.len()), (0, 1));
+    assert!(b.take_field(&KEY, "{}").is_err());
+    assert_eq!(b.take_field(&KEY, &sent).unwrap().updated, 1);
+}
+
+#[test]
+fn a_full_disk_gives_no_receipt_and_the_same_contacts_fit_later() {
+    let (mut a, mut b) = (log(), log());
+    let mut long = contact(1);
+    long.comment = Some("x".repeat(200_000));
+    a.save_field(&KEY, [1; 16], long).unwrap();
+    let sent = a.field_records(&KEY, &[[1; 16]], 1 << 20).unwrap();
+    let pages: i64 = b
+        .conn
+        .pragma_query_value(None, "page_count", |r| r.get(0))
+        .unwrap();
+    b.conn
+        .pragma_update(None, "max_page_count", pages + 2)
+        .unwrap();
+    assert!(matches!(
+        b.take_field(&KEY, &sent),
+        Err(StoreError::Storage(_))
+    ));
+    assert!(b.contacts().unwrap().is_empty());
+    b.conn
+        .pragma_update(None, "max_page_count", 1_000_000)
+        .unwrap();
+    assert_eq!(b.take_field(&KEY, &sent).unwrap().added, 1);
+}
+
+#[test]
+#[ignore = "prints times: run with --release -- --ignored --nocapture"]
+fn time_a_long_activation() {
+    let mut a = log();
+    for n in 0..5000 {
+        a.insert_qso(&contact(u8::try_from(n % 250).unwrap()))
+            .unwrap();
+    }
+    for what in ["first", "kept"] {
+        let at = std::time::Instant::now();
+        a.field_holding(&KEY, since("0000")).unwrap();
+        println!("{what}: {:?}", at.elapsed());
+    }
+    a.insert_qso(&contact(1)).unwrap();
+    let at = std::time::Instant::now();
+    a.field_holding(&KEY, since("0000")).unwrap();
+    println!("after a contact: {:?}", at.elapsed());
+}
