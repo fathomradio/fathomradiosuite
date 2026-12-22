@@ -34,6 +34,11 @@ call and `operator:K1AMXT` for the person operating. Dates and minutes also
 accept `YYYYMMDD` and `HHMM`. Each filter can appear once. Empty or repeated
 filters return no contacts. The window shows the newest 200 matches.
 
+## Band map
+
+Choose **Band map** in the spot pane to see one band drawn to scale, with the
+radio's dial marked. Selecting a spot there never tunes the radio.
+
 ## Offline map
 
 Choose **Map** to see the current search results and filtered spots. The map

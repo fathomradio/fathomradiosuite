@@ -114,7 +114,7 @@ Listeners, still off until enabled, feeding `Aggregator`.
 
 Acceptance: two sources spotting the same call inside the window collapse to one row, a worked entity is not marked needed, and QSY is a bus event.
 
-Status: the desktop accepts a callsign-only DX cluster feed alongside suite spots. It merges matching reports, filters by band and mode, and sends public spots after review. Verify interoperability with live clusters separately. A selected spot can fill an empty draft without a tuning request. The draft keeps its frequency and mode through retunes until released, saved or cleared. FathomMap displays current contact results and filtered spots offline, with confirmation sources from Awards. Map selection can open a saved contact or start a draft on request. A two-app test with live CW and reconnect remains open. Dedicated RBN, POTA, SOTA and PSK Reporter clients remain open.
+Status: the desktop accepts a callsign-only DX cluster feed alongside suite spots. It merges matching reports, filters by band and mode, and sends public spots after review. The band map draws one band's spots to scale with the radio's dial. Verify interoperability with live clusters separately. A selected spot can fill an empty draft without a tuning request. The draft keeps its frequency and mode through retunes until released, saved or cleared. FathomMap displays current contact results and filtered spots offline, with confirmation sources from Awards. Map selection can open a saved contact or start a draft on request. A two-app test with live CW and reconnect remains open. Dedicated RBN, POTA, SOTA and PSK Reporter clients remain open.
 
 ## Phase 5 — Sync
 

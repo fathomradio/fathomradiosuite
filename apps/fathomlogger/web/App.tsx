@@ -1,5 +1,7 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
+import { BandMap } from "./BandMap.tsx"
+import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
@@ -121,6 +123,7 @@ const STOP_WINDOW_MS = 60_000
 
 const THEME_KEY = "fathomlogger.theme"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
+const SPOT_VIEW_KEY = "fathomlogger.spots.view"
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
 export function App({ backend }: { backend: Backend }) {
@@ -152,7 +155,18 @@ export function App({ backend }: { backend: Backend }) {
   const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
   const [spotBand, setSpotBand] = useState("")
   const [spotMode, setSpotMode] = useState("")
-  const spots = useMemo(() => bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode)), [bus.spots, spotBand, spotMode])
+  const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
+  const dialBand = bandOf(rigDial(bus)?.freqHz)
+  // The band map shows one band. It starts on the radio's and follows it to a new one.
+  useEffect(() => {
+    if (bandMap && dialBand) setSpotBand(dialBand)
+  }, [bandMap, dialBand])
+  const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
+  const spots = useMemo(() => {
+    const shown = bus.spots.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode))
+    // Stepping through spots follows the order on the screen.
+    return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
+  }, [bus.spots, spotBand, spotMode, bandMap, mapOpen, mapBand])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
@@ -548,7 +562,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, bus.spots, spotBand, spotMode, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -798,14 +812,18 @@ export function App({ backend }: { backend: Backend }) {
           {!mapOpen && (bus.spotsOn || bus.cluster) && (
             <div className="flex min-h-0 flex-col border-l border-line">
               <div className="flex flex-wrap items-center gap-2 px-2 py-1">
-                <select aria-label="Spot band" className={FIELD} value={spotBand} onChange={e => setSpotBand(e.target.value)}>
-                  <option value="">All bands</option>
-                  {[...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort().map(b => <option key={b}>{b}</option>)}
+                <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
+                  {!bandMap && <option value="">All bands</option>}
+                  {(bandMap ? Object.keys(BANDS) : [...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort()).map(b => <option key={b}>{b}</option>)}
                 </select>
                 <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => setSpotMode(e.target.value)}>
                   <option value="">All modes</option>
                   {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(Boolean).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
+                <Button variant={bandMap ? "outline" : "ghost"} size="sm" aria-pressed={bandMap} onClick={() => {
+                  localStorage.setItem(SPOT_VIEW_KEY, bandMap ? "list" : "band")
+                  setBandMap(!bandMap)
+                }}>Band map</Button>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
@@ -816,7 +834,9 @@ export function App({ backend }: { backend: Backend }) {
                     setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
                   }}>Post spot…</Button>}
               </div>
-              <SpotPane spots={spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
+              {bandMap
+                ? <BandMap spots={spots} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
+                : <SpotPane spots={spots} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
