@@ -45,7 +45,7 @@ export function BandMap({
   }, [key, zoom])
 
   return (
-    <section aria-label="Band map" className="flex min-h-0 w-[30rem] flex-1 flex-col border-l border-line">
+    <section aria-label="Band map" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-xs text-muted">
         <h2 className="font-medium">{band}</h2>
         <span className="flex-1">{spots.length === 0 ? "No spots on this band" : `${spots.length} ${spots.length === 1 ? "spot" : "spots"}`}</span>

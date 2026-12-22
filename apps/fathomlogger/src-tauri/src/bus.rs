@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
-    mhz_string, utc_from_ms, Activation, Band, Countries, Heard, Mode, UtcDate,
+    mhz_string, utc_from_ms, Activation, Band, Callsign, Countries, Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
@@ -40,13 +40,21 @@ fn place(spot: &mut Spot, countries: Option<&Countries>) {
     spot.cqz = place.and_then(|place| u8::try_from(place.cq).ok());
 }
 
+/// The continent and CQ zone of a spotter's call. Skimmers sign `K1ABC-#`, and nodes add numbers.
+fn spotter_place(spotter: &str, countries: Option<&Countries>) -> Option<(String, Option<u8>)> {
+    let call = spotter.split('-').next()?;
+    let place = countries?.place(&Callsign::parse(call).ok()?)?;
+    Some((place.continent, u8::try_from(place.cq).ok()))
+}
+
 /// How long to wait before trying an absent or dropped station again.
 const RETRY: Duration = Duration::from_secs(2);
 /// How often to ask the station who is connected.
 const DIAGNOSTICS_EVERY: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(250);
-/// A spot leaves the list this long after it was last heard.
-pub const SPOT_WINDOW_MS: i64 = 30 * 60_000;
+/// A spot leaves the list this long after it was last heard. The page can
+/// show fewer minutes, never more.
+pub const SPOT_WINDOW_MS: i64 = 60 * 60_000;
 /// Two spots of one call this close together are one row.
 const SPOT_TOLERANCE_HZ: u64 = 1_000;
 /// Rows shown, newest first.
@@ -137,6 +145,9 @@ pub struct SpotRow {
     pub entity: Option<String>,
     pub continent: Option<String>,
     pub cq_zone: Option<u8>,
+    /// Where the reporter's call is, from the same file.
+    pub reporter_continent: Option<String>,
+    pub reporter_zone: Option<u8>,
     /// The parks and summit the station says it is at.
     pub activations: Vec<ActivationRow>,
 }
@@ -451,6 +462,8 @@ impl Bus {
                         entity: None,
                         continent: None,
                         cq_zone: None,
+                        reporter_continent: None,
+                        reporter_zone: None,
                         activations: self.activation_rows(
                             &Activation::in_comment(&request.note),
                             heard.call.as_str(),
@@ -581,33 +594,38 @@ impl Bus {
             .spots
             .spots()
             .iter()
-            .map(|row| SpotRow {
-                grid: row.spot.grid.as_ref().map(|g| g.as_str().to_string()),
-                call: row.spot.call.as_str().to_string(),
-                freq_hz: row.spot.freq_hz,
-                mhz: mhz_string(row.spot.freq_hz),
-                band: Band::from_hz(row.spot.freq_hz).map(|b| b.as_adif().to_string()),
-                mode: row
-                    .spot
-                    .mode
-                    .as_ref()
-                    .map_or(String::new(), |m| m.as_adif().to_string()),
-                sources: row.sources.iter().map(|s| source_name(*s).into()).collect(),
-                reporter: row.spot.spotter.clone(),
-                comment: row.spot.comment.clone(),
-                heard_ms: row.spot.spotted_at_ms,
-                dupe: false,
-                needs: row.needs.iter().map(|n| n.to_string()).collect(),
-                entity: row.spot.entity.clone(),
-                continent: row.spot.continent.clone(),
-                cq_zone: row.spot.cqz,
-                activations: self.activation_rows(
-                    &row.spot.activations,
-                    row.spot.call.as_str(),
-                    row.spot.freq_hz,
-                    row.spot.mode.as_ref(),
-                    self.day,
-                ),
+            .map(|row| {
+                let spotter = spotter_place(&row.spot.spotter, self.countries.as_deref());
+                SpotRow {
+                    grid: row.spot.grid.as_ref().map(|g| g.as_str().to_string()),
+                    call: row.spot.call.as_str().to_string(),
+                    freq_hz: row.spot.freq_hz,
+                    mhz: mhz_string(row.spot.freq_hz),
+                    band: Band::from_hz(row.spot.freq_hz).map(|b| b.as_adif().to_string()),
+                    mode: row
+                        .spot
+                        .mode
+                        .as_ref()
+                        .map_or(String::new(), |m| m.as_adif().to_string()),
+                    sources: row.sources.iter().map(|s| source_name(*s).into()).collect(),
+                    reporter: row.spot.spotter.clone(),
+                    comment: row.spot.comment.clone(),
+                    heard_ms: row.spot.spotted_at_ms,
+                    dupe: false,
+                    needs: row.needs.iter().map(|n| n.to_string()).collect(),
+                    entity: row.spot.entity.clone(),
+                    continent: row.spot.continent.clone(),
+                    cq_zone: row.spot.cqz,
+                    reporter_zone: spotter.as_ref().and_then(|place| place.1),
+                    reporter_continent: spotter.map(|place| place.0),
+                    activations: self.activation_rows(
+                        &row.spot.activations,
+                        row.spot.call.as_str(),
+                        row.spot.freq_hz,
+                        row.spot.mode.as_ref(),
+                        self.day,
+                    ),
+                }
             })
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.heard_ms));
@@ -945,7 +963,7 @@ mod tests {
             bus.take_in(
                 Spot {
                     source: SpotSource::TelnetDxCluster,
-                    spotter: "N0CALL".into(),
+                    spotter: "VE3/N0CALL-#".into(),
                     call: fathomlogger_core::Callsign::parse(call).unwrap(),
                     freq_hz: hz,
                     mode: None,
@@ -972,6 +990,9 @@ mod tests {
         // The file reaches spots already in the list, and later ones.
         assert!(bus.set_countries(Some(countries), 1_000));
         assert_eq!(needs(&bus, "K1ABC"), ["new entity", "new zone"]);
+        let row = &bus.view().spots[0];
+        assert_eq!(row.reporter_continent.as_deref(), Some("NA"));
+        assert_eq!((row.cq_zone, row.reporter_zone), (Some(5), Some(4)));
         hear(&mut bus, "VE/N0CALL", 14_030_000);
         hear(&mut bus, "K1AMXT/MM", 14_035_000);
         let mut worked = WorkedSet::default();

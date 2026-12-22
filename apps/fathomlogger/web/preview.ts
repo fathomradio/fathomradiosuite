@@ -27,7 +27,7 @@ import type {
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
 import { queuedNote, SYNC_TARGETS } from "./sync.ts"
-import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
+import { modeGroup as groupOf, NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
 import { formatFrequency, parseFrequency } from "./entry.ts"
 
@@ -57,8 +57,7 @@ function band(hz: number | null): string | null {
 
 /** The award mode group, as the logbook groups modes. */
 function modeGroup(r: Row): string {
-  if (r.mode === "CW") return "CW"
-  return ["SSB", "USB", "LSB", "AM", "FM", "DIGITALVOICE"].includes(r.mode) ? "Phone" : "Digital"
+  return groupOf(r.mode) || "Digital"
 }
 
 /**

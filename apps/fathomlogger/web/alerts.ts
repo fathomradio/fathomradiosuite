@@ -2,6 +2,7 @@
 // spot list shows, so an ignored station never alerts. An alert changes
 // nothing: it does not select, draft, tune or log.
 
+import { modeGroup } from "./bus.ts"
 import type { RosterRow } from "./rules.ts"
 
 export const ALERT_KINDS = [
@@ -12,9 +13,18 @@ export const ALERT_KINDS = [
 ] as const
 export type AlertKind = (typeof ALERT_KINDS)[number][0]
 
+export const ALERT_WHERE = [
+  ["all", "every band"],
+  ["band", "the radio's band"],
+  ["bandMode", "the radio's band and kind of mode"],
+] as const
+export type AlertWhere = (typeof ALERT_WHERE)[number][0]
+
 export type AlertSettings = {
   on: boolean
   kinds: AlertKind[]
+  /** Which spots count, by the radio. Without one, all do. */
+  where: AlertWhere
   sound: boolean
   speak: boolean
   /** 0 to 1. */
@@ -23,7 +33,7 @@ export type AlertSettings = {
   again: number
 }
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], sound: true, speak: false, volume: 0.5, again: 0 }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], where: "all", sound: true, speak: false, volume: 0.5, again: 0 }
 
 const ALERTS_KEY = "fathomlogger.spots.alerts"
 
@@ -35,6 +45,7 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
     return {
       on: saved?.on === true,
       kinds: Array.isArray(saved?.kinds) ? ALERT_KINDS.map(([k]) => k).filter((k) => saved.kinds!.includes(k)) : NO_ALERTS.kinds,
+      where: ALERT_WHERE.find(([w]) => w === saved?.where)?.[0] ?? "all",
       sound: saved?.sound !== false,
       speak: saved?.speak === true,
       volume: number(saved?.volume, 0, 1, NO_ALERTS.volume),
@@ -63,7 +74,7 @@ const everNew = (need: string) => need.startsWith("new ") && !need.includes(" on
 
 /** The most important reason to alert for a spot, or null. */
 export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
-  if (s.dupe) return null
+  if (s.dupe || s.mine) return null
   const make = (kind: AlertKind, why: string): Alert => ({ kind, call: s.call, band: s.band ?? "", mode: s.mode, mhz: s.mhz, why })
   const ever = s.needs.filter(everNew)
   const active = s.activations.filter((a) => a.reference && a.status !== "today")
@@ -85,12 +96,18 @@ export type Notice = { id: number; at: string; text: string }
 
 const rank = (kind: AlertKind) => ["ever", "watched", "needed", "activations"].indexOf(kind)
 
+/** The radio's band and mode, when they are known. */
+export type Dial = { band: string; mode: string } | null
+
+const inPlace = (s: RosterRow, where: AlertWhere, dial: Dial) =>
+  where === "all" || !dial || (s.band === dial.band && (where === "band" || !s.mode || modeGroup(s.mode) === modeGroup(dial.mode)))
+
 /** The alerts due now, the most important first. Notes them in `fired`. */
-export function newAlerts(rows: RosterRow[], settings: AlertSettings, fired: Fired, now: number): Alert[] {
+export function newAlerts(rows: RosterRow[], settings: AlertSettings, fired: Fired, now: number, dial: Dial = null): Alert[] {
   if (!settings.on) return []
   const due: Alert[] = []
   for (const s of rows) {
-    const alert = alertFor(s, settings.kinds)
+    const alert = inPlace(s, settings.where, dial) ? alertFor(s, settings.kinds) : null
     if (!alert) continue
     const last = fired.get(keyOf(s))
     // A station that turns out to matter more alerts again.

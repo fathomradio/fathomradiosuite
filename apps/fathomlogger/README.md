@@ -89,16 +89,19 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 
 **Rules…** above the spot list sets what it marks and hides.
 
+- **Show** sets how long a spot stays, up to an hour, and hides beacons or spots
+  of your own call.
 - **Hunt** picks what counts as needed: entities, states, grids, zones, islands,
   parks or summits, over the whole log, by band, by mode group or both, until
   worked or until confirmed. The badge says why, such as `new grid on 20M`.
 - **Watch** marks stations by call, park or summit, grid, entity, spotter or
   comment. Give a watch a name and a last day if you like.
-- **Ignore** hides a call, entity, zone, grid or spotter. The count of hidden
-  spots stays visible.
+- **Ignore** hides a call, entity, zone, grid or spotter, or every spotter on a
+  continent or in a CQ zone. The count of hidden spots stays visible.
 
 Select a spot first to watch or ignore it with one click. Rules stay on this
-computer and never change the log.
+computer and never change the log. **Follow radio** above the list keeps it to
+the radio's band and kind of mode.
 
 ## Alerts
 
@@ -111,8 +114,9 @@ Alerts are off until you turn them on.
   there where the computer has a voice of its own. Online voices are never used.
 - A station alerts once on each band and mode, or again after a time you set.
   **Reset** lets every station alert again.
+- Alerts can cover every band, the radio's band, or its band and kind of mode.
 
-Ignored and already worked stations never alert. An alert never tunes the radio
+Ignored and already worked stations and your own call never alert. An alert never tunes the radio
 or changes the entry line.
 
 ## Band map

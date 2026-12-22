@@ -229,7 +229,7 @@ A new spot matches an existing row when the call is the same, the frequencies ar
 
 ### Heard stations
 
-The spot list lasts 30 minutes. When the operator turns on **Keep spotted stations**, `Desk::keep_heard` also stores each report in the `heard` table (schema 010).
+The spot list lasts up to 60 minutes. The page shows the last 30 unless the operator chooses otherwise. When the operator turns on **Keep spotted stations**, `Desk::keep_heard` also stores each report in the `heard` table (schema 010).
 
 - One row is one stay. A report joins a row with the same source, receiver and call, within 1 kHz and 10 minutes. It moves the start or the end, so a replay changes nothing.
 - Rows go 90 days after they were last heard, or when the operator deletes what a search finds.
@@ -371,7 +371,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 - Stores each `qso_logged` through `Desk::ingest`, the same `ingest` and source keys as `fathomlogger listen`, so a replay or a contact also stored by `listen` leaves one record. The page hears `logged` and refreshes the log.
 - Sends `diagnostics_request` every 5 s, when the station speaks API 1.1, and shows the other clients in `StationReport::clients` as the top bar's peer dots. The station does not relay other clients' hellos, so this is how the window learns who is there.
 - Takes the dial from `rig_state` and staleness from `cat_health`. When a radio is open (`radio` is not `none`) and the reading is not stale, the entry line's frequency and mode come from it and become read-only; its owner gets the amber ring.
-- Puts `spot` events into an `Aggregator` as `SpotSource::Suite`, only while the operator has turned bus spots on in the drawer (off by default, remembered in the page). Rows older than 30 minutes go; each row is marked a dupe by the entry line's rule.
+- Puts `spot` events into an `Aggregator` as `SpotSource::Suite`, only while the operator has turned bus spots on in the drawer (off by default, remembered in the page). Rows older than 60 minutes go; each row is marked a dupe by the entry line's rule.
 - Sends `qsy` for Ctrl+Enter on a spot, only when a radio is open. With none, the page copies the call, frequency and mode into the entry line and nothing is sent.
 - Sends `message_request` for F1 to F8, only when the station speaks API 1.7. The page fills the CW template from the entry line, or names a recording for phone; `send_message` checks it with `MessageRequest::problem` and refuses with no station or an older one, so nothing waits to go out later. A request that has waited in the link's channel for more than 2 s, such as across a reconnect, is dropped, never sent late. Esc within a minute of a message sends `message_stop` for every message the logger asked for. The station relays both; the app that sends for the station owner decides whether to key, under its own lease.
 

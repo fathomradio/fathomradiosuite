@@ -87,3 +87,16 @@ test("settings survive a restart and are off unless saved on", () => {
   saved = "{"
   assert.deepEqual(readAlerts(store), NO_ALERTS)
 })
+
+test("alerts can keep to the radio's band and kind of mode", () => {
+  const rows = [row({ watched: ["A"] }), row({ call: "K1ABD", mode: "SSB", watched: ["A"] }), row({ call: "N0CALL", band: "40M", watched: ["A"] }), row({ call: "W1AMXT", mode: "", watched: ["A"] })]
+  const heard = (where: AlertSettings["where"], dial: { band: string; mode: string } | null) =>
+    newAlerts(rows, on({ where }), new Map(), 1000, dial).map((a) => a.call)
+  const dial = { band: "20M", mode: "Phone" }
+  assert.equal(heard("all", dial).length, 4)
+  assert.deepEqual(heard("band", dial), ["K1ABC", "K1ABD", "W1AMXT"])
+  // A spot that does not say its mode may be the one.
+  assert.deepEqual(heard("bandMode", dial), ["K1ABD", "W1AMXT"])
+  assert.equal(heard("bandMode", null).length, 4)
+  assert.deepEqual(newAlerts([row({ watched: ["A"], mine: true })], on(), new Map(), 1000), [])
+})

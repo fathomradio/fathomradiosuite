@@ -1,7 +1,7 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
-import { ALERT_KINDS, canSpeak, playAlert, speakAlert, type AlertSettings, type Notice } from "./alerts.ts"
+import { ALERT_KINDS, ALERT_WHERE, canSpeak, playAlert, speakAlert, type AlertSettings, type AlertWhere, type Notice } from "./alerts.ts"
 
 /** When to say that a spot is worth working. Every change applies at once. */
 export function AlertsPanel({ settings, last, field, onChange, onReset }: {
@@ -45,6 +45,12 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
           </div>
         ))}
       </section>
+      <label>
+        On{" "}
+        <select className={field} value={settings.where} onChange={(e) => onChange({ ...settings, where: e.target.value as AlertWhere })}>
+          {ALERT_WHERE.map(([where, label]) => <option key={where} value={where}>{label}</option>)}
+        </select>
+      </label>
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={settings.sound} onChange={(e) => onChange({ ...settings, sound: e.target.checked })} />
@@ -79,7 +85,7 @@ export function AlertsPanel({ settings, last, field, onChange, onReset }: {
       </div>
       <p role="status" className="min-h-4 text-xs text-muted">{said}</p>
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
-      <p className="text-xs text-muted">Alerts cover every band, whatever the spot list shows. Ignored stations and stations already worked never alert. A station counts apart on each band and mode.</p>
+      <p className="text-xs text-muted">Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
     </div>
   )
 }

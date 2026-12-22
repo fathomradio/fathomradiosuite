@@ -87,7 +87,7 @@ import { alertText, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, sp
 import { RulesPanel } from "./RulesPanel.tsx"
 import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
 import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
-import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
   spotDraft,
@@ -151,6 +151,8 @@ const STOP_WINDOW_MS = 60_000
 const THEME_KEY = "fathomlogger.theme"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
+const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
+const MODE_GROUPS = ["CW", "Phone", "Digital"]
 const SPOT_VIEW_KEY = "fathomlogger.spots.view"
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
@@ -189,7 +191,9 @@ export function App({ backend }: { backend: Backend }) {
   const [spotShow, setSpotShow] = useState<Show>("all")
   const [rules, setRules] = useState(() => readRules(localStorage))
   const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | null>(null)
-  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today()), [rules, bus.spots, line.call])
+  // Old spots go even when no new one arrives.
+  const minuteNow = clock.slice(0, 5)
+  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today(), info?.profile?.call, Date.now()), [rules, bus.spots, line.call, info, minuteNow])
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)
@@ -203,9 +207,17 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (bandMap && dialBand) setSpotBand(dialBand)
   }, [bandMap, dialBand])
+  const dialMode = modeGroup(rigDial(bus)?.mode ?? "")
+  const [follow, setFollow] = useState(() => localStorage.getItem(SPOT_FOLLOW_KEY) === "on")
+  // A lost radio leaves the list as it is.
+  useEffect(() => {
+    if (!follow) return
+    if (dialBand) setSpotBand(dialBand)
+    if (dialMode) setSpotMode(dialMode)
+  }, [follow, dialBand, dialMode])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
   const spots = useMemo(() => {
-    const shown = roster.rows.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode) && shows(spotShow, s))
+    const shown = roster.rows.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
   }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
@@ -375,7 +387,7 @@ export function App({ backend }: { backend: Backend }) {
 
   useEffect(() => {
     const now = Date.now()
-    const due = newAlerts(roster.rows, alerts, fired.current, now)
+    const due = newAlerts(roster.rows, alerts, fired.current, now, dialBand ? { band: dialBand, mode: dialMode } : null)
       .filter((a) => a.call !== line.call.trim().toUpperCase())
     if (!due.length || now < quietUntil.current) return
     const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due) }
@@ -387,7 +399,7 @@ export function App({ backend }: { backend: Backend }) {
         .catch((e) => setStatus(String(e)))
     }
     if (alerts.speak && !speakAlert(spokenText(due), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
-  }, [roster, alerts, line.call])
+  }, [roster, alerts, line.call, dialBand, dialMode])
 
   // Alerts for the band just left are out of date. Losing the dial is not a
   // band change.
@@ -1071,7 +1083,7 @@ export function App({ backend }: { backend: Backend }) {
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
           ) : <LogTable rows={rows} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster) && (
-            <div className="flex min-h-0 flex-col border-l border-line">
+            <div className="flex min-h-0 w-[38rem] max-w-[60%] shrink-0 flex-col border-l border-line">
               <div className="flex flex-wrap items-center gap-2 px-2 py-1">
                 <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
                   {!bandMap && <option value="">All bands</option>}
@@ -1079,11 +1091,16 @@ export function App({ backend }: { backend: Backend }) {
                 </select>
                 <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => setSpotMode(e.target.value)}>
                   <option value="">All modes</option>
-                  {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(Boolean).sort().map(m => <option key={m}>{m}</option>)}
+                  {MODE_GROUPS.map(m => <option key={m}>{m}</option>)}
+                  {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(m => m && !MODE_GROUPS.includes(m)).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
                 <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => setSpotShow(e.target.value as Show)}>
                   {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
+                <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the radio's band and kind of mode" onClick={() => {
+                  localStorage.setItem(SPOT_FOLLOW_KEY, follow ? "off" : "on")
+                  setFollow(!follow)
+                }}>Follow radio</Button>
                 <Button variant={bandMap ? "outline" : "ghost"} size="sm" aria-pressed={bandMap} onClick={() => {
                   localStorage.setItem(SPOT_VIEW_KEY, bandMap ? "list" : "band")
                   setBandMap(!bandMap)
@@ -1103,7 +1120,7 @@ export function App({ backend }: { backend: Backend }) {
               </div>
               {bandMap
                 ? <BandMap spots={spots} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
-                : <SpotPane spots={spots} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+                : <SpotPane spots={spots} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
@@ -1672,12 +1689,15 @@ const today = () => new Date().toISOString().slice(0, 10)
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
 function SpotPane({
   spots,
+  heard,
   myRef,
   selected,
   onSelect,
   onQsy,
 }: {
   spots: RosterRow[]
+  /** Whether there are any before the filters. */
+  heard: boolean
   /** This station's own park or summit. */
   myRef: string
   selected: number
@@ -1685,16 +1705,16 @@ function SpotPane({
   onQsy: (spot: SpotRow) => void
 }) {
   return (
-    <section aria-label="Spots" className="flex w-[38rem] max-w-full min-h-0 flex-col border-l border-line">
+    <section aria-label="Spots" className="flex min-h-0 flex-1 flex-col">
       <h2 className="border-b border-line px-2 py-1 text-xs font-medium text-muted">Spots</h2>
       {spots.length === 0 ? (
-        <p className="px-3 py-6 text-sm text-muted">No spots yet.</p>
+        <p className="px-3 py-6 text-sm text-muted">{heard ? "No spot matches the filters and rules." : "No spots yet."}</p>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <table role="grid" aria-label="Spot list" className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
               <tr>
-                {["Call", "MHz", "Mode", "Needed", "Park or summit", "Source", "Comment"].map((h) => (
+                {["Call", "MHz", "Mode", "Needed", "Park or summit", "Heard by", "Comment"].map((h) => (
                   <th key={h} scope="col" className="px-2 py-1 font-medium">
                     {h}
                   </th>
@@ -1710,7 +1730,9 @@ function SpotPane({
                   onDoubleClick={() => onQsy(s)}
                   className={cn("border-t border-line", i === selected && "bg-wash", s.dupe && "text-muted")}
                 >
-                  <td className={cn("px-2 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}</td>
+                  <td className={cn("px-2 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}
+                    {s.entity && <div className="font-sans text-xs font-normal text-muted">{s.entity}</div>}
+                  </td>
                   <td className="px-2 py-1 font-mono">{s.mhz}</td>
                   <td className="px-2 py-1 font-mono">{s.mode}</td>
                   <td className="px-2 py-1 text-xs">
@@ -1733,8 +1755,9 @@ function SpotPane({
                     ))}
                     {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
                   </td>
-                  <td className="px-2 py-1 text-xs" title={`Heard by ${s.reporter}`}>
-                    {s.sources.join(" ")}
+                  <td className="px-2 py-1 text-xs" title={[s.reporterContinent, s.reporterZone && `CQ zone ${s.reporterZone}`].filter(Boolean).join(", ") || undefined}>
+                    <span className="font-mono">{s.reporter}</span>
+                    <div className="text-muted">{s.sources.join(" ")}</div>
                   </td>
                   <td className="px-2 py-1">{s.comment}</td>
                 </tr>

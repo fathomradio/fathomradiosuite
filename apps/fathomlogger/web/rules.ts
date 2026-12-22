@@ -55,15 +55,31 @@ export const IGNORE_FIELDS = [
   ["zone", "CQ zone"],
   ["grid", "Grid"],
   ["spotter", "Spotter"],
+  ["spotterContinent", "Spotter's continent"],
+  ["spotterZone", "Spotter's CQ zone"],
 ] as const
 export type Ignore = { field: (typeof IGNORE_FIELDS)[number][0]; text: string }
 
-export type Rules = { hunt: Hunt; watch: Watch[]; ignore: Ignore[] }
+export const SPOT_MINUTES = [1, 5, 10, 15, 30, 45, 60] as const
+
+export type Rules = {
+  hunt: Hunt
+  watch: Watch[]
+  ignore: Ignore[]
+  /** Leave out spots of the operator's own call. */
+  hideOwn: boolean
+  hideBeacons: boolean
+  /** How long a spot stays after it was last heard. */
+  minutes: number
+}
 
 export const NO_RULES: Rules = {
   hunt: { scope: "log", confirmed: false, kinds: HUNT_KINDS.map(([k]) => k) },
   watch: [],
   ignore: [],
+  hideOwn: false,
+  hideBeacons: false,
+  minutes: 30,
 }
 
 const RULES_KEY = "fathomlogger.spots.rules"
@@ -86,6 +102,9 @@ export function readRules(store: Pick<Storage, "getItem">): Rules {
         .map((w) => ({ ...w, name: String(w.name ?? ""), until: w.until ?? "", on: w.on !== false }))
         .filter((w) => has(WATCH_FIELDS, w.field) && has(WATCH_HOW, w.how) && day(w.until) && !watchProblem(w)),
       ignore: list<Ignore>(saved?.ignore).filter((i) => has(IGNORE_FIELDS, i.field) && i.text.trim()),
+      hideOwn: saved?.hideOwn === true,
+      hideBeacons: saved?.hideBeacons === true,
+      minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
     }
   } catch {
     return NO_RULES
@@ -114,6 +133,8 @@ function values(field: Watch["field"] | Ignore["field"], s: SpotRow): string[] {
   switch (field) {
     case "call": return [s.call]
     case "spotter": return [s.reporter]
+    case "spotterContinent": return s.reporterContinent ? [s.reporterContinent] : []
+    case "spotterZone": return s.reporterZone ? [String(s.reporterZone)] : []
     case "comment": return [s.comment]
     case "grid": return s.grid ? [s.grid] : []
     case "entity": return s.entity ? [s.entity] : []
@@ -149,28 +170,41 @@ export function ignoreMatches(i: Ignore, s: SpotRow): boolean {
     || (i.field === "grid" && v.toUpperCase().startsWith(i.text.trim().toUpperCase())))
 }
 
+/** A beacon, by its call or by what the spotter wrote. */
+export const isBeacon = (s: Pick<SpotRow, "call" | "comment">) => /\/B$/i.test(s.call) || /\b(beacon|bcn|ncdxf)\b/i.test(s.comment)
+
+/** The same station with or without `/P` and the like. */
+const ownCall = (call: string, own: string) => own.trim() !== "" && call.toUpperCase().split("/").includes(own.trim().toUpperCase())
+
 /** How a watch reads in the list. */
 export function watchLabel(w: Watch): string {
   return w.name.trim() || w.text.trim()
 }
 
-export type RosterRow = SpotRow & { watched: string[] }
+/** `mine` is a spot of the operator's own call. */
+export type RosterRow = SpotRow & { watched: string[]; mine?: boolean }
 
 /**
  * The spots after the rules, each with the watches it matches, and how many
  * were hidden. A watch shows a station that an entity, zone, grid or spotter
  * rule would hide, but not one ignored by its own call. The station being
- * worked is always shown.
+ * worked is always shown, except that an old spot of it goes like any other.
  */
-export function applyRules(rules: Rules, spots: SpotRow[], working: string, today: string): { rows: RosterRow[]; hidden: number } {
+export function applyRules(
+  rules: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0,
+): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
-  for (const s of spots) {
+  const oldest = now - rules.minutes * 60_000
+  const recent = spots.filter((s) => s.heardMs >= oldest)
+  for (const s of recent) {
     const watched = rules.watch.filter((w) => watchMatches(w, s, today)).map(watchLabel)
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
-    const hide = matching.some((i) => i.field === "call") || (matching.length > 0 && watched.length === 0)
-    if (!hide || same(s.call, working)) rows.push({ ...s, watched })
+    const mine = ownCall(s.call, own)
+    const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s))) && watched.length === 0)
+    if (!hide || same(s.call, working)) rows.push({ ...s, watched, ...(mine && { mine }) })
   }
-  return { rows, hidden: spots.length - rows.length }
+  return { rows, hidden: recent.length - rows.length }
 }
 
 /** The ignore rules one click away for a spot. */
@@ -182,6 +216,8 @@ export function ignoreChoices(s: SpotRow): Ignore[] {
     ...one("zone", s.cqZone ? String(s.cqZone) : null),
     ...one("grid", s.grid?.slice(0, 4)),
     ...one("spotter", plainSpotter(s.reporter)),
+    ...one("spotterContinent", s.reporterContinent),
+    ...one("spotterZone", s.reporterZone ? String(s.reporterZone) : null),
   ]
 }
 

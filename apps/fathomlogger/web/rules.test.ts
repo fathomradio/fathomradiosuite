@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }] }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, minutes: 5 }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
-  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7] })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, watch: [watch({})], ignore: [] })
+  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, minutes: 30 })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -73,4 +73,27 @@ test("one click ignores what a spot shows, once", () => {
   assert.deepEqual(choices.map((i) => `${i.field} ${i.text}`), ["call K1ABC", "entity United States", "zone 5", "grid FN31", "spotter W1AMXY"])
   const once = addIgnore(NO_RULES, choices[0])
   assert.equal(addIgnore(once, { field: "call", text: "k1abc" }), once)
+})
+
+test("own spots, beacons and old spots can go", () => {
+  const spots = [spot({ heardMs: 600_000 }), spot({ call: "N0CALL/P", heardMs: 600_000 }), spot({ call: "K1ABD/B", heardMs: 600_000 }), spot({ call: "W1AMXT", comment: "Beacon", heardMs: 600_000 })]
+  const show = (over: Partial<Rules>, now = 600_000, working = "") => {
+    const { rows, hidden } = applyRules({ ...NO_RULES, ...over }, spots, working, TODAY, "N0CALL", now)
+    return [rows.map((r) => r.call).join(" "), hidden]
+  }
+  assert.deepEqual(show({}), ["K1ABC N0CALL/P K1ABD/B W1AMXT", 0])
+  assert.deepEqual(show({ hideOwn: true, hideBeacons: true }), ["K1ABC", 3])
+  assert.deepEqual(show({ hideBeacons: true, watch: [watch({ text: "W1AMXT" })] }), ["K1ABC N0CALL/P W1AMXT", 1])
+  // An old spot is not counted as ignored.
+  assert.deepEqual(show({ minutes: 5 }, 900_000), ["K1ABC N0CALL/P K1ABD/B W1AMXT", 0])
+  assert.deepEqual(show({ minutes: 5 }, 900_001), ["", 0])
+  assert.deepEqual(applyRules(NO_RULES, spots, "", TODAY, "N0CALL").rows.map((r) => r.mine ?? false), [false, true, false, false])
+})
+
+test("a spotter's region can be ignored", () => {
+  const far = spot({ call: "K1ABD", reporterContinent: "EU", reporterZone: 14 })
+  const left = (ignore: Rules["ignore"]) => applyRules({ ...NO_RULES, ignore }, [spot(), far], "", TODAY).rows.map((r) => r.call)
+  assert.deepEqual(left([{ field: "spotterContinent", text: "eu" }]), ["K1ABC"])
+  assert.deepEqual(left([{ field: "spotterZone", text: "14" }]), ["K1ABC"])
+  assert.deepEqual(ignoreChoices(far).slice(-2).map((i) => i.text), ["EU", "14"])
 })

@@ -24,6 +24,8 @@ export type SpotRow = {
   entity?: string | null
   continent?: string | null
   cqZone?: number | null
+  reporterContinent?: string | null
+  reporterZone?: number | null
   /** The parks and summit the station says it is at. */
   activations: Activation[]
 }
@@ -86,6 +88,16 @@ export function dotLabel(label: string, state: DotState): string {
 export function rigDial(view: BusView): { freqHz: number; mode: string } | null {
   if (!view.connected || !view.rig || view.rig.stale || view.rig.freqHz <= 0) return null
   return { freqHz: view.rig.freqHz, mode: view.rig.mode.trim().toUpperCase() }
+}
+
+const PHONE = ["PHONE", "SSB", "USB", "LSB", "AM", "FM", "WFM", "DIGITALVOICE"]
+
+/** The group a mode counts in, or empty when it is not known. `CW-U` and `USB-D` are how some radios say it. */
+export function modeGroup(mode: string): "CW" | "Phone" | "Digital" | "" {
+  const name = mode.trim().toUpperCase()
+  if (!name) return ""
+  if (/^CW/.test(name)) return "CW"
+  return PHONE.includes(name) ? "Phone" : "Digital"
 }
 
 /** Move the selected spot by `step`, staying in the list. -1 means none selected. */
