@@ -196,7 +196,7 @@ fn queued_audio_is_spotted_on_the_dial_it_was_heard_on() {
                 }],
                 dropped: 0,
             };
-            decode_live(&state, &queue, &mut monitor, one, false);
+            decode_live(&state, &queue, &mut monitor, one, false, None);
         }
     }
     let lines = state.spot_history.lock().lines();
@@ -219,6 +219,14 @@ fn test_state() -> Arc<AppState> {
 }
 
 fn test_state_auth(auth_required: bool, api_token: Option<String>) -> Arc<AppState> {
+    test_state_with(auth_required, api_token, &[])
+}
+
+fn test_state_with(
+    auth_required: bool,
+    api_token: Option<String>,
+    bands: &[String],
+) -> Arc<AppState> {
     let (spots, _) = broadcast::channel(16);
     let (live, _) = broadcast::channel(16);
     let dial = Arc::new(Mutex::new(7000.0));
@@ -286,6 +294,9 @@ fn test_state_auth(auth_required: bool, api_token: Option<String>) -> Arc<AppSta
         last_sample_ms: AtomicU64::new(0),
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
+        bands: band_links(&fathom_server::iq_stream::BandSpec::parse_all(bands).unwrap()),
+        bands_sent: Mutex::new(SentSpots::default()),
+        bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
         psk: fathomcw_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
         station: fathom_server::station::StationSpots::start("127.0.0.1:9".parse().unwrap()),
@@ -690,7 +701,7 @@ async fn iq_balance_is_set_while_running_and_reported() {
         for (i, q) in i.chunks(24_000).zip(q.chunks(24_000)) {
             queue.push_iq(heard_now(state, true), i, q);
             let taken = queue.take(Duration::from_millis(10)).expect("queued I/Q");
-            decode_live(state, &queue, &mut monitor, taken, true);
+            decode_live(state, &queue, &mut monitor, taken, true, None);
         }
     };
     feed(&state);
@@ -953,4 +964,193 @@ fn logger_qsy_dial_matches_click_to_tune_on_a_radio() {
     assert_eq!(skimmer_qsy_dial(&state, 14_025_000.0, true), 14_024_400.0);
     *state.tune.lock() = tune_from_flags(600.0, "cw", "carrier", None).unwrap();
     assert_eq!(skimmer_qsy_dial(&state, 14_025_000.0, true), 14_025_000.0);
+}
+
+/// Plays stations into a stream, one after another, faster than real time.
+struct Radio {
+    server: fathom_stream::StreamServer,
+    epoch: u64,
+    sent: u64,
+}
+
+impl Radio {
+    const RATE: u32 = 48_000;
+
+    fn start(addr: &str) -> Self {
+        let offer = fathom_stream::StreamOffer::new(fathom_stream::Payload::Iq, Self::RATE);
+        // The port may still be closing after a restart.
+        let server = (0..50)
+            .find_map(|_| {
+                let server =
+                    fathom_stream::StreamServer::bind(addr.parse().unwrap(), vec![offer.clone()]);
+                if server.is_err() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                server.ok()
+            })
+            .expect("a free port");
+        Self {
+            server,
+            epoch: 0,
+            sent: 0,
+        }
+    }
+
+    fn play(&mut self, center_khz: f64, call: &str, khz: f64) {
+        self.epoch += 1;
+        let text = format!("CQ TEST {call} {call} TEST ").repeat(4);
+        let mut station = Station::new(
+            text.trim(),
+            ((khz - center_khz) * 1000.0) as f32,
+            28.0,
+            15.0,
+        );
+        station.seed = 4;
+        let (i, q) = fathom_core::render_iq(&[station], Self::RATE, 16.0, 0.02, 3);
+        for (i, q) in i.chunks(2_400).zip(q.chunks(2_400)) {
+            let block = fathom_stream::Block {
+                epoch: self.epoch,
+                start_sample: self.sent,
+                center_hz: Some(center_khz * 1000.0),
+                utc_ns: None,
+                gain_db: None,
+                clipped: 0,
+                discontinuity: false,
+                payload: fathom_stream::Payload::Iq,
+                values: i.iter().zip(q).flat_map(|(i, q)| [*i, *q]).collect(),
+            };
+            self.sent += i.len() as u64;
+            self.server.publish(block).unwrap();
+            // Twice real time, so the decoders keep up on a busy machine.
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+/// Two radios on two bands, one of them read twice where slices overlap,
+/// feed one spot list. Each spot has its own band's frequency and goes out
+/// once, through a retune and through a radio that goes away and returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn several_bands_share_one_spot_list() {
+    let mut forty = Radio::start("127.0.0.1:0");
+    let mut twenty = Radio::start("127.0.0.1:0");
+    let (a, b) = (forty.server.local_addr(), twenty.server.local_addr());
+    let mut state = test_state_with(
+        false,
+        None,
+        &[
+            format!("{a}@7030"),
+            format!("{b}"),
+            // Also hears 7031 kHz.
+            format!("{a}@7036"),
+        ],
+    );
+    // The default: a call needs two copies.
+    Arc::get_mut(&mut state).unwrap().confirm = confirm_config(2, 1, 600, 0.2);
+    spawn_streams(&state);
+    let ready = |radio: &Radio, clients| {
+        radio
+            .server
+            .wait_for_clients(clients, Duration::from_secs(10))
+    };
+    assert!(ready(&forty, 2) && ready(&twenty, 1));
+
+    let settle = || {
+        std::thread::sleep(Duration::from_millis(1_500));
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| forty.play(7_035.0, "K1ABC", 7_031.0));
+        scope.spawn(|| twenty.play(14_030.0, "W1AMXY", 14_035.5));
+    });
+    settle();
+    let health: Value = bands_value(&state);
+    for (index, center) in [(0, 7_030.0), (1, 14_030.0), (2, 7_036.0)] {
+        let band = &health[index];
+        assert_eq!(band["state"], "running", "{health}");
+        assert_eq!(band["centerKhz"], center);
+        assert!(band["decoder"]["blockMsAvg"].as_f64().unwrap() > 0.0);
+    }
+    assert_eq!(health[0]["band"], "40");
+    assert_eq!(health[1]["band"], "20");
+    // The page follows the first band.
+    assert_eq!(*state.dial_khz.lock(), 7_030.0);
+
+    // The 20 m radio retunes, and the 40 m one leaves its slices behind.
+    std::thread::scope(|scope| {
+        scope.spawn(|| twenty.play(14_050.0, "K1AMXT", 14_041.0));
+        scope.spawn(|| forty.play(10_110.0, "K1AMXT", 10_112.0));
+    });
+    settle();
+    let health = bands_value(&state);
+    assert_eq!(health[0]["state"], "outside", "{health}");
+    assert_eq!(health[1]["centerKhz"], 14_050.0);
+    assert_eq!(state.input.lock().state, "running");
+
+    // The 20 m radio goes away and comes back on another frequency.
+    drop(twenty);
+    settle();
+    assert_eq!(bands_value(&state)[1]["state"], "reconnecting");
+    let mut twenty = Radio::start(&b.to_string());
+    assert!(ready(&twenty, 1), "did not reconnect");
+    twenty.play(21_030.0, "K1ABC", 21_026.0);
+    settle();
+
+    let mut heard: Vec<(String, f64)> = state
+        .spot_history
+        .lock()
+        .lines()
+        .iter()
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            (words[4].to_owned(), words[3].parse().unwrap())
+        })
+        .collect();
+    heard.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let want = [
+        ("K1ABC", 7_031.0),
+        ("W1AMXY", 14_035.5),
+        ("K1AMXT", 14_041.0),
+        ("K1ABC", 21_026.0),
+    ];
+    assert_eq!(heard.len(), want.len(), "{heard:?}");
+    for (got, want) in heard.iter().zip(want) {
+        assert_eq!(got.0, want.0, "{heard:?}");
+        assert!((got.1 - want.1).abs() < 0.15, "{heard:?}");
+    }
+    // Spots from the other bands reach the page too.
+    assert!(state
+        .bands_shown
+        .lock()
+        .iter()
+        .any(|spot| spot.callsign == "K1ABC" && spot.frequency_khz > 21_000.0));
+}
+
+#[test]
+fn decoder_threads_are_shared_between_bands() {
+    assert_eq!(stream_input::band_workers(6, 1), 6);
+    assert_eq!(stream_input::band_workers(6, 4), 1);
+    assert_eq!(stream_input::band_workers(1, 3), 1);
+    assert!(stream_input::band_workers(0, 1) >= 1);
+}
+
+#[test]
+fn a_stream_listener_names_its_source() {
+    let file = config::FileConfig {
+        iq_stream: Some(vec!["127.0.0.1:7312@7030".into(), "127.0.0.1:7313".into()]),
+        ..config::FileConfig::default()
+    };
+    let args = config::resolve(&ServeOverrides::default(), &file, None).unwrap();
+    assert_eq!(args.iq_stream.len(), 2);
+    assert_eq!(live_source(&args), "I/Q stream");
+    assert_eq!(
+        capture_block_reason(&args),
+        "This listener is on an I/Q stream."
+    );
+    // Flags replace the file's list, and only this computer is read.
+    let flags = ServeOverrides {
+        iq_stream: vec!["192.0.2.1:7312".into()],
+        ..ServeOverrides::default()
+    };
+    assert!(config::resolve(&flags, &file, None).is_err());
+    assert!(ServeSettings::defaults().iq_stream.is_empty());
 }

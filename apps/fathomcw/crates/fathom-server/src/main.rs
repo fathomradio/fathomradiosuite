@@ -2,6 +2,7 @@
 
 mod audio_input;
 mod rtl_input;
+mod stream_input;
 
 use audio_input::run_audio;
 use parking_lot::Mutex;
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use stream_input::{band_links, bands_value, spawn_streams, BandLink, STREAM_SOURCE};
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
@@ -28,6 +30,7 @@ use fathom_core::{
 };
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
+use fathom_server::iq_stream::SentSpots;
 use fathom_server::live::{self, Heard, LiveQueue};
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use fathomcw_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
@@ -107,6 +110,12 @@ struct ServeArgs {
     /// rtl_tcp host:port. IQ is decimated to 24 kHz around the center.
     #[arg(long)]
     rtl_tcp: Option<String>,
+    /// Copy a band from an I/Q stream on this computer, such as FathomSDR's:
+    /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
+    /// around 7030 kHz (@7030/48 for 48 kHz). Repeat for more bands. All
+    /// their spots go to the one telnet port. Off by default.
+    #[arg(long, value_name = "ADDR[@KHZ[/WIDTH]]")]
+    iq_stream: Vec<String>,
     /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
     #[arg(long)]
     center_hz: Option<u64>,
@@ -131,7 +140,7 @@ struct ServeArgs {
     /// Impulse noise blanker: off, low, medium, high. Default off.
     #[arg(long)]
     noise_blanker: Option<String>,
-    /// Correct gain and phase mismatch between I and Q, for `rtl_tcp`. Default off.
+    /// Correct gain and phase mismatch between I and Q, for `rtl_tcp` and I/Q streams. Default off.
     #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     iq_balance: Option<bool>,
     /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
@@ -383,6 +392,12 @@ struct AppState {
     running_since_ms: AtomicU64,
     /// The stall watchdog has reported the current stall.
     stall_reported: AtomicBool,
+    /// Bands copied from I/Q streams. Empty for every other source.
+    bands: Vec<Arc<BandLink>>,
+    /// What those bands sent to the cluster, so overlaps go out once.
+    bands_sent: Mutex<SentSpots>,
+    /// Spots from bands other than the first, for the next page update.
+    bands_shown: Mutex<Vec<Spot>>,
     /// Audio waiting for the live decoder, while one is running.
     live_queue: Mutex<Option<Arc<LiveQueue>>>,
     /// PSK Reporter uploads; off unless turned on.
@@ -536,6 +551,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 raw_s16,
                 sample_rate,
                 rtl_tcp,
+                iq_stream,
                 center_hz,
                 rtl_rate,
                 rtl_gain,
@@ -586,6 +602,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     raw_s16,
                     sample_rate,
                     rtl_tcp,
+                    iq_stream,
                     center_hz,
                     rtl_rate,
                     rtl_gain,
@@ -813,6 +830,13 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         last_sample_ms: AtomicU64::new(0),
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
+        bands: if live_source(&args) == STREAM_SOURCE {
+            band_links(&args.iq_stream)
+        } else {
+            Vec::new()
+        },
+        bands_sent: Mutex::new(SentSpots::default()),
+        bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
         psk: fathomcw_pskreporter::PskReporter::start(concat!(
             "Fathom ",
@@ -920,7 +944,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
             let mut monitor = Monitor::new(live_config(&state, rate, false));
             loop {
                 match queue.take(Duration::from_secs(1)) {
-                    Some(taken) => decode_live(&state, &queue, &mut monitor, taken, false),
+                    Some(taken) => decode_live(&state, &queue, &mut monitor, taken, false, None),
                     None if queue.is_closed() => break,
                     None => {}
                 }
@@ -929,6 +953,8 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         });
     } else if let Some(addr) = args.rtl_tcp.clone() {
         spawn_rtl(state.clone(), addr, args.center_hz, args.rtl_rate);
+    } else {
+        spawn_streams(&state);
     }
 
     if let Some(path) = state.config_path.lock().as_ref() {
@@ -1031,6 +1057,7 @@ fn decode_live(
     monitor: &mut Monitor,
     taken: live::Taken,
     complex: bool,
+    band: Option<&BandLink>,
 ) {
     if taken.dropped > 0 {
         monitor.note_gap();
@@ -1062,8 +1089,7 @@ fn decode_live(
         }
         monitor.set_tune(segment.heard.tune);
         monitor.set_dial_khz(segment.heard.dial_khz);
-        state
-            .quality
+        band.map_or(&state.quality, |band| &band.ledger)
             .lock()
             .set_heard_span(Some(monitor.heard_span_khz()));
         let update = if complex {
@@ -1072,13 +1098,15 @@ fn decode_live(
             monitor.push_real(&segment.i)
         };
         channels = update.channels.len();
-        publish_live(state, update);
+        publish_live(state, update, band);
     }
-    *state.iq_imbalance.lock() = if complex {
-        monitor.iq_imbalance()
-    } else {
-        None
-    };
+    if band.is_none_or(|band| band.first) {
+        *state.iq_imbalance.lock() = if complex {
+            monitor.iq_imbalance()
+        } else {
+            None
+        };
+    }
     queue.note_decode(samples, started.elapsed(), channels);
     state
         .decoder_threads
@@ -1097,6 +1125,13 @@ fn decoder_value(state: &AppState) -> Value {
     let Some(queue) = state.live_queue.lock().clone() else {
         return Value::Null;
     };
+    let mut value = queue_value(&queue);
+    value["workers"] = json!(state.decoder_threads.load(Ordering::Relaxed));
+    value
+}
+
+/// How far behind one decoder is and what its blocks cost.
+fn queue_value(queue: &LiveQueue) -> Value {
     let lag = queue.stats();
     let round = |value: f32, per: f64| (f64::from(value) * per).round() / per;
     json!({
@@ -1106,7 +1141,6 @@ fn decoder_value(state: &AppState) -> Value {
         "maxBehindSec": round(queue.max_behind_sec(), 10.0),
         "settleSec": round(queue.settle_sec(), 10.0),
         "retunes": lag.retunes,
-        "workers": state.decoder_threads.load(Ordering::Relaxed),
         "channels": lag.channels,
         "blockMs": round(lag.block_ms, 10.0),
         "blockMsAvg": round(lag.block_ms_avg, 10.0),
@@ -1115,15 +1149,42 @@ fn decoder_value(state: &AppState) -> Value {
     })
 }
 
-fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate) {
+/// Most spots kept from other bands while the first has no update to carry
+/// them.
+const MAX_BAND_SPOTS: usize = 500;
+
+fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate, band: Option<&BandLink>) {
     note_sample(state);
     if let Some(floor) = state.squelch_db.lock().filter(|floor| *floor > 0.0) {
         update.channels.retain(|channel| channel.snr_db >= floor);
         update.spots.retain(|spot| spot.snr_db >= floor);
     }
-    let judged = judge(state, &update.spots);
+    let ledger = band.map_or(&state.quality, |band| &band.ledger);
+    let mut judged = judge(state, ledger, &update.spots);
+    if let Some(band) = band {
+        let mut sent = state.bands_sent.lock();
+        judged.publish.retain(|spot| {
+            sent.first(
+                &spot.callsign,
+                spot.frequency_khz,
+                unix_now(),
+                state.confirm.tolerance_khz,
+                state.confirm.window_secs,
+            )
+        });
+        band.status.lock().spots += judged.publish.len() as u64;
+    }
     send_cluster(state, &judged.publish);
+    if band.is_some_and(|band| !band.first) {
+        // The page draws one passband, so this band adds only its spots.
+        let mut shown = state.bands_shown.lock();
+        shown.extend(judged.spots);
+        let extra = shown.len().saturating_sub(MAX_BAND_SPOTS);
+        shown.drain(..extra);
+        return;
+    }
     update.spots = judged.spots;
+    update.spots.append(&mut state.bands_shown.lock());
     for channel in &mut update.channels {
         channel.chars.clear();
     }
@@ -1551,6 +1612,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "lastSampleAgeMs": sample_age_ms(&state),
         "decoder": decoder_value(&state),
         "iqBalance": iq_balance_value(&state),
+        "bands": bands_value(&state),
         "memory": memory_value(),
         "rigctld": state.rigctld.status(),
         "pskReporter": state.psk.status(),
@@ -1675,6 +1737,8 @@ fn capture_block_reason(args: &ServeSettings) -> &'static str {
         "This listener is reading stdin PCM."
     } else if args.rtl_tcp.is_some() {
         "This listener is on rtl_tcp."
+    } else if !args.iq_stream.is_empty() {
+        "This listener is on an I/Q stream."
     } else {
         ""
     }
@@ -2176,9 +2240,10 @@ fn unix_now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn judge(state: &AppState, spots: &[Spot]) -> QualityUpdate {
-    let mut ledger = state.quality.lock();
-    ledger.observe(spots, unix_now(), &state.master, &state.confirm)
+fn judge(state: &AppState, ledger: &Mutex<CopyLedger>, spots: &[Spot]) -> QualityUpdate {
+    ledger
+        .lock()
+        .observe(spots, unix_now(), &state.master, &state.confirm)
 }
 
 fn send_cluster(state: &AppState, spots: &[Spot]) {
@@ -2300,6 +2365,8 @@ fn live_source(args: &ServeSettings) -> String {
         "stdin pcm".into()
     } else if args.rtl_tcp.is_some() {
         "rtl_tcp".into()
+    } else if !args.iq_stream.is_empty() {
+        STREAM_SOURCE.into()
     } else {
         "idle".into()
     }

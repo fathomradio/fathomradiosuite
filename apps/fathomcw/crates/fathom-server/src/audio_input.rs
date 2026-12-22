@@ -119,7 +119,7 @@ fn pump_audio(
             };
         }
         if let Some(taken) = queue.take(Duration::ZERO) {
-            decode_live(state, &queue, &mut monitor, taken, false);
+            decode_live(state, &queue, &mut monitor, taken, false, None);
         }
         match event {
             Ok(CaptureEvent::Samples(_)) => {}

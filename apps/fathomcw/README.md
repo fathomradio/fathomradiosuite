@@ -130,7 +130,7 @@ Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian an
 
 **Audio input.** The desktop app reads the sound card itself instead of through the web page, so I/Q stays true stereo and the card runs at the rate you pick: WASAPI on Windows, Core Audio on macOS. On Linux it goes PipeWire first: when PipeWire runs, its sources are listed (every source the desktop routes, virtual cables and SDR program outputs included), and they also cover PulseAudio and JACK programs. Without PipeWire, a PulseAudio server's sources (monitors included) and a running JACK server's input are listed instead; FathomCW's JACK input joins the system capture ports and can be patched to any other port. Each card is also listed directly through ALSA, marked "(direct)", for when no sound server runs. Every input says which of these it uses, and the system default follows the preferred server. The Rate menu lists only the rates the card or the system allows. On Windows that is the rate set in Sound settings for the device (its Properties, Advanced, Default Format); PipeWire offers the rates in its `default.clock.allowed-rates`, PulseAudio resamples to any rate, and JACK runs at the server's rate. If the system lists no inputs, the app falls back to the page's own input.
 
-**Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q. If a strong station leaves a fainter copy of itself on the other side of the centre, turn on Settings › Decoder › **I/Q balance**: it measures the gain and phase mismatch between I and Q and corrects it, for live input and I/Q recordings. Settings › Diagnostics shows the measured image rejection. It is off by default. For a listener on `rtl_tcp`, use `--iq-balance` or `iq_balance = true` in the config file.
+**Live I/Q.** Set Format to I/Q (stereo) in the Live bar to read an SDR sound card or a radio's I/Q output (left I, right Q) instead of receiver audio. The waterfall then shows the whole sample-rate span, with stations on both sides of the dial, which is the centre. If the band looks mirrored, tick Swap I/Q. If a strong station leaves a fainter copy of itself on the other side of the centre, turn on Settings › Decoder › **I/Q balance**: it measures the gain and phase mismatch between I and Q and corrects it, for live input and I/Q recordings. Settings › Diagnostics shows the measured image rejection. It is off by default. For a listener on `rtl_tcp` or an I/Q stream, use `--iq-balance` or `iq_balance = true` in the config file.
 
 **Listen.** Press Listen (or `L`) to hear one slice of the band at your CW pitch, from receiver audio or I/Q alike. The slice is drawn on the waterfall as the Listen box, brighter while you listen. Following a station (a click, a spot, or the station cards) moves the slice onto it and turns Listen on, and the slice keeps up as the station drifts. Drag the slice to hear another part of the band: only the slice moves, never the radio, and it stays at the same frequency if the radio moves (on receiver audio it goes quiet if that takes it outside the audio). Set its width from 50 to 3000 Hz with the slider in the Listen bar, by dragging either edge, with the mouse wheel over it, or with `Ctrl+↑` / `Ctrl+↓`. A station above the middle of the slice sounds higher than the pitch and one below it lower; on I/Q the mirror image of the slice is not heard. The slice is worked out only while Listen is on, and costs well under 1% of one core at 192 kHz. A recording that is playing is heard through a filter from 20 to 700 Hz wide (or Wide) on the followed station instead. With AGC ticked (the default) the station is levelled after the filter, so a loud neighbour cannot pull it down and loud and weak stations sound alike. The AGC looks 5 ms ahead so the first dit does not thump, holds its gain for a second through the gaps, then recovers slowly; hopping to another station starts it afresh. It never adds more than 60 dB, so an empty band stays quiet. Untick AGC to hear the true levels.
 
@@ -232,6 +232,24 @@ fathom serve --rtl-tcp 127.0.0.1:1234 --center-hz 14025000 --rtl-rate 240000 --b
 ```
 
 The default centre is 14.025 MHz, in the 20 m CW segment. `--rtl-gain`, `--rtl-agc`, `--rtl-direct` (0 off, 1 I, 2 Q), and `--rtl-ppm` set the tuner; direct sampling defaults to the Q branch. The same controls are on the Live bar and in the config file. The 240 kHz stream is low-pass filtered and decimated to the centre 24 kHz, so tune the signals you want near the centre. If the connection drops, FathomCW reconnects with the same backoff as CAT.
+
+### I/Q streams and several bands
+
+FathomCW can copy the I/Q that another Fathom program receives on the same computer. [FathomSDR](https://github.com/fathomradio/fathomsdr) offers it with `fathomsdr serve`.
+
+```bash
+fathom serve --iq-stream 127.0.0.1:7312 --browser --web web/dist
+fathom serve --iq-stream 127.0.0.1:7312@7030 --iq-stream 127.0.0.1:7312@10110/48 --iq-stream 127.0.0.1:7313
+```
+
+- `ADDRESS` copies the whole stream, up to 192 kHz around its centre, and follows the centre when the receiver retunes.
+- `ADDRESS@KHZ` copies 24 kHz around that frequency, and `ADDRESS@KHZ/WIDTH` a width from 24 to 192 kHz. The slice stays where it is when the receiver retunes, and waits while the receiver is out of reach.
+
+Give `--iq-stream` up to eight times to skim several bands, from separate receivers or from slices of one. Each band has its own decoder and confirms its own copies. All their spots go to the one telnet port, each on its own frequency. Where bands overlap, a station is sent once. The page's waterfall shows the first band and lists spots from all of them. `--decode-workers` is shared between the bands.
+
+In the config file, use `iq_stream = ["127.0.0.1:7312@7030"]`. If a source goes away, its band reconnects on its own with the same backoff as CAT. `/api/health` lists each band under `bands`, with its state, frequency, spots and decoding cost.
+
+Streams are read from this computer only. FathomCW says once what it wants to receive and then only listens: it cannot tune or key the other program's radio.
 
 ### Start at boot
 

@@ -54,6 +54,9 @@ audio = true
 # center_hz = 14025000
 # rtl_rate = 240000
 
+# I/Q streams on this computer, such as FathomSDR's. One entry for each band.
+# iq_stream = ["127.0.0.1:7312@7030", "127.0.0.1:7312@10110"]
+
 # [rigctld]
 # model = 3073
 # device = "/dev/ttyUSB0"

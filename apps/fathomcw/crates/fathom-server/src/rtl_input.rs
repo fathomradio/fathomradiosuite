@@ -54,7 +54,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
             let mut monitor = Monitor::new(live_config(state, out_rate, true));
             loop {
                 match queue.take(Duration::from_secs(1)) {
-                    Some(taken) => decode_live(state, &queue, &mut monitor, taken, true),
+                    Some(taken) => decode_live(state, &queue, &mut monitor, taken, true, None),
                     None if queue.is_closed() => break,
                     None => {}
                 }

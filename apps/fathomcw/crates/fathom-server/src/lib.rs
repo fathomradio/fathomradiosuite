@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod config;
+pub mod iq_stream;
 pub mod learn;
 pub mod send;
 pub mod live;

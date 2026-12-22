@@ -28,6 +28,9 @@ pub struct FileConfig {
     pub sample_rate: Option<u32>,
     #[serde(alias = "rtl-tcp")]
     pub rtl_tcp: Option<String>,
+    /// Bands to copy from I/Q streams on this computer.
+    #[serde(alias = "iq-stream")]
+    pub iq_stream: Option<Vec<String>>,
     #[serde(alias = "center-hz")]
     pub center_hz: Option<u64>,
     #[serde(alias = "rtl-rate")]
@@ -107,6 +110,7 @@ pub struct ServeOverrides {
     pub raw_s16: Option<bool>,
     pub sample_rate: Option<u32>,
     pub rtl_tcp: Option<String>,
+    pub iq_stream: Vec<String>,
     pub center_hz: Option<u64>,
     pub rtl_rate: Option<u32>,
     pub rtl_gain: Option<f32>,
@@ -164,6 +168,8 @@ pub struct ServeSettings {
     pub raw_s16: bool,
     pub sample_rate: u32,
     pub rtl_tcp: Option<String>,
+    /// Bands to copy from I/Q streams on this computer. Empty by default.
+    pub iq_stream: Vec<crate::iq_stream::BandSpec>,
     pub center_hz: u64,
     pub rtl_rate: u32,
     pub rtl_gain: Option<f32>,
@@ -217,6 +223,7 @@ impl ServeSettings {
             raw_s16: false,
             sample_rate: 8000,
             rtl_tcp: None,
+            iq_stream: Vec::new(),
             center_hz: 14_025_000,
             rtl_rate: 240_000,
             rtl_gain: None,
@@ -317,6 +324,11 @@ pub fn resolve(
             .rtl_tcp
             .clone()
             .or_else(|| nonempty(file.rtl_tcp.clone())),
+        iq_stream: crate::iq_stream::BandSpec::parse_all(if cli.iq_stream.is_empty() {
+            file.iq_stream.as_deref().unwrap_or_default()
+        } else {
+            &cli.iq_stream
+        })?,
         center_hz: cli.center_hz.or(file.center_hz).unwrap_or(base.center_hz),
         rtl_rate: cli.rtl_rate.or(file.rtl_rate).unwrap_or(base.rtl_rate),
         rtl_gain: cli.rtl_gain.or(file.rtl_gain),

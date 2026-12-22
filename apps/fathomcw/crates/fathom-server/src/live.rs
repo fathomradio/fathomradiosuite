@@ -226,6 +226,14 @@ impl LiveQueue {
         self.ready.notify_one();
     }
 
+    /// The source lost `samples` before the audio queued next. The decoder
+    /// is told not to read across the hole, however short.
+    pub fn note_lost(&self, samples: u64) {
+        let mut inner = self.inner.lock();
+        inner.dropped_pending += samples.max(1);
+        inner.dropped_total += samples;
+    }
+
     /// No more audio is coming. A waiting [`take`](Self::take) returns what
     /// is left, then `None`.
     pub fn close(&self) {
@@ -378,6 +386,18 @@ mod tests {
         assert_eq!(taken.segments[0].i.len(), 100);
         assert_eq!(taken.segments[0].q.len(), 100);
         assert_eq!(taken.dropped, 50);
+    }
+
+    #[test]
+    fn a_hole_in_the_source_reaches_the_decoder() {
+        let queue = LiveQueue::new(1000, 2.0);
+        queue.note_lost(0);
+        queue.push_iq(on(7000.0), &[1.0; 100], &[1.0; 100]);
+        assert_eq!(queue.take(Duration::ZERO).expect("audio").dropped, 1);
+        queue.note_lost(500);
+        queue.push_iq(on(7000.0), &[1.0; 100], &[1.0; 100]);
+        assert_eq!(queue.take(Duration::ZERO).expect("audio").dropped, 500);
+        assert!((queue.stats().dropped_sec - 0.5).abs() < 1e-6);
     }
 
     #[test]

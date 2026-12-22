@@ -21,6 +21,7 @@ fathomcw-pskreporter = { path = "../fathomcw-pskreporter" }
 fathomcw-station = { path = "../fathomcw-station" }
 fathomcw-keyer = { path = "../fathomcw-keyer" }
 fathom-rig = { workspace = true }
+fathom-stream = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6"
