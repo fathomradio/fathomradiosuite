@@ -31,6 +31,7 @@ pub mod command;
 pub mod engine;
 pub mod json;
 pub mod kiss;
+mod modulator;
 pub mod native;
 pub mod radionet;
 pub mod server;
@@ -38,7 +39,9 @@ pub mod simnet;
 pub mod transfer;
 
 pub use air::Air;
-pub use engine::{Addressee, Engine, EngineConfig, EngineError, HostEvent, LinkState, Tag};
+pub use engine::{
+    Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState, Tag,
+};
 pub use radionet::RadioNet;
 pub use simnet::SimNet;
 pub use transfer::{Transfer, TransferState};

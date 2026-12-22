@@ -43,7 +43,7 @@ use fathommodem_link::{
     Callsign, CodewordDecoder, Datagram, Event, FailReason, LinkError, LinkStats, Station,
     StationConfig, TxFrame,
 };
-use fathommodem_phy::{tx, Profile, RxFrame, AUDIO_RATE};
+use fathommodem_phy::{tx, Profile, ProfileId, RxFrame, AUDIO_RATE};
 
 use crate::broadcast::{
     datagram_over, BroadcastError, BroadcastFormat, BroadcastReceiver, BroadcastRequest,
@@ -262,6 +262,30 @@ pub struct EngineConfig {
     /// Broadcasts take more overs and datagrams fewer copies to keep to
     /// it. Session overs have a shorter limit of their own.
     pub max_over_ms: u64,
+    /// Profile of broadcasts and datagrams that do not ask for another.
+    /// Sessions choose their own.
+    pub broadcast_profile: ProfileId,
+}
+
+/// How to send one broadcast file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileOptions {
+    /// Compress when that makes it smaller.
+    pub compress: bool,
+    /// Sign or not; left open, the file is signed when there is a key.
+    pub sign: Option<bool>,
+    /// Profile, if not [`EngineConfig::broadcast_profile`].
+    pub profile: Option<ProfileId>,
+}
+
+impl Default for FileOptions {
+    fn default() -> Self {
+        Self {
+            compress: true,
+            sign: None,
+            profile: None,
+        }
+    }
 }
 
 impl EngineConfig {
@@ -275,6 +299,7 @@ impl EngineConfig {
             repair_percent: 50,
             datagram_copies: 2,
             max_over_ms: DEFAULT_MAX_OVER_MS,
+            broadcast_profile: ProfileId::Wide2300,
         }
     }
 }
@@ -320,6 +345,7 @@ enum Job {
     },
     Broadcast {
         out: Box<OutgoingBroadcast>,
+        profile: Profile,
         tag: Option<Tag>,
     },
     Datagram {
@@ -330,7 +356,7 @@ enum Job {
 
 /// A broadcast or datagram going out.
 enum Sending {
-    Broadcast(Box<OutgoingBroadcast>),
+    Broadcast(Box<OutgoingBroadcast>, Profile),
     Datagram(Vec<TxFrame>),
 }
 
@@ -446,7 +472,7 @@ impl Engine {
         &self.config
     }
 
-    /// The PHY profile.
+    /// The profile sessions start on.
     #[must_use]
     pub fn profile(&self) -> &Profile {
         self.station.profile()
@@ -807,15 +833,19 @@ impl Engine {
         usize::try_from(samples).unwrap_or(usize::MAX)
     }
 
+    fn profile_or_default(&self, profile: Option<ProfileId>) -> Profile {
+        profile.unwrap_or(self.config.broadcast_profile).profile()
+    }
+
     fn queue_broadcast(
         &mut self,
         contents: &[u8],
         name: &str,
-        compress: bool,
-        sign: Option<bool>,
+        options: FileOptions,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
-        let signing_key = match sign {
+        let profile = self.profile_or_default(options.profile);
+        let signing_key = match options.sign {
             Some(false) => None,
             Some(true) => Some(self.signing_key.as_ref().ok_or(EngineError::NoKey)?),
             None => self.signing_key.as_ref(),
@@ -826,7 +856,7 @@ impl Engine {
             name,
             station: call.as_str(),
             type_hint: "",
-            compress,
+            compress: options.compress,
             signing_key,
             format: self.config.format,
             repair_percent: self.config.repair_percent,
@@ -835,7 +865,7 @@ impl Engine {
             BroadcastError::Data(fathommodem_broadcast::DataError::BadName) => EngineError::BadName,
             _ => EngineError::TooLong,
         })?;
-        if !out.fits(self.station.profile(), self.max_over_samples()) {
+        if !out.fits(&profile, self.max_over_samples()) {
             return Err(EngineError::OverLimit);
         }
         let size = contents.len() as u64;
@@ -849,12 +879,14 @@ impl Engine {
         );
         self.jobs.push_back(Job::Broadcast {
             out: Box::new(out),
+            profile,
             tag,
         });
         Ok(())
     }
 
-    /// Send a datagram to `port`, after any earlier requests.
+    /// Send a datagram to `port`, after any earlier requests, on `profile`
+    /// or on [`EngineConfig::broadcast_profile`].
     ///
     /// # Errors
     ///
@@ -865,6 +897,7 @@ impl Engine {
         to: Addressee,
         port: u8,
         data: &[u8],
+        profile: Option<ProfileId>,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
         if data.len() > MAX_DATAGRAM {
@@ -879,7 +912,7 @@ impl Engine {
             port,
             data: data.to_vec(),
         };
-        let profile = *self.station.profile();
+        let profile = self.profile_or_default(profile);
         let frames = datagram_over(
             &datagram,
             self.config.format,
@@ -896,8 +929,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Broadcast a file, after any earlier requests. `sign` asks for a
-    /// signature or none; left open, the file is signed when there is a key.
+    /// Broadcast a file, after any earlier requests.
     ///
     /// # Errors
     ///
@@ -909,11 +941,10 @@ impl Engine {
         &mut self,
         name: &str,
         contents: &[u8],
-        compress: bool,
-        sign: Option<bool>,
+        options: FileOptions,
         tag: Option<Tag>,
     ) -> Result<(), EngineError> {
-        self.queue_broadcast(contents, name, compress, sign, tag)
+        self.queue_broadcast(contents, name, options, tag)
     }
 
     /// Drop the session or broadcast under way at once, without telling
@@ -931,7 +962,7 @@ impl Engine {
             self.set_state(LinkState::Idle);
         }
         if let Some((sending, tag)) = self.sending.take() {
-            if let Sending::Broadcast(out) = &sending {
+            if let Sending::Broadcast(out, _) = &sending {
                 self.broadcast_report(
                     out.file_id(),
                     Direction::Send,
@@ -999,8 +1030,8 @@ impl Engine {
                     self.set_state(LinkState::Disconnecting);
                 }
             }
-            Some(Job::Broadcast { out, tag }) => {
-                self.sending = Some((Sending::Broadcast(out), tag));
+            Some(Job::Broadcast { out, profile, tag }) => {
+                self.sending = Some((Sending::Broadcast(out, profile), tag));
             }
             Some(Job::Datagram { frames, tag }) => {
                 self.sending = Some((Sending::Datagram(frames), tag));
@@ -1027,10 +1058,9 @@ impl Engine {
         let max_over = self.max_over_samples();
         let (sending, tag) = self.sending.as_mut()?;
         let tag = *tag;
-        let profile = *self.station.profile();
         let (frames, done, progress) = match sending {
-            Sending::Broadcast(out) => {
-                let frames = out.next_over(&profile, max_over, &mut self.codes);
+            Sending::Broadcast(out, profile) => {
+                let frames = out.next_over(profile, max_over, &mut self.codes);
                 let progress = (out.file_id(), out.bytes_sent(), out.size());
                 (frames, out.is_done(), Some(progress))
             }

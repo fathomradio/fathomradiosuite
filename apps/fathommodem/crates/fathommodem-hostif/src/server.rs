@@ -43,7 +43,9 @@ use fathommodem_sim::ChannelConfig;
 
 use crate::air::Air;
 use crate::command::{self, Command, LineReader};
-use crate::engine::{Addressee, Engine, EngineConfig, EngineError, HostEvent, LinkState, Tag};
+use crate::engine::{
+    Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState, Tag,
+};
 use crate::json::Value;
 use crate::kiss;
 use crate::native::{self, Request};
@@ -668,6 +670,7 @@ impl Hub {
                         KISS_PORT,
                         &frame.payload,
                         None,
+                        None,
                     );
                     if result.is_err() && self.log {
                         eprintln!("KISS frame of {} bytes refused", frame.payload.len());
@@ -726,11 +729,12 @@ impl Hub {
             }
             Command::Broadcast(name) => {
                 let data = std::mem::take(&mut self.stations[station].buffer);
-                match self
-                    .net
-                    .engine_mut(station)
-                    .broadcast_file(&name, &data, true, None, None)
-                {
+                match self.net.engine_mut(station).broadcast_file(
+                    &name,
+                    &data,
+                    FileOptions::default(),
+                    None,
+                ) {
                     Ok(()) => "PENDING".to_string(),
                     Err(e) => {
                         self.stations[station].buffer = data;
@@ -757,6 +761,10 @@ impl Hub {
                     ("version".into(), env!("CARGO_PKG_VERSION").into()),
                     ("call".into(), engine.call().as_str().into()),
                     ("bandwidth_hz".into(), 2300u64.into()),
+                    (
+                        "broadcast_bandwidth_hz".into(),
+                        native::bandwidth_hz(engine.config().broadcast_profile).into(),
+                    ),
                     ("max_datagram".into(), crate::engine::MAX_DATAGRAM.into()),
                     ("max_send".into(), crate::engine::MAX_SESSION.into()),
                 ];
@@ -782,12 +790,17 @@ impl Hub {
                 engine.abort();
                 Ok(Vec::new())
             }
-            Request::Datagram { to, port, data } => {
+            Request::Datagram {
+                to,
+                port,
+                data,
+                profile,
+            } => {
                 let tag = self.new_tag();
                 let r = self
                     .net
                     .engine_mut(station)
-                    .datagram(to, port, &data, Some(tag));
+                    .datagram(to, port, &data, profile, Some(tag));
                 if r.is_ok() {
                     self.stations[station].ids.insert(tag, id.clone());
                 }
@@ -830,17 +843,13 @@ impl Hub {
             Request::Broadcast {
                 name,
                 data,
-                compress,
-                sign,
+                options,
             } => {
                 let tag = self.new_tag();
-                let r = self.net.engine_mut(station).broadcast_file(
-                    &name,
-                    &data,
-                    compress,
-                    sign,
-                    Some(tag),
-                );
+                let r =
+                    self.net
+                        .engine_mut(station)
+                        .broadcast_file(&name, &data, options, Some(tag));
                 if r.is_ok() {
                     self.stations[station].ids.insert(tag, id.clone());
                 }

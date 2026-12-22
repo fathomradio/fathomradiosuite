@@ -14,13 +14,14 @@
 //! engine waits for it to finish.
 
 use fathommodem_link::CodewordDecoder;
-use fathommodem_phy::{PaprControl, Profile, Transmitter, AUDIO_RATE};
+use fathommodem_phy::AUDIO_RATE;
 use fathommodem_rt::link::ParallelDecoder;
 use fathommodem_rt::radio::{RadioEvent, RadioIo, RadioReport};
 use fathommodem_rt::OverrunEvent;
 
 use crate::air::{Air, Waker};
 use crate::engine::{Engine, OverContent};
+use crate::modulator::Modulator;
 
 /// How soon to look again when the engine wants to send but the channel
 /// is busy, in milliseconds.
@@ -33,7 +34,7 @@ const IDLE_RETRY_MS: u64 = 20;
 pub struct RadioNet {
     engine: Engine,
     io: Option<RadioIo>,
-    transmitter: Transmitter,
+    modulator: Modulator,
     decoder: ParallelDecoder,
     now: u64,
     /// When to look again if the engine is due but could not send.
@@ -49,7 +50,7 @@ impl RadioNet {
         Self {
             engine,
             io: Some(io),
-            transmitter: Transmitter::new(Profile::WIDE_2300, PaprControl::default()),
+            modulator: Modulator::default(),
             decoder: ParallelDecoder::new(decode_workers, 20),
             now: 0,
             retry_at: None,
@@ -126,12 +127,7 @@ impl RadioNet {
             self.retry_at = Some(self.now + IDLE_RETRY_MS);
             return;
         };
-        let mut audio = Vec::new();
-        for frame in &over.frames {
-            self.transmitter
-                .modulate(&frame.header, &frame.bits, &mut audio)
-                .expect("the engine builds valid frames");
-        }
+        let audio = self.modulator.over(&over.frames);
         let what = match over.content {
             OverContent::Session(kind) => format!("{kind:?}")
                 .split([' ', '{'])
@@ -271,7 +267,13 @@ mod tests {
     fn a_datagram_crosses_from_one_radio_to_another() {
         let ([mut a, b], [pa, pb]) = pair();
         a.engine_mut(0)
-            .datagram(Addressee::Station(call("K1AMXT")), 0, b"e2e4", Some(5))
+            .datagram(
+                Addressee::Station(call("K1AMXT")),
+                0,
+                b"e2e4",
+                None,
+                Some(5),
+            )
             .unwrap();
         let mut nets = [a, b];
         let events = run(&mut nets, Duration::from_secs(15), |e| {
@@ -295,6 +297,33 @@ mod tests {
         assert_eq!(report.overs_sent, 1);
         let report = b.stop();
         assert_eq!(report.rx.overruns.held, 0);
+    }
+
+    #[test]
+    fn datagrams_cross_between_radios_on_the_other_profiles() {
+        use fathommodem_phy::ProfileId;
+        let ([mut a, b], [pa, _]) = pair();
+        for (port, profile) in [(1, ProfileId::Narrow500), (2, ProfileId::Wide2800)] {
+            a.engine_mut(0)
+                .datagram(Addressee::All, port, b"cq", Some(profile), None)
+                .unwrap();
+        }
+        let mut nets = [a, b];
+        let ports = |e: &[HostEvent]| -> Vec<u8> {
+            e.iter()
+                .filter_map(|x| match x {
+                    HostEvent::Datagram { port, .. } => Some(*port),
+                    _ => None,
+                })
+                .collect()
+        };
+        let events = run(&mut nets, Duration::from_secs(60), |e| {
+            ports(&e[1]).len() == 2
+        });
+        assert_eq!(ports(&events[1]), [1, 2]);
+        let [a, b] = nets;
+        assert_eq!(a.stop().watchdog_trips + b.stop().watchdog_trips, 0);
+        assert!(!pa.is_keyed());
     }
 
     #[test]

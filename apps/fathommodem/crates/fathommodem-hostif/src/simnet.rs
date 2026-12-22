@@ -23,18 +23,20 @@ use std::collections::BTreeMap;
 
 use fathommodem_link::CodewordDecoder;
 use fathommodem_phy::tx::AUDIO_RMS;
-use fathommodem_phy::{PaprControl, Profile, Receiver, RxFrame, Transmitter, AUDIO_RATE};
+use fathommodem_phy::{Profile, Receiver, RxFrame, AUDIO_RATE};
 use fathommodem_rt::link::ParallelDecoder;
 use fathommodem_sim::{Channel, ChannelConfig, SimError};
 
 use crate::engine::{Engine, Over};
+use crate::modulator::{lane, Modulator};
 
 /// Noise played before and after each over, in audio samples.
 const PAD: usize = AUDIO_RATE as usize / 4;
 
 struct Node {
     engine: Engine,
-    receiver: Receiver,
+    /// Its receivers, one for each set of carriers heard so far.
+    receivers: Vec<(Profile, Receiver)>,
 }
 
 /// Frames to hand to a station when an over ends.
@@ -62,7 +64,7 @@ pub struct SimNet {
     nodes: Vec<Node>,
     channel: ChannelConfig,
     seed: u64,
-    transmitter: Transmitter,
+    modulator: Modulator,
     paths: BTreeMap<(usize, usize), Channel>,
     pending: Vec<Delivery>,
     busy_until: u64,
@@ -98,7 +100,7 @@ impl SimNet {
             nodes: Vec::new(),
             channel,
             seed,
-            transmitter: Transmitter::new(Profile::WIDE_2300, PaprControl::default()),
+            modulator: Modulator::default(),
             paths: BTreeMap::new(),
             pending: Vec::new(),
             busy_until: 0,
@@ -113,7 +115,7 @@ impl SimNet {
     pub fn add(&mut self, engine: Engine) -> usize {
         self.nodes.push(Node {
             engine,
-            receiver: Receiver::new(Profile::WIDE_2300),
+            receivers: Vec::new(),
         });
         self.nodes.len() - 1
     }
@@ -245,13 +247,14 @@ impl SimNet {
     }
 
     fn send(&mut self, from: usize, over: &Over) {
-        let mut audio = Vec::new();
-        for frame in &over.frames {
-            self.transmitter
-                .modulate(&frame.header, &frame.bits, &mut audio)
-                .expect("the engine builds valid frames");
-        }
+        let audio = self.modulator.over(&over.frames);
         self.audio_samples += audio.len() as u64;
+        let mut profiles: Vec<Profile> = Vec::new();
+        for profile in over.frames.iter().map(|f| f.header.profile.profile()) {
+            if !profiles.iter().any(|p| p.shares_carriers(&profile)) {
+                profiles.push(profile);
+            }
+        }
         let duration = (audio.len() as u64 * 1000).div_ceil(u64::from(AUDIO_RATE));
         let end = self.now + duration;
         let mut input = vec![0.0f64; PAD];
@@ -278,7 +281,12 @@ impl SimNet {
             rx_audio.clear();
             rx_audio.extend(out.iter().map(|&x| x as f32));
             let mut frames = Vec::new();
-            self.nodes[to].receiver.push(&rx_audio, &mut frames);
+            // The other receivers would hear nothing they can read.
+            let receivers = &mut self.nodes[to].receivers;
+            for profile in &profiles {
+                let i = lane(receivers, *profile, Receiver::new);
+                receivers[i].1.push(&rx_audio, &mut frames);
+            }
             if !frames.is_empty() {
                 self.pending.push(Delivery {
                     at: end,
@@ -300,10 +308,18 @@ impl SimNet {
 #[cfg(test)]
 mod tests {
     use super::SimNet;
-    use crate::engine::{Addressee, Engine, EngineConfig, EngineError, HostEvent, LinkState};
+    use crate::engine::{
+        Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState,
+    };
     use crate::transfer::{Direction, Peer, Transfer, TransferKind, TransferState};
     use fathommodem_link::{Callsign, FailReason};
     use fathommodem_sim::ChannelConfig;
+
+    const PLAIN: FileOptions = FileOptions {
+        compress: false,
+        sign: None,
+        profile: None,
+    };
 
     fn call(text: &str) -> Callsign {
         Callsign::new(text).unwrap()
@@ -359,7 +375,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let file: Vec<u8> = (0..9000u32).map(|i| (i * i % 251) as u8).collect();
         net.engine_mut(0)
-            .broadcast_file("a.bin", &file, false, None, None)
+            .broadcast_file("a.bin", &file, PLAIN, None)
             .unwrap();
         let events = run(&mut net, 600_000);
         assert!(events[1]
@@ -372,10 +388,80 @@ mod tests {
         config.max_over_ms = 1_000;
         let mut engine = Engine::new(config).unwrap();
         assert_eq!(
-            engine.broadcast_file("a.bin", &file, false, None, None),
+            engine.broadcast_file("a.bin", &file, PLAIN, None),
             Err(EngineError::OverLimit)
         );
         assert!(engine.is_idle() && engine.take_transfers().is_empty());
+    }
+
+    #[test]
+    fn files_and_datagrams_cross_on_every_profile_and_sessions_still_work() {
+        use fathommodem_phy::ProfileId;
+        let mut net = net(12.0, &["N0CALL", "K1AMXT"]);
+        let file: Vec<u8> = (0..700u32).map(|i| (i * i % 251) as u8).collect();
+        let profiles = [
+            ProfileId::Narrow500,
+            ProfileId::Wide2800,
+            ProfileId::Wide2300,
+        ];
+        for (i, profile) in profiles.into_iter().enumerate() {
+            let options = FileOptions {
+                profile: Some(profile),
+                ..PLAIN
+            };
+            let e = net.engine_mut(0);
+            e.broadcast_file(&format!("{i}.bin"), &file, options, None)
+                .unwrap();
+            e.datagram(Addressee::All, i as u8, b"qsy", Some(profile), None)
+                .unwrap();
+        }
+        net.engine_mut(0)
+            .send(call("K1AMXT"), b"and a session".to_vec(), None)
+            .unwrap();
+        let events = run(&mut net, 900_000);
+        let files: Vec<&str> = events[1]
+            .iter()
+            .filter_map(|e| match e {
+                HostEvent::File(f) if f.contents == file => Some(f.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(files, ["0.bin", "1.bin", "2.bin"]);
+        let ports: Vec<u8> = events[1]
+            .iter()
+            .filter_map(|e| match e {
+                HostEvent::Datagram { port, .. } => Some(*port),
+                _ => None,
+            })
+            .collect();
+        // Each once, though two copies of each went out.
+        assert_eq!(ports, [0, 1, 2]);
+        assert_eq!(received(&events[1]), b"and a session");
+        let longest = net.log().iter().map(|o| o.end_ms - o.start_ms).max();
+        assert!(longest.unwrap() <= 42_000, "{longest:?}");
+    }
+
+    #[test]
+    fn a_station_uses_its_own_profile_unless_asked() {
+        use fathommodem_phy::ProfileId;
+        let mut config = EngineConfig::new(call("N0CALL"));
+        config.broadcast_profile = ProfileId::Narrow500;
+        let mut e = Engine::new(config).unwrap();
+        e.datagram(Addressee::All, 0, b"a", None, None).unwrap();
+        e.broadcast_file("a", b"a", PLAIN, None).unwrap();
+        let wide = Some(ProfileId::Wide2800);
+        e.datagram(Addressee::All, 0, b"a", wide, None).unwrap();
+        let sent: Vec<ProfileId> = (0..3)
+            .map(|t| e.poll(t).unwrap().frames[0].header.profile)
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ProfileId::Narrow500,
+                ProfileId::Narrow500,
+                ProfileId::Wide2800
+            ]
+        );
     }
 
     fn received(events: &[HostEvent]) -> Vec<u8> {
@@ -472,10 +558,16 @@ mod tests {
     fn datagrams_reach_the_station_they_are_for() {
         let mut net = net(15.0, &["N0CALL", "K1AMXT", "DL1AMXT"]);
         net.engine_mut(0)
-            .datagram(Addressee::Station(call("K1AMXT")), 3, b"e2e4", Some(1))
+            .datagram(
+                Addressee::Station(call("K1AMXT")),
+                3,
+                b"e2e4",
+                None,
+                Some(1),
+            )
             .unwrap();
         net.engine_mut(1)
-            .datagram(Addressee::All, 0, b"hello all", None)
+            .datagram(Addressee::All, 0, b"hello all", None, None)
             .unwrap();
         let events = run(&mut net, 120_000);
         assert!(events[0].contains(&HostEvent::Sent { tag: Some(1) }));
@@ -520,9 +612,9 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let e = net.engine_mut(0);
         e.send(call("K1AMXT"), vec![1; 500], Some(1)).unwrap();
-        e.broadcast_file("list.txt", b"one two three", false, None, Some(2))
+        e.broadcast_file("list.txt", b"one two three", PLAIN, Some(2))
             .unwrap();
-        assert!(e.broadcast_file("a/x", b"", false, None, None).is_err());
+        assert!(e.broadcast_file("a/x", b"", PLAIN, None).is_err());
         let events = run(&mut net, 600_000);
         let delivered = events[0]
             .iter()
@@ -548,7 +640,7 @@ mod tests {
     /// heard some of it but not all. Returns station 1's checkpoint.
     fn interrupted_broadcast(net: &mut SimNet, name: &str, contents: &[u8]) -> Vec<u8> {
         net.engine_mut(0)
-            .broadcast_file(name, contents, false, None, None)
+            .broadcast_file(name, contents, PLAIN, None)
             .unwrap();
         while net.engine(1).broadcast_stats().packets == 0 {
             let t = net.next_due().expect("broadcast under way");
@@ -590,7 +682,7 @@ mod tests {
         restart(&mut net, &saved);
 
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None, None)
+            .broadcast_file("bulletin.txt", &contents, PLAIN, None)
             .unwrap();
         let events = run(&mut net, 3_600_000);
         assert_eq!(
@@ -617,7 +709,7 @@ mod tests {
         let mut changed = original.clone();
         changed[10_000] ^= 0x20;
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &changed, false, None, None)
+            .broadcast_file("bulletin.txt", &changed, PLAIN, None)
             .unwrap();
         let events = run(&mut net, 3_600_000);
         assert_eq!(
@@ -723,7 +815,7 @@ mod tests {
         // incoming session afterwards gets the next number.
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &bulletin(2_000, 5), false, None, None)
+            .broadcast_file("bulletin.txt", &bulletin(2_000, 5), PLAIN, None)
             .unwrap();
         net.engine_mut(0)
             .send(call("K1AMXT"), vec![7; 200], None)
@@ -763,7 +855,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let contents = bulletin(5_000, 3);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None, None)
+            .broadcast_file("bulletin.txt", &contents, PLAIN, None)
             .unwrap();
         run(&mut net, 3_600_000);
         let sent = net.engine_mut(0).take_transfers();
@@ -806,7 +898,7 @@ mod tests {
 
         restart(&mut net, &saved);
         net.engine_mut(0)
-            .broadcast_file("bulletin.txt", &contents, false, None, None)
+            .broadcast_file("bulletin.txt", &contents, PLAIN, None)
             .unwrap();
         run(&mut net, 3_600_000);
         let heard = net.engine_mut(1).take_transfers();
@@ -819,7 +911,7 @@ mod tests {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let e = net.engine_mut(0);
         for i in 0..crate::engine::MAX_PENDING_TRANSFERS + 5 {
-            e.broadcast_file("x.bin", &[i as u8; 4], false, None, None)
+            e.broadcast_file("x.bin", &[i as u8; 4], PLAIN, None)
                 .unwrap();
         }
         let queued = e.take_transfers();

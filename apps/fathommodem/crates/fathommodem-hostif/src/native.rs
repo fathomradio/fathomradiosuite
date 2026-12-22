@@ -14,14 +14,19 @@
 //! | `status`    |                                            | session state, queue, listen setting  |
 //! | `mycall`    | `call`                                     | sets the callsign while idle          |
 //! | `listen`    | `on`                                       | whether to answer connect requests    |
-//! | `datagram`  | `to` (`*` or a call), `text` or `base64`, optional `port` (0-255) | one unacknowledged message |
+//! | `datagram`  | `to` (`*` or a call), `text` or `base64`, optional `port` (0-255) and `bandwidth_hz` | one unacknowledged message |
 //! | `send`      | `to`, `text` or `base64`                   | acknowledged data, in its own session or the one up with `to` |
 //! | `connect`   | `to`, optional `text` or `base64`          | opens a session that stays up         |
 //! | `write`     | `text` or `base64`                         | adds data to the session that is up   |
 //! | `disconnect`|                                            | ends the session once all is through  |
-//! | `broadcast` | `name`, `text` or `base64`, optional `compress` and `sign` | a file to every station |
+//! | `broadcast` | `name`, `text` or `base64`, optional `compress`, `sign` and `bandwidth_hz` | a file to every station |
 //! | `abort`     |                                            | drops the session or broadcast        |
 //! | `transfers` | `on`                                       | whether this client gets `transfer` events |
+//!
+//! `bandwidth_hz` is 500, 2300 or 2800 and picks the profile of one
+//! datagram or broadcast; without it the station's own is used, which
+//! `hello` gives as `broadcast_bandwidth_hz`. Sessions always use 2300.
+//! Every station listens for all of them.
 //!
 //! A station started with a signing key signs every broadcast, unless the
 //! request has `"sign": false`; `hello` then gives its `public_key`.
@@ -46,9 +51,10 @@
 
 use fathommodem_broadcast::SignatureStatus;
 use fathommodem_link::{Callsign, FailReason};
+use fathommodem_phy::ProfileId;
 
 use crate::base64;
-use crate::engine::{Addressee, HostEvent, LinkState};
+use crate::engine::{Addressee, FileOptions, HostEvent, LinkState};
 use crate::json::{object, Value};
 use crate::transfer::Transfer;
 
@@ -71,6 +77,8 @@ pub enum Request {
         port: u8,
         /// The message.
         data: Vec<u8>,
+        /// Profile, if not the station's own.
+        profile: Option<ProfileId>,
     },
     /// Send data in a session.
     Send {
@@ -85,10 +93,8 @@ pub enum Request {
         name: String,
         /// Contents.
         data: Vec<u8>,
-        /// Whether to compress.
-        compress: bool,
-        /// Whether to sign; `None` signs when the station has a key.
-        sign: Option<bool>,
+        /// Compression, signature and profile.
+        options: FileOptions,
     },
     /// Open a session that stays up.
     Connect {
@@ -154,6 +160,31 @@ fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("expected {key}"))
 }
 
+/// The bandwidth that names `profile` to clients, in hertz.
+#[must_use]
+pub fn bandwidth_hz(profile: ProfileId) -> u64 {
+    match profile {
+        ProfileId::Narrow500 => 500,
+        ProfileId::Wide2300 | ProfileId::Robust2300 => 2300,
+        ProfileId::Wide2800 => 2800,
+    }
+}
+
+fn bandwidth(v: &Value) -> Result<Option<ProfileId>, String> {
+    let Some(value) = v.get("bandwidth_hz") else {
+        return Ok(None);
+    };
+    [
+        ProfileId::Narrow500,
+        ProfileId::Wide2300,
+        ProfileId::Wide2800,
+    ]
+    .into_iter()
+    .find(|&p| value.as_f64() == Some(bandwidth_hz(p) as f64))
+    .map(Some)
+    .ok_or_else(|| "bandwidth_hz must be 500, 2300 or 2800".to_string())
+}
+
 fn callsign(text: &str) -> Result<Callsign, String> {
     Callsign::new(text).map_err(|_| "bad callsign".to_string())
 }
@@ -201,6 +232,7 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
                     .ok_or_else(|| fail("bad port".to_string()))?,
             },
             data: payload(&value).map_err(fail)?,
+            profile: bandwidth(&value).map_err(fail)?,
         },
         "send" => Request::Send {
             to: field(&value, "to").and_then(callsign).map_err(fail)?,
@@ -225,16 +257,19 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,
-            compress: value
-                .get("compress")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            sign: match value.get("sign") {
-                None => None,
-                Some(v) => Some(
-                    v.as_bool()
-                        .ok_or_else(|| fail("sign must be true or false".to_string()))?,
-                ),
+            options: FileOptions {
+                compress: value
+                    .get("compress")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                sign: match value.get("sign") {
+                    None => None,
+                    Some(v) => Some(
+                        v.as_bool()
+                            .ok_or_else(|| fail("sign must be true or false".to_string()))?,
+                    ),
+                },
+                profile: bandwidth(&value).map_err(fail)?,
             },
         },
         _ => return Err(fail("unknown op".to_string())),
@@ -417,7 +452,8 @@ mod tests {
             Request::Datagram {
                 to: Addressee::Station(Callsign::new("K1AMXT").unwrap()),
                 port: 0,
-                data: b"e2e4".to_vec()
+                data: b"e2e4".to_vec(),
+                profile: None,
             }
         );
         let (r, id) = parse_request(r#"{"op":"send","to":"k1abc","base64":"AAEC"}"#).unwrap();
@@ -435,7 +471,8 @@ mod tests {
             Request::Datagram {
                 to: Addressee::All,
                 port: 9,
-                data: vec![]
+                data: vec![],
+                profile: None,
             }
         );
         assert_eq!(
@@ -471,7 +508,7 @@ mod tests {
         let sign = |extra: &str| {
             let line = format!(r#"{{"op":"broadcast","name":"a","text":"x"{extra}}}"#);
             parse_request(&line).map(|(r, _)| match r {
-                Request::Broadcast { sign, .. } => sign,
+                Request::Broadcast { options, .. } => options.sign,
                 other => panic!("{other:?}"),
             })
         };
@@ -480,6 +517,33 @@ mod tests {
         assert_eq!(sign(r#","sign":false"#), Ok(Some(false)));
         // A mistake must not send an unsigned file.
         assert!(sign(r#","sign":"yes""#).is_err());
+    }
+
+    #[test]
+    fn a_request_may_name_its_bandwidth() {
+        use fathommodem_phy::ProfileId;
+        let of = |line: &str| {
+            parse_request(line).map(|(r, _)| match r {
+                Request::Broadcast { options, .. } => options.profile,
+                Request::Datagram { profile, .. } => profile,
+                other => panic!("{other:?}"),
+            })
+        };
+        for (extra, want) in [
+            ("", None),
+            (r#","bandwidth_hz":500"#, Some(ProfileId::Narrow500)),
+            (r#","bandwidth_hz":2300"#, Some(ProfileId::Wide2300)),
+            (r#","bandwidth_hz":2800"#, Some(ProfileId::Wide2800)),
+        ] {
+            let file = format!(r#"{{"op":"broadcast","name":"a","text":"x"{extra}}}"#);
+            assert_eq!(of(&file), Ok(want));
+            let datagram = format!(r#"{{"op":"datagram","to":"*","text":"x"{extra}}}"#);
+            assert_eq!(of(&datagram), Ok(want));
+        }
+        for bad in ["501", "\"500\"", "null"] {
+            let line = format!(r#"{{"op":"datagram","to":"*","text":"x","bandwidth_hz":{bad}}}"#);
+            assert!(of(&line).is_err(), "{bad}");
+        }
     }
 
     #[test]

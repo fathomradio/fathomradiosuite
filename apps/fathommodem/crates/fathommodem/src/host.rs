@@ -99,6 +99,10 @@ pub struct ServeArgs {
     /// Frame format of broadcasts and datagrams.
     #[arg(long, value_enum, default_value = "robust")]
     format: FormatArg,
+    /// OFDM profile of broadcasts and datagrams, by occupied bandwidth.
+    /// Connected sessions always use 2300.
+    #[arg(long, value_enum, default_value = "2300")]
+    broadcast_profile: ProfileArg,
     /// Repair packets of broadcasts, in percent.
     #[arg(long, value_name = "PERCENT", default_value_t = 50)]
     repair: u32,
@@ -272,6 +276,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     let mut engine = EngineConfig::new(call);
     engine.listen = !args.no_listen;
     engine.format = args.format.format();
+    engine.broadcast_profile = args.broadcast_profile.profile().id;
     engine.repair_percent = args.repair;
     engine.station.turnaround_ms = args.radio.turnaround_ms;
     engine.max_over_ms = args.radio.max_over_ms();
@@ -340,6 +345,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         let mut engine = EngineConfig::new(callsign(call)?);
         engine.listen = !args.no_listen || i > 0;
         engine.format = args.format.format();
+        engine.broadcast_profile = args.broadcast_profile.profile().id;
         engine.repair_percent = args.repair;
         let base_port = if args.port == 0 {
             0
