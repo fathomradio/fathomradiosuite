@@ -845,7 +845,8 @@ pub fn open_input_with(
         }
     };
     let sample_format = supported.sample_format();
-    let config: StreamConfig = supported.into();
+    let mut config: StreamConfig = supported.into();
+    config.buffer_size = buffer_size(server, config.sample_rate);
     let channels = usize::from(config.channels.max(1));
     let health = Arc::new(Health::new(&device_name));
     if format_rank(sample_format).is_none() {
@@ -989,7 +990,8 @@ pub fn open_output(
         .default_output_config()
         .map_err(|err| AudioError::Device(err.to_string()))?;
     let format = supported.sample_format();
-    let config: StreamConfig = supported.into();
+    let mut config: StreamConfig = supported.into();
+    config.buffer_size = buffer_size(server_of(None), config.sample_rate);
     let channels = usize::from(config.channels.max(1));
     let health = Arc::new(Health::new(&device_name));
     let counter = Arc::clone(&health);
@@ -1261,6 +1263,17 @@ fn server_of(host_id: Option<&str>) -> Option<SoundServer> {
     }
 }
 
+/// Frames moved at a time. A PulseAudio server left to choose moves about two
+/// seconds at a time, which would unkey a transmitter long before its audio
+/// had played and trip the capture stall watch. It is asked for 20 ms, with
+/// 40 ms held for playback. Every other host picks its own.
+fn buffer_size(server: Option<SoundServer>, rate: u32) -> cpal::BufferSize {
+    match server {
+        Some(SoundServer::PulseAudio) => cpal::BufferSize::Fixed((rate / 50).max(1)),
+        _ => cpal::BufferSize::Default,
+    }
+}
+
 fn build_output<T, F>(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -1300,6 +1313,18 @@ fn error_callback(health: &Arc<Health>) -> impl FnMut(cpal::Error) + Send + 'sta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pulseaudio_server_is_asked_for_small_buffers() {
+        let ask = |server| buffer_size(server, 48_000);
+        assert_eq!(
+            ask(Some(SoundServer::PulseAudio)),
+            cpal::BufferSize::Fixed(960)
+        );
+        for other in [Some(SoundServer::PipeWire), Some(SoundServer::Jack), None] {
+            assert_eq!(ask(other), cpal::BufferSize::Default);
+        }
+    }
 
     #[test]
     fn the_callback_only_moves_samples() {
