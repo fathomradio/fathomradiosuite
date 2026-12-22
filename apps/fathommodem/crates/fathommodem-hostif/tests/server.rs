@@ -66,6 +66,20 @@ impl Client {
         String::from_utf8_lossy(&self.got).into_owned()
     }
 
+    /// Read what is left until the server closes the connection.
+    fn read_rest(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buf = [0u8; 4096];
+        while Instant::now() < deadline {
+            match self.stream.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => self.got.extend_from_slice(&buf[..n]),
+                Err(_) => {}
+            }
+        }
+        panic!("still open");
+    }
+
     fn until_text(&mut self, text: &str) -> String {
         let needle = text.as_bytes().to_vec();
         self.until(text, move |got| {
@@ -576,5 +590,154 @@ fn saved_broadcasts_can_be_discarded_and_a_damaged_file_is_set_aside() {
     client.until_text("{\"reply\":\"saved\",\"kept\":false}");
     client.send(b"{\"op\":\"resume\"}\n");
     client.until_text("does not keep unfinished broadcasts");
+    server.shutdown();
+}
+
+/// Two stations whose sessions are kept in `dir`, over a channel at
+/// `snr_db`.
+fn keeping_sessions(dir: &std::path::Path, snr_db: f64) -> Server {
+    let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+    channel.snr_db = Some(snr_db);
+    let station = |call: &str| {
+        let mut engine = EngineConfig::new(Callsign::new(call).unwrap());
+        engine.station.resumable = true;
+        StationSetup {
+            engine,
+            signing_key: None,
+            base_port: 0,
+        }
+    };
+    let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
+    config.stations = vec![station("N0CALL"), station("K1AMXT")];
+    config.speed = 40.0;
+    config.save_sessions = Some(dir.to_path_buf());
+    start(config).unwrap()
+}
+
+/// The text of every `received` event in `got`.
+fn received_text(got: &str) -> String {
+    got.lines()
+        .filter(|l| l.starts_with("{\"event\":\"received\""))
+        .map(|l| {
+            let text = l.split("\"text\":\"").nth(1).unwrap();
+            text.split('"').next().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn a_session_goes_on_after_the_programs_restart() {
+    let dir = std::env::temp_dir().join(format!("fathommodem-sessions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log: String = (0..3_000).map(|i| format!("QSO {i:04} ")).collect();
+
+    let server = keeping_sessions(&dir, 20.0);
+    let ports = server.ports().to_vec();
+    let mut near = Client::new(ports[0].native);
+    let mut far = Client::new(ports[1].native);
+    near.send(
+        format!("{{\"op\":\"connect\",\"id\":1,\"to\":\"K1AMXT\",\"resumable\":true,\"text\":\"{log}\"}}\n")
+            .as_bytes(),
+    );
+    let reply = near.until("the reply", |got| got.ends_with(b"\"}\n"));
+    let session = reply.split("\"session\":\"").nth(1).unwrap();
+    let session = session.split('"').next().unwrap().to_string();
+    assert!(session.starts_with("K1AMXT-"), "{session}");
+    // Stop while the other station has some of it.
+    far.until("two parts", |got| {
+        String::from_utf8_lossy(got).matches("\"received\"").count() >= 2 && got.ends_with(b"\n")
+    });
+    server.shutdown();
+    far.read_rest();
+    let first = received_text(&String::from_utf8_lossy(&far.got));
+    assert!(!first.is_empty() && first.len() < log.len());
+
+    // Started again, each lists it and does nothing.
+    let server = keeping_sessions(&dir, 20.0);
+    let ports = server.ports().to_vec();
+    let mut near = Client::new(ports[0].native);
+    let mut far = Client::new(ports[1].native);
+    near.send(b"{\"op\":\"saved\",\"id\":2}\n");
+    let listed = near.until_text("\"waiting\":");
+    assert!(
+        listed.contains(&format!(
+            "{{\"reply\":\"saved\",\"id\":2,\"kept\":false,\"sessions\":[{{\"session\":\"{session}\",\"peer\":\"K1AMXT\""
+        )),
+        "{listed}"
+    );
+    far.send(b"{\"op\":\"saved\"}\n");
+    far.until_text(&format!("\"received\":{},\"waiting\":0}}]", first.len()));
+    // Another ID, or one that is not text, is refused.
+    for bad in ["\"K1AMXT-0000000000000001\"", "7"] {
+        near.send(format!("{{\"op\":\"resume\",\"session\":{bad}}}\n").as_bytes());
+    }
+    near.until_text("no such saved session");
+    near.until_text("session must be a session ID");
+
+    near.send(format!("{{\"op\":\"resume\",\"id\":3,\"session\":\"{session}\"}}\n").as_bytes());
+    near.until_text("\"event\":\"resumed\"");
+    near.until_text("\"event\":\"delivered\",\"id\":3");
+    near.send(b"{\"op\":\"disconnect\"}\n");
+    near.until_text("\"event\":\"disconnected\"");
+    far.until_text("\"event\":\"disconnected\"");
+    let got = String::from_utf8_lossy(&far.got).into_owned();
+    assert!(got.contains(&format!("\"received\":{}}}", first.len())));
+    assert!(first + &received_text(&got) == log, "the data changed");
+    far.send(b"{\"op\":\"saved\",\"id\":4}\n");
+    far.until_text("\"id\":4,\"kept\":false,\"sessions\":[]");
+    server.shutdown();
+    for call in ["N0CALL", "K1AMXT"] {
+        let left = std::fs::read(dir.join(format!("{call}.fmrs"))).unwrap();
+        assert!(left.is_empty(), "a finished session is still saved");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_dropped_session_stays_until_it_is_discarded() {
+    let dir = std::env::temp_dir().join(format!("fathommodem-dropped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server = keeping_sessions(&dir, 20.0);
+    let mut near = Client::new(server.ports()[0].native);
+    near.send(b"{\"op\":\"connect\",\"to\":\"K1AMXT\",\"resumable\":true,\"text\":\"CQ FN31\"}\n");
+    near.until_text("\"event\":\"delivered\"");
+    near.send(b"{\"op\":\"abort\"}\n{\"op\":\"saved\"}\n");
+    near.until_text("\"peer\":\"K1AMXT\",\"sent\":7,\"received\":0,\"waiting\":0}]");
+    // Another callsign has its own sessions, and the first one's wait.
+    near.send(b"{\"op\":\"mycall\",\"call\":\"K1ABC\"}\n{\"op\":\"saved\",\"id\":1}\n");
+    near.until_text("\"id\":1,\"kept\":false,\"sessions\":[]");
+    near.send(b"{\"op\":\"status\"}\n");
+    near.until_text("\"reply\":\"status\"");
+    near.send(b"{\"op\":\"mycall\",\"call\":\"N0CALL\"}\n");
+    near.until_text("\"reply\":\"mycall\",\"call\":\"N0CALL\"");
+    near.send(b"{\"op\":\"saved\",\"id\":4}\n");
+    near.until_text("\"id\":4,\"kept\":false,\"sessions\":[{\"session\":\"K1AMXT-");
+    let listed = near.until("the whole line", |got| got.ends_with(b"\n"));
+    let session = listed.split("\"session\":\"").last().unwrap();
+    let session = session.split('"').next().unwrap();
+    near.send(format!("{{\"op\":\"discard\",\"id\":5,\"session\":\"{session}\"}}\n").as_bytes());
+    near.until_text(&format!(
+        "{{\"reply\":\"discard\",\"id\":5,\"session\":\"{session}\"}}"
+    ));
+    near.send(b"{\"op\":\"saved\",\"id\":6}\n");
+    near.until_text("\"id\":6,\"kept\":false,\"sessions\":[]");
+    server.shutdown();
+
+    // A damaged file is set aside.
+    let path = dir.join("N0CALL.fmrs");
+    std::fs::write(&path, b"not a session").unwrap();
+    keeping_sessions(&dir, 20.0).shutdown();
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+    assert_eq!(
+        std::fs::read(dir.join("N0CALL.damaged-sessions")).unwrap(),
+        b"not a session"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // A station that keeps none refuses to open one.
+    let server = self::server();
+    let mut client = Client::new(server.ports()[0].native);
+    client.send(b"{\"op\":\"connect\",\"to\":\"K1AMXT\",\"resumable\":true}\n");
+    client.until_text("this station does not keep sessions");
     server.shutdown();
 }

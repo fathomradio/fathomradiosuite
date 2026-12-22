@@ -38,6 +38,7 @@ pub mod native;
 pub mod radionet;
 pub mod saved;
 pub mod server;
+pub mod sessions;
 pub mod simnet;
 pub mod transfer;
 

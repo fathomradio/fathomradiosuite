@@ -36,35 +36,18 @@ pub struct SavedBroadcasts {
     heard: u64,
     dirty: bool,
     written: Option<Instant>,
-    writer: Option<(Sender<Vec<u8>>, JoinHandle<()>)>,
+    writer: FileWriter,
 }
 
-impl SavedBroadcasts {
-    /// Keep the station `call`'s broadcasts in `dir`, and set aside what
-    /// is there. Returns a warning when an unreadable file was moved out
-    /// of the way.
-    ///
-    /// # Errors
-    ///
-    /// If the directory or the file cannot be used.
-    pub fn open(dir: &Path, call: &str) -> io::Result<(Self, Option<String>)> {
-        fs::create_dir_all(dir)?;
-        let path = dir.join(format!("{}.fmrc", call.replace('/', "_")));
-        let mut warning = None;
-        let held = match fs::read(&path) {
-            Ok(bytes) => Checkpoint::parse(&bytes).or_else(|_| {
-                let aside = path.with_extension("damaged");
-                fs::rename(&path, &aside)?;
-                warning = Some(format!(
-                    "{} could not be read and is now {}",
-                    path.display(),
-                    aside.display()
-                ));
-                Ok::<_, io::Error>(Checkpoint::default())
-            })?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Checkpoint::default(),
-            Err(e) => return Err(e),
-        };
+/// Replaces one file, on a thread of its own.
+#[derive(Debug)]
+pub(crate) struct FileWriter {
+    /// The thread and its queue, until it is told to finish.
+    running: Option<(Sender<Vec<u8>>, JoinHandle<()>)>,
+}
+
+impl FileWriter {
+    pub fn start(path: PathBuf) -> io::Result<Self> {
         let (sender, contents) = mpsc::channel::<Vec<u8>>();
         let thread = thread::Builder::new()
             .name("saved".to_string())
@@ -82,12 +65,64 @@ impl SavedBroadcasts {
                     failed = result.is_err();
                 }
             })?;
+        Ok(Self {
+            running: Some((sender, thread)),
+        })
+    }
+
+    /// Replace the file with `bytes`, soon.
+    pub fn write(&self, bytes: Vec<u8>) {
+        if let Some((sender, _)) = &self.running {
+            let _ = sender.send(bytes);
+        }
+    }
+
+    /// Wait until everything is on the disk. Nothing is written after that.
+    pub fn finish(&mut self) {
+        if let Some((sender, thread)) = self.running.take() {
+            drop(sender);
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Move an unreadable file out of the way. Returns a warning to show.
+pub(crate) fn set_aside(path: &Path, extension: &str) -> io::Result<String> {
+    let aside = path.with_extension(extension);
+    fs::rename(path, &aside)?;
+    Ok(format!(
+        "{} could not be read and is now {}",
+        path.display(),
+        aside.display()
+    ))
+}
+
+impl SavedBroadcasts {
+    /// Keep the station `call`'s broadcasts in `dir`, and set aside what
+    /// is there. Returns a warning when an unreadable file was moved out
+    /// of the way.
+    ///
+    /// # Errors
+    ///
+    /// If the directory or the file cannot be used.
+    pub fn open(dir: &Path, call: &str) -> io::Result<(Self, Option<String>)> {
+        fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{}.fmrc", call.replace('/', "_")));
+        let mut warning = None;
+        let held = match fs::read(&path) {
+            Ok(bytes) => Checkpoint::parse(&bytes).or_else(|_| {
+                warning = Some(set_aside(&path, "damaged")?);
+                Ok::<_, io::Error>(Checkpoint::default())
+            })?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Checkpoint::default(),
+            Err(e) => return Err(e),
+        };
         let saved = Self {
             held,
             heard: 0,
             dirty: false,
             written: None,
-            writer: Some((sender, thread)),
+            writer: FileWriter::start(path)?,
         };
         Ok((saved, warning))
     }
@@ -186,9 +221,7 @@ impl SavedBroadcasts {
             return;
         };
         all.merge(self.held.clone());
-        if let Some((sender, _)) = &self.writer {
-            let _ = sender.send(all.to_bytes());
-        }
+        self.writer.write(all.to_bytes());
         self.dirty = false;
         self.written = Some(Instant::now());
     }
@@ -199,16 +232,15 @@ impl SavedBroadcasts {
         if self.dirty {
             self.write(engine);
         }
-        if let Some((sender, thread)) = self.writer.take() {
-            drop(sender);
-            let _ = thread.join();
-        }
+        self.writer.finish();
     }
 }
 
 /// Replace `path` whole, so a crash leaves the old file or the new one.
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let fresh: PathBuf = path.with_extension("new");
+    let mut fresh = path.as_os_str().to_owned();
+    fresh.push(".new");
+    let fresh = PathBuf::from(fresh);
     let mut file = File::create(&fresh)?;
     file.write_all(bytes)?;
     file.sync_all()?;

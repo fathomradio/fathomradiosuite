@@ -41,7 +41,33 @@ pub struct Checkpoint {
     pub(crate) received_crc: Crc32,
 }
 
+/// Tells whether a saved [`Checkpoint`] is still good enough: it is while
+/// the mark stays the same. What the other station has confirmed is left
+/// out, because it says so again when the session is resumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionMark {
+    /// The other station.
+    pub remote: Callsign,
+    /// The session's token.
+    pub token: u64,
+    /// Bytes of the other station's stream passed on to the host.
+    pub received: u32,
+    /// Bytes of this station's stream so far, sent and waiting.
+    pub end: u32,
+}
+
 impl Checkpoint {
+    /// This checkpoint's mark.
+    #[must_use]
+    pub fn mark(&self) -> SessionMark {
+        SessionMark {
+            remote: self.remote,
+            token: self.token,
+            received: self.received,
+            end: self.sent + self.unsent.len() as u32,
+        }
+    }
+
     /// Bytes of this station's stream the other one has confirmed.
     #[must_use]
     pub fn sent(&self) -> u32 {

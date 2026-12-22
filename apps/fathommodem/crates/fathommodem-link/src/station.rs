@@ -112,7 +112,7 @@ use core::mem;
 use fathommodem_phy::{FrameType, Profile, RxFrame, SESSION_VERSION, VERSION};
 
 use crate::callsign::Callsign;
-use crate::checkpoint::Checkpoint;
+use crate::checkpoint::{Checkpoint, SessionMark};
 use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKind, Transmission};
 use crate::crc::Crc32;
 use crate::error::LinkError;
@@ -874,6 +874,36 @@ impl Station {
             State::Connected(s) => s.checkpoint(),
             _ => None,
         }
+    }
+
+    /// Token of the session that is up, if it can be resumed.
+    #[must_use]
+    pub fn session_token(&self) -> Option<u64> {
+        match &self.state {
+            State::Connected(s) => s.token,
+            _ => None,
+        }
+    }
+
+    /// Marks of every kept session and of the one under way. When they
+    /// change, a host that saves checkpoints saves them again.
+    #[must_use]
+    pub fn marks(&self) -> Vec<SessionMark> {
+        let current = match &self.state {
+            State::Calling(c) => c.resume.as_ref().map(Checkpoint::mark),
+            State::Connected(s) => s.token.map(|token| SessionMark {
+                remote: s.remote,
+                token,
+                received: s.inbound.base,
+                end: s.out.end(),
+            }),
+            _ => None,
+        };
+        self.saved
+            .iter()
+            .map(Checkpoint::mark)
+            .chain(current)
+            .collect()
     }
 
     fn take_saved(&mut self, remote: Callsign, token: u64) -> Option<Checkpoint> {

@@ -40,8 +40,8 @@ use std::collections::VecDeque;
 
 use fathommodem_broadcast::{CheckpointError, Completed, ReceivedFile, SigningKey};
 use fathommodem_link::{
-    Callsign, CodewordDecoder, Datagram, Event, FailReason, LinkError, LinkStats, Station,
-    StationConfig, TxFrame,
+    Callsign, Checkpoint as SessionCheckpoint, CodewordDecoder, Datagram, Event, FailReason,
+    LinkError, LinkStats, SessionMark, Station, StationConfig, TxFrame,
 };
 use fathommodem_phy::{tx, Profile, ProfileId, RxFrame, AUDIO_RATE};
 
@@ -123,6 +123,12 @@ impl Addressee {
     }
 }
 
+/// The ID of a session that can be resumed: the other station and the token.
+#[must_use]
+pub fn session_id(remote: Callsign, token: u64) -> String {
+    format!("{}-{token:016x}", remote.as_str())
+}
+
 /// Something the host should know.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostEvent {
@@ -134,6 +140,17 @@ pub enum HostEvent {
         remote: Callsign,
         /// Whether this station called.
         caller: bool,
+    },
+    /// The session just started goes on from a broken one.
+    Resumed {
+        /// The other station.
+        remote: Callsign,
+        /// The session's ID.
+        session: String,
+        /// Bytes of this station's data the other one already has.
+        sent: u32,
+        /// Bytes of the other station's data that arrived before.
+        received: u32,
     },
     /// A session ended normally.
     Disconnected {
@@ -227,6 +244,10 @@ pub enum EngineError {
     OverLimit,
     /// A signature was asked for and there is no signing key.
     NoKey,
+    /// This station does not keep sessions, so it cannot resume them.
+    NoResume,
+    /// No broken session has this ID.
+    NoSuchSession,
 }
 
 impl std::fmt::Display for EngineError {
@@ -239,6 +260,8 @@ impl std::fmt::Display for EngineError {
             Self::BadConfig => "bad setting",
             Self::OverLimit => "does not fit the transmit time limit",
             Self::NoKey => "no signing key",
+            Self::NoResume => "this station does not keep sessions",
+            Self::NoSuchSession => "no such saved session",
         })
     }
 }
@@ -333,6 +356,17 @@ impl Over {
     }
 }
 
+/// How to open a session.
+#[derive(Clone, Copy)]
+enum Opening {
+    /// On-air version 3.
+    Plain,
+    /// A new one that can be resumed, with its token.
+    Resumable(u64),
+    /// The broken one with this token.
+    Resume(u64),
+}
+
 enum Job {
     Session {
         /// Transfer ID number, given when the session was asked for.
@@ -342,6 +376,7 @@ enum Job {
         tag: Option<Tag>,
         /// End the session once everything has gone through.
         close: bool,
+        opening: Opening,
     },
     Broadcast {
         out: Box<OutgoingBroadcast>,
@@ -707,7 +742,7 @@ impl Engine {
         if open {
             return self.write_tagged(&data, tag);
         }
-        self.queue_session(remote, data, tag, true);
+        self.queue_session(remote, data, tag, true, Opening::Plain);
         Ok(())
     }
 
@@ -726,12 +761,107 @@ impl Engine {
         if data.len() > MAX_SESSION {
             return Err(EngineError::TooLong);
         }
-        self.queue_session(remote, data, tag, false);
+        self.queue_session(remote, data, tag, false, Opening::Plain);
         Ok(())
     }
 
+    /// Open a session like [`Engine::connect`] that can be resumed if it
+    /// breaks. `token` is a random number other than 0. Returns the
+    /// session's ID.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::TooLong`] if `data` is over [`MAX_SESSION`], and
+    /// [`EngineError::NoResume`] unless [`StationConfig::resumable`] is set.
+    pub fn connect_resumable(
+        &mut self,
+        remote: Callsign,
+        data: Vec<u8>,
+        token: u64,
+        tag: Option<Tag>,
+    ) -> Result<String, EngineError> {
+        if !self.config.station.resumable {
+            return Err(EngineError::NoResume);
+        }
+        if data.len() > MAX_SESSION {
+            return Err(EngineError::TooLong);
+        }
+        if token == 0 {
+            return Err(EngineError::BadConfig);
+        }
+        self.queue_session(remote, data, tag, false, Opening::Resumable(token));
+        Ok(session_id(remote, token))
+    }
+
+    /// Call the other station of the broken session `id`, after any earlier
+    /// requests, and go on with it. It stays up until
+    /// [`Engine::disconnect`]. The request is delivered once everything that
+    /// was waiting has gone through.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::NoSuchSession`] if no such session is kept.
+    pub fn resume_session(&mut self, id: &str, tag: Option<Tag>) -> Result<(), EngineError> {
+        let (remote, token) = self.find_session(id)?;
+        self.queue_session(remote, Vec::new(), tag, false, Opening::Resume(token));
+        Ok(())
+    }
+
+    /// Forget the broken session `id`.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::NoSuchSession`] if no such session is kept.
+    pub fn discard_session(&mut self, id: &str) -> Result<(), EngineError> {
+        let (remote, token) = self.find_session(id)?;
+        self.station.forget(remote, token);
+        Ok(())
+    }
+
+    fn find_session(&self, id: &str) -> Result<(Callsign, u64), EngineError> {
+        self.saved_sessions()
+            .iter()
+            .map(|c| (c.remote, c.token))
+            .find(|&(remote, token)| session_id(remote, token) == id)
+            .ok_or(EngineError::NoSuchSession)
+    }
+
+    /// The broken sessions this station can resume, oldest first. The one
+    /// under way is not among them.
+    #[must_use]
+    pub fn saved_sessions(&self) -> &[SessionCheckpoint] {
+        self.station.checkpoints()
+    }
+
+    /// Keep a broken session from before a restart.
+    pub fn keep_session(&mut self, session: SessionCheckpoint) {
+        self.station.keep(session);
+    }
+
+    /// Every broken session and the one under way, to save them.
+    #[must_use]
+    pub fn session_checkpoints(&self) -> Vec<SessionCheckpoint> {
+        let mut all = self.station.checkpoints().to_vec();
+        all.extend(self.station.checkpoint());
+        all
+    }
+
+    /// While these stay the same, the last
+    /// [`Engine::session_checkpoints`] saved are good enough.
+    #[must_use]
+    pub fn session_marks(&self) -> Vec<SessionMark> {
+        self.station.marks()
+    }
+
     /// Queue a session job and report it `queued` under the ID it keeps.
-    fn queue_session(&mut self, remote: Callsign, data: Vec<u8>, tag: Option<Tag>, close: bool) {
+    fn queue_session(
+        &mut self,
+        remote: Callsign,
+        data: Vec<u8>,
+        tag: Option<Tag>,
+        close: bool,
+        opening: Opening,
+    ) {
         self.sessions += 1;
         let id = self.sessions;
         let total = data.len() as u64;
@@ -741,6 +871,7 @@ impl Engine {
             data,
             tag,
             close,
+            opening,
         });
         self.waiting_session_report(id, remote, TransferState::Queued, total);
         self.start_job();
@@ -960,8 +1091,12 @@ impl Engine {
     pub fn abort(&mut self) {
         let in_session = self.state != LinkState::Idle || !self.station.is_idle();
         if in_session {
-            // The next session must not look like the one dropped.
+            // The next session must not look like the one dropped, and one
+            // that can be resumed stays kept.
             if let Ok(mut station) = Station::new(self.config.station) {
+                for session in self.session_checkpoints() {
+                    station.keep(session);
+                }
                 station.start_sessions_at(self.station.next_session());
                 self.station = station;
             }
@@ -1016,8 +1151,14 @@ impl Engine {
                 data,
                 tag,
                 close,
+                opening,
             }) => {
-                if self.station.connect(remote).is_err() {
+                let opened = match opening {
+                    Opening::Plain => self.station.connect(remote),
+                    Opening::Resumable(token) => self.station.connect_resumable(remote, token),
+                    Opening::Resume(token) => self.station.resume(remote, token),
+                };
+                if opened.is_err() {
                     let total = data.len() as u64;
                     self.waiting_session_report(id, remote, TransferState::Interrupted, total);
                     self.events.push(HostEvent::Aborted { tag });
@@ -1029,7 +1170,13 @@ impl Engine {
                 self.session = None;
                 self.track_session(remote, Some(id));
                 self.set_state(LinkState::Connecting);
-                if self.write_tagged(&data, tag).is_err() {
+                if let Some(kept) = self.station.checkpoint() {
+                    // Going on: the request is what was still waiting.
+                    self.confirmed = u64::from(kept.sent());
+                    self.stream_end = self.confirmed + kept.waiting() as u64;
+                    self.session_tags
+                        .push_back((self.stream_end, kept.waiting(), tag));
+                } else if self.write_tagged(&data, tag).is_err() {
                     self.abort();
                     return;
                 }
@@ -1229,6 +1376,22 @@ impl Engine {
         self.confirmed = 0;
     }
 
+    /// The other station has the first `bytes` of the session's stream.
+    fn confirm(&mut self, remote: Callsign, bytes: u64) {
+        self.confirmed = bytes;
+        while let Some(&(end, len, tag)) = self.session_tags.front() {
+            if end > bytes {
+                break;
+            }
+            self.session_tags.pop_front();
+            self.events.push(HostEvent::Delivered {
+                to: remote,
+                bytes: len,
+                tag,
+            });
+        }
+    }
+
     /// Turn link events into host events.
     fn collect(&mut self) {
         for event in self.station.take_events() {
@@ -1261,8 +1424,27 @@ impl Engine {
                         });
                     }
                 }
-                // This engine does not open or answer resumable sessions yet.
-                Event::Resumed { .. } => {}
+                Event::Resumed {
+                    remote,
+                    sent,
+                    received,
+                } => {
+                    if let Some(track) = self.session.as_mut() {
+                        track.received = u64::from(received);
+                    }
+                    self.stream_end = u64::from(sent) + self.station.queued() as u64;
+                    let session = self
+                        .station
+                        .session_token()
+                        .map_or(String::new(), |token| session_id(remote, token));
+                    self.events.push(HostEvent::Resumed {
+                        remote,
+                        session,
+                        sent,
+                        received,
+                    });
+                    self.confirm(remote, u64::from(sent));
+                }
                 Event::Received { remote, data } => {
                     self.track_session(remote, None);
                     if let Some(track) = self.session.as_mut() {
@@ -1272,18 +1454,7 @@ impl Engine {
                     self.events.push(HostEvent::Received { from: remote, data });
                 }
                 Event::Delivered { remote, bytes } => {
-                    self.confirmed = bytes;
-                    while let Some(&(end, len, tag)) = self.session_tags.front() {
-                        if end > bytes {
-                            break;
-                        }
-                        self.session_tags.pop_front();
-                        self.events.push(HostEvent::Delivered {
-                            to: remote,
-                            bytes: len,
-                            tag,
-                        });
-                    }
+                    self.confirm(remote, bytes);
                     self.events.push(HostEvent::Acknowledged {
                         to: remote,
                         total: bytes,

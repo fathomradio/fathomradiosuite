@@ -46,13 +46,15 @@ use fathommodem_sim::ChannelConfig;
 use crate::air::Air;
 use crate::command::{self, Command, LineReader};
 use crate::engine::{
-    Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState, Tag,
+    session_id, Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState,
+    Tag,
 };
 use crate::json::{object, Value};
 use crate::kiss;
 use crate::known_keys::KnownKeys;
-use crate::native::{self, Request};
+use crate::native::{self, Kept, Request};
 use crate::saved::SavedBroadcasts;
+use crate::sessions::SavedSessions;
 use crate::simnet::SimNet;
 use crate::transfer::{Direction, TransferKind, TransferState};
 
@@ -134,6 +136,11 @@ pub struct ServerConfig {
     /// Directory to keep unfinished received broadcasts in, one file a
     /// station. Without it they are lost when the server stops.
     pub save_broadcasts: Option<PathBuf>,
+    /// Directory to keep sessions in, so that they can be resumed, one file
+    /// a station. Each station also needs [`StationConfig::resumable`].
+    ///
+    /// [`StationConfig::resumable`]: fathommodem_link::StationConfig::resumable
+    pub save_sessions: Option<PathBuf>,
     /// Print client connections and dropped clients on standard error.
     pub log: bool,
 }
@@ -156,6 +163,7 @@ impl ServerConfig {
             decode_workers: 0,
             known_keys: None,
             save_broadcasts: None,
+            save_sessions: None,
             log: false,
         }
     }
@@ -328,6 +336,20 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
             }
         });
     }
+    let mut sessions = Vec::new();
+    for station in 0..air.len() {
+        sessions.push(match &config.save_sessions {
+            None => None,
+            Some(dir) => {
+                let (saved, warning) = SavedSessions::open(dir, air.engine_mut(station))
+                    .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))?;
+                if let Some(warning) = warning {
+                    eprintln!("{warning}");
+                }
+                Some(saved)
+            }
+        });
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let (input, inputs) = mpsc::sync_channel(INPUT_QUEUE);
     let next_client = Arc::new(AtomicU64::new(1));
@@ -359,8 +381,10 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
         clients: BTreeMap::new(),
         stations: saved
             .into_iter()
-            .map(|saved| StationIo {
+            .zip(sessions)
+            .map(|(saved, sessions)| StationIo {
                 saved,
+                sessions,
                 ..StationIo::default()
             })
             .collect(),
@@ -555,6 +579,8 @@ struct StationIo {
     level_at: Option<Instant>,
     /// Unfinished broadcasts on disk, if they are kept.
     saved: Option<SavedBroadcasts>,
+    /// Sessions on disk, if they are kept.
+    sessions: Option<SavedSessions>,
 }
 
 struct Hub {
@@ -615,12 +641,18 @@ impl Hub {
             if let Some(saved) = io.saved.take() {
                 saved.close(self.net.engine(station));
             }
+            if let Some(sessions) = io.sessions.take() {
+                sessions.close(self.net.engine(station));
+            }
         }
     }
 
-    /// Bring the files of unfinished broadcasts up to date. Returns when
+    /// Bring the files of sessions and unfinished broadcasts up to date. Returns when
     /// to do it again, if there is more to write.
     fn save(&mut self) -> Option<Duration> {
+        for station in 0..self.stations.len() {
+            self.save_sessions(station);
+        }
         let mut again = None;
         for (station, io) in self.stations.iter_mut().enumerate() {
             let Some(saved) = &mut io.saved else {
@@ -632,33 +664,76 @@ impl Hub {
         again
     }
 
+    /// Bring a station's file of sessions up to date.
+    fn save_sessions(&mut self, station: usize) {
+        let io = &mut self.stations[station];
+        let Some(sessions) = &mut io.sessions else {
+            return;
+        };
+        match sessions.update(self.net.engine_mut(station)) {
+            Ok(None) => {}
+            Ok(Some(warning)) => eprintln!("{warning}"),
+            Err(e) => {
+                eprintln!("sessions are no longer saved: {e}");
+                io.sessions = None;
+            }
+        }
+    }
+
+    /// Change a station's callsign, and turn to the new one's sessions.
+    fn set_call(&mut self, station: usize, call: Callsign) -> Result<(), EngineError> {
+        self.save_sessions(station);
+        self.net.engine_mut(station).set_call(call)?;
+        self.save_sessions(station);
+        Ok(())
+    }
+
     /// Answer `saved`, `resume` and `discard`.
     fn saved(
         &mut self,
         station: usize,
         request: &Request,
     ) -> Result<Vec<(String, Value)>, &'static str> {
+        let sessions = self.stations[station].sessions.is_some().then(|| {
+            let kept = self.net.engine(station).saved_sessions().iter();
+            let kept = kept.map(|s| {
+                object([
+                    ("session", session_id(s.remote, s.token).into()),
+                    ("peer", s.remote.as_str().into()),
+                    ("sent", u64::from(s.sent()).into()),
+                    ("received", u64::from(s.received()).into()),
+                    ("waiting", s.waiting().into()),
+                ])
+            });
+            ("sessions".to_string(), Value::Array(kept.collect()))
+        });
         let Some(saved) = &mut self.stations[station].saved else {
             return match request {
-                Request::Saved => Ok(vec![("kept".into(), false.into())]),
+                Request::Saved => Ok([("kept".into(), false.into())]
+                    .into_iter()
+                    .chain(sessions)
+                    .collect()),
                 _ => Err("this station does not keep unfinished broadcasts"),
             };
         };
         match request {
-            Request::Resume(transfer) => saved
+            Request::Resume(Kept::Broadcast(transfer)) => saved
                 .resume(transfer.as_deref(), self.net.engine_mut(station))
                 .map(|count| vec![("transfers".into(), count.into())]),
-            Request::Discard(transfer) => saved
+            Request::Discard(Kept::Broadcast(transfer)) => saved
                 .discard(transfer.as_deref())
                 .map(|count| vec![("transfers".into(), count.into())]),
             _ => {
                 let waiting = saved.waiting().map(|(id, packets)| {
                     object([("transfer", id.into()), ("packets", packets.into())])
                 });
-                Ok(vec![
+                Ok([
                     ("kept".into(), true.into()),
                     ("transfers".into(), Value::Array(waiting.collect())),
-                ])
+                ]
+                .into_iter()
+                .chain(sessions)
+                .collect())
             }
         }
     }
@@ -846,7 +921,7 @@ impl Hub {
         match command {
             Command::Version => format!("VERSION {}", env!("CARGO_PKG_VERSION")),
             Command::MyCall(None) => format!("MYCALL {}", engine.call().as_str()),
-            Command::MyCall(Some(call)) => match engine.set_call(call) {
+            Command::MyCall(Some(call)) => match self.set_call(station, call) {
                 Ok(()) => format!("MYCALL {}", call.as_str()),
                 Err(e) => format!("FAULT {e}"),
             },
@@ -912,7 +987,9 @@ impl Hub {
         let op = request.op();
         if matches!(
             request,
-            Request::Saved | Request::Resume(_) | Request::Discard(_)
+            Request::Saved
+                | Request::Resume(Kept::Broadcast(_))
+                | Request::Discard(Kept::Broadcast(_))
         ) {
             return match self.saved(station, &request) {
                 Ok(fields) => native::reply(op, id.as_ref(), fields),
@@ -921,7 +998,21 @@ impl Hub {
         }
         let engine = self.net.engine_mut(station);
         let result: Result<Vec<(String, Value)>, EngineError> = match request {
-            Request::Saved | Request::Resume(_) | Request::Discard(_) => Ok(Vec::new()),
+            Request::Saved
+            | Request::Resume(Kept::Broadcast(_))
+            | Request::Discard(Kept::Broadcast(_)) => Ok(Vec::new()),
+            Request::Resume(Kept::Session(session)) => {
+                let tag = self.new_tag();
+                let engine = self.net.engine_mut(station);
+                let r = engine.resume_session(&session, Some(tag));
+                if r.is_ok() {
+                    self.stations[station].ids.insert(tag, id.clone());
+                }
+                r.map(|()| vec![("session".into(), session.into())])
+            }
+            Request::Discard(Kept::Session(session)) => engine
+                .discard_session(&session)
+                .map(|()| vec![("session".into(), session.into())]),
             Request::Hello => {
                 let mut fields = vec![
                     ("version".into(), env!("CARGO_PKG_VERSION").into()),
@@ -945,8 +1036,8 @@ impl Hub {
                 ("listen".into(), engine.listening().into()),
                 ("queued".into(), engine.queued().into()),
             ]),
-            Request::MyCall(call) => engine
-                .set_call(call)
+            Request::MyCall(call) => self
+                .set_call(station, call)
                 .map(|()| vec![("call".into(), call.as_str().into())]),
             Request::Listen(on) => {
                 engine.set_listen(on);
@@ -980,13 +1071,24 @@ impl Hub {
                 }
                 r.map(|()| Vec::new())
             }
-            Request::Connect { to, data } => {
+            Request::Connect {
+                to,
+                data,
+                resumable,
+            } => {
                 let tag = self.new_tag();
-                let r = self.net.engine_mut(station).connect(to, data, Some(tag));
+                let engine = self.net.engine_mut(station);
+                let r = if resumable {
+                    engine
+                        .connect_resumable(to, data, random().max(1), Some(tag))
+                        .map(|session| vec![("session".into(), session.into())])
+                } else {
+                    engine.connect(to, data, Some(tag)).map(|()| Vec::new())
+                };
                 if r.is_ok() {
                     self.stations[station].ids.insert(tag, id.clone());
                 }
-                r.map(|()| Vec::new())
+                r
             }
             Request::Write(data) => {
                 let tag = self.new_tag();
@@ -1156,7 +1258,10 @@ impl Hub {
                 kiss::Frame::data(data.clone()).encode(&mut wire);
                 self.broadcast_to(station, PortKind::Kiss, &wire);
             }
-            HostEvent::Datagram { .. } | HostEvent::File(_) | HostEvent::Identified(_) => {}
+            HostEvent::Datagram { .. }
+            | HostEvent::File(_)
+            | HostEvent::Identified(_)
+            | HostEvent::Resumed { .. } => {}
         }
     }
 }

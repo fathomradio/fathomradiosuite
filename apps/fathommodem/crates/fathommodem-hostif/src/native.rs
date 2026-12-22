@@ -16,16 +16,16 @@
 //! | `listen`    | `on`                                       | whether to answer connect requests    |
 //! | `datagram`  | `to` (`*` or a call), `text` or `base64`, optional `port` (0-255) and `bandwidth_hz` | one unacknowledged message |
 //! | `send`      | `to`, `text` or `base64`                   | acknowledged data, in its own session or the one up with `to` |
-//! | `connect`   | `to`, optional `text` or `base64`          | opens a session that stays up         |
+//! | `connect`   | `to`, optional `text` or `base64`, and `resumable` | opens a session that stays up |
 //! | `write`     | `text` or `base64`                         | adds data to the session that is up   |
 //! | `disconnect`|                                            | ends the session once all is through  |
 //! | `broadcast` | `name`, `text` or `base64`, optional `compress`, `sign` and `bandwidth_hz` | a file to every station |
 //! | `abort`     |                                            | drops the session or broadcast        |
 //! | `transfers` | `on`                                       | whether this client gets `transfer` events |
 //! | `monitor`   | `on`                                       | whether this client gets `busy` and `level` events |
-//! | `saved`     |                                            | unfinished broadcasts left from before a restart |
-//! | `resume`    | optional `transfer`                        | carries on with one of them, or all   |
-//! | `discard`   | optional `transfer`                        | forgets one of them, or all           |
+//! | `saved`     |                                            | unfinished broadcasts left from before a restart, and broken sessions |
+//! | `resume`    | optional `transfer`, or `session`          | carries on with one broadcast, or all, or one session |
+//! | `discard`   | optional `transfer`, or `session`          | forgets one broadcast, or all, or one session |
 //!
 //! A station started with `--save-broadcasts` keeps what it has heard of
 //! unfinished broadcasts. After a restart it does nothing with them until
@@ -33,7 +33,20 @@
 //! the `transfer` ID, as in `transfer` events, and `packets` of each. The
 //! reply to `resume` and `discard` has the number of `transfers`. A resumed
 //! file is reported like any other, once it is whole and verified.
-//! Sessions are not saved.
+//!
+//! A station started with `--save-sessions` can also resume sessions that
+//! broke. `connect` with `"resumable": true` opens one, in on-air version 4,
+//! which the other station must have turned on too; the reply has its
+//! `session` ID. The reply to `saved` then has `sessions`: the `session` ID,
+//! the `peer`, the bytes `sent` and confirmed, `received`, and `waiting` to
+//! be sent. `resume` with `session` calls the peer and goes on; `discard`
+//! with `session` forgets it. An incoming call that resumes one is answered
+//! like any other call. Either way a `resumed` event follows `connected`,
+//! with the bytes of each stream already through: `received` events go on
+//! from there. `delivered` comes for the `resume` request when all that was
+//! waiting is confirmed. `abort` keeps a session that can be resumed. If the
+//! two stations do not agree on what was sent, `failed` gives the reason
+//! `cannot_resume`, and the session stays saved until it is discarded.
 //!
 //! `bandwidth_hz` is 500, 2300 or 2800 and picks the profile of one
 //! datagram or broadcast; without it the station's own is used, which
@@ -51,7 +64,7 @@
 //!
 //! A reply is `{"reply": op, "id": ...}` with any results, or
 //! `{"reply": "error", "id": ..., "error": text}`. Events are
-//! `{"event": name, ...}`: `state`, `connected`, `disconnected`,
+//! `{"event": name, ...}`: `state`, `connected`, `resumed`, `disconnected`,
 //! `failed`, `aborted`, `received`, `delivered`, `acknowledged`,
 //! `turn`, `datagram`, `file`, `sent`, `mode` and `identified`.
 //! A client that asks with `transfers` also gets `transfer` events:
@@ -83,6 +96,15 @@ use crate::engine::{Addressee, FileOptions, HostEvent, LinkState};
 use crate::json::{object, Value};
 use crate::known_keys::{KnownKeys, Signer};
 use crate::transfer::Transfer;
+
+/// What a `resume` or `discard` request is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// One unfinished broadcast by transfer ID, or all.
+    Broadcast(Option<String>),
+    /// One broken session by ID.
+    Session(String),
+}
 
 /// A request from a native client.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +150,8 @@ pub enum Request {
         to: Callsign,
         /// Data to send first.
         data: Vec<u8>,
+        /// Whether it can be resumed if it breaks.
+        resumable: bool,
     },
     /// Add data to the session that is up.
     Write(Vec<u8>),
@@ -141,10 +165,10 @@ pub enum Request {
     Monitor(bool),
     /// List the unfinished broadcasts left from before a restart.
     Saved,
-    /// Carry on with one of them by transfer ID, or all.
-    Resume(Option<String>),
-    /// Forget one of them by transfer ID, or all.
-    Discard(Option<String>),
+    /// Carry on with it.
+    Resume(Kept),
+    /// Forget it.
+    Discard(Kept),
 }
 
 impl Request {
@@ -223,13 +247,16 @@ fn bandwidth(v: &Value) -> Result<Option<ProfileId>, String> {
     .ok_or_else(|| "bandwidth_hz must be 500, 2300 or 2800".to_string())
 }
 
-/// One transfer, or all when none is named. A name that is not text is
-/// refused, so it can never mean all.
-fn transfer(v: &Value) -> Result<Option<String>, String> {
-    match v.get("transfer") {
-        None => Ok(None),
-        Some(Value::String(id)) => Ok(Some(id.clone())),
-        Some(_) => Err("transfer must be a transfer ID".to_string()),
+/// One session, one transfer, or all transfers when neither is named. A
+/// name that is not text is refused, so it can never mean all.
+fn kept(v: &Value) -> Result<Kept, String> {
+    match (v.get("session"), v.get("transfer")) {
+        (None, None) => Ok(Kept::Broadcast(None)),
+        (None, Some(Value::String(id))) => Ok(Kept::Broadcast(Some(id.clone()))),
+        (None, Some(_)) => Err("transfer must be a transfer ID".to_string()),
+        (Some(Value::String(id)), None) => Ok(Kept::Session(id.clone())),
+        (Some(_), None) => Err("session must be a session ID".to_string()),
+        (Some(_), Some(_)) => Err("expected transfer or session, not both".to_string()),
     }
 }
 
@@ -293,6 +320,12 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
             } else {
                 payload(&value).map_err(fail)?
             },
+            resumable: match value.get("resumable") {
+                None => false,
+                Some(v) => v
+                    .as_bool()
+                    .ok_or_else(|| fail("resumable must be true or false".to_string()))?,
+            },
         },
         "write" => Request::Write(payload(&value).map_err(fail)?),
         "disconnect" => Request::Disconnect,
@@ -309,8 +342,8 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
                 .ok_or_else(|| fail("expected on".to_string()))?,
         ),
         "saved" => Request::Saved,
-        "resume" => Request::Resume(transfer(&value).map_err(fail)?),
-        "discard" => Request::Discard(transfer(&value).map_err(fail)?),
+        "resume" => Request::Resume(kept(&value).map_err(fail)?),
+        "discard" => Request::Discard(kept(&value).map_err(fail)?),
         "broadcast" => Request::Broadcast {
             name: field(&value, "name").map_err(fail)?.to_string(),
             data: payload(&value).map_err(fail)?,
@@ -441,6 +474,18 @@ pub fn event(event: &HostEvent, id: Option<&Value>, known: Option<&KnownKeys>) -
             f.push(("remote".into(), remote.as_str().into()));
             f.push(("caller".into(), (*caller).into()));
             "connected"
+        }
+        HostEvent::Resumed {
+            remote,
+            session,
+            sent,
+            received,
+        } => {
+            f.push(("remote".into(), remote.as_str().into()));
+            f.push(("session".into(), session.as_str().into()));
+            f.push(("sent".into(), u64::from(*sent).into()));
+            f.push(("received".into(), u64::from(*received).into()));
+            "resumed"
         }
         HostEvent::Disconnected { remote } => {
             f.push(("remote".into(), remote.as_str().into()));
@@ -582,7 +627,8 @@ mod tests {
                 .0,
             Request::Connect {
                 to: Callsign::new("K1AMXT").unwrap(),
-                data: vec![]
+                data: vec![],
+                resumable: false,
             }
         );
         assert_eq!(
@@ -654,6 +700,8 @@ mod tests {
             r#"{"op":"listen"}"#,
             r#"{"op":"write"}"#,
             r#"{"op":"connect","text":"x"}"#,
+            r#"{"op":"connect","to":"K1AMXT","resumable":1}"#,
+            r#"{"op":"discard","session":"a","transfer":"b"}"#,
         ] {
             assert!(parse_request(line).is_err(), "{line}");
         }

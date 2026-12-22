@@ -122,6 +122,12 @@ pub struct ServeArgs {
     /// then nothing is done with them.
     #[arg(long, value_name = "DIR")]
     save_broadcasts: Option<PathBuf>,
+    /// Keep sessions in this directory, so that one that breaks can go on
+    /// later, also after a restart. Uses a draft of on-air version 4 for
+    /// them, which the other station must have on too. Not tried on the air
+    /// yet.
+    #[arg(long, value_name = "DIR")]
+    save_sessions: Option<PathBuf>,
     /// Do not answer connect requests.
     #[arg(long)]
     no_listen: bool,
@@ -296,6 +302,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     engine.broadcast_profile = args.broadcast_profile.profile().id;
     engine.repair_percent = args.repair;
     engine.station.turnaround_ms = args.radio.turnaround_ms;
+    engine.station.resumable = args.save_sessions.is_some();
     engine.max_over_ms = args.radio.max_over_ms();
     let mut station = Engine::new(engine).map_err(|e| e.to_string())?;
     station.set_signing_key(key.clone());
@@ -315,6 +322,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         decode_workers: 0,
         known_keys: known_keys.clone(),
         save_broadcasts: args.save_broadcasts.clone(),
+        save_sessions: args.save_sessions.clone(),
         log: args.verbose,
     };
     let server = server::start_on(config, Box::new(net)).map_err(|e| e.to_string())?;
@@ -365,6 +373,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     {
         let mut engine = EngineConfig::new(callsign(call)?);
         engine.listen = !args.no_listen || i > 0;
+        engine.station.resumable = args.save_sessions.is_some();
         engine.format = args.format.format();
         engine.broadcast_profile = args.broadcast_profile.profile().id;
         engine.repair_percent = args.repair;
@@ -390,6 +399,7 @@ pub fn serve(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
         decode_workers,
         known_keys: known_keys.clone(),
         save_broadcasts: args.save_broadcasts.clone(),
+        save_sessions: args.save_sessions.clone(),
         log: args.verbose,
     };
     let server = server::start(config).map_err(|e| e.to_string())?;
