@@ -1,0 +1,305 @@
+import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP } from "@fathom/map"
+import { Button } from "@fathom/ui"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import example from "../examples/iss-2008.tle?raw"
+import {
+  clock, compass, describePass, findPass, mapItems, MAX_SEARCHED, notice, parseSettings, passKey, span, upcoming,
+  type Pass, type Settings,
+} from "./passes.ts"
+import { Catalog, contents, positionAt, search, type Found, type Observer } from "./search.ts"
+import { SkyChart } from "./SkyChart.tsx"
+
+const SETTINGS = "fathomsatellite.settings"
+const ELEMENTS = "fathomsatellite.elements"
+/** The example elements are from 2008, so the example plans from then. */
+const EXAMPLE = { name: "Example: ISS in 2008", text: example, from: 1222038000, grid: "FN31" }
+/** The first view: about 5000 km around home, which holds a whole low pass. */
+const AROUND_HOME = { ...WHOLE_MAP, zoom: 4 }
+const FIELD = "h-9 rounded-md border border-line bg-abyss px-2 text-sm"
+
+type Elements = { name: string; text: string; imported: number }
+
+const stored = (key: string) => {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+const keep = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); return true } catch { return false }
+}
+const savedElements = (): Elements | null => {
+  try {
+    const v = JSON.parse(stored(ELEMENTS) ?? "null") as Elements | null
+    return v && typeof v.text === "string" && typeof v.name === "string" ? { ...v, imported: Number(v.imported) || 0 } : null
+  } catch { return null }
+}
+const deviceNow = () => Math.floor(Date.now() / 1000)
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="flex flex-col gap-1 text-xs text-muted">{label}{children}</label>
+}
+
+export function App() {
+  const [settings, setSettings] = useState<Settings>(() => parseSettings(stored(SETTINGS)))
+  const [elements, setElements] = useState<Elements | null>(savedElements)
+  const [message, setMessage] = useState("")
+  /** A chosen planning time, or null to follow the device's clock. */
+  const [from, setFrom] = useState<number | null>(null)
+  const [device, setDevice] = useState(deviceNow)
+  const [exampleOn, setExampleOn] = useState(false)
+  const [found, setFound] = useState<Found | null>(null)
+  const [searched, setSearched] = useState(0)
+  const [chosen, setChosen] = useState<Pass | null>(null)
+  const [filter, setFilter] = useState("")
+  const [projectionId, setProjectionId] = useState(projectionChoiceId({ kind: "azimuthal", home: { lat: 0, lon: 0 } }))
+  const [view, setView] = useState(AROUND_HOME)
+  const list = useRef<HTMLUListElement>(null)
+
+  useEffect(() => {
+    const timer = setInterval(() => setDevice(deviceNow()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const set = (change: Partial<Settings>) => setSettings(old => {
+    const next = { ...old, ...change }
+    if (!exampleOn) keep(SETTINGS, JSON.stringify(next))
+    return next
+  })
+
+  const now = from ?? device
+  const local = settings.localTime
+  const cell = parseLocator(settings.grid.trim())
+  const home = cell?.center
+  const projection = projectionChoices(home).find(c => c.id === projectionId)?.projection ?? { kind: "mercator" as const }
+  const catalog = useMemo(() => elements && new Catalog(elements.text, elements.imported), [elements])
+  const { satellites, problems } = useMemo(() => catalog ? contents(catalog) : { satellites: [], problems: [] }, [catalog])
+  const wanted = useMemo(() => {
+    const favourites = new Set(settings.favourites)
+    return settings.onlyFavourites ? satellites.filter(s => favourites.has(s.id)) : satellites
+  }, [satellites, settings.favourites, settings.onlyFavourites])
+
+  // Search from two hours back, so a pass under way is seen from its rise,
+  // and again every half hour.
+  const slot = from ?? Math.floor(device / 1800) * 1800
+  const lat = home?.lat
+  const lon = home?.lon
+  useEffect(() => {
+    setFound(null)
+    setSearched(0)
+    if (!catalog || lat === undefined || lon === undefined) return
+    const at: Observer = [lat, lon, settings.heightM, settings.maskDeg]
+    return search(catalog, wanted.slice(0, MAX_SEARCHED), at, slot - 7200, slot + settings.hours * 3600 + 3600, setFound, setSearched)
+  }, [catalog, wanted, lat, lon, settings.heightM, settings.maskDeg, settings.hours, slot])
+
+  const passes = useMemo(
+    () => upcoming(found?.passes ?? [], now, settings.minPeak, settings.hours),
+    [found, now, settings.minPeak, settings.hours],
+  )
+  const selected = findPass(passes, chosen) ?? passes[0]
+  const observer: Observer | null = home ? [home.lat, home.lon, settings.heightM, settings.maskDeg] : null
+  const positions = useMemo(() => {
+    if (!catalog || !observer) return []
+    const shown = new Map(passes.filter(p => p.start <= now).map(p => [p.satellite, p.name]))
+    if (selected) shown.set(selected.satellite, selected.name)
+    return [...shown].flatMap(([id, name]) => {
+      const at = positionAt(catalog, id, observer, now)
+      return at ? [{ id, name, at }] : []
+    })
+  }, [catalog, lat, lon, settings.heightM, settings.maskDeg, passes, selected, now])
+  const live = positions.find(p => p.id === selected?.satellite)?.at ?? null
+  const rows = useMemo(
+    () => buildStationList(mapItems(selected, positions), { home, now: now * 1000 }),
+    [selected, positions, lat, lon, now],
+  )
+  // A planning time stands still, so it has nothing to announce.
+  const said = from === null ? notice((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now) : ""
+
+  const open = async (file: File | undefined) => {
+    if (!file) return
+    const next = { name: file.name, text: await file.text(), imported: deviceNow() }
+    if (contents(new Catalog(next.text, next.imported)).satellites.length === 0) {
+      setMessage(`${file.name} has no usable elements, so nothing changed.`)
+      return
+    }
+    if (exampleOn) setSettings(parseSettings(stored(SETTINGS)))
+    setExampleOn(false)
+    setFrom(null)
+    setElements(next)
+    setMessage(keep(ELEMENTS, JSON.stringify(next)) ? "" : `${file.name} is too large to keep. Open it again next time.`)
+  }
+  const showExample = () => {
+    setExampleOn(true)
+    setElements({ name: EXAMPLE.name, text: EXAMPLE.text, imported: EXAMPLE.from })
+    setFrom(EXAMPLE.from)
+    setSettings(old => ({ ...old, grid: EXAMPLE.grid, onlyFavourites: false }))
+    setMessage("")
+  }
+  const closeExample = () => {
+    setExampleOn(false)
+    setElements(savedElements())
+    setFrom(null)
+    setSettings(parseSettings(stored(SETTINGS)))
+  }
+  const onKey = (e: KeyboardEvent) => {
+    const to = nextIndex(passes.findIndex(p => p === selected), e.key, passes.length)
+    if (to === undefined) return
+    e.preventDefault()
+    setChosen(passes[to]!)
+    list.current?.children[to]?.scrollIntoView({ block: "nearest" })
+  }
+  const matches = satellites
+    .filter(s => `${s.name} ${s.id}`.toLowerCase().includes(filter.trim().toLowerCase()))
+    .slice(0, 100)
+  const toggle = (id: number) => set({
+    favourites: settings.favourites.includes(id) ? settings.favourites.filter(f => f !== id) : [...settings.favourites, id],
+  })
+  const number = (key: "heightM" | "maskDeg" | "hours" | "minPeak", low: number, high: number) => (
+    <input type="number" className={`${FIELD} w-20`} min={low} max={high} value={settings[key]}
+      onChange={e => {
+        const v = e.target.valueAsNumber
+        if (v >= low && v <= high) set({ [key]: v })
+      }} />
+  )
+
+  return (
+    <div className="flex h-dvh min-h-0 flex-col">
+      <header className="flex flex-wrap items-end gap-3 border-b border-line bg-panel px-4 py-2">
+        <h1 className="self-center text-base font-semibold">FathomSatellite</h1>
+        <Field label="Orbital elements (TLE or OMM JSON)">
+          <input type="file" accept=".tle,.txt,.json,.3le" className="max-w-56 text-sm"
+            onChange={e => { void open(e.target.files?.[0]); e.target.value = "" }} />
+        </Field>
+        <Field label="Your grid">
+          <input className={`${FIELD} w-24 font-mono`} value={settings.grid} maxLength={8} placeholder="FN31" spellCheck={false}
+            aria-invalid={settings.grid !== "" && !cell} onChange={e => set({ grid: e.target.value })} />
+        </Field>
+        <Field label="Height, m">{number("heightM", -500, 10000)}</Field>
+        <Field label="Horizon, °">{number("maskDeg", 0, 60)}</Field>
+        <Field label="Hours">{number("hours", 1, 72)}</Field>
+        <Field label="Min peak, °">{number("minPeak", 0, 90)}</Field>
+        <label className="flex h-9 items-center gap-1 text-sm">
+          <input type="checkbox" checked={local} onChange={e => set({ localTime: e.target.checked })} /> Local time
+        </label>
+        <div className="ml-auto text-right font-mono text-sm">
+          <div>{clock(now, local)}</div>
+          <div className="font-sans text-xs text-muted">{from === null ? "This device's clock" : "Planning time, standing still"}</div>
+        </div>
+      </header>
+
+      <div role="status" className="px-4 text-sm">
+        {said && <p className="py-2 font-medium text-amber">{said}</p>}
+        {message && <p className="py-2">{message}</p>}
+      </div>
+      {exampleOn && (
+        <p className="flex items-center gap-3 px-4 py-2 text-sm">
+          This example uses elements from 2008 and a made-up station. It says nothing about today.
+          <Button size="sm" variant="outline" onClick={closeExample}>Close example</Button>
+        </p>
+      )}
+
+      {!elements ? (
+        <main className="flex max-w-xl flex-col gap-3 p-6">
+          <h2 className="text-lg font-semibold">Open a file of orbital elements</h2>
+          <p>Passes are worked out on this device from elements you supply. Nothing is downloaded, and your location stays here. Get fresh elements every few days, because old ones give wrong times.</p>
+          <div><Button variant="outline" onClick={showExample}>Show an example</Button></div>
+        </main>
+      ) : !home ? (
+        <main className="p-6"><p>Enter your grid square above. Six characters, such as FN31aa, give better times than four.</p></main>
+      ) : (
+        <main className="grid min-h-0 flex-1 content-start gap-4 lg:content-stretch overflow-auto p-4 lg:grid-cols-[24rem_minmax(0,1fr)_18rem] lg:overflow-hidden">
+          <section aria-label="Passes" className="flex min-w-0 flex-col gap-2 lg:min-h-0">
+            <h2 className="font-medium">
+              {found ? `${passes.length} ${passes.length === 1 ? "pass" : "passes"} in ${settings.hours} h`
+                : `Searching ${Math.min(wanted.length, MAX_SEARCHED)} satellites, ${searched} done`}
+            </h2>
+            <p className="text-xs text-muted">{elements.name}, {satellites.length} {satellites.length === 1 ? "satellite" : "satellites"}</p>
+            {wanted.length > MAX_SEARCHED && (
+              <p className="text-sm">Only the first {MAX_SEARCHED} of {wanted.length} satellites are searched. Mark your favourites to choose them.</p>
+            )}
+            {found && passes.length === 0 && (
+              <p className="text-sm">{settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
+            )}
+            <ul ref={list} role="listbox" aria-label="Passes by start time" tabIndex={0} onKeyDown={onKey}
+              aria-activedescendant={selected ? `pass-${passKey(selected)}` : undefined}
+              className="max-h-72 overflow-y-auto lg:max-h-none lg:min-h-32 lg:flex-1 rounded-md border border-line">
+              {passes.map(p => (
+                <li key={passKey(p)} id={`pass-${passKey(p)}`} role="option" aria-selected={p === selected}
+                  aria-label={describePass(p, now, local)} onClick={() => setChosen(p)}
+                  className="cursor-pointer border-b border-line px-3 py-2 text-sm aria-selected:bg-wash aria-selected:outline-1 aria-selected:-outline-offset-1 aria-selected:outline-amber">
+                  <div className="flex justify-between gap-2">
+                    <span className="truncate font-medium">{p.name}</span>
+                    <span className={p.start <= now ? "font-medium text-foam" : ""}>{p.start <= now ? "Up now" : `in ${span(p.start - now)}`}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-xs text-muted">
+                    <span className="font-mono">{clock(p.start, local)}</span>
+                    <span>{compass(p.startAzimuth)} to {compass(p.endAzimuth)}, {Math.round(p.peakElevation)}°, {span(p.end - p.start)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <details className="max-h-64 overflow-y-auto text-sm">
+              <summary>Favourites ({settings.favourites.length})</summary>
+              <label className="flex items-center gap-1 py-1">
+                <input type="checkbox" checked={settings.onlyFavourites} onChange={e => set({ onlyFavourites: e.target.checked })} /> Show favourites only
+              </label>
+              <input aria-label="Find a satellite by name or number" placeholder="Name or number" className={`${FIELD} w-full`} value={filter} onChange={e => setFilter(e.target.value)} />
+              {matches.map(s => (
+                <label key={s.id} className="flex items-center gap-2 py-1">
+                  <input type="checkbox" checked={settings.favourites.includes(s.id)} onChange={() => toggle(s.id)} />
+                  <span className="truncate">{s.name}</span><span className="ml-auto text-muted">{s.id}</span>
+                </label>
+              ))}
+            </details>
+            {[["Skipped records", problems], ["Warnings", found?.warnings ?? []]].map(([title, lines]) => (lines as string[]).length > 0 && (
+              <details key={title as string} open={(lines as string[]).length <= 3} className="max-h-40 overflow-y-auto text-sm">
+                <summary>{title} ({(lines as string[]).length})</summary>
+                <ul>{(lines as string[]).slice(0, 100).map((l, i) => <li key={i}>{l}</li>)}</ul>
+              </details>
+            ))}
+          </section>
+
+          <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
+            <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
+              utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId.startsWith("pass:"))?.key} label="Satellite ground track and coverage"
+              onSelect={row => {
+                const id = Number(row.observation.sourceId.replace(/^now:/, ""))
+                const pass = passes.find(p => p.satellite === id)
+                if (pass) setChosen(pass)
+              }} />
+            <ProjectionSwitch projection={projection} home={home} onChange={p => { setProjectionId(projectionChoiceId(p)); setView(p.kind === "azimuthal" ? AROUND_HOME : WHOLE_MAP) }} />
+          </section>
+
+          <section aria-label="Selected pass" className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
+            {selected ? (
+              <>
+                <h2 className="font-medium">{selected.name}</h2>
+                <SkyChart pass={selected} now={live} local={local} />
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                  {([
+                    [selected.upAtStart ? "Up since before" : "Rises", `${clock(selected.start, local)}, ${Math.round(selected.startAzimuth)}° ${compass(selected.startAzimuth)}`],
+                    ["Peaks", `${clock(selected.peak, local)}, ${Math.round(selected.peakAzimuth)}° ${compass(selected.peakAzimuth)}, ${selected.peakElevation.toFixed(1)}° high`],
+                    [selected.upAtEnd ? "Still up at" : "Sets", `${clock(selected.end, local)}, ${Math.round(selected.endAzimuth)}° ${compass(selected.endAzimuth)}`],
+                    ["Length", span(selected.end - selected.start)],
+                  ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
+                </dl>
+                {live && (
+                  <>
+                    <h3 className="text-sm font-medium">{from === null ? "Now" : "At the planning time"}</h3>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                      {([
+                        ["Azimuth", `${live.azimuth.toFixed(1)}° ${compass(live.azimuth)}`],
+                        ["Elevation", `${live.elevation.toFixed(1)}°${live.elevation < 0 ? ", below the horizon" : ""}`],
+                        ["Range", `${Math.round(live.rangeKm)} km, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${Math.abs(live.rangeRateKmS).toFixed(2)} km/s`],
+                        ["Altitude", `${Math.round(live.altitudeKm)} km`],
+                        ["Coverage", `${Math.round(live.footprintKm)} km around the point below it`],
+                      ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
+                    </dl>
+                  </>
+                )}
+                <p className="text-xs text-muted">Predictions only. Nothing here tunes a radio or turns an antenna. Times are no better than this device's clock and the age of the elements.</p>
+              </>
+            ) : <p className="text-sm text-muted">No pass selected.</p>}
+          </section>
+        </main>
+      )}
+    </div>
+  )
+}

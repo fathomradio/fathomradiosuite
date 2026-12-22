@@ -1,0 +1,295 @@
+//! Pass predictions for the app view, as JSON.
+//!
+//! The page passes the element text, the observer and UTC times, and gets
+//! text back. Nothing here reads a clock, uses the network or asks for any
+//! equipment. Times are UTC Unix seconds.
+
+use fathomsatellite_core::{
+    import_omm_json, import_tle, ElementSet, Footprint, Observer, PassEnd, PassStart,
+    PredictedPass, Predictor, SearchOptions, SubPoint, Warning,
+};
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Points of a pass's ground track and sky path.
+const STEPS: f64 = 120.0;
+
+/// Imported elements, ready to predict.
+#[wasm_bindgen]
+pub struct Catalog {
+    predictors: Vec<Predictor>,
+    problems: Vec<String>,
+}
+
+fn label(set: &ElementSet) -> String {
+    set.name()
+        .map_or_else(|| set.catalog_id().to_string(), str::to_owned)
+}
+
+#[wasm_bindgen]
+impl Catalog {
+    /// Read TLE text, or OMM JSON when the text starts like JSON. Records
+    /// that cannot be used are left out and listed by `contents`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(text: &str, imported_at: f64) -> Self {
+        let read = if text.trim_start().starts_with(['[', '{']) {
+            import_omm_json
+        } else {
+            import_tle
+        };
+        let import = read(text, "file", imported_at as i64);
+        let mut problems: Vec<String> = import.rejected.iter().map(ToString::to_string).collect();
+        let mut predictors: Vec<Predictor> = Vec::new();
+        for set in import.sets {
+            let name = label(&set);
+            match Predictor::new(set) {
+                Ok(p) => {
+                    let id = p.set().catalog_id();
+                    // The newest elements win when a satellite comes twice.
+                    match predictors.iter_mut().find(|q| q.set().catalog_id() == id) {
+                        Some(old) if old.set().epoch_unix() < p.set().epoch_unix() => *old = p,
+                        Some(_) => {}
+                        None => predictors.push(p),
+                    }
+                }
+                Err(err) => problems.push(format!("{name}: {err}")),
+            }
+        }
+        Self {
+            predictors,
+            problems,
+        }
+    }
+
+    /// `{satellites: [{id, name, epoch}], problems: [text]}`
+    pub fn contents(&self) -> String {
+        let satellites: Vec<Value> = self
+            .predictors
+            .iter()
+            .map(|p| {
+                let set = p.set();
+                json!({"id": set.catalog_id(), "name": label(set), "epoch": set.epoch_unix()})
+            })
+            .collect();
+        json!({"satellites": satellites, "problems": self.problems}).to_string()
+    }
+
+    /// Passes of one satellite from `start` to `end`, with the warnings
+    /// about its elements: `{passes, warnings}` or `{error}`.
+    pub fn passes(&self, id: f64, observer: &[f64], start: f64, end: f64) -> String {
+        self.try_passes(id, observer, start, end)
+            .unwrap_or_else(|error| json!({ "error": error }))
+            .to_string()
+    }
+
+    /// Where one satellite is at `utc`, or `{error}`.
+    pub fn at(&self, id: f64, observer: &[f64], utc: f64) -> String {
+        self.try_at(id, observer, utc)
+            .unwrap_or_else(|error| json!({ "error": error }))
+            .to_string()
+    }
+}
+
+impl Catalog {
+    fn find(&self, id: f64) -> Result<&Predictor, String> {
+        self.predictors
+            .iter()
+            .find(|p| p.set().catalog_id() as f64 == id)
+            .ok_or_else(|| "no such satellite".into())
+    }
+
+    fn try_passes(&self, id: f64, at: &[f64], start: f64, end: f64) -> Result<Value, String> {
+        let observer = observer(at)?;
+        let predictor = self.find(id)?;
+        if !(start.is_finite() && end > start && end - start <= 10.0 * 86_400.0) {
+            return Err("the search must be between 0 and 10 days long".into());
+        }
+        let search = predictor
+            .passes(&observer, start, end, &SearchOptions::default())
+            .map_err(|e| e.to_string())?;
+        let warnings: Vec<String> = search
+            .warnings
+            .iter()
+            // The page says once that it goes by the device's clock.
+            .filter(|w| !matches!(w, Warning::ClockUnknown))
+            .map(ToString::to_string)
+            .collect();
+        let passes = search
+            .passes
+            .iter()
+            .map(|pass| describe(predictor, &observer, pass))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(json!({"passes": passes, "warnings": warnings}))
+    }
+
+    fn try_at(&self, id: f64, at: &[f64], utc: f64) -> Result<Value, String> {
+        let observer = observer(at)?;
+        let predictor = self.find(id)?;
+        let look = predictor.look(&observer, utc).map_err(|e| e.to_string())?;
+        let sub = below(predictor, utc)?;
+        Ok(json!({
+            "utc": utc,
+            "azimuth": look.azimuth_deg,
+            "elevation": look.elevation_deg,
+            "rangeKm": look.range_km,
+            "rangeRateKmS": look.range_rate_km_s,
+            "altitudeKm": sub.altitude_km,
+            "lat": sub.ground.latitude_deg,
+            "lon": sub.ground.longitude_deg,
+            "footprintKm": Footprint::new(&sub, 0.0, 8).radius_km,
+        }))
+    }
+}
+
+/// Latitude, longitude, height in metres and mask in degrees.
+fn observer(at: &[f64]) -> Result<Observer, String> {
+    let &[lat, lon, height, mask] = at else {
+        return Err("expected latitude, longitude, height and mask".into());
+    };
+    Observer::new(lat, lon, height, mask).map_err(Into::into)
+}
+
+fn below(predictor: &Predictor, utc: f64) -> Result<SubPoint, String> {
+    predictor
+        .ground_track(utc, utc, 1.0)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no position".into())
+}
+
+fn describe(
+    predictor: &Predictor,
+    observer: &Observer,
+    pass: &PredictedPass,
+) -> Result<Value, String> {
+    let (start, end) = (pass.start.utc(), pass.end.utc());
+    let step = ((end - start) / STEPS).max(1.0);
+    let mut times: Vec<f64> = (0..)
+        .map(|n| start + f64::from(n) * step)
+        .take_while(|t| *t < end)
+        .collect();
+    times.push(end);
+    let mut sky = Vec::with_capacity(times.len());
+    let mut track = Vec::with_capacity(times.len());
+    for t in times {
+        let look = predictor.look(observer, t).map_err(|e| e.to_string())?;
+        sky.push(json!([t, look.azimuth_deg, look.elevation_deg]));
+        let ground = below(predictor, t)?.ground;
+        track.push(json!([ground.latitude_deg, ground.longitude_deg]));
+    }
+    let peak = below(predictor, pass.peak_utc)?;
+    Ok(json!({
+        "satellite": pass.catalog_id,
+        "name": label(predictor.set()),
+        "start": start,
+        "upAtStart": matches!(pass.start, PassStart::AlreadyVisible(_)),
+        "startAzimuth": pass.start_look.azimuth_deg,
+        "end": end,
+        "upAtEnd": matches!(pass.end, PassEnd::StillVisible(_)),
+        "endAzimuth": pass.end_look.azimuth_deg,
+        "peak": pass.peak_utc,
+        "peakAzimuth": pass.peak.azimuth_deg,
+        "peakElevation": pass.peak.elevation_deg,
+        "peakLat": peak.ground.latitude_deg,
+        "peakLon": peak.ground.longitude_deg,
+        "footprintKm": Footprint::new(&peak, 0.0, 8).radius_km,
+        "sky": sky,
+        "track": track,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ISS: &str = include_str!("../../../examples/iss-2008.tle");
+    const FN31: [f64; 4] = [41.5, -73.0, 0.0, 0.0];
+
+    fn parse(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_pass_matches_the_command_line_example() {
+        let catalog = Catalog::new(ISS, 0.0);
+        let contents = parse(&catalog.contents());
+        assert_eq!(contents["satellites"][0]["id"], 25_544);
+        assert_eq!(contents["satellites"][0]["name"], "ISS (ZARYA)");
+        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_038_000.0, 1_222_041_600.0));
+        assert_eq!(found["passes"].as_array().unwrap().len(), 1);
+        assert_eq!(found["warnings"].as_array().unwrap().len(), 0);
+        let pass = &found["passes"][0];
+        // 2008-09-21T23:15:31Z to 23:25:18Z, peaking at 49 degrees at 23:20:24Z.
+        let near = |key: &str, want: f64, by: f64| {
+            let got = pass[key].as_f64().unwrap();
+            assert!((got - want).abs() <= by, "{key}: {got}");
+        };
+        near("start", 1_222_038_931.0, 1.0);
+        near("peak", 1_222_039_224.0, 1.0);
+        near("end", 1_222_039_518.0, 1.0);
+        near("peakElevation", 49.0, 0.5);
+        near("startAzimuth", 221.8, 0.1);
+        near("endAzimuth", 58.7, 0.1);
+        assert_eq!(pass["upAtStart"], false);
+        assert_eq!(pass["upAtEnd"], false);
+        // The path starts and ends with the pass, on the horizon.
+        let sky = pass["sky"].as_array().unwrap();
+        assert_eq!(sky.len(), pass["track"].as_array().unwrap().len());
+        assert_eq!(sky[0][0], pass["start"]);
+        assert_eq!(sky.last().unwrap()[0], pass["end"]);
+        assert!(sky[0][2].as_f64().unwrap().abs() < 0.1);
+        // The live position at the peak agrees with the pass.
+        let peak = pass["peak"].as_f64().unwrap();
+        let now = parse(&catalog.at(25_544.0, &FN31, peak));
+        assert_eq!(now["elevation"], pass["peakElevation"]);
+        assert_eq!(now["lat"], pass["peakLat"]);
+        assert_eq!(now["footprintKm"], pass["footprintKm"]);
+    }
+
+    #[test]
+    fn a_pass_cut_by_the_search_says_so() {
+        let catalog = Catalog::new(ISS, 0.0);
+        let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_039_000.0, 1_222_039_100.0));
+        assert_eq!(found["passes"][0]["upAtStart"], true);
+        assert_eq!(found["passes"][0]["upAtEnd"], true);
+    }
+
+    #[test]
+    fn old_elements_and_bad_input_are_reported() {
+        let catalog = Catalog::new(ISS, 0.0);
+        let late = 1_222_038_000.0 + 20.0 * 86_400.0;
+        let found = parse(&catalog.passes(25_544.0, &FN31, late, late + 3600.0));
+        assert!(found["warnings"][0].as_str().unwrap().contains("stale"));
+        for bad in [
+            catalog.passes(1.0, &FN31, 0.0, 10.0),
+            catalog.passes(25_544.0, &[41.5], 0.0, 10.0),
+            catalog.passes(25_544.0, &[95.0, 0.0, 0.0, 0.0], 0.0, 10.0),
+            catalog.passes(25_544.0, &FN31, 10.0, 10.0),
+            catalog.passes(25_544.0, &FN31, f64::NAN, 10.0),
+            catalog.passes(25_544.0, &FN31, 0.0, 20.0 * 86_400.0),
+            catalog.at(1.0, &FN31, 0.0),
+        ] {
+            assert!(parse(&bad)["error"].is_string(), "{bad}");
+        }
+        let broken = Catalog::new(&ISS.replace("2927", "2926"), 0.0);
+        let contents = parse(&broken.contents());
+        assert_eq!(contents["satellites"].as_array().unwrap().len(), 0);
+        assert_eq!(contents["problems"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_newest_elements_win() {
+        let older = ISS.replace("08264.51782528", "08263.51782528");
+        // Keep the checksum right for the changed digit.
+        let older = older.replace("2927\n", "2926\n");
+        for text in [format!("{ISS}\n{older}"), format!("{older}\n{ISS}")] {
+            let contents = parse(&Catalog::new(&text, 0.0).contents());
+            assert_eq!(contents["problems"], json!([]));
+            let satellites = contents["satellites"].as_array().unwrap();
+            assert_eq!(satellites.len(), 1);
+            let epoch = satellites[0]["epoch"].as_f64().unwrap();
+            assert!((epoch - 1_221_913_540.1).abs() < 1.0, "{epoch}");
+        }
+    }
+}

@@ -177,6 +177,22 @@ Plan only: nothing is sent to a rotator.
 
 The planner tries the plain route, the flipped one and one that goes over the top through a high pass, fits each to the azimuth range with the fewest unwinds, and keeps the one that loses pointing for the least time. It reports unwinds, azimuths the rotator cannot reach, elevation outside its range and, with `--az-rate` or `--el-rate`, moves faster than the rotator turns. `--step` sets the spacing in seconds (60 by default); an unwind is placed at the first step past the stop. This is a plan only: the station owner checks cable wrap, end stops and slew limits and decides whether anything moves.
 
+## App view
+
+The app view shows the same predictions in a window: the next passes in order, the selected pass on [FathomMap](https://github.com/fathomradio/fathom/tree/main/packages/map) with its ground track, a sky chart, and where the satellite is now. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
+
+```sh
+npm run foundation   # checks out the pinned map, theme and UI packages
+npm ci
+npm run wasm         # builds the predictions for the browser
+npm run build
+npm run preview      # http://127.0.0.1:43121, this computer only
+```
+
+Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map. While the page is open it says when a pass is 5 minutes away, when it starts and when it ends.
+
+It shows predictions only and never tunes or points anything. There is no installer yet.
+
 ## Verify
 
 Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
@@ -188,4 +204,6 @@ cargo test --workspace --locked
 cargo deny check
 ```
 
-Both crates are private to the workspace. [MIT license](LICENSE).
+For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).
+
+The crates are private to the workspace. [MIT license](LICENSE).

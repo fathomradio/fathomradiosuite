@@ -16,7 +16,7 @@ Import timestamped TLE and OMM data with an explicit source and freshness policy
 
 [Implementation issue #3](https://github.com/fathomradio/fathomsatellite/issues/3)
 
-Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot observer, path, footprint and visibility windows from recorded passes. Verify polar and date-line crossings, accessible next-pass lists and deduplicated AOS and LOS alerts offline. Allow ISS and amateur satellite favorites.
+Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot observer, path, footprint and visibility windows from recorded passes. Verify polar and date-line crossings, accessible next-pass lists and deduplicated AOS and LOS alerts offline. Allow ISS and amateur satellite favorites. Done: map items from `passes --publish`, the `next` and `watch` commands, and the [app view](../README.md#app-view).
 
 ## 4. Coordinate duplex tuning, rotators and satellite logging
 
