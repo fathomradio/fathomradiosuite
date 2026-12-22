@@ -70,6 +70,6 @@ while let Some(event) = stream.next_event()? {
 }
 ```
 
-After any error, open a new stream. Nothing is replayed.
+A source may be quiet for any length of time, so a client does not treat silence as a fault. After any error, open a new stream. Nothing is replayed.
 
 A change to the meaning or layout of a frame needs a new version. A source keeps serving the versions its clients still use.

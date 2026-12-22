@@ -60,8 +60,8 @@ pub struct StreamClient {
 
 impl StreamClient {
     /// Connect to the source at `addr`, which must be loopback, and agree on
-    /// a stream. `timeout` bounds the connection and the answer, and then
-    /// each wait for data; see [`StreamClient::next_event`].
+    /// a stream. `timeout` bounds the connection and the answer. After that a
+    /// source may be quiet for as long as it likes.
     pub fn connect(
         addr: SocketAddr,
         request: &StreamRequest,
@@ -79,6 +79,7 @@ impl StreamClient {
         let line = read_line(&mut from)?;
         match serde_json::from_slice(&line) {
             Ok(Answer::Agreed(agreement)) if agreement.payload == request.payload => {
+                from.get_ref().set_read_timeout(None)?;
                 Ok(Self { agreement, from })
             }
             Ok(Answer::Agreed(_)) => Err(StreamError::Protocol("another payload".into())),
@@ -100,9 +101,10 @@ impl StreamClient {
         })
     }
 
-    /// Wait for the next event. `Ok(None)` means the source closed the
-    /// connection without saying why. Any error, a timeout included, ends
-    /// the stream: open a new one to go on.
+    /// Wait for the next event, however long it takes;
+    /// [`StreamClient::closer`] ends the wait. `Ok(None)` means the source
+    /// closed the connection without saying why. Any error ends the stream:
+    /// open a new one to go on.
     pub fn next_event(&mut self) -> Result<Option<Event>, StreamError> {
         frame::read(&mut self.from, self.agreement.payload).map_err(|err| match err {
             FrameError::Io(err) => StreamError::Io(err),

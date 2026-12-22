@@ -367,3 +367,18 @@ fn continuity_tells_a_retune_from_a_loss() {
     assert_eq!(follow.observe_span(1, 45, 5, false), Step::Stale);
     assert_eq!(follow.observe_span(2, 45, 5, false), Step::Continues);
 }
+
+/// A squelch can stay closed, and a source can wait for its other clients.
+#[test]
+fn a_quiet_source_does_not_end_the_stream() {
+    let server = server();
+    let patience = Duration::from_millis(100);
+    let request = StreamRequest::new("patient", Payload::Iq);
+    let mut client = StreamClient::connect(server.local_addr(), &request, patience).unwrap();
+    std::thread::scope(|scope| {
+        let next = scope.spawn(move || client.next_event());
+        std::thread::sleep(patience * 5);
+        server.publish(iq(0, 0, 10)).unwrap();
+        assert!(matches!(next.join().unwrap(), Ok(Some(Event::Block(_)))));
+    });
+}
