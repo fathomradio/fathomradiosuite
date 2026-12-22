@@ -13,7 +13,8 @@
 
 mod pipeline;
 
-pub use fathom_audio::SpscRing;
+pub use fathom_audio::{input_devices, open_input, open_output, output_devices};
+pub use fathom_audio::{AudioError, AudioStream, SpscRing};
 pub use pipeline::AudioPipeline;
 
 use fathomdigital_core::SampleRate;

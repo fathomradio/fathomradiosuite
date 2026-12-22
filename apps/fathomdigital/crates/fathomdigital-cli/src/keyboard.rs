@@ -8,9 +8,13 @@ use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::{open_decoder, rtty_speed};
 
 pub const USAGE: &str = "\
-usage: fathomdigital decode FILE.wav [--mode rtty-45] [--shift HZ] [--center HZ] [--reverse]
-       fathomdigital encode FILE.wav TEXT [--mode rtty-45] [--shift HZ] [--center HZ] [--reverse]
+usage: fathomdigital decode FILE.wav [MODE OPTIONS]
+       fathomdigital encode FILE.wav TEXT [MODE OPTIONS]
 ";
+
+/// The options every command that takes a mode shares.
+pub(crate) const MODE_USAGE: &str =
+    "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -67,6 +71,10 @@ impl ModeOptions {
     }
 }
 
+fn usage() -> String {
+    format!("{USAGE}{MODE_USAGE}")
+}
+
 fn hertz(name: &str, text: &str) -> Result<f64, String> {
     text.parse()
         .map_err(|_| format!("{name}: {text} is not a frequency"))
@@ -91,7 +99,7 @@ pub(crate) fn io_err(err: std::io::Error) -> String {
 pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (mode, rest) = ModeOptions::take(args)?;
     let [file] = rest.as_slice() else {
-        return Err(USAGE.into());
+        return Err(usage());
     };
     let (rate, pcm) = read_wav(file)?;
     let mut events = Vec::new();
@@ -106,7 +114,7 @@ pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 pub fn encode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (mode, rest) = ModeOptions::take(args)?;
     let [file, text] = rest.as_slice() else {
-        return Err(USAGE.into());
+        return Err(usage());
     };
     let pcm = mode.encode(text, ENCODE_RATE)?;
     let target = std::fs::File::create_new(file).map_err(|e| format!("{file}: {e}"))?;

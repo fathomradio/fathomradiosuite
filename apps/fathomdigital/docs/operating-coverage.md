@@ -24,7 +24,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D011** Show scope width, band plan shading, selected or all modes, out-of-band shading and missing-scope setup instructions. Keep local waterfall usable without the scope.
 - [ ] **D012** Offer evenly stepped waterfall speed from 0.1× to 4×, rendering styles, palette, level, resolution, sharp pixels, bandpass and out-of-band controls. Do not pass menu clicks through to tuning.
 - [ ] **D013** Edit frequency plans by mode and band, rig mode, region and note. Enforce one main frequency per band and mode, support add and delete, mark local edits and restore defaults.
-- [ ] **D014** Accept audio, named network streams, SDR I/Q and IF sources. Publish selected decodes to maps and rosters, create mode-aware drafts and follow supervised pass changes.
+- [ ] **D014** Accept audio, named network streams, SDR I/Q and IF sources. Publish selected decodes to maps and rosters, create mode-aware drafts and follow supervised pass changes. Progress: `listen` decodes a sound device or a receive stream from FathomSDR. Open: publishing, drafts and passes.
 
 ## Weak signals and keyboard modes
 

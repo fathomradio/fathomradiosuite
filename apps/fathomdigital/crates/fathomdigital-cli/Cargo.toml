@@ -9,10 +9,12 @@ description = "Command line for the FathomDigital catalog"
 readme = "../../README.md"
 
 [dependencies]
+fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fathom-ipc = { workspace = true }
+fathom-stream = { workspace = true }
 hound = { workspace = true }
 
 [dev-dependencies]

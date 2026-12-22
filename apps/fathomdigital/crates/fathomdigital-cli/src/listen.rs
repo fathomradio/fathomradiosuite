@@ -1,0 +1,282 @@
+//! `fathomdigital listen`: decode live audio, receive only.
+//!
+//! Audio comes from a sound device or from a receive stream another Fathom
+//! program offers on loopback. Nothing here opens a radio, so it cannot key
+//! one.
+
+use std::io::Write;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
+use fathomdigital_audio::{input_devices, open_input, output_devices, samples_for, SpscRing};
+use fathomdigital_core::{ModeDecoder, SampleRate};
+
+use crate::keyboard::{io_err, print, ModeOptions, MODE_USAGE};
+
+pub const USAGE: &str = "\
+usage: fathomdigital devices
+       fathomdigital listen [--input NAME] [--seconds N] [MODE OPTIONS]
+       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [MODE OPTIONS]
+";
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How often the ring is emptied.
+const POLL: Duration = Duration::from_millis(20);
+
+enum Source {
+    Device(Option<String>),
+    Stream(SocketAddr),
+}
+
+/// `devices`: the sound devices `listen --input` takes.
+pub fn devices(args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    if !args.is_empty() {
+        return Err(usage());
+    }
+    for (label, found) in [("input", input_devices()), ("output", output_devices())] {
+        for device in found.map_err(|e| e.to_string())? {
+            let mark = if device.is_default { "\tdefault" } else { "" };
+            writeln!(out, "{label}\t{}{mark}", device.label).map_err(io_err)?;
+        }
+    }
+    Ok(())
+}
+
+/// `listen`: print text as it is decoded, until the source ends.
+pub fn listen(args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    let (mode, rest) = ModeOptions::take(args)?;
+    let (source, limit) = parse(&rest)?;
+    let mut decoder = mode.decoder();
+    match source {
+        Source::Device(name) => from_device(&mut decoder, name.as_deref(), limit, out),
+        Source::Stream(addr) => from_stream(&mut decoder, addr, limit, out),
+    }
+}
+
+fn usage() -> String {
+    format!("{USAGE}{MODE_USAGE}")
+}
+
+fn parse(args: &[String]) -> Result<(Source, Option<Duration>), String> {
+    let (mut source, mut limit) = (None, None);
+    let mut args = args.iter().peekable();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--seconds" => {
+                let seconds = args.next().and_then(|n| n.parse().ok()).ok_or_else(usage)?;
+                limit = Some(Duration::from_secs(seconds));
+            }
+            "--input" if source.is_none() => {
+                let name = args.next().ok_or_else(usage)?;
+                source = Some(Source::Device(Some(name.clone())));
+            }
+            "--stream" if source.is_none() => {
+                let addr = match args.next_if(|next| !next.starts_with("--")) {
+                    Some(text) => text
+                        .parse()
+                        .map_err(|_| format!("--stream: {text} is not an address"))?,
+                    None => fathom_stream::default_addr(),
+                };
+                source = Some(Source::Stream(addr));
+            }
+            _ => return Err(usage()),
+        }
+    }
+    Ok((source.unwrap_or(Source::Device(None)), limit))
+}
+
+fn from_device(
+    decoder: &mut dyn ModeDecoder,
+    name: Option<&str>,
+    limit: Option<Duration>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let ring = Arc::new(SpscRing::new(samples_for(SampleRate::HZ_48K, 1_000)));
+    let stream = open_input(name, Arc::clone(&ring)).map_err(|e| e.to_string())?;
+    let rate = SampleRate::new(stream.format().sample_rate_hz).ok_or("the device has no rate")?;
+    eprintln!(
+        "listening to {} at {} Hz",
+        stream.format().device,
+        rate.hz()
+    );
+    let started = Instant::now();
+    let mut lost = 0;
+    let mut block = vec![0.0; 4096];
+    let mut events = Vec::new();
+    loop {
+        // Looked at before the ring, so what arrived before a fault is decoded.
+        let fault = stream.fault();
+        let done = limit.is_some_and(|limit| started.elapsed() >= limit);
+        loop {
+            let n = ring.pop_slice(&mut block);
+            if n == 0 {
+                break;
+            }
+            decoder
+                .push_samples(&block[..n], rate, &mut events)
+                .map_err(|e| e.to_string())?;
+        }
+        print(&events, out)?;
+        events.clear();
+        if stream.dropped() > lost {
+            eprintln!("{} samples lost", stream.dropped() - lost);
+            lost = stream.dropped();
+        }
+        if let Some(fault) = fault {
+            return Err(fault);
+        }
+        if done {
+            return writeln!(out).map_err(io_err);
+        }
+        thread::sleep(POLL);
+    }
+}
+
+fn from_stream(
+    decoder: &mut dyn ModeDecoder,
+    addr: SocketAddr,
+    limit: Option<Duration>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let request = StreamRequest::new("FathomDigital", Payload::Audio);
+    let mut client = StreamClient::connect(addr, &request, CONNECT_TIMEOUT)
+        .map_err(|e| format!("audio stream at {addr}: {e}"))?;
+    let rate = SampleRate::new(client.agreement().sample_rate).ok_or("the stream has no rate")?;
+    eprintln!("listening to the stream at {addr}, {} Hz", rate.hz());
+    if let Some(limit) = limit {
+        let close = client.closer().map_err(io_err)?;
+        thread::spawn(move || {
+            thread::sleep(limit);
+            close();
+        });
+    }
+    let started = Instant::now();
+    let mut epoch = None;
+    let mut events = Vec::new();
+    let ended = loop {
+        match client.next_event() {
+            Ok(Some(Event::Block(block))) => {
+                // What was half received belongs to another signal or time.
+                if block.discontinuity || epoch.is_some_and(|epoch| epoch != block.epoch) {
+                    decoder.reset();
+                }
+                epoch = Some(block.epoch);
+                decoder
+                    .push_samples(&block.values, rate, &mut events)
+                    .map_err(|e| e.to_string())?;
+                print(&events, out)?;
+                events.clear();
+            }
+            Ok(Some(Event::Gap { samples, .. })) => {
+                eprintln!("{samples} samples lost");
+                decoder.reset();
+            }
+            Ok(Some(Event::Ended(reason))) => break Ok(reason),
+            Ok(None) => break Ok("the source closed the stream".into()),
+            Err(e) => break Err(e.to_string()),
+        }
+    };
+    writeln!(out).map_err(io_err)?;
+    if limit.is_some_and(|limit| started.elapsed() >= limit) {
+        return Ok(());
+    }
+    eprintln!("stream ended: {}", ended?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use fathom_stream::{Block, StreamOffer, StreamServer};
+    use fathomdigital_modes::rtty::{RttyConfig, RttyEncoder, RttySpeed};
+
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(ToString::to_string).collect()
+    }
+
+    fn signal(text: &str) -> Vec<f32> {
+        use fathomdigital_core::ModeEncoder;
+        let mut pcm = Vec::new();
+        RttyEncoder::new(RttyConfig::new(RttySpeed::Baud45))
+            .encode(text, SampleRate::HZ_12K, &mut pcm)
+            .unwrap();
+        pcm
+    }
+
+    #[test]
+    fn a_stream_is_decoded_across_a_retune() {
+        let offer = StreamOffer::new(Payload::Audio, 12_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let addr = server.local_addr().to_string();
+        let source = thread::spawn(move || {
+            assert!(server.wait_for_clients(1, Duration::from_secs(5)));
+            let first = signal("CQ DE N0CALL");
+            // The retune cuts the first signal off in the middle of a character.
+            let cut = first.len() - 12_000 / 3;
+            let mut at = 0;
+            for (epoch, pcm) in [(1, &first[..cut]), (2, &signal("FN31 K")[..])] {
+                for (n, values) in pcm.chunks(1200).enumerate() {
+                    server
+                        .publish(Block {
+                            epoch,
+                            start_sample: at,
+                            center_hz: None,
+                            utc_ns: None,
+                            gain_db: None,
+                            clipped: 0,
+                            discontinuity: n == 0,
+                            payload: Payload::Audio,
+                            values: values.to_vec(),
+                        })
+                        .unwrap();
+                    at += values.len() as u64;
+                    // Slower than the queue can fill, far faster than real time.
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+            server.end("done");
+            server.drain(Duration::from_secs(5));
+        });
+        let mut out = Vec::new();
+        listen(&args(&["--stream", &addr]), &mut out).unwrap();
+        source.join().unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "CQ DE N0CALFN31 K\n");
+    }
+
+    #[test]
+    fn a_time_limit_ends_a_quiet_stream() {
+        let offer = StreamOffer::new(Payload::Audio, 12_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let addr = server.local_addr().to_string();
+        let mut out = Vec::new();
+        listen(&args(&["--stream", &addr, "--seconds", "1"]), &mut out).unwrap();
+        assert_eq!(out, b"\n");
+    }
+
+    #[test]
+    fn only_loopback_streams_that_carry_audio_are_used() {
+        let mut out = Vec::new();
+        let refused = listen(&args(&["--stream", "192.0.2.1:7312"]), &mut out);
+        assert!(refused.unwrap_err().contains("loopback"));
+
+        let offer = StreamOffer::new(Payload::Iq, 48_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let addr = server.local_addr().to_string();
+        let refused = listen(&args(&["--stream", &addr]), &mut out);
+        assert!(refused.unwrap_err().contains("audio is not offered"));
+
+        for bad in [
+            &["--input"][..],
+            &["--seconds", "x"],
+            &["--stream", "--input", "a"],
+            &["x"],
+        ] {
+            assert!(listen(&args(bad), &mut out).is_err(), "{bad:?}");
+        }
+        assert!(out.is_empty());
+    }
+}

@@ -23,6 +23,7 @@ flowchart TD
   shared_dsp["fathom-dsp"]
   shared_fec["fathom-fec"]
   shared_rig["fathom-rig"]
+  shared_stream["fathom-stream"]
   audio["fathomdigital-audio"]
   cli["fathomdigital-cli"]
   core["fathomdigital-core"]
@@ -35,8 +36,11 @@ flowchart TD
 
   audio --> shared_audio
   audio --> core
+  cli --> audio
   cli --> core
   cli --> modes
+  cli --> rig
+  cli --> shared_stream
   dsp --> shared_dsp
   fec --> shared_fec
   modes --> core
@@ -65,7 +69,7 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr` |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `devices`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -191,7 +195,7 @@ JSON uses an internally tagged `type` field in snake_case, which is the shape th
 
 `fathomdigital-wasm` is an `rlib` so the host test run covers it. The `cdylib` and wasm-bindgen exports arrive with the Tauri shell, wrapping `mode_catalog` and `waterfall_column`.
 
-`fathomdigital` (the CLI crate) prints the version or the catalog, reads and writes RTTY in WAV files, and monitors packet. It has no transmit command.
+`fathomdigital` (the CLI crate) prints the version or the catalog, reads and writes RTTY in WAV files, and monitors packet. `listen` decodes a sound device or a loopback receive stream. A retune or a gap in a stream starts the decoder over, so halves of two signals are never joined. It has no transmit command.
 
 ## Desktop shell
 

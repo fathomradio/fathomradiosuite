@@ -83,6 +83,8 @@ pub fn map_notice(report: &Report) -> Option<MapNotice> {
         locator: String::new(),
         freq_hz: None,
         predicted: false,
+        footprint_km: None,
+        path: Vec::new(),
         source: "fathomdigital".into(),
     })
 }
