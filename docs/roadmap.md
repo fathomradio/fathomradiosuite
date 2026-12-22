@@ -127,6 +127,8 @@ Provide authenticated transport and stable device identities. Leave log persiste
 
 Decided on 2026-12-22: the operator chooses how a log is shared. With a coordinator, one laptop passes copies to the rest. Without one, every laptop exchanges copies with every other. Both use the same stored IDs, revisions and conflict review, both show which devices are behind, and neither is needed to save a contact. Build the coordinator first.
 
+Done: the [coordinator](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#share-over-a-private-network), with one-time codes, a check of the fingerprint, a list of computers and how far behind each is. The interruption tests pass on one computer. Still open: laptops that exchange directly, club roles, and the test with two laptops.
+
 Run the [Logger field tests](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md#required-fault-injection-tests) with two independent laptops. Display the operator, club call and logging assistant separately. A second machine must commit a revision before it counts as a replica. Reconcile actual records even when counts agree. Never mount the live SQLite file on a shared drive.
 
 ## [Wave 8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13)
