@@ -1,0 +1,17 @@
+[package]
+name = "fathom-pairing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Accept devices with a one-time code and talk to them over TLS on a private network."
+
+# Nothing of the radio here: an app that pairs devices gains no way to key one.
+[dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+ring = "0.17.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { version = "0.3", default-features = false, features = ["std"] }

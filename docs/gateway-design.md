@@ -28,6 +28,7 @@ fathom-stationd --gateway 192.168.1.20:7320
 The operator chose this over a separate program because there is one thing to run and set up. The cost is that TLS, passwords and untrusted input are handled in the process that owns the transmitter. These rules limit it:
 
 - The gateway is its own crate, `fathom-gateway`, with `unsafe` forbidden. It does not depend on `fathom-rig`, `fathom-audio` or `fathom-stationd`, so it cannot call them.
+- The listener, certificate, codes and device registry are in `fathom-pairing`, which knows nothing of a station or a radio. The logger uses the same crate for club log sync, with its own address, port and registry, so a computer that joins a log gets no access to the station.
 - It has its own threads with fixed limits on connections, sizes and times. No station thread waits for it.
 - When the gateway cannot start, the station starts without it and says why.
 - A panic anywhere in the station releases the transmitter, and that includes the gateway's threads. The radio is left unkeyed, never keyed. Someone who found such a fault could interrupt a transmission, so malformed input is part of the tests.
@@ -76,7 +77,7 @@ The certificate lasts 820 days, since some phones refuse a longer one outright. 
 | **B. Install the station's own certificate authority on the device**, limited to local names and private addresses | No warning later, and an impostor is refused | Several steps on a phone. Some systems ignore the limits, so its key must be guarded |
 | **C. Leave it to a private network tool** that encrypts and names devices | No warning, works away from home | Needs that tool and usually an account. Of no use at a field event without internet |
 
-Chosen: A, with C working for those who have it because the address range is allowed. B is left out. Another Fathom program on a second computer has none of this trouble. It takes the fingerprint from the code and refuses any other.
+Chosen: A, with C working for those who have it because the address range is allowed. B is left out. Another Fathom program on a second computer has none of this trouble. It keeps the fingerprint the operator compared and refuses any other certificate before it sends anything.
 
 Plain HTTP with encryption in the page's script was considered and rejected: whoever can change the traffic can change the script.
 

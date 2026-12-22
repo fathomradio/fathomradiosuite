@@ -13,13 +13,11 @@
 //! mode. There is no message for keying, so no fault here can ask for it.
 
 mod access;
-pub mod address;
-mod http;
-mod identity;
 mod pages;
-mod secret;
+mod password;
 mod station;
-mod store;
+
+pub use fathom_pairing::address;
 
 use std::collections::HashSet;
 use std::io::{self, ErrorKind};
@@ -31,11 +29,14 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use access::Access;
-use http::{lock, Listener};
+use fathom_pairing::http::{lock, Listener};
+use fathom_pairing::registry::Registry;
+use fathom_pairing::{identity, secret};
 use pages::{Controls, Devices, Lan, SharedAccess, SharedStation};
 use station::Station;
-use store::Store;
 
+/// The file that holds the link to the operator's page.
+pub(crate) const LINK: &str = "controls-link.txt";
 /// Where the operator's page is served unless told otherwise.
 pub const DEFAULT_CONTROLS_PORT: u16 = 7321;
 
@@ -104,13 +105,13 @@ pub fn default_dir() -> Option<PathBuf> {
 ///
 /// No gateway has run with this folder, or this user may not read it.
 pub fn controls_link(dir: &Path) -> io::Result<String> {
-    std::fs::read_to_string(Store::link_path(dir)).map(|text| text.trim().to_string())
+    std::fs::read_to_string(dir.join(LINK)).map(|text| text.trim().to_string())
 }
 
 pub(crate) struct Shared {
     pub(crate) listen: SocketAddr,
     pub(crate) started: Instant,
-    pub(crate) store: Store,
+    pub(crate) dir: PathBuf,
     pub(crate) access: SharedAccess,
     pub(crate) station: SharedStation,
     pub(crate) lan: Mutex<Lan>,
@@ -149,12 +150,12 @@ impl Gateway {
         if let Some(text) = options.problem() {
             return Err(io::Error::new(ErrorKind::InvalidInput, text));
         }
-        let (store, saved) = Store::open(&options.dir)?;
+        let devices = Registry::open(&options.dir, "gateway")?;
         let shared = Arc::new(Shared {
             listen: options.listen,
             started: Instant::now(),
-            store: store.clone(),
-            access: Arc::new(Mutex::new(Access::new(store, saved))),
+            dir: options.dir.clone(),
+            access: Arc::new(Mutex::new(Access::new(devices))),
             station: Station::start(station)?,
             lan: Mutex::new(Lan {
                 wanted: true,
@@ -269,7 +270,9 @@ fn look(shared: &Arc<Shared>, lan: &mut Option<Listener>) {
     let problem = match (wanted, lan.is_some()) {
         (true, true) if gone => {
             *lan = None;
-            lock(&shared.access).log("closed: the address went away", "", None);
+            lock(&shared.access)
+                .devices
+                .log("closed: the address went away", "", None);
             Some("This address went away, so every connection was closed".to_string())
         }
         (true, true) => return,
@@ -298,22 +301,7 @@ fn look(shared: &Arc<Shared>, lan: &mut Option<Listener>) {
 
 fn open_lan(shared: &Arc<Shared>) -> Result<(Listener, String), String> {
     let addr = shared.listen;
-    let kept = lock(&shared.access)
-        .identity()
-        .filter(|identity| identity::lasts(identity))
-        .cloned();
-    let identity = match kept {
-        Some(identity) => identity,
-        None => {
-            let fresh = identity::make(addr.ip())?;
-            let mut access = lock(&shared.access);
-            access
-                .set_identity(fresh.clone())
-                .map_err(|e| format!("the certificate could not be saved: {e}"))?;
-            access.log("new certificate", "", None);
-            fresh
-        }
-    };
+    let identity = lock(&shared.access).devices.identity(addr.ip())?;
     let (tls, certificate) = identity::tls(&identity)?;
     let site = Arc::new(Devices {
         shared: Arc::clone(shared),

@@ -467,13 +467,10 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "fathom-ipc",
+ "fathom-pairing",
  "qrcode",
- "rcgen",
- "ring",
- "rustls",
  "serde",
  "serde_json",
- "time",
 ]
 
 [[package]]
@@ -483,6 +480,18 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "fathom-pairing"
+version = "0.1.0"
+dependencies = [
+ "rcgen",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "time",
 ]
 
 [[package]]

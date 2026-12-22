@@ -16,30 +16,42 @@ use std::time::{Duration, Instant};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 /// A handshake, a whole request or a whole answer must finish in this long.
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
+/// A long body or answer may take this much longer, on a slow field network.
+const BYTES_A_SECOND: usize = 64 * 1024;
 /// A connection with nothing to say is closed after this long.
 const IDLE: Duration = Duration::from_secs(20);
 /// How often a quiet connection is checked for a device that was removed.
 const CHECK: Duration = Duration::from_millis(500);
-const MAX_REQUEST: usize = 8 * 1024;
+/// A request line and headers, and the usual limit for a body.
+pub const MAX_REQUEST: usize = 8 * 1024;
 const MAX_CONNECTIONS: usize = 32;
 const MAX_FROM_ONE_ADDRESS: usize = 8;
 
+/// One request, as far as it is used.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Request {
+pub struct Request {
+    /// `GET`, `POST` or another.
     pub method: String,
+    /// The path without its query.
     pub path: String,
+    /// The address the sender asked for.
     pub host: String,
+    /// The page a browser sent it from.
     pub origin: Option<String>,
+    /// The cookie header.
     pub cookie: Option<String>,
+    /// Whether the body says it is JSON.
     pub json: bool,
+    /// The body.
     pub body: Vec<u8>,
     close: bool,
 }
 
 impl Request {
     /// The value of one cookie.
-    pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
+    #[must_use]
+    pub fn cookie(&self, name: &str) -> Option<&str> {
         self.cookie.as_deref()?.split(';').find_map(|pair| {
             let (key, value) = pair.trim().split_once('=')?;
             (key == name).then_some(value)
@@ -47,15 +59,22 @@ impl Request {
     }
 }
 
-pub(crate) struct Reply {
+/// The answer to a request.
+pub struct Reply {
+    /// Such as `200 OK`.
     pub status: &'static str,
+    /// The content type.
     pub kind: &'static str,
+    /// The body.
     pub body: Vec<u8>,
+    /// A cookie to set.
     pub cookie: Option<String>,
 }
 
 impl Reply {
-    pub(crate) fn file(kind: &'static str, body: &str) -> Self {
+    /// A file.
+    #[must_use]
+    pub fn file(kind: &'static str, body: &str) -> Self {
         Self {
             status: "200 OK",
             kind,
@@ -64,7 +83,9 @@ impl Reply {
         }
     }
 
-    pub(crate) fn json(value: &impl serde::Serialize) -> Self {
+    /// A value as JSON.
+    #[must_use]
+    pub fn json(value: &impl serde::Serialize) -> Self {
         match serde_json::to_vec(value) {
             Ok(body) => Self {
                 status: "200 OK",
@@ -77,7 +98,8 @@ impl Reply {
     }
 
     /// `{"error": "..."}`, which the pages show as it is.
-    pub(crate) fn say(status: &'static str, text: &str) -> Self {
+    #[must_use]
+    pub fn say(status: &'static str, text: &str) -> Self {
         Self {
             status,
             kind: "application/json",
@@ -88,27 +110,37 @@ impl Reply {
         }
     }
 
-    pub(crate) fn done() -> Self {
+    /// An empty answer that says it worked.
+    #[must_use]
+    pub fn done() -> Self {
         Self::json(&serde_json::json!({}))
     }
 
-    pub(crate) fn with_cookie(mut self, cookie: String) -> Self {
+    /// The same answer with a cookie.
+    #[must_use]
+    pub fn with_cookie(mut self, cookie: String) -> Self {
         self.cookie = Some(cookie);
         self
     }
 }
 
 /// What a listener serves.
-pub(crate) trait Site: Send + Sync + 'static {
+pub trait Site: Send + Sync + 'static {
+    /// Answer one request.
     fn answer(&self, request: &Request, from: IpAddr) -> Reply;
     /// Whether the sender of `request` is still let in.
     fn known(&self, request: &Request) -> bool;
+    /// The longest body to read for `request`, whose head alone has arrived.
+    /// Give more than the usual only to a sender who is let in.
+    fn room(&self, _request: &Request) -> usize {
+        MAX_REQUEST
+    }
 }
 
 type Open = Arc<Mutex<HashMap<u64, (IpAddr, TcpStream)>>>;
 
 /// A listener and its connections. Drop closes them all.
-pub(crate) struct Listener {
+pub struct Listener {
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
     open: Open,
@@ -116,7 +148,12 @@ pub(crate) struct Listener {
 }
 
 impl Listener {
-    pub(crate) fn start(
+    /// Listen at `addr`, over TLS when `tls` is given.
+    ///
+    /// # Errors
+    ///
+    /// The address could not be opened.
+    pub fn start(
         addr: SocketAddr,
         tls: Option<Arc<ServerConfig>>,
         site: Arc<dyn Site>,
@@ -128,7 +165,7 @@ impl Listener {
         let open = Open::default();
         let (stop_thread, open_thread) = (Arc::clone(&stop), Arc::clone(&open));
         let join = thread::Builder::new()
-            .name("gateway-listen".into())
+            .name("paired-listen".into())
             .spawn(move || accept(&listener, tls.as_ref(), &site, &stop_thread, &open_thread))?;
         Ok(Self {
             stop,
@@ -138,7 +175,9 @@ impl Listener {
         })
     }
 
-    pub(crate) fn addr(&self) -> SocketAddr {
+    /// Where it listens.
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
         self.addr
     }
 }
@@ -155,7 +194,8 @@ impl Drop for Listener {
     }
 }
 
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// Lock, even after another thread panicked while holding it.
+pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -198,7 +238,7 @@ fn accept(
         let (tls, site) = (tls.cloned(), Arc::clone(site));
         // A thread that will not start drops the connection and its slot.
         let _ = thread::Builder::new()
-            .name("gateway-page".into())
+            .name("paired-page".into())
             .spawn(move || {
                 let _slot = slot;
                 let _ = talk(stream, from, tls, &*site);
@@ -235,9 +275,9 @@ fn talk(
 
 /// A socket on which everything must be done by `until`, so a peer that sends
 /// or reads one byte at a time cannot hold a connection.
-struct Timed {
-    stream: TcpStream,
-    until: Instant,
+pub(crate) struct Timed {
+    pub(crate) stream: TcpStream,
+    pub(crate) until: Instant,
 }
 
 impl Timed {
@@ -293,7 +333,7 @@ fn converse(conn: &mut impl Conn, from: IpAddr, site: &dyn Site) -> io::Result<(
             return Ok(());
         }
         conn.set_until(Instant::now() + PATIENCE);
-        let request = match read(conn, &mut got) {
+        let request = match read(conn, &mut got, |r| site.room(r)) {
             Ok(request) => request,
             Err(err) if err.kind() == ErrorKind::InvalidData => {
                 let reply = Reply::say("400 Bad Request", "This request was not understood");
@@ -303,7 +343,7 @@ fn converse(conn: &mut impl Conn, from: IpAddr, site: &dyn Site) -> io::Result<(
         };
         let reply = site.answer(&request, from);
         let close = request.close;
-        conn.set_until(Instant::now() + PATIENCE);
+        conn.set_until(Instant::now() + time_for(reply.body.len()));
         write(conn, reply, request.method == "HEAD", close)?;
         if close {
             return Ok(());
@@ -340,14 +380,23 @@ fn wait(
     Ok(false)
 }
 
+/// How long a body of `bytes` may take.
+pub(crate) fn time_for(bytes: usize) -> Duration {
+    PATIENCE + Duration::from_secs((bytes / BYTES_A_SECOND) as u64)
+}
+
 fn bad() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
 /// Read one request, leaving what follows it in `got`.
-fn read(conn: &mut impl Read, got: &mut Vec<u8>) -> io::Result<Request> {
-    let mut chunk = [0; 1024];
-    let mut more = |got: &mut Vec<u8>| match conn.read(&mut chunk)? {
+fn read(
+    conn: &mut impl Conn,
+    got: &mut Vec<u8>,
+    room: impl Fn(&Request) -> usize,
+) -> io::Result<Request> {
+    let mut chunk = [0; 4096];
+    let mut more = |conn: &mut _, got: &mut Vec<u8>| match Read::read(conn, &mut chunk)? {
         0 => Err(io::Error::from(ErrorKind::UnexpectedEof)),
         n => {
             got.extend_from_slice(&chunk[..n]);
@@ -361,15 +410,21 @@ fn read(conn: &mut impl Read, got: &mut Vec<u8>) -> io::Result<Request> {
         if got.len() > MAX_REQUEST {
             return Err(bad());
         }
-        more(got)?;
+        more(conn, got)?;
     };
+    if head > MAX_REQUEST {
+        return Err(bad());
+    }
     let (mut request, length) = parse(&got[..head])?;
     let end = head + 4 + length;
     if end > MAX_REQUEST {
-        return Err(bad());
+        if length > room(&request) {
+            return Err(bad());
+        }
+        conn.set_until(Instant::now() + time_for(length));
     }
     while got.len() < end {
-        more(got)?;
+        more(conn, got)?;
     }
     request.body = got[head + 4..end].to_vec();
     got.drain(..end);
@@ -410,9 +465,6 @@ fn parse(head: &[u8]) -> io::Result<(Request, usize)> {
         Some(_) => return Err(bad()),
         None => 0,
     };
-    if length > MAX_REQUEST {
-        return Err(bad());
-    }
     let owned = |name: &str| headers.get(name).map(ToString::to_string);
     let request = Request {
         method: method.into(),
@@ -464,15 +516,42 @@ fn write(conn: &mut impl Write, reply: Reply, head_only: bool, close: bool) -> i
 mod tests {
     use super::*;
 
+    /// A request that has already arrived.
+    struct Bytes<'a>(&'a [u8]);
+
+    impl Read for Bytes<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+
+    impl Write for Bytes<'_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Conn for Bytes<'_> {
+        fn set_until(&mut self, _: Instant) {}
+    }
+
+    fn read_bytes(bytes: &[u8], got: &mut Vec<u8>) -> io::Result<Request> {
+        read(&mut Bytes(bytes), got, |_| MAX_REQUEST)
+    }
+
     fn read_all(text: &str) -> io::Result<Request> {
-        read(&mut text.as_bytes(), &mut Vec::new())
+        read_bytes(text.as_bytes(), &mut Vec::new())
     }
 
     #[test]
     fn a_request_is_read_and_the_next_one_is_kept() {
         let text = "POST /tune?x=1 HTTP/1.1\r\nHost: h\r\nCookie: a=1; b=2\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}GET ";
         let mut got = Vec::new();
-        let request = read(&mut text.as_bytes(), &mut got).unwrap();
+        let request = read_bytes(text.as_bytes(), &mut got).unwrap();
         assert_eq!((&*request.method, &*request.path), ("POST", "/tune"));
         assert_eq!(request.cookie("b"), Some("2"));
         assert_eq!(request.cookie("c"), None);
@@ -532,7 +611,7 @@ mod tests {
                     _ => bytes.insert(at, b"\r\n: \0\xff"[next() as usize % 6]),
                 }
             }
-            let _ = read(&mut &bytes[..], &mut Vec::new());
+            let _ = read_bytes(&bytes, &mut Vec::new());
         }
     }
 }

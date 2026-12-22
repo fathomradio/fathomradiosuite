@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-//! Which addresses the gateway may listen on.
+//! Which addresses a listener for paired devices may use.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 /// Why `addr` cannot be used, or nothing when it can.
 ///
 /// Private ranges and this computer itself are allowed. A wildcard would
-/// follow the computer to any network, and a public address would put the
-/// station on the internet.
+/// follow the computer to any network, and a public address would be on the
+/// internet.
 #[must_use]
 pub fn problem(addr: SocketAddr) -> Option<String> {
     let ip = addr.ip().to_canonical();
@@ -39,7 +39,8 @@ fn private_v6(ip: Ipv6Addr) -> bool {
 }
 
 /// Whether this computer has `ip` now. The system only binds its own.
-pub(crate) fn present(ip: IpAddr) -> bool {
+#[must_use]
+pub fn present(ip: IpAddr) -> bool {
     UdpSocket::bind((ip, 0)).is_ok()
 }
 

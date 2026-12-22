@@ -8,16 +8,17 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fathom_pairing::http::{lock, Reply, Request, Site};
+use fathom_pairing::{secret, store};
 use qrcode::render::svg;
 use qrcode::QrCode;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{Access, Guest, PASSWORD_LENGTH, SESSION_LIFE};
-use crate::http::{lock, Reply, Request, Site};
-use crate::secret;
+use crate::password;
 use crate::station::{Order, Station, View, ORDER_LIFE};
-use crate::Shared;
+use crate::{Shared, LINK};
 
 const HTML: &str = "text/html; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
@@ -157,6 +158,7 @@ impl Devices {
     fn join(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
         let join: Join = body(request)?;
         let key = lock(&self.shared.access)
+            .devices
             .join(&join.code, &join.name, from, Instant::now())
             .map_err(|text| Reply::say(FORBIDDEN, &text))?;
         Ok(Reply::done().with_cookie(device_cookie(&key, DEVICE_COOKIE_S)))
@@ -170,7 +172,7 @@ impl Devices {
         let fits = {
             let _one = lock(&self.hashing);
             PASSWORD_LENGTH.contains(&given.password.chars().count())
-                && secret::password_fits(&given.password, &stored)
+                && password::password_fits(&given.password, &stored)
         };
         let mut access = lock(&self.shared.access);
         if !fits {
@@ -333,9 +335,7 @@ impl Controls {
     pub(crate) fn new_link(&self) -> Result<String, String> {
         let key = secret::key()?;
         let link = format!("http://{}/#key={key}", self.addr);
-        self.shared
-            .store
-            .save_link(&link)
+        store::write_private(&self.shared.dir.join(LINK), format!("{link}\n").as_bytes())
             .map_err(|e| e.to_string())?;
         *lock(&self.link) = key;
         Ok(link)
@@ -384,6 +384,7 @@ impl Controls {
     /// themselves.
     fn qr(&self) -> Result<Reply, Reply> {
         let code = lock(&self.shared.access)
+            .devices
             .code(Instant::now())
             .map(str::to_string)
             .ok_or_else(|| Reply::say(NOT_FOUND, "No code is open"))?;
@@ -412,19 +413,23 @@ impl Controls {
             }
             "/code" => {
                 let switch: Switch = body(request)?;
-                let mut access = lock(&shared.access);
+                let devices = &mut lock(&shared.access).devices;
                 if switch.on {
-                    access
+                    devices
                         .open_code(Instant::now())
                         .map_err(|text| Reply::say(BAD, &text))?;
                 } else {
-                    access.close_code();
+                    devices.close_code();
                 }
                 Ok(Reply::done())
             }
             "/decide" => {
                 let answer: Answer = body(request)?;
-                gone(lock(&shared.access).decide(&answer.id, answer.yes, Instant::now()))
+                gone(
+                    lock(&shared.access)
+                        .devices
+                        .decide(&answer.id, answer.yes, Instant::now()),
+                )
             }
             "/grant" => {
                 let answer: Answer = body(request)?;
@@ -441,7 +446,7 @@ impl Controls {
                         return Err(Reply::say(BAD, "Use 12 to 128 characters"));
                     }
                     Some(text) => {
-                        Some(secret::hash_password(&text).map_err(|e| Reply::say(BAD, &e))?)
+                        Some(password::hash_password(&text).map_err(|e| Reply::say(BAD, &e))?)
                     }
                     None => None,
                 };

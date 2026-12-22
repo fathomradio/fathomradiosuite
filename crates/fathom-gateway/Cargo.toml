@@ -12,10 +12,7 @@ description = "Optional access to the station from paired devices on a private n
 [dependencies]
 argon2 = "0.5.3"
 fathom-ipc = { workspace = true }
+fathom-pairing = { workspace = true }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
-rcgen = { version = "0.14", default-features = false, features = ["ring"] }
-ring = "0.17.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-time = { version = "0.3", default-features = false, features = ["std"] }

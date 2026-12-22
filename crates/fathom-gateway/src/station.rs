@@ -15,9 +15,8 @@ use std::time::{Duration, Instant};
 use fathom_ipc::{
     open, ConnectOptions, Session, StationLink, StationReport, SuiteEvent, SuitePeer,
 };
+use fathom_pairing::http::lock;
 use serde::Serialize;
-
-use crate::http::lock;
 
 const REFRESH: Duration = Duration::from_millis(500);
 /// A report older than this says nothing about now.
