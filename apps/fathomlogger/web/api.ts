@@ -282,6 +282,21 @@ export function profileFields(p: Profile | null): ProfileEdit {
   }
 }
 
+/** A contact, or with no `contact` a station that was only heard. */
+export type ActivityRow = {
+  contact: number | null
+  /** `2026-12-17 1944` UTC: the contact, or when the station was last heard. */
+  at: string
+  /** When it was first heard, if earlier. */
+  since: string | null
+  call: string
+  mhz: string
+  band: string
+  mode: string
+  heardBy: string
+  comment: string
+}
+
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
@@ -352,6 +367,12 @@ export interface Backend {
   postSpot(session: number, call: string, freqHz: number, note: string): Promise<void>
   clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
+  /** Keep heard stations beside the log, or stop. What was kept stays. */
+  setHistory(on: boolean): Promise<void>
+  /** Contacts and heard stations for a log search, newest first. */
+  activity(query: string): Promise<ActivityRow[]>
+  /** Delete the heard stations a search finds, never contacts. Resolves to how many went. */
+  forgetHeard(query: string): Promise<number>
   /**
    * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
    * radio to tune, so the page copies the frequency into the entry line.
@@ -447,6 +468,9 @@ async function tauriBackend(): Promise<Backend> {
     postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
     clearSpots: () => invoke("clear_spots"),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
+    setHistory: (on) => invoke("set_history", { on }),
+    activity: (query) => invoke("activity", { query }),
+    forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),

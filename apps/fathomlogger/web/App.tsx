@@ -3,12 +3,14 @@ import { Button, cn } from "@fathom/ui"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
+import { stayText } from "./activity.ts"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 
 import {
   profileFields,
+  type ActivityRow,
   type AwardBoard,
   type AwardRow,
   type AwardSplit,
@@ -123,6 +125,7 @@ const STOP_WINDOW_MS = 60_000
 
 const THEME_KEY = "fathomlogger.theme"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
+const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const SPOT_VIEW_KEY = "fathomlogger.spots.view"
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
@@ -144,6 +147,7 @@ export function App({ backend }: { backend: Backend }) {
   const [qslOpen, setQslOpen] = useState(false)
   const [sharedOpen, setSharedOpen] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
+  const [activity, setActivity] = useState(false)
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
   const [clock, setClock] = useState(() => utcClock(new Date()))
@@ -309,6 +313,7 @@ export function App({ backend }: { backend: Backend }) {
     }).then(async stop => {
       if (!live) return stop()
       stops.push(stop)
+      if (localStorage.getItem(KEEP_HEARD_KEY) === "on") await backend.setHistory(true)
       if (localStorage.getItem(BUS_SPOTS_KEY) === "on") await backend.setBusSpots(true)
       const requested = version
       const view = await backend.busView()
@@ -517,7 +522,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || awards) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -562,7 +567,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, awards])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -653,6 +658,9 @@ export function App({ backend }: { backend: Backend }) {
           <div className="ml-auto flex items-center gap-1">
             <Button variant="ghost" size="sm" aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
               {mapOpen ? "Back to log" : "Map"}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setActivity(true)}>
+              Activity
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
               {contest ? `Contest: ${contest.id}` : "Contest"}
@@ -958,6 +966,21 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {activity && (
+          <Layer label="Activity" wide onClose={() => setActivity(false)}>
+            <ActivityPanel
+              backend={backend}
+              call={line.call.trim().toUpperCase()}
+              keeping={bus.historyOn}
+              problem={bus.historyProblem}
+              onContact={(id) => {
+                setActivity(false)
+                setContactId(id)
+              }}
+            />
+          </Layer>
+        )}
+
         {awards && (
           <Layer label="Awards" onClose={() => setAwards(false)}>
             <AwardsPanel backend={backend} logged={rows.length} />
@@ -1006,6 +1029,19 @@ export function App({ backend }: { backend: Backend }) {
                 }}
               />
               Spots from suite apps on the station bus
+            </label>
+            <label className="mb-6 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={bus.historyOn}
+                checked={bus.historyOn}
+                onChange={(e) => {
+                  localStorage.setItem(KEEP_HEARD_KEY, e.target.checked ? "on" : "off")
+                  backend.setHistory(e.target.checked)
+                }}
+              />
+              Keep spotted stations for 90 days, on this computer only
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
@@ -2619,16 +2655,114 @@ function ContactPanel({
   )
 }
 
+/** Contacts and heard stations in one list, newest first. */
+function ActivityPanel({
+  backend,
+  call,
+  keeping,
+  problem,
+  onContact,
+}: {
+  backend: Backend
+  /** The call on the entry line, which the search starts from. */
+  call: string
+  keeping: boolean
+  problem: string | null
+  onContact: (id: number) => void
+}) {
+  const [query, setQuery] = useState(call ? `call:${call}` : "")
+  const [rows, setRows] = useState<ActivityRow[]>([])
+  const [armed, setArmed] = useState(false)
+  const [said, setSaid] = useState("")
+  const load = useMemo(() => historySearch(backend.activity, setRows, setSaid), [backend])
+  useEffect(() => {
+    setArmed(false)
+    load(query)
+  }, [load, query])
+  const heard = rows.filter((r) => r.contact === null).length
+  return (
+    <section className="flex flex-col gap-3">
+      <input
+        aria-label="Search activity"
+        className={cn(FIELD, "w-full font-sans")}
+        placeholder="call:K1ABC band:20m date:2026-12-17 utc:19:44"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <p className="text-xs text-muted">
+        {keeping ? "Spotted stations are kept for 90 days." : "Spotted stations are not being kept. Turn that on in Settings under Spots."} A heard
+        station is a report, not a contact.
+      </p>
+      {problem && <p role="alert" className="text-xs text-amber">Not kept: {problem}</p>}
+      {rows.length === 0 ? (
+        <p className="py-4 text-sm text-muted">Nothing found.</p>
+      ) : (
+        <div className="max-h-[50vh] overflow-auto">
+          <table aria-label="Activity" className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
+              <tr>
+                {["UTC", "", "Call", "MHz", "Mode", "Heard by", "Comment"].map((h, i) => (
+                  <th key={i} scope="col" className="px-2 py-1 font-medium">
+                    {h || <span className="sr-only">Kind</span>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.contact ?? `heard-${i}`} className="border-t border-line">
+                  <td className="whitespace-nowrap px-2 py-1 font-mono text-xs">{stayText(r.since, r.at)}</td>
+                  <td className="px-2 py-1 text-xs">
+                    {r.contact === null ? "Heard" : <Button size="sm" variant="outline" onClick={() => onContact(r.contact!)}>Contact</Button>}
+                  </td>
+                  <td className="px-2 py-1 font-mono font-medium">{r.call}</td>
+                  <td className="px-2 py-1 font-mono">{r.mhz || r.band}</td>
+                  <td className="px-2 py-1 font-mono">{r.mode}</td>
+                  <td className="px-2 py-1 text-xs">{r.heardBy}</td>
+                  <td className="px-2 py-1">{r.comment}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={heard === 0}
+          onClick={async () => {
+            if (!armed) return setArmed(true)
+            setArmed(false)
+            try {
+              const gone = await backend.forgetHeard(query)
+              setSaid(`Deleted ${gone} heard ${gone === 1 ? "station" : "stations"}. The log is unchanged.`)
+              await load(query)
+            } catch (error) {
+              setSaid(String(error))
+            }
+          }}
+        >
+          {armed ? "Press again to delete" : query.trim() ? "Delete heard stations in this search" : "Delete all heard stations"}
+        </Button>
+        <span role="status" className="text-xs text-muted">{said}</span>
+      </div>
+    </section>
+  )
+}
+
 /** A dialog or the settings drawer. Esc closes it; focus moves in and back. */
 function Layer({
   label,
   onClose,
   drawer = false,
+  wide = false,
   children,
 }: {
   label: string
   onClose: () => void
   drawer?: boolean
+  wide?: boolean
   children: React.ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -2654,7 +2788,7 @@ function Layer({
         }}
         className={cn(
           "absolute border border-line bg-panel p-5 shadow-lg",
-          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : "left-1/2 top-24 w-[32rem] -translate-x-1/2 rounded-lg",
+          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : cn("left-1/2 top-24 max-w-[95vw] -translate-x-1/2 rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
         )}
       >
         <div className="mb-4 flex items-center justify-between">

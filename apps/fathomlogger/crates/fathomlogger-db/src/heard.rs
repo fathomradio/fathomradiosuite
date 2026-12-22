@@ -1,0 +1,308 @@
+//! Heard stations. See `sql/010_heard.sql`.
+
+use fathomlogger_core::{
+    Callsign, Heard, HistoryQuery, Mode, StoreError, HEARD_KEEP_MS, STAY_GAP_MS, STAY_TOLERANCE_HZ,
+};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+
+use crate::sql;
+
+/// Add `heard`, or stretch the stay it belongs to. A replayed report changes
+/// nothing. Stays older than [`HEARD_KEEP_MS`] before `now_ms` go.
+pub(crate) fn keep(conn: &mut Connection, heard: &[Heard], now_ms: i64) -> Result<(), StoreError> {
+    let tx = conn.transaction().map_err(sql)?;
+    for h in heard {
+        let stay: Option<(i64, i64, i64)> = tx
+            .query_row(
+                "SELECT id, first_ms, last_ms FROM heard
+                 WHERE callsign = ?1 AND source = ?2 AND reporter = ?3
+                   AND abs(freq_hz - ?4) <= ?5 AND ?6 <= last_ms + ?8 AND ?7 >= first_ms - ?8
+                 ORDER BY last_ms DESC LIMIT 1",
+                params![
+                    h.call.as_str(),
+                    h.source,
+                    h.reporter,
+                    h.freq_hz as i64,
+                    STAY_TOLERANCE_HZ as i64,
+                    h.first_ms,
+                    h.last_ms,
+                    STAY_GAP_MS
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(sql)?;
+        let mode = h.mode.as_ref().map(Mode::as_adif);
+        match stay {
+            // The newest report says what the station is doing now.
+            Some((id, first, last)) if h.last_ms > last => tx.execute(
+                "UPDATE heard SET first_ms = ?2, last_ms = ?3, freq_hz = ?4, band = ?5,
+                     mode = COALESCE(?6, mode), comment = ?7 WHERE id = ?1",
+                params![
+                    id,
+                    first.min(h.first_ms),
+                    h.last_ms,
+                    h.freq_hz as i64,
+                    h.band().map(|b| b.as_adif()),
+                    mode,
+                    h.comment
+                ],
+            ),
+            Some((id, first, _)) if h.first_ms < first => tx.execute(
+                "UPDATE heard SET first_ms = ?2 WHERE id = ?1",
+                params![id, h.first_ms],
+            ),
+            Some(_) => Ok(0),
+            None => tx.execute(
+                "INSERT INTO heard (source, reporter, callsign, freq_hz, band, mode, comment,
+                     first_ms, last_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    h.source,
+                    h.reporter,
+                    h.call.as_str(),
+                    h.freq_hz as i64,
+                    h.band().map(|b| b.as_adif()),
+                    mode,
+                    h.comment,
+                    h.first_ms,
+                    h.last_ms
+                ],
+            ),
+        }
+        .map_err(sql)?;
+    }
+    tx.execute(
+        "DELETE FROM heard WHERE last_ms < ?1",
+        params![now_ms - HEARD_KEEP_MS],
+    )
+    .map_err(sql)?;
+    tx.commit().map_err(sql)
+}
+
+/// The rows a log search also finds here. `None` when it can find none: the
+/// search is not finished, or asks for a contact's own station or operator.
+fn filter(query: &str) -> Option<(String, Vec<String>)> {
+    let q = HistoryQuery::parse(query)?;
+    if q.station.is_some() || q.operator.is_some() {
+        return None;
+    }
+    let (mut text, mut values) = (String::from("1"), Vec::new());
+    // Only these fixed expressions enter SQL. Values are always bound.
+    let mut add = |clause: &str, value: String| {
+        text.push_str(" AND ");
+        text.push_str(clause);
+        values.push(value);
+    };
+    for word in q.words {
+        // Tokens hold only letters, digits, - and /, so none is a wildcard.
+        add(
+            "' ' || callsign || ' ' || reporter || ' ' || comment LIKE '% ' || ? || '%'",
+            word,
+        );
+    }
+    for (clause, value) in [
+        ("callsign = ?", q.call),
+        ("band = ?", q.band),
+        ("mode = ?", q.mode),
+    ] {
+        if let Some(value) = value {
+            add(clause, value);
+        }
+    }
+    // Minutes since 1970. A stay is found by any minute or day it touches.
+    let minute = q
+        .minute
+        .and_then(|m| Some(m[..2].parse::<i64>().ok()? * 60 + m[2..].parse::<i64>().ok()?));
+    let day = q
+        .date
+        .map(|d| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]));
+    match (day, minute) {
+        (Some(day), Some(minute)) => add(
+            "(SELECT strftime('%s', ?) / 60) BETWEEN first_ms / 60000 AND last_ms / 60000",
+            format!("{day} {:02}:{:02}", minute / 60, minute % 60),
+        ),
+        (Some(day), None) => add(
+            "(SELECT strftime('%s', ?) / 86400) BETWEEN first_ms / 86400000 AND last_ms / 86400000",
+            day,
+        ),
+        (None, Some(minute)) => add(
+            "(CAST(? AS INTEGER) - (first_ms / 60000) % 1440 + 1440) % 1440
+                 <= last_ms / 60000 - first_ms / 60000",
+            minute.to_string(),
+        ),
+        (None, None) => {}
+    }
+    Some((text, values))
+}
+
+pub(crate) fn search(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Heard>, StoreError> {
+    let Some((clause, mut values)) = filter(query) else {
+        return Ok(Vec::new());
+    };
+    values.push(limit.to_string());
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT source, reporter, callsign, freq_hz, mode, comment, first_ms, last_ms
+             FROM heard WHERE {clause} ORDER BY last_ms DESC, id DESC LIMIT ?"
+        ))
+        .map_err(sql)?;
+    let mut rows = stmt.query(params_from_iter(values)).map_err(sql)?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next().map_err(sql)? {
+        let call: String = row.get(2).map_err(sql)?;
+        let mode: Option<String> = row.get(4).map_err(sql)?;
+        found.push(Heard {
+            source: row.get(0).map_err(sql)?,
+            reporter: row.get(1).map_err(sql)?,
+            call: Callsign::parse(&call).map_err(|e| StoreError::Storage(e.to_string()))?,
+            freq_hz: row.get::<_, i64>(3).map_err(sql)? as u64,
+            mode: mode.map(|m| Mode::parse(&m)),
+            comment: row.get(5).map_err(sql)?,
+            first_ms: row.get(6).map_err(sql)?,
+            last_ms: row.get(7).map_err(sql)?,
+        });
+    }
+    Ok(found)
+}
+
+/// Delete what `query` finds. Returns how many stays went.
+pub(crate) fn forget(conn: &Connection, query: &str) -> Result<usize, StoreError> {
+    let Some((clause, values)) = filter(query) else {
+        return Ok(0);
+    };
+    conn.execute(
+        &format!("DELETE FROM heard WHERE {clause}"),
+        params_from_iter(values),
+    )
+    .map_err(sql)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SqliteLogbook;
+    use fathomlogger_core::LogbookStore;
+
+    const MINUTE: i64 = 60_000;
+    /// 2026-12-17 23:55 UTC.
+    const START: i64 = 1_797_551_700_000;
+
+    fn heard(call: &str, freq_hz: u64, at: i64) -> Heard {
+        Heard {
+            source: "suite".into(),
+            reporter: "fathomcw".into(),
+            call: Callsign::parse(call).unwrap(),
+            freq_hz,
+            mode: Some(Mode::Cw),
+            comment: "CQ US-9998".into(),
+            first_ms: at,
+            last_ms: at,
+        }
+    }
+
+    fn times(db: &SqliteLogbook, query: &str) -> Vec<(i64, i64)> {
+        let found = db.heard(query, 50).unwrap();
+        found
+            .iter()
+            .map(|h| ((h.first_ms - START) / MINUTE, (h.last_ms - START) / MINUTE))
+            .collect()
+    }
+
+    #[test]
+    fn reports_of_one_stay_are_one_row_and_a_replay_changes_nothing() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let at = |minute: i64| heard("K1ABC", 14_025_000, START + minute * MINUTE);
+        db.keep_heard(&[at(0), at(4), at(12)], START).unwrap();
+        assert_eq!(times(&db, ""), [(0, 12)]);
+        // The same reports again, in any order.
+        db.keep_heard(&[at(12), at(0), at(4)], START).unwrap();
+        assert_eq!(times(&db, ""), [(0, 12)]);
+        // Later, elsewhere, or from someone else is another stay.
+        db.keep_heard(&[at(23)], START).unwrap();
+        assert_eq!(times(&db, ""), [(23, 23), (0, 12)]);
+        let mut other = at(5);
+        other.reporter = "W1AMXY".into();
+        db.keep_heard(&[other, heard("K1ABC", 14_030_000, START)], START)
+            .unwrap();
+        assert_eq!(times(&db, "").len(), 4);
+        // The newest report wins, and a missing mode does not erase one.
+        let mut last = at(24);
+        (last.freq_hz, last.mode, last.comment) = (14_025_300, None, "QRT".into());
+        db.keep_heard(&[last], START).unwrap();
+        let row = &db.heard("", 1).unwrap()[0];
+        assert_eq!((row.freq_hz, row.comment.as_str()), (14_025_300, "QRT"));
+        assert_eq!(row.mode, Some(Mode::Cw));
+    }
+
+    #[test]
+    fn the_log_search_language_finds_them() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        // Across midnight UTC.
+        let mut stay = heard("K1ABC", 14_025_000, START);
+        stay.last_ms = START + 8 * MINUTE;
+        db.keep_heard(
+            &[stay, heard("W1AMXY", 7_030_000, START - 60 * MINUTE)],
+            START,
+        )
+        .unwrap();
+        let count = |query: &str| db.heard(query, 50).unwrap().len();
+        for (query, found) in [
+            ("", 2),
+            ("call:K1ABC", 1),
+            ("call:K1AB", 0),
+            ("k1a", 1),
+            ("us-9998 fathom", 2),
+            ("9998", 0),
+            ("band:40m mode:cw", 1),
+            ("date:2026-12-17", 2),
+            ("date:2026-12-18", 1),
+            ("date:2026-12-19", 0),
+            ("utc:23:58", 1),
+            ("utc:00:03", 1),
+            ("utc:00:04", 0),
+            ("date:2026-12-18 utc:00:01", 1),
+            ("date:2026-12-17 utc:00:01", 0),
+            // Contacts have these; a heard station does not.
+            ("station:N0CALL", 0),
+            ("operator:N0CALL", 0),
+            // Unfinished or repeated.
+            ("call:", 0),
+            ("band:20m band:40m", 0),
+        ] {
+            assert_eq!(count(query), found, "{query:?}");
+        }
+        assert_eq!(db.heard("", 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn it_is_forgotten_on_request_and_with_age_and_the_log_stays() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let contact = fathomlogger_core::Qso::new(
+            Callsign::parse("K1ABC").unwrap(),
+            fathomlogger_core::UtcDate::parse_adif("20261217").unwrap(),
+            fathomlogger_core::UtcTime::parse_adif("2355").unwrap(),
+        );
+        db.insert_qso(&contact).unwrap();
+        db.keep_heard(
+            &[
+                heard("K1ABC", 14_025_000, START),
+                heard("W1AMXY", 7_030_000, START),
+            ],
+            START,
+        )
+        .unwrap();
+        // A half-typed search deletes nothing.
+        assert_eq!(db.forget_heard("call:").unwrap(), 0);
+        assert_eq!(db.forget_heard("call:K1ABC").unwrap(), 1);
+        assert_eq!(db.heard("", 9).unwrap().len(), 1);
+        db.keep_heard(&[], START + HEARD_KEEP_MS).unwrap();
+        assert_eq!(db.heard("", 9).unwrap().len(), 1);
+        db.keep_heard(&[], START + HEARD_KEEP_MS + 1).unwrap();
+        assert!(db.heard("", 9).unwrap().is_empty());
+        assert_eq!(db.search("call:K1ABC", 9).unwrap().len(), 1);
+    }
+}

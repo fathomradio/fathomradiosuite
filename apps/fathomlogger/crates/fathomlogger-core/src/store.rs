@@ -7,6 +7,7 @@ use crate::adif_field::UserDef;
 use crate::error::{DomainError, StoreError};
 use crate::field::FieldReview;
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
+use crate::heard::Heard;
 use crate::qso::{Qso, QsoId};
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
 use crate::search::HistoryQuery;
@@ -73,6 +74,21 @@ pub trait LogbookStore: Send {
         _version: &[u8; 32],
     ) -> Result<QsoId, StoreError> {
         Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// Keep heard stations, merging reports of one stay. Ones older than
+    /// [`crate::HEARD_KEEP_MS`] before `now_ms` go.
+    fn keep_heard(&mut self, _heard: &[Heard], _now_ms: i64) -> Result<(), StoreError> {
+        Err(StoreError::Storage(
+            "this log keeps no heard stations".into(),
+        ))
+    }
+    /// Heard stations for a log search, newest first.
+    fn heard(&self, _query: &str, _limit: usize) -> Result<Vec<Heard>, StoreError> {
+        Ok(Vec::new())
+    }
+    /// Delete the heard stations a search finds. Contacts stay.
+    fn forget_heard(&mut self, _query: &str) -> Result<usize, StoreError> {
+        Ok(0)
     }
 }
 
@@ -441,6 +457,20 @@ enum Job {
         version: [u8; 32],
         ack: Sender<Result<QsoId, StoreError>>,
     },
+    KeepHeard {
+        heard: Vec<Heard>,
+        now_ms: i64,
+        ack: Sender<Result<(), StoreError>>,
+    },
+    Heard {
+        query: String,
+        limit: usize,
+        ack: Sender<Result<Vec<Heard>, StoreError>>,
+    },
+    ForgetHeard {
+        query: String,
+        ack: Sender<Result<usize, StoreError>>,
+    },
     Shutdown,
 }
 
@@ -617,6 +647,34 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::keep_heard`].
+    pub fn keep_heard(&self, heard: Vec<Heard>, now_ms: i64) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::KeepHeard { heard, now_ms, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::heard`].
+    pub fn heard(&self, query: &str, limit: usize) -> Result<Vec<Heard>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::Heard {
+            query: query.into(),
+            limit,
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::forget_heard`].
+    pub fn forget_heard(&self, query: &str) -> Result<usize, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::ForgetHeard {
+            query: query.into(),
+            ack,
+        })?;
+        recv(rx)
+    }
+
     pub fn shutdown(mut self) {
         let _ = self.tx.send(Job::Shutdown);
         if let Some(handle) = self.join.take() {
@@ -708,6 +766,15 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::SaveSyncJobs { save, remove, ack } => {
                 let _ = ack.send(store.save_sync_jobs(&save, &remove));
+            }
+            Job::KeepHeard { heard, now_ms, ack } => {
+                let _ = ack.send(store.keep_heard(&heard, now_ms));
+            }
+            Job::Heard { query, limit, ack } => {
+                let _ = ack.send(store.heard(&query, limit));
+            }
+            Job::ForgetHeard { query, ack } => {
+                let _ = ack.send(store.forget_heard(&query));
             }
             Job::FieldReview { key, ack } => {
                 let _ = ack.send(store.field_review(&key));

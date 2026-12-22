@@ -4,6 +4,7 @@
 // the logbook in the window is the authority.
 
 import type {
+  ActivityRow,
   AwardBoard,
   AwardRow,
   Backend,
@@ -178,6 +179,37 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       conflicts: 0,
       lastError: null,
     }))
+  /** The preview's own small reading of the logbook's search language. */
+  const finds = (query: string, r: Pick<Row, "call" | "band" | "mode" | "date" | "time" | "comment"> & Partial<Pick<Stored, "station" | "operator" | "theirRef" | "myRef" | "grid">>) => {
+    const filters = new Map<string, string>()
+    const words: string[] = []
+    for (const term of query.toUpperCase().split(/\s+/)) {
+      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE):(.*)$/.exec(term)
+      if (!match) {
+        words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
+        continue
+      }
+      const [, key, value] = match
+      if (!value || filters.has(key)) return false
+      filters.set(key, key === "DATE" ? value.replaceAll("-", "") : key === "UTC" ? value.replaceAll(":", "") : value)
+    }
+    const fields: Record<string, string> = {
+      CALL: r.call, BAND: r.band, MODE: r.mode, STATION: r.station ?? "", OPERATOR: r.operator ?? "",
+      DATE: r.date.replaceAll("-", ""), UTC: r.time,
+    }
+    for (const [key, value] of filters) if (fields[key].toUpperCase() !== value) return false
+    const tokens = [r.call, r.theirRef, r.myRef, r.grid, r.comment].join(" ").toUpperCase().split(/[^A-Z0-9/-]/)
+    return words.every((word) => tokens.some((token) => token.startsWith(word)))
+  }
+  let heard: ActivityRow[] = []
+  const hear = () => {
+    if (!bus.historyOn) return
+    heard = bus.spots.map((s) => ({
+      contact: null, at: new Date(s.heardMs).toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, ""), since: null,
+      call: s.call, mhz: s.mhz, band: s.band ?? "", mode: s.mode, heardBy: `${s.reporter} · ${s.sources.join(" ")}`, comment: s.comment,
+    }))
+  }
+  const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true }
   const busListeners = new Set<(view: BusView) => void>()
   const showBus = () => {
@@ -368,27 +400,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { kind: "saved", row }
     },
     async search(query, limit = 200) {
-      const filters = new Map<string, string>()
-      const words: string[] = []
-      for (const term of query.toUpperCase().split(/\s+/)) {
-        const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE):(.*)$/.exec(term)
-        if (!match) {
-          words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
-          continue
-        }
-        const [, key, value] = match
-        if (!value || filters.has(key)) return []
-        filters.set(key, key === "DATE" ? value.replaceAll("-", "") : key === "UTC" ? value.replaceAll(":", "") : value)
-      }
-      return rows.filter(r => {
-        const fields: Record<string, string> = {
-          CALL: r.call, BAND: r.band, MODE: r.mode, STATION: r.station, OPERATOR: r.operator,
-          DATE: r.date.replaceAll("-", ""), UTC: r.time,
-        }
-        for (const [key, value] of filters) if (fields[key].toUpperCase() !== value) return false
-        const tokens = [r.call, r.theirRef, r.myRef, r.grid, r.comment].join(" ").toUpperCase().split(/[^A-Z0-9/-]/)
-        return words.every(word => tokens.some(token => token.startsWith(word)))
-      }).slice(0, limit).map(plain)
+      return rows.filter((r) => finds(query, r)).slice(0, limit).map(plain)
     },
     async contact(id) {
       return { id, edit: editOf(stored(id)), history: history.get(id) ?? [] }
@@ -606,7 +618,24 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     async setBusSpots(on) {
       bus = { ...bus, spotsOn: on, spots: on ? previewSpots(now().getTime()) : [] }
+      hear()
       showBus()
+    },
+    async setHistory(on) {
+      bus = { ...bus, historyOn: on }
+      hear()
+      showBus()
+    },
+    async activity(query) {
+      const contacts = (await backend.search(query)).map((r): ActivityRow => ({
+        contact: r.id, at: `${r.date} ${r.time}`, since: null, call: r.call, mhz: r.mhz, band: r.band, mode: r.mode, heardBy: "", comment: r.comment,
+      }))
+      return [...contacts, ...heardFor(query)].sort((a, b) => b.at.localeCompare(a.at))
+    },
+    async forgetHeard(query) {
+      const gone = heardFor(query)
+      heard = heard.filter((r) => !gone.includes(r))
+      return gone.length
     },
     qsy: async () => "copied",
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),

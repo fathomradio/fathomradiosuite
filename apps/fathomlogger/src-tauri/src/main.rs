@@ -23,8 +23,9 @@ use tauri::{Emitter, Manager, RunEvent, State};
 
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
-    AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView, ContestSetup,
-    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, SharedView, TargetView,
+    ActivityRow, AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView,
+    ContestSetup, ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, SharedView,
+    TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -336,6 +337,23 @@ fn set_bus_spots(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
     let _ = app.emit("bus", view);
 }
 
+#[tauri::command]
+fn set_history(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
+    let mut bus = link.bus();
+    bus.set_history(on);
+    let _ = app.emit("bus", bus.view());
+}
+
+#[tauri::command]
+fn activity(desk: State<'_, Arc<Desk>>, query: String) -> Result<Vec<ActivityRow>, String> {
+    desk.activity(&query, RECENT)
+}
+
+#[tauri::command]
+fn forget_heard(desk: State<'_, Arc<Desk>>, query: String) -> Result<usize, String> {
+    desk.forget_heard(&query)
+}
+
 /// Ctrl+Enter on a spot. Asks the station to tune when a radio is open;
 /// otherwise the page copies the frequency and nothing is sent.
 #[tauri::command]
@@ -423,6 +441,7 @@ async fn connect_cluster(
         let handle = app.clone();
         app.state::<cluster::Cluster>()
             .connect(&endpoint, &login, link.bus.clone(), move |b| {
+                bus::keep_heard(b, &desk);
                 bus::mark_dupes(b, &desk);
                 let _ = handle.emit("bus", b.view());
             })
@@ -543,6 +562,9 @@ fn main() {
             clear_spots,
             bus_view,
             set_bus_spots,
+            set_history,
+            activity,
+            forget_heard,
             qsy
         ])
         .build(tauri::generate_context!())

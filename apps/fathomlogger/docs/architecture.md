@@ -227,6 +227,15 @@ This is a general engine. A named contest in a later phase is a `ContestRules` v
 
 A new spot matches an existing row when the call is the same, the frequencies are within the tolerance (default 1 kHz), and the times are within the window (default 10 minutes). The row keeps every `SpotSource` (`Suite`, `TelnetDxCluster`, `Rbn`, `Pota`, `Sota`, `PskReporter`), increments a count, and keeps the newest payload. A spot outside the window or more than the tolerance away is a new row.
 
+### Heard stations
+
+The spot list lasts 30 minutes. When the operator turns on **Keep spotted stations**, `Desk::keep_heard` also stores each report in the `heard` table (schema 010).
+
+- One row is one stay. A report joins a row with the same source, receiver and call, within 1 kHz and 10 minutes. It moves the start or the end, so a replay changes nothing.
+- Rows go 90 days after they were last heard, or when the operator deletes what a search finds.
+- The table never refers to a contact. Exports, uploads and shared field logs do not read it.
+- `Desk::activity` runs one search over contacts and heard stations. A date or minute finds any stay that touches it. `station:` and `operator:` find contacts only.
+
 `expire` drops rows last heard more than the window ago.
 
 `needs_for` compares the spot's entity, state, grid, zone, IOTA, and park with a `WorkedSet`. A missing slot is a `NeedKind`. The entry line turns that into the amber highlight. `AggregatedSpot::qsy` is the one-click request: frequency, mode, and call. Delivering it is a `SuiteEvent::Qsy`, not a serial write from the spot thread.

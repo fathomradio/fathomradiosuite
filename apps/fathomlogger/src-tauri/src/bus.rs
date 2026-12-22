@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathomlogger_core::{mhz_string, Band, WorkedSet};
+use fathomlogger_core::{mhz_string, Band, Heard, WorkedSet};
 use fathomlogger_ipc::{
     spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest, MessageStop, Session,
     StationLink, SuiteEvent, SuitePeer,
@@ -59,6 +59,11 @@ pub struct BusView {
     pub rig: Option<RigView>,
     /// Bus spots are a source like any other: off until the operator turns them on.
     pub spots_on: bool,
+    /// Heard stations are kept in the logbook file. Off until the operator
+    /// turns it on.
+    pub history_on: bool,
+    /// Why the last heard station could not be kept.
+    pub history_problem: Option<String>,
     pub cluster: Option<String>,
     pub cluster_session: u32,
     pub spots: Vec<SpotRow>,
@@ -147,6 +152,8 @@ pub struct Bus {
     /// What the log has worked, for the spots' needs.
     worked: WorkedSet,
     cat_stale: bool,
+    /// Reports not yet kept. [`keep_heard`] stores them.
+    heard: Vec<Heard>,
 }
 
 impl Bus {
@@ -159,7 +166,34 @@ impl Bus {
             spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
             worked: WorkedSet::default(),
             cat_stale: false,
+            heard: Vec::new(),
         }
+    }
+
+    /// Keep what the feeds report from now on, or stop. What was kept stays.
+    pub fn set_history(&mut self, on: bool) {
+        self.view.history_on = on;
+        self.view.history_problem = None;
+        self.heard.clear();
+    }
+
+    /// Show a report in the spot list, and note it down when history is on.
+    fn take_in(&mut self, spot: Spot, now: i64) {
+        if self.view.history_on {
+            self.heard.push(Heard {
+                source: source_name(spot.source).into(),
+                reporter: spot.spotter.clone(),
+                call: spot.call.clone(),
+                freq_hz: spot.freq_hz,
+                mode: spot.mode.clone(),
+                comment: spot.comment.clone(),
+                first_ms: spot.spotted_at_ms,
+                last_ms: spot.spotted_at_ms,
+            });
+        }
+        self.spots.ingest(spot, &self.worked);
+        self.spots.keep_latest(MAX_SPOTS);
+        self.refresh_spots(now);
     }
 
     pub fn view(&self) -> &BusView {
@@ -239,9 +273,7 @@ impl Bus {
         if self.view.cluster.is_none() || now - spot.spotted_at_ms > SPOT_WINDOW_MS {
             return false;
         }
-        self.spots.ingest(spot, &self.worked);
-        self.spots.keep_latest(MAX_SPOTS);
-        self.refresh_spots(now);
+        self.take_in(spot, now);
         true
     }
 
@@ -305,7 +337,7 @@ impl Bus {
                 let Ok(heard) = spot_evidence(spot, now_ms) else {
                     return false;
                 };
-                self.spots.ingest(
+                self.take_in(
                     Spot {
                         source: SpotSource::Suite,
                         spotter: heard.reporter,
@@ -321,10 +353,8 @@ impl Bus {
                         iota: None,
                         park: None,
                     },
-                    &self.worked,
+                    now_ms,
                 );
-                self.spots.keep_latest(MAX_SPOTS);
-                self.refresh_spots(now_ms);
             }
             _ => {}
         }
@@ -421,6 +451,15 @@ pub fn mark_dupes(bus: &mut Bus, desk: &Desk) {
     if let Ok(flags) = desk.dupes(&spots, desk::now()) {
         bus.mark_dupes(&flags);
     }
+}
+
+/// Store what the feeds reported. A failure is shown, and the spots stay.
+pub fn keep_heard(bus: &mut Bus, desk: &Desk) {
+    if bus.heard.is_empty() {
+        return;
+    }
+    let heard = std::mem::take(&mut bus.heard);
+    bus.view.history_problem = desk.keep_heard(heard).err();
 }
 
 fn lock(bus: &Mutex<Bus>) -> std::sync::MutexGuard<'_, Bus> {
@@ -534,7 +573,9 @@ pub fn run(
                 let mut b = lock(&bus);
                 let now = desk::now_ms();
                 let renewed = worked.is_some_and(|w| b.set_worked(w, now));
-                if b.apply(&event, now) || renewed {
+                let changed = b.apply(&event, now);
+                keep_heard(&mut b, &desk);
+                if changed || renewed {
                     if matches!(event, SuiteEvent::Spot { .. }) {
                         mark_dupes(&mut b, &desk);
                     }

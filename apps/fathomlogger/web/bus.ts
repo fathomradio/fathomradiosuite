@@ -28,12 +28,16 @@ export type BusView = {
   clusterSession: number
   cluster: string | null
   spotsOn: boolean
+  /** Heard stations are kept beside the log. Off by default. */
+  historyOn: boolean
+  /** Why the last heard station could not be kept. */
+  historyProblem: string | null
   spots: SpotRow[]
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
 }
 
-export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, spots: [], messages: false }
+export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, historyOn: false, historyProblem: null, spots: [], messages: false }
 
 /** The top bar's dots, left to right, as the UI spec lists them. */
 export const PEERS: { id: string; label: string }[] = [

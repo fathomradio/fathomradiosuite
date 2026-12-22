@@ -137,6 +137,8 @@ POTA and SOTA references are typed into the comment-side fields for "my referenc
 
 The spot list is a second pane, same row height and mono calls as the log. Columns: call, frequency, mode, source marks, comment. Needed entities use amber text. Worked entities stay ink. Dupes are muted.
 
+**Activity** lists contacts and heard stations together, newest first, for a call or any log search. Each row says **Contact** or **Heard**, and a heard row names the receiver and feed. Keeping heard stations is off until the operator turns it on. Deleting them takes a second press and never touches a contact.
+
 **Band map** swaps the list for one band drawn to scale, low at the top. It opens on the radio's band and follows the radio to another band. Labels that would touch spread out around their frequencies, each with a line to its place on the scale. The radio's dial is an amber mark, hidden when the reading is stale. A worked spot also says "worked", so the state does not depend on color or the strike. A click selects, a double click or `Ctrl+Enter` QSYs, and `Alt+Up` / `Alt+Down` move in frequency order. Clicking the scale does nothing. The choice between list and band map is remembered.
 
 **Map** uses the same selection for the map and keyboard station list. The log and spot filters still apply. Selecting a grid leaves the radio and log alone. Use **Open contact** for a saved record or **Draft** for a spot.

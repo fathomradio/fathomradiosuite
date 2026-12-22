@@ -34,6 +34,14 @@ call and `operator:K1AMXT` for the person operating. Dates and minutes also
 accept `YYYYMMDD` and `HHMM`. Each filter can appear once. Empty or repeated
 filters return no contacts. The window shows the newest 200 matches.
 
+## Activity
+
+Turn on **Keep spotted stations** in Settings → Spots to remember for 90 days
+what your enabled spot feeds report. **Activity** then shows contacts and heard
+stations together. It uses the log's search words, such as `call:K1ABC
+date:2026-12-17`. The history stays in your logbook file and is never exported,
+uploaded or shared. You can delete it without changing a contact.
+
 ## Band map
 
 Choose **Band map** in the spot pane to see one band drawn to scale, with the
