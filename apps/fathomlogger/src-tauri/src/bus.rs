@@ -11,6 +11,7 @@
 //! [`Bus`] is the state, kept free of sockets so it can be tested alone.
 //! [`run`] is the thread that feeds it.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -20,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use fathomlogger_core::{mhz_string, Band, Heard, WorkedSet};
 use fathomlogger_ipc::{
-    spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest, MessageStop, Session,
-    StationLink, SuiteEvent, SuitePeer,
+    draft_evidence, spot_evidence, station_at, ApiVersion, MessageKind, MessageRequest,
+    MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Spot, SpotSource};
 use serde::Serialize;
@@ -39,6 +40,10 @@ pub const SPOT_WINDOW_MS: i64 = 30 * 60_000;
 const SPOT_TOLERANCE_HZ: u64 = 1_000;
 /// Rows shown, newest first.
 const MAX_SPOTS: usize = 200;
+/// Contacts other apps asked to open that wait here, and request ids kept so
+/// a retry opens nothing twice.
+const MAX_DRAFTS: usize = 10;
+const SEEN_DRAFTS: usize = 64;
 /// A message request older than this when the link could send it is
 /// dropped: a message must never go out late or after a reconnect.
 pub const MESSAGE_FRESH: Duration = Duration::from_secs(2);
@@ -69,6 +74,17 @@ pub struct BusView {
     pub spots: Vec<SpotRow>,
     /// The station relays message requests (API 1.7).
     pub messages: bool,
+    /// Contacts the operator picked in another app, oldest first. They wait
+    /// for review here and are not in the log.
+    pub drafts: Vec<DraftRow>,
+}
+
+/// A contact another app asked to open (API 1.9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftRow {
+    pub id: String,
+    pub spot: SpotRow,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -154,6 +170,8 @@ pub struct Bus {
     cat_stale: bool,
     /// Reports not yet kept. [`keep_heard`] stores them.
     heard: Vec<Heard>,
+    /// Draft requests already shown, by client and request id.
+    seen_drafts: VecDeque<(String, String)>,
 }
 
 impl Bus {
@@ -167,6 +185,7 @@ impl Bus {
             worked: WorkedSet::default(),
             cat_stale: false,
             heard: Vec::new(),
+            seen_drafts: VecDeque::new(),
         }
     }
 
@@ -356,9 +375,49 @@ impl Bus {
                     now_ms,
                 );
             }
+            SuiteEvent::DraftRequest { request } => {
+                let id = (request.client.clone(), request.request_id.clone());
+                if self.seen_drafts.contains(&id) {
+                    return false;
+                }
+                let Ok(heard) = draft_evidence(request, now_ms) else {
+                    return false;
+                };
+                self.seen_drafts.push_back(id);
+                if self.seen_drafts.len() > SEEN_DRAFTS {
+                    self.seen_drafts.pop_front();
+                }
+                self.view.drafts.push(DraftRow {
+                    id: format!("{}/{}", request.client, request.request_id),
+                    spot: SpotRow {
+                        grid: heard.grid.map(|g| g.as_str().to_string()),
+                        call: heard.call.as_str().to_string(),
+                        freq_hz: heard.freq_hz,
+                        mhz: mhz_string(heard.freq_hz),
+                        band: Band::from_hz(heard.freq_hz).map(|b| b.as_adif().to_string()),
+                        mode: heard
+                            .mode
+                            .map_or(String::new(), |m| m.as_adif().to_string()),
+                        sources: vec!["suite".into()],
+                        reporter: heard.reporter,
+                        comment: request.note.clone(),
+                        heard_ms: heard.heard_at_ms,
+                        dupe: false,
+                        needs: Vec::new(),
+                    },
+                });
+                if self.view.drafts.len() > MAX_DRAFTS {
+                    self.view.drafts.remove(0);
+                }
+            }
             _ => {}
         }
         self.view != before
+    }
+
+    /// Forget a draft: the page opened it, or the operator dismissed it.
+    pub fn drop_draft(&mut self, id: &str) {
+        self.view.drafts.retain(|d| d.id != id);
     }
 
     /// Drop spots older than the window. True when any went.
@@ -605,7 +664,8 @@ pub fn run(
 mod tests {
     use super::*;
     use fathomlogger_ipc::{
-        CatHealth, ClientReport, QsoNotice, RigSnapshot, Server, SpotNotice, StationReport,
+        CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server, SpotNotice,
+        StationReport,
     };
     use std::sync::mpsc;
 
@@ -647,6 +707,7 @@ mod tests {
                 clients: peers.iter().map(client).collect(),
                 audio: Vec::new(),
                 audio_fault: None,
+                clock: None,
             }),
         }
     }
@@ -684,6 +745,44 @@ mod tests {
         assert!(row.dupe);
         // The same set again changes nothing.
         assert!(!bus.set_worked(worked, 2_000));
+    }
+
+    #[test]
+    fn a_picked_contact_waits_once_for_review() {
+        let ask = |id: &str, call: &str| SuiteEvent::DraftRequest {
+            request: DraftRequest {
+                request_id: id.into(),
+                call: call.into(),
+                freq_hz: 7_030_100,
+                mode: "CW".into(),
+                utc_ms: Some(5_000),
+                note: "CQ DE K1ABC K".into(),
+                client: "fathomcw".into(),
+                ..DraftRequest::default()
+            },
+        };
+        // Spots are off: the operator asked for this one.
+        let mut bus = Bus::new(false);
+        assert!(bus.apply(&ask("d1", "K1ABC"), 9_000));
+        assert!(!bus.apply(&ask("d1", "K1ABC"), 9_500), "a retry");
+        assert!(!bus.apply(&ask("d2", "not a call"), 9_500));
+        let row = &bus.view().drafts[0];
+        assert_eq!(
+            (
+                row.spot.call.as_str(),
+                row.spot.mhz.as_str(),
+                row.spot.heard_ms
+            ),
+            ("K1ABC", mhz_string(7_030_100).as_str(), 5_000)
+        );
+        assert!(bus.view().spots.is_empty());
+        bus.drop_draft("fathomcw/d1");
+        assert!(bus.view().drafts.is_empty());
+        assert!(!bus.apply(&ask("d1", "K1ABC"), 9_900), "still a retry");
+        for n in 0..12 {
+            bus.apply(&ask(&format!("n{n}"), "K1ABC"), 10_000);
+        }
+        assert_eq!(bus.view().drafts.len(), MAX_DRAFTS);
     }
 
     #[test]

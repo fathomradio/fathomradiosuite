@@ -63,7 +63,7 @@ import {
   type Messages,
 } from "./messages.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
-import { dotLabel, dotState, moveSpot, spotKey, NO_BUS, PEERS, rigDial, type BusView, type SpotRow } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
   formatFrequency,
   spotDraft,
@@ -347,11 +347,12 @@ export function App({ backend }: { backend: Backend }) {
     if (post && post.session !== bus.clusterSession) setPost(null)
   }, [spotSel, post, bus.clusterSession])
 
+  /** True when the spot is now in the entry line. */
   const draftSpot = (spot: SpotRow) => {
     const draft = spotDraft(line, spot)
     if (!draft || capture) {
       setStatus("Save or clear the current entry before drafting a spot")
-      return
+      return false
     }
     setMapOpen(false)
     setUseGrid(false)
@@ -362,7 +363,23 @@ export function App({ backend }: { backend: Backend }) {
     setClearArmed(false)
     setStatus(draft.mode ? "Review the spot before logging. The radio has not moved." : "Enter the mode before logging this spot")
     callRef.current?.focus()
+    return true
   }
+
+  const dropDraft = (id: string) => backend.dropDraft(id).catch((e) => setStatus(String(e)))
+  const openDraft = (draft: DraftRow) => {
+    if (!draftSpot(draft.spot)) return
+    setStatus(`${draft.spot.call} from ${draft.spot.reporter}. Review it before logging. The radio has not moved.`)
+    dropDraft(draft.id)
+  }
+  // A contact picked in another app opens at once on an empty line. Otherwise it waits.
+  const seenDrafts = useRef(new Set<string>())
+  useEffect(() => {
+    const [first] = newDrafts(bus.drafts, seenDrafts.current)
+    if (!first) return
+    if (!capture && spotDraft(line, first.spot)) openDraft(first)
+    else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It waits below the entry line.`)
+  }, [bus.drafts])
 
   const qsyTo = async (spot: SpotRow) => {
     if (capture) {
@@ -736,6 +753,18 @@ export function App({ backend }: { backend: Backend }) {
             ) : null}
             {status && <span className="ml-3">{status}</span>}
           </p>
+          {bus.drafts.length > 0 && (
+            <ul aria-label="Contacts from other apps" className="mt-1 space-y-1 text-sm">
+              {bus.drafts.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono">{d.spot.call} {d.spot.mhz} {d.spot.mode}</span>
+                  <span className="min-w-0 truncate text-xs text-muted">{d.spot.reporter}, {utcClock(new Date(d.spot.heardMs))} UTC{d.spot.comment && ` · ${d.spot.comment}`}</span>
+                  <Button size="sm" onClick={() => openDraft(d)}>Open</Button>
+                  <Button size="sm" variant="outline" onClick={() => dropDraft(d.id)}>Dismiss</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history) && (
             <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
               {aids.matches.length > 0 && (

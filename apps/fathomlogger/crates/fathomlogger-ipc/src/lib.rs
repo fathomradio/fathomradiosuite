@@ -13,9 +13,9 @@ use fathomlogger_core::{
 };
 
 pub use fathom_ipc::{
-    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, MessageKind, MessageRequest, MessageStop,
-    QsoNotice, RigHub, RigSnapshot, Server, Session, SpotNotice, StationLink, StationReport,
-    SuiteEvent, SuitePeer, VERSION,
+    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, DraftRequest, MessageKind, MessageRequest,
+    MessageStop, QsoNotice, RigHub, RigSnapshot, Server, Session, SpotNotice, StationLink,
+    StationReport, SuiteEvent, SuitePeer, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {
@@ -97,6 +97,23 @@ pub fn spot_evidence(
         heard_at_ms: notice.utc_ms.unwrap_or(received_at_ms),
         reporter: notice.peer.as_str().to_string(),
         event_id: non_empty(&notice.event_id).map(str::to_string),
+    })
+}
+
+/// A contact another app's operator asked to open here (station API 1.9), as
+/// the evidence for a draft. An error means the request cannot be used.
+pub fn draft_evidence(request: &DraftRequest, received_at_ms: i64) -> Result<SpotEvidence, String> {
+    if let Some(problem) = request.problem() {
+        return Err(problem.to_string());
+    }
+    Ok(SpotEvidence {
+        call: Callsign::parse(&request.call).map_err(|e| e.to_string())?,
+        freq_hz: request.freq_hz,
+        mode: non_empty(&request.mode).map(Mode::parse),
+        grid: non_empty(&request.grid).and_then(|g| Grid::parse(g).ok()),
+        heard_at_ms: request.utc_ms.unwrap_or(received_at_ms),
+        reporter: request.client.clone(),
+        event_id: Some(request.request_id.clone()),
     })
 }
 

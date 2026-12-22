@@ -616,8 +616,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       bus = { ...bus, spots: [] }
       showBus()
     },
+    async dropDraft(id) {
+      bus = { ...bus, drafts: bus.drafts.filter((d) => d.id !== id) }
+      showBus()
+    },
     async setBusSpots(on) {
-      bus = { ...bus, spotsOn: on, spots: on ? previewSpots(now().getTime()) : [] }
+      const spots = on ? previewSpots(now().getTime()) : []
+      // As if the operator picked the first one in FathomCW.
+      const drafts = spots.slice(0, 1).map((spot) => ({ id: `fathomcw/${spot.heardMs}`, spot: { ...spot, reporter: "fathomcw" } }))
+      bus = { ...bus, spotsOn: on, spots, drafts }
       hear()
       showBus()
     },

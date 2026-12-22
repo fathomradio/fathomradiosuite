@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dotLabel, dotState, moveSpot, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -44,4 +44,13 @@ test("new arrivals cannot redirect a selected spot", () => {
   assert.equal([newer, spot].findIndex(s => spotKey(s) === selected), 1)
   assert.notEqual(spotKey({ ...spot, freqHz: 7025000 }), selected)
   assert.notEqual(spotKey({ ...spot, call: "K1AMXT" }), selected)
+})
+
+test("a contact from another app opens once, however often the view repeats it", () => {
+  const spot = { call: "K1ABC", freqHz: 7_030_100, mhz: "7.0301", band: "40M", mode: "CW", sources: ["suite"], reporter: "fathomcw", comment: "", heardMs: 1, dupe: false, needs: [] }
+  const seen = new Set<string>()
+  const one = { id: "fathomcw/1", spot }
+  assert.deepEqual(newDrafts([one], seen), [one])
+  assert.deepEqual(newDrafts([one], seen), [])
+  assert.deepEqual(newDrafts([one, { id: "fathomcw/2", spot }], seen).map((d) => d.id), ["fathomcw/2"])
 })

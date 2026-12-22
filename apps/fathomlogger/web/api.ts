@@ -367,6 +367,8 @@ export interface Backend {
   postSpot(session: number, call: string, freqHz: number, note: string): Promise<void>
   clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
+  /** Forget a contact another app asked to open. */
+  dropDraft(id: string): Promise<void>
   /** Keep heard stations beside the log, or stop. What was kept stays. */
   setHistory(on: boolean): Promise<void>
   /** Contacts and heard stations for a log search, newest first. */
@@ -467,6 +469,7 @@ async function tauriBackend(): Promise<Backend> {
     disconnectCluster: () => invoke("disconnect_cluster"),
     postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
     clearSpots: () => invoke("clear_spots"),
+    dropDraft: (id) => invoke("drop_draft", { id }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),

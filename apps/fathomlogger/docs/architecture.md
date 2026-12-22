@@ -246,6 +246,7 @@ A spot is evidence that a station was heard. `draft_from_spot` turns one into a 
 
 - The contact starts when the draft is made, not when the station was heard. The spot's age is a note on the draft.
 - Frequency and mode come from the rig only when its last reading is fresh: no more than `CAT_FRESH_MS` (2 s) old and not marked stale by the station. Otherwise they come from the spot, and the draft says why (`NoRig`, `RigStale`). A dial more than 1 kHz from the spot adds `DialAwayFromSpot`.
+- A `draft_request` (station API 1.9) is a contact the operator picked in another app. `draft_evidence` checks it. The window opens it in an empty entry line, or lists it under the line until **Open** or **Dismiss** when an entry is in progress. A retried request opens nothing twice. At most 10 wait, in memory only. It needs no spot setting, tunes nothing and saves nothing.
 - A draft never changes after it is made. A new rig reading makes a new draft.
 
 Every contact that arrives from outside the entry line is saved with `LogbookStore::insert_qso_once` under a `SourceKey`:
@@ -316,6 +317,7 @@ The shared `Bus` distributes `SuiteEvent` messages in process. The [station clie
 | `qsy` | A request that the owner tune |
 | `message_request` | A request that the owner send a CW message or play a recorded one (API 1.7) |
 | `message_stop` | Stop a message request (API 1.7) |
+| `draft_request` | Another app's operator asks to open a contact here (API 1.9) |
 | `qso_logged` | A `QsoNotice` with contact details and an optional ADIF record |
 
 A notice carries callsign, frequency in Hz, mode, grid, UTC time and reports. Its `adif` field is empty when the sender lacks a lossless record.

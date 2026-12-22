@@ -338,6 +338,13 @@ fn set_bus_spots(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
 }
 
 #[tauri::command]
+fn drop_draft(app: tauri::AppHandle, link: State<'_, Link>, id: String) {
+    let mut bus = link.bus();
+    bus.drop_draft(&id);
+    let _ = app.emit("bus", bus.view());
+}
+
+#[tauri::command]
 fn set_history(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
     let mut bus = link.bus();
     bus.set_history(on);
@@ -559,6 +566,7 @@ fn main() {
             connect_cluster,
             disconnect_cluster,
             post_spot,
+            drop_draft,
             clear_spots,
             bus_view,
             set_bus_spots,

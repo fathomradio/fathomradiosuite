@@ -35,9 +35,20 @@ export type BusView = {
   spots: SpotRow[]
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
+  /** Contacts picked in another app, oldest first, waiting for review. Not in the log. */
+  drafts: DraftRow[]
 }
 
-export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, historyOn: false, historyProblem: null, spots: [], messages: false }
+export type DraftRow = { id: string; spot: SpotRow }
+
+/** The drafts this page has not seen before. */
+export function newDrafts(drafts: DraftRow[], seen: Set<string>): DraftRow[] {
+  const fresh = drafts.filter((d) => !seen.has(d.id))
+  for (const d of fresh) seen.add(d.id)
+  return fresh
+}
+
+export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, historyOn: false, historyProblem: null, spots: [], messages: false, drafts: [] }
 
 /** The top bar's dots, left to right, as the UI spec lists them. */
 export const PEERS: { id: string; label: string }[] = [
