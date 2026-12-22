@@ -14,9 +14,13 @@
 
 #![forbid(unsafe_code)]
 
+mod lists;
 mod marathon;
+mod scorecard;
 
+pub use lists::{ListId, ListTracker};
 pub use marathon::{Marathon, MarathonGroup, MarathonScore};
+pub use scorecard::{Reach, Scorecard, Tally};
 
 use std::collections::BTreeMap;
 

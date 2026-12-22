@@ -42,6 +42,27 @@ impl Countries {
         self.0.lookup(call.as_str())
     }
 
+    /// Give this copy of a contact the continent and ITU zone its call
+    /// implies, where the record has none and does not disagree about the
+    /// entity.
+    pub fn fill_region(&self, qso: &mut Qso) {
+        if qso.in_no_entity() {
+            return;
+        }
+        let Some(place) = self.place(&qso.call) else {
+            return;
+        };
+        if qso.dxcc.is_some() && qso.dxcc != place.number {
+            return;
+        }
+        if qso.ituz.is_none() {
+            qso.ituz = u8::try_from(place.itu).ok().filter(|zone| *zone > 0);
+        }
+        if qso.adif_value("CONT").is_none() {
+            qso.set_adif_value("CONT", Some(&place.continent));
+        }
+    }
+
     /// Give this copy of a contact the entity and CQ zone its call implies,
     /// where the record has none. Returns whether anything was added.
     ///

@@ -132,6 +132,15 @@ Select a grid or list row to review it. **Open contact** opens a saved entry.
 Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
 
+## Awards and scorecard
+
+**Awards** counts worked and confirmed entities, states, zones, grids, islands
+and parks. **Needed** lists them one by one with each band, along with ITU
+zones, continents, Canadian provinces, US counties and prefixes. **Scorecard**
+compares bands and modes and shows the farthest and nearest contact on each.
+Choose a distance to open its contact. Distances need both grids in the
+contact.
+
 ## DX cluster
 
 In the desktop window, open Settings → Spots, enter a trusted cluster's

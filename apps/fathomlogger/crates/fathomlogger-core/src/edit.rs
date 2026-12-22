@@ -44,7 +44,23 @@ pub struct ContactEdit {
     pub satellite: String,
     /// Megahertz received on, when that differs.
     pub mhz_rx: String,
+    /// `PROP_MODE`, such as `ES`. A satellite sets it to `SAT`.
+    pub propagation: String,
+    /// The operator's own grid, power in watts, antenna and radio.
+    pub my_grid: String,
+    pub power: String,
+    pub my_antenna: String,
+    pub my_rig: String,
 }
+
+/// The ADIF propagation modes.
+const PROPAGATION: &[&str] = &[
+    "AS", "AUE", "AUR", "BS", "ECH", "EME", "ES", "F2", "FAI", "GWAVE", "INTERNET", "ION", "IRL",
+    "LOS", "MS", "RPT", "RS", "SAT", "TEP", "TR",
+];
+
+/// The longest text kept for an antenna or radio.
+const MAX_TEXT: usize = 100;
 
 /// A park list or summit for the form: the `SIG_INFO` of a POTA or SOTA
 /// contact, or nothing when `SIG` names another program.
@@ -91,6 +107,7 @@ pub(crate) fn set_reference(
 impl ContactEdit {
     pub fn from_qso(qso: &Qso) -> Self {
         let text = |v: &Option<String>| v.clone().unwrap_or_default();
+        let field = |name: &str| qso.adif_value(name).unwrap_or_default().to_string();
         let date = qso.qso_date.to_adif();
         Self {
             call: qso.call.as_str().to_string(),
@@ -122,6 +139,11 @@ impl ContactEdit {
             my_ref: shown_ref(&qso.my_sig, &qso.my_sig_info),
             satellite: qso.satellite().unwrap_or_default().to_string(),
             mhz_rx: qso.adif_value("FREQ_RX").unwrap_or_default().to_string(),
+            propagation: field("PROP_MODE"),
+            my_grid: field("MY_GRIDSQUARE"),
+            power: text(&qso.tx_pwr),
+            my_antenna: field("MY_ANTENNA"),
+            my_rig: field("MY_RIG"),
         }
     }
 
@@ -196,6 +218,50 @@ impl ContactEdit {
             } else {
                 let name = satellite_name(&self.satellite).map_err(|m| problem("satellite", m))?;
                 qso.set_satellite(&name);
+            }
+        }
+        if self.propagation.trim() != shown.propagation {
+            let code = self.propagation.trim().to_ascii_uppercase();
+            if !code.is_empty() && !PROPAGATION.contains(&code.as_str()) {
+                let message = format!("{code} is not an ADIF propagation mode");
+                return Err(problem("propagation", message));
+            }
+            if code != "SAT" && qso.satellite().is_some() {
+                let message = "clear the satellite first, or choose SAT".to_string();
+                return Err(problem("propagation", message));
+            }
+            qso.set_adif_value("PROP_MODE", text(&code).as_deref());
+        }
+        if self.my_grid.trim() != shown.my_grid {
+            let grid = text(&self.my_grid)
+                .map(|g| Grid::parse(&g))
+                .transpose()
+                .map_err(|e| problem("myGrid", e.to_string()))?;
+            qso.set_adif_value("MY_GRIDSQUARE", grid.as_ref().map(Grid::as_str));
+        }
+        if self.power.trim() != shown.power {
+            let watts = |p: &String| p.parse::<f64>().is_ok_and(|w| w.is_finite() && w >= 0.0);
+            let power = text(&self.power);
+            if power.as_ref().is_some_and(|p| !watts(p)) {
+                let message = format!("{} is not a power in watts", self.power.trim());
+                return Err(problem("power", message));
+            }
+            qso.tx_pwr = power;
+        }
+        for (now, was, name, form) in [
+            (
+                &self.my_antenna,
+                &shown.my_antenna,
+                "MY_ANTENNA",
+                "myAntenna",
+            ),
+            (&self.my_rig, &shown.my_rig, "MY_RIG", "myRig"),
+        ] {
+            if now.trim() != was {
+                if now.trim().chars().count() > MAX_TEXT {
+                    return Err(problem(form, format!("at most {MAX_TEXT} characters")));
+                }
+                qso.set_adif_value(name, text(now).as_deref());
             }
         }
         if self.mhz_rx.trim() != shown.mhz_rx {
@@ -374,5 +440,43 @@ mod tests {
             let noted = edited(&stored, &|e| e.comment = "loud".into()).unwrap();
             assert_eq!(noted.adif_fields, stored.adif_fields);
         }
+    }
+
+    #[test]
+    fn propagation_and_the_own_station_are_checked_only_when_changed() {
+        let mut stored = stored();
+        stored.adif_fields.push(AdifField::new("PROP_MODE", "odd"));
+        let edited = |stored: &Qso, change: &dyn Fn(&mut ContactEdit)| {
+            let mut edit = ContactEdit::from_qso(stored);
+            change(&mut edit);
+            edit.apply(stored)
+        };
+        let es = edited(&stored, &|e| {
+            e.propagation = "es".into();
+            e.my_grid = "fn31".into();
+            e.power = "5".into();
+            e.my_antenna = "Wire".into();
+        })
+        .unwrap();
+        assert_eq!(es.adif_value("PROP_MODE"), Some("ES"));
+        assert_eq!(es.adif_value("MY_GRIDSQUARE"), Some("FN31"));
+        assert_eq!(value(&es, "TX_PWR").as_deref(), Some("5"));
+        assert_eq!(es.adif_value("MY_ANTENNA"), Some("Wire"));
+        let none = edited(&es, &|e| e.propagation.clear()).unwrap();
+        assert_eq!(none.adif_value("PROP_MODE"), None);
+
+        let field = |change: &dyn Fn(&mut ContactEdit)| edited(&stored, change).unwrap_err().field;
+        assert_eq!(field(&|e| e.propagation = "XYZ".into()), "propagation");
+        assert_eq!(field(&|e| e.power = "low".into()), "power");
+        assert_eq!(field(&|e| e.my_grid = "here".into()), "myGrid");
+        assert_eq!(field(&|e| e.my_rig = "x".repeat(101)), "myRig");
+        // A named satellite and another way are not both true.
+        let sat = edited(&stored, &|e| e.satellite = "AO-7".into()).unwrap();
+        assert!(edited(&sat, &|e| e.propagation = "TR".into()).is_err());
+        let direct = edited(&sat, &|e| {
+            e.satellite.clear();
+            e.propagation = "TR".into();
+        });
+        assert_eq!(direct.unwrap().adif_value("PROP_MODE"), Some("TR"));
     }
 }

@@ -7,6 +7,7 @@ import type {
   ActivityRow,
   AwardBoard,
   AwardRow,
+  TallyRow,
   Backend,
   Check,
   Conflict,
@@ -23,6 +24,7 @@ import type {
   SyncTarget,
   TargetView,
 } from "./api.ts"
+import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
 import { queuedNote, SYNC_TARGETS } from "./sync.ts"
 import { NO_BUS, type BusView, type SpotRow } from "./bus.ts"
@@ -119,7 +121,7 @@ function previewConflicts(): Conflict[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
-  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string }
+  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string }
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
@@ -152,6 +154,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     myRef: r.myRef,
     satellite: r.satellite ?? "",
     mhzRx: r.mhzRx ?? "",
+    propagation: r.propagation ?? "",
+    myGrid: r.myGrid ?? "",
+    power: r.power ?? "",
+    myAntenna: r.myAntenna ?? "",
+    myRig: r.myRig ?? "",
   })
   const stored = (id: number) => {
     const r = rows.find((x) => x.id === id)
@@ -475,6 +482,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         myRef: edit.myRef.trim().toUpperCase(),
         satellite: edit.satellite.trim().toUpperCase(),
         mhzRx: edit.mhzRx.trim(),
+        propagation: edit.satellite.trim() ? "SAT" : edit.propagation,
+        myGrid: edit.myGrid.trim().toUpperCase(),
+        power: edit.power.trim(),
+        myAntenna: edit.myAntenna.trim(),
+        myRig: edit.myRig.trim(),
         comment: edit.comment.trim(),
       }
       const before = editOf(r)
@@ -556,6 +568,27 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     loadCountryFile: async () => {
       throw new Error("Country files load in the window, not the preview")
+    },
+    async scorecard() {
+      const line = (name: string, of: Stored[]): TallyRow => {
+        const reach = of.flatMap((r) => {
+          const [from, to] = [r.myGrid ?? "", r.grid].map((g) => parseLocator(g)?.center)
+          return from && to ? [{ contact: r.id, call: r.call, km: Math.round(path(from, to).distanceKm) }] : []
+        })
+        reach.sort((a, b) => b.km - a.km)
+        return {
+          name,
+          contacts: of.length,
+          confirmed: 0,
+          stations: new Set(of.map((r) => r.call)).size,
+          farthest: reach[0] ?? null,
+          nearest: reach.at(-1) ?? null,
+          measured: reach.length,
+        }
+      }
+      const by = (names: string[], key: (r: Row) => string) =>
+        names.map((n) => line(n, rows.filter((r) => key(r) === n))).filter((t) => t.contacts)
+      return { total: line("Whole log", rows), bands: by(BANDS.map(([b]) => b), (r) => r.band), modes: by(["CW", "Phone", "Digital"], modeGroup) }
     },
     marathon: async () => [],
     pickFile: async (kind) => (kind === "activationKey" ? "preview.key" : null),

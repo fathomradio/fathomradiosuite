@@ -11,15 +11,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{
-    AwardId, AwardTracker, Marathon, MarathonGroup, MarathonScore, Scope, Slot,
+    AwardId, AwardTracker, ListId, ListTracker, Marathon, MarathonGroup, MarathonScore, Reach,
+    Scope, Scorecard, Slot, Tally,
 };
 use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
-    spawn_logbook, utc_from_ms, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised,
-    Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates, ContestRules,
-    ContestSession, Countries, EntryLine, Heard, HistoryHint, LogbookHandle, Multiplier,
-    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
-    SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
+    spawn_logbook, utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind,
+    Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates,
+    ContestRules, ContestSession, Countries, EntryLine, Heard, HistoryHint, LogbookHandle,
+    Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision,
+    Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
     DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
@@ -483,6 +484,55 @@ pub struct AwardBoard {
     pub from_calls: usize,
 }
 
+/// One contact on the scorecard.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReachView {
+    pub contact: Option<i64>,
+    pub call: String,
+    pub km: u32,
+}
+
+/// One line of the scorecard: the whole log, a band or a mode group.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TallyRow {
+    pub name: String,
+    pub contacts: usize,
+    pub confirmed: usize,
+    pub stations: usize,
+    pub farthest: Option<ReachView>,
+    pub nearest: Option<ReachView>,
+    pub measured: usize,
+}
+
+impl TallyRow {
+    fn new(name: &str, tally: Tally) -> Self {
+        let view = |reach: Reach| ReachView {
+            contact: reach.id.map(|id| id.0),
+            call: reach.call,
+            km: reach.km,
+        };
+        Self {
+            name: name.into(),
+            contacts: tally.contacts,
+            confirmed: tally.confirmed,
+            stations: tally.stations,
+            farthest: tally.farthest.map(view),
+            nearest: tally.nearest.map(view),
+            measured: tally.measured,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScorecardView {
+    pub total: TallyRow,
+    pub bands: Vec<TallyRow>,
+    pub modes: Vec<TallyRow>,
+}
+
 /// The parts of one award, needed or not.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -508,6 +558,22 @@ pub struct SlotRow {
     /// For each of the bands: `null` when not worked there, else whether it
     /// was confirmed.
     pub cells: Vec<Option<bool>>,
+}
+
+impl SlotRow {
+    fn new(slot: Slot, name: String, bands: &[Band]) -> Self {
+        Self {
+            name,
+            worked: slot.worked,
+            confirmed: slot.confirmed,
+            granted: slot.granted,
+            cells: bands
+                .iter()
+                .map(|band| Some(slot.bands.iter().find(|(b, _)| b == band)?.1))
+                .collect(),
+            key: slot.key,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -891,12 +957,57 @@ impl Desk {
         Ok(worked)
     }
 
-    /// What is worked and what is still needed for DXCC, WAS or WAZ.
+    /// Contacts, stations and distances for the whole log, each band and
+    /// each mode group.
+    pub fn scorecard(&self, sources: &[QslSource]) -> Result<ScorecardView, String> {
+        let mut card = Scorecard::new();
+        for qso in self.logbook.contacts().map_err(err)? {
+            card.observe(&qso, qso.confirmed_by_any(sources));
+        }
+        let bands = card.bands().into_iter();
+        let modes = card.modes().into_iter();
+        Ok(ScorecardView {
+            total: TallyRow::new("Whole log", card.total()),
+            bands: bands.map(|(b, t)| TallyRow::new(b.as_adif(), t)).collect(),
+            modes: modes.map(|(m, t)| TallyRow::new(m.label(), t)).collect(),
+        })
+    }
+
+    /// The parts of one of the lists that are not on the award board.
+    fn list_slots(&self, id: ListId, sources: &[QslSource]) -> Result<AwardSlots, String> {
+        let mut list = ListTracker::new(id);
+        let mut contacts = self.placed_contacts()?.0;
+        if let Some(countries) = self.countries() {
+            contacts.iter_mut().for_each(|q| countries.fill_region(q));
+        }
+        for qso in &contacts {
+            list.observe(qso, qso.confirmed_by_any(sources));
+        }
+        let bands = list.bands();
+        let slots = list.slots().into_iter();
+        Ok(AwardSlots {
+            slots: slots
+                .map(|slot| {
+                    let name = id.name(&slot.key);
+                    SlotRow::new(slot, name, &bands)
+                })
+                .collect(),
+            bands: bands.iter().map(|b| b.as_adif().to_string()).collect(),
+            complete: id.complete(),
+        })
+    }
+
+    /// What is worked and what is still needed, part by part.
     pub fn award_slots(&self, award: &str, sources: &[QslSource]) -> Result<AwardSlots, String> {
         let id = match award {
             "dxcc" => AwardId::Dxcc,
             "was" => AwardId::Was,
             "waz" => AwardId::Waz,
+            "ituz" => return self.list_slots(ListId::ItuZones, sources),
+            "continents" => return self.list_slots(ListId::Continents, sources),
+            "provinces" => return self.list_slots(ListId::Provinces, sources),
+            "counties" => return self.list_slots(ListId::Counties, sources),
+            "prefixes" => return self.list_slots(ListId::Prefixes, sources),
             _ => return Err(format!("no list for {award}")),
         };
         let mut tracker = AwardTracker::new();
@@ -904,17 +1015,7 @@ impl Desk {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
         let bands = tracker.bands();
-        let row = |slot: Slot, name: String| SlotRow {
-            name,
-            worked: slot.worked,
-            confirmed: slot.confirmed,
-            granted: slot.granted,
-            cells: bands
-                .iter()
-                .map(|band| Some(slot.bands.iter().find(|(b, _)| b == band)?.1))
-                .collect(),
-            key: slot.key,
-        };
+        let row = |slot: Slot, name: String| SlotRow::new(slot, name, &bands);
         let mut slots: Vec<SlotRow> = Vec::new();
         let mut complete = true;
         let countries = self.countries.lock().unwrap_or_else(|p| p.into_inner());
@@ -3230,6 +3331,20 @@ mod tests {
         assert_eq!(list.slots.iter().filter(|s| s.worked).count(), 2);
         let needed: Vec<_> = list.slots.iter().filter(|s| !s.worked).collect();
         assert!(!needed.is_empty() && needed.iter().all(|s| s.cells == [None]));
+        // The other lists take what the record lacks from the file too.
+        let worked = |award: &str| {
+            let slots = desk.award_slots(award, &[]).unwrap().slots;
+            let names = slots.into_iter().filter(|s| s.worked).map(|s| s.name);
+            names.collect::<Vec<_>>()
+        };
+        assert_eq!(worked("continents"), ["EU Europe", "NA North America"]);
+        assert_eq!(worked("ituz"), ["Zone 8", "Zone 28"]);
+        assert_eq!(worked("prefixes"), ["IT9", "K1"]);
+        assert!(worked("provinces").is_empty() && worked("counties").is_empty());
+        assert!(!desk.award_slots("counties", &[]).unwrap().complete);
+        let card = desk.scorecard(&[]).unwrap();
+        assert_eq!((card.total.contacts, card.total.stations), (3, 3));
+        assert_eq!(card.bands[0].name, "20M");
         assert_eq!(score(), 2);
         let mult = |call: &str| {
             let check = desk.check_in(&line(call), at("1300"), Some(&session));

@@ -75,6 +75,14 @@ fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<AwardBo
 }
 
 #[tauri::command]
+fn scorecard(
+    desk: State<'_, Arc<Desk>>,
+    sources: Vec<QslSource>,
+) -> Result<desk::ScorecardView, String> {
+    desk.scorecard(&sources)
+}
+
+#[tauri::command]
 fn award_slots(
     desk: State<'_, Arc<Desk>>,
     award: String,
@@ -584,6 +592,7 @@ fn main() {
             operators,
             awards,
             award_slots,
+            scorecard,
             contest_score,
             export_cabrillo,
             check_entry,

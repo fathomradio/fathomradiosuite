@@ -134,6 +134,12 @@ export type ContactEdit = {
   myRef: string
   satellite: string
   mhzRx: string
+  /** An ADIF propagation mode, or empty. */
+  propagation: string
+  myGrid: string
+  power: string
+  myAntenna: string
+  myRig: string
 }
 
 export type ChangeKind = "edit" | "delete" | "restore"
@@ -276,7 +282,22 @@ export type QslSource = "card" | "lotw" | "eqsl"
 export type AwardRow = { name: string; worked: number; confirmed: number | null; granted: number | null; total: number | null }
 
 /** The awards whose parts can be listed one by one. */
-export type SlotAward = "dxcc" | "was" | "waz"
+export type SlotAward = "dxcc" | "was" | "waz" | "ituz" | "continents" | "provinces" | "counties" | "prefixes"
+
+/** One contact and the distance between the middles of both grids. */
+export type Reach = { contact: number | null; call: string; km: number }
+
+/** The whole log, a band or a mode group. `measured` contacts have both grids. */
+export type TallyRow = {
+  name: string
+  contacts: number
+  confirmed: number
+  stations: number
+  farthest: Reach | null
+  nearest: Reach | null
+  measured: number
+}
+export type ScorecardView = { total: TallyRow; bands: TallyRow[]; modes: TallyRow[] }
 
 /** One entity, state or zone. A cell is null where it was not worked on that band, else whether it was confirmed. */
 export type AwardSlot = { name: string; key: string; worked: boolean; confirmed: boolean; granted: boolean; cells: (boolean | null)[] }
@@ -349,6 +370,8 @@ export interface Backend {
   operators(): Promise<OperatorTotal[]>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
+  /** Contacts, stations and distances for the log, each band and each mode group. */
+  scorecard(sources: QslSource[]): Promise<ScorecardView>
   /** Each part of one award, worked or still needed. */
   awardSlots(award: SlotAward, sources: QslSource[]): Promise<AwardSlots>
   /** The CQ DX Marathon, this year and the four before it. */
@@ -462,6 +485,7 @@ async function tauriBackend(): Promise<Backend> {
     operators: () => invoke("operators"),
     awards: (sources) => invoke("awards", { sources }),
     awardSlots: (award, sources) => invoke("award_slots", { award, sources }),
+    scorecard: (sources) => invoke("scorecard", { sources }),
     marathon: () => invoke("marathon"),
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),

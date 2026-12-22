@@ -1,4 +1,31 @@
-import type { AwardSlot } from "./api.ts"
+import type { AwardSlot, SlotAward } from "./api.ts"
+
+export const SLOT_AWARDS: readonly (readonly [SlotAward, string])[] = [
+  ["dxcc", "DXCC entities"],
+  ["was", "US states"],
+  ["waz", "CQ zones"],
+  ["ituz", "ITU zones"],
+  ["continents", "Continents"],
+  ["provinces", "Canadian provinces"],
+  ["counties", "US counties"],
+  ["prefixes", "Prefixes (WPX)"],
+]
+
+/** What to say about a list that has only what was worked. */
+export function partialNote(award: SlotAward): string {
+  if (award === "dxcc") return "Load a country file in Settings to see the entities you still need. Without one, this lists only those you have worked."
+  return "This lists only those you have worked. There is no list of the rest."
+}
+
+/** Where a list's values come from. */
+export function sourceNote(award: SlotAward): string {
+  if (award === "ituz" || award === "continents")
+    return "Taken from the contact, or from its call and your country file where the contact has none. That is a guess for a station away from home."
+  if (award === "prefixes") return "Taken from the call by the CQ WPX rules."
+  if (award === "counties") return "Taken from the county in the contact (CNTY)."
+  if (award === "provinces") return "Taken from the contact, for stations in Canada. Territories are included."
+  return "Entities are the current DXCC list in your country file. One you worked that is no longer on it shows by number."
+}
 
 export type SlotFilter = "needed" | "unconfirmed" | "all"
 

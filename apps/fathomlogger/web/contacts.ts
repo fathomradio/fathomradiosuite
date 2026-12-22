@@ -22,8 +22,42 @@ export const CONTACT_FIELDS: [keyof ContactEdit, string][] = [
   ["myRef", "My park or summit"],
   ["satellite", "Satellite"],
   ["mhzRx", "Downlink MHz"],
+  ["propagation", "Propagation"],
+  ["myGrid", "My grid"],
+  ["power", "My power, W"],
+  ["myAntenna", "My antenna"],
+  ["myRig", "My radio"],
   ["comment", "Comment"],
 ]
+
+/** The ADIF propagation modes, by what they mean. */
+export const PROPAGATION: readonly (readonly [string, string])[] = [
+  ["AS", "Aircraft scatter"],
+  ["AUR", "Aurora"],
+  ["AUE", "Aurora-E"],
+  ["BS", "Back scatter"],
+  ["ECH", "EchoLink"],
+  ["EME", "Earth-Moon-Earth"],
+  ["F2", "F2 reflection"],
+  ["FAI", "Field aligned irregularities"],
+  ["GWAVE", "Ground wave"],
+  ["INTERNET", "Internet-assisted"],
+  ["ION", "Ionoscatter"],
+  ["IRL", "IRLP"],
+  ["LOS", "Line of sight"],
+  ["MS", "Meteor scatter"],
+  ["RPT", "Repeater or transponder"],
+  ["RS", "Rain scatter"],
+  ["SAT", "Satellite"],
+  ["ES", "Sporadic E"],
+  ["TEP", "Trans-equatorial"],
+  ["TR", "Tropospheric ducting"],
+]
+
+/** The choices for a record, with its own value first when ADIF has no such mode. */
+export function propagationChoices(stored: string): readonly (readonly [string, string])[] {
+  return !stored || PROPAGATION.some(([code]) => code === stored) ? PROPAGATION : [[stored, `${stored}, as recorded`], ...PROPAGATION]
+}
 
 export function deletedNote(row: Row): string {
   return `Deleted ${row.call} ${row.date} ${row.time}. Ctrl+Z restores it.`

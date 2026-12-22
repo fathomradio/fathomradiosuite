@@ -47,6 +47,7 @@ import {
   editedNote,
   FIX_KINDS,
   fixFrom,
+  propagationChoices,
   restoredNote,
   undoTarget,
   type FixKind,
@@ -65,7 +66,8 @@ import {
   SCP_KEY,
 } from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
-import { SLOT_FILTERS, slotStatus, slotsShown, type SlotFilter } from "./slots.ts"
+import { Scorecard } from "./Scorecard.tsx"
+import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
@@ -1267,8 +1269,15 @@ export function App({ backend }: { backend: Backend }) {
         )}
 
         {awards && (
-          <Layer label="Awards" onClose={() => setAwards(false)}>
-            <AwardsPanel backend={backend} logged={rows.length} />
+          <Layer label="Awards" wide onClose={() => setAwards(false)}>
+            <AwardsPanel
+              backend={backend}
+              logged={rows.length}
+              onContact={(id) => {
+                setAwards(false)
+                setContactId(id)
+              }}
+            />
           </Layer>
         )}
 
@@ -1996,9 +2005,10 @@ function readQslSources(): QslSource[] {
 }
 
 const AWARD_VIEW_KEY = "fathomlogger.awards.view"
-type AwardView = "total" | "band" | "mode" | "needed" | "marathon"
+type AwardView = "scorecard" | "total" | "band" | "mode" | "needed" | "marathon"
 const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
   ["total", "Whole log"],
+  ["scorecard", "Scorecard"],
   ["band", "By band"],
   ["mode", "By mode"],
   ["needed", "Needed"],
@@ -2023,7 +2033,7 @@ function workedConfirmed(worked: number, confirmed: number | null, granted: numb
  * A slot is confirmed when any contact for it was confirmed by a source the
  * operator counts. VUCC is counted band by band from 6 m up.
  */
-function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) {
+function AwardsPanel({ backend, logged, onContact }: { backend: Backend; logged: number; onContact: (id: number) => void }) {
   const [sources, setSources] = useState<QslSource[]>(readQslSources)
   const [view, setView] = useState<AwardView>(readAwardView)
   const [board, setBoard] = useState<AwardBoard | null>(null)
@@ -2080,7 +2090,9 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
         ))}
       </fieldset>
       {problem ? <p role="alert">{problem}</p> : null}
-      {view === "marathon" ? (
+      {view === "scorecard" ? (
+        <Scorecard backend={backend} sources={sources} logged={logged} report={setProblem} onContact={onContact} />
+      ) : view === "marathon" ? (
         <MarathonTable years={years} />
       ) : view === "needed" ? (
         <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} />
@@ -2103,7 +2115,7 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
           empty={view === "band" ? "No contacts with a band yet." : "No contacts with a mode yet."}
         />
       )}
-      {board && board.fromCalls > 0 ? (
+      {board && board.fromCalls > 0 && view !== "scorecard" ? (
         <p className="text-xs text-muted">
           The entity or zone of {board.fromCalls} {board.fromCalls === 1 ? "contact" : "contacts"} came from the call and your country file, not
           the record. The file describes today's countries, and a US call can be used outside its call area, so check these before you apply for an
@@ -2111,8 +2123,10 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
         </p>
       ) : null}
       <p className="text-xs text-muted">
-        {view === "needed"
-          ? "C is confirmed and W is worked but not confirmed, on that band. Entities are the current DXCC list in your country file. One you worked that is no longer on it shows by number."
+        {view === "scorecard"
+          ? "Distances run between the middles of both grids, and only for contacts that have your grid and theirs. With four-character grids they can be off by 100 km or more."
+          : view === "needed"
+          ? "C is confirmed and W is worked but not confirmed, on that band."
           : view === "marathon"
           ? "The score is countries + CQ zones worked in a UTC year, on 160 to 6 m. Satellite, repeater, /MM and /AM contacts do not count. The rules have no image class, so image contacts count in all modes only. Contacts from more than one location count together here, but not in an entry."
           : view === "total"
@@ -2122,12 +2136,6 @@ function AwardsPanel({ backend, logged }: { backend: Backend; logged: number }) 
     </div>
   )
 }
-
-const SLOT_AWARDS: readonly (readonly [SlotAward, string])[] = [
-  ["dxcc", "DXCC entities"],
-  ["was", "US states"],
-  ["waz", "CQ zones"],
-]
 
 function SlotList({ backend, sources, logged, report }: { backend: Backend; sources: QslSource[]; logged: number; report: (problem: string) => void }) {
   const [award, setAward] = useState<SlotAward>("dxcc")
@@ -2150,7 +2158,12 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
       <div className="flex flex-wrap gap-3">
         <label className="flex items-center gap-2">
           Award
-          <select className={FIELD} value={award} onChange={(e) => setAward(e.target.value as SlotAward)}>
+          <select className={FIELD} value={award} onChange={(e) => {
+              const next = e.target.value as SlotAward
+              setAward(next)
+              // Only what was worked is known for these.
+              if (next === "counties" || next === "prefixes") setShow("all")
+            }}>
             {SLOT_AWARDS.map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -2174,7 +2187,7 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
       ) : (
         <>
           {!list.complete ? (
-            <p>Load a country file in Settings to see the entities you still need. Without one, this lists only those you have worked.</p>
+            <p>{partialNote(award)}</p>
           ) : null}
           <p role="status" className="text-muted">
             {rows.length} of {list.slots.length}
@@ -2209,6 +2222,7 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
               </table>
             </div>
           ) : null}
+          <p className="text-xs text-muted">{sourceNote(award)}</p>
         </>
       )}
     </>
@@ -3167,13 +3181,30 @@ function ContactPanel({
         {CONTACT_FIELDS.map(([name, label]) => (
           <label key={name} className={cn("flex flex-col gap-1 text-xs text-muted", name === "comment" && "col-span-3")}>
             {label}
-            <input
-              name={`contact-${name}`}
-              value={edit[name]}
-              aria-invalid={said?.field === name || undefined}
-              onChange={(e) => setEdit({ ...edit, [name]: e.target.value })}
-              className={cn(FIELD, said?.field === name && "border-amber")}
-            />
+            {name === "propagation" ? (
+              <select
+                name="contact-propagation"
+                value={edit.propagation}
+                aria-invalid={said?.field === name || undefined}
+                onChange={(e) => setEdit({ ...edit, propagation: e.target.value })}
+                className={cn(FIELD, said?.field === name && "border-amber")}
+              >
+                <option value="">Not recorded</option>
+                {propagationChoices(view.edit.propagation).map(([code, meaning]) => (
+                  <option key={code} value={code}>
+                    {meaning}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                name={`contact-${name}`}
+                value={edit[name]}
+                aria-invalid={said?.field === name || undefined}
+                onChange={(e) => setEdit({ ...edit, [name]: e.target.value })}
+                className={cn(FIELD, said?.field === name && "border-amber")}
+              />
+            )}
           </label>
         ))}
       </div>
