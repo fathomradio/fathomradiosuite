@@ -5,10 +5,11 @@ use std::io::Write;
 
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, SampleRate};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
+use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::{open_decoder, rtty_speed};
 
 pub const USAGE: &str = "\
-usage: fathomdigital decode FILE.wav [MODE OPTIONS]
+usage: fathomdigital decode FILE.wav [--find | MODE OPTIONS]
        fathomdigital encode FILE.wav TEXT [MODE OPTIONS]
 ";
 
@@ -58,16 +59,158 @@ impl ModeOptions {
         Ok((Self { config }, rest))
     }
 
-    pub(crate) fn decoder(&self) -> impl ModeDecoder {
-        RttyDecoder::new(self.config)
-    }
-
     pub(crate) fn encode(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, String> {
         let mut pcm = Vec::new();
         RttyEncoder::new(self.config)
             .encode(text, rate, &mut pcm)
             .map_err(|e| e.to_string())?;
         Ok(pcm)
+    }
+}
+
+/// What `decode` and `listen` read with: one signal at a chosen place, or
+/// every RTTY signal in the audio.
+pub(crate) enum Reader {
+    One(Box<RttyDecoder>),
+    Find(Box<RttyFinder>, Signals),
+}
+
+impl Reader {
+    /// Take `--find` or the mode options out of `args`.
+    pub(crate) fn take(args: &[String]) -> Result<(Self, Vec<String>), String> {
+        if !args.iter().any(|arg| arg == "--find") {
+            let (mode, rest) = ModeOptions::take(args)?;
+            return Ok((Self::One(Box::new(RttyDecoder::new(mode.config))), rest));
+        }
+        for arg in args {
+            if ["--mode", "--shift", "--center", "--reverse"].contains(&arg.as_str()) {
+                return Err(format!("--find works out {arg} by itself"));
+            }
+        }
+        let rest = args.iter().filter(|arg| *arg != "--find").cloned();
+        let finder = Self::Find(Box::default(), Signals::default());
+        Ok((finder, rest.collect()))
+    }
+
+    /// Decode `samples` and print what comes of it.
+    pub(crate) fn push(
+        &mut self,
+        samples: &[f32],
+        rate: SampleRate,
+        out: &mut dyn Write,
+    ) -> Result<(), String> {
+        match self {
+            Self::One(decoder) => {
+                let mut events = Vec::new();
+                decoder
+                    .push_samples(samples, rate, &mut events)
+                    .map_err(|e| e.to_string())?;
+                print(&events, out)
+            }
+            Self::Find(finder, signals) => {
+                let mut found = Vec::new();
+                finder
+                    .push(samples, rate, &mut found)
+                    .map_err(|e| e.to_string())?;
+                signals.print(found, out)
+            }
+        }
+    }
+
+    /// Start over after a retune or a gap.
+    pub(crate) fn reset(&mut self, out: &mut dyn Write) -> Result<(), String> {
+        match self {
+            Self::One(decoder) => {
+                decoder.reset();
+                Ok(())
+            }
+            Self::Find(finder, signals) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                signals.print(found, out)
+            }
+        }
+    }
+
+    /// The audio has ended: print what is left.
+    pub(crate) fn finish(&mut self, out: &mut dyn Write) -> Result<(), String> {
+        match self {
+            Self::One(_) => writeln!(out).map_err(io_err),
+            Self::Find(finder, signals) => {
+                let mut found = Vec::new();
+                finder.finish(&mut found).map_err(|e| e.to_string())?;
+                signals.print(found, out)?;
+                signals.flush(out)
+            }
+        }
+    }
+}
+
+/// Lines of text of the signals being followed. Several print at once, so a
+/// signal's text is held until its line is complete.
+#[derive(Default)]
+pub(crate) struct Signals(Vec<(u32, String)>);
+
+/// A line this long is printed at the next space, or anyway a little later.
+const LINE: usize = 60;
+const LONGEST_LINE: usize = 72;
+
+impl Signals {
+    fn print(&mut self, found: Vec<Found>, out: &mut dyn Write) -> Result<(), String> {
+        for item in found {
+            match item {
+                Found::Signal { id, config } => {
+                    let (mark, space) = config.tones();
+                    writeln!(
+                        out,
+                        "{id}\tfound\t{}, {:.0} Hz shift, mark {mark:.0} Hz, space {space:.0} Hz{}",
+                        config.speed.id(),
+                        config.shift_hz,
+                        if config.reverse { ", reversed" } else { "" },
+                    )
+                    .map_err(io_err)?;
+                    self.0.push((id, String::new()));
+                }
+                Found::Text { id, text } => {
+                    let Some((_, line)) = self.0.iter_mut().find(|held| held.0 == id) else {
+                        continue;
+                    };
+                    for ch in text.chars() {
+                        let full = line.len() >= LONGEST_LINE || line.len() >= LINE && ch == ' ';
+                        if full || matches!(ch, '\r' | '\n') {
+                            print_line(id, line, out)?;
+                        }
+                        if !ch.is_control() {
+                            line.push(ch);
+                        }
+                    }
+                }
+                Found::Lost { id } => {
+                    if let Some(at) = self.0.iter().position(|held| held.0 == id) {
+                        let (_, mut line) = self.0.remove(at);
+                        print_line(id, &mut line, out)?;
+                        writeln!(out, "{id}\tlost").map_err(io_err)?;
+                    }
+                }
+            }
+        }
+        out.flush().map_err(io_err)
+    }
+
+    fn flush(&mut self, out: &mut dyn Write) -> Result<(), String> {
+        for (id, line) in &mut self.0 {
+            print_line(*id, line, out)?;
+        }
+        out.flush().map_err(io_err)
+    }
+}
+
+/// Print a line that has text in it, and empty it.
+fn print_line(id: u32, line: &mut String, out: &mut dyn Write) -> Result<(), String> {
+    let text = std::mem::take(line);
+    match text.trim() {
+        "" => Ok(()),
+        text => writeln!(out, "{id}\ttext\t{text}").map_err(io_err),
     }
 }
 
@@ -81,7 +224,7 @@ fn hertz(name: &str, text: &str) -> Result<f64, String> {
 }
 
 /// Print decoded text as it comes.
-pub(crate) fn print(events: &[DecodeEvent], out: &mut dyn Write) -> Result<(), String> {
+fn print(events: &[DecodeEvent], out: &mut dyn Write) -> Result<(), String> {
     if events.is_empty() {
         return Ok(());
     }
@@ -97,17 +240,13 @@ pub(crate) fn io_err(err: std::io::Error) -> String {
 
 /// `decode FILE.wav`.
 pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mode, rest) = ModeOptions::take(args)?;
+    let (mut reader, rest) = Reader::take(args)?;
     let [file] = rest.as_slice() else {
         return Err(usage());
     };
     let (rate, pcm) = read_wav(file)?;
-    let mut events = Vec::new();
-    mode.decoder()
-        .push_samples(&pcm, rate, &mut events)
-        .map_err(|e| e.to_string())?;
-    print(&events, out)?;
-    writeln!(out).map_err(io_err)
+    reader.push(&pcm, rate, out)?;
+    reader.finish(out)
 }
 
 /// `encode FILE.wav TEXT`. An existing file is left alone.

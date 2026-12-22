@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 
 use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
 use fathomdigital_audio::{input_devices, open_input, output_devices, samples_for, SpscRing};
-use fathomdigital_core::{ModeDecoder, SampleRate};
+use fathomdigital_core::SampleRate;
 
-use crate::keyboard::{io_err, print, ModeOptions, MODE_USAGE};
+use crate::keyboard::{io_err, Reader, MODE_USAGE};
 
 pub const USAGE: &str = "\
 usage: fathomdigital devices
-       fathomdigital listen [--input NAME] [--seconds N] [MODE OPTIONS]
-       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [MODE OPTIONS]
+       fathomdigital listen [--input NAME] [--seconds N] [--find | MODE OPTIONS]
+       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--find | MODE OPTIONS]
 ";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -47,12 +47,11 @@ pub fn devices(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 
 /// `listen`: print text as it is decoded, until the source ends.
 pub fn listen(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mode, rest) = ModeOptions::take(args)?;
+    let (mut reader, rest) = Reader::take(args)?;
     let (source, limit) = parse(&rest)?;
-    let mut decoder = mode.decoder();
     match source {
-        Source::Device(name) => from_device(&mut decoder, name.as_deref(), limit, out),
-        Source::Stream(addr) => from_stream(&mut decoder, addr, limit, out),
+        Source::Device(name) => from_device(&mut reader, name.as_deref(), limit, out),
+        Source::Stream(addr) => from_stream(&mut reader, addr, limit, out),
     }
 }
 
@@ -89,7 +88,7 @@ fn parse(args: &[String]) -> Result<(Source, Option<Duration>), String> {
 }
 
 fn from_device(
-    decoder: &mut dyn ModeDecoder,
+    reader: &mut Reader,
     name: Option<&str>,
     limit: Option<Duration>,
     out: &mut dyn Write,
@@ -105,7 +104,6 @@ fn from_device(
     let started = Instant::now();
     let mut lost = 0;
     let mut block = vec![0.0; 4096];
-    let mut events = Vec::new();
     loop {
         // Looked at before the ring, so what arrived before a fault is decoded.
         let fault = stream.fault();
@@ -115,12 +113,8 @@ fn from_device(
             if n == 0 {
                 break;
             }
-            decoder
-                .push_samples(&block[..n], rate, &mut events)
-                .map_err(|e| e.to_string())?;
+            reader.push(&block[..n], rate, out)?;
         }
-        print(&events, out)?;
-        events.clear();
         if stream.dropped() > lost {
             eprintln!("{} samples lost", stream.dropped() - lost);
             lost = stream.dropped();
@@ -129,14 +123,14 @@ fn from_device(
             return Err(fault);
         }
         if done {
-            return writeln!(out).map_err(io_err);
+            return reader.finish(out);
         }
         thread::sleep(POLL);
     }
 }
 
 fn from_stream(
-    decoder: &mut dyn ModeDecoder,
+    reader: &mut Reader,
     addr: SocketAddr,
     limit: Option<Duration>,
     out: &mut dyn Write,
@@ -155,31 +149,26 @@ fn from_stream(
     }
     let started = Instant::now();
     let mut epoch = None;
-    let mut events = Vec::new();
     let ended = loop {
         match client.next_event() {
             Ok(Some(Event::Block(block))) => {
                 // What was half received belongs to another signal or time.
                 if block.discontinuity || epoch.is_some_and(|epoch| epoch != block.epoch) {
-                    decoder.reset();
+                    reader.reset(out)?;
                 }
                 epoch = Some(block.epoch);
-                decoder
-                    .push_samples(&block.values, rate, &mut events)
-                    .map_err(|e| e.to_string())?;
-                print(&events, out)?;
-                events.clear();
+                reader.push(&block.values, rate, out)?;
             }
             Ok(Some(Event::Gap { samples, .. })) => {
                 eprintln!("{samples} samples lost");
-                decoder.reset();
+                reader.reset(out)?;
             }
             Ok(Some(Event::Ended(reason))) => break Ok(reason),
             Ok(None) => break Ok("the source closed the stream".into()),
             Err(e) => break Err(e.to_string()),
         }
     };
-    writeln!(out).map_err(io_err)?;
+    reader.finish(out)?;
     if limit.is_some_and(|limit| started.elapsed() >= limit) {
         return Ok(());
     }
@@ -255,6 +244,10 @@ mod tests {
         let mut out = Vec::new();
         listen(&args(&["--stream", &addr, "--seconds", "1"]), &mut out).unwrap();
         assert_eq!(out, b"\n");
+        out.clear();
+        let find = ["--stream", &addr, "--seconds", "1", "--find"];
+        listen(&args(&find), &mut out).unwrap();
+        assert!(out.is_empty());
     }
 
     #[test]

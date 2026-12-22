@@ -77,8 +77,9 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-const GOLDEN: [(RttySpeed, &str); 2] = [
+const GOLDEN: [(RttySpeed, &str); 3] = [
     (RttySpeed::Baud45, "rtty-45"),
+    (RttySpeed::Baud50, "rtty-50"),
     (RttySpeed::Baud75, "rtty-75"),
 ];
 
@@ -129,7 +130,7 @@ fn write_golden_recordings() {
 #[test]
 fn shifts_tones_sidebands_and_rates_are_parameters() {
     let text = "RST 599 599 = N0CALL/P (FN31)\nBK";
-    for speed in [RttySpeed::Baud45, RttySpeed::Baud75] {
+    for speed in RttySpeed::ALL {
         for (shift_hz, centre_hz) in [
             (170.0, 2210.0),
             (200.0, 1000.0),

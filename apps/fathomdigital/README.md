@@ -42,7 +42,7 @@ crates/fathomdigital-wasm     catalog and one waterfall column for the browser
 crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro` and the receive-only `packet` monitor
 ```
 
-RTTY at 45.45 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
+RTTY at 45.45, 50 and 75 baud is the first on-air codec. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
 
 ## Build and test
 
@@ -68,6 +68,19 @@ CQ CQ DE N0CALL N0CALL FN31 K
 ```
 
 The defaults are `--mode rtty-45`, a 170 Hz `--shift` and tones around `--center` 2210 Hz with mark on the lower one, which suits lower sideband. Add `--reverse` for a recording made on upper sideband.
+
+With `--find`, no settings are needed. It reads every RTTY signal in the audio at once and prints what it worked out about each. It knows 45.45, 50 and 75 baud and shifts of 170, 425 and 850 Hz.
+
+```bash
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/rtty-50.wav --find
+```
+
+```text
+1	found	rtty-50, 170 Hz shift, mark 2117 Hz, space 2287 Hz
+1	text	CQ CQ DE N0CALL N0CALL FN31 K
+```
+
+The tones it reports are within about 10 Hz.
 
 `listen` prints live text and takes the same options. It opens no radio, so it cannot transmit.
 

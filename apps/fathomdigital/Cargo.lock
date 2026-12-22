@@ -293,6 +293,7 @@ name = "fathomdigital-modes"
 version = "0.1.0"
 dependencies = [
  "fathomdigital-core",
+ "fathomdigital-dsp",
  "fathomdigital-fec",
  "hound",
  "serde",

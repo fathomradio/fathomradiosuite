@@ -248,6 +248,14 @@ const CATALOG: &[ModeInfo] = &[
         "ITU-T S.1 (ITA2), 45.45 baud, 170 Hz shift",
     ),
     m(
+        "rtty-50",
+        ModeFamily::Keyboard,
+        "RTTY 50",
+        ModeStatus::InTree,
+        250.0,
+        "ITU-T S.1 (ITA2), 50 baud, 170 Hz shift",
+    ),
+    m(
         "rtty-75",
         ModeFamily::Keyboard,
         "RTTY 75",
@@ -526,9 +534,7 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
 /// Speed of an RTTY row.
 #[must_use]
 pub fn rtty_speed(id: &str) -> Option<RttySpeed> {
-    [RttySpeed::Baud45, RttySpeed::Baud75]
-        .into_iter()
-        .find(|speed| speed.id() == id)
+    RttySpeed::ALL.into_iter().find(|speed| speed.id() == id)
 }
 
 fn no_codec(id: &str) -> ModeError {

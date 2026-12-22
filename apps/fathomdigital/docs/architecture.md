@@ -121,7 +121,7 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 - `Planned` — public specification, codec not in this tree yet.
 - `FathomModem` — the waveform runs in FathomModem. This process keeps the session.
 - `ExternalTnc` — closed protocol, TCP only.
-- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45` and `rtty-75` today. The channel probe uses it too, and is not in the catalog.
+- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45`, `rtty-50` and `rtty-75` today. The channel probe uses it too, and is not in the catalog.
 
 `ModeDecoder::push_samples` appends to a caller-owned `Vec<DecodeEvent>`. `ModeEncoder::encode` appends to a caller-owned sample buffer and leaves that buffer unchanged on error.
 
@@ -130,6 +130,8 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 The probe is 160 samples at 8 kHz (20 ms). A `1` is a 1 kHz tone at amplitude 0.5. A `0` is silence. The decoder assumes the block is aligned, which is enough to prove the ring, the session, and the traits. Clock recovery is per mode and is not this type.
 
 The RTTY receiver mixes each tone to zero and sums it over one bit. A character starts where the stronger tone changes from mark to space, and its bits are read when the sum holds exactly one bit. Each tone's recent peak sets the decision level, so one faded tone does not stop reception. Text prints once three characters in a row average enough contrast between the tones. At 45.45 baud, simulated white noise gives about 1 % wrong characters at −4 dB in 2500 Hz and 8 % at −6 dB, and ten minutes of noise alone prints 3 characters at most. A 48 kHz input takes about 0.3 % of one core on x86_64. Raspberry Pi 5 not tested.
+
+`RttyFinder` averages the spectrum of the last eight seconds every two seconds and lists places where two tones stand a usual shift apart. It reads each at every speed and both ways round. It keeps the settings that give the best run of characters, and only when both tones are keyed against each other. Each signal then has its own receiver, started from the beginning of that run. Signals whose tones are within 60 Hz of each other are not separated.
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 

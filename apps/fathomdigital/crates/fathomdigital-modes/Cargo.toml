@@ -9,6 +9,7 @@ readme = "../../README.md"
 
 [dependencies]
 fathomdigital-core = { workspace = true }
+fathomdigital-dsp = { workspace = true }
 fathomdigital-fec = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

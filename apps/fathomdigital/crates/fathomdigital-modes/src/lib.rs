@@ -17,6 +17,7 @@ mod ita2;
 pub mod packet;
 mod probe;
 pub mod rtty;
+pub mod rtty_find;
 
 pub use catalog::{catalog, open_decoder, open_encoder, rtty_speed};
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
@@ -77,6 +78,8 @@ mod tests {
             "qpsk31",
             "8psk500",
             "rtty-45",
+            "rtty-50",
+            "rtty-75",
             "olivia",
             "contestia",
             "mfsk16",

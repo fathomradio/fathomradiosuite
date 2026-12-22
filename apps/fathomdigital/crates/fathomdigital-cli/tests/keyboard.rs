@@ -62,3 +62,67 @@ fn a_mode_without_a_codec_says_so() {
         Some(1)
     );
 }
+
+#[test]
+fn find_reports_each_signal_with_its_settings() {
+    let dir = std::env::temp_dir().join(format!("fathomdigital-find-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let sent = [
+        (
+            "a.wav",
+            "rtty-45",
+            "1000",
+            "cq de n0call fn31\nwx is fair k",
+        ),
+        ("b.wav", "rtty-75", "2000", "n0call de n0call r r tu 73 sk"),
+    ];
+    let mut sum: Vec<i32> = Vec::new();
+    for (name, mode, center, text) in sent {
+        let made = digital(&[
+            "encode",
+            &file(name),
+            text,
+            "--mode",
+            mode,
+            "--center",
+            center,
+        ]);
+        assert!(made.status.success());
+        let mut wav = hound::WavReader::open(file(name)).unwrap();
+        for (n, sample) in wav.samples::<i16>().enumerate() {
+            if n == sum.len() {
+                sum.push(0);
+            }
+            sum[n] += i32::from(sample.unwrap()) / 2;
+        }
+    }
+    let spec = hound::WavReader::open(file("a.wav")).unwrap().spec();
+    let mut both = hound::WavWriter::create(file("both.wav"), spec).unwrap();
+    for sample in sum {
+        both.write_sample(sample as i16).unwrap();
+    }
+    both.finalize().unwrap();
+
+    let out = digital(&["decode", &file("both.wav"), "--find"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let printed = text(&out.stdout);
+    let id = |mode: &str| {
+        let found = |line: &&str| line.contains(&format!("\tfound\t{mode}, 170 Hz shift"));
+        printed.lines().find(found).expect(mode)[..1].to_string()
+    };
+    let (slow, fast) = (id("rtty-45"), id("rtty-75"));
+    for line in [
+        format!("{slow}\ttext\tCQ DE N0CALL FN31\n"),
+        format!("{slow}\ttext\tWX IS FAIR K\n"),
+        format!("{fast}\ttext\tN0CALL DE N0CALL R R TU 73 SK\n"),
+    ] {
+        assert!(printed.contains(&line), "{line} in {printed}");
+    }
+    assert_eq!(printed.lines().count(), 5, "{printed}");
+
+    let both = digital(&["decode", GOLDEN, "--find", "--shift", "170"]);
+    assert_eq!(both.status.code(), Some(1));
+    assert!(text(&both.stderr).contains("--shift"));
+}

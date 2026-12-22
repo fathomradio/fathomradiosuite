@@ -1,7 +1,7 @@
 //! Radioteletype: two-tone start-stop signalling with the ITA2 alphabet.
 //!
 //! Written from ITU-T Recommendation S.1 (alphabet and start-stop signals)
-//! and the usual amateur parameters: 45.45 or 75 baud, 170 Hz shift, one
+//! and the usual amateur parameters: 45.45, 50 or 75 baud, 170 Hz shift, one
 //! start bit, five data bits and one and a half stop bits. Rest, stop and a
 //! 1 bit are mark; start and a 0 bit are space.
 //!
@@ -21,7 +21,7 @@ use crate::ita2::{self, Printer};
 const DATA_BITS: u32 = 5;
 const STOP_BITS: f64 = 1.5;
 /// Length of a character in bits.
-const CHARACTER_BITS: f64 = 1.0 + DATA_BITS as f64 + STOP_BITS;
+pub(crate) const CHARACTER_BITS: f64 = 1.0 + DATA_BITS as f64 + STOP_BITS;
 /// Letters-shift codes sent before the text so the receiver can settle.
 const LEAD_IN: usize = 4;
 const AMPLITUDE: f64 = 0.5;
@@ -30,7 +30,7 @@ const RAMP_SECONDS: f64 = 0.005;
 /// Characters averaged by the squelch.
 const SQUELCH_CHARACTERS: usize = 3;
 /// Average tone contrast that opens the squelch. Noise averages 0.5.
-const SQUELCH_CONTRAST: f64 = 0.72;
+pub(crate) const SQUELCH_CONTRAST: f64 = 0.72;
 /// Tone power under this is silence, not a signal.
 const SILENCE: f64 = 1e-12;
 
@@ -39,16 +39,22 @@ const SILENCE: f64 = 1e-12;
 pub enum RttySpeed {
     /// 45.45 baud: 22 ms a bit.
     Baud45,
+    /// 50 baud: 20 ms a bit.
+    Baud50,
     /// 75 baud.
     Baud75,
 }
 
 impl RttySpeed {
+    /// Every speed, slowest first.
+    pub const ALL: [Self; 3] = [Self::Baud45, Self::Baud50, Self::Baud75];
+
     /// Bits a second.
     #[must_use]
     pub fn baud(self) -> f64 {
         match self {
             Self::Baud45 => 1000.0 / 22.0,
+            Self::Baud50 => 50.0,
             Self::Baud75 => 75.0,
         }
     }
@@ -58,6 +64,7 @@ impl RttySpeed {
     pub fn id(self) -> &'static str {
         match self {
             Self::Baud45 => "rtty-45",
+            Self::Baud50 => "rtty-50",
             Self::Baud75 => "rtty-75",
         }
     }
@@ -222,11 +229,53 @@ struct Character {
     bit: u32,
     code: u8,
     contrast: f64,
+    levels: Levels,
+    rested: bool,
+}
+
+/// Power of each tone summed over the bits it was on for and those it was not.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Levels {
+    mark: (f64, f64),
+    space: (f64, f64),
+    /// Mark bits and space bits.
+    bits: (f64, f64),
+}
+
+impl Levels {
+    fn bit(&mut self, is_mark: bool, mark_power: f64, space_power: f64) {
+        if is_mark {
+            self.mark.0 += mark_power;
+            self.space.1 += space_power;
+            self.bits.0 += 1.0;
+        } else {
+            self.mark.1 += mark_power;
+            self.space.0 += space_power;
+            self.bits.1 += 1.0;
+        }
+    }
+
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.mark.0 += other.mark.0;
+        self.mark.1 += other.mark.1;
+        self.space.0 += other.space.0;
+        self.space.1 += other.space.1;
+        self.bits.0 += other.bits.0;
+        self.bits.1 += other.bits.1;
+    }
+
+    /// Both tones are `ratio` times stronger on than off, so they are keyed
+    /// against each other and neither is noise or a steady carrier.
+    pub(crate) fn both_keyed(&self, ratio: f64) -> bool {
+        let (marks, spaces) = self.bits;
+        self.mark.0 * spaces > ratio * self.mark.1 * marks
+            && self.space.0 * marks > ratio * self.space.1 * spaces
+    }
 }
 
 /// Filters for one sample rate.
 #[derive(Clone, Debug)]
-struct Receiver {
+pub(crate) struct Receiver {
     rate: SampleRate,
     /// Samples in a bit.
     bit: f64,
@@ -238,21 +287,27 @@ struct Receiver {
     decay: f64,
     now: f64,
     was_mark: bool,
+    /// When mark last came on.
+    rose: f64,
     character: Option<Character>,
 }
 
 /// What a finished character frame was.
-enum Frame {
+pub(crate) enum Frame {
     Code {
         code: u8,
         contrast: f64,
+        levels: Levels,
+        /// Mark was on for a whole bit before the start, as it is after a
+        /// stop bit and before a transmission's first character.
+        rested: bool,
     },
     /// The stop bit was missing.
     Broken,
 }
 
 impl Receiver {
-    fn new(config: &RttyConfig, rate: SampleRate) -> Self {
+    pub(crate) fn new(config: &RttyConfig, rate: SampleRate) -> Self {
         let hz = f64::from(rate.hz());
         let bit = hz / config.speed.baud();
         let length = bit.round() as usize;
@@ -268,11 +323,12 @@ impl Receiver {
             decay: (-1.0 / (8.0 * CHARACTER_BITS * bit)).exp(),
             now: 0.0,
             was_mark: false,
+            rose: 0.0,
             character: None,
         }
     }
 
-    fn push(&mut self, sample: f32) -> Option<Frame> {
+    pub(crate) fn push(&mut self, sample: f32) -> Option<Frame> {
         // One bad sample would stay in the running sums for good.
         let sample = if sample.is_finite() {
             f64::from(sample)
@@ -291,6 +347,9 @@ impl Receiver {
         // that fades out still leaves the other one keyed on and off.
         let is_mark = mark - space > (self.peaks.0 - self.peaks.1) / 2.0;
         let fell = self.was_mark && !is_mark;
+        if is_mark && !self.was_mark {
+            self.rose = self.now;
+        }
         self.was_mark = is_mark;
 
         let Some(mut character) = self.character else {
@@ -300,6 +359,8 @@ impl Receiver {
                     bit: 0,
                     code: 0,
                     contrast: 0.0,
+                    levels: Levels::default(),
+                    rested: self.now - self.rose >= self.bit,
                 });
             }
             return None;
@@ -313,6 +374,7 @@ impl Receiver {
         if total > SILENCE {
             character.contrast += (mark_power - space_power).abs() / total;
         }
+        character.levels.bit(is_mark, mark_power, space_power);
         let stop = DATA_BITS + 1;
         match character.bit {
             0 if is_mark => {
@@ -326,6 +388,8 @@ impl Receiver {
                     Frame::Code {
                         code: character.code,
                         contrast: character.contrast / f64::from(stop + 1),
+                        levels: character.levels,
+                        rested: character.rested,
                     }
                 } else {
                     Frame::Broken
@@ -367,7 +431,7 @@ impl RttyDecoder {
 
     fn frame(&mut self, frame: Frame, out: &mut Vec<DecodeEvent>) {
         let (code, contrast) = match frame {
-            Frame::Code { code, contrast } => (Some(code), contrast),
+            Frame::Code { code, contrast, .. } => (Some(code), contrast),
             Frame::Broken => (None, 0.0),
         };
         self.recent.rotate_left(1);

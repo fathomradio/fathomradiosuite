@@ -72,7 +72,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | QPSK31, 63, 125, 250, 500 | Same alphabet, QPSK, convolutional code from the PSK31 specification | `qpsk31` … `qpsk500` |
 | 8PSK 125, 250, 500, 1000 | 8PSK keyboard modes at those bauds | `8psk125` … `8psk1000` |
 | PSK robust variants (`R`, `F`) | Follow the base PSK modes. Not separate catalog rows until a variant has its own vector | — |
-| RTTY | ITA2. 45.45 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1 | `rtty-45`, `rtty-75` |
+| RTTY | ITA2. 45.45, 50 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1. `rtty_find.rs` finds signals and their settings | `rtty-45`, `rtty-50`, `rtty-75` |
 | Olivia | MFSK, Walsh FEC. Tone/bandwidth grid (4/125, 8/250, 16/500, 32/1000, and the rest of the published grid) | `olivia` |
 | Contestia | Olivia waveform, contest alphabet | `contestia` |
 | MFSK16 | 16-tone mode from the MFSK16 specification. MFSK8, 32, and 64 follow as parameters | `mfsk16` |
