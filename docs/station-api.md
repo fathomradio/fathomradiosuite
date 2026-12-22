@@ -84,6 +84,8 @@ From 1.3 an app publishes items for FathomMap as `{"type": "map_observation", "o
 
 A position comes only from what the source reported or from a locator. A callsign never places an item. The station answers a notice with an empty `event_id`, `layer`, `label` or `source`, half a coordinate, a coordinate or path point out of range, a path over 1024 points, or a footprint without a position or out of range with a `fault` to the sender and relays nothing. `MapNotice::problem` gives the same answer before sending. A 1.3 or 1.4 reader ignores `path` and `footprint_km` and still shows the point.
 
+A satellite that is above the operator's horizon is reported as a `satellite` item with `predicted` set, `utc_ms` at the present, a `footprint_km`, no `path`, and the satellite's plain name as its `label`. Send it again at least every 30 seconds while the satellite is up, with the same `event_id`. FathomLogger offers such names for a contact and drops one after a minute without a report. An item with a `path` is a whole pass and is never taken as up now.
+
 ## Pointing requests
 
 From 1.6 an app can ask the station owner to point an antenna with `{"type": "point_request", "request": {...}}`. Send one only from an explicit operator action, such as FathomMap's `PointButton`. Selecting an item never sends one.
