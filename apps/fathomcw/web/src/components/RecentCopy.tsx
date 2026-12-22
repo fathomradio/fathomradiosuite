@@ -1,0 +1,165 @@
+import { Button } from "@fathom/ui"
+import { X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
+import { rfHz } from "../tune"
+import type { Analysis } from "../types"
+import { Field, inputClass } from "./Drawer"
+import { useDialogFocus } from "./use-dialog-focus"
+
+export type RecentOptions = { copies: number; masterText: string; iqBalance: boolean }
+/** Same span the station list uses to call two traces one station, and a little more. */
+const NEAR_HZ = 200
+
+/** Copies clips on a worker of its own, so live decoding never waits. */
+function copyClip(worker: Worker, clip: Clip, sensitivity: number, options: RecentOptions, onDone: (share: number) => void): Promise<Analysis | null> {
+  return new Promise((resolve, reject) => {
+    worker.onerror = () => reject(new Error("The decoder stopped."))
+    worker.onmessage = (event: MessageEvent<{ kind: string; analysis?: Analysis; message?: string; doneSeconds?: number; totalSeconds?: number }>) => {
+      const msg = event.data
+      if (msg.kind === "progress") onDone(msg.totalSeconds ? (msg.doneSeconds ?? 0) / msg.totalSeconds : 0)
+      else if (msg.kind === "done") resolve(msg.analysis ?? null)
+      else if (msg.message === "The recording produced no audio.") resolve(null)
+      else reject(new Error(msg.message ?? "Could not copy that."))
+    }
+    const { tune } = clip
+    worker.postMessage({
+      kind: "file", id: 1, bytes: clip.wav, hint: clip.iq ? "wav-iq" : "wav", sampleRate: clip.sampleRate, dialKhz: tune.dialKhz,
+      pitchHz: tune.pitchHz, sideband: tune.sideband, dialReference: tune.dialReference, sensitivity,
+      copies: options.copies, masterCopies: 1, masterText: options.masterText, iqBalance: options.iqBalance,
+    }, [clip.wav.buffer])
+  })
+}
+
+const clock = (ms: number) => `${new Date(ms).toISOString().slice(11, 19)}Z`
+const spanName = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${seconds / 60} min`)
+
+/** Copy the last minutes of the live input again. Results stay in this window. */
+export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, options, onClose }: {
+  /** Seconds held now. */
+  kept: () => number
+  clips: (seconds: number) => Clip[]
+  keep: number
+  onKeep: (minutes: number) => void
+  liveCalls: ReadonlySet<string>
+  followedHz: number | null
+  options: RecentOptions
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLElement>(null)
+  const worker = useRef<Worker | null>(null)
+  const [seconds, setSeconds] = useState(60)
+  const [sensitivity, setSensitivity] = useState(1)
+  const [near, setNear] = useState(false)
+  const [held, setHeld] = useState(kept)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [result, setResult] = useState<{ rows: RecentRow[]; from: number; to: number; dials: number[] } | null>(null)
+  const [error, setError] = useState("")
+  useDialogFocus(true, dialogRef)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setHeld(kept()), 1000)
+    return () => window.clearInterval(timer)
+  }, [kept])
+  useEffect(() => () => worker.current?.terminate(), [])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopPropagation()
+      onClose()
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [onClose])
+
+  const stop = () => {
+    worker.current?.terminate()
+    worker.current = null
+    setProgress(null)
+  }
+  const copy = async () => {
+    stop()
+    setError("")
+    setResult(null)
+    const list = clips(seconds)
+    if (list.length === 0) return setError("There is no recent audio yet.")
+    // Read before the audio is handed over.
+    const from = list[0].startMs
+    const last = list[list.length - 1]
+    const to = last.startMs + last.seconds * 1000
+    const dials = list.map((clip) => clip.tune.dialKhz)
+    const mine = new Worker(new URL("../decode.worker.ts", import.meta.url), { type: "module" })
+    worker.current = mine
+    setProgress(0)
+    try {
+      const rows: RecentRow[] = []
+      for (const [n, clip] of list.entries()) {
+        const analysis = await copyClip(mine, clip, sensitivity, options, (share) => setProgress((n + share) / list.length))
+        if (worker.current !== mine) return
+        if (analysis) rows.push(...recentRows(clip, analysis.channels, analysis.spots, (hz) => rfHz(clip.tune.dialKhz * 1000, hz, { ...clip.tune, iq: clip.iq })))
+      }
+      setResult({ rows, from, to, dials })
+    } catch (err) {
+      if (worker.current === mine) setError(err instanceof Error ? err.message : String(err))
+    }
+    if (worker.current === mine) stop()
+  }
+
+  const rows = result?.rows.filter((row) => !near || followedHz === null || Math.abs(row.rfHz - followedHz) <= NEAR_HZ) ?? []
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Copy again" className="flex max-h-full w-full max-w-4xl flex-col gap-2 overflow-auto rounded-lg border border-line bg-abyss p-4 text-sm shadow-2xl">
+        <div className="flex items-center">
+          <h2 className="font-semibold">Copy again</h2>
+          <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close copy again" onClick={onClose}><X size={18} /></button>
+        </div>
+        <p className="text-xs text-muted">Decodes audio you already received, while Live carries on. This is a replay: nothing here is spotted, reported or sent.</p>
+        <Field label="Audio" hint={keep === 0 ? "Keeping is off." : `${Math.floor(held)} s held. A high I/Q rate holds less.`}>
+          <select className={inputClass} aria-label="How far back" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+            {[30, 60, 120, 300, 600].filter((s) => s <= Math.max(60, keep * 60)).map((s) => <option key={s} value={s}>Last {spanName(s)}</option>)}
+          </select>
+          <span>Keep</span>
+          <select className={inputClass} aria-label="Audio to keep" value={keep} onChange={(e) => { onKeep(Number(e.target.value)); setSeconds((s) => Math.min(s, Math.max(60, Number(e.target.value) * 60))) }}>
+            {KEEP_MINUTES.map((m) => <option key={m} value={m}>{m === 0 ? "nothing" : `${m} min`}</option>)}
+          </select>
+        </Field>
+        <Field label="Signals">
+          <select className={inputClass} aria-label="Signals to copy" value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))}>
+            <option value={1}>Normal</option>
+            <option value={2}>Weaker too, with more errors</option>
+          </select>
+          {followedHz !== null ? <label className="flex items-center gap-1"><input type="checkbox" checked={near} onChange={(e) => setNear(e.target.checked)} /> Only within {NEAR_HZ} Hz of the followed station</label> : null}
+        </Field>
+        <div className="flex items-center gap-3">
+          {progress === null ? <Button size="sm" disabled={held < 1} onClick={() => void copy()}>Copy again</Button> : <Button size="sm" onClick={stop}>Stop</Button>}
+          {progress !== null ? <span role="status">Copying, {Math.round(progress * 100)}%</span> : null}
+        </div>
+        {error ? <p role="alert" className="text-amber">{error}</p> : null}
+        {result ? (
+          <section aria-label="Replay results" className="min-w-0">
+            <p role="status">Replay of {clock(result.from)} to {clock(result.to)} on {result.dials.map((khz) => khz.toFixed(1)).join(", then ")} kHz: {rows.length === 0 ? "nothing copied." : `${rows.length} ${rows.length === 1 ? "signal" : "signals"}.`}</p>
+            {rows.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="text-xs text-muted"><tr><th className="pr-3">UTC</th><th className="pr-3">kHz</th><th className="pr-3">Call</th><th className="pr-3">WPM</th><th className="pr-3">dB</th><th>Copy</th></tr></thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.key} className="border-t border-line/60 align-top">
+                        <td className="py-1 pr-3 font-mono">{clock(row.atMs)}</td>
+                        <td className="py-1 pr-3 font-mono">{(row.rfHz / 1000).toFixed(2)}</td>
+                        <td className="py-1 pr-3 font-mono">{row.calls.map((call) => <span key={call} className="block">{call}{liveCalls.has(call) ? "" : <span className="ml-1 text-xs text-amber">not spotted live</span>}</span>)}</td>
+                        <td className="py-1 pr-3 font-mono">{Math.round(row.wpm)}</td>
+                        <td className="py-1 pr-3 font-mono">{Math.round(row.snrDb)}</td>
+                        <td className="py-1 font-mono">{row.text}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+      </section>
+    </div>
+  )
+}

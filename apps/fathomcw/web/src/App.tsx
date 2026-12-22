@@ -67,6 +67,8 @@ import { SnrHistory } from "./snr-history"
 import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMenu"
 import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
+import { RecentCopy } from "./components/RecentCopy"
+import { readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
@@ -331,6 +333,12 @@ export default function App() {
   const inputFormatRef = useRef(inputFormat)
   useSyncRef(inputFormatRef, inputFormat)
   const recorderRef = useRef<Recorder | null>(null)
+  /** The last minutes of the live input, for Copy again. */
+  const recentRef = useRef<RecentAudio | null>(null)
+  const [recentOpen, setRecentOpen] = useState(false)
+  const [keepMinutes, setKeepMinutes] = useState(() => readKeep(savedText(RECENT_KEY)))
+  const keepRef = useRef(keepMinutes)
+  useSyncRef(keepRef, keepMinutes)
   const [recordSeconds, setRecordSeconds] = useState<number | null>(null)
   const [spotFeed, setSpotFeed] = useState<SpotFeedStatus | null>(null)
   const [spotCall, setSpotCall] = useState("")
@@ -1194,6 +1202,8 @@ export default function App() {
   function releaseCapture() {
     const current = captureRef.current
     captureRef.current = null
+    recentRef.current = null
+    setRecentOpen(false)
     setCaptureRate(0)
     setListenBlocked("")
     if (!current) return
@@ -1254,6 +1264,7 @@ export default function App() {
     // Two workers, each fed audio straight from the source:
     //  - "spectrum" makes waterfall columns and never blocks on decoding;
     //  - "decode" runs the slow callsign rescans (channels + spots).
+    recentRef.current = new RecentAudio(sampleRate, iq, swap, keepRef.current)
     const { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr } = tuneRef.current
     liveChannels.current = []
     squelchState.current.clear()
@@ -1375,6 +1386,7 @@ export default function App() {
         const audio = slice.push(frames)
         if (audio.length) feed.postMessage(audio, [audio.buffer])
       }
+      recentRef.current?.push(frames, tuneRef.current)
       const recorder = recorderRef.current
       if (recorder && !recorder.push(frames)) {
         finishRecording()
@@ -1505,11 +1517,12 @@ export default function App() {
     node.port.onmessage = (event: MessageEvent<{ kind?: string }>) => {
       if (event.data?.kind === "mono") setError("That input gave one channel. I/Q needs a stereo SDR input (left I, right Q).")
     }
-    // The recorder's copy of the input. Ignored unless a recording is running.
+    // A copy of the input for the recorder, when one runs, and for Copy again.
     const tapPipe = new MessageChannel()
     node.port.postMessage({ kind: "target", port: tapPipe.port1 }, [tapPipe.port1])
     const tap = tapPipe.port2
     tap.onmessage = (event: MessageEvent<Float32Array>) => {
+      recentRef.current?.push(event.data, tuneRef.current)
       const recorder = recorderRef.current
       if (!recorder) return
       if (!recorder.push(event.data)) {
@@ -2521,7 +2534,7 @@ export default function App() {
 
   const handleKey = (event: KeyboardEvent) => {
     // Practice has its own keys, and none of them may move the radio.
-    if (practiceOpen) return
+    if (practiceOpen || recentOpen) return
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -3707,6 +3720,18 @@ export default function App() {
   const closeHelp = useCallback(() => setHelpOpen(false), [])
   const closePractice = useCallback(() => setPracticeOpen(false), [])
   const closeSend = useCallback(() => setSendOpen(false), [])
+  const closeRecent = useCallback(() => setRecentOpen(false), [])
+  const recentSeconds = useCallback(() => recentRef.current?.seconds ?? 0, [])
+  const recentClips = useCallback((seconds: number) => recentRef.current?.clips(seconds) ?? [], [])
+  const changeKeep = (minutes: number) => {
+    setKeepMinutes(minutes)
+    recentRef.current?.keep(minutes)
+    try {
+      localStorage.setItem(RECENT_KEY, String(minutes))
+    } catch {
+      // Storage refused: the choice still holds for this session.
+    }
+  }
 
   async function importBackup(file: File) {
     try {
@@ -4066,6 +4091,9 @@ export default function App() {
                   onClick={() => (recording ? finishRecording() : startRecording())}
                 >
                   {recording ? `● Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
+                </Button>
+                <Button size="sm" variant="outline" disabled={!live} title={live ? "Decode the last minutes again while Live carries on" : "Start the input first"} onClick={() => setRecentOpen(true)}>
+                  Copy again
                 </Button>
                 {hasLastRecording && !recording ? (
                   <Button size="sm" variant="outline" title="Open the last recording in Recording mode and copy it again" onClick={playLast}>
@@ -5179,6 +5207,9 @@ export default function App() {
         ) : null}
       </Drawer>
       <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
+      {recentOpen ? (
+        <RecentCopy kept={recentSeconds} clips={recentClips} keep={keepMinutes} onKeep={changeKeep} liveCalls={new Set(confirmedCalls)} followedHz={followedRf} options={{ copies, masterText, iqBalance }} onClose={closeRecent} />
+      ) : null}
       {practiceOpen ? <Practice live={live} listener={listener} onClose={closePractice} /> : null}
       <ContextMenu menu={menu} onClose={closeMenu} />
     </div>

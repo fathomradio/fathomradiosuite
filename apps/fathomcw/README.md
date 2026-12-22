@@ -142,6 +142,8 @@ Where rigctld comes from: on Linux, the system's (`libhamlib-utils` on Debian an
 
 **Record.** While the input runs, Record saves it to a 24-bit WAV, stereo for I/Q. The file is named with the UTC time and the dial (`fathom-20261206-0612Z-7025.000kHz-iq.wav`), and a LIST/INFO chunk inside it carries the same facts as tags: `CALL` (your call, when set), `QTH` (your grid, when set), `QRG` (dial or I/Q centre in kHz), `CHAN` (`I/Q` or `audio`), plus `ICRD` and `ISFT`. Offline reads the tags first, so a renamed recording still reopens as I/Q on its dial. **Play last** opens the newest recording in Offline; **Loop** repeats it and **Info** shows its format and tags. A recording stops at 400 MB, about 46 minutes of 48 kHz audio or 23 minutes of I/Q.
 
+**Copy again.** While the input runs, FathomCW keeps the last 2 minutes of it in memory (0, 2, 5 or 10 minutes, at most 200 MB, so a wide I/Q input keeps less). Copy again decodes the last 30 seconds or more while Live carries on, with the normal detector or one that opens weaker signals. If you retuned in between, each part keeps its own time and dial. Results stay in their window, marked as a replay, and are never spotted, reported or sent. Stopping the input or closing the page forgets the audio.
+
 **Spot port.** The telnet spot port runs inside the app on `127.0.0.1:7300` whenever the app is open. See [Telnet spot port](#telnet-spot-port).
 
 **Microphone access on macOS.** `src-tauri/Info.plist` supplies `NSMicrophoneUsageDescription`, and `src-tauri/Entitlements.plist` grants `com.apple.security.device.audio-input` so a hardened-runtime build can open the input.

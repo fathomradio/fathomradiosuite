@@ -14,6 +14,8 @@ type TuneJob = {
   copies: number
   masterCopies: number
   masterText: string
+  /** 1 is the normal detector; higher opens weaker signals. */
+  sensitivity?: number
   /** Correct gain and phase mismatch in an I/Q recording before decoding. */
   iqBalance?: boolean
 }
@@ -116,8 +118,8 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
     const end = Math.min(frames, frame + chunkFrames)
     const slice = samples.subarray(frame * stride, end * stride)
     const json = iq
-      ? analyze_iq_pcm(slice, sampleRate, dial, 1, msg.pitchHz, msg.sideband, msg.dialReference)
-      : analyze_pcm(slice, sampleRate, dial, 1, msg.pitchHz, msg.sideband, msg.dialReference)
+      ? analyze_iq_pcm(slice, sampleRate, dial, msg.sensitivity ?? 1, msg.pitchHz, msg.sideband, msg.dialReference)
+      : analyze_pcm(slice, sampleRate, dial, msg.sensitivity ?? 1, msg.pitchHz, msg.sideband, msg.dialReference)
     const analysis = JSON.parse(json) as Analysis
     dialKhz = analysis.dialKhz || dialKhz
     const duration = (end - frame) / sampleRate
