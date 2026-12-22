@@ -58,6 +58,28 @@ Each memory is `FREQ_HZ:WIDTH_HZ:MODE`, where the mode is `am`, `fm`, `usb`, `ls
 
 Add a Maidenhead grid as a fourth field, such as `7106000:3000:am:FN31`, to place a memory on the map. With `--publish [127.0.0.1:7311]` the scan sends each opening on a memory with a grid to `fathom-stationd` as an `sdr` map observation, then prints how many it sent. Memories without a grid are never published, the station address must be on loopback, and publishing sends nothing to a radio. A station older than API 1.4 refuses the hello and the scan still prints its report.
 
+### Keep memories in a bank
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- memories list examples/memories.csv
+cargo run --locked -q -p fathomsdr-cli -- scan examples/scan-net.sigmf-meta --bank examples/memories.csv --group Nets --hang 0.5
+```
+
+```text
+Evening net | 7106000 Hz AM 3000 Hz | group Nets | FN31
+Calling | 7098000 Hz LSB 2700 Hz | group Nets
+Beacon | 7101500 Hz CW 500 Hz | group Beacons | locked out
+3 memories
+24000 samples/s | 2 memories | dwell 0.15 s | hang 0.5 s | open 8.0 dB, close 5.0 dB
+0.683 s | open Evening net 7106000 Hz AM 3000 Hz | SNR 18.8 dB
+1.223 s | close Evening net
+end 2.000 s | 7 tunes | 0.54 s of audio
+```
+
+A bank is a CSV file you can edit in a spreadsheet; [its columns](docs/architecture.md#memory-banks) are the label, frequency, width, mode, optional grid and group, and a lockout for scans. `--bank` can be repeated and mixed with memories typed on the command line. `memories list --find` searches by label or group, or by a frequency in Hz that falls in the passband. `memories add FILE LABEL 7106000:3000:am:FN31 --group Nets` adds one. A file with a mistake is refused as a whole, with the line number.
+
+`memories import CHIRP.csv FILE` and `memories export FILE CHIRP.csv` exchange lists with [CHIRP](https://chirpmyradio.com/projects/chirp/wiki/MemoryEditorColumns). CHIRP has no width, so an import uses the usual width for each mode, and rows in modes FathomSDR cannot hear, such as D-STAR, are listed and left out. Every exported row has transmit off. Check it before you load it into a radio.
+
 ### Record receiver audio
 
 ```sh

@@ -1,0 +1,4 @@
+label,frequency_hz,width_hz,mode,deviation_hz,pitch_hz,grid,group,lockout
+Evening net,7106000,3000,am,,,FN31,Nets,
+Calling,7098000,2700,lsb,,,,Nets,
+Beacon,7101500,500,cw,,600,,Beacons,yes

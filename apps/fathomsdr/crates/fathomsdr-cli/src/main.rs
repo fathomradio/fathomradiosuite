@@ -1,13 +1,14 @@
 use fathomsdr_core::{
-    format_utc, AudioLog, BlockReader, Capture, Channel, Demod, ListenEvent, Listener, Memory,
-    ReceiverConfig, Recording, ScanConfig, ScanEvent, Scanner, Schedule, ScheduledRecorder,
-    Squelch, WavWriter,
+    format_utc, locator, AudioLog, Bank, BankMemory, BlockReader, Capture, Channel, Demod,
+    ListenEvent, Listener, Memory, ReceiverConfig, Recording, ScanConfig, ScanEvent, Scanner,
+    Schedule, ScheduledRecorder, Squelch, WavWriter,
 };
 use std::process::ExitCode;
 const USAGE: &str = "Usage:
   fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
   fathomsdr inspect RECORDING.sigmf-meta [RECORDING.sigmf-data]
   fathomsdr scan RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE[:GRID] [...]
+      [--bank FILE] [--group NAME]
       [--dwell SECONDS] [--hang SECONDS] [--open DB] [--close DB] [--tunes]
       [--publish [127.0.0.1:7311]]
   fathomsdr audio RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE OUT.wav
@@ -15,11 +16,19 @@ const USAGE: &str = "Usage:
   fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
   fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
       [--squelch] [--open DB] [--close DB] [--speed TIMES]
+  fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
+  fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
+  fathomsdr memories import CHIRP.csv FILE
+  fathomsdr memories export FILE CHIRP.csv
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
 --publish sends each opening on a memory with a GRID to fathom-stationd
 on loopback for FathomMap. Memories without one are never published.
+
+scan --bank reads named memories from a CSV file and can be repeated.
+--group keeps one group of them. memories add makes the file if needed.
+import and export exchange lists with CHIRP. Exported rows have transmit off.
 
 audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
 --squelch keeps only audio heard while a signal holds the squelch open.
@@ -58,6 +67,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta] if cmd == "inspect" => inspect(meta, None)?,
         [cmd, meta, data] if cmd == "inspect" => inspect(meta, Some(data))?,
         [cmd, meta, rest @ ..] if cmd == "scan" => scan(meta, rest)?,
+        [cmd, rest @ ..] if cmd == "memories" => memories(rest)?,
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
@@ -81,30 +91,6 @@ fn open_recording(meta: &str, data: Option<&String>) -> Result<(Recording, Strin
 }
 
 /// Parse `FREQ_HZ:WIDTH_HZ:MODE`.
-/// A 4, 6 or 8 character Maidenhead locator, normalized, or `None`.
-fn locator(text: &str) -> Option<String> {
-    let b = text.as_bytes();
-    if !matches!(b.len(), 4 | 6 | 8) {
-        return None;
-    }
-    let ok = b.iter().enumerate().all(|(i, &c)| match i {
-        0 | 1 => (b'A'..=b'R').contains(&c.to_ascii_uppercase()),
-        2 | 3 | 6 | 7 => c.is_ascii_digit(),
-        _ => (b'A'..=b'X').contains(&c.to_ascii_uppercase()),
-    });
-    ok.then(|| {
-        text.char_indices()
-            .map(|(i, c)| {
-                if (4..6).contains(&i) {
-                    c.to_ascii_lowercase()
-                } else {
-                    c.to_ascii_uppercase()
-                }
-            })
-            .collect()
-    })
-}
-
 fn memory(arg: &str, index: usize) -> Result<(Memory, Option<String>), String> {
     let invalid = || format!("invalid memory {arg}: expected FREQ_HZ:WIDTH_HZ:MODE[:GRID]");
     let mut parts = arg.split(':');
@@ -160,6 +146,124 @@ fn mode_name(demod: Demod) -> &'static str {
     }
 }
 
+fn read_bank(file: &str) -> Result<Bank, String> {
+    let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
+    Bank::parse(&text).map_err(|err| format!("{file}: {err}"))
+}
+
+/// Write a new file and never replace one.
+fn write_new(file: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    std::fs::File::create_new(file)
+        .and_then(|mut f| f.write_all(text.as_bytes()))
+        .map_err(|err| format!("{file}: {err}"))
+}
+
+/// Keep and exchange memory banks.
+fn memories(args: &[String]) -> Result<(), String> {
+    let (positional, flags) = split_flags(args, &["--find", "--group"], &["--lockout"])?;
+    let words: Vec<&str> = positional.iter().map(|s| s.as_str()).collect();
+    let flag = |name: &str| flags.iter().rev().find(|(f, _)| *f == name);
+    let group = flag("--group").and_then(|(_, v)| *v);
+    let allowed: &[&str] = match words.first() {
+        Some(&"list") => &["--find", "--group"],
+        Some(&"add") => &["--group", "--lockout"],
+        _ => &[],
+    };
+    if let Some((name, _)) = flags.iter().find(|(f, _)| !allowed.contains(f)) {
+        return Err(format!("{name} does not apply here\n{USAGE}"));
+    }
+    match words[..] {
+        ["list", _, ..] => {
+            let find = flag("--find").and_then(|(_, v)| *v).unwrap_or("");
+            let mut lines = Vec::new();
+            for file in &words[1..] {
+                let bank = read_bank(file)?;
+                for m in bank
+                    .find(find)
+                    .filter(|m| group.is_none_or(|g| g == m.group))
+                {
+                    let c = &m.memory.config;
+                    let mut line = format!(
+                        "{} | {} Hz {} {} Hz",
+                        m.memory.label,
+                        c.dial_hz,
+                        mode_name(c.demod),
+                        c.bandwidth_hz
+                    );
+                    if !m.group.is_empty() {
+                        line += &format!(" | group {}", m.group);
+                    }
+                    if let Some(grid) = &m.grid {
+                        line += &format!(" | {grid}");
+                    }
+                    if m.memory.lockout {
+                        line += " | locked out";
+                    }
+                    lines.push(line);
+                }
+            }
+            lines.push(format!(
+                "{} {}",
+                lines.len(),
+                if lines.len() == 1 {
+                    "memory"
+                } else {
+                    "memories"
+                }
+            ));
+            println!("{}", lines.join("\n"));
+        }
+        ["add", file, label, spec] => {
+            let mut bank = if std::path::Path::new(file).exists() {
+                read_bank(file)?
+            } else {
+                Bank::new()
+            };
+            let (mut memory, grid) = memory(spec, 0)?;
+            label.trim().clone_into(&mut memory.label);
+            memory.lockout = flag("--lockout").is_some();
+            bank.add(BankMemory {
+                memory,
+                grid,
+                group: group.unwrap_or("").trim().to_owned(),
+            })?;
+            // Replace the file in one step, so a failure keeps the old one.
+            let partial = format!("{file}.partial");
+            write_new(&partial, &bank.to_csv())?;
+            std::fs::rename(&partial, file).map_err(|err| {
+                let _ = std::fs::remove_file(&partial);
+                format!("{file}: {err}")
+            })?;
+            println!(
+                "added {} | {} in {file}",
+                label.trim(),
+                bank.memories().len()
+            );
+        }
+        ["import", chirp, file] => {
+            let text = std::fs::read_to_string(chirp).map_err(|err| format!("{chirp}: {err}"))?;
+            let (bank, left_out) =
+                Bank::from_chirp(&text).map_err(|err| format!("{chirp}: {err}"))?;
+            write_new(file, &bank.to_csv())?;
+            println!("imported {} to {file}", bank.memories().len());
+            for row in left_out {
+                println!("left out {row}");
+            }
+        }
+        ["export", file, chirp] => {
+            let bank = read_bank(file)?;
+            write_new(chirp, &bank.to_chirp())?;
+            println!(
+                "exported {} to {chirp} | transmit off, without widths, grids or groups",
+                bank.memories().len()
+            );
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
 /// Scan a recording's memories and print what the scanner did.
 fn scan(meta: &str, args: &[String]) -> Result<(), String> {
     let mut config = ScanConfig::default();
@@ -168,6 +272,8 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
     let mut grids = Vec::new();
     let mut publish = None;
     let mut tunes_shown = false;
+    let mut banks = Vec::new();
+    let mut group: Option<String> = None;
     let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
         if arg == "--publish" {
@@ -192,6 +298,15 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
             publish = Some(addr);
             continue;
         }
+        if arg == "--bank" || arg == "--group" {
+            let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
+            if arg == "--group" {
+                group = Some(value.clone());
+            } else {
+                banks.push(value.clone());
+            }
+            continue;
+        }
         let mut seconds = |what: &str| -> Result<f64, String> {
             iter.next()
                 .and_then(|v| v.parse::<f64>().ok())
@@ -211,6 +326,17 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
             }
             other if data.is_none() && memories.is_empty() => data = Some(other.to_owned()),
             _ => return Err(USAGE.into()),
+        }
+    }
+    if group.is_some() && banks.is_empty() {
+        return Err("--group needs --bank".into());
+    }
+    for file in &banks {
+        for m in read_bank(file)?.memories() {
+            if group.as_ref().is_none_or(|g| *g == m.group) {
+                memories.push(m.memory.clone());
+                grids.push(m.grid.clone());
+            }
         }
     }
     if memories.is_empty() {

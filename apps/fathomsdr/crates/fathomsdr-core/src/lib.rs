@@ -7,6 +7,7 @@
 //! Everything here is receive-only. Nothing opens a device or sends a
 //! command to one.
 
+mod bank;
 mod fanout;
 mod listen;
 mod negotiate;
@@ -20,6 +21,7 @@ mod stream;
 mod wav;
 mod writer;
 
+pub use bank::{locator, Bank, BankError, BankMemory};
 pub use fanout::{Delivery, Fanout, Subscriber};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
 pub use negotiate::{

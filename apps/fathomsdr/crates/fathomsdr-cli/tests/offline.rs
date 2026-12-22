@@ -341,3 +341,104 @@ fn pipe_writes_the_audio_file_samples_to_stdout() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn cli(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+const MEMORIES: &str = "Evening net | 7106000 Hz AM 3000 Hz | group Nets | FN31
+Calling | 7098000 Hz LSB 2700 Hz | group Nets
+Beacon | 7101500 Hz CW 500 Hz | group Beacons | locked out
+3 memories";
+
+const BANK_SCAN: &str =
+    "24000 samples/s | 2 memories | dwell 0.15 s | hang 0.5 s | open 8.0 dB, close 5.0 dB
+0.683 s | open Evening net 7106000 Hz AM 3000 Hz | SNR 18.8 dB
+1.223 s | close Evening net
+end 2.000 s | 7 tunes | 0.54 s of audio";
+
+#[test]
+fn documented_memory_bank() {
+    let bank = example("memories.csv");
+    let text = |args: &[&str]| {
+        let output = cli(args);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(text(&["memories", "list", &bank]), MEMORIES);
+    assert!(text(&["memories", "list", &bank, "--find", "7106500"]).ends_with("1 memory"));
+    let recording = example("scan-net.sigmf-meta");
+    let scan = [
+        "scan", &recording, "--bank", &bank, "--group", "Nets", "--hang", "0.5",
+    ];
+    assert_eq!(text(&scan), BANK_SCAN);
+}
+
+#[test]
+fn memories_are_added_exchanged_and_never_half_written() {
+    let dir = scratch("memories");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let (bank, chirp, back) = (path("bank.csv"), path("chirp.csv"), path("back.csv"));
+    let add = |label: &str, spec: &str| {
+        cli(&[
+            "memories",
+            "add",
+            &bank,
+            label,
+            spec,
+            "--group",
+            "Home, net",
+        ])
+    };
+    assert!(add("One", "7106000:3000:am:FN31").status.success());
+    assert!(add("Two", "7030000:500:cw").status.success());
+    let saved = std::fs::read(&bank).unwrap();
+    for refused in [
+        add("One", "7100000:3000:am"),
+        add("Three", "7100000:3000:dv"),
+    ] {
+        assert_eq!(refused.status.code(), Some(2));
+    }
+    assert_eq!(std::fs::read(&bank).unwrap(), saved);
+    assert!(cli(&["memories", "export", &bank, &chirp]).status.success());
+    // An export never replaces a file.
+    assert_eq!(
+        cli(&["memories", "export", &bank, &chirp]).status.code(),
+        Some(2)
+    );
+    assert!(cli(&["memories", "import", &chirp, &back]).status.success());
+    let list = String::from_utf8(cli(&["memories", "list", &back]).stdout).unwrap();
+    assert!(
+        list.contains("One | 7106000 Hz AM") && list.contains("Two | 7030000 Hz CW"),
+        "{list}"
+    );
+    std::fs::write(
+        &bank,
+        "label,frequency_hz,width_hz,mode\nA,1,1,am\nB,x,1,am\n",
+    )
+    .unwrap();
+    let broken = cli(&["memories", "list", &bank]);
+    assert_eq!(broken.status.code(), Some(2));
+    assert!(broken.stdout.is_empty());
+    assert!(String::from_utf8(broken.stderr)
+        .unwrap()
+        .contains("line 3: invalid frequency_hz x"));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+    for bad in [
+        &["memories", "list", &bank, "--lockout"][..],
+        &["memories", "add", &bank, "One"],
+        &[
+            "scan",
+            &example("scan-net.sigmf-meta"),
+            "7100000:3000:am",
+            "--group",
+            "Nets",
+        ],
+    ] {
+        assert_eq!(cli(bad).status.code(), Some(2), "{bad:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -77,6 +77,12 @@ A new capture centre or a gap restarts the floor and the current memory, and clo
 
 `fathomsdr scan` runs the scanner over a SigMF recording and prints the events. `examples/scan-net` is its synthetic test recording, and the core test `the_scan_example_is_reproducible` rebuilds it from a description, to within one 8-bit step. Set `FATHOMSDR_WRITE_EXAMPLES=1` to rewrite it.
 
+## Memory banks
+
+A `Bank` is a CSV file whose first row names its columns, in any order. `label`, `frequency_hz`, `width_hz` and `mode` (`am`, `fm`, `usb`, `lsb`, `cw`) are required. `deviation_hz` (FM, default a fifth of the width), `pitch_hz` (CW, default 600), `grid`, `group` and `lockout` (`yes` or `no`) are optional. Fields holding a comma or quote are quoted, with quotes doubled. A label is unique within its group. An unknown column, wrong field count or invalid value refuses the whole file and names the line. Writing a bank and reading it back gives the same bank.
+
+CHIRP lists map `FM`, `NFM` and `WFM` to 5, 2.5 and 75 kHz deviation with 16, 11 and 200 kHz widths, `AM` to 8 kHz, `USB` and `LSB` to 2.7 kHz and `CW` to 500 Hz. `Skip` `S` is a lockout. Tones, offsets and transmit settings are ignored on import. Exports set `Duplex` to `off`, which CHIRP defines as transmit disabled. The mapping follows CHIRP's published column descriptions and used none of its code.
+
 ## Audio recordings
 
 `Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.
