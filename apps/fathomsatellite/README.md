@@ -191,6 +191,10 @@ npm run preview      # http://127.0.0.1:43121, this computer only
 
 Open a file of TLE text or OMM JSON and enter your grid. The page keeps both in the browser on this device. It downloads nothing, and the built page is not allowed to connect anywhere else. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map. While the page is open it says when a pass is 5 minutes away, when it starts and when it ends.
 
+The timeline above the map shows the next 24 hours. A taller bar means a higher peak, and passes that overlap are on separate rows. The selected pass has a countdown, its elevation over time, the age of its elements, and the satellite's range, speed and heading. Enter a downlink in MHz to see where you would hear it now. It is kept for each satellite.
+
+**Calendar** saves the coming passes in the list as an `.ics` file. Set how early to be reminded and how high a pass must peak to remind you. The file does not hold your location. Predictions drift as elements age, so save a new file after you open newer elements. Its times move a little, so remove the older events first.
+
 It shows predictions only and never tunes or points anything. There is no installer yet.
 
 ## Verify

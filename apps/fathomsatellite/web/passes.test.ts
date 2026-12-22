@@ -9,10 +9,10 @@ const pass = (over: Partial<Pass> = {}): Pass => ({
 })
 
 test("settings survive a round trip and bad ones fall back", () => {
-  const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true }
+  const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true, downlinks: { 25544: 145_800_000 }, remindMin: 5 }
   assert.deepEqual(parseSettings(JSON.stringify(mine)), mine)
   for (const bad of [null, "", "nonsense", "[]", "null", "7"]) assert.deepEqual(parseSettings(bad), DEFAULTS)
-  const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1}')
+  const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1,"downlinks":{"1":5,"x":145800000,"2":"3"},"remindMin":999}')
   assert.deepEqual(odd, { ...DEFAULTS, favourites: [1] })
 })
 
@@ -67,7 +67,7 @@ test("the sky chart has north up and the zenith in the middle", () => {
 })
 
 test("map items are marked as predictions", () => {
-  const at = { utc: 1200, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8 }
+  const at = { utc: 1200, azimuth: 1, elevation: 2, rangeKm: 3, rangeRateKmS: 4, altitudeKm: 5, lat: 6, lon: 7, footprintKm: 8, speedKmS: 9, heading: 10, groundKm: 11 }
   const items = mapItems(pass(), [{ id: 25544, name: "ISS (ZARYA)", at }])
   assert.equal(items.length, 2)
   assert.ok(items.every(i => i.predicted && i.layer === "satellite"))

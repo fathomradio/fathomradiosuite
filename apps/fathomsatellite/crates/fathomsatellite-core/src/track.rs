@@ -9,7 +9,7 @@
 use std::fmt;
 
 use crate::elements::ContentDigest;
-use crate::predict::{PassEnd, PassStart, PredictedPass, Predictor, PropagationError};
+use crate::predict::{PassEnd, PassStart, PredictedPass, Predictor, PropagationError, State};
 
 /// WGS84 semi-major axis, km.
 const WGS84_A_KM: f64 = 6378.137;
@@ -94,6 +94,36 @@ pub fn geodetic(ecef_km: [f64; 3]) -> (GroundPoint, f64) {
         },
         height,
     )
+}
+
+/// Distance over the ground between two points on a sphere of the mean Earth
+/// radius, km.
+pub fn ground_distance_km(a: GroundPoint, b: GroundPoint) -> f64 {
+    let (la, lb) = (a.latitude_deg.to_radians(), b.latitude_deg.to_radians());
+    let half_lat = (lb - la) / 2.0;
+    let half_lon = (b.longitude_deg - a.longitude_deg).to_radians() / 2.0;
+    let h = half_lat.sin().powi(2) + la.cos() * lb.cos() * half_lon.sin().powi(2);
+    2.0 * MEAN_EARTH_RADIUS_KM * h.sqrt().min(1.0).asin()
+}
+
+impl State {
+    /// Speed along the orbit, km/s, before the Earth's rotation is taken off.
+    pub fn speed_km_s(&self) -> f64 {
+        let [x, y, z] = self.teme_km_s;
+        x.hypot(y).hypot(z)
+    }
+
+    /// Direction in which the point below the satellite moves, degrees
+    /// clockwise from true north, 0 to <360.
+    pub fn heading_deg(&self) -> f64 {
+        let ground = geodetic(self.ecef_km).0;
+        let (sl, cl) = ground.latitude_deg.to_radians().sin_cos();
+        let (so, co) = ground.longitude_deg.to_radians().sin_cos();
+        let [x, y, z] = self.ecef_km_s;
+        let east = -so * x + co * y;
+        let north = -sl * co * x - sl * so * y + cl * z;
+        east.atan2(north).to_degrees().rem_euclid(360.0)
+    }
 }
 
 impl Predictor {

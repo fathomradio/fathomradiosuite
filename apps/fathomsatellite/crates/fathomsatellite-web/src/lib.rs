@@ -5,8 +5,9 @@
 //! equipment. Times are UTC Unix seconds.
 
 use fathomsatellite_core::{
-    import_omm_json, import_tle, ElementSet, Footprint, Observer, PassEnd, PassStart,
-    PredictedPass, Predictor, SearchOptions, SubPoint, Warning,
+    geodetic, ground_distance_km, import_omm_json, import_tle, look, ElementSet, Footprint,
+    GroundPoint, Observer, PassEnd, PassStart, PredictedPass, Predictor, SearchOptions, SubPoint,
+    Warning,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -125,8 +126,18 @@ impl Catalog {
     fn try_at(&self, id: f64, at: &[f64], utc: f64) -> Result<Value, String> {
         let observer = observer(at)?;
         let predictor = self.find(id)?;
-        let look = predictor.look(&observer, utc).map_err(|e| e.to_string())?;
-        let sub = below(predictor, utc)?;
+        let state = predictor.state(utc).map_err(|e| e.to_string())?;
+        let look = look(&observer, state.ecef_km, state.ecef_km_s);
+        let (ground, altitude_km) = geodetic(state.ecef_km);
+        let sub = SubPoint {
+            utc,
+            ground,
+            altitude_km,
+        };
+        let home = GroundPoint {
+            latitude_deg: observer.latitude_deg,
+            longitude_deg: observer.longitude_deg,
+        };
         Ok(json!({
             "utc": utc,
             "azimuth": look.azimuth_deg,
@@ -134,6 +145,9 @@ impl Catalog {
             "rangeKm": look.range_km,
             "rangeRateKmS": look.range_rate_km_s,
             "altitudeKm": sub.altitude_km,
+            "speedKmS": state.speed_km_s(),
+            "heading": state.heading_deg(),
+            "groundKm": ground_distance_km(home, ground),
             "lat": sub.ground.latitude_deg,
             "lon": sub.ground.longitude_deg,
             "footprintKm": Footprint::new(&sub, 0.0, 8).radius_km,
@@ -245,6 +259,10 @@ mod tests {
         assert_eq!(now["elevation"], pass["peakElevation"]);
         assert_eq!(now["lat"], pass["peakLat"]);
         assert_eq!(now["footprintKm"], pass["footprintKm"]);
+        // Inside its coverage, moving north-east at the speed of a low orbit.
+        assert!(now["groundKm"].as_f64().unwrap() < now["footprintKm"].as_f64().unwrap());
+        assert!((40.0..80.0).contains(&now["heading"].as_f64().unwrap()));
+        assert!((now["speedKmS"].as_f64().unwrap() - 7.7).abs() < 0.1);
     }
 
     #[test]

@@ -31,9 +31,9 @@ pub use route::{
     plan_route, Axis, Mode, Rotator, Route, RouteError, RouteIssue, RoutePoint, SkyPoint,
 };
 pub use track::{
-    geodetic, split_at_antimeridian, wrap_longitude, Alert, AlertBook, AlertKind, AlertPlan,
-    Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS, MEAN_EARTH_RADIUS_KM,
-    SAME_PASS_S,
+    geodetic, ground_distance_km, split_at_antimeridian, wrap_longitude, Alert, AlertBook,
+    AlertKind, AlertPlan, Footprint, GroundPoint, SubPoint, TrackError, MAX_TRACK_POINTS,
+    MEAN_EARTH_RADIUS_KM, SAME_PASS_S,
 };
 pub use tracking::{
     Approval, ArmError, Conditions, Lease, Limits, ReceiveTracker, Request, StopReason, TrackPhase,

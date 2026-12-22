@@ -2,12 +2,14 @@ import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId,
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
+import { calendar } from "./calendar.ts"
 import {
-  clock, compass, describePass, findPass, mapItems, MAX_SEARCHED, notice, parseSettings, passKey, span, upcoming,
+  clock, compass, describePass, findPass, heardHz, mapItems, MAX_HZ, MAX_SEARCHED, MIN_HZ, notice, parseSettings, passKey, span, step, upcoming,
   type Pass, type Settings,
 } from "./passes.ts"
 import { Catalog, contents, positionAt, search, type Found, type Observer } from "./search.ts"
 import { SkyChart } from "./SkyChart.tsx"
+import { ElevationChart, Timeline } from "./Timeline.tsx"
 
 const SETTINGS = "fathomsatellite.settings"
 const ELEMENTS = "fathomsatellite.elements"
@@ -32,6 +34,17 @@ const savedElements = (): Elements | null => {
   } catch { return null }
 }
 const deviceNow = () => Math.floor(Date.now() / 1000)
+
+/** Hours, minutes and seconds left. */
+const countdown = (seconds: number) => {
+  const s = Math.max(0, Math.round(seconds))
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, "0")).join(":")
+}
+const age = (seconds: number) => {
+  const days = Math.abs(seconds) / 86400
+  return `${days.toFixed(1)} days ${seconds < 0 ? "ahead of this time" : "old"}`
+}
+const shift = (hz: number) => `${hz < 0 ? "−" : "+"}${(Math.abs(hz) / 1000).toFixed(2)} kHz`
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="flex flex-col gap-1 text-xs text-muted">{label}{children}</label>
@@ -138,6 +151,22 @@ export function App() {
     setFrom(null)
     setSettings(parseSettings(stored(SETTINGS)))
   }
+  const saveCalendar = () => {
+    const text = calendar(passes, new Map(satellites.map(s => [s.id, s.epoch])), { leadMin: settings.remindMin, minPeak: settings.remindPeak }, now)
+    const url = URL.createObjectURL(new Blob([text], { type: "text/calendar" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `passes-${clock(now, false).slice(0, 10)}.ics`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+  const epoch = satellites.find(s => s.id === selected?.satellite)?.epoch
+  const downlink = selected && settings.downlinks[selected.satellite]
+  const setDownlink = (id: number, mhz: string) => {
+    const { [id]: _, ...rest } = settings.downlinks
+    const hz = Math.round(Number(mhz) * 1e6)
+    set({ downlinks: hz >= MIN_HZ && hz <= MAX_HZ ? { ...rest, [id]: hz } : rest })
+  }
   const onKey = (e: KeyboardEvent) => {
     const to = nextIndex(passes.findIndex(p => p === selected), e.key, passes.length)
     if (to === undefined) return
@@ -151,7 +180,7 @@ export function App() {
   const toggle = (id: number) => set({
     favourites: settings.favourites.includes(id) ? settings.favourites.filter(f => f !== id) : [...settings.favourites, id],
   })
-  const number = (key: "heightM" | "maskDeg" | "hours" | "minPeak", low: number, high: number) => (
+  const number = (key: "heightM" | "maskDeg" | "hours" | "minPeak" | "remindMin" | "remindPeak", low: number, high: number) => (
     <input type="number" className={`${FIELD} w-20`} min={low} max={high} value={settings[key]}
       onChange={e => {
         const v = e.target.valueAsNumber
@@ -248,6 +277,15 @@ export function App() {
                 </label>
               ))}
             </details>
+            <details className="text-sm">
+              <summary>Calendar</summary>
+              <div className="flex flex-wrap items-end gap-2 py-1">
+                <Field label="Remind, min before">{number("remindMin", 0, 120)}</Field>
+                <Field label="If the peak is over, °">{number("remindPeak", 0, 90)}</Field>
+                <Button size="sm" variant="outline" disabled={!passes.some(p => p.start > now)} onClick={saveCalendar}>Save {passes.filter(p => p.start > now && !p.upAtStart).length} passes</Button>
+              </div>
+              <p className="text-xs text-muted">Saves the coming passes in this list as an .ics file. It does not hold your location.</p>
+            </details>
             {[["Skipped records", problems], ["Warnings", found?.warnings ?? []]].map(([title, lines]) => (lines as string[]).length > 0 && (
               <details key={title as string} open={(lines as string[]).length <= 3} className="max-h-40 overflow-y-auto text-sm">
                 <summary>{title} ({(lines as string[]).length})</summary>
@@ -257,6 +295,7 @@ export function App() {
           </section>
 
           <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
+            <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} onSelect={setChosen} />
             <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
               utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId.startsWith("pass:"))?.key} label="Satellite ground track and coverage"
               onSelect={row => {
@@ -270,14 +309,21 @@ export function App() {
           <section aria-label="Selected pass" className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
             {selected ? (
               <>
-                <h2 className="font-medium">{selected.name}</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <Button size="sm" variant="ghost" aria-label="Previous satellite" onClick={() => setChosen(step(passes, selected, -1) ?? null)}>‹</Button>
+                  <h2 className="min-w-0 truncate font-medium">{selected.name}</h2>
+                  <Button size="sm" variant="ghost" aria-label="Next satellite" onClick={() => setChosen(step(passes, selected, 1) ?? null)}>›</Button>
+                </div>
                 <SkyChart pass={selected} now={live} local={local} />
+                <ElevationChart pass={selected} now={now} local={local} />
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                   {([
                     [selected.upAtStart ? "Up since before" : "Rises", `${clock(selected.start, local)}, ${Math.round(selected.startAzimuth)}° ${compass(selected.startAzimuth)}`],
                     ["Peaks", `${clock(selected.peak, local)}, ${Math.round(selected.peakAzimuth)}° ${compass(selected.peakAzimuth)}, ${selected.peakElevation.toFixed(1)}° high`],
                     [selected.upAtEnd ? "Still up at" : "Sets", `${clock(selected.end, local)}, ${Math.round(selected.endAzimuth)}° ${compass(selected.endAzimuth)}`],
                     ["Length", span(selected.end - selected.start)],
+                    [selected.start > now ? "Rises in" : "Sets in", countdown((selected.start > now ? selected.start : selected.end) - now)],
+                    ...(epoch === undefined ? [] : [["Elements", age(now - epoch)]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 {live && (
@@ -288,10 +334,21 @@ export function App() {
                         ["Azimuth", `${live.azimuth.toFixed(1)}° ${compass(live.azimuth)}`],
                         ["Elevation", `${live.elevation.toFixed(1)}°${live.elevation < 0 ? ", below the horizon" : ""}`],
                         ["Range", `${Math.round(live.rangeKm)} km, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${Math.abs(live.rangeRateKmS).toFixed(2)} km/s`],
+                        ["Over ground", `${Math.round(live.groundKm)} km to the point below it`],
                         ["Altitude", `${Math.round(live.altitudeKm)} km`],
+                        ["Speed", `${live.speedKmS.toFixed(2)} km/s, heading ${Math.round(live.heading)}° ${compass(live.heading)}`],
                         ["Coverage", `${Math.round(live.footprintKm)} km around the point below it`],
                       ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                     </dl>
+                    <div className="flex flex-wrap items-end gap-3 text-sm">
+                      <Field label="Downlink, MHz">
+                        <input key={selected.satellite} type="number" step="any" className={`${FIELD} w-32 font-mono`} defaultValue={downlink ? downlink / 1e6 : ""}
+                          onChange={e => setDownlink(selected.satellite, e.target.value)} />
+                      </Field>
+                      {downlink && (
+                        <p className="pb-1">Heard at <span className="font-mono">{(heardHz(downlink, live.rangeRateKmS) / 1e6).toFixed(6)}</span> MHz, {shift(heardHz(downlink, live.rangeRateKmS) - downlink)}</p>
+                      )}
+                    </div>
                   </>
                 )}
                 <p className="text-xs text-muted">Predictions only. Nothing here tunes a radio or turns an antenna. Times are no better than this device's clock and the age of the elements.</p>

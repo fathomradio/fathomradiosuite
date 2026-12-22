@@ -3,9 +3,9 @@
 //! FN31. The polar orbits are synthetic OMM records.
 
 use fathomsatellite_core::{
-    geodetic, import_omm_json, import_tle, split_at_antimeridian, wrap_longitude, AlertBook,
-    AlertKind, Footprint, GroundPoint, Look, Observer, PassEnd, PassStart, PredictedPass,
-    Predictor, SearchOptions, SubPoint, TrackError, MEAN_EARTH_RADIUS_KM,
+    geodetic, ground_distance_km, import_omm_json, import_tle, split_at_antimeridian,
+    wrap_longitude, AlertBook, AlertKind, Footprint, GroundPoint, Look, Observer, PassEnd,
+    PassStart, PredictedPass, Predictor, SearchOptions, SubPoint, TrackError, MEAN_EARTH_RADIUS_KM,
 };
 
 const ISS_2008: &str = "ISS (ZARYA)
@@ -358,4 +358,42 @@ fn alerts_come_from_a_real_search() {
         .plan("home", 25544, digest, T0, T0 + 86_400.0, &search.passes)
         .added
         .is_empty());
+}
+
+#[test]
+fn heading_and_speed_agree_with_the_track_itself() {
+    let quarter = ground_distance_km(
+        GroundPoint {
+            latitude_deg: 90.0,
+            longitude_deg: 0.0,
+        },
+        GroundPoint {
+            latitude_deg: 0.0,
+            longitude_deg: 123.0,
+        },
+    );
+    assert!((quarter - MEAN_EARTH_RADIUS_KM * std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+    for sat in [predictor(ISS_2008), predictor(VANGUARD), polar(98.0)] {
+        let start = sat.set().epoch_unix();
+        for minute in 0..100 {
+            let utc = start + f64::from(minute) * 60.0;
+            let state = sat.state(utc).unwrap();
+            let track = sat.ground_track(utc - 1.0, utc + 1.0, 2.0).unwrap();
+            let (a, b) = (track[0].ground, track[1].ground);
+            // Course over the ground from the two points around it.
+            let north = (b.latitude_deg - a.latitude_deg).to_radians();
+            let east = wrap_longitude(b.longitude_deg - a.longitude_deg).to_radians()
+                * geodetic(state.ecef_km).0.latitude_deg.to_radians().cos();
+            let course = east.atan2(north).to_degrees();
+            let off = wrap_longitude(state.heading_deg() - course).abs();
+            assert!(off < 0.5, "{utc}: {} and {course}", state.heading_deg());
+            // The speed is the change of the inertial position.
+            let (p, q) = (
+                sat.state(utc - 0.5).unwrap().teme_km,
+                sat.state(utc + 0.5).unwrap().teme_km,
+            );
+            let moved = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+            assert!((moved - state.speed_km_s()).abs() < 0.01, "{utc}");
+        }
+    }
 }

@@ -14,9 +14,9 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Tracking and shared passes
 
-- [ ] **S004** Select previous or next spacecraft and show rise, set, countdown, maximum elevation, azimuth, range, range rate, ground distance, altitude, velocity, heading, footprint and Doppler.
-- [ ] **S005** Provide sky, elevation-profile, horizon and Earth views, configurable panel visibility, selected and hovered footprints, time-directed ground tracks, line style, color and opacity.
-- [ ] **S006** Plot a 24-hour timeline with elevation-scaled bars, visible passes, acquisition and loss azimuths, duration, overlap and click selection. Export calendars with thresholded reminders.
+- [ ] **S004** Select previous or next spacecraft and show rise, set, countdown, maximum elevation, azimuth, range, range rate, ground distance, altitude, velocity, heading, footprint and Doppler. Progress: the app view steps between the satellites that have a pass and shows all of these, with Doppler for a downlink the operator enters. Open: a satellite without a coming pass.
+- [ ] **S005** Provide sky, elevation-profile, horizon and Earth views, configurable panel visibility, selected and hovered footprints, time-directed ground tracks, line style, color and opacity. Progress: the app view has the sky chart, elevation through the pass, and the map with coverage and ground track. Open: a horizon view, panel choices, hovered footprints and line styles.
+- [ ] **S006** Plot a 24-hour timeline with elevation-scaled bars, visible passes, acquisition and loss azimuths, duration, overlap and click selection. Export calendars with thresholded reminders. Progress: a timeline of the next 24 hours has bars as tall as the peak, on separate rows where passes overlap, with directions and length on hover. Coming passes can be saved as an iCalendar file that reminds only for high ones. Open: passes visible to the eye, and a check in calendar programs.
 - [ ] **S007** Announce upcoming passes, mutual windows and rise direction by text or speech. Set lead time, minimum peak elevation, mute and editable name, time, angle and direction templates.
 - [ ] **S008** Manage active sked partners with call, locator, height, minimum elevation and notes. Copy own details and paste multiple lines with unit conversion and update-by-call.
 - [ ] **S009** Compute simultaneous visibility, enforce both elevation limits and minimum shared duration, flag impossible pairings and show shared windows on map, timeline and panel.
