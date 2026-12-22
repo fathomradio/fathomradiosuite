@@ -958,6 +958,7 @@ version = "0.1.0"
 dependencies = [
  "fathom-pairing",
  "fathomlogger-core",
+ "ring",
  "serde",
  "serde_json",
 ]

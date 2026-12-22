@@ -52,7 +52,14 @@ become two contacts when they fall in the shared time, so import on one.
 
 ## Share over a private network
 
-One computer coordinates. The others join it once with a code, and from then
+There are two ways, and every computer of a log uses the same one.
+
+| Way | Choose it when |
+|---|---|
+| Through a coordinator | One computer stays on the whole time. Only that one listens on the network and lets others in |
+| Every computer with every other | Any of them may be off or leave. Every one listens, and any operator can let a computer in or take one out |
+
+Through a coordinator, one computer coordinates. The others join it once with a code, and from then
 on compare their logs with it every 5 seconds and right after a contact is
 logged or changed. Every contact is saved on the computer that made it first.
 The coordinator only passes copies on, so logging never waits for it and goes
@@ -87,6 +94,36 @@ The activation key comes over the encrypted connection, so no key file has to
 be carried around. Later starts connect again by themselves, and only to the
 same certificate.
 
+### Every computer with every other
+
+There is no coordinator here. Each computer listens at its own private address
+and calls every other one.
+
+1. On the first computer choose the activation key, then **Network: every
+   computer with every other**. Name it, pick the address to listen at and turn
+   on **Share this log**.
+2. On that computer, or later on any other that takes part, choose **Add a
+   computer…**.
+3. On the new computer choose the same way, name it and pick its own address.
+   Type the address of the one that shows the code, choose **Find**, compare the
+   fingerprint, type the code and choose **They match, join**.
+4. The operator who showed the code chooses **Accept**. That one yes counts for
+   all: the others let the new computer in by themselves within seconds.
+
+**Remove** works the same way. Any operator can take a computer out, and it is
+out everywhere as soon as each of the others hears of it. One that is off hears
+of it when it is back. The removed computer needs a new code to return.
+**Leave this log** tells the others the same, if sharing is on at that moment.
+
+If one computer gets another address, turn sharing off, pick the new address and
+turn it on. It tells the others. If all of them moved, for example to another
+network, none knows where the others are. Join again with a code: each is
+recognized as the same computer.
+
+Two computers that cannot reach each other still get each other's contacts
+through a third. They then show each other as not heard from, and the logs are
+not called the same.
+
 ### What it shows
 
 | Shown | Means |
@@ -97,7 +134,8 @@ same certificate.
 | 2 contacts behind | That computer did not have these when it last compared |
 
 The coordinator lists every computer that joined and when it was last heard
-from, and the others see the same list. A computer that is gone for good keeps
+from, and the others see the same list. Without a coordinator, each computer
+shows whom it heard from itself. A computer that is gone for good keeps
 the logs from being called the same until you remove it. One that never joined
 cannot be shown.
 
@@ -119,12 +157,17 @@ A contact that one side refuses is named and does not hold up the others.
 - **Remove** ends a computer's connection at once. It keeps the contacts and the
   activation key it has. If it must not read a shared folder either, make a new
   key.
+- Without a coordinator, any operator can also let computers in, and take them
+  out, for everyone. A computer that you take out may have let in others before:
+  look through the list afterwards. Each computer signs its own entry in the
+  list, so none can change another's, and each two of them have a key of their
+  own.
 - Each activation key has its own list of computers. A coordinator started with
   another key knows none of them.
-- The connection uses TLS 1.3 with a certificate the coordinator makes itself.
+- The connection uses TLS 1.3 with a certificate that each listening computer makes itself.
   Computers and certificate are kept beside the log in `LOG.live`, readable
   only by you. Join codes are not saved.
-- When the coordinator loses its address, sharing closes and stays closed until
+- When a computer that listens loses its address, sharing closes and stays closed until
   you turn it off and on: the same address on another network may belong to
   strangers. The others keep logging and connect again afterwards.
 

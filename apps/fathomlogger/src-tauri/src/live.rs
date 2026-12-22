@@ -1,24 +1,35 @@
 //! Sharing the log over a private network while the window is open: as the
-//! coordinator, or as a computer that joined one. Off until the operator
-//! turns it on. The exchange itself is in `fathomlogger-live`.
+//! coordinator, as a computer that joined one, or directly with every other.
+//! Off until the operator turns it on. The exchange itself is in `fathomlogger-live`.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fathomlogger_core::{FieldHolding, FieldTaken};
-use fathomlogger_live::{Host, HostSetup, Log, Member, Since, View, DEFAULT_PORT};
+use fathomlogger_live::{Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, View, DEFAULT_PORT};
 use serde::Serialize;
 
 use crate::desk::{activation_key, share_start, Desk};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Way {
+    /// Coordinate.
+    Lead,
+    /// Go on with the coordinator that was joined.
+    Join,
+    /// Exchange with every other computer.
+    Direct,
+}
 
 /// What the page keeps. Codes, keys and accepted computers stay out of it.
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
-    /// Coordinate, or go on with the log that was joined.
-    pub lead: bool,
-    /// The activation key's file. Only the coordinator chooses one.
+    pub way: Way,
+    /// The activation key's file. A computer that joined gets the key from
+    /// the others, and has none here.
     pub key_file: Option<PathBuf>,
     /// The private address to listen at.
     pub address: String,
@@ -27,12 +38,23 @@ pub struct Setup {
     pub since: String,
 }
 
+/// What a code is sent with.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Join {
+    pub address: String,
+    pub fingerprint: String,
+    pub code: String,
+    pub label: String,
+    /// Not to a coordinator.
+    pub direct: bool,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveView {
     #[serde(flatten)]
     view: View,
-    /// The activation key that the coordinator sent, for the conflicts.
+    /// The activation key that another computer sent, for the conflicts.
     key_file: Option<PathBuf>,
 }
 
@@ -42,6 +64,7 @@ enum Running {
     Off,
     Lead(Host),
     Member(Member),
+    Direct(Mesh),
 }
 
 #[derive(Default)]
@@ -119,20 +142,32 @@ impl Live {
             desk: Arc::clone(desk),
             stored,
         });
-        *running = if setup.lead {
-            let file = setup.key_file.as_ref().ok_or("choose an activation key")?;
-            Running::Lead(Host::start(
+        let key = || -> Result<[u8; 32], String> {
+            activation_key(setup.key_file.as_ref().ok_or("choose an activation key")?)
+        };
+        let (dir, name) = (desk.live_folder(), setup.label.trim().to_string());
+        *running = match setup.way {
+            Way::Lead => Running::Lead(Host::start(
                 HostSetup {
                     listen: address(&setup.address)?,
-                    name: setup.label.trim().into(),
-                    activation: activation_key(file)?,
+                    name,
+                    activation: key()?,
                     since,
-                    dir: desk.live_folder(),
+                    dir,
                 },
                 log,
-            )?)
-        } else {
-            Running::Member(Member::start(&desk.live_folder(), since, log)?)
+            )?),
+            Way::Join => Running::Member(Member::start(&dir, since, log)?),
+            Way::Direct => Running::Direct(Mesh::start(
+                MeshSetup {
+                    listen: address(&setup.address)?,
+                    name,
+                    activation: setup.key_file.is_some().then(key).transpose()?,
+                    since,
+                    dir,
+                },
+                log,
+            )?),
         };
         Ok(())
     }
@@ -152,6 +187,10 @@ impl Live {
                 view: member.view(),
                 key_file: member.key_file(),
             }),
+            Running::Direct(mesh) => Some(LiveView {
+                view: mesh.view(),
+                key_file: mesh.key_file(),
+            }),
         }
     }
 
@@ -159,58 +198,68 @@ impl Live {
     pub fn nudge(&self) {
         // Never wait here: whoever holds the lock compares anyway.
         if let Ok(running) = self.0.try_lock() {
-            if let Running::Member(member) = &*running {
-                member.nudge();
+            match &*running {
+                Running::Member(member) => member.nudge(),
+                Running::Direct(mesh) => mesh.nudge(),
+                Running::Off | Running::Lead(_) => {}
             }
         }
     }
 
-    fn lead<T>(&self, act: impl FnOnce(&Host) -> Result<T, String>) -> Result<T, String> {
+    pub fn invite(&self, open: bool) -> Result<(), String> {
         match &*self.lock() {
-            Running::Lead(host) => act(host),
-            _ => Err("this computer does not coordinate now".into()),
+            Running::Lead(host) => host.invite(open),
+            Running::Direct(mesh) => mesh.invite(open),
+            _ => Err("this computer lets nobody in now".into()),
         }
     }
 
-    pub fn invite(&self, open: bool) -> Result<(), String> {
-        self.lead(|host| host.invite(open))
-    }
-
     pub fn decide(&self, id: &str, accept: bool) -> Result<(), String> {
-        self.lead(|host| {
-            let here = host.decide(id, accept);
-            here.then_some(())
-                .ok_or_else(|| "that computer no longer asks".into())
-        })
+        let here = match &*self.lock() {
+            Running::Lead(host) => host.decide(id, accept),
+            Running::Direct(mesh) => mesh.decide(id, accept),
+            _ => false,
+        };
+        here.then_some(())
+            .ok_or_else(|| "that computer no longer asks".into())
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
-        self.lead(|host| {
-            let here = host.remove(id);
-            here.then_some(())
-                .ok_or_else(|| "that computer is no longer in the log".into())
-        })
+        let here = match &*self.lock() {
+            Running::Lead(host) => host.remove(id),
+            Running::Direct(mesh) => mesh.remove(id),
+            _ => false,
+        };
+        here.then_some(())
+            .ok_or_else(|| "that computer is no longer in the log".into())
     }
 
     /// Send the code, after the operator compared the fingerprint.
-    pub fn join(
-        &self,
-        desk: &Desk,
-        at: &str,
-        fingerprint: &str,
-        code: &str,
-        label: &str,
-    ) -> Result<(), String> {
+    pub fn join(&self, desk: &Desk, join: &Join) -> Result<(), String> {
         let mut running = self.lock();
         *running = Running::Off;
-        fathomlogger_live::join(&desk.live_folder(), address(at)?, fingerprint, code, label)
+        let send = if join.direct {
+            Mesh::join
+        } else {
+            fathomlogger_live::join
+        };
+        send(
+            &desk.live_folder(),
+            address(&join.address)?,
+            &join.fingerprint,
+            &join.code,
+            &join.label,
+        )
     }
 
-    /// Leave the joined log. The contacts stay here.
-    pub fn leave(&self, desk: &Desk) -> Result<(), String> {
+    /// Leave the log. The contacts stay here.
+    pub fn leave(&self, desk: &Desk, direct: bool) -> Result<(), String> {
         let mut running = self.lock();
-        *running = Running::Off;
-        fathomlogger_live::leave(&desk.live_folder())
+        match (std::mem::take(&mut *running), direct) {
+            (Running::Direct(mesh), true) => mesh.leave(),
+            (_, true) => Mesh::forget(&desk.live_folder()),
+            (_, false) => fathomlogger_live::leave(&desk.live_folder()),
+        }
     }
 }
 
@@ -248,20 +297,33 @@ mod tests {
 
     #[test]
     fn two_windows_share_a_log_and_the_other_marks_follow() {
-        let dir = std::env::temp_dir().join(format!("fathomlogger-live-{}", std::process::id()));
+        for direct in [false, true] {
+            share(direct);
+        }
+    }
+
+    fn share(direct: bool) {
+        let name = format!("fathomlogger-live-{direct}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let key = dir.join("park.key");
         crate::share::new_key(&key).unwrap();
         let desk = |name: &str| Arc::new(Desk::open(&dir.join(name)).unwrap());
         let (a, b) = (desk("a.sqlite"), desk("b.sqlite"));
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let at = free.local_addr().unwrap().to_string();
-        drop(free);
+        let free = || {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            free.local_addr().unwrap().to_string()
+        };
+        let (at, other) = (free(), free());
         let setup = |lead: bool| Setup {
-            lead,
+            way: match (direct, lead) {
+                (true, _) => Way::Direct,
+                (false, true) => Way::Lead,
+                (false, false) => Way::Join,
+            },
             key_file: lead.then(|| key.clone()),
-            address: at.clone(),
+            address: if lead { &at } else { &other }.clone(),
             label: if lead { "Lead" } else { "Tent 2" }.into(),
             since: "2020-01-01T00:00".into(),
         };
@@ -275,7 +337,14 @@ mod tests {
         let print = look(&at).unwrap();
         lead.invite(true).unwrap();
         let code = lead.view().unwrap().view.invitation.unwrap().code;
-        tent.join(&b, &at, &print, &code, "Tent 2").unwrap();
+        let join = Join {
+            address: at.clone(),
+            fingerprint: print,
+            code,
+            label: "Tent 2".into(),
+            direct,
+        };
+        tent.join(&b, &join).unwrap();
         let stored = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&stored);
         tent.start(&b, &setup(false), move || {
@@ -312,7 +381,7 @@ mod tests {
 
         lead.stop();
         assert!(look(&at).is_err());
-        tent.leave(&b).unwrap();
+        tent.leave(&b, direct).unwrap();
         assert!(tent.start(&b, &setup(false), || {}).is_err());
         assert_eq!(b.search("K1ABC", 5).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);

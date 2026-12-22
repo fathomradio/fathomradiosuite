@@ -6,6 +6,7 @@ use fathom_pairing::secret::{from_hex, hex};
 use fathomlogger_core::FieldTaken;
 use serde::{Deserialize, Serialize};
 
+use crate::book::Roster;
 use crate::{Computer, Contacts};
 
 /// Both ends must speak the same. A later release that changes the meaning of
@@ -22,6 +23,9 @@ pub(crate) struct Join {
     pub protocol: u32,
     pub code: String,
     pub name: String,
+    /// To exchange with every laptop, not through a coordinator.
+    #[serde(default)]
+    pub direct: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -35,6 +39,15 @@ pub(crate) struct Welcome {
     /// The activation key in hexadecimal, once accepted.
     pub activation: Option<String>,
     pub lead: String,
+}
+
+/// Two laptops tell each other whom they know. Sent and answered alike.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Meet {
+    pub protocol: u32,
+    /// The laptop that says it.
+    pub id: String,
+    pub roster: Roster,
 }
 
 #[derive(Serialize, Deserialize)]

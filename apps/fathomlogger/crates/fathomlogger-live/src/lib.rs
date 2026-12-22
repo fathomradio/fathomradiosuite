@@ -1,9 +1,12 @@
 //! Live exchange of a club log on a private network.
 //!
-//! One computer is the coordinator: a [`Host`] listens at one private address.
-//! The others join it with a one-time code, each as a [`Member`]. Every
-//! contact is saved in the log of the computer that made it first. This only
-//! passes copies on, so logging never waits for it.
+//! There are two ways. Through a coordinator, one computer runs a [`Host`] that
+//! listens at one private address, and the others join it with a one-time code,
+//! each as a [`Member`]. Or each runs a [`Mesh`], which listens and calls every
+//! other one, and no computer is needed by the rest.
+//!
+//! Every contact is saved in the log of the computer that made it first. This
+//! only passes copies on, so logging never waits for it.
 //!
 //! The two sides compare what they have stored, by content, and send whole
 //! contacts with their history where they differ. Nothing is taken from a
@@ -22,13 +25,16 @@ use std::time::Duration;
 use fathomlogger_core::{FieldHolding, FieldTaken, UtcDate, UtcTime};
 use serde::Serialize;
 
+mod book;
 mod host;
 mod member;
+mod mesh;
 mod wire;
 
 pub use fathom_pairing::address;
 pub use host::{Host, HostSetup};
 pub use member::{join, leave, look, Member};
+pub use mesh::{Mesh, MeshSetup};
 
 /// The port to offer for a coordinator.
 pub const DEFAULT_PORT: u16 = 7330;
@@ -70,7 +76,7 @@ pub trait Log: Send + Sync + 'static {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
-    /// The coordinator listens.
+    /// The coordinator listens, or a laptop that exchanges directly.
     Open,
     /// The coordinator stopped listening. The operator can open it again.
     Closed,
@@ -146,6 +152,8 @@ pub struct View {
     pub verified: bool,
     /// Goes up when contacts from elsewhere were stored here.
     pub changes: u64,
+    /// Every computer exchanges with every other. There is no coordinator.
+    pub direct: bool,
 }
 
 /// Private addresses of this computer to offer for a coordinator. Nothing is

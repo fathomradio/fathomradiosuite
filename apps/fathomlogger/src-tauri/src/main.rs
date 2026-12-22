@@ -243,17 +243,18 @@ fn live_look(address: String) -> Result<String, String> {
 fn live_join(
     desk: State<'_, Arc<Desk>>,
     live: State<'_, live::Live>,
-    address: String,
-    fingerprint: String,
-    code: String,
-    label: String,
+    join: live::Join,
 ) -> Result<(), String> {
-    live.join(&desk, &address, &fingerprint, &code, &label)
+    live.join(&desk, &join)
 }
 
 #[tauri::command(async)]
-fn live_leave(desk: State<'_, Arc<Desk>>, live: State<'_, live::Live>) -> Result<(), String> {
-    live.leave(&desk)
+fn live_leave(
+    desk: State<'_, Arc<Desk>>,
+    live: State<'_, live::Live>,
+    direct: bool,
+) -> Result<(), String> {
+    live.leave(&desk, direct)
 }
 
 #[tauri::command]

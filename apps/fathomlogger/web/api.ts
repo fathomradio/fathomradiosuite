@@ -376,7 +376,7 @@ export type ShareView = {
 }
 
 /** How this computer shares its log over a private network. */
-export type LiveSetup = { lead: boolean; keyFile: string | null; address: string; label: string; since: string }
+export type LiveSetup = { way: "lead" | "join" | "direct"; keyFile: string | null; address: string; label: string; since: string }
 
 /** Where live sharing stands. `onlyHere` contacts were not confirmed by another computer since the program started. */
 export type LiveView = {
@@ -395,7 +395,9 @@ export type LiveView = {
   verified: boolean
   /** Goes up when contacts from another computer were saved here. */
   changes: number
-  /** Where the key that the coordinator sent is kept. */
+  /** Every computer exchanges with every other. There is no coordinator. */
+  direct: boolean
+  /** Where the key that another computer sent is kept. */
   keyFile: string | null
 }
 
@@ -450,10 +452,10 @@ export interface Backend {
   liveRemove(id: string): Promise<void>
   /** The fingerprint of whoever answers at an address. Nothing is sent. */
   liveLook(address: string): Promise<string>
-  /** Send the code to the coordinator with this fingerprint. */
-  liveJoin(join: { address: string; fingerprint: string; code: string; label: string }): Promise<void>
+  /** Send the code to the computer with this fingerprint. */
+  liveJoin(join: { address: string; fingerprint: string; code: string; label: string; direct: boolean }): Promise<void>
   /** Leave the joined log. The contacts stay. */
-  liveLeave(): Promise<void>
+  liveLeave(direct: boolean): Promise<void>
   /** Make an activation key where the operator chooses. Null when they cancel. */
   newActivationKey(): Promise<string | null>
   pickFolder(): Promise<string | null>
@@ -573,8 +575,8 @@ async function tauriBackend(): Promise<Backend> {
     liveDecide: (id, accept) => invoke("live_decide", { id, accept }),
     liveRemove: (id) => invoke("live_remove", { id }),
     liveLook: (address) => invoke("live_look", { address }),
-    liveJoin: (join) => invoke("live_join", join),
-    liveLeave: () => invoke("live_leave"),
+    liveJoin: (join) => invoke("live_join", { join }),
+    liveLeave: (direct) => invoke("live_leave", { direct }),
     async newActivationKey() {
       const path = await dialog.save({ defaultPath: "activation.key" })
       if (path) await invoke("new_activation_key", { path })

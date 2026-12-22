@@ -16,6 +16,9 @@ use fathomlogger_core::{
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_live::{join, leave, look, Host, HostSetup, Log, Member, State, View};
 
+#[path = "live/direct.rs"]
+mod direct;
+
 const KEY: [u8; 32] = [7; 32];
 
 fn since() -> (UtcDate, UtcTime) {

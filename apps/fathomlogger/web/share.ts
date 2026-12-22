@@ -11,21 +11,22 @@ export const SHARE_EVERY = 30
 /** Seconds between looks at live sharing, which goes on by itself. */
 export const LIVE_EVERY = 2
 
-/** A shared folder, or a network with this computer as coordinator or joined to one. */
-export type ShareWay = "folder" | "lead" | "join"
+/** A shared folder, or a network: as coordinator, joined to one, or without any. */
+export type ShareWay = "folder" | "lead" | "join" | "direct"
 export const SHARE_WAYS: readonly (readonly [ShareWay, string])[] = [
   ["folder", "Shared folder or memory stick"],
   ["lead", "Network: this computer coordinates"],
   ["join", "Network: join a coordinator"],
+  ["direct", "Network: every computer with every other"],
 ]
 
 export type Share = {
   on: boolean
   way: ShareWay
-  /** The private address this computer listens at as coordinator. */
+  /** The private address this computer listens at. */
   address: string
-  /** This computer sent a code and may go on with that log. */
-  joined: boolean
+  /** The ways in which this computer sent a code, and may go on with that log. */
+  joined: readonly ShareWay[]
   folder: string | null
   label: string
   /** Made up once, so this computer keeps one file in the folder. */
@@ -49,7 +50,7 @@ export function readShare(store: Pick<Storage, "getItem" | "setItem">, now = new
     on: saved?.on === true,
     way: SHARE_WAYS.find(([way]) => way === saved?.way)?.[0] ?? "folder",
     address: text(saved?.address),
-    joined: saved?.joined === true,
+    joined: SHARE_WAYS.map(([way]) => way).filter((way) => Array.isArray(saved?.joined) && saved.joined.includes(way)),
     folder: text(saved?.folder) || null,
     label: text(saved?.label),
     device: known ? saved!.device! : newDevice(),
@@ -65,19 +66,33 @@ export function saveShare(store: Pick<Storage, "setItem">, share: Share): void {
 
 /** Why sharing cannot be turned on yet, or null. */
 export function shareProblem(share: Share, keyFile: string | null): string | null {
-  if (share.way === "join") return share.joined ? null : "Join a coordinator first"
-  if (!keyFile) return "Choose the activation key, or make one"
+  if (share.way === "join") return isJoined(share) ? null : "Join a coordinator first"
+  if (!keyFile && !keyComes(share)) return "Choose the activation key, or make one"
   if (share.way === "folder" && !share.folder) return "Choose the shared folder"
-  if (share.way === "lead" && !share.address.trim()) return "Type this computer's address on the private network"
+  if (share.way !== "folder" && !share.address.trim()) return "Type this computer's address on the private network"
   if (!/^[A-Za-z0-9 -]{1,24}$/.test(share.label.trim())) return "Name this computer with up to 24 letters, digits, spaces or dashes"
   return null
+}
+
+/** The activation key comes from another computer, so none is chosen here. */
+export function keyComes(share: Share): boolean {
+  return share.way === "join" || (share.way === "direct" && isJoined(share))
+}
+
+export function isJoined(share: Share): boolean {
+  return share.joined.includes(share.way)
+}
+
+/** `share` turned on after a code was taken, or off after leaving. */
+export function withJoined(share: Share, joined: boolean): Share {
+  const others = share.joined.filter((way) => way !== share.way)
+  return { ...share, on: joined, joined: joined ? [...others, share.way] : others }
 }
 
 /** What live sharing needs, or null when it is off, incomplete or by folder. */
 export function liveSetup(share: Share, keyFile: string | null): LiveSetup | null {
   if (!share.on || share.way === "folder" || shareProblem(share, keyFile)) return null
-  const lead = share.way === "lead"
-  return { lead, keyFile: lead ? keyFile : null, address: share.address.trim(), label: share.label.trim(), since: share.since }
+  return { way: share.way, keyFile: keyComes(share) ? null : keyFile, address: share.address.trim(), label: share.label.trim(), since: share.since }
 }
 
 /** What the logbook needs, or null while something is missing. */
@@ -145,7 +160,7 @@ export function liveCopies(view: LiveView): string {
 export function liveComputer({ name, behind, heard, own }: LiveView["computers"][number]): string {
   if (own) return `${name} (this computer)`
   const stands = behind === null ? "not compared yet" : behind ? `${contacts(behind)} behind` : "has everything"
-  return `${name}: ${stands}, ${heard === null ? "not heard since the coordinator started" : ago(heard)}`
+  return `${name}: ${stands}, ${heard === null ? "not heard from yet" : ago(heard)}`
 }
 
 export function liveBadge(on: boolean, view: LiveView | null, problem: string | null): string {

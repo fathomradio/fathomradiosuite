@@ -10,6 +10,7 @@ readme = "../../README.md"
 [dependencies]
 fathom-pairing = { workspace = true }
 fathomlogger-core = { workspace = true }
+ring = "0.17.14"
 serde = { workspace = true }
 serde_json = { workspace = true }
 

@@ -56,7 +56,7 @@ The engine has no UI dependency. SQLite access stays in `fathomlogger-db`. The s
 | `fathomlogger-awards` | DXCC, WAS, VUCC, WAZ, IOTA, POTA hunter and activator |
 | `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
 | `fathomlogger-sync` | Queue, backoff, lease, conflict hold |
-| `fathomlogger-live` | Club log exchange over a private network: the coordinator and the computers that join it. Reads and writes the log through a trait, and has no radio, station or IPC dependency |
+| `fathomlogger-live` | Club log exchange over a private network, through a coordinator or between every two computers. Reads and writes the log through a trait, and has no radio, station or IPC dependency |
 | `fathomlogger-ipc` | `SuiteEvent`, `RigHub`, `Bus`, station connection, WSJT-X schema 2 and 3 |
 | `fathomlogger-cli` | `profile`, `parks`, `summits`, `import`, `search`, `export`, `check-adif`, `cabrillo`, `validate`, `station`, `listen`, `review`, `field`, `telnet` |
 
@@ -359,7 +359,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 - Sync failures stay on the job. They do not delete or rewrite the QSO.
 - A conflict keeps both payloads until the operator picks one.
 - No target, spot source, or lookup runs unless it has been enabled. The scaffold ships with none of them connected.
-- Bind addresses are `127.0.0.1` only, with one exception: the club log coordinator, which the operator turns on, opens one private address over TLS (see [field-sync.md](field-sync.md#share-over-a-private-network)). The logger still runs when the rest of the suite is absent.
+- Bind addresses are `127.0.0.1` only, with one exception: sharing the club log over a network, which the operator turns on, opens one private address over TLS (see [field-sync.md](field-sync.md#share-over-a-private-network)). The logger still runs when the rest of the suite is absent.
 - There is no telemetry.
 - Callsigns in tests and docs are the fictional set in [CONTRIBUTING.md](../CONTRIBUTING.md). The example grid is `FN31`.
 

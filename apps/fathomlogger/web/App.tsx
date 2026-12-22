@@ -69,8 +69,8 @@ import {
 } from "./aids.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import {
-  computerLine, copiesLine, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
-  shareBadge, shareProblem, shareSetup, spokenCode, type Share,
+  computerLine, copiesLine, isJoined, keyComes, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
+  shareBadge, shareProblem, shareSetup, spokenCode, withJoined, type Share,
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
@@ -419,7 +419,7 @@ export function App({ backend }: { backend: Backend }) {
     tellChanged.current = changed
   }, [changed])
   // Joining brings a key of its own, which must not start the join again.
-  const liveKey = share.way === "lead" ? keyFile : null
+  const liveKey = keyComes(share) ? null : keyFile
   useEffect(() => {
     const setup = liveSetup(share, liveKey)
     setLive({ view: null, problem: null })
@@ -3013,8 +3013,9 @@ type LiveStand = { view: LiveView | null; problem: string | null }
 type Exchange = { view: ShareView | null; problem: string | null; at: string; busy: boolean }
 
 /** Compare the coordinator's fingerprint, then send the code. */
-function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share; onJoined: (address: string) => void }) {
-  const [address, setAddress] = useState(share.address)
+function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share; onJoined: () => void }) {
+  const direct = share.way === "direct"
+  const [address, setAddress] = useState("")
   const [print, setPrint] = useState<string | null>(null)
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
@@ -3042,7 +3043,7 @@ function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share
         })
       }}>
         <label className="flex flex-col gap-1 text-xs text-muted">
-          Coordinator's address
+          {direct ? "Address of the other computer" : "Coordinator's address"}
           <input className={cn(FIELD, "w-44 font-mono")} value={address} placeholder="192.168.1.20:7330" onChange={(e) => {
             setAddress(e.target.value)
             setPrint(null)
@@ -3054,20 +3055,21 @@ function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share
         <form className="flex flex-col gap-2" onSubmit={(e) => {
           e.preventDefault()
           void act(async () => {
-            await backend.liveJoin({ address: address.trim(), fingerprint: print, code, label: share.label.trim() })
-            onJoined(address.trim())
+            await backend.liveJoin({ address: address.trim(), fingerprint: print, code, label: share.label.trim(), direct })
+            onJoined()
           })
         }}>
-          <p>Compare this with the fingerprint on the coordinator's screen. If any group differs, stop: another computer is answering.</p>
+          <p>Compare this with the fingerprint on the {direct ? "other" : "coordinator's"} screen. If any group differs, stop: another computer is answering.</p>
           <p className="break-words rounded-md border border-line p-2 font-mono text-xs" aria-label="Fingerprint">{print}</p>
           <div className="flex items-end gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted">
-              Code from the coordinator
+              {direct ? "Code from that computer" : "Code from the coordinator"}
               <input className={cn(FIELD, "w-36 font-mono uppercase")} value={code} autoComplete="off" maxLength={12} onChange={(e) => setCode(e.target.value)} />
             </label>
-            <Button size="sm" type="submit" disabled={busy || !code.trim() || !named}>They match, join</Button>
+            <Button size="sm" type="submit" disabled={busy || !code.trim() || !named || (direct && !share.address.trim())}>They match, join</Button>
           </div>
           {!named && <p className="text-xs text-muted">Name this computer first, with up to 24 letters, digits, spaces or dashes.</p>}
+          {direct && !share.address.trim() && <p className="text-xs text-muted">Type the address this computer listens at first.</p>}
         </form>
       )}
       {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
@@ -3135,7 +3137,7 @@ function LivePanel({ backend, live, onLook }: { backend: Backend; live: LiveStan
           )}
           {lead && view.invitation && (
             <div className="flex flex-col gap-1 rounded-md border border-line p-2">
-              <p>On the other computer choose <strong>Network: join a coordinator</strong>, then type:</p>
+              <p>On the other computer choose <strong>{view.direct ? "Network: every computer with every other" : "Network: join a coordinator"}</strong>, then type:</p>
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                 <dt className="text-muted">Address</dt>
                 <dd className="font-mono">{view.address}</dd>
@@ -3175,7 +3177,7 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
   const stored = live.view && `${live.view.changes} ${live.view.shared} ${live.view.conflicts}`
   const [addresses, setAddresses] = useState<string[]>([])
   useEffect(() => {
-    if (share.way === "lead") backend.liveAddresses().then(setAddresses, () => {})
+    if (share.way === "lead" || share.way === "direct") backend.liveAddresses().then(setAddresses, () => {})
   }, [backend, share.way])
   useEffect(() => {
     setLog(null)
@@ -3226,7 +3228,7 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
       <p className="text-sm text-muted">
         When two field computers change the same contact, both versions are kept until you choose. The other version stays in the contact's shared history.
       </p>
-      {(share.way !== "join" || keyFile) && (
+      {(!keyComes(share) || keyFile) && (
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="min-w-0">
             Activation key
@@ -3235,10 +3237,10 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
             </span>
           </span>
           <span className="flex shrink-0 gap-2">
-            <Button size="sm" variant="ghost" disabled={share.way === "join"} onClick={() => useKey(backend.newActivationKey())}>
+            <Button size="sm" variant="ghost" disabled={keyComes(share)} onClick={() => useKey(backend.newActivationKey())}>
               New key…
             </Button>
-            <Button size="sm" variant="outline" disabled={share.way === "join"} onClick={() => useKey(backend.pickFile("activationKey"))}>
+            <Button size="sm" variant="outline" disabled={keyComes(share)} onClick={() => useKey(backend.pickFile("activationKey"))}>
               Choose…
             </Button>
           </span>
@@ -3279,7 +3281,7 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
             Share contacts from (UTC)
             <input type="datetime-local" className={FIELD} disabled={share.on && share.way !== "folder"} value={share.since} onChange={(e) => e.target.value && onShare({ ...share, since: e.target.value.slice(0, 16) })} />
           </label>
-          {share.way === "lead" && (
+          {(share.way === "lead" || share.way === "direct") && (
             <label className="flex flex-col gap-1 text-xs text-muted">
               Listen at
               <input className={cn(FIELD, "w-44 font-mono")} list="own-addresses" disabled={share.on} value={share.address} placeholder="192.168.1.20:7330" onChange={(e) => onShare({ ...share, address: e.target.value })} />
@@ -3287,8 +3289,8 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
             </label>
           )}
         </div>
-        {share.way === "join" && !share.joined ? (
-          <JoinForm backend={backend} share={share} onJoined={(address) => onShare({ ...share, address, joined: true, on: true })} />
+        {share.way === "join" && !isJoined(share) ? (
+          <JoinForm key="join" backend={backend} share={share} onJoined={() => onShare(withJoined(share, true))} />
         ) : (
           <>
             <div className="flex items-center gap-3">
@@ -3297,17 +3299,26 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
                 Share this log
               </label>
               {share.on && share.way === "folder" && <Button size="sm" variant="ghost" disabled={exchange.busy} onClick={onExchange}>Exchange now</Button>}
-              {share.way === "join" && (
+              {(isJoined(share) || share.on) && (share.way === "join" || share.way === "direct") && (
                 <Button size="sm" variant="ghost" onClick={async () => {
-                  onShare({ ...share, on: false, joined: false })
                   panel.current?.focus()
-                  await backend.liveLeave().catch((e) => setSaid({ ok: false, text: String(e) }))
+                  // While it still runs, so that the others are told.
+                  await backend.liveLeave(share.way === "direct").catch((e) => setSaid({ ok: false, text: String(e) }))
+                  onShare(withJoined(share, false))
                 }}>
                   Leave this log
                 </Button>
               )}
             </div>
             {missing && <p className="text-xs text-muted">{missing}.</p>}
+            {share.way === "direct" && !share.on && (
+              <div role="group" aria-label="Join with a code" className="flex flex-col gap-2 rounded-md border border-line p-2">
+                <p className="text-xs text-muted">
+                  {isJoined(share) ? "If all of them moved to other addresses, join again with a code from any one." : "To get into a log that others share already, join any one of them with a code."}
+                </p>
+                <JoinForm backend={backend} share={share} onJoined={() => onShare(withJoined(share, true))} />
+              </div>
+            )}
           </>
         )}
         {share.on && share.way !== "folder" && <LivePanel backend={backend} live={live} onLook={onLook} />}

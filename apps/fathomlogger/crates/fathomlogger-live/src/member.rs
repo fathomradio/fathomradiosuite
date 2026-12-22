@@ -18,26 +18,29 @@ use crate::{lacking, Contacts, Key, Log, Since, State, View, EVERY};
 
 const FILE: &str = "member.json";
 /// How often to ask whether the operator has answered.
-const ASK: Duration = Duration::from_secs(2);
+pub(crate) const ASK: Duration = Duration::from_secs(2);
 /// More rounds than any log needs at once. The next comparison goes on.
 const ROUNDS: usize = 500;
 
 /// How this computer joined. Read only by its user.
 #[derive(Clone, Serialize, Deserialize)]
-struct Saved {
-    address: SocketAddr,
-    fingerprint: String,
+pub(crate) struct Saved {
+    pub address: SocketAddr,
+    pub fingerprint: String,
     key: String,
     #[serde(default)]
-    lead: String,
+    pub lead: String,
     /// The activation key in hexadecimal, once accepted.
     #[serde(default)]
-    activation: Option<String>,
+    pub activation: Option<String>,
+    /// The laptop that was joined directly knows this one. The key is spent.
+    #[serde(default)]
+    pub met: bool,
 }
 
 impl Saved {
-    fn read(dir: &Path) -> Result<Self, String> {
-        let path = dir.join(FILE);
+    pub(crate) fn read(dir: &Path, file: &str) -> Result<Self, String> {
+        let path = dir.join(file);
         let text = std::fs::read(&path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => "this computer has not joined a log".to_string(),
             _ => format!("{}: {e}", path.display()),
@@ -45,15 +48,15 @@ impl Saved {
         serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    fn write(&self, dir: &Path) -> Result<(), String> {
-        let path = dir.join(FILE);
+    pub(crate) fn write(&self, dir: &Path, file: &str) -> Result<(), String> {
+        let path = dir.join(file);
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(dir)
             .and_then(|()| store::write_private(&path, &text))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    fn client(&self) -> Client {
+    pub(crate) fn client(&self) -> Client {
         let mut client = Client::new(self.address, &self.fingerprint);
         client.set_key(wire::COOKIE, &self.key);
         client
@@ -86,27 +89,37 @@ pub fn join(
     code: &str,
     name: &str,
 ) -> Result<(), String> {
+    ask_in(addr, fingerprint, code, name, false)?.write(dir, FILE)
+}
+
+/// Send the code, and get the key to ask with.
+pub(crate) fn ask_in(
+    addr: SocketAddr,
+    fingerprint: &str,
+    code: &str,
+    name: &str,
+    direct: bool,
+) -> Result<Saved, String> {
     if let Some(problem) = address::problem(addr) {
         return Err(problem);
     }
+    let ask = Join {
+        protocol: wire::PROTOCOL,
+        code: code.into(),
+        name: name.into(),
+        direct,
+    };
     let answer: Joined = Client::new(addr, fingerprint)
-        .post(
-            "/join",
-            &Join {
-                protocol: wire::PROTOCOL,
-                code: code.into(),
-                name: name.into(),
-            },
-        )
+        .post("/join", &ask)
         .map_err(|e| e.to_string())?;
-    Saved {
+    Ok(Saved {
         address: addr,
         fingerprint: fingerprint.into(),
         key: answer.key,
         lead: String::new(),
         activation: None,
-    }
-    .write(dir)
+        met: false,
+    })
 }
 
 /// Leave the log. The contacts stay. The coordinator is told when it answers.
@@ -115,12 +128,16 @@ pub fn join(
 ///
 /// What was kept in `dir` could not be removed.
 pub fn leave(dir: &Path) -> Result<(), String> {
-    if let Ok(saved) = Saved::read(dir) {
+    if let Ok(saved) = Saved::read(dir, FILE) {
         let _ = saved
             .client()
             .post::<serde_json::Value>("/leave", &serde_json::json!({}));
     }
-    let path = dir.join(FILE);
+    forget(dir, FILE)
+}
+
+pub(crate) fn forget(dir: &Path, file: &str) -> Result<(), String> {
+    let path = dir.join(file);
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err(format!("{}: {e}", path.display()))
@@ -155,7 +172,7 @@ impl Member {
     ///
     /// This computer has not joined one.
     pub fn start(dir: &Path, since: Since, log: Arc<dyn Log>) -> Result<Self, String> {
-        let saved = Saved::read(dir)?;
+        let saved = Saved::read(dir, FILE)?;
         let client = saved.client();
         let line = client.hang_up();
         let inner = Arc::new(Inner {
@@ -184,6 +201,7 @@ impl Member {
                 conflicts: 0,
                 verified: false,
                 changes: 0,
+                direct: false,
             }),
         });
         let work = Arc::clone(&inner);
@@ -296,6 +314,16 @@ fn run(inner: &Inner, mut saved: Saved, mut client: Client) {
     }
 }
 
+/// Keep the activation key that came over, for the conflicts and the folder.
+pub(crate) fn keep_key(dir: &Path, key: &Key) -> (PathBuf, Result<(), String>) {
+    let dir = folder(dir, key);
+    let path = dir.join("activation.key");
+    let kept = std::fs::create_dir_all(&dir)
+        .and_then(|()| store::write_private(&path, key))
+        .map_err(|e| format!("{}: {e}", path.display()));
+    (path, kept)
+}
+
 /// The activation key, after waiting for the operator's answer if need be.
 fn accepted(inner: &Inner, saved: &mut Saved, client: &mut Client) -> Option<Key> {
     loop {
@@ -303,11 +331,7 @@ fn accepted(inner: &Inner, saved: &mut Saved, client: &mut Client) -> Option<Key
             return None;
         }
         if let Some(key) = saved.activation.as_deref().and_then(wire::bytes) {
-            let dir = folder(&inner.dir, &key);
-            let path = dir.join("activation.key");
-            let kept = std::fs::create_dir_all(&dir)
-                .and_then(|()| store::write_private(&path, &key))
-                .map_err(|e| format!("{}: {e}", path.display()));
+            let (path, kept) = keep_key(&inner.dir, &key);
             let mut view = lock(&inner.view);
             view.problem = kept.err();
             view.state = State::Joining;
@@ -321,7 +345,7 @@ fn accepted(inner: &Inner, saved: &mut Saved, client: &mut Client) -> Option<Key
                 if welcome.activation.is_some() {
                     saved.lead = welcome.lead;
                     saved.activation = welcome.activation;
-                    if let Err(text) = saved.write(&inner.dir) {
+                    if let Err(text) = saved.write(&inner.dir, FILE) {
                         lock(&inner.view).problem = Some(text);
                     }
                     continue;
@@ -337,53 +361,95 @@ fn accepted(inner: &Inner, saved: &mut Saved, client: &mut Client) -> Option<Key
     }
 }
 
-/// Compare and exchange until both sides have stored the same.
-fn round(
-    inner: &Inner,
-    key: &Key,
-    client: &mut Client,
-    confirmed: &mut Contacts,
-) -> Result<(), Failure> {
-    // A fault of this log is shown like one of the line, and tried again.
-    let own = |text: String| Failure::Lost(format!("this log: {text}"));
-    let mut before = None;
-    let mut refused: Option<(usize, String)> = None;
-    for _ in 0..ROUNDS {
-        if inner.stopped() {
-            return Ok(());
-        }
-        let mine = inner.log.holding(key, inner.since).map_err(own)?.contacts;
-        let sum = wire::sum(&mine);
-        let ask = Ask {
-            protocol: wire::PROTOCOL,
-            sum: sum.clone(),
-        };
-        let standing: Standing = client.post("/state", &ask)?;
-        let same = standing.sum == sum;
-        let now = (sum, standing.sum);
-        // Neither side took anything: a contact one of them refuses.
-        let stuck = before.as_ref() == Some(&now);
-        if same || stuck {
-            let mut view = lock(&inner.view);
-            view.computers = standing.computers;
-            view.verified = same && standing.verified;
-            view.state = if same { State::Together } else { State::Behind };
-            view.problem = refused.filter(|_| !same).map(|(n, why)| {
-                let contacts = if n == 1 { "contact" } else { "contacts" };
-                format!("{n} {contacts} could not be exchanged: {why}")
-            });
-            if same {
-                *confirmed = mine;
-            }
-            return Ok(());
-        }
-        before = Some(now);
+/// Why a round ended early.
+pub(crate) enum Broke {
+    Line(Failure),
+    /// The log on this computer failed. It is tried again.
+    Log(String),
+}
 
+impl From<Failure> for Broke {
+    fn from(failure: Failure) -> Self {
+        Self::Line(failure)
+    }
+}
+
+/// How a round ended.
+pub(crate) struct Done {
+    pub same: bool,
+    pub standing: Standing,
+    /// Why contacts are still missing on either side.
+    pub refused: Option<String>,
+}
+
+/// One side of a comparison.
+pub(crate) struct Round<'a> {
+    pub log: &'a dyn Log,
+    pub key: &'a Key,
+    pub since: Since,
+    pub stopped: &'a dyn Fn() -> bool,
+    /// Contacts from the other side were stored here.
+    pub stored: &'a dyn Fn(),
+}
+
+impl Round<'_> {
+    /// Compare and exchange until both sides have stored the same. None when
+    /// it was stopped, or goes on with the next comparison.
+    pub(crate) fn run(
+        &self,
+        client: &mut Client,
+        confirmed: &mut Contacts,
+    ) -> Result<Option<Done>, Broke> {
+        let mut before = None;
+        let mut refused: Option<(usize, String)> = None;
+        for _ in 0..ROUNDS {
+            if (self.stopped)() {
+                return Ok(None);
+            }
+            let holding = self.log.holding(self.key, self.since);
+            let mine = holding.map_err(Broke::Log)?.contacts;
+            let sum = wire::sum(&mine);
+            let ask = Ask {
+                protocol: wire::PROTOCOL,
+                sum: sum.clone(),
+            };
+            let standing: Standing = client.post("/state", &ask)?;
+            let same = standing.sum == sum;
+            let now = (sum, standing.sum.clone());
+            // Neither side took anything: a contact one of them refuses.
+            let stuck = before.as_ref() == Some(&now);
+            if same || stuck {
+                if same {
+                    *confirmed = mine;
+                }
+                return Ok(Some(Done {
+                    same,
+                    standing,
+                    refused: refused.filter(|_| !same).map(|(n, why)| {
+                        let contacts = if n == 1 { "contact" } else { "contacts" };
+                        format!("{n} {contacts} could not be exchanged: {why}")
+                    }),
+                }));
+            }
+            before = Some(now);
+            refused = self.exchange(client, mine, confirmed)?;
+        }
+        Ok(None)
+    }
+
+    /// Send and take what differs. Says how many contacts a side refused.
+    fn exchange(
+        &self,
+        client: &mut Client,
+        mine: Contacts,
+        confirmed: &mut Contacts,
+    ) -> Result<Option<(usize, String)>, Broke> {
         let held = wire::text(&mine);
         let compared: Compared = client.post("/compare", &Compare { held })?;
-        let taken = inner.log.take(key, compared.records).map_err(own)?;
+        let taken = self.log.take(self.key, compared.records);
+        let taken = taken.map_err(Broke::Log)?;
         if taken.added + taken.updated > 0 {
-            lock(&inner.view).changes += 1;
+            (self.stored)();
         }
         let mut no = Receipt::from(&taken).refused;
         let mut want: Vec<[u8; 16]> = compared
@@ -391,16 +457,14 @@ fn round(
             .iter()
             .filter_map(|event| wire::bytes(event))
             .collect();
-        // What the coordinator does not want, it has stored the same.
+        // What the other side does not want, it has stored the same.
         *confirmed = mine;
         for event in &want {
             confirmed.remove(event);
         }
-        while !want.is_empty() && !inner.stopped() {
-            let records = inner
-                .log
-                .records(key, want.clone(), wire::BATCH)
-                .map_err(own)?;
+        while !want.is_empty() && !(self.stopped)() {
+            let records = self.log.records(self.key, want.clone(), wire::BATCH);
+            let records = records.map_err(Broke::Log)?;
             let receipt: Receipt = client.post("/take", &Take { records })?;
             let stored = wire::contacts(&receipt.held).unwrap_or_default();
             let left = want.len();
@@ -414,7 +478,39 @@ fn round(
             }
         }
         let n = no.len();
-        refused = no.into_values().next().map(|why| (n, why));
+        Ok(no.into_values().next().map(|why| (n, why)))
     }
-    Ok(())
+}
+
+fn round(
+    inner: &Inner,
+    key: &Key,
+    client: &mut Client,
+    confirmed: &mut Contacts,
+) -> Result<(), Failure> {
+    let round = Round {
+        log: &*inner.log,
+        key,
+        since: inner.since,
+        stopped: &|| inner.stopped(),
+        stored: &|| lock(&inner.view).changes += 1,
+    };
+    match round.run(client, confirmed) {
+        Ok(Some(done)) => {
+            let mut view = lock(&inner.view);
+            view.computers = done.standing.computers;
+            view.verified = done.same && done.standing.verified;
+            view.state = if done.same {
+                State::Together
+            } else {
+                State::Behind
+            };
+            view.problem = done.refused;
+            Ok(())
+        }
+        Ok(None) => Ok(()),
+        Err(Broke::Line(failure)) => Err(failure),
+        // Shown like a fault of the line, and tried again.
+        Err(Broke::Log(text)) => Err(Failure::Lost(format!("this log: {text}"))),
+    }
 }

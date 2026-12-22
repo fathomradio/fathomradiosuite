@@ -569,6 +569,7 @@ dependencies = [
  "fathomlogger-adif",
  "fathomlogger-core",
  "fathomlogger-db",
+ "ring",
  "serde",
  "serde_json",
 ]

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { LiveView, ShareView } from "./api.ts"
-import { computerLine, copiesLine, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, shareBadge, shareProblem, shareSetup, spokenCode } from "./share.ts"
+import { computerLine, copiesLine, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, shareBadge, shareProblem, shareSetup, spokenCode, withJoined } from "./share.ts"
 
 const view = (over: Partial<ShareView> = {}): ShareView => ({
   joined: 0, added: 0, updated: 0, shared: 3, conflicts: 0, onlyHere: 0, computers: [{ name: "Tent 2", behind: 0 }], problems: [], ...over,
@@ -22,7 +22,7 @@ test("the settings survive, and this computer keeps its id", () => {
 })
 
 test("sharing needs a key, a folder and a name", () => {
-  const share = { on: true, way: "folder" as const, address: "", joined: false, folder: null, label: "", device: "0".repeat(16), since: "2026-12-17T00:00" }
+  const share = { on: true, way: "folder" as const, address: "", joined: [], folder: null, label: "", device: "0".repeat(16), since: "2026-12-17T00:00" }
   assert.match(shareProblem(share, null)!, /key/)
   assert.match(shareProblem(share, "k")!, /folder/)
   assert.match(shareProblem({ ...share, folder: "f" }, "k")!, /Name/)
@@ -45,24 +45,36 @@ test("a contact on one computer never reads as copied", () => {
 
 const live = (over: Partial<LiveView> = {}): LiveView => ({
   state: "together", problem: null, address: "192.168.1.20:7330", fingerprint: "AB", lead: "Lead tent", invitation: null, asking: [],
-  computers: [{ id: "1", name: "Tent 2", behind: 0, heard: 1, own: true }], shared: 3, onlyHere: 0, conflicts: 0, verified: false, changes: 0, keyFile: null, ...over,
+  computers: [{ id: "1", name: "Tent 2", behind: 0, heard: 1, own: true }], shared: 3, onlyHere: 0, conflicts: 0, verified: false, changes: 0, direct: false, keyFile: null, ...over,
 })
 
 test("live sharing is off until chosen, and needs what its way needs", () => {
   const store = { getItem: () => null, setItem: () => {} }
   const share = { ...readShare(store, new Date("2026-12-22T01:00:00Z")), label: " Tent 1 " }
-  assert.deepEqual([share.way, share.on, share.joined], ["folder", false, false])
+  assert.deepEqual([share.way, share.on, share.joined], ["folder", false, []])
   const lead = { ...share, way: "lead" as const, on: true }
   assert.match(shareProblem(lead, null)!, /key/)
   assert.match(shareProblem(lead, "k")!, /address/)
   assert.equal(liveSetup(lead, "k"), null)
   const ready = { ...lead, address: " 192.168.1.20 " }
-  assert.deepEqual(liveSetup(ready, "k"), { lead: true, keyFile: "k", address: "192.168.1.20", label: "Tent 1", since: "2026-12-22T00:00" })
+  assert.deepEqual(liveSetup(ready, "k"), { way: "lead", keyFile: "k", address: "192.168.1.20", label: "Tent 1", since: "2026-12-22T00:00" })
   assert.equal(liveSetup({ ...ready, on: false }, "k"), null)
   assert.equal(shareSetup({ ...ready, folder: "f" }, "k"), null, "one way at a time")
   const join = { ...share, way: "join" as const, on: true }
   assert.match(shareProblem(join, null)!, /Join/)
-  assert.equal(liveSetup({ ...join, joined: true }, null)!.lead, false)
+  assert.equal(liveSetup(withJoined(join, true), "k")!.keyFile, null)
+  const direct = { ...share, way: "direct" as const, on: true }
+  assert.match(shareProblem(direct, null)!, /key/)
+  assert.match(shareProblem(withJoined(direct, true), null)!, /address/)
+  const at = { ...direct, address: "10.0.0.2" }
+  assert.deepEqual([liveSetup(at, "k")!.way, liveSetup(at, "k")!.keyFile], ["direct", "k"])
+  assert.equal(liveSetup(withJoined(at, true), "k")!.keyFile, null, "the key of the log that was joined")
+  // A coordinator that was joined says nothing about the other way.
+  assert.equal(liveSetup({ ...withJoined(join, true), way: "direct", address: "10.0.0.2" }, "k")!.keyFile, "k")
+  const both = withJoined({ ...withJoined(join, true), way: "direct" }, true)
+  assert.deepEqual([both.joined, withJoined(both, false).joined, withJoined(both, false).on], [["join", "direct"], ["join"], false])
+  const kept = { getItem: () => JSON.stringify({ ...both, joined: ["direct", "x"] }), setItem: () => {} }
+  assert.deepEqual(readShare(kept, new Date()).joined, ["direct"])
 })
 
 test("live sharing never claims more copies than were confirmed", () => {
@@ -82,7 +94,7 @@ test("live sharing never claims more copies than were confirmed", () => {
 test("each computer says how far behind it is and when it was heard", () => {
   const c = { id: "2", name: "Tent 3", behind: 2, heard: 95, own: false }
   assert.equal(liveComputer(c), "Tent 3: 2 contacts behind, last heard 2 min ago")
-  assert.equal(liveComputer({ ...c, behind: null, heard: null }), "Tent 3: not compared yet, not heard since the coordinator started")
+  assert.equal(liveComputer({ ...c, behind: null, heard: null }), "Tent 3: not compared yet, not heard from yet")
   assert.equal(liveComputer({ ...c, behind: 0, heard: 3 }), "Tent 3: has everything, here now")
   assert.equal(spokenCode("ABCD2345"), "ABCD-2345")
 })

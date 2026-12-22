@@ -745,14 +745,16 @@ function previewLive(conflicts: () => number) {
   const print = "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A 6A05 C3EF 7712 04DB E8B9 2F56 A0CD 913B"
   const fresh = (): LiveView => ({
     state: "open", problem: null, address: "", fingerprint: print, lead: "", invitation: null, asking: [], computers: [],
-    shared: 12, onlyHere: 12, conflicts: conflicts(), verified: false, changes: 0, keyFile: null,
+    shared: 12, onlyHere: 12, conflicts: conflicts(), verified: false, changes: 0, direct: false, keyFile: null,
   })
   let view: LiveView | null = null
   let looks = 0
   return {
     async liveStart(setup: LiveSetup) {
       looks = 0
-      view = { ...fresh(), address: setup.address || "192.168.1.20:7330", lead: setup.lead ? setup.label : "Lead tent", state: setup.lead ? "open" : "waiting" }
+      const direct = setup.way === "direct"
+      const open = setup.way === "lead" || (direct && setup.keyFile !== null)
+      view = { ...fresh(), direct, address: setup.address || "192.168.1.20:7330", lead: open ? setup.label : "Lead tent", state: open ? "open" : "waiting" }
     },
     async liveStop() {
       view = null
@@ -761,7 +763,8 @@ function previewLive(conflicts: () => number) {
       looks += 1
       if (view?.state === "waiting" && looks > 2) {
         const other = { id: "2", name: "Tent 3", behind: 2, heard: 95, own: false }
-        view = { ...view, state: "together", onlyHere: 0, keyFile: "preview.key", computers: [{ id: "1", name: "This one", behind: 0, heard: 0, own: true }, other] }
+        const own = view.direct ? [] : [{ id: "1", name: "This one", behind: 0, heard: 0, own: true }]
+        view = { ...view, state: view.direct ? "open" : "together", onlyHere: 0, keyFile: "preview.key", computers: [...own, other] }
       }
       if (view?.invitation && looks > 2) view = { ...view, invitation: null, asking: [{ id: "1", name: "Tent 2", from: "192.168.1.31" }] }
       return view && { ...view, conflicts: conflicts() }
