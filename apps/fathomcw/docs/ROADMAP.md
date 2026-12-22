@@ -35,7 +35,7 @@ Track [foundation adoption](https://github.com/fathomradio/fathomcw/issues/114) 
 
 Follow the [suite gateway plan](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md#field-networks-and-remote-stations). Field events use a local network without internet or VPN. Remote operators supply their own private network, such as NetBird or Tailscale. Require explicit device and user permissions in both modes.
 
-Offer authorized read-only CW spots, waterfall and receive audio through the gateway. Keep decoding and key timing at the station. Test loss of the remote session during a simulated message. Stop remote keying locally and never resume the message on reconnect.
+Offer authorized read-only CW spots, waterfall and receive audio through the gateway. Keep decoding and key timing at the station. A listener's page may send CW only from a device paired with a one-time code that the operator allowed to send, and only while sending is armed on that page. A device that joined with the shared password never sends. This waits for pairing in the station ([fathom#11](https://github.com/fathomradio/fathom/issues/11)). Test loss of the remote session during a simulated message. Stop remote keying locally and never resume the message on reconnect.
 
 ## Decoder
 
