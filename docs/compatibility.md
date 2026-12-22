@@ -4,7 +4,7 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Foundation commit `c4460b1ffde61109359b3e1cefef2ed514b0bd74` in FathomDigital ([#45](https://github.com/fathomradio/fathomdigital/pull/45)), FathomModem ([#67](https://github.com/fathomradio/fathommodem/pull/67)), FathomSDR ([#30](https://github.com/fathomradio/fathomsdr/pull/30)) and FathomSatellite ([#29](https://github.com/fathomradio/fathomsatellite/pull/29)). FathomLogger pins `279dad3da86c2819b12c991ddf267d7c206e35f1` ([#79](https://github.com/fathomradio/fathomlogger/pull/79)) for the country files in `fathom-callsign`. No other shared code changed between the two. FathomCW pins `504e50844bcc44dcbf8a468d86342e4b8b1c43a5`. It moves with [#188](https://github.com/fathomradio/fathomcw/pull/188), which waits for a check on real sound cards. All three speak station API 1.9.
+Foundation commit `c4460b1ffde61109359b3e1cefef2ed514b0bd74` in FathomDigital ([#45](https://github.com/fathomradio/fathomdigital/pull/45)), FathomModem ([#67](https://github.com/fathomradio/fathommodem/pull/67)) and FathomSDR ([#30](https://github.com/fathomradio/fathomsdr/pull/30)). FathomLogger pins `077464ba2187fac4946f0955c777ce6abc1c1dd1` for `fathom-pairing`. FathomSatellite ([#45](https://github.com/fathomradio/fathomsatellite/pull/45)) and FathomCW ([#195](https://github.com/fathomradio/fathomcw/pull/195)) pin `5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e`. All three speak station API 1.9. The suite check below has not been run with the last two pins.
 
 | Item | Version |
 | --- | --- |
