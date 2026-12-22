@@ -840,3 +840,378 @@ fn control_frames_use_the_robust_profile_unless_the_link_is_good() {
         assert_eq!(profile, ProfileId::Robust2300, "{kind:?}");
     }
 }
+
+/// Sessions of on-air version 4, broken and resumed.
+mod resuming {
+    use fathommodem_phy::{SESSION_VERSION, VERSION};
+
+    use super::{call, data, run_with, stream, Fake};
+    use crate::checkpoint::Checkpoint;
+    use crate::codec::{LocalDecoder, OverKind, Transmission};
+    use crate::crc::crc32;
+    use crate::exchange::{Log, Side};
+    use crate::station::{Event, FailReason, Station, StationConfig, MAX_CHECKPOINTS};
+    use crate::{Callsign, LinkError};
+
+    const TOKEN: u64 = 0xFA74_0123_4567_89AB;
+
+    fn station(name: &str, resumable: bool) -> Station {
+        Station::new(StationConfig {
+            resumable,
+            ..StationConfig::new(call(name))
+        })
+        .unwrap()
+    }
+
+    fn pair() -> [Station; 2] {
+        [station("N0CALL", true), station("K1AMXT", true)]
+    }
+
+    /// Run both stations; `gone` says from which over on nothing is heard.
+    fn go(pair: &mut [Station; 2], fake: &mut Fake, gone: usize, limit_ms: u64) -> Run {
+        let [a, b] = pair;
+        let mut decoder = LocalDecoder::new(20);
+        let mut events = [Vec::new(), Vec::new()];
+        let mut overs = 0;
+        let mut versions = Vec::new();
+        let log = run_with(
+            a,
+            b,
+            0,
+            limit_ms,
+            &mut |side, over: &Transmission| {
+                overs += 1;
+                versions.extend(over.frames.iter().map(|f| f.header.version));
+                if overs > gone {
+                    return Vec::new();
+                }
+                fake.pass(side, over)
+            },
+            &mut decoder,
+            &mut |a, b, _| {
+                events[0].extend(a.take_events());
+                events[1].extend(b.take_events());
+            },
+        );
+        events[0].extend(a.take_events());
+        events[1].extend(b.take_events());
+        Run {
+            log,
+            events,
+            versions,
+        }
+    }
+
+    struct Run {
+        log: Log,
+        events: [Vec<Event>; 2],
+        versions: Vec<u8>,
+    }
+
+    impl Run {
+        fn failed(&self, side: usize) -> Option<FailReason> {
+            self.events[side].iter().find_map(|e| match e {
+                Event::Failed { reason, .. } => Some(*reason),
+                _ => None,
+            })
+        }
+
+        fn ended(&self, side: usize) -> bool {
+            self.events[side]
+                .iter()
+                .any(|e| matches!(e, Event::Disconnected { .. }))
+        }
+
+        fn resumed(&self, side: usize) -> Option<(u32, u32)> {
+            self.events[side].iter().find_map(|e| match e {
+                Event::Resumed { sent, received, .. } => Some((*sent, *received)),
+                _ => None,
+            })
+        }
+
+        fn sent(&self, side: Side, kind: OverKind) -> usize {
+            let is = |o: &&crate::exchange::Over| o.from == side && o.kind == kind;
+            self.log.overs.iter().filter(is).count()
+        }
+    }
+
+    /// Both programs stop and start again with only what they saved.
+    fn restart(old: &[Station; 2]) -> [Station; 2] {
+        let mut new = pair();
+        for (old, new) in old.iter().zip(&mut new) {
+            for kept in old.checkpoints() {
+                new.keep(Checkpoint::from_bytes(&kept.to_bytes()).unwrap());
+            }
+        }
+        new
+    }
+
+    /// A session with data both ways that breaks part way.
+    fn broken(there: &[u8], back: &[u8]) -> ([Station; 2], Run) {
+        let mut stations = pair();
+        let [a, b] = &mut stations;
+        a.connect_resumable(b.config().call, TOKEN).unwrap();
+        a.send(there).unwrap();
+        // The called station's data goes in once it is up.
+        let first = go(&mut stations, &mut Fake::clean(), usize::MAX, 6_000);
+        assert!(stations[1].is_connected());
+        stations[1].send(back).unwrap();
+        let mut run = go(&mut stations, &mut Fake::clean(), 7, 3_600_000);
+        for (all, mut early) in run.events.iter_mut().zip(first.events) {
+            early.append(all);
+            *all = early;
+        }
+        for (side, station) in stations.iter().enumerate() {
+            assert!(run.failed(side).is_some(), "side {side}");
+            assert_eq!(station.checkpoints().len(), 1);
+        }
+        (stations, run)
+    }
+
+    fn remote(s: &Station) -> Callsign {
+        s.checkpoints()[0].remote
+    }
+
+    #[test]
+    fn a_broken_session_goes_on_after_both_ends_restart() {
+        // Whichever station calls back.
+        for caller in 0..2 {
+            let (there, back) = (data(60_000), data(9_000));
+            let (old, before) = broken(&there, &back);
+            let first = stream(&before.events[1]);
+            assert!(!first.is_empty() && first.len() < there.len());
+
+            let mut stations = restart(&old);
+            let to = remote(&stations[caller]);
+            stations[caller].resume(to, TOKEN).unwrap();
+            stations[caller].disconnect();
+            let after = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+
+            // Only what was missing came, and the whole is right.
+            let mut whole = first.clone();
+            whole.extend(stream(&after.events[1]));
+            assert_eq!((whole.len(), crc32(&whole)), (there.len(), crc32(&there)));
+            assert_eq!(whole, there);
+            let mut whole = stream(&before.events[0]);
+            whole.extend(stream(&after.events[0]));
+            assert_eq!(whole, back);
+            let (sent, received) = after.resumed(0).unwrap();
+            assert_eq!(sent as usize, first.len());
+            assert_eq!(after.resumed(1), Some((received, sent)));
+            for (side, s) in stations.iter().enumerate() {
+                assert!(after.ended(side));
+                assert!(s.checkpoints().is_empty());
+            }
+            assert!(after.versions.iter().all(|&v| v == SESSION_VERSION));
+        }
+    }
+
+    #[test]
+    fn it_can_break_again_and_again_on_a_poor_channel() {
+        let there = data(40_000);
+        let mut stations = pair();
+        let to = stations[1].config().call;
+        stations[0].connect_resumable(to, TOKEN).unwrap();
+        stations[0].send(&there).unwrap();
+        stations[0].disconnect();
+        let mut fake = Fake::clean();
+        fake.loss = [0.15, 0.15];
+        fake.snr_db = [14.0, 14.0];
+        let mut whole = Vec::new();
+        let mut breaks = 0;
+        loop {
+            let gone = if breaks < 4 { 12 } else { usize::MAX };
+            let run = go(&mut stations, &mut fake, gone, 7_200_000);
+            whole.extend(stream(&run.events[1]));
+            if run.ended(0) && run.ended(1) {
+                break;
+            }
+            breaks += 1;
+            assert!(breaks < 10);
+            stations = restart(&stations);
+            stations[0].resume(to, TOKEN).unwrap();
+            stations[0].disconnect();
+        }
+        assert!(breaks >= 4);
+        assert_eq!(whole, there);
+    }
+
+    #[test]
+    fn a_changed_file_is_refused_at_either_end() {
+        // Bytes the called station already has are not those the caller
+        // holds now, or the other way round.
+        for liar in 0..2 {
+            let sizes = [[60_000, 0], [1_000, 60_000]][liar];
+            let (old, _) = broken(&data(sizes[0]), &data(sizes[1]));
+            let mut stations = restart(&old);
+            let peer = 1 - liar;
+            let mut changed = stations[liar].checkpoints()[0].clone();
+            changed.sent = 0;
+            changed.sent_crc = crate::crc::Crc32::new();
+            // As long as before, with one byte different at the start.
+            changed.unsent = data(sizes[liar]);
+            changed.unsent[0] ^= 1;
+            let true_received = stations[peer].checkpoints()[0].received;
+            assert!(true_received > 0);
+            stations[liar].keep(changed);
+            let to = remote(&stations[0]);
+            stations[0].resume(to, TOKEN).unwrap();
+            let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+            assert!(run.events.iter().all(|e| stream(e).is_empty()));
+            assert_eq!(run.failed(0), Some(FailReason::CannotResume));
+            // Nothing kept is lost by the refusal.
+            assert!(stations.iter().all(|s| s.checkpoints().len() == 1));
+            if liar == 0 {
+                // The caller found out, and told the called station.
+                assert_eq!(run.failed(1), Some(FailReason::CannotResume));
+            } else {
+                // The called station found out before it took the call.
+                assert!(run.events[1].is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_repeated_resume_request_does_no_harm() {
+        let there = data(60_000);
+        let (old, before) = broken(&there, &[]);
+        let mut stations = restart(&old);
+        let to = remote(&stations[0]);
+        stations[0].resume(to, TOKEN).unwrap();
+        stations[0].disconnect();
+        let mut fake = Fake::clean();
+        // The called station's first two accepts are lost.
+        fake.drop_overs[1] = vec![0, 1];
+        let after = go(&mut stations, &mut fake, usize::MAX, 3_600_000);
+        assert_eq!(after.sent(Side::A, OverKind::Connect), 3);
+        assert_eq!(
+            after.events[1]
+                .iter()
+                .filter(|e| matches!(e, Event::Resumed { .. }))
+                .count(),
+            1
+        );
+        let mut whole = stream(&before.events[1]);
+        whole.extend(stream(&after.events[1]));
+        assert_eq!(whole, there);
+    }
+
+    #[test]
+    fn a_caller_that_restarts_is_taken_back_while_the_session_is_still_up() {
+        let there = data(60_000);
+        let mut stations = pair();
+        let to = stations[1].config().call;
+        stations[0].connect_resumable(to, TOKEN).unwrap();
+        stations[0].send(&there).unwrap();
+        let first = go(&mut stations, &mut Fake::clean(), usize::MAX, 20_000);
+        // Saved while it ran, with a burst under way; the called station has
+        // not noticed anything.
+        let saved = stations[0].checkpoint().unwrap();
+        assert!(stations[1].is_connected());
+        stations[0] = station("N0CALL", true);
+        stations[0].keep(saved);
+        stations[0].resume(to, TOKEN).unwrap();
+        stations[0].disconnect();
+        let then = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        let mut whole = stream(&first.events[1]);
+        assert!(!whole.is_empty());
+        whole.extend(stream(&then.events[1]));
+        assert_eq!(whole, there);
+        assert!(then.ended(0) && then.ended(1));
+    }
+
+    #[test]
+    fn a_session_the_other_station_does_not_have_is_refused() {
+        let (old, _) = broken(&data(60_000), &[]);
+        let mut stations = restart(&old);
+        let to = remote(&stations[0]);
+        let from = remote(&stations[1]);
+        assert!(stations[1].forget(from, TOKEN));
+        stations[0].resume(to, TOKEN).unwrap();
+        let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        assert_eq!(run.failed(0), Some(FailReason::CannotResume));
+        assert!(run.events[1].is_empty());
+        assert_eq!(stations[0].checkpoints().len(), 1);
+
+        // Nor does a third station get anywhere with the token.
+        let mut stations = [station("K1ABC", true), restart(&old)[1].clone()];
+        let mut stolen = old[0].checkpoints()[0].clone();
+        stolen.received = 0;
+        stations[0].keep(stolen);
+        stations[0].resume(to, TOKEN).unwrap();
+        let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        assert_eq!(run.failed(0), Some(FailReason::CannotResume));
+        assert_eq!(stations[1].checkpoints().len(), 1);
+    }
+
+    #[test]
+    fn data_added_while_calling_back_follows_on_and_survives_no_answer() {
+        let there = data(60_000);
+        let (old, before) = broken(&there, &[]);
+        let mut stations = restart(&old);
+        let to = remote(&stations[0]);
+        let waiting = stations[0].checkpoints()[0].waiting();
+        stations[0].resume(to, TOKEN).unwrap();
+        stations[0].send(b"and more").unwrap();
+        assert_eq!(stations[0].queued(), waiting + 8);
+        let nobody = go(&mut stations, &mut Fake::clean(), 0, 3_600_000);
+        assert_eq!(nobody.failed(0), Some(FailReason::NoAnswer));
+        assert_eq!(stations[0].checkpoints()[0].waiting(), waiting + 8);
+        stations[0].resume(to, TOKEN).unwrap();
+        stations[0].disconnect();
+        let after = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        let mut whole = stream(&before.events[1]);
+        whole.extend(stream(&after.events[1]));
+        assert_eq!(whole, [&there[..], b"and more"].concat());
+    }
+
+    #[test]
+    fn version_3_stays_the_default() {
+        let mut plain = [station("N0CALL", false), station("K1AMXT", false)];
+        let to = plain[1].config().call;
+        assert!(!StationConfig::new(to).resumable);
+        assert_eq!(
+            plain[0].connect_resumable(to, TOKEN),
+            Err(LinkError::NoResume)
+        );
+        assert_eq!(plain[0].resume(to, TOKEN), Err(LinkError::NoResume));
+
+        // A station with version 4 on still calls and answers in version 3.
+        for on in [[true, false], [false, true], [true, true]] {
+            let mut stations = [station("N0CALL", on[0]), station("K1AMXT", on[1])];
+            stations[0].connect(to).unwrap();
+            stations[0].send(&data(5_000)).unwrap();
+            stations[0].disconnect();
+            let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+            assert!(run.ended(0) && run.ended(1));
+            assert_eq!(stream(&run.events[1]), data(5_000));
+            assert!(run.versions.iter().all(|&v| v == VERSION));
+            assert!(stations.iter().all(|s| s.checkpoints().is_empty()));
+        }
+
+        // One without it hears nothing in version 4.
+        let mut stations = [station("N0CALL", true), station("K1AMXT", false)];
+        stations[0].connect_resumable(to, TOKEN).unwrap();
+        let run = go(&mut stations, &mut Fake::clean(), usize::MAX, 3_600_000);
+        assert_eq!(run.failed(0), Some(FailReason::NoAnswer));
+        assert!(run.events[1].is_empty());
+    }
+
+    #[test]
+    fn only_so_many_broken_sessions_are_kept() {
+        let (old, _) = broken(&data(60_000), &[]);
+        let mut s = station("N0CALL", true);
+        for token in 1..=MAX_CHECKPOINTS as u64 + 2 {
+            let mut c = old[0].checkpoints()[0].clone();
+            c.token = token;
+            s.keep(c.clone());
+            s.keep(c);
+        }
+        let tokens: Vec<u64> = s.checkpoints().iter().map(|c| c.token).collect();
+        assert_eq!(tokens, (3..=MAX_CHECKPOINTS as u64 + 2).collect::<Vec<_>>());
+        assert_eq!(
+            s.connect_resumable(call("K1AMXT"), 0),
+            Err(LinkError::BadConfig)
+        );
+    }
+}

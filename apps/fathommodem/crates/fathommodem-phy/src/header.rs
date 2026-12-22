@@ -9,7 +9,7 @@
 //!
 //! | byte | bits | field                                                   |
 //! |------|------|---------------------------------------------------------|
-//! | 0    | 7-4  | format version, [`VERSION`]                              |
+//! | 0    | 7-4  | format version, [`VERSION`] or [`SESSION_VERSION`]       |
 //! | 0    | 3-0  | frame type: ARQ data, control, broadcast, datagram        |
 //! | 1    | 7-5  | profile                                                 |
 //! | 1    | 4-2  | modulation                                              |
@@ -41,8 +41,11 @@ pub const HEADER_BITS: usize = 48;
 pub const HEADER_BYTES: usize = HEADER_BITS / 8;
 /// Largest number of blocks in one frame.
 pub const MAX_BLOCKS: u8 = 31;
-/// On-air format version this build sends and accepts.
+/// On-air format version of every frame unless its sender asks for another.
 pub const VERSION: u8 = 3;
+/// The draft version whose connected sessions can be resumed. Only frames of
+/// connected sessions exist in it.
+pub const SESSION_VERSION: u8 = 4;
 /// Highest redundancy version.
 pub const MAX_REDUNDANCY: u8 = 3;
 
@@ -96,6 +99,8 @@ impl FrameType {
 /// Contents of a frame header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
+    /// Format version, [`VERSION`] or [`SESSION_VERSION`].
+    pub version: u8,
     /// What the frame carries.
     pub frame_type: FrameType,
     /// Profile of the frame.
@@ -136,13 +141,20 @@ impl FrameHeader {
         usize::from(self.blocks) * self.slot_bits()
     }
 
-    /// Whether every field is in range. A redundancy version the
+    /// Whether every field is in range. [`SESSION_VERSION`] has only ARQ
+    /// data and control frames. A redundancy version the
     /// profile already sends with each first transmission is out of
     /// range.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         let extra = self.profile.profile().extra_parity;
-        (1..=MAX_BLOCKS).contains(&self.blocks)
+        let known = match self.version {
+            VERSION => true,
+            SESSION_VERSION => matches!(self.frame_type, FrameType::ArqData | FrameType::Control),
+            _ => false,
+        };
+        known
+            && (1..=MAX_BLOCKS).contains(&self.blocks)
             && self.redundancy <= MAX_REDUNDANCY
             && (self.redundancy == 0 || usize::from(self.redundancy) > extra)
     }
@@ -163,7 +175,7 @@ impl FrameHeader {
             BlockSize::Long => 2,
         };
         let mut bytes = [
-            (VERSION << 4) | self.frame_type.code(),
+            (self.version << 4) | self.frame_type.code(),
             (self.profile.code() << 5) | (self.modulation.code() << 2) | size,
             (rate << 5) | (self.blocks & 31),
             self.sequence,
@@ -175,11 +187,11 @@ impl FrameHeader {
     }
 
     /// Parse header bytes. Returns `None` if the CRC fails, the version
-    /// is not [`VERSION`], a field is out of range or a reserved bit is
+    /// is not known, a field is out of range or a reserved bit is
     /// set.
     #[must_use]
     pub fn from_bytes(bytes: &[u8; HEADER_BYTES]) -> Option<Self> {
-        if crc8(&bytes[..5]) != bytes[5] || bytes[0] >> 4 != VERSION {
+        if crc8(&bytes[..5]) != bytes[5] {
             return None;
         }
         // Flags and the low two bits of byte 4 are reserved.
@@ -204,6 +216,7 @@ impl FrameHeader {
             _ => return None,
         };
         let header = Self {
+            version: bytes[0] >> 4,
             frame_type,
             profile,
             modulation,
@@ -257,13 +270,14 @@ fn crc8(bytes: &[u8]) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{crc8, FrameHeader, FrameType, HEADER_BITS, VERSION};
+    use super::{crc8, FrameHeader, FrameType, HEADER_BITS, SESSION_VERSION, VERSION};
     use crate::modulation::Modulation;
     use crate::profile::ProfileId;
     use fathommodem_fec::{BlockSize, Rate};
 
     fn sample() -> FrameHeader {
         FrameHeader {
+            version: VERSION,
             frame_type: FrameType::ArqData,
             profile: ProfileId::Wide2300,
             modulation: Modulation::Qam16,
@@ -426,7 +440,7 @@ mod tests {
             b[5] = crc8(&b[..5]);
             b
         };
-        for version in [0, 1, 2, 4, 15] {
+        for version in [0, 1, 2, 5, 15] {
             let mut b = good;
             b[0] = (version << 4) | (b[0] & 15);
             assert_eq!(FrameHeader::from_bytes(&resign(b)), None, "{version}");
@@ -440,6 +454,44 @@ mod tests {
         let mut b = good;
         b[0] = (b[0] & 0xF0) | 4;
         assert_eq!(FrameHeader::from_bytes(&resign(b)), None);
+    }
+
+    /// Test vectors from `docs/on-air-format-v4.md`.
+    #[test]
+    fn matches_the_documented_version_4_vectors() {
+        let data = FrameHeader {
+            version: SESSION_VERSION,
+            ..sample()
+        };
+        let control = FrameHeader {
+            frame_type: FrameType::Control,
+            profile: ProfileId::Robust2300,
+            modulation: Modulation::Bpsk,
+            rate: Some(Rate::R1_2),
+            block_size: BlockSize::Short,
+            blocks: 1,
+            sequence: 0,
+            ..data
+        };
+        assert_eq!(data.to_bytes(), [0x40, 0x0A, 0x64, 0xC9, 0x00, 0x6A]);
+        assert_eq!(control.to_bytes(), [0x41, 0x20, 0x21, 0x00, 0x00, 0x4C]);
+    }
+
+    #[test]
+    fn version_4_has_only_session_frames() {
+        for frame_type in FrameType::ALL {
+            let header = FrameHeader {
+                version: SESSION_VERSION,
+                frame_type,
+                ..sample()
+            };
+            let session = matches!(frame_type, FrameType::ArqData | FrameType::Control);
+            assert_eq!(header.is_valid(), session);
+            assert_eq!(
+                FrameHeader::from_bytes(&header.to_bytes()),
+                session.then_some(header)
+            );
+        }
     }
 
     #[test]

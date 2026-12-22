@@ -25,6 +25,7 @@
 extern crate alloc;
 
 pub mod callsign;
+pub mod checkpoint;
 pub mod codec;
 mod crc;
 pub mod datagram;
@@ -36,6 +37,7 @@ pub mod ranges;
 pub mod station;
 
 pub use callsign::Callsign;
+pub use checkpoint::Checkpoint;
 pub use codec::{CodewordDecoder, LocalDecoder, OverKind, Transmission, TxFrame};
 pub use datagram::{Datagram, DATAGRAM_OVERHEAD};
 pub use error::LinkError;

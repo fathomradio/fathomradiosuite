@@ -296,6 +296,7 @@ mod tests {
         for (seq, id) in ProfileId::ALL.into_iter().enumerate() {
             let mut tx = Transmitter::new(id.profile(), PaprControl::default());
             let header = FrameHeader {
+                version: fathommodem_phy::VERSION,
                 frame_type: FrameType::ArqData,
                 profile: id,
                 modulation: Modulation::Qpsk,

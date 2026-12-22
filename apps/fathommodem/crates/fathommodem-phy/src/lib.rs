@@ -58,7 +58,7 @@ mod symbols;
 pub mod tx;
 
 pub use error::PhyError;
-pub use header::{FrameHeader, FrameType};
+pub use header::{FrameHeader, FrameType, SESSION_VERSION, VERSION};
 pub use modulation::Modulation;
 pub use profile::{Profile, ProfileId, AUDIO_RATE};
 pub use rx::{Receiver, RxFrame};

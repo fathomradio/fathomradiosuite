@@ -29,6 +29,7 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(12);
     let header = FrameHeader {
+        version: fathommodem_phy::VERSION,
         frame_type: FrameType::ArqData,
         profile: ProfileId::Wide2300,
         modulation: Modulation::Qpsk,

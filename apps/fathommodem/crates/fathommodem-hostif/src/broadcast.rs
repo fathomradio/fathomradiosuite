@@ -101,6 +101,7 @@ impl BroadcastFormat {
         blocks: usize,
     ) -> FrameHeader {
         FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type,
             profile: profile.id,
             modulation: self.modulation(),

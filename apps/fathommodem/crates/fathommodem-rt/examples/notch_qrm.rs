@@ -384,6 +384,7 @@ fn main() {
 
 fn run(point: &Point, count: usize, notch: bool, seed: u64) -> (usize, f64) {
     let header = FrameHeader {
+        version: fathommodem_phy::VERSION,
         frame_type: FrameType::ArqData,
         profile: ProfileId::Wide2300,
         modulation: point.modulation,

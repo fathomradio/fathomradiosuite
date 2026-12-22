@@ -76,6 +76,7 @@ fn frames_of(profile: ProfileId, modulation: Modulation, papr: PaprControl) -> (
     let mut bit = 1u32;
     while audio.len() < 8000 * SECONDS as usize {
         let header = FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type: FrameType::ArqData,
             profile,
             modulation,

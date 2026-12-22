@@ -1253,6 +1253,8 @@ impl Engine {
                         });
                     }
                 }
+                // This engine does not open or answer resumable sessions yet.
+                Event::Resumed { .. } => {}
                 Event::Received { remote, data } => {
                     self.track_session(remote, None);
                     if let Some(track) = self.session.as_mut() {

@@ -680,6 +680,7 @@ mod tests {
         let mut audio = Vec::new();
         for seq in 0..n {
             let header = FrameHeader {
+                version: fathommodem_phy::VERSION,
                 frame_type: fathommodem_phy::FrameType::ArqData,
                 profile: ProfileId::Wide2300,
                 modulation: Modulation::Qpsk,

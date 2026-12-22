@@ -52,6 +52,7 @@ fn frames_of(profile: ProfileId) -> (Vec<f32>, usize) {
     let mut bit = 1u32;
     while audio.len() < 8000 * SECONDS as usize {
         let header = FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type: FrameType::ArqData,
             profile,
             modulation: Modulation::Qpsk,

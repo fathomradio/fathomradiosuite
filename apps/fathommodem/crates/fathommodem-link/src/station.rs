@@ -73,6 +73,17 @@
 //! once [`StationConfig::id_interval_ms`] has passed since it last
 //! identified.
 //!
+//! # Resuming
+//!
+//! A session opened with [`Station::connect_resumable`] uses on-air version
+//! 4, which only a station with [`StationConfig::resumable`] set answers. If
+//! the session breaks, each station keeps a [`Checkpoint`] of it, and either
+//! one can go on with it with [`Station::resume`]. A host that wants a
+//! session to outlive the program saves [`Station::checkpoint`] and gives it
+//! back with [`Station::keep`]. Each station says how much of the other's
+//! stream it has, with a CRC-32 of it, and neither goes on unless that
+//! matches what it sent. Every other session is version 3, unchanged.
+//!
 //! # Retransmission and soft combining
 //!
 //! The sender keeps each codeword that did not decode. If the next
@@ -98,12 +109,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
-use fathommodem_phy::{FrameType, Profile, RxFrame};
+use fathommodem_phy::{FrameType, Profile, RxFrame, SESSION_VERSION, VERSION};
 
 use crate::callsign::Callsign;
+use crate::checkpoint::Checkpoint;
 use crate::codec::{data_sequence, split_sequence, Codes, CodewordDecoder, OverKind, Transmission};
+use crate::crc::Crc32;
 use crate::error::LinkError;
-use crate::message::{Ack, Message};
+use crate::message::{Ack, Have, Message};
 use crate::mode::{
     snr_ceiling, BurstQuality, CodeId, Mode, RateControl, BURST_TARGET_MS, CONTROL, FAST_CONTROL,
     FAST_CONTROL_CLEAN_BURSTS, FAST_CONTROL_CLEAN_SNR_DB, FAST_CONTROL_MIN_SNR_DB, MODES, TOP_MODE,
@@ -116,6 +129,9 @@ pub const MAX_TRANSFER_BYTES: usize = 1 << 24;
 /// Most bytes one station sends in one session. Stream offsets are 32
 /// bits.
 pub const MAX_STREAM_BYTES: u64 = u32::MAX as u64;
+
+/// Most broken sessions a station keeps. One more drops the oldest.
+pub const MAX_CHECKPOINTS: usize = 16;
 
 /// Copies of each control message in a [`FAST_CONTROL`] frame. The
 /// receiver adds their soft values before decoding. [`CONTROL`] frames
@@ -160,6 +176,9 @@ pub struct StationConfig {
     /// Longest time a station keeps the channel while the other station
     /// wants it, in milliseconds.
     pub max_hold_ms: u64,
+    /// Whether this station opens, answers and resumes sessions of on-air
+    /// version 4. Off by default: version 4 frames are then dropped.
+    pub resumable: bool,
 }
 
 impl StationConfig {
@@ -175,6 +194,7 @@ impl StationConfig {
             max_misses: 12,
             idle_timeout_ms: 120_000,
             max_hold_ms: 60_000,
+            resumable: false,
         }
     }
 }
@@ -188,6 +208,9 @@ pub enum FailReason {
     LinkLost,
     /// Nothing was heard from the other station for too long.
     Idle,
+    /// The two stations do not agree on the session to resume, or the other
+    /// one no longer has it.
+    CannotResume,
 }
 
 /// Something that happened, for the host to show or act on.
@@ -199,6 +222,15 @@ pub enum Event {
         remote: Callsign,
         /// Whether this station called.
         caller: bool,
+    },
+    /// The session just started goes on from a broken one.
+    Resumed {
+        /// The other station.
+        remote: Callsign,
+        /// Bytes of this station's stream the other one already has.
+        sent: u32,
+        /// Bytes of the other station's stream already passed on.
+        received: u32,
     },
     /// The next bytes of the other station's stream arrived.
     Received {
@@ -279,6 +311,29 @@ pub struct LinkStats {
     pub probes: u64,
 }
 
+impl LinkStats {
+    /// Add the counts of another station or session.
+    pub fn add(&mut self, other: &Self) {
+        self.overs += other.overs;
+        self.air_ms += other.air_ms;
+        self.data_air_ms += other.data_air_ms;
+        self.bursts += other.bursts;
+        self.burst_repeats += other.burst_repeats;
+        self.ack_timeouts += other.ack_timeouts;
+        self.data_codewords += other.data_codewords;
+        self.combined_resends += other.combined_resends;
+        self.decoded += other.decoded;
+        self.failed += other.failed;
+        self.combined_recoveries += other.combined_recoveries;
+        self.turns += other.turns;
+        self.breaks += other.breaks;
+        for (n, more) in self.bursts_per_mode.iter_mut().zip(other.bursts_per_mode) {
+            *n += more;
+        }
+        self.probes += other.probes;
+    }
+}
+
 /// A codeword of stream data, kept until it is acknowledged.
 #[derive(Clone, Debug)]
 struct Segment {
@@ -302,6 +357,8 @@ struct SentBurst {
 struct Outbound {
     /// Stream offset of `data[0]`; everything before it is confirmed.
     base: u32,
+    /// CRC-32 so far of the bytes before `base`.
+    crc: Crc32,
     /// The stream from `base` to the end of what the host has queued.
     data: Vec<u8>,
     confirmed: RangeSet,
@@ -318,6 +375,7 @@ impl Outbound {
     fn new(data: Vec<u8>) -> Self {
         Self {
             base: 0,
+            crc: Crc32::new(),
             data,
             confirmed: RangeSet::new(),
             reported: 0,
@@ -325,6 +383,19 @@ impl Outbound {
             resend: Vec::new(),
             resend_code: None,
             next_burst: 0,
+        }
+    }
+
+    /// The stream of a session that goes on.
+    fn resumed(from: &Checkpoint) -> Self {
+        let mut confirmed = RangeSet::new();
+        confirmed.insert(0, from.sent);
+        Self {
+            base: from.sent,
+            crc: from.sent_crc,
+            confirmed,
+            reported: from.sent,
+            ..Self::new(from.unsent.clone())
         }
     }
 
@@ -353,7 +424,9 @@ impl Outbound {
     fn trim(&mut self) {
         let prefix = self.confirmed.prefix().min(self.end());
         if prefix > self.base {
-            self.data.drain(..(prefix - self.base) as usize);
+            let n = (prefix - self.base) as usize;
+            self.crc.update(&self.data[..n]);
+            self.data.drain(..n);
             self.base = prefix;
         }
     }
@@ -371,6 +444,8 @@ struct Inbound {
     top_mode: u8,
     /// Bytes before this offset have been passed to the host.
     base: u32,
+    /// CRC-32 so far of the bytes before `base`.
+    crc: Crc32,
     /// The stream from `base`, with holes where `have` has gaps.
     buffer: Vec<u8>,
     have: RangeSet,
@@ -386,11 +461,24 @@ impl Inbound {
             rate: RateControl::new(),
             top_mode,
             base: 0,
+            crc: Crc32::new(),
             buffer: Vec::new(),
             have: RangeSet::new(),
             last_burst: None,
             slots: Vec::new(),
             slots_code: None,
+        }
+    }
+
+    /// The stream of a session that goes on.
+    fn resumed(top_mode: u8, from: &Checkpoint) -> Self {
+        let mut have = RangeSet::new();
+        have.insert(0, from.received);
+        Self {
+            base: from.received,
+            crc: from.received_crc,
+            have,
+            ..Self::new(top_mode)
         }
     }
 
@@ -421,6 +509,7 @@ impl Inbound {
         }
         let n = (prefix - self.base) as usize;
         let ready: Vec<u8> = self.buffer.drain(..n).collect();
+        self.crc.update(&ready);
         self.base = prefix;
         Some(ready)
     }
@@ -430,6 +519,10 @@ impl Inbound {
 struct Calling {
     remote: Callsign,
     session: u8,
+    /// Token of the resumable session to open.
+    token: Option<u64>,
+    /// The broken session to go on with, which then takes new data.
+    resume: Option<Checkpoint>,
     data: Vec<u8>,
     close: bool,
     tries: u32,
@@ -466,6 +559,8 @@ enum Role {
 struct Session {
     remote: Callsign,
     id: u8,
+    /// Names the session if it can be resumed.
+    token: Option<u64>,
     caller: bool,
     out: Outbound,
     inbound: Inbound,
@@ -489,6 +584,27 @@ impl Session {
     /// Whether this station wants the channel.
     fn wants_turn(&self) -> bool {
         self.out.pending() || self.close
+    }
+
+    /// What to keep so the session can go on later.
+    fn checkpoint(&self) -> Option<Checkpoint> {
+        Some(Checkpoint {
+            remote: self.remote,
+            token: self.token?,
+            sent: self.out.base,
+            sent_crc: self.out.crc,
+            unsent: self.out.data.clone(),
+            received: self.inbound.base,
+            received_crc: self.inbound.crc,
+        })
+    }
+
+    /// What this station has of the other one's stream.
+    fn have(&self) -> Have {
+        Have {
+            bytes: self.inbound.base,
+            crc: self.inbound.crc.value(),
+        }
     }
 }
 
@@ -528,6 +644,10 @@ pub struct Station {
     /// Last session that ended here, to answer a repeated disconnect.
     last_session: Option<(u8, Callsign)>,
     next_session: u8,
+    /// On-air version of the session, or of the last one.
+    version: u8,
+    /// Broken sessions, oldest first.
+    saved: Vec<Checkpoint>,
     /// SNR of the last frame heard.
     heard_snr: Option<f32>,
     /// A control message of this session was lost: it was sent again,
@@ -565,6 +685,8 @@ impl Station {
             last_id_ms: None,
             last_session: None,
             next_session: 1,
+            version: VERSION,
+            saved: Vec::new(),
             heard_snr: None,
             control_lost: false,
             clean_bursts: 0,
@@ -635,7 +757,7 @@ impl Station {
     #[must_use]
     pub fn queued(&self) -> usize {
         match &self.state {
-            State::Calling(c) => c.data.len(),
+            State::Calling(c) => c.data.len() + c.resume.as_ref().map_or(0, Checkpoint::waiting),
             State::Connected(s) => {
                 (s.out.end() - s.out.confirmed.prefix().min(s.out.end())) as usize
             }
@@ -655,9 +777,104 @@ impl Station {
     ///
     /// [`LinkError::Busy`] if a session is under way.
     pub fn connect(&mut self, remote: Callsign) -> Result<(), LinkError> {
+        self.call(remote, None, None)
+    }
+
+    /// Call `remote` like [`Station::connect`], for a session that can be
+    /// resumed if it breaks. `token` names it: a random number, not used
+    /// before with this station. It is sent in the clear, so it is a name
+    /// and proves nothing. A station without version 4 does not answer.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Busy`] if a session is under way,
+    /// [`LinkError::NoResume`] without [`StationConfig::resumable`], and
+    /// [`LinkError::BadConfig`] for the token 0.
+    pub fn connect_resumable(&mut self, remote: Callsign, token: u64) -> Result<(), LinkError> {
+        if !self.config.resumable {
+            return Err(LinkError::NoResume);
+        }
+        if token == 0 {
+            return Err(LinkError::BadConfig);
+        }
+        self.call(remote, Some(token), None)
+    }
+
+    /// Call `remote` to go on with the broken session `token`, whichever of
+    /// the two called before. The checkpoint stays kept if that fails.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Busy`] if a session is under way, and
+    /// [`LinkError::NoResume`] without [`StationConfig::resumable`] or when
+    /// no such session is kept.
+    pub fn resume(&mut self, remote: Callsign, token: u64) -> Result<(), LinkError> {
         if !self.is_idle() {
             return Err(LinkError::Busy);
         }
+        if !self.config.resumable {
+            return Err(LinkError::NoResume);
+        }
+        let from = self.take_saved(remote, token).ok_or(LinkError::NoResume)?;
+        self.call(remote, Some(token), Some(from))
+    }
+
+    /// The broken sessions this station can go on with, oldest first.
+    #[must_use]
+    pub fn checkpoints(&self) -> &[Checkpoint] {
+        &self.saved
+    }
+
+    /// Keep a broken session, from before a restart, so that either station
+    /// can resume it. Replaces one with the same station and token. The
+    /// oldest goes when there are more than [`MAX_CHECKPOINTS`].
+    pub fn keep(&mut self, checkpoint: Checkpoint) {
+        self.take_saved(checkpoint.remote, checkpoint.token);
+        if self.saved.len() >= MAX_CHECKPOINTS {
+            self.saved.remove(0);
+        }
+        self.saved.push(checkpoint);
+    }
+
+    /// Drop a kept session. Returns whether there was one.
+    pub fn forget(&mut self, remote: Callsign, token: u64) -> bool {
+        self.take_saved(remote, token).is_some()
+    }
+
+    /// A checkpoint of the session under way, if it can be resumed. A host
+    /// saves it together with the data it has received so far, after it has
+    /// taken this station's events.
+    #[must_use]
+    pub fn checkpoint(&self) -> Option<Checkpoint> {
+        match &self.state {
+            State::Calling(c) => c.resume.clone(),
+            State::Connected(s) => s.checkpoint(),
+            _ => None,
+        }
+    }
+
+    fn take_saved(&mut self, remote: Callsign, token: u64) -> Option<Checkpoint> {
+        let i = self
+            .saved
+            .iter()
+            .position(|c| c.remote == remote && c.token == token)?;
+        Some(self.saved.remove(i))
+    }
+
+    fn call(
+        &mut self,
+        remote: Callsign,
+        token: Option<u64>,
+        resume: Option<Checkpoint>,
+    ) -> Result<(), LinkError> {
+        if !self.is_idle() {
+            return Err(LinkError::Busy);
+        }
+        self.version = if token.is_some() {
+            SESSION_VERSION
+        } else {
+            VERSION
+        };
         let session = self.next_session;
         self.next_session = self.next_session.wrapping_add(1);
         self.heard_snr = None;
@@ -666,6 +883,8 @@ impl Station {
         self.state = State::Calling(Calling {
             remote,
             session,
+            token,
+            resume,
             data: Vec::new(),
             close: false,
             tries: 0,
@@ -684,10 +903,15 @@ impl Station {
     pub fn send(&mut self, data: &[u8]) -> Result<(), LinkError> {
         match &mut self.state {
             State::Calling(c) => {
-                if c.data.len() + data.len() > MAX_TRANSFER_BYTES {
+                let (start, queue) = match &mut c.resume {
+                    Some(from) => (from.sent, &mut from.unsent),
+                    None => (0, &mut c.data),
+                };
+                let len = queue.len() + data.len();
+                if len > MAX_TRANSFER_BYTES || u64::from(start) + len as u64 > MAX_STREAM_BYTES {
                     return Err(LinkError::TooLong);
                 }
-                c.data.extend_from_slice(data);
+                queue.extend_from_slice(data);
                 Ok(())
             }
             State::Connected(s) => s.out.push(data),
@@ -774,6 +998,14 @@ impl Station {
 
     /// The over to send now, if any. Call whenever the channel is clear.
     pub fn poll(&mut self, now: u64) -> Option<Transmission> {
+        let mut over = self.poll_over(now)?;
+        for frame in &mut over.frames {
+            frame.header.version = self.version;
+        }
+        Some(over)
+    }
+
+    fn poll_over(&mut self, now: u64) -> Option<Transmission> {
         if let Some(reply) = &self.reply {
             if now < reply.due {
                 return None;
@@ -815,14 +1047,39 @@ impl Station {
                 remote: c.remote,
                 reason: FailReason::NoAnswer,
             });
+            if let Some(from) = c.resume {
+                self.keep(from);
+            }
             return None;
         }
         c.tries += 1;
-        let message = Message::Connect {
-            session: c.session,
-            from: self.config.call,
-            to: c.remote,
-            top_mode: self.config.top_mode,
+        let (session, from, to) = (c.session, self.config.call, c.remote);
+        let top_mode = self.config.top_mode;
+        let message = match (&c.resume, c.token) {
+            (Some(kept), _) => Message::Resume {
+                session,
+                from,
+                to,
+                top_mode,
+                token: kept.token,
+                have: Have {
+                    bytes: kept.received,
+                    crc: kept.received_crc.value(),
+                },
+            },
+            (None, Some(token)) => Message::Open {
+                session,
+                from,
+                to,
+                top_mode,
+                token,
+            },
+            (None, None) => Message::Connect {
+                session,
+                from,
+                to,
+                top_mode,
+            },
         };
         let over = self.send_control(now, OverKind::Connect, vec![message]);
         c.deadline = Some(self.answer_deadline(now + over.duration_ms()));
@@ -866,7 +1123,7 @@ impl Station {
             Role::Holding(h) => match self.poll_holding(now, &mut s, h) {
                 Ok(over) => over,
                 // The session ended; a disconnect may be due.
-                Err(()) => return self.poll(now),
+                Err(()) => return self.poll_over(now),
             },
             Role::Handing {
                 mode,
@@ -926,6 +1183,9 @@ impl Station {
             remote: s.remote,
             reason,
         });
+        if let Some(checkpoint) = s.checkpoint() {
+            self.keep(checkpoint);
+        }
     }
 
     fn send_turn(&mut self, now: u64, s: &mut Session, mode: u8, tries: u32) -> Transmission {
@@ -1195,6 +1455,10 @@ impl Station {
             matches!(
                 m,
                 Message::Connect { .. }
+                    | Message::Open { .. }
+                    | Message::Resume { .. }
+                    | Message::ResumeAccept { .. }
+                    | Message::ResumeRefuse { .. }
                     | Message::Accept { .. }
                     | Message::Disconnect { .. }
                     | Message::DisconnectAccept { .. }
@@ -1247,6 +1511,7 @@ impl Station {
             .filter(|f| {
                 f.header.rate.is_some()
                     && f.header.redundancy == 0
+                    && self.takes_version(f.header.version)
                     && matches!(f.header.frame_type, FrameType::ArqData | FrameType::Control)
             })
             .partition(|f| f.header.frame_type == FrameType::Control);
@@ -1262,11 +1527,20 @@ impl Station {
         for frame in control {
             let messages = self.decode_frame(frame, decoder);
             for message in messages.into_iter().flatten() {
-                self.handle_control(message, frame.snr_db, now);
+                self.handle_control(message, frame, now);
             }
         }
         if !data.is_empty() {
             self.receive_burst(&data, now, decoder);
+        }
+    }
+
+    /// Whether a frame of on-air `version` can be for this station: the
+    /// session's while there is one, and otherwise any it uses.
+    fn takes_version(&self, version: u8) -> bool {
+        match self.state {
+            State::Idle => version == VERSION || self.config.resumable,
+            _ => version == self.version,
         }
     }
 
@@ -1304,7 +1578,10 @@ impl Station {
         info.chunks_exact(code.info_bytes())
             .zip(&ok)
             .map(|(info, &ok)| {
-                let message = ok.then(|| Message::decode(info)).flatten();
+                let message = ok
+                    .then(|| Message::decode(info))
+                    .flatten()
+                    .filter(|m| m.in_version(frame.header.version));
                 if message.is_some() {
                     self.stats.decoded += 1;
                 } else {
@@ -1315,7 +1592,9 @@ impl Station {
             .collect()
     }
 
-    fn handle_control(&mut self, message: Message, snr_db: f32, now: u64) {
+    fn handle_control(&mut self, message: Message, frame: &RxFrame, now: u64) {
+        let snr_db = frame.snr_db;
+        let version = frame.header.version;
         let me = self.config.call;
         let reply_due = now + self.config.turnaround_ms;
         match message {
@@ -1324,103 +1603,62 @@ impl Station {
                 from,
                 to,
                 top_mode,
+            } if to == me => self.answer_call(session, from, top_mode, None, frame, now),
+            Message::Open {
+                session,
+                from,
+                to,
+                top_mode,
+                token,
+            } if to == me => self.answer_call(session, from, top_mode, Some(token), frame, now),
+            Message::Resume {
+                session,
+                from,
+                to,
+                top_mode,
+                token,
+                have,
             } if to == me => {
-                let fresh = match &self.state {
-                    State::Idle => true,
-                    State::Connected(s) => {
-                        if s.remote != from || s.id != session || s.caller {
-                            // Busy with another session.
-                            return;
-                        }
-                        // The accept was lost; answer again.
-                        self.control_lost = true;
-                        false
-                    }
-                    _ => return,
-                };
-                if fresh {
-                    self.control_lost = false;
-                    self.clean_bursts = 0;
-                }
-                let top = top_mode.min(self.config.top_mode).min(TOP_MODE);
-                let mode = snr_ceiling(snr_db, 0).min(top);
-                if fresh {
-                    self.state = State::Connected(alloc::boxed::Box::new(Session {
-                        remote: from,
-                        id: session,
-                        caller: false,
-                        out: Outbound::new(Vec::new()),
-                        inbound: Inbound::new(top),
-                        role: Role::Listening { breaking: None },
-                        close: false,
-                        remote_wants: false,
-                        remote_data: false,
-                        confirmed: false,
-                        last_activity: now,
-                        last_snr: Some(snr_db),
-                    }));
-                    self.events.push(Event::Connected {
-                        remote: from,
-                        caller: false,
-                    });
-                    self.events.push(Event::Turn { sending: false });
-                }
-                self.reply = Some(Reply {
-                    due: reply_due,
-                    kind: OverKind::Accept,
-                    messages: vec![Message::Accept {
-                        session,
-                        from: me,
-                        to: from,
-                        mode,
-                    }],
-                });
+                self.answer_resume(session, from, top_mode, (token, have), frame, now);
             }
             Message::Accept {
                 session,
                 from,
                 to,
                 mode,
-                ..
-            } if to == me => {
-                let State::Calling(c) = &self.state else {
-                    return;
+            } if to == me => self.start_calling(session, from, mode, None, snr_db, now),
+            Message::ResumeAccept {
+                session,
+                from,
+                to,
+                mode,
+                have,
+            } if to == me => self.start_calling(session, from, mode, Some(have), snr_db, now),
+            Message::ResumeRefuse { session, from, to } if to == me => {
+                let refused = match &self.state {
+                    State::Calling(c) => {
+                        c.resume.is_some() && c.session == session && c.remote == from
+                    }
+                    // The caller did not agree with the accept.
+                    State::Connected(s) => {
+                        s.id == session && s.remote == from && !s.caller && !s.confirmed
+                    }
+                    _ => false,
                 };
-                if c.session != session || c.remote != from {
+                if !refused {
                     return;
                 }
-                let State::Calling(c) = mem::replace(&mut self.state, State::Idle) else {
-                    unreachable!()
-                };
-                let mode = mode.min(self.config.top_mode).min(TOP_MODE);
-                self.events.push(Event::Connected {
-                    remote: from,
-                    caller: true,
-                });
-                self.events.push(Event::Turn { sending: true });
-                self.events.push(Event::ModeChanged { mode });
-                let mut out = Outbound::new(c.data);
-                out.mode = mode;
-                self.state = State::Connected(alloc::boxed::Box::new(Session {
-                    remote: c.remote,
-                    id: c.session,
-                    caller: true,
-                    out,
-                    inbound: Inbound::new(self.config.top_mode),
-                    role: Role::Holding(Holding {
-                        current: None,
-                        due: reply_due,
-                        deadline: None,
-                        misses: 0,
-                        since: now,
-                    }),
-                    close: c.close,
-                    remote_wants: false,
-                    remote_data: false,
-                    confirmed: true,
-                    last_activity: now,
-                    last_snr: Some(snr_db),
-                }));
+                match mem::replace(&mut self.state, State::Idle) {
+                    State::Calling(c) => {
+                        self.events.push(Event::Failed {
+                            remote: from,
+                            reason: FailReason::CannotResume,
+                        });
+                        self.keep(c.resume.expect("resuming"));
+                    }
+                    State::Connected(s) => self.fail(&s, FailReason::CannotResume),
+                    _ => unreachable!(),
+                }
             }
             Message::Ack(ack) => self.handle_ack(&ack, now),
             Message::Turn {
@@ -1458,6 +1696,7 @@ impl Station {
                 if !matches {
                     return;
                 }
+                self.version = version;
                 if let State::Idle = self.state {
                     // The disconnect accept was lost.
                     self.control_lost = true;
@@ -1488,6 +1727,259 @@ impl Station {
             Message::Ident { from } => self.events.push(Event::Identified { call: from }),
             _ => {}
         }
+    }
+
+    /// Answer a call for a new session, resumable if it has a token.
+    fn answer_call(
+        &mut self,
+        session: u8,
+        from: Callsign,
+        top_mode: u8,
+        token: Option<u64>,
+        frame: &RxFrame,
+        now: u64,
+    ) {
+        match &self.state {
+            State::Idle => {
+                self.start_called(session, from, top_mode, token, None, frame, now);
+            }
+            // The accept was lost; answer again.
+            State::Connected(s)
+                if s.remote == from && s.id == session && !s.caller && s.token == token =>
+            {
+                self.control_lost = true;
+            }
+            // Busy with another session.
+            _ => return,
+        }
+        let mode = self.first_mode(top_mode, frame.snr_db);
+        self.reply = Some(Reply {
+            due: now + self.config.turnaround_ms,
+            kind: OverKind::Accept,
+            messages: vec![Message::Accept {
+                session,
+                from: self.config.call,
+                to: from,
+                mode,
+            }],
+        });
+    }
+
+    /// Answer a call to go on with the broken session `token`, of which the
+    /// caller has `have`.
+    fn answer_resume(
+        &mut self,
+        session: u8,
+        from: Callsign,
+        top_mode: u8,
+        (token, have): (u64, Have),
+        frame: &RxFrame,
+        now: u64,
+    ) {
+        let kept = match &self.state {
+            State::Idle => self
+                .saved
+                .iter()
+                .find(|c| c.remote == from && c.token == token)
+                .cloned(),
+            // The accept was lost, or the caller broke off without this
+            // station noticing. Either way the session goes on from here.
+            State::Connected(s) if s.remote == from && s.token == Some(token) => s.checkpoint(),
+            // Busy with another session.
+            _ => return,
+        };
+        let me = self.config.call;
+        let due = now + self.config.turnaround_ms;
+        let Some(moved) = kept.and_then(|c| c.moved_to(have.bytes, have.crc)) else {
+            // A session that is up stays up, and what is kept stays kept.
+            self.version = frame.header.version;
+            self.reply = Some(Reply {
+                due,
+                kind: OverKind::Accept,
+                messages: vec![Message::ResumeRefuse {
+                    session,
+                    from: me,
+                    to: from,
+                }],
+            });
+            return;
+        };
+        let repeated = matches!(
+            &self.state,
+            State::Connected(s) if s.id == session && !s.caller && !s.confirmed
+        );
+        if repeated {
+            self.control_lost = true;
+        } else {
+            self.take_saved(from, token);
+            let close = matches!(&self.state, State::Connected(s) if s.close);
+            let start = Some((&moved, close));
+            self.start_called(session, from, top_mode, Some(token), start, frame, now);
+        }
+        let State::Connected(s) = &self.state else {
+            return;
+        };
+        let have = s.have();
+        let mode = self.first_mode(top_mode, frame.snr_db);
+        self.reply = Some(Reply {
+            due,
+            kind: OverKind::Accept,
+            messages: vec![Message::ResumeAccept {
+                session,
+                from: me,
+                to: from,
+                mode,
+                have,
+            }],
+        });
+    }
+
+    /// Mode of a caller's first burst.
+    fn first_mode(&self, top_mode: u8, snr_db: f32) -> u8 {
+        snr_ceiling(snr_db, 0).min(self.shared_top(top_mode))
+    }
+
+    /// The fastest mode both stations use.
+    fn shared_top(&self, top_mode: u8) -> u8 {
+        top_mode.min(self.config.top_mode).min(TOP_MODE)
+    }
+
+    /// The session comes up at the called station. `resume` is where it goes
+    /// on, and whether the host had asked to end it.
+    #[allow(clippy::too_many_arguments)]
+    fn start_called(
+        &mut self,
+        session: u8,
+        from: Callsign,
+        top_mode: u8,
+        token: Option<u64>,
+        resume: Option<(&Checkpoint, bool)>,
+        frame: &RxFrame,
+        now: u64,
+    ) {
+        self.version = frame.header.version;
+        self.control_lost = false;
+        self.clean_bursts = 0;
+        self.heard_snr = Some(frame.snr_db);
+        let top = self.shared_top(top_mode);
+        let (out, inbound) = match resume {
+            Some((c, _)) => (Outbound::resumed(c), Inbound::resumed(top, c)),
+            None => (Outbound::new(Vec::new()), Inbound::new(top)),
+        };
+        self.state = State::Connected(alloc::boxed::Box::new(Session {
+            remote: from,
+            id: session,
+            token,
+            caller: false,
+            out,
+            inbound,
+            role: Role::Listening { breaking: None },
+            close: resume.is_some_and(|(_, close)| close),
+            remote_wants: false,
+            remote_data: false,
+            confirmed: false,
+            last_activity: now,
+            last_snr: Some(frame.snr_db),
+        }));
+        self.events.push(Event::Connected {
+            remote: from,
+            caller: false,
+        });
+        if let Some((c, _)) = resume {
+            self.push_resumed(c);
+        }
+        self.events.push(Event::Turn { sending: false });
+    }
+
+    fn push_resumed(&mut self, from: &Checkpoint) {
+        self.events.push(Event::Resumed {
+            remote: from.remote,
+            sent: from.sent,
+            received: from.received,
+        });
+    }
+
+    /// The called station accepted. `have` is what it has of this station's
+    /// stream, when a broken session goes on.
+    fn start_calling(
+        &mut self,
+        session: u8,
+        from: Callsign,
+        mode: u8,
+        have: Option<Have>,
+        snr_db: f32,
+        now: u64,
+    ) {
+        let State::Calling(c) = &self.state else {
+            return;
+        };
+        if c.session != session || c.remote != from || c.resume.is_some() != have.is_some() {
+            return;
+        }
+        let State::Calling(c) = mem::replace(&mut self.state, State::Idle) else {
+            unreachable!()
+        };
+        let reply_due = now + self.config.turnaround_ms;
+        let top = self.config.top_mode;
+        let (mut out, inbound, moved) = match (c.resume, have) {
+            (Some(kept), Some(have)) => {
+                let Some(moved) = kept.moved_to(have.bytes, have.crc) else {
+                    self.events.push(Event::Failed {
+                        remote: from,
+                        reason: FailReason::CannotResume,
+                    });
+                    self.keep(kept);
+                    self.reply = Some(Reply {
+                        due: reply_due,
+                        kind: OverKind::Accept,
+                        messages: vec![Message::ResumeRefuse {
+                            session,
+                            from: self.config.call,
+                            to: from,
+                        }],
+                    });
+                    return;
+                };
+                (
+                    Outbound::resumed(&moved),
+                    Inbound::resumed(top, &moved),
+                    Some(moved),
+                )
+            }
+            _ => (Outbound::new(c.data), Inbound::new(top), None),
+        };
+        let mode = mode.min(top).min(TOP_MODE);
+        out.mode = mode;
+        self.events.push(Event::Connected {
+            remote: from,
+            caller: true,
+        });
+        if let Some(moved) = &moved {
+            self.push_resumed(moved);
+        }
+        self.events.push(Event::Turn { sending: true });
+        self.events.push(Event::ModeChanged { mode });
+        self.state = State::Connected(alloc::boxed::Box::new(Session {
+            remote: c.remote,
+            id: c.session,
+            token: c.token,
+            caller: true,
+            out,
+            inbound,
+            role: Role::Holding(Holding {
+                current: None,
+                due: reply_due,
+                deadline: None,
+                misses: 0,
+                since: now,
+            }),
+            close: c.close,
+            remote_wants: false,
+            remote_data: false,
+            confirmed: true,
+            last_activity: now,
+            last_snr: Some(snr_db),
+        }));
     }
 
     fn handle_turn(&mut self, session: u8, mode: u8, more: bool, now: u64) {

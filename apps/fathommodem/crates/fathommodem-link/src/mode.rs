@@ -233,6 +233,7 @@ impl Mode {
     #[must_use]
     pub fn header(&self, sequence: u8) -> FrameHeader {
         FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type: self.frame_type,
             profile: self.profile,
             modulation: self.modulation,

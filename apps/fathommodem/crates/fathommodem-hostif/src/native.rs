@@ -395,6 +395,7 @@ fn reason(reason: FailReason) -> &'static str {
         FailReason::NoAnswer => "no_answer",
         FailReason::LinkLost => "link_lost",
         FailReason::Idle => "idle",
+        FailReason::CannotResume => "cannot_resume",
     }
 }
 

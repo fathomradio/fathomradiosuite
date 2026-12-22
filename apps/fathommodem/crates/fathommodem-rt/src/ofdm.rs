@@ -80,6 +80,7 @@ impl OfdmSettings {
 
     fn header(&self, rate: Option<Rate>, sequence: u8) -> FrameHeader {
         FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type: FrameType::ArqData,
             profile: self.profile.id,
             modulation: self.modulation,

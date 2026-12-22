@@ -1121,6 +1121,7 @@ impl Hub {
                     fathommodem_link::FailReason::NoAnswer => "no answer from",
                     fathommodem_link::FailReason::LinkLost => "link lost with",
                     fathommodem_link::FailReason::Idle => "nothing heard from",
+                    fathommodem_link::FailReason::CannotResume => "cannot resume with",
                 };
                 self.notify(station, &format!("FAULT {why} {}", remote.as_str()));
                 self.notify(station, "DISCONNECTED");

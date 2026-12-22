@@ -2,7 +2,7 @@
 
 This document defines what FathomModem sends on the air above the OFDM waveform: the frame header that every frame starts with, and what the codewords of each frame type carry. The test vectors at the end are checked by the round-trip tests in `fathommodem-phy`, `fathommodem-fec`, `fathommodem-link` and `fathommodem-broadcast`.
 
-The format is frozen at version 3. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
+The format is frozen at version 3. A draft of [version 4](on-air-format-v4.md) adds connected sessions that can be resumed; it is off by default. Any change to anything in this document, including a meaning given to a reserved bit, takes a new version number in the frame header. A receiver drops every frame whose header carries a version it does not know.
 
 Version 2 added the robust profile, control frames on it, and two data modes on it at the bottom of the mode ladder. Version 3 added the 500 Hz and 2800 Hz profiles, profile values 2 and 3. Everything else is as in version 2, apart from the version number: the link protocol and its mode ladder still use only the 2300 Hz and robust profiles, and broadcast and datagram frames may use any profile.
 

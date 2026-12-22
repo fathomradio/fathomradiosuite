@@ -39,6 +39,7 @@ impl Rng {
 
 fn header(modulation: Modulation, blocks: u8, sequence: u8) -> FrameHeader {
     FrameHeader {
+        version: crate::header::VERSION,
         frame_type: FrameType::ArqData,
         profile: ProfileId::Wide2300,
         modulation,

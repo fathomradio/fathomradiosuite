@@ -47,6 +47,7 @@ fn frames(seconds: f64) -> Vec<f32> {
     let mut seq = 0u8;
     while (audio.len() as f64) < seconds * f64::from(AUDIO_RATE) {
         let header = FrameHeader {
+            version: fathommodem_phy::VERSION,
             frame_type: fathommodem_phy::FrameType::ArqData,
             profile: ProfileId::Wide2300,
             modulation: Modulation::Qpsk,

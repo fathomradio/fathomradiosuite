@@ -646,3 +646,23 @@ fn rx_names_the_signer_from_the_list_and_receives_without_it() {
     assert!(!ok && text.contains("line 1: "), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn sim_session_can_be_interrupted_and_resumed() {
+    let output = run(&[
+        "sim",
+        "--modem",
+        "ofdm",
+        "--session-bytes",
+        "8000",
+        "--interrupt",
+        "8",
+        "--snr-db",
+        "20",
+        "--csv",
+    ]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let row = text.lines().nth(1).expect("a row");
+    assert!(row.starts_with("20,true,"), "{row}");
+}

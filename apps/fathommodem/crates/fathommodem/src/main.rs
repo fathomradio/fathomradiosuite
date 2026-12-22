@@ -341,6 +341,10 @@ struct SessionArgs {
     /// Fastest data mode, 0 to 9.
     #[arg(long, value_name = "MODE", default_value_t = fathommodem_link::TOP_MODE)]
     top_mode: u8,
+    /// Break the session after this many overs, restart both stations and
+    /// resume it, in on-air version 4.
+    #[arg(long, value_name = "OVERS")]
+    interrupt: Option<usize>,
     /// Print every over of the session.
     #[arg(long)]
     session_log: bool,
@@ -1026,6 +1030,9 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
                 args.session.max_hold_ms
             );
         }
+        if let Some(overs) = args.session.interrupt {
+            println!("interrupted after {overs} overs, both stations restarted, resumed");
+        }
         println!("modes:");
         for (i, m) in MODES
             .iter()
@@ -1094,6 +1101,7 @@ fn run_session(args: &SimArgs, config: &mut ChannelConfig, workers: usize) -> Re
             ..PaprControl::default()
         };
         session.notch = !args.no_notch;
+        session.interrupt_after = args.session.interrupt;
         for station in [&mut session.caller, &mut session.called] {
             station.turnaround_ms = args.session.turnaround_ms;
             station.top_mode = args.session.top_mode;

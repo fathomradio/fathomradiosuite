@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 use fathommodem_fec::{Decoder, LdpcCode};
 use fathommodem_link::exchange::{self, Log, Side};
 use fathommodem_link::{
-    Callsign, CodewordDecoder, Event, LinkError, LinkStats, LocalDecoder, Station, StationConfig,
-    Transmission,
+    Callsign, Checkpoint, CodewordDecoder, Event, LinkError, LinkStats, LocalDecoder, Station,
+    StationConfig, Transmission,
 };
 use fathommodem_phy::{PaprControl, Profile, Receiver, RxFrame, Transmitter, AUDIO_RATE};
 use fathommodem_sim::{Channel, ChannelConfig, SimError};
@@ -151,6 +151,10 @@ pub struct SessionConfig {
     pub papr: PaprControl,
     /// Whether the receivers notch strong carriers out of the band.
     pub notch: bool,
+    /// Lose every over after this many until both stations give up, then
+    /// start both again and have the caller resume the session. Uses on-air
+    /// version 4.
+    pub interrupt_after: Option<usize>,
     /// Give up after this much simulated time, in milliseconds.
     pub limit_ms: u64,
 }
@@ -169,6 +173,7 @@ impl SessionConfig {
             max_iterations: 20,
             papr: PaprControl::default(),
             notch: true,
+            interrupt_after: None,
             limit_ms: 3_600_000,
         }
     }
@@ -264,6 +269,9 @@ impl std::fmt::Display for SessionError {
 }
 
 impl std::error::Error for SessionError {}
+
+/// Token of an interrupted simulated session.
+const SIM_TOKEN: u64 = 0xFA74;
 
 /// Noise played before and after each over, in audio samples.
 const PAD: usize = AUDIO_RATE as usize / 4;
@@ -382,6 +390,7 @@ fn arrived(events: &[(u64, Event)]) -> Vec<u8> {
 fn confirmed_at(events: &[(u64, Event)], bytes: usize) -> Option<u64> {
     events.iter().find_map(|(t, e)| match e {
         Event::Delivered { bytes: n, .. } if *n >= bytes as u64 => Some(*t),
+        Event::Resumed { sent, .. } if *sent as usize >= bytes => Some(*t),
         _ => None,
     })
 }
@@ -428,9 +437,19 @@ pub fn run_session(
         )
         .map_err(SessionError::Sim)?,
     ];
-    let mut a = Station::new(config.caller).map_err(SessionError::Link)?;
-    let mut b = Station::new(config.called).map_err(SessionError::Link)?;
-    a.connect(config.called.call).map_err(SessionError::Link)?;
+    let resumable = config.interrupt_after.is_some();
+    let settings = [config.caller, config.called].map(|station| StationConfig {
+        resumable,
+        ..station
+    });
+    let start = |i: usize| Station::new(settings[i]).map_err(SessionError::Link);
+    let (mut a, mut b) = (start(0)?, start(1)?);
+    if resumable {
+        a.connect_resumable(config.called.call, SIM_TOKEN)
+    } else {
+        a.connect(config.called.call)
+    }
+    .map_err(SessionError::Link)?;
     a.send(data).map_err(SessionError::Link)?;
     a.disconnect();
     if reply.len() > fathommodem_link::station::MAX_TRANSFER_BYTES {
@@ -446,24 +465,59 @@ pub fn run_session(
     let mut caller_events = Vec::new();
     let mut called_events = Vec::new();
     let mut reply_queued = reply.is_empty();
-    let log = exchange::run_with(
-        &mut a,
-        &mut b,
-        0,
-        config.limit_ms,
-        &mut |side, over| air.pass(side, over),
-        &mut decoder,
-        &mut |a, b, now| {
-            caller_events.extend(a.take_events().into_iter().map(|e| (now, e)));
-            called_events.extend(b.take_events().into_iter().map(|e| (now, e)));
-            if !reply_queued && b.is_connected() {
-                reply_queued = b.send(reply).is_ok();
+    let mut caller_stats = LinkStats::default();
+    let mut called_stats = LinkStats::default();
+    let mut log = Log::default();
+    let mut left = config.interrupt_after;
+    loop {
+        let interrupting = left.is_some();
+        let part = exchange::run_with(
+            &mut a,
+            &mut b,
+            log.end_ms,
+            config.limit_ms,
+            &mut |side, over| {
+                let heard = air.pass(side, over);
+                match &mut left {
+                    Some(0) => return Vec::new(),
+                    Some(left) => *left -= 1,
+                    None => {}
+                }
+                heard
+            },
+            &mut decoder,
+            &mut |a, b, now| {
+                caller_events.extend(a.take_events().into_iter().map(|e| (now, e)));
+                called_events.extend(b.take_events().into_iter().map(|e| (now, e)));
+                if !reply_queued && b.is_connected() {
+                    reply_queued = b.send(reply).is_ok();
+                }
+            },
+        );
+        log.overs.extend(part.overs);
+        log.end_ms = part.end_ms;
+        log.timed_out = part.timed_out;
+        let end = log.end_ms;
+        caller_events.extend(a.take_events().into_iter().map(|e| (end, e)));
+        called_events.extend(b.take_events().into_iter().map(|e| (end, e)));
+        caller_stats.add(a.stats());
+        called_stats.add(b.stats());
+        if !interrupting || log.timed_out || a.checkpoints().is_empty() {
+            break;
+        }
+        // Both programs start again with only what they saved.
+        left = None;
+        for (i, station) in [&mut a, &mut b].into_iter().enumerate() {
+            let mut fresh = start(i)?;
+            for kept in station.checkpoints() {
+                fresh.keep(Checkpoint::from_bytes(&kept.to_bytes()).expect("just saved"));
             }
-        },
-    );
-    let end = log.end_ms;
-    caller_events.extend(a.take_events().into_iter().map(|e| (end, e)));
-    called_events.extend(b.take_events().into_iter().map(|e| (end, e)));
+            *station = fresh;
+        }
+        a.resume(config.called.call, SIM_TOKEN)
+            .map_err(SessionError::Link)?;
+        a.disconnect();
+    }
     let delivered = arrived(&called_events) == data && arrived(&caller_events) == reply;
     let forward_ms = if data.is_empty() {
         Some(0)
@@ -491,8 +545,8 @@ pub fn run_session(
         log,
         caller_events,
         called_events,
-        caller_stats: a.stats().clone(),
-        called_stats: b.stats().clone(),
+        caller_stats,
+        called_stats,
         delivered,
         forward_ms: forward_ms.filter(|_| delivered),
         reply_ms: reply_ms.filter(|_| delivered),
@@ -591,5 +645,33 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn an_interrupted_session_is_resumed_through_the_phy() {
+        let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
+        channel.fading = Some(Profile::Moderate.params());
+        channel.snr_db = Some(12.0);
+        let mut config = SessionConfig::new(channel, 5);
+        config.interrupt_after = Some(12);
+        let data = file(12_000);
+        let reply: Vec<u8> = file(3000).into_iter().map(|x| !x).collect();
+        let result = run_session(&config, &data, &reply).unwrap();
+        assert!(result.delivered, "{:?}", result.log);
+        assert!(result.transfer_ms.is_some());
+        let failures = |events: &[(u64, Event)]| {
+            events
+                .iter()
+                .filter(|(_, e)| matches!(e, Event::Failed { .. }))
+                .count()
+        };
+        assert_eq!(failures(&result.caller_events), 1);
+        assert_eq!(failures(&result.called_events), 1);
+        // It went on from what had arrived, not from the start.
+        let went_on = result.caller_events.iter().find_map(|(_, e)| match e {
+            Event::Resumed { sent, .. } => Some(*sent as usize),
+            _ => None,
+        });
+        assert!(went_on.is_some_and(|n| n > 0 && n < data.len()));
     }
 }

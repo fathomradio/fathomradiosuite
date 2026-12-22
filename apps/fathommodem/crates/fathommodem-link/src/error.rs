@@ -17,6 +17,8 @@ pub enum LinkError {
     TooLong,
     /// A setting is out of range.
     BadConfig,
+    /// This station does not use on-air version 4.
+    NoResume,
 }
 
 impl fmt::Display for LinkError {
@@ -29,6 +31,7 @@ impl fmt::Display for LinkError {
             Self::NotConnected => "the station is not in a session",
             Self::TooLong => "too much data is waiting to be sent",
             Self::BadConfig => "a link setting is out of range",
+            Self::NoResume => "this station does not use resumable sessions",
         })
     }
 }
