@@ -1,7 +1,8 @@
 //! Heard stations. See `sql/010_heard.sql`.
 
 use fathomlogger_core::{
-    Callsign, Heard, HistoryQuery, Mode, StoreError, HEARD_KEEP_MS, STAY_GAP_MS, STAY_TOLERANCE_HZ,
+    Callsign, Heard, HistoryQuery, Mode, ModeFamily, StoreError, HEARD_KEEP_MS, STAY_GAP_MS,
+    STAY_TOLERANCE_HZ,
 };
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
@@ -79,11 +80,16 @@ pub(crate) fn keep(conn: &mut Connection, heard: &[Heard], now_ms: i64) -> Resul
     tx.commit().map_err(sql)
 }
 
+/// The modes counted as phone, as a JSON list.
+fn phone() -> String {
+    r#"["SSB","USB","LSB","FM","AM","DIGITALVOICE"]"#.into()
+}
+
 /// The rows a log search also finds here. `None` when it can find none: the
-/// search is not finished, or asks for a contact's own station or operator.
+/// search is not finished, or asks for something only a contact has.
 fn filter(query: &str) -> Option<(String, Vec<String>)> {
     let q = HistoryQuery::parse(query)?;
-    if q.station.is_some() || q.operator.is_some() {
+    if q.station.is_some() || q.operator.is_some() || !q.contact.is_empty() {
         return None;
     }
     let (mut text, mut values) = (String::from("1"), Vec::new());
@@ -101,7 +107,8 @@ fn filter(query: &str) -> Option<(String, Vec<String>)> {
         );
     }
     for (clause, value) in [
-        ("callsign = ?", q.call),
+        // A checked call holds letters, digits, / and *, which GLOB also uses.
+        ("callsign GLOB ?", q.call),
         ("band = ?", q.band),
         ("mode = ?", q.mode),
     ] {
@@ -109,13 +116,36 @@ fn filter(query: &str) -> Option<(String, Vec<String>)> {
             add(clause, value);
         }
     }
+    match q.family {
+        Some(ModeFamily::Phone) => add("mode IN (SELECT value FROM json_each(?))", phone()),
+        Some(_) => add(
+            "mode NOT IN ('', 'CW') AND mode NOT IN (SELECT value FROM json_each(?))",
+            phone(),
+        ),
+        None => {}
+    }
     // Minutes since 1970. A stay is found by any minute or day it touches.
     let minute = q
         .minute
         .and_then(|m| Some(m[..2].parse::<i64>().ok()? * 60 + m[2..].parse::<i64>().ok()?));
-    let day = q
-        .date
-        .map(|d| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]));
+    let day = q.date.map(|d| match d.len() {
+        8 => format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]),
+        6 => format!("{}-{}", &d[..4], &d[4..6]),
+        _ => d,
+    });
+    // A month or year holds many days, and a stay is short, so either end
+    // of it will do.
+    let day = match day {
+        Some(part) if part.len() < 10 => {
+            add(
+                "strftime('%Y-%m-%d', first_ms / 1000, 'unixepoch') || ' '
+                 || strftime('%Y-%m-%d', last_ms / 1000, 'unixepoch') LIKE '%' || ? || '-%'",
+                part,
+            );
+            None
+        }
+        day => day,
+    };
     match (day, minute) {
         (Some(day), Some(minute)) => add(
             "(SELECT strftime('%s', ?) / 60) BETWEEN first_ms / 60000 AND last_ms / 60000",
@@ -261,6 +291,16 @@ mod tests {
             ("date:2026-12-17", 2),
             ("date:2026-12-18", 1),
             ("date:2026-12-19", 0),
+            ("date:2026-12", 2),
+            ("date:2026", 2),
+            ("date:2026-11", 0),
+            ("date:2012", 0),
+            ("call:K1*", 1),
+            ("call:*", 2),
+            ("mode:phone", 0),
+            ("mode:digital", 0),
+            ("grid:FN31", 0),
+            ("confirmed:no", 0),
             ("utc:23:58", 1),
             ("utc:00:03", 1),
             ("utc:00:04", 0),

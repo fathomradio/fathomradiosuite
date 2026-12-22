@@ -574,7 +574,7 @@ impl LogbookStore for SqliteLogbook {
                 .push_str(" JOIN qsos_fts ON q.id = qsos_fts.rowid WHERE qsos_fts MATCH ? AND");
             values.push(
                 q.words
-                    .into_iter()
+                    .iter()
                     .map(|word| format!(r#""{word}"*"#))
                     .collect::<Vec<_>>()
                     .join(" AND "),
@@ -584,24 +584,32 @@ impl LogbookStore for SqliteLogbook {
         }
         statement.push_str(" q.deleted_at_ms IS NULL");
         // Only these fixed expressions enter SQL. Values are always bound.
-        for (column, filter) in [
-            ("q.callsign", q.call),
-            ("q.station_callsign", q.station),
-            ("q.operator", q.operator),
-            ("q.band", q.band),
-            ("q.mode", q.mode),
-            ("q.qso_date", q.date),
-            ("substr(q.time_on,1,4)", q.minute),
+        // They narrow what is read; `matches` then decides.
+        let whole_call = q.call.clone().filter(|call| !call.contains('*'));
+        for (test, filter) in [
+            ("q.callsign = ?", &whole_call),
+            ("q.station_callsign = ?", &q.station),
+            ("q.operator = ?", &q.operator),
+            ("q.band = ?", &q.band),
+            ("q.mode = ?", &q.mode),
+            ("substr(q.time_on,1,4) = ?", &q.minute),
+            // Digits only, so nothing in it but the added * is a wildcard.
+            ("q.qso_date GLOB ? || '*'", &q.date),
         ] {
             if let Some(value) = filter {
-                statement.push_str(&format!(" AND {column} = ?"));
-                values.push(value);
+                statement.push_str(&format!(" AND {test}"));
+                values.push(value.clone());
             }
         }
-        statement.push_str(" ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC LIMIT ?");
-        values.push(limit.to_string());
+        statement.push_str(" ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC");
         let mut stmt = self.conn.prepare(&statement).map_err(sql)?;
-        map_qsos(&mut stmt, rusqlite::params_from_iter(values))
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values), qso_from_row)
+            .map_err(sql)?;
+        rows.filter(|row| row.as_ref().map_or(true, |qso| q.matches(qso)))
+            .take(limit)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql)
     }
 
     fn contacts(&self) -> Result<Vec<Qso>, StoreError> {
@@ -1220,12 +1228,26 @@ mod tests {
             Some(id)
         );
         for filter in [
+            "call:N0C* operator:w1amxy",
+            "grid:FN3 utc:19:44",
+            "park:us-9998 utc:1944 mode:cw",
+            "confirmed:no date:2026-12 utc:1944",
+        ] {
+            assert_eq!(db.search(filter, 1).unwrap()[0].id, Some(id), "{filter}");
+        }
+        assert_eq!(db.search("call:*CALL", 10).unwrap().len(), 2);
+        for filter in [
             "utc:24:00",
             "date:20260230",
             "station:",
             "band:20m band:40m",
             "mode:SSB",
             "call:N0C",
+            "call:N0C*X",
+            "grid:FN32",
+            "park:US-9999",
+            "confirmed:yes",
+            "date:2026-11",
             "station:K1ABC",
             "operator:K1ABC",
             "band:40m",

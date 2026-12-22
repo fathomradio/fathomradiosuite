@@ -73,7 +73,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 ## Awards, statistics and history
 
 - [ ] **L050** Share log, map and award filters with scrolling, sortable tables and sticky search fields. Drill into activity and distinguish worked, confirmed, wanted and missing records.
-- [ ] **L051** Combine partial call, grid prefix including multi-grid contacts, band, mode family, confirmation, entity, state, county, park, summit and current UTC day.
+- [ ] **L051** Combine partial call, grid prefix including multi-grid contacts, band, mode family, confirmation, entity, state, county, park, summit and current UTC day. Progress: the log search takes all of these together, in the window and the CLI. Entity is the one in the record. Checked on fictional contacts. Open: a contact's entity worked out from the country file, buttons for the filters, and a check with a real log.
 - [ ] **L052** Compare best bands and modes, worked and confirmed totals, farthest and nearest contacts and per-band distances. Drill into a station from the scorecard.
 - [ ] **L053** Track five years of annual DX Marathon entities and CQ zones. Classify mixed, digital, phone, CW, image and other contacts with award-specific image credit. Progress: the Awards dialog shows this year and the four before it, for all modes, CW, phone, digital, image and contacts with no mode, by the 2026 rules. Those rules name no image class, so image contacts count in all modes only. Open: checking the score against a submitted entry.
 - [ ] **L054** List DXCC confirmed band slots, flags, numbers and needed entities. Break down CQ and ITU zones, continents, US states and counties, Canadian provinces, contiguous US grids and prefixes earned by call.

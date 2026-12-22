@@ -14,7 +14,12 @@ test("history narrows the whole log before limiting results", async () => {
   const found = await backend.search("rid US-9998 date:2026-12-17 utc:19:44 call:k1abc band:20m mode:cw", 1)
   assert.deepEqual(found.map(row => row.call), ["K1ABC"])
   assert.equal((await backend.search("date:20261218 utc:0000"))[0].call, "W1AMXY")
-  for (const query of ["station:", "mode:SSB", "utc:2500", "call:K1", "band:20m band:20m"]) {
+  for (const query of ["call:k1*", "call:*abc mode:cw", "park:none date:2026-12", "grid:FN31"]) {
+    assert.equal((await backend.search(query)).length, query.startsWith("call") ? 1 : 0, query)
+  }
+  assert.deepEqual((await backend.search("mypark:us-9998 date:today")).map(row => row.call), ["W1AMXY"])
+  assert.equal((await backend.search("date:2026-12")).length, 2)
+  for (const query of ["mode:phone", "station:", "mode:SSB", "utc:2500", "call:K1", "band:20m band:20m"]) {
     assert.deepEqual(await backend.search(query), [])
   }
 })

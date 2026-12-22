@@ -107,13 +107,18 @@ fn spot(event_id: &str, heard_ms: i64) -> SuiteEvent {
 }
 
 /// Logger's side of one pass: receive the spot, select it, tune, review,
-/// save. Returns what the save did.
-fn operate(logger: &mut Session, event_id: &str, db: &mut SqliteLogbook) -> (Saved, FreqSource) {
+/// save. Returns what the save did. The contact is timed at `now`.
+fn operate(
+    logger: &mut Session,
+    event_id: &str,
+    now: i64,
+    db: &mut SqliteLogbook,
+) -> (Saved, FreqSource) {
     let notice = wait_for(logger, |e| match e {
         SuiteEvent::Spot { spot } if spot.event_id == event_id => Some(spot.clone()),
         _ => None,
     });
-    let evidence = spot_evidence(&notice, now_ms()).unwrap();
+    let evidence = spot_evidence(&notice, now).unwrap();
     assert_eq!(evidence.event_id.as_deref(), Some(event_id));
     assert_eq!(
         evidence
@@ -135,7 +140,6 @@ fn operate(logger: &mut Session, event_id: &str, db: &mut SqliteLogbook) -> (Sav
         SuiteEvent::RigState { snapshot } if snapshot.freq_hz == SPOT_HZ => Some(snapshot.clone()),
         _ => None,
     });
-    let now = now_ms();
     let reading = rig_reading(&snapshot, now, false);
     let draft = draft_from_spot(&evidence, Some(&reading), now).unwrap();
     // Reviewed: the operator accepts the draft as built.
@@ -155,7 +159,8 @@ fn a_cw_spot_becomes_one_contact_through_a_station_restart() {
     let mut cw = cw_client(addr);
     let mut logger = logger_client(addr);
     cw.send(&spot(&event_id, heard)).unwrap();
-    let (first, freq_from) = operate(&mut logger, &event_id, &mut db);
+    // Both passes save at the same second, so only the replay is tested.
+    let (first, freq_from) = operate(&mut logger, &event_id, heard, &mut db);
     assert!(first.inserted(), "{first:?}");
     assert_eq!(freq_from, FreqSource::Rig, "the draft takes the fresh dial");
     assert!(
@@ -176,7 +181,7 @@ fn a_cw_spot_becomes_one_contact_through_a_station_restart() {
     let mut logger = logger_client(addr);
     // CW replays what it sent before the drop, with the same event id.
     cw.send(&spot(&event_id, heard)).unwrap();
-    let (second, _) = operate(&mut logger, &event_id, &mut db);
+    let (second, _) = operate(&mut logger, &event_id, heard, &mut db);
     assert_eq!(
         second,
         Saved::AlreadyStored {

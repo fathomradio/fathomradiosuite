@@ -19,6 +19,19 @@ impl UtcDate {
         }
     }
 
+    /// The date now, in UTC. A clock set before 1970 reads as its first day.
+    pub fn today() -> Self {
+        let days = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 86_400);
+        let first = Self {
+            year: 1970,
+            month: 1,
+            day: 1,
+        };
+        Self::from_julian_day(first.julian_day() + days as i64).unwrap_or(first)
+    }
+
     pub fn parse_adif(raw: &str) -> Result<Self, DomainError> {
         let s = raw.trim();
         if s.len() != 8 || !s.chars().all(|c| c.is_ascii_digit()) {

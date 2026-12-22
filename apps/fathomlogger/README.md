@@ -34,6 +34,20 @@ call and `operator:K1AMXT` for the person operating. Dates and minutes also
 accept `YYYYMMDD` and `HHMM`. Each filter can appear once. Empty or repeated
 filters return no contacts. The window shows the newest 200 matches.
 
+| Filter | Finds |
+| --- | --- |
+| `call:K1*`, `call:*/P` | Calls with any characters where the `*` is |
+| `mode:phone`, `mode:digital` | Every voice or digital mode. `mode:FT8` finds one mode |
+| `date:today`, `date:2026-12`, `date:2026` | Today in UTC, a month or a year |
+| `grid:FN31` | Locators that start so, with every square of a contact on a grid line |
+| `confirmed:yes`, `confirmed:no` | Confirmed by card, LoTW or eQSL, or by none. Name one with `confirmed:card`, `lotw` or `eqsl` |
+| `dxcc:291`, `state:CT` | The entity number and state in the record. `dxcc:0` finds stations in no entity |
+| `county:HARTFORD`, `county:CT,NEW_HAVEN` | The county, with `_` for a space |
+| `park:US-9998`, `mypark:US-9998` | The other station's park, or yours. `summit:` and `mysummit:` do the same |
+
+A contact whose entity comes from your country file and not from the record is
+not found by `dxcc:`.
+
 ## Activity
 
 Turn on **Keep spotted stations** in Settings → Spots to remember for 90 days

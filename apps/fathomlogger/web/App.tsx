@@ -963,7 +963,7 @@ export function App({ backend }: { backend: Backend }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span className="text-xs text-muted">Combine with call:K1ABC, band:20m, mode:CW, date:2026-12-17, utc:19:44, station:N0CALL or operator:K1AMXT · Esc closes</span>
+            <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, state:CT or confirmed:no · Esc closes</span>
           </div>
         )}
 

@@ -184,20 +184,36 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     const filters = new Map<string, string>()
     const words: string[] = []
     for (const term of query.toUpperCase().split(/\s+/)) {
-      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE):(.*)$/.exec(term)
+      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE|GRID|PARK|MYPARK|SUMMIT|MYSUMMIT|CONFIRMED|DXCC|STATE|COUNTY):(.*)$/.exec(term)
       if (!match) {
         words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
         continue
       }
       const [, key, value] = match
       if (!value || filters.has(key)) return false
-      filters.set(key, key === "DATE" ? value.replaceAll("-", "") : key === "UTC" ? value.replaceAll(":", "") : value)
+      filters.set(key, key === "DATE" ? (value === "TODAY" ? now().toISOString().slice(0, 10) : value).replaceAll("-", "") : key === "UTC" ? value.replaceAll(":", "") : value)
     }
     const fields: Record<string, string> = {
       CALL: r.call, BAND: r.band, MODE: r.mode, STATION: r.station ?? "", OPERATOR: r.operator ?? "",
       DATE: r.date.replaceAll("-", ""), UTC: r.time,
     }
-    for (const [key, value] of filters) if (fields[key].toUpperCase() !== value) return false
+    const family = r.mode === "CW" ? "CW" : /^(SSB|USB|LSB|FM|AM|DIGITALVOICE)$/.test(r.mode) ? "PHONE" : "DIGITAL"
+    const like = (pattern: string, text: string) =>
+      new RegExp(`^${pattern.split("*").map((part) => part.replace(/[^A-Z0-9/]/g, "\\$&")).join(".*")}$`).test(text)
+    const passes = (key: string, value: string) => {
+      switch (key) {
+        case "CALL": return like(value, r.call.toUpperCase())
+        case "MODE": return value === "PHONE" || value === "DIGITAL" ? family === value : r.mode.toUpperCase() === value
+        case "DATE": return /^(\d{4}|\d{6}|\d{8})$/.test(value) && fields.DATE.startsWith(value)
+        case "GRID": return !!r.grid?.toUpperCase().startsWith(value)
+        case "PARK": case "SUMMIT": return r.theirRef?.toUpperCase() === value
+        case "MYPARK": case "MYSUMMIT": return r.myRef?.toUpperCase() === value
+        // The preview's contacts have no card, entity, state or county.
+        case "CONFIRMED": return value === "NO" && r.station !== undefined
+        default: return fields[key]?.toUpperCase() === value
+      }
+    }
+    for (const [key, value] of filters) if (!passes(key, value)) return false
     const tokens = [r.call, r.theirRef, r.myRef, r.grid, r.comment].join(" ").toUpperCase().split(/[^A-Z0-9/-]/)
     return words.every((word) => tokens.some((token) => token.startsWith(word)))
   }
