@@ -73,6 +73,10 @@ fathomlogger field resolve local.sqlite park.key CONTACT VERSION
 fathomlogger field sync local.sqlite park.key EXCHANGE
 ```
 
+In the window, open **Shared log**, choose the activation key file and pick
+the version to keep. The window remembers where the key file is, not the key.
+Run `field sync` afterwards from the command line.
+
 `conflicts` shows each side by UTC, call and originating station, with only
 the fields that differ. CONTACT and VERSION may be shortened to 8 digits or
 more. To combine two versions, resolve to one and then edit it. The version

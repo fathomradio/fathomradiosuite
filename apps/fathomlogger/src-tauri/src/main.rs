@@ -24,7 +24,7 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     AwardBoard, CabrilloHeader, CallAids, CallFiles, CardView, Check, ContactView, ContestSetup,
-    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, TargetView,
+    ContestView, Corrected, Desk, Edited, Info, Logged, QslAction, Row, SharedView, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -133,6 +133,25 @@ fn delete_contact(
     let row = desk.delete_contact(id);
     renew_needs(&app, &desk, &link);
     row
+}
+
+#[tauri::command]
+fn shared_contacts(desk: State<'_, Arc<Desk>>, key_file: PathBuf) -> Result<SharedView, String> {
+    desk.shared_contacts(&key_file)
+}
+
+#[tauri::command]
+fn resolve_conflict(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    key_file: PathBuf,
+    contact: String,
+    version: String,
+) -> Result<SharedView, String> {
+    let left = desk.resolve_conflict(&key_file, &contact, &version);
+    renew_needs(&app, &desk, &link);
+    left
 }
 
 #[tauri::command]
@@ -497,6 +516,8 @@ fn main() {
             edit_contact,
             delete_contact,
             restore_contact,
+            shared_contacts,
+            resolve_conflict,
             deleted_contacts,
             qsl_queue,
             contacts_with,

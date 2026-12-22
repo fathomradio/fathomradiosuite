@@ -16,6 +16,7 @@ mod contest;
 mod edit;
 mod entry;
 mod error;
+mod field;
 mod freq;
 mod grid;
 mod handoff;
@@ -48,6 +49,7 @@ pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
 };
 pub use error::{DomainError, StoreError};
+pub use field::{FieldChoice, FieldConflict, FieldDifference, FieldReview};
 pub use freq::{mhz_string, parse_mhz_to_hz};
 pub use grid::Grid;
 pub use handoff::{

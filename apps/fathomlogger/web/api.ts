@@ -169,6 +169,26 @@ export type CallAids = { matches: string[]; neighbours: string[]; history: Histo
 /** How many calls each chosen file gave. */
 export type CallFiles = { checkPartial: number | null; callHistory: number | null }
 
+/** One computer's version of a contact that was changed differently elsewhere. */
+export type ConflictSide = {
+  version: string
+  /** The version this log shows now. */
+  shown: boolean
+  deleted: boolean
+  row: Row
+  station: string | null
+}
+
+export type Conflict = {
+  contact: string
+  sides: ConflictSide[]
+  /** ADIF fields that are not the same on every side, with one value a side. */
+  differences: { name: string; values: (string | null)[] }[]
+}
+
+/** Contacts shared with other field computers under one activation key. */
+export type SharedLog = { shared: number; conflicts: Conflict[] }
+
 export type QslRoute = "bureau" | "direct" | "manager" | "electronic"
 
 /** What became of a function-key message. */
@@ -286,6 +306,10 @@ export interface Backend {
   /** Delete a contact. It can be restored with the same id. */
   deleteContact(id: number): Promise<Row>
   restoreContact(id: number): Promise<Row>
+  /** Contacts shared under the activation key in `keyFile`, and their conflicts. */
+  sharedContacts(keyFile: string): Promise<SharedLog>
+  /** Keep one side of a conflict, here and, after a sync, on every computer. Resolves to what is left. */
+  resolveConflict(keyFile: string, contact: string, version: string): Promise<SharedLog>
   /** Deleted contacts, most recently deleted first. */
   deletedContacts(): Promise<Row[]>
   syncStatus(): Promise<TargetView[]>
@@ -301,7 +325,7 @@ export interface Backend {
   /** Pick and read a contest definition file; null when the operator cancels. */
   loadContestDefinition(): Promise<ContestDefinition | null>
   /** Ask the operator for a file. Null when they cancel. */
-  pickFile(kind: "checkPartial" | "callHistory"): Promise<string | null>
+  pickFile(kind: "checkPartial" | "callHistory" | "activationKey"): Promise<string | null>
   /** Cards waiting to go out, by `route` when given, at most `perCard` contacts each. */
   qslQueue(route: QslRoute | null, perCard: number): Promise<CardView[]>
   /** Contacts with exactly `call` between two UTC days, either end open. */
@@ -374,6 +398,8 @@ async function tauriBackend(): Promise<Backend> {
     editContact: (id, edit) => invoke("edit_contact", { id, edit }),
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
+    sharedContacts: (keyFile) => invoke("shared_contacts", { keyFile }),
+    resolveConflict: (keyFile, contact, version) => invoke("resolve_conflict", { keyFile, contact, version }),
     deletedContacts: () => invoke("deleted_contacts"),
     syncStatus: () => invoke("sync_status"),
     setSyncTarget: (target, on) => invoke("set_sync_target", { target, on }),
@@ -387,7 +413,12 @@ async function tauriBackend(): Promise<Backend> {
     },
     async pickFile(kind) {
       const filters =
-        kind === "checkPartial" ? [{ name: "Check partial", extensions: ["scp", "SCP", "txt"] }] : [{ name: "Call history", extensions: ["txt", "csv"] }]
+        kind === "checkPartial"
+          ? [{ name: "Check partial", extensions: ["scp", "SCP", "txt"] }]
+          : kind === "callHistory"
+            ? [{ name: "Call history", extensions: ["txt", "csv"] }]
+            : // A key may have any name.
+              []
       const path = await dialog.open({ multiple: false, directory: false, filters })
       return typeof path === "string" ? path : null
     },

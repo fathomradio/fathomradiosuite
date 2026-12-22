@@ -119,6 +119,72 @@ fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
     }))
 }
 
+/// The contacts shared with other field computers, for the Shared log dialog.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedView {
+    /// Contacts this log shares under the chosen key.
+    pub shared: usize,
+    pub conflicts: Vec<ConflictView>,
+}
+
+/// A contact two or more computers changed differently.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictView {
+    /// Names the contact on every computer, in hexadecimal.
+    pub contact: String,
+    pub sides: Vec<SideView>,
+    pub differences: Vec<DifferenceView>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SideView {
+    pub version: String,
+    /// The version this log shows now.
+    pub shown: bool,
+    pub deleted: bool,
+    pub row: Row,
+    /// The station that logged it, when recorded.
+    pub station: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DifferenceView {
+    /// The ADIF field.
+    pub name: String,
+    /// One value for each side.
+    pub values: Vec<Option<String>>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0; N];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// The activation key in `file`. It is read when needed and never kept.
+fn activation_key(file: &Path) -> Result<[u8; 32], String> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|f| f.take(33).read_to_end(&mut data))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    data.try_into()
+        .map_err(|_| format!("{} is not an activation key", file.display()))
+}
+
 /// Help for the call being typed. See [`Desk::call_aids`].
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1197,6 +1263,69 @@ impl Desk {
                 })
             }
         }
+    }
+
+    /// Contacts shared under the activation key in `file`, with those that
+    /// were changed differently on two computers.
+    pub fn shared_contacts(&self, file: &Path) -> Result<SharedView, String> {
+        let review = self
+            .logbook
+            .field_review(&activation_key(file)?)
+            .map_err(err)?;
+        Ok(SharedView {
+            shared: review.shared,
+            conflicts: review
+                .conflicts
+                .iter()
+                .map(|c| ConflictView {
+                    contact: hex(&c.event),
+                    sides: c
+                        .choices
+                        .iter()
+                        .map(|side| SideView {
+                            version: hex(&side.version),
+                            shown: side.shown,
+                            deleted: side.deleted,
+                            row: Row::from(&side.qso),
+                            station: side
+                                .qso
+                                .station_call
+                                .as_ref()
+                                .map(|call| call.as_str().to_string()),
+                        })
+                        .collect(),
+                    differences: c
+                        .differences()
+                        .into_iter()
+                        .map(|d| DifferenceView {
+                            name: d.name,
+                            values: d.values,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+
+    /// Settle a conflict with the version the operator chose, and show what
+    /// is left. A side that is no longer open is refused.
+    pub fn resolve_conflict(
+        &self,
+        file: &Path,
+        contact: &str,
+        version: &str,
+    ) -> Result<SharedView, String> {
+        let key = activation_key(file)?;
+        let (Some(contact), Some(version)) = (unhex(contact), unhex(version)) else {
+            return Err("that is not a version of a shared contact".into());
+        };
+        let _changed = self.writing();
+        let id = self
+            .logbook
+            .resolve_field(&key, &contact, &version)
+            .map_err(err)?;
+        self.queue_uploads(&[id]);
+        self.shared_contacts(file)
     }
 
     /// Delete a contact. It stays in the file and [`Desk::restore_contact`]
@@ -2522,5 +2651,95 @@ mod tests {
         assert_eq!(row("Grids (all bands)").granted, None);
         assert_eq!(row("Parks hunted (POTA)").granted, None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_conflict_from_another_computer_is_shown_and_settled_in_the_window() {
+        use fathomlogger_core::LogbookStore;
+        let dir = scratch("conflict");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (here, there) = (dir.join("here.sqlite"), dir.join("there.sqlite"));
+        let key_file = dir.join("park.key");
+        let key = [7u8; 32];
+        std::fs::write(&key_file, key).unwrap();
+
+        // Both computers have the contact; each then changes it.
+        let mut other = SqliteLogbook::open(&there).unwrap();
+        {
+            let mut log = SqliteLogbook::open(&here).unwrap();
+            let mut qso = Qso::new(
+                Callsign::parse("K1ABC").unwrap(),
+                at("194400").0,
+                at("194400").1,
+            );
+            qso.band = Some(fathomlogger_core::Band::M20);
+            qso.mode = Some(fathomlogger_core::Mode::Cw);
+            log.save_field(&key, [9; 16], qso).unwrap();
+            other
+                .import_field(&key, &log.export_field(&key).unwrap())
+                .unwrap();
+            for (log, name) in [(&mut log, "Ann"), (&mut other, "Bob")] {
+                let mut qso = log.contacts().unwrap().remove(0);
+                qso.name = Some(name.into());
+                log.change_qsos(&[QsoChange::Update(qso.id.unwrap(), Box::new(qso))])
+                    .unwrap();
+            }
+            log.import_field(&key, &other.export_field(&key).unwrap())
+                .unwrap();
+        }
+
+        let desk = Desk::open(&here).unwrap();
+        desk.set_sync_target(SyncTarget::Lotw, true).unwrap();
+        desk.queue_earlier(SyncTarget::Lotw).unwrap();
+        let view = desk.shared_contacts(&key_file).unwrap();
+        assert_eq!((view.shared, view.conflicts.len()), (1, 1));
+        let conflict = &view.conflicts[0];
+        assert_eq!(conflict.contact, "09".repeat(16));
+        assert_eq!(conflict.sides.iter().filter(|s| s.shown).count(), 1);
+        let [name] = &conflict.differences[..] else {
+            panic!("only the name differs: {:?}", conflict.differences)
+        };
+        assert_eq!(name.name, "NAME");
+        let bob = name
+            .values
+            .iter()
+            .position(|v| v.as_deref() == Some("Bob"))
+            .unwrap();
+        let theirs = &conflict.sides[bob];
+        assert!(!theirs.shown && theirs.row.call == "K1ABC");
+
+        // Neither a slip nor another activation's key settles anything.
+        for (contact, version) in [
+            (conflict.contact.as_str(), "00".repeat(32)),
+            ("é", theirs.version.clone()),
+        ] {
+            assert!(desk.resolve_conflict(&key_file, contact, &version).is_err());
+        }
+        let wrong = dir.join("other.key");
+        std::fs::write(&wrong, [8u8; 32]).unwrap();
+        assert_eq!(desk.shared_contacts(&wrong).unwrap().shared, 0);
+        std::fs::write(&wrong, [8u8; 33]).unwrap();
+        assert!(desk.shared_contacts(&wrong).is_err());
+
+        let left = desk
+            .resolve_conflict(&key_file, &conflict.contact, &theirs.version)
+            .unwrap();
+        assert_eq!((left.shared, left.conflicts.len()), (1, 0));
+        let row = &desk.search("K1ABC", 5).unwrap()[0];
+        let opened = desk.contact(row.id).unwrap();
+        assert_eq!(opened.edit.name, "Bob");
+        // The upload that waits is the version kept.
+        let jobs = desk.logbook.sync_jobs().unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert!(format!("{:?}", jobs[0]).contains("Bob"), "{:?}", jobs[0]);
+
+        // The other computer takes the choice and has nothing to settle.
+        drop(desk);
+        let mut log = SqliteLogbook::open(&here).unwrap();
+        other
+            .import_field(&key, &log.export_field(&key).unwrap())
+            .unwrap();
+        assert!(other.field_conflicts(&key).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

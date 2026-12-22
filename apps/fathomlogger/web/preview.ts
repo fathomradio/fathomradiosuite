@@ -8,6 +8,7 @@ import type {
   AwardRow,
   Backend,
   Check,
+  Conflict,
   ContactEdit,
   Corrected,
   QslRoute,
@@ -82,11 +83,45 @@ function previewSpots(at: number): SpotRow[] {
   ]
 }
 
+/** Two pretend conflicts for the Shared log dialog: one edited on both sides, one edited and deleted. */
+function previewConflicts(): Conflict[] {
+  const row = (id: number, call: string, time: string): Row => ({
+    id,
+    date: "2026-12-17",
+    time,
+    call,
+    band: "20M",
+    mode: "CW",
+    mhz: "14.025",
+    rstSent: "599",
+    rstRcvd: "579",
+    exchangeSent: "",
+    exchangeRcvd: "",
+    theirRef: "",
+    myRef: "US-9998",
+    comment: "",
+  })
+  const side = (r: Row, version: string, shown: boolean, deleted = false) => ({ version, shown, deleted, row: r, station: "N0CALL" })
+  const [a, b] = [row(1, "K1ABC", "1944"), row(2, "W1AMXY", "1951")]
+  return [
+    {
+      contact: "01",
+      sides: [side(a, "a1", true), side(a, "a2", false)],
+      differences: [
+        { name: "RST_RCVD", values: ["579", "559"] },
+        { name: "COMMENT", values: ["QRP, ridge trail", null] },
+      ],
+    },
+    { contact: "02", sides: [side(b, "b1", true), side(b, "b2", false, true)], differences: [{ name: "NAME", values: ["Ann", null] }] },
+  ]
+}
+
 export function previewBackend(now: () => Date = () => new Date()): Backend {
   type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string }
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
+  const conflicts = previewConflicts()
   const history = new Map<number, HistoryRow[]>()
   /** Card state per contact: QSL_SENT, its route, and whether a card came. */
   const qsl = new Map<number, { sent: "Q" | "N" | "Y"; route: QslRoute; rcvd: boolean }>()
@@ -420,6 +455,13 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
       return plain(r)
     },
+    sharedContacts: async () => ({ shared: 12, conflicts: [...conflicts] }),
+    async resolveConflict(_keyFile, contact, version) {
+      const at = conflicts.findIndex((c) => c.contact === contact && c.sides.some((s) => s.version === version))
+      if (at < 0) throw new Error("not an open choice for this contact")
+      conflicts.splice(at, 1)
+      return { shared: 12, conflicts: [...conflicts] }
+    },
     deletedContacts: async () => deleted.map(plain),
     syncStatus,
     async setSyncTarget(target, on) {
@@ -457,7 +499,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     loadCallFiles: async () => {
       throw new Error("Check-partial and call history files load in the window, not the preview")
     },
-    pickFile: async () => null,
+    pickFile: async (kind) => (kind === "activationKey" ? "preview.key" : null),
     loadContestDefinition: async () => {
       throw new Error("Contest definitions load in the window, not the preview")
     },

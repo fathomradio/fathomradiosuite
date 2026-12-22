@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::adif_field::UserDef;
 use crate::error::{DomainError, StoreError};
+use crate::field::FieldReview;
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::qso::{Qso, QsoId};
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
@@ -60,6 +61,19 @@ pub trait LogbookStore: Send {
     fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError>;
     /// Save `save` and delete the jobs `remove` names, all or none.
     fn save_sync_jobs(&mut self, save: &[SyncJob], remove: &[i64]) -> Result<(), StoreError>;
+    /// Competing edits of the contacts shared under an activation `key`.
+    fn field_review(&mut self, _key: &[u8; 32]) -> Result<FieldReview, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
+    /// Settle a conflict with one of its versions, which this log then shows.
+    fn resolve_field(
+        &mut self,
+        _key: &[u8; 32],
+        _event: &[u8; 16],
+        _version: &[u8; 32],
+    ) -> Result<QsoId, StoreError> {
+        Err(StoreError::Storage("this log cannot share contacts".into()))
+    }
 }
 
 /// Why a store refuses `change`: the contact is unknown, already deleted, or
@@ -417,6 +431,16 @@ enum Job {
         remove: Vec<i64>,
         ack: Sender<Result<(), StoreError>>,
     },
+    FieldReview {
+        key: [u8; 32],
+        ack: Sender<Result<FieldReview, StoreError>>,
+    },
+    ResolveField {
+        key: [u8; 32],
+        event: [u8; 16],
+        version: [u8; 32],
+        ack: Sender<Result<QsoId, StoreError>>,
+    },
     Shutdown,
 }
 
@@ -569,6 +593,30 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::field_review`].
+    pub fn field_review(&self, key: &[u8; 32]) -> Result<FieldReview, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::FieldReview { key: *key, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::resolve_field`].
+    pub fn resolve_field(
+        &self,
+        key: &[u8; 32],
+        event: &[u8; 16],
+        version: &[u8; 32],
+    ) -> Result<QsoId, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::ResolveField {
+            key: *key,
+            event: *event,
+            version: *version,
+            ack,
+        })?;
+        recv(rx)
+    }
+
     pub fn shutdown(mut self) {
         let _ = self.tx.send(Job::Shutdown);
         if let Some(handle) = self.join.take() {
@@ -660,6 +708,17 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::SaveSyncJobs { save, remove, ack } => {
                 let _ = ack.send(store.save_sync_jobs(&save, &remove));
+            }
+            Job::FieldReview { key, ack } => {
+                let _ = ack.send(store.field_review(&key));
+            }
+            Job::ResolveField {
+                key,
+                event,
+                version,
+                ack,
+            } => {
+                let _ = ack.send(store.resolve_field(&key, &event, &version));
             }
         }
     }

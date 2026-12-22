@@ -11,6 +11,7 @@
 //! version.
 use super::{change_in, insert, json, now_ms, qso_from_row, sql, SqliteLogbook, QSO_COLUMNS};
 use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
+pub use fathomlogger_core::{FieldChoice, FieldConflict, FieldReview};
 use fathomlogger_core::{Qso, QsoChange, QsoId, StoreError};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -57,24 +58,6 @@ impl FieldCheck {
     pub fn same(&self) -> bool {
         self.missing + self.local_only + self.different == 0
     }
-}
-
-/// One side of a conflict.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FieldChoice {
-    pub version: VersionId,
-    /// This log shows this version now.
-    pub shown: bool,
-    pub deleted: bool,
-    /// The contact, or what it was when deleted.
-    pub qso: Qso,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FieldConflict {
-    pub event: EventId,
-    pub id: QsoId,
-    pub choices: Vec<FieldChoice>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -648,9 +631,16 @@ impl SqliteLogbook {
 
     /// Contacts with competing edits, every side included.
     pub fn field_conflicts(&mut self, key: &ActivationKey) -> Result<Vec<FieldConflict>> {
+        Ok(self.field_review(key)?.conflicts)
+    }
+
+    /// The conflicts, and how many contacts the key covers here.
+    pub fn field_review(&mut self, key: &ActivationKey) -> Result<FieldReview> {
         let tx = self.conn.transaction().map_err(sql)?;
+        let all = load_all(&tx, key)?;
+        let shared_contacts = all.len();
         let mut out = Vec::new();
-        for (event, shared) in load_all(&tx, key)? {
+        for (event, shared) in all {
             let ids = choices(&shared.versions, &shared.head)?;
             if ids.len() < 2 {
                 continue;
@@ -673,7 +663,10 @@ impl SqliteLogbook {
             });
         }
         tx.commit().map_err(sql)?;
-        Ok(out)
+        Ok(FieldReview {
+            shared: shared_contacts,
+            conflicts: out,
+        })
     }
 
     /// Settle a conflict with one of its choices. The result replaces every

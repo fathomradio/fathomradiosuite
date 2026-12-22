@@ -129,42 +129,28 @@ fn describe(choice: &FieldChoice) -> String {
 
 /// Every open conflict, with the fields that differ between its sides.
 fn conflicts(db: &mut SqliteLogbook, key: &ActivationKey) -> Result<String, String> {
-    let open = db.field_conflicts(key).map_err(|e| e.to_string())?;
-    if open.is_empty() {
+    let review = db.field_review(key).map_err(|e| e.to_string())?;
+    if review.shared == 0 {
+        return Ok("No contacts are shared with this key in this log".into());
+    }
+    if review.conflicts.is_empty() {
         return Ok("No conflicts".into());
     }
     let mut lines = Vec::new();
-    for conflict in &open {
+    for conflict in &review.conflicts {
         lines.push(format!("contact {}", hex(&conflict.event)));
-        let fields: Vec<Vec<(String, String)>> = conflict
-            .choices
-            .iter()
-            .map(|c| {
-                c.qso
-                    .to_fields()
-                    .into_iter()
-                    .map(|f| (f.name.to_ascii_uppercase(), f.value))
-                    .collect()
-            })
-            .collect();
-        for (choice, own) in conflict.choices.iter().zip(&fields) {
+        let differences = conflict.differences();
+        for (i, choice) in conflict.choices.iter().enumerate() {
             lines.push(describe(choice));
             if choice.deleted {
                 continue;
             }
-            let names = fields.iter().flatten().map(|(name, _)| name);
-            let mut seen = std::collections::BTreeSet::new();
-            for name in names.filter(|name| seen.insert(name.as_str())) {
-                let of = |side: &[(String, String)]| {
-                    side.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
-                };
-                let mine = of(own);
-                if fields.iter().any(|side| of(side) != mine) {
-                    lines.push(format!(
-                        "    {name}: {}",
-                        mine.as_deref().unwrap_or("(none)")
-                    ));
-                }
+            for d in &differences {
+                lines.push(format!(
+                    "    {}: {}",
+                    d.name,
+                    d.values[i].as_deref().unwrap_or("(none)")
+                ));
             }
         }
     }
@@ -349,6 +335,10 @@ mod tests {
             "{list}"
         );
         assert!(!list.contains("BAND"), "only what differs: {list}");
+        // A key from another activation must not read as "no conflicts".
+        let other = root.join("other").to_str().unwrap().to_string();
+        call(&["key", &other]);
+        assert!(call(&["conflicts", a, &other]).starts_with("No contacts are shared"));
         let contact = "00000000000000000000000000000007";
         let bob = list
             .lines()

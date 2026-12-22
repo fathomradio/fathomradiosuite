@@ -9,8 +9,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, Grid,
-    HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile,
+    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldReview,
+    Grid, HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile,
     Saved, SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
@@ -807,6 +807,20 @@ impl LogbookStore for SqliteLogbook {
             save_job(&tx, job)?;
         }
         tx.commit().map_err(sql)
+    }
+
+    fn field_review(&mut self, key: &[u8; 32]) -> Result<FieldReview, StoreError> {
+        // The method of the same name in `field`.
+        SqliteLogbook::field_review(self, key)
+    }
+
+    fn resolve_field(
+        &mut self,
+        key: &[u8; 32],
+        event: &[u8; 16],
+        version: &[u8; 32],
+    ) -> Result<QsoId, StoreError> {
+        SqliteLogbook::resolve_field(self, key, event, version)
     }
 }
 

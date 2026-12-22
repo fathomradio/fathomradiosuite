@@ -18,6 +18,7 @@ import {
   type QslRoute,
   type CallFiles,
   type Check,
+  type ConflictSide,
   type ContactEdit,
   type ContactView,
   type ContestSetup,
@@ -27,6 +28,7 @@ import {
   type Profile,
   type ProfileEdit,
   type Row,
+  type SharedLog,
   type SyncTarget,
   type TargetView,
 } from "./api.ts"
@@ -43,6 +45,7 @@ import {
 } from "./contacts.ts"
 import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import { expectedExchange, fileNote, HISTORY_KEY, historyLine, NO_AIDS, SCP_KEY } from "./aids.ts"
+import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import { queueLine } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
@@ -136,6 +139,7 @@ export function App({ backend }: { backend: Backend }) {
   const [awards, setAwards] = useState(false)
   const [correcting, setCorrecting] = useState(false)
   const [qslOpen, setQslOpen] = useState(false)
+  const [sharedOpen, setSharedOpen] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
@@ -648,6 +652,9 @@ export function App({ backend }: { backend: Backend }) {
             <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>
               QSL
             </Button>
+            <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
+              Shared log
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
               ?
             </Button>
@@ -899,6 +906,18 @@ export function App({ backend }: { backend: Backend }) {
               onDeleted={(row) => {
                 setUndo((u) => [...u, row.id])
                 setStatus(deletedNote(row))
+                changed()
+              }}
+            />
+          </Layer>
+        )}
+
+        {sharedOpen && (
+          <Layer label="Shared log" onClose={() => setSharedOpen(false)}>
+            <SharedPanel
+              backend={backend}
+              onChanged={(said) => {
+                setStatus(said)
                 changed()
               }}
             />
@@ -2197,6 +2216,134 @@ function QslPrint({ cards, layout, station }: { cards: CardView[]; layout: QslLa
  * One correction for the contacts the log shows (narrow them with a search
  * first), and a finder for contacts logged twice.
  */
+const ACTIVATION_KEY = "fathomlogger.field.key"
+
+/** Contacts that two field computers changed differently, for the operator to settle. */
+function SharedPanel({ backend, onChanged }: { backend: Backend; onChanged: (said: string) => void }) {
+  // Where the key is, never the key itself.
+  const [keyFile, setKeyFile] = useState<string | null>(() => localStorage.getItem(ACTIVATION_KEY))
+  const [log, setLog] = useState<SharedLog | null>(null)
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!keyFile) return
+    let live = true
+    setLog(null)
+    setSaid(null)
+    backend.sharedContacts(keyFile).then(
+      (l) => live && setLog(l),
+      (e) => live && setSaid({ ok: false, text: String(e) }),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, keyFile])
+  const choose = async () => {
+    const path = await backend.pickFile("activationKey")
+    if (!path) return
+    localStorage.setItem(ACTIVATION_KEY, path)
+    setKeyFile(path)
+  }
+  const keep = async (contact: string, side: ConflictSide) => {
+    if (!keyFile || busy) return
+    setBusy(true)
+    try {
+      setLog(await backend.resolveConflict(keyFile, contact, side.version))
+      // The button goes with its conflict. Focus stays in the dialog, for Esc.
+      panel.current?.focus()
+      const text = settledNote(side)
+      setSaid({ ok: true, text })
+      onChanged(text)
+    } catch (e) {
+      setSaid({ ok: false, text: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div ref={panel} tabIndex={-1} className="flex flex-col gap-3 outline-none">
+      <p className="text-sm text-muted">
+        When two field computers change the same contact, both versions are kept until you choose. The other version stays in the contact's shared history.
+      </p>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="min-w-0">
+          Activation key
+          <span className="block truncate text-xs text-muted" title={keyFile ?? undefined}>
+            {keyFile ?? "Not chosen"}
+          </span>
+        </span>
+        <Button size="sm" variant="outline" onClick={choose}>
+          Choose…
+        </Button>
+      </div>
+      {log ? <p className="text-sm">{sharedLine(log)}</p> : null}
+      {said ? (
+        <p role={said.ok ? "status" : "alert"} className={cn("text-xs", said.ok ? "text-muted" : "text-amber")}>
+          {said.text}
+        </p>
+      ) : null}
+      {log?.conflicts.length ? (
+        <ul aria-label="Conflicts" className="flex max-h-[50vh] flex-col gap-3 overflow-auto">
+          {log.conflicts.map((c) => {
+            const { row, station } = c.sides[0]
+            return (
+              <li key={c.contact} className="overflow-x-auto rounded-md border border-line p-3">
+                <table className="w-full text-left text-sm">
+                  <caption className="mb-2 text-left font-mono">
+                    {row.call} {row.date} {row.time} {row.band} {row.mode}
+                    {station ? <span className="text-muted"> logged by {station}</span> : null}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <td />
+                      {c.sides.map((side) => (
+                        <th key={side.version} scope="col" className="pb-1 pr-3 text-xs font-medium">
+                          {sideTitle(side)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {c.differences.map((d) => (
+                      <tr key={d.name} className="align-top">
+                        <th scope="row" className="pr-3 font-mono text-xs font-normal text-muted">
+                          {d.name}
+                        </th>
+                        {d.values.map((value, i) => (
+                          <td key={c.sides[i].version} className="break-words pr-3 font-mono">
+                            {value ?? <span className="font-sans text-muted">empty</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    <tr>
+                      <td />
+                      {c.sides.map((side) => (
+                        <td key={side.version} className="pr-3 pt-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            aria-label={`Keep ${side.deleted ? "deleted" : "this version"}: ${row.call}, ${sideTitle(side)}`}
+                            onClick={() => keep(c.contact, side)}
+                          >
+                            {side.deleted ? "Keep deleted" : "Keep this"}
+                          </Button>
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
 function CorrectPanel({
   backend,
   rows,
