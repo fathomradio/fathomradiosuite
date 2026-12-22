@@ -28,7 +28,8 @@
 //! its queue fill up is dropped, so a stalled client never holds up the
 //! modem.
 
-use std::collections::BTreeMap;
+use std::collections::{hash_map::RandomState, BTreeMap};
+use std::hash::BuildHasher;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -344,6 +345,10 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
                 })?,
         );
     }
+    // The last run's session may still be up at the other station.
+    for station in 0..air.len() {
+        air.engine_mut(station).start_sessions_at(random() as u8);
+    }
     let waker = input.clone();
     air.set_waker(Box::new(move || {
         // A wake already waiting is enough.
@@ -520,6 +525,11 @@ fn read_client(
 fn utc_ms() -> Option<u64> {
     let since = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(since.as_millis()).ok()
+}
+
+/// A number the system picks at random.
+fn random() -> u64 {
+    RandomState::new().hash_one(0)
 }
 
 struct Client {

@@ -913,6 +913,34 @@ mod tests {
     }
 
     #[test]
+    fn data_sent_right_after_an_abort_arrives() {
+        let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+        let first = vec![1; 30_000];
+        net.engine_mut(0).send(call("K1AMXT"), first, None).unwrap();
+        net.advance(25_000);
+        let heard = net.engine_mut(1).take_events();
+        assert!(heard
+            .iter()
+            .any(|e| matches!(e, HostEvent::Received { .. })));
+        // The other station still thinks the first session is up.
+        net.engine_mut(0).abort();
+        let second = bulletin(4_000, 9);
+        net.engine_mut(0)
+            .send(call("K1AMXT"), second.clone(), None)
+            .unwrap();
+        let events = run(&mut net, 3_600_000);
+        let mut got: Vec<u8> = Vec::new();
+        for event in &events[1] {
+            match event {
+                HostEvent::Connected { .. } => got.clear(),
+                HostEvent::Received { data, .. } => got.extend(data),
+                _ => {}
+            }
+        }
+        assert!(got == second, "{} bytes arrived", got.len());
+    }
+
+    #[test]
     fn reports_wait_for_the_host_up_to_a_limit() {
         let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
         let e = net.engine_mut(0);

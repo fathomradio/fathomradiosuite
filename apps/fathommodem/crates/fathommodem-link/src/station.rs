@@ -599,6 +599,16 @@ impl Session {
         })
     }
 
+    /// Whether a call from `from` is the one that started this session,
+    /// sent again because the accept was lost.
+    fn repeats_call(&self, from: Callsign, session: u8, token: Option<u64>) -> bool {
+        self.remote == from
+            && self.id == session
+            && self.token == token
+            && !self.caller
+            && !self.confirmed
+    }
+
     /// What this station has of the other one's stream.
     fn have(&self) -> Have {
         Have {
@@ -817,6 +827,19 @@ impl Station {
         }
         let from = self.take_saved(remote, token).ok_or(LinkError::NoResume)?;
         self.call(remote, Some(token), Some(from))
+    }
+
+    /// Number of the next session this station opens.
+    #[must_use]
+    pub fn next_session(&self) -> u8 {
+        self.next_session
+    }
+
+    /// Number the next session this station opens `number`, and count on
+    /// from there. A program that may restart while the other station still
+    /// has a session up starts somewhere new each time.
+    pub fn start_sessions_at(&mut self, number: u8) {
+        self.next_session = number;
     }
 
     /// The broken sessions this station can go on with, oldest first.
@@ -1744,12 +1767,20 @@ impl Station {
                 self.start_called(session, from, top_mode, token, None, frame, now);
             }
             // The accept was lost; answer again.
-            State::Connected(s)
-                if s.remote == from && s.id == session && !s.caller && s.token == token =>
-            {
+            State::Connected(s) if s.repeats_call(from, session, token) => {
                 self.control_lost = true;
             }
-            // Busy with another session.
+            // The caller has been in this session or another one and calls
+            // afresh: it started over without this station noticing. Taken
+            // for a repeat, its new data would be dropped as already here.
+            State::Connected(s) if s.remote == from => {
+                let State::Connected(old) = mem::replace(&mut self.state, State::Idle) else {
+                    unreachable!()
+                };
+                self.fail(&old, FailReason::LinkLost);
+                self.start_called(session, from, top_mode, token, None, frame, now);
+            }
+            // Busy with another station.
             _ => return,
         }
         let mode = self.first_mode(top_mode, frame.snr_db);
@@ -1806,13 +1837,19 @@ impl Station {
         };
         let repeated = matches!(
             &self.state,
-            State::Connected(s) if s.id == session && !s.caller && !s.confirmed
+            State::Connected(s) if s.repeats_call(from, session, Some(token))
         );
         if repeated {
             self.control_lost = true;
         } else {
             self.take_saved(from, token);
             let close = matches!(&self.state, State::Connected(s) if s.close);
+            if self.is_connected() {
+                self.events.push(Event::Failed {
+                    remote: from,
+                    reason: FailReason::LinkLost,
+                });
+            }
             let start = Some((&moved, close));
             self.start_called(session, from, top_mode, Some(token), start, frame, now);
         }

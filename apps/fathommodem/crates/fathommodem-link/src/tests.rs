@@ -841,6 +841,49 @@ fn control_frames_use_the_robust_profile_unless_the_link_is_good() {
     }
 }
 
+#[test]
+fn a_caller_that_starts_over_gets_a_new_session() {
+    // The caller drops the session without a word and calls again while the
+    // other station still thinks it is up, with the same session number or
+    // another one.
+    for same_number in [true, false] {
+        let (mut a, mut b) = pair();
+        a.connect(b.config().call).unwrap();
+        a.send(&data(60_000)).unwrap();
+        let mut fake = Fake::clean();
+        let mut decoder = LocalDecoder::new(20);
+        run(
+            &mut a,
+            &mut b,
+            0,
+            20_000,
+            &mut |side, over| fake.pass(side, over),
+            &mut decoder,
+        );
+        assert!(b.is_connected());
+        assert!(!stream(&b.take_events()).is_empty());
+
+        a = pair().0;
+        if !same_number {
+            a.start_sessions_at(9);
+        }
+        let contents: Vec<u8> = data(9_000).iter().map(|x| !x).collect();
+        let log = session(&mut a, &mut b, &contents, &mut fake, 3_600_000);
+        assert!(!log.timed_out);
+        let events = b.take_events();
+        assert_eq!(stream(&events), contents);
+        // The host is told that the first one broke off.
+        assert!(matches!(
+            events[0],
+            Event::Failed {
+                reason: FailReason::LinkLost,
+                ..
+            }
+        ));
+        assert!(matches!(events.last(), Some(Event::Disconnected { .. })));
+    }
+}
+
 /// Sessions of on-air version 4, broken and resumed.
 mod resuming {
     use fathommodem_phy::{SESSION_VERSION, VERSION};

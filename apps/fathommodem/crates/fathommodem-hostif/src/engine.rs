@@ -454,6 +454,12 @@ impl Engine {
         self.config.station.call
     }
 
+    /// Number the next session this station opens. See
+    /// [`Station::start_sessions_at`].
+    pub fn start_sessions_at(&mut self, number: u8) {
+        self.station.start_sessions_at(number);
+    }
+
     /// Sign broadcasts with `key` unless a request asks otherwise, or with
     /// `None` send them unsigned.
     pub fn set_signing_key(&mut self, key: Option<SigningKey>) {
@@ -665,7 +671,9 @@ impl Engine {
         }
         let mut config = self.config;
         config.station.call = call;
-        self.station = Station::new(config.station).map_err(|_| EngineError::BadConfig)?;
+        let mut station = Station::new(config.station).map_err(|_| EngineError::BadConfig)?;
+        station.start_sessions_at(self.station.next_session());
+        self.station = station;
         self.config = config;
         Ok(())
     }
@@ -952,9 +960,9 @@ impl Engine {
     pub fn abort(&mut self) {
         let in_session = self.state != LinkState::Idle || !self.station.is_idle();
         if in_session {
-            // A fresh station keeps the session counter moving, so the
-            // next session does not look like the one dropped.
-            if let Ok(station) = Station::new(self.config.station) {
+            // The next session must not look like the one dropped.
+            if let Ok(mut station) = Station::new(self.config.station) {
+                station.start_sessions_at(self.station.next_session());
                 self.station = station;
             }
             self.end_session_transfers(false);
