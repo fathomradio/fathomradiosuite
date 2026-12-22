@@ -113,6 +113,8 @@ Decided on 2026-12-22:
 - **Permissions.** Every paired device starts as view only. The operator can grant tuning to each code-paired device separately. Remote transmit is not built, with one exception: the operator can allow a code-paired device to send CW from a listener's page ([fathomcw#171](https://github.com/fathomradio/fathomcw/issues/171)).
 - **Rotator and tracking.** The station owns the rotator and receiver tuning. An app asks for a short tracking lease that the operator approves. The lease ends on any lost link, stale reading or local stop, and never resumes by itself.
 
+Done: `fathom-stationd --panel` serves a [view-only page](station-api.md#station-panel) on this computer with the radio, transmit state, audio, clock and connected apps, and saves the redacted report. Still open: setting up radios and profiles in it, pending contacts and backup health from the apps, and pairing.
+
 In one panel, select a rig and see audio routing, active clients, pending QSOs and last backup. Unplug CAT and verify that stale values stop filling entries. A support bundle must omit tokens, private logs and precise locations by default.
 
 ## [Wave 7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12)

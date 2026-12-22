@@ -346,6 +346,8 @@ dependencies = [
  "fathom-ipc",
  "fathom-rig",
  "libc",
+ "serde",
+ "serde_json",
  "serial2",
 ]
 

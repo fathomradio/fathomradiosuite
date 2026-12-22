@@ -22,6 +22,7 @@ use fathom_rig::ptt::Ptt;
 
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
+use crate::panel::{self, Panel};
 use crate::radio::{Radio, RadioPtt};
 use crate::signal;
 use crate::tx::{KeyView, Tx};
@@ -45,6 +46,7 @@ pub struct Running {
     reason: String,
     view: KeyView,
     wsjtx: Option<std::net::SocketAddr>,
+    panel: Option<Panel>,
 }
 
 impl Running {
@@ -76,6 +78,12 @@ impl Running {
     #[must_use]
     pub fn wsjtx_addr(&self) -> Option<std::net::SocketAddr> {
         self.wsjtx
+    }
+
+    /// Where the panel is served, when it was asked for.
+    #[must_use]
+    pub fn panel_addr(&self) -> Option<std::net::SocketAddr> {
+        self.panel.as_ref().map(Panel::addr)
     }
 
     /// Block until SIGINT, SIGTERM, or the accept loop ends.
@@ -129,6 +137,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     let server = Server::bind(config.listen)?;
     let addr = server.local_addr()?;
+    // Before the radio: an address it cannot have must not touch the rig.
+    let panel = config.panel.map(Panel::start).transpose()?;
+    let shown = panel.as_ref().map(Panel::shared);
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let first_snap = radio.snapshot();
@@ -192,6 +203,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 radio_reason,
                 cat,
                 clock,
+                shown,
+                shown_at: None,
             };
             run(server, stop_thread, world);
         })?;
@@ -203,6 +216,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         reason,
         view,
         wsjtx: wsjtx_addr,
+        panel,
     })
 }
 
@@ -236,6 +250,9 @@ struct World {
     cat: CatTrack,
     /// The clock reference, when one is configured.
     clock: Option<Arc<Mutex<ClockState>>>,
+    /// Where the panel reads the report, when there is one.
+    shown: Option<panel::Shared>,
+    shown_at: Option<Instant>,
 }
 
 /// Start following the configured clock reference. A GPS receiver that
@@ -406,6 +423,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             }
         }
         publish_cat(&mut clients, &mut world);
+        show(&clients, &mut world);
         read_udp(&mut world, &mut clients);
         let _open_streams = world.streams.len();
         thread::sleep(Duration::from_millis(5));
@@ -898,6 +916,22 @@ fn report(clients: &[Client], world: &World) -> StationReport {
                 .report(now)
         }),
     }
+}
+
+/// Hand the panel a new copy of the report.
+fn show(clients: &[Client], world: &mut World) {
+    let Some(shown) = world.shown.clone() else {
+        return;
+    };
+    let now = Instant::now();
+    if world.shown_at.is_some_and(|at| now - at < panel::REFRESH) {
+        return;
+    }
+    world.shown_at = Some(now);
+    let report = report(clients, world);
+    *shown
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, report));
 }
 
 fn millis(d: Duration) -> u64 {

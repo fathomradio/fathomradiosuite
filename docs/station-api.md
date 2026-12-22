@@ -200,3 +200,16 @@ cargo run -p fathom-client --example station-watch -- --station 127.0.0.1:7311 -
 cargo run -p fathom-client --example station-watch -- --export          # redacted JSON
 cargo run -p fathom-client --example station-watch -- --export --full   # everything
 ```
+
+## Station panel
+
+`fathom-stationd --panel` serves a page at `http://127.0.0.1:7312/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
+
+The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. Nothing on the page changes the station, and no request to it reaches the radio.
+
+| Path | Answer |
+| --- | --- |
+| `/status.json` | `{"age_ms": 120, "report": {...}}`. `age_ms` is the age of the report, which grows if the station's loop stops |
+| `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
+
+The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. It takes `GET` and `HEAD` only and sends no cross-origin headers. Any program on this computer can read it. Other devices cannot: pairing is planned in [#11](https://github.com/fathomradio/fathom/issues/11).

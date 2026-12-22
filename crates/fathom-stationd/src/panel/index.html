@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fathom Station</title>
+    <link rel="stylesheet" href="panel.css" />
+    <script src="panel.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Fathom Station</h1>
+      <p id="link" role="status">Connecting</p>
+    </header>
+    <noscript><p class="note">This page needs JavaScript to show the station.</p></noscript>
+    <main id="panel" hidden>
+      <section aria-labelledby="radio-title">
+        <h2 id="radio-title">Radio</h2>
+        <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
+        <dl id="radio"></dl>
+      </section>
+      <section aria-labelledby="transmit-title">
+        <h2 id="transmit-title">Transmit</h2>
+        <dl id="transmit"></dl>
+      </section>
+      <section aria-labelledby="audio-title">
+        <h2 id="audio-title">Audio</h2>
+        <dl id="audio"></dl>
+      </section>
+      <section aria-labelledby="clock-title">
+        <h2 id="clock-title">Clock</h2>
+        <dl id="clock"></dl>
+      </section>
+      <section class="wide" aria-labelledby="apps-title">
+        <h2 id="apps-title">Connected apps</h2>
+        <p id="no-apps">No app is connected.</p>
+        <table id="apps">
+          <thead>
+            <tr><th scope="col">App</th><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Station API</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+    <footer>
+      <span id="about"></span>
+      <a href="report.json" download>Save a report for support</a>
+      <span>It leaves out device names, addresses and app names you chose.</span>
+    </footer>
+  </body>
+</html>

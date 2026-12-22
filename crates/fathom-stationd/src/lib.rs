@@ -17,6 +17,7 @@
 
 mod arbiter;
 pub mod clock;
+mod panel;
 mod radio;
 mod serve;
 mod signal;
@@ -30,6 +31,9 @@ use std::time::Duration;
 
 use fathom_ipc::DEFAULT_PORT;
 use fathom_rig::RigOptions;
+
+/// Where the panel is served unless the operator names another address.
+pub const DEFAULT_PANEL_PORT: u16 = 7312;
 
 /// How to run the station. The defaults are passive, with no managed `rigctld`.
 #[derive(Clone, Debug)]
@@ -60,6 +64,9 @@ pub struct Config {
     pub wsjtx: Option<SocketAddr>,
     /// The clock reference reported in diagnostics. None by default.
     pub clock: ClockConfig,
+    /// Serve the station panel to a browser at this loopback address. `None`
+    /// does not open a socket. The panel only shows the station.
+    pub panel: Option<SocketAddr>,
 }
 
 /// Where the station's clock reference comes from.
@@ -99,6 +106,7 @@ impl Default for Config {
             audio_output: None,
             wsjtx: None,
             clock: ClockConfig::None,
+            panel: None,
         }
     }
 }

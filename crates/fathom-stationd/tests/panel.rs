@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+
+//! The panel shows the station to this computer's browser and changes nothing.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+use fathom_ipc::{open, ConnectOptions, StationLink, StationReport, SuitePeer};
+use fathom_stationd::{start, Config, Running};
+
+fn station() -> (Running, SocketAddr) {
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        ..Config::default()
+    })
+    .unwrap();
+    let addr = running.panel_addr().unwrap();
+    (running, addr)
+}
+
+fn send(addr: SocketAddr, request: &str) -> (String, String) {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    (head.to_string(), body.to_string())
+}
+
+fn get(addr: SocketAddr, path: &str) -> (String, String) {
+    send(
+        addr,
+        &format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+    )
+}
+
+/// Ask until `ready` likes the body.
+fn wait(addr: SocketAddr, path: &str, ready: impl Fn(&str) -> bool) -> String {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (_, body) = get(addr, path);
+        if ready(&body) {
+            return body;
+        }
+        assert!(Instant::now() < until, "{body}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn the_page_and_the_report_are_served() {
+    let (running, addr) = station();
+    let (head, page) = get(addr, "/");
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    assert!(head.contains("default-src 'none'") && head.contains("no-store"));
+    // The page needs nothing from anywhere else.
+    assert!(!page.contains("http://") && !page.contains("https://"));
+    for file in ["/panel.js", "/panel.css"] {
+        assert!(page.contains(&file[1..]));
+        assert!(get(addr, file).0.starts_with("HTTP/1.1 200 OK"), "{file}");
+    }
+    assert!(get(addr, "/../Cargo.toml").0.starts_with("HTTP/1.1 404"));
+
+    let link = open(&ConnectOptions {
+        addr: running.addr(),
+        peer: SuitePeer::FathomLogger,
+        version: "0.1.0".into(),
+        client: "shack-laptop".into(),
+        timeout: Duration::from_secs(2),
+    })
+    .unwrap();
+    assert!(matches!(link, StationLink::Live(_)));
+    let status = wait(addr, "/status.json", |body| body.contains("shack-laptop"));
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    assert!(status["age_ms"].as_u64().unwrap() < 5_000);
+    let report: StationReport = serde_json::from_value(status["report"].clone()).unwrap();
+    assert!(!report.armed && report.cat.stale);
+
+    // The file for a support request leaves out the name the client chose.
+    let (head, saved) = get(addr, "/report.json");
+    assert!(head.contains("attachment"));
+    assert!(
+        saved.contains("logger") && !saved.contains("shack-laptop"),
+        "{saved}"
+    );
+}
+
+#[test]
+fn another_name_or_a_change_is_refused() {
+    let (_running, addr) = station();
+    let port = addr.port();
+    for request in [
+        // A website whose name was pointed at this computer.
+        format!("GET /status.json HTTP/1.1\r\nHost: panel.example:{port}\r\n\r\n"),
+        "GET /status.json HTTP/1.1\r\n\r\n".to_string(),
+        format!("GET /status.json HTTP/1.1\r\nHost: {addr}\r\nHost: panel.example\r\n\r\n"),
+    ] {
+        let (head, body) = send(addr, &request);
+        assert!(head.starts_with("HTTP/1.1 421"), "{request}{head}");
+        assert!(!body.contains("report"));
+    }
+    for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
+        let (head, _) = send(
+            addr,
+            &format!("{method} / HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+        );
+        assert!(head.starts_with("HTTP/1.1 405"), "{method}: {head}");
+        assert!(!head.contains("Access-Control"));
+    }
+    let (head, body) = send(addr, &format!("HEAD / HTTP/1.1\r\nHost: {addr}\r\n\r\n"));
+    assert!(head.starts_with("HTTP/1.1 200") && body.is_empty());
+}
+
+#[test]
+fn stalled_visitors_neither_block_the_page_for_long_nor_stop_shutdown() {
+    let (running, addr) = station();
+    let _stalled: Vec<_> = (0..12)
+        .map(|_| {
+            let mut s = TcpStream::connect(addr).unwrap();
+            let _ = s.write_all(b"GET / HT");
+            s
+        })
+        .collect();
+    let until = Instant::now() + Duration::from_secs(6);
+    loop {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let _ = write!(stream, "GET / HTTP/1.1\r\nHost: {addr}\r\n\r\n");
+        let mut reply = Vec::new();
+        let _ = stream.read_to_end(&mut reply);
+        if reply.starts_with(b"HTTP/1.1 200") {
+            break;
+        }
+        assert!(Instant::now() < until, "the page never came back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let stopping = Instant::now();
+    drop(running);
+    assert!(stopping.elapsed() < Duration::from_secs(3));
+    assert!(TcpStream::connect(addr).is_err());
+}
+
+#[test]
+fn the_panel_stays_on_this_computer_and_is_off_by_default() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    assert!(start(config.clone()).unwrap().panel_addr().is_none());
+    let public = Config {
+        panel: Some("0.0.0.0:0".parse().unwrap()),
+        ..config
+    };
+    assert!(start(public)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("loopback"));
+}

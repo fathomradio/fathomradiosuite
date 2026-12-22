@@ -10,7 +10,7 @@ use std::time::Duration;
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
-use fathom_stationd::{start, ClockConfig, Config};
+use fathom_stationd::{start, ClockConfig, Config, DEFAULT_PANEL_PORT};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
@@ -70,6 +70,9 @@ fn run(config: Config) -> std::io::Result<()> {
     );
     if let Some(addr) = running.wsjtx_addr() {
         eprintln!("WSJT-X UDP listening on {addr}");
+    }
+    if let Some(addr) = running.panel_addr() {
+        eprintln!("Station panel at http://{addr}/");
     }
     running.serve_until_signal()
 }
@@ -175,15 +178,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 config.max_key = Duration::from_millis(ms);
                 config.max_lease = config.max_key;
             }
+            "--panel" => {
+                config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
+            }
             "--audio" => config.open_audio = true,
             "--wsjtx-udp" => {
-                let next = args.get(index + 1).map(String::as_str);
-                if next.is_some_and(|text| !text.starts_with('-') && text.contains(':')) {
-                    index += 1;
-                    config.wsjtx = Some(parse_addr(&args[index])?);
-                } else {
-                    config.wsjtx = Some(SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_UDP_PORT)));
-                }
+                config.wsjtx = Some(address_or(&args, &mut index, DEFAULT_UDP_PORT)?);
             }
             other => return Err(format!("unknown argument {other}")),
         }
@@ -263,6 +263,17 @@ fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, Strin
         .ok_or_else(|| format!("{flag} needs a value"))
 }
 
+/// The address after a flag, or loopback with the usual port when none is given.
+fn address_or(args: &[String], index: &mut usize, port: u16) -> Result<SocketAddr, String> {
+    match args.get(*index + 1) {
+        Some(text) if !text.starts_with('-') && text.contains(':') => {
+            *index += 1;
+            parse_addr(text)
+        }
+        _ => Ok(SocketAddr::from((Ipv4Addr::LOCALHOST, port))),
+    }
+}
+
 fn parse_addr(text: &str) -> Result<SocketAddr, String> {
     text.parse().map_err(|_| format!("{text} is not host:port"))
 }
@@ -295,6 +306,9 @@ PTT is not sent, and the rigctl t command is not sent.
                        default. Only time and fix are read, never position
   --clock-offset-ms N  Report an offset entered by hand instead
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
+  --panel [ADDR]       Show the station in a browser on this computer.
+                       Default 127.0.0.1:7312. Off unless this flag is set.
+                       It changes nothing
   --audio              Open the default capture and playback devices
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
                        Off unless this flag is set. Datagrams never key
@@ -308,6 +322,14 @@ mod tests {
     use super::*;
     fn args(text: &str) -> Result<Config, String> {
         parse(text.split_whitespace().map(String::from))?.ok_or("unexpected help".into())
+    }
+
+    #[test]
+    fn the_panel_is_off_until_asked_for() {
+        assert_eq!(args("--audio").unwrap().panel, None);
+        let panel = |text: &str| args(text).unwrap().panel.unwrap().to_string();
+        assert_eq!(panel("--panel --audio"), "127.0.0.1:7312");
+        assert_eq!(panel("--panel [::1]:9000"), "[::1]:9000");
     }
 
     #[test]
