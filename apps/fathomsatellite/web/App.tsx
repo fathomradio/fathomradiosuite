@@ -9,7 +9,9 @@ import {
   clock, compass, describePass, findPass, heardHz, mapItems, MAX_SEARCHED, passKey, span, step, upcoming,
   type Pass,
 } from "./passes.ts"
-import { Catalog, contents, positionAt, search, type Found, type Observer } from "./search.ts"
+import { Catalog, contents, planShared, positionAt, search, type Found, type Observer } from "./search.ts"
+import { choose, NO_PLAN, picked } from "./partners.ts"
+import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { SkyChart } from "./SkyChart.tsx"
 import { ElevationChart, Timeline } from "./Timeline.tsx"
@@ -107,11 +109,21 @@ export function App() {
     return search(catalog, wanted.slice(0, MAX_SEARCHED), at, slot - 7200, slot + settings.hours * 3600 + 3600, setFound, setSearched)
   }, [catalog, wanted, lat, lon, settings.heightM, settings.maskDeg, settings.hours, slot])
 
+  const active = useMemo(() => settings.partners.filter(p => p.active), [settings.partners])
+  const [plan, setPlan] = useState(NO_PLAN)
+  useEffect(() => {
+    setPlan(NO_PLAN)
+    if (!catalog || !found || !active.length || lat === undefined || lon === undefined) return
+    return planShared(catalog, found.passes, [lat, lon, settings.heightM, settings.maskDeg], active, settings.minShared * 60, setPlan)
+  }, [catalog, found, active, settings.minShared])
+  const sharedIn = (p: Pass) => plan.shared.get(passKey(p)) ?? []
+  // A shared time that is over does not make a pass worth choosing.
+  const isShared = (p: Pass) => sharedIn(p).some(w => w.end > now)
   const passes = useMemo(
-    () => upcoming(found?.passes ?? [], now, settings.minPeak, settings.hours),
-    [found, now, settings.minPeak, settings.hours],
+    () => picked(upcoming(found?.passes ?? [], now, settings.minPeak, settings.hours), settings.pick, isShared),
+    [found, now, settings.minPeak, settings.hours, settings.pick, plan],
   )
-  const selected = findPass(passes, chosen) ?? passes[0]
+  const selected = choose(passes, chosen, findPass(passes, chosen), settings.pick, settings.stay, isShared)
   const observer: Observer | null = home ? [home.lat, home.lon, settings.heightM, settings.maskDeg] : null
   const positions = useMemo(() => {
     if (!catalog || !observer) return []
@@ -124,8 +136,8 @@ export function App() {
   }, [catalog, lat, lon, settings.heightM, settings.maskDeg, passes, selected, now])
   const live = positions.find(p => p.id === selected?.satellite)?.at ?? null
   const rows = useMemo(
-    () => buildStationList(mapItems(selected, positions), { home, now: now * 1000 }),
-    [selected, positions, lat, lon, now],
+    () => buildStationList(mapItems(selected, positions, active, now), { home, now: now * 1000 }),
+    [selected, positions, active, lat, lon, now],
   )
   // A planning time stands still, so it has nothing to announce.
   const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local) : []
@@ -265,14 +277,14 @@ export function App() {
               <p className="text-sm">Only the first {MAX_SEARCHED} of {wanted.length} satellites are searched. Mark your favourites to choose them.</p>
             )}
             {found && passes.length === 0 && (
-              <p className="text-sm">{settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
+              <p className="text-sm">{settings.pick === "only" ? "No pass is shared with an active partner. Shared passes only is set under Partners." : settings.onlyFavourites && wanted.length === 0 ? "None of your favourites are in this file." : "No pass reaches the minimum peak. Lower it or search more hours."}</p>
             )}
             <ul ref={list} role="listbox" aria-label="Passes by start time" tabIndex={0} onKeyDown={onKey}
               aria-activedescendant={selected ? `pass-${passKey(selected)}` : undefined}
               className="max-h-72 overflow-y-auto lg:max-h-none lg:min-h-32 lg:flex-1 rounded-md border border-line">
               {passes.map(p => (
                 <li key={passKey(p)} id={`pass-${passKey(p)}`} role="option" aria-selected={p === selected}
-                  aria-label={describePass(p, now, local)} onClick={() => setChosen(p)}
+                  aria-label={`${describePass(p, now, local)}${isShared(p) ? `, shared with ${[...new Set(sharedIn(p).map(w => w.call))].join(" and ")}` : ""}`} onClick={() => setChosen(p)}
                   className="cursor-pointer border-b border-line px-3 py-2 text-sm aria-selected:bg-wash aria-selected:outline-1 aria-selected:-outline-offset-1 aria-selected:outline-amber">
                   <div className="flex justify-between gap-2">
                     <span className="truncate font-medium">{p.name}</span>
@@ -282,6 +294,7 @@ export function App() {
                     <span className="font-mono">{clock(p.start, local)}</span>
                     <span>{compass(p.startAzimuth)} to {compass(p.endAzimuth)}, {Math.round(p.peakElevation)}°, {span(p.end - p.start)}</span>
                   </div>
+                  {isShared(p) && <div className="text-xs text-foam">Shared with {[...new Set(sharedIn(p).map(w => w.call))].join(", ")}</div>}
                 </li>
               ))}
             </ul>
@@ -298,6 +311,7 @@ export function App() {
                 </label>
               ))}
             </details>
+            <Partners settings={settings} field={FIELD} onChange={set} />
             <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
             <details className="text-sm">
               <summary>Calendar</summary>
@@ -317,7 +331,7 @@ export function App() {
           </section>
 
           <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
-            <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} onSelect={setChosen} />
+            <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} isShared={isShared} onSelect={setChosen} />
             <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
               utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId.startsWith("pass:"))?.key} label="Satellite ground track and coverage"
               onSelect={row => {
@@ -337,7 +351,7 @@ export function App() {
                   <Button size="sm" variant="ghost" aria-label="Next satellite" onClick={() => setChosen(step(passes, selected, 1) ?? null)}>›</Button>
                 </div>
                 <SkyChart pass={selected} now={live} local={local} />
-                <ElevationChart pass={selected} now={now} local={local} />
+                <ElevationChart pass={selected} now={now} local={local} shared={sharedIn(selected)} />
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                   {([
                     [selected.upAtStart ? "Up since before" : "Rises", `${clock(selected.start, local)}, ${Math.round(selected.startAzimuth)}° ${compass(selected.startAzimuth)}`],
@@ -348,6 +362,22 @@ export function App() {
                     ...(epoch === undefined ? [] : [["Elements", age(now - epoch)]]),
                   ]).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
                 </dl>
+                {active.length > 0 && (
+                  <>
+                    <h3 className="text-sm font-medium">Partners</h3>
+                    <ul className="text-sm">
+                      {active.map(p => {
+                        const windows = sharedIn(selected).filter(w => w.call === p.call)
+                        return (
+                          <li key={p.call}><span className="font-mono font-medium">{p.call}</span>{" "}
+                            {windows.length ? windows.map(w => `${clock(w.start, local).slice(11)} to ${clock(w.end, local).slice(11)}, ${span(w.end - w.start)}, up to ${Math.round(w.partnerPeak)}° there`).join("; ")
+                              : plan.never.has(`${selected.satellite}:${p.call}`) ? "too far away for this satellite" : "not shared in this pass"}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </>
+                )}
                 {live && (
                   <>
                     <h3 className="text-sm font-medium">{from === null ? "Now" : "At the planning time"}</h3>

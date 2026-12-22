@@ -1,4 +1,5 @@
 // What the page keeps between visits, on this device only.
+import { checkPartner, MAX_PARTNERS, type Partner, type Pick } from "./partners.ts"
 import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
 
 export interface Settings {
@@ -16,11 +17,20 @@ export interface Settings {
   remindMin: number
   remindPeak: number
   announce: Announce
+  /** The operator's own call, to copy with the other details. */
+  call: string
+  partners: Partner[]
+  /** Shortest shared time that counts, minutes. */
+  minShared: number
+  pick: Pick
+  /** Stay with a satellite the operator chose after it sets. */
+  stay: boolean
 }
 
 export const DEFAULTS: Settings = {
   grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, localTime: false,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
+  call: "", partners: [], minShared: 1, pick: "next", stay: false,
 }
 
 /** Downlinks a person may enter. */
@@ -51,5 +61,10 @@ export function parseSettings(text: string | null): Settings {
     remindMin: within(v.remindMin, 0, 120, DEFAULTS.remindMin),
     remindPeak: within(v.remindPeak, 0, 90, DEFAULTS.remindPeak),
     announce: parseAnnounce(v.announce),
+    call: typeof v.call === "string" ? v.call.slice(0, 15) : "",
+    partners: Array.isArray(v.partners) ? v.partners.flatMap(p => checkPartner(p) ?? []).slice(0, MAX_PARTNERS) : [],
+    minShared: within(v.minShared, 0, 30, DEFAULTS.minShared),
+    pick: v.pick === "first" || v.pick === "only" ? v.pick : "next",
+    stay: v.stay === true,
   }
 }

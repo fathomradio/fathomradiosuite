@@ -23,7 +23,7 @@ export function Announcements({ value, field, log, onChange, onTest }: {
   }, [])
   const unknown = KINDS.flatMap(([k]) => unknownWords(value.words[k]))
   return (
-    <details className="max-h-72 overflow-y-auto text-sm">
+    <details className="max-h-72 shrink-0 overflow-y-auto text-sm">
       <summary>Announcements ({value.how === "off" ? "off" : value.how === "text" ? "shown" : "shown and spoken"})</summary>
       <div className="flex flex-wrap items-end gap-2 py-1">
         <label className="flex flex-col gap-1 text-xs text-muted">Announce passes

@@ -10,6 +10,7 @@
 mod elements;
 mod geometry;
 mod handoff;
+mod mutual;
 mod predict;
 mod route;
 mod track;
@@ -23,6 +24,7 @@ pub use elements::{
 };
 pub use geometry::{gmst, look, teme_to_ecef, Look, Observer};
 pub use handoff::{ContactDraft, ContactHandoff, HandoffError, HandoffQueue};
+pub use mutual::SharedWindow;
 pub use predict::{
     PassEnd, PassSearch, PassStart, PredictedPass, Predictor, PropagationError, SearchOptions,
     State, Warning,

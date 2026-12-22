@@ -108,7 +108,9 @@ export function skyPoint(azimuth: number, elevation: number): [number, number] {
 }
 
 /** Map items for the selected pass and for satellites at one instant. */
-export function mapItems(pass: Pass | undefined, positions: readonly { id: number; name: string; at: Position }[]): MapObservation[] {
+export function mapItems(
+  pass: Pass | undefined, positions: readonly { id: number; name: string; at: Position }[], partners: readonly { call: string; grid: string }[] = [], now = 0,
+): MapObservation[] {
   const items: MapObservation[] = positions.map(({ id, name, at }) => ({
     sourceId: `now:${id}`,
     observedAt: at.utc * 1000,
@@ -129,5 +131,8 @@ export function mapItems(pass: Pass | undefined, positions: readonly { id: numbe
     predicted: true,
     source: "fathomsatellite",
   })
+  for (const { call, grid } of partners) {
+    items.push({ sourceId: `partner:${call}`, observedAt: now * 1000, layer: "partners", label: call, locator: grid, source: "fathomsatellite" })
+  }
   return items
 }

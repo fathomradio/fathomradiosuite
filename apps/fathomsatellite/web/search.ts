@@ -1,4 +1,6 @@
-import type { Pass, Position } from "./passes.ts"
+import { parseLocator } from "@fathom/map"
+import { type Partner, type Plan, type Shared } from "./partners.ts"
+import { passKey, type Pass, type Position } from "./passes.ts"
 import init, { Catalog } from "./pkg/fathomsatellite_web.js"
 
 export { Catalog, init }
@@ -41,6 +43,35 @@ export function search(
       progress(next)
       timer = setTimeout(work)
     } else done(found)
+  }
+  return () => clearTimeout(timer)
+}
+
+/** Work out which passes are shared with which partner, a little at a time. Returns a function that stops it. */
+export function planShared(
+  catalog: Catalog, passes: readonly Pass[], observer: Observer, partners: readonly Partner[], minSeconds: number, done: (plan: Plan) => void,
+): () => void {
+  const shared = new Map<string, Shared[]>()
+  const never = new Set<string>()
+  const home = Float64Array.from(observer)
+  const jobs = partners.flatMap(({ call, grid, heightM, minElevation }) => {
+    const at = parseLocator(grid)?.center
+    return at ? [{ call, at: Float64Array.from([at.lat, at.lon, heightM, minElevation]) }] : []
+  }).flatMap(partner => passes.map(pass => ({ pass, ...partner })))
+  let next = 0
+  let timer = setTimeout(work)
+  function work() {
+    const until = performance.now() + 30
+    while (next < jobs.length && performance.now() < until) {
+      const { pass, call, at } = jobs[next++]!
+      const result = JSON.parse(catalog.shared(pass.satellite, home, at, pass.start, pass.end, minSeconds)) as
+        { possible: boolean; windows: Omit<Shared, "call">[] } | { error: string }
+      if ("error" in result) continue
+      if (!result.possible) never.add(`${pass.satellite}:${call}`)
+      if (result.windows.length) shared.set(passKey(pass), [...shared.get(passKey(pass)) ?? [], ...result.windows.map(w => ({ call, ...w }))])
+    }
+    if (next < jobs.length) timer = setTimeout(work)
+    else done({ shared, never })
   }
   return () => clearTimeout(timer)
 }

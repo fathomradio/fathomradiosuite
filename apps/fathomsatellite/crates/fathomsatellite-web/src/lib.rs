@@ -83,6 +83,24 @@ impl Catalog {
             .to_string()
     }
 
+    /// When `partner` also has the satellite, within one pass from `start`
+    /// to `end`: `{possible, windows: [{start, end, partnerPeak}]}` or
+    /// `{error}`. `possible` is false when the stations are too far apart
+    /// for this orbit at any time.
+    pub fn shared(
+        &self,
+        id: f64,
+        observer: &[f64],
+        partner: &[f64],
+        start: f64,
+        end: f64,
+        min_seconds: f64,
+    ) -> String {
+        self.try_shared(id, observer, partner, start, end, min_seconds)
+            .unwrap_or_else(|error| json!({ "error": error }))
+            .to_string()
+    }
+
     /// Where one satellite is at `utc`, or `{error}`.
     pub fn at(&self, id: f64, observer: &[f64], utc: f64) -> String {
         self.try_at(id, observer, utc)
@@ -121,6 +139,32 @@ impl Catalog {
             .map(|pass| describe(predictor, &observer, pass))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(json!({"passes": passes, "warnings": warnings}))
+    }
+
+    fn try_shared(
+        &self,
+        id: f64,
+        at: &[f64],
+        partner: &[f64],
+        start: f64,
+        end: f64,
+        min_seconds: f64,
+    ) -> Result<Value, String> {
+        let (home, partner) = (observer(at)?, observer(partner)?);
+        let predictor = self.find(id)?;
+        if !(start.is_finite() && end > start && end - start <= 10.0 * 86_400.0) {
+            return Err("the pass must be between 0 and 10 days long".into());
+        }
+        if !predictor.can_be_shared(&home, &partner) {
+            return Ok(json!({"possible": false, "windows": []}));
+        }
+        let windows: Vec<Value> = predictor
+            .shared_windows(&partner, start, end, min_seconds)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .map(|w| json!({"start": w.start, "end": w.end, "partnerPeak": w.peak.elevation_deg}))
+            .collect();
+        Ok(json!({"possible": true, "windows": windows}))
     }
 
     fn try_at(&self, id: f64, at: &[f64], utc: f64) -> Result<Value, String> {
@@ -271,6 +315,27 @@ mod tests {
         let found = parse(&catalog.passes(25_544.0, &FN31, 1_222_039_000.0, 1_222_039_100.0));
         assert_eq!(found["passes"][0]["upAtStart"], true);
         assert_eq!(found["passes"][0]["upAtEnd"], true);
+    }
+
+    #[test]
+    fn a_partner_shares_part_of_the_pass_or_can_never() {
+        let catalog = Catalog::new(ISS, 0.0);
+        let (start, end) = (1_222_038_931.0, 1_222_039_518.0);
+        let shared = |partner: &[f64], min| {
+            parse(&catalog.shared(25_544.0, &FN31, partner, start, end, min))
+        };
+        let near = shared(&[41.5, -93.0, 0.0, 0.0], 60.0);
+        assert_eq!(near["possible"], true);
+        let window = &near["windows"][0];
+        assert!(window["start"].as_f64().unwrap() >= start);
+        assert!(window["end"].as_f64().unwrap() < end);
+        assert_eq!(
+            shared(&[41.5, -93.0, 0.0, 0.0], 900.0)["windows"],
+            json!([])
+        );
+        let far = shared(&[48.0, 2.0, 0.0, 0.0], 0.0);
+        assert_eq!(far, json!({"possible": false, "windows": []}));
+        assert!(shared(&[41.5], 0.0)["error"].is_string());
     }
 
     #[test]
