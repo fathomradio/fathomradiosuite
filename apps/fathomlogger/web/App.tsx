@@ -130,6 +130,7 @@ import { phoneLines, alertText, choiceFor, markFor, newAlerts, playAlert, readAl
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
+import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
 import { PlannedParks } from "./PlannedParks.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
@@ -943,13 +944,50 @@ export function App({ backend }: { backend: Backend }) {
     else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It waits below the entry line.`)
   }, [bus.drafts])
 
-  const qsyTo = async (spot: SpotRow) => {
+  /** Put the spot's station into a decoder program. Its next report shows whether it took it. */
+  const fillAt = (spot: SpotRow, program: string) => {
+    filling.current = { program, call: spot.call }
+    backend.fillDecoder(program, spot.call, spot.grid ?? "").then(
+      () => {
+        setStatus(`Asked ${program} to fill in ${spot.call}${spot.grid ? "" : ". The spot has no grid, so check the one it shows"}. Start it there`)
+        setTimeout(() => {
+          const asked = filling.current
+          if (asked?.program !== program || asked.call !== spot.call) return
+          filling.current = null
+          setStatus(`${program} did not take ${spot.call}. Let it accept UDP requests in its settings`)
+        }, 4_000)
+      },
+      (e) => {
+        filling.current = null
+        setStatus(String(e))
+      },
+    )
+  }
+  const filling = useRef<{ program: string; call: string } | null>(null)
+  useEffect(() => {
+    const asked = filling.current
+    if (!asked || !bus.decoders?.some((d) => d.program === asked.program && d.dxCall === asked.call)) return
+    filling.current = null
+    setStatus(`${asked.program} is set to work ${asked.call}. Start it there`)
+  }, [bus.decoders])
+  /** Why the entry line must not change now, or empty. */
+  const heldBack = capture ? "Log, clear or release what the entry line holds first" : satellite ? "Turn Satellite off first" : ""
+  const picked = spots[spotSel]
+  const goes = picked ? destinationText(destinationOf(picked, bus, heldBack), picked) : ""
+
+  const qsyTo = async (spot: SpotRow, tuneOnly = false) => {
     if (capture) {
       setStatus("Release the held frequency or finish this entry before tuning")
       return
     }
     if (satellite) {
       setStatus("Turn Satellite off before tuning to a spot")
+      return
+    }
+    const way = destinationOf(spot, bus)
+    if (way.to === "decoder" && !tuneOnly) {
+      // That program logs the contact itself, so the entry line stays as it is.
+      fillAt(spot, way.program)
       return
     }
     const how = await backend.qsy(spot)
@@ -963,6 +1001,8 @@ export function App({ backend }: { backend: Backend }) {
     setStatus(
       how === "sent"
         ? `Asked the radio to tune to ${spot.call} on ${spot.mhz}`
+        : how === "program"
+          ? `Asked ${bus.holder?.name ?? "the other program"} to tune to ${spot.call} on ${spot.mhz}`
         : `No radio to tune; copied ${spot.call} on ${spot.mhz} into the entry line`,
     )
     focusCall()
@@ -980,8 +1020,9 @@ export function App({ backend }: { backend: Backend }) {
     }
     switch (action.kind) {
       case "draft": draftSpot(spot); return
-      case "tune": qsyTo(spot).catch((e) => setStatus(String(e))); return
-      case "lookup": setAbout(spot.call); return
+      case "tune": qsyTo(spot, true).catch((e) => setStatus(String(e))); return
+      case "lookup": setAbout(action.call); return
+      case "fill": fillAt(spot, action.program); return
       case "copy":
         navigator.clipboard.writeText(action.text).then(() => setStatus(`Copied ${action.text}`), () => setStatus("The system did not allow copying"))
         return
@@ -1757,6 +1798,7 @@ export function App({ backend }: { backend: Backend }) {
                     setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
                   }}>Post spot…</Button>}
               </div>}
+              {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
               <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
               <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
@@ -1769,7 +1811,7 @@ export function App({ backend }: { backend: Backend }) {
           )}
         </div>
 
-        {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home)} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
+        {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
         {programsOpen && (
           <Layer label="Other logging programs" wide onClose={() => setProgramsOpen(false)}>
             <ProgramsPanel backend={backend} field={FIELD} />

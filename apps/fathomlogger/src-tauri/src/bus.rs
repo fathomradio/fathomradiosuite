@@ -24,13 +24,15 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, MapNotice, MessageKind,
-    MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent, SuitePeer,
+    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, DecoderSetup, MapNotice,
+    MessageKind, MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent,
+    SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
 
 use crate::desk::{self, Desk};
+use crate::holder::Holder;
 
 /// The entity and zone a spot's call implies, or none without a file.
 fn place(spot: &mut Spot, countries: Option<&Countries>) {
@@ -103,6 +105,12 @@ pub struct BusView {
     pub rig: Option<RigView>,
     /// The radio as a contest logger tells it, used while there is no other.
     pub contest_rig: Option<Box<RigView>>,
+    /// The radio as [`holder`](Self::holder) tells it, used after that.
+    pub held_rig: Option<Box<RigView>>,
+    /// Another program that holds the radio, when the operator follows one.
+    pub holder: Option<Holder>,
+    /// The station can fill in a decoder program (API 1.12).
+    pub fills: bool,
     /// The decoder programs that send to the station, by the name each gave.
     pub decoders: Vec<Decoder>,
     /// Bus spots are a source like any other: off until the operator turns them on.
@@ -281,6 +289,11 @@ pub enum Request {
         freq_hz: u64,
         mode: Option<String>,
         call: String,
+    },
+    /// Put a station into a decoder program, asked for at `asked`.
+    Setup {
+        request: DecoderSetup,
+        asked: Instant,
     },
     /// Point the antenna, asked for at `asked`.
     Point {
@@ -502,6 +515,7 @@ impl Bus {
             self.view.owner = None;
             self.view.rig = None;
             self.view.messages = false;
+            self.view.fills = false;
             self.view.decoders.clear();
             self.cat_stale = false;
         }
@@ -811,6 +825,46 @@ impl Bus {
         news
     }
 
+    /// The radio another program holds, and that program. It comes after the
+    /// contest logger's. True when either is news.
+    pub fn set_holder(&mut self, holder: Option<Holder>, rig: Option<RigView>) -> bool {
+        let rig = rig.map(Box::new);
+        let news = self.view.holder != holder || self.view.held_rig != rig;
+        self.view.holder = holder;
+        self.view.held_rig = rig;
+        news
+    }
+
+    /// The request to fill in a decoder program, or why there is none. One
+    /// set to transmit is left alone: a new call would change what it sends.
+    pub fn decoder_setup(
+        &self,
+        id: String,
+        program: &str,
+        call: &str,
+        grid: &str,
+    ) -> Result<DecoderSetup, String> {
+        let Some(state) = self.view.decoders.iter().find(|d| d.program == program) else {
+            return Err(format!("{program} is not running"));
+        };
+        if state.transmitting || state.tx_enabled {
+            return Err(format!("{program} is set to transmit. Stop it there first"));
+        }
+        if !self.view.fills {
+            return Err("Filling in a decoder needs station API 1.12".into());
+        }
+        let request = DecoderSetup {
+            request_id: id,
+            program: program.into(),
+            call: call.trim().to_ascii_uppercase(),
+            grid: grid.trim().into(),
+        };
+        match request.problem() {
+            Some(problem) => Err(problem.into()),
+            None => Ok(request),
+        }
+    }
+
     /// Drop spots older than the window, and judge activations again on a new
     /// UTC day. True when either happened.
     pub fn expire(&mut self, now_ms: i64) -> bool {
@@ -1076,6 +1130,14 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
                     return false;
                 }
             }
+            Ok(Request::Setup { request, asked }) => {
+                if asked.elapsed() > MESSAGE_FRESH {
+                    continue;
+                }
+                if session.send(&SuiteEvent::DecoderSetup { request }).is_err() {
+                    return false;
+                }
+            }
             Ok(Request::Point { request, asked }) => {
                 if asked.elapsed() > MESSAGE_FRESH {
                     continue;
@@ -1161,6 +1223,7 @@ pub fn run(
                 let mut b = lock(&bus);
                 b.set_connected(true);
                 b.set_messages(session.peer_api().supports(ApiVersion::MESSAGES));
+                b.view.fills = session.peer_api().supports(ApiVersion::DECODER_SETUP);
                 show(&mut b);
             }
             // A 1.0 station has no diagnostics, so its peers stay unknown.
@@ -1414,6 +1477,31 @@ mod tests {
         // With bus spots off, nothing is taken in.
         bus.set_spots(false);
         assert!(!say(&mut bus, &beacon) && bus.recent_decodes().is_empty());
+    }
+
+    #[test]
+    fn a_decoder_is_filled_in_only_when_it_is_there_and_not_set_to_transmit() {
+        let mut bus = Bus::new(true);
+        bus.set_connected(true);
+        let mut state = fathomlogger_ipc::DecoderState {
+            program: "WSJT-X".into(),
+            dial_hz: 14_074_000,
+            mode: "FT8".into(),
+            ..fathomlogger_ipc::DecoderState::default()
+        };
+        let tell = |bus: &mut Bus, state: &fathomlogger_ipc::DecoderState| {
+            let state = state.clone();
+            bus.apply(&SuiteEvent::DecoderState { state }, 1_000);
+        };
+        let ask = |bus: &Bus| bus.decoder_setup("d1".into(), "WSJT-X", "k1abc", "FN31");
+        assert!(ask(&bus).unwrap_err().contains("not running"));
+        tell(&mut bus, &state);
+        assert!(ask(&bus).unwrap_err().contains("1.12"));
+        bus.view.fills = true;
+        assert_eq!(ask(&bus).unwrap().call, "K1ABC");
+        state.tx_enabled = true;
+        tell(&mut bus, &state);
+        assert!(ask(&bus).unwrap_err().contains("set to transmit"));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 import type {
   AutoSend,
   ContestLogView,
+  RadioHolderView,
   ListView,
   PhoneView,
   PlannedPark,
@@ -215,6 +216,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let programs: ProgramView[] = []
   let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, parks: true, saved: false, sent: 0, waiting: 0, problem: "" }))
   let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
+  let radioHolder: RadioHolderView = { on: false, kind: "n3fjp", address: "127.0.0.1:1100", tune: false, fill: false, contacts: false, connected: false, program: "", freqHz: 0, stored: 0, problem: "" }
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
@@ -945,6 +947,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return gone.length
     },
     qsy: async () => "copied",
+    fillDecoder: async () => {},
+    radioHolder: async () => radioHolder,
+    setRadioHolder: async (settings) => (radioHolder = { ...radioHolder, ...settings }),
     logFiles: async () => files,
     async changeLogFile(file, act) {
       const name = file.name || "wsjtx_log"

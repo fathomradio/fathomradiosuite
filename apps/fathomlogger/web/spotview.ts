@@ -75,7 +75,9 @@ export function onRadio(spot: Pick<SpotRow, "freqHz" | "mode">, rig: RigView | n
 }
 
 export type SpotAction = { label: string } & (
-  | { kind: "draft" | "tune" | "map" | "lookup" }
+  | { kind: "draft" | "tune" | "map" }
+  | { kind: "lookup"; call: string }
+  | { kind: "fill"; program: string }
   | { kind: "copy"; text: string }
   | { kind: "log"; query: string }
   | { kind: "watch"; field: Watch["field"]; text: string }
@@ -84,8 +86,11 @@ export type SpotAction = { label: string } & (
   | { kind: "flash"; entity: string }
 )
 
+/** A skimmer or node by its plain call. */
+const spotterCall = (s: RosterRow) => s.reporter.replace(/-(#|\d+)$/, "")
+
 /** What can be done with a spot, starting with what suits the cell. */
-export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): SpotAction[] {
+export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, decoders: string[] = []): SpotAction[] {
   const copy = (text: string): SpotAction => ({ kind: "copy", text, label: `Copy ${text}` })
   const log = (query: string, what: string): SpotAction => ({ kind: "log", query, label: `Contacts with ${what}` })
   const watch = (field: Watch["field"], text: string): SpotAction => ({ kind: "watch", field, text, label: `Watch for ${text}` })
@@ -113,7 +118,7 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): Sp
       case "grid": case "km": case "bearing": return grid ? [log(`grid:${grid}`, grid), copy(s.grid!), watch("grid", grid), ...ignore("grid")] : []
       case "refs":
         return s.activations.flatMap((a) => (a.reference ? [log(`${a.program === "SOTA" ? "summit" : "park"}:${a.reference}`, a.reference), copy(a.reference), watch("reference", a.reference)] : []))
-      case "spotter": return [copy(s.reporter), watch("spotter", s.reporter.replace(/-(#|\d+)$/, "")), ...ignore("spotter", "spots by ")]
+      case "spotter": return [copy(s.reporter), { kind: "lookup", call: spotterCall(s), label: `Look up ${spotterCall(s)}` }, watch("spotter", spotterCall(s)), ...ignore("spotter", "spots by ")]
       case "to": return s.decode?.to ? [copy(s.decode.to), watch("to", s.decode.to), log(`call:${s.decode.to}`, s.decode.to)] : []
       case "comment": case "mode": return [...(s.comment ? [copy(s.comment)] : []), ...ignore("cq", "CQ "), ...ignore("cqFrom", "directed CQs from ")]
       case "mhz": case "band": return [copy(s.mhz)]
@@ -130,8 +135,9 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): Sp
   return [
     { kind: "draft", label: "Draft for logging and messages" },
     { kind: "tune", label: `Tune to ${s.mhz}` },
+    ...decoders.map((program): SpotAction => ({ kind: "fill", program, label: `Fill in at ${program}` })),
     ...(first.length ? first : call),
-    { kind: "lookup", label: `Look up ${s.call}` },
+    { kind: "lookup", call: s.call, label: `Look up ${s.call}` },
     { kind: "map", label: "Show on the map" },
     ...aim,
   ]

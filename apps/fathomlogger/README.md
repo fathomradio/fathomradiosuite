@@ -364,11 +364,16 @@ is sent.
 **Settings**, **Other logging programs…** tells programs such as a contest logger
 about each contact that is new in this log, as it is logged.
 
-- Add the program by name with the address and UDP port it listens on. Many listen
+- Add the program by name with the address and port it listens on. Many listen
   on 2333 for ADIF. It can be on this computer or your own network, never beyond,
   and starts switched off.
 - **ADIF text** suits most programs. **As WSJT-X does** suits those that already
   take contacts from WSJT-X.
+- **To DXKeeper** and **To N3FJP** hand the contact over TCP, the way each program's
+  maker describes. The usual ports are 52001 and 1100. In N3FJP, switch on
+  **Settings**, **Application Program Interface**, **TCP API Enabled**. DXKeeper is
+  never asked to upload anything. Any other program that takes ADIF by UDP, such as
+  Log4OM, works as **ADIF text**.
 - Choose all contacts, only those of a contest, or all but those.
 - Each contact goes out once. Imports, corrections and deletions do not. Contacts
   that WSJT-X logged are left out unless you ask, since WSJT-X can send them itself.
@@ -392,6 +397,32 @@ until you switch it on.
 - These contacts are not passed on to your other programs unless you ask.
 - Contacts made while this app was closed are not sent again by N1MM. Export them
   as ADIF there and import that file here.
+
+### The radio of another program
+
+When N3FJP or DXLab Commander holds the radio, **Follow the radio of** connects to
+that program. It is off until you switch it on, and opens no port the program uses.
+
+- Its frequency and mode fill the entry line while the station has no radio.
+- With **Let a spot I pick tune it**, off at first, `Ctrl+Enter` on a spot tunes that
+  program's radio. Commander is asked first whether the radio transmits.
+- N3FJP can also get the spot's call in its entry box, and contacts entered there can
+  be stored here. It tells the call, band, mode and time, but no reports. A digital
+  contact that comes without its mode is named and not stored.
+
+### Where a spot goes
+
+Under the spot controls, a line says what `Ctrl+Enter` does with the picked spot:
+
+1. It tunes the station's radio.
+2. With none, it tunes the other program's radio, when you allowed that.
+3. With neither, it fills the call in at a decoder program on that band and mode, such
+   as WSJT-X. That program sends nothing until you start it there. One that is set to
+   transmit is left alone. It must accept UDP requests, and needs station API 1.12.
+4. Otherwise it copies the spot to the entry line, and the line says why each of the
+   others could not be used.
+
+**Fill in at** the decoder is also in a spot's menu when the radio is here.
 
 ## Log files and backup
 

@@ -101,6 +101,12 @@ export type BusView = {
   rig: RigView | null
   /** The radio as a contest logger tells it, used while there is no other. */
   contestRig?: RigView | null
+  /** Another program that holds the radio, when the operator follows one. */
+  holder?: Holder | null
+  /** The radio as that program tells it. */
+  heldRig?: RigView | null
+  /** The station can fill in a decoder program (API 1.12). */
+  fills?: boolean
   clusterSession: number
   cluster: string | null
   spotsOn: boolean
@@ -119,6 +125,9 @@ export type BusView = {
   /** Names of satellites another app says are up now. */
   overhead?: string[]
 }
+
+/** Another logging program whose radio is followed. */
+export type Holder = { name: string; connected: boolean; radio: boolean; tune: boolean }
 
 export type DraftRow = { id: string; spot: SpotRow }
 
@@ -157,7 +166,7 @@ export function dotLabel(label: string, state: DotState): string {
 export function rigDial(view: BusView): { freqHz: number; mode: string } | null {
   const own = view.connected ? view.rig : null
   // The station's own radio, even one gone quiet, is never replaced by another.
-  const rig = own ?? view.contestRig
+  const rig = own ?? view.contestRig ?? view.heldRig
   if (!rig || rig.stale || rig.freqHz <= 0) return null
   return { freqHz: rig.freqHz, mode: rig.mode.trim().toUpperCase() }
 }

@@ -8,6 +8,7 @@ mod bus;
 mod cluster;
 mod contestlog;
 mod desk;
+mod holder;
 mod lists;
 mod live;
 mod logfiles;
@@ -64,6 +65,8 @@ impl Link {
 enum Qsy {
     /// Sent to the station, which tunes the radio.
     Sent,
+    /// Handed to the other program that holds the radio.
+    Program,
     /// No radio to tune: the page copies the frequency into the entry line.
     Copied,
 }
@@ -646,8 +649,17 @@ fn forget_heard(desk: State<'_, Arc<Desk>>, query: String) -> Result<usize, Stri
 /// Ctrl+Enter on a spot. Asks the station to tune when a radio is open;
 /// otherwise the page copies the frequency and nothing is sent.
 #[tauri::command]
-fn qsy(link: State<'_, Link>, freq_hz: u64, mode: Option<String>, call: String) -> Qsy {
+fn qsy(
+    link: State<'_, Link>,
+    holder: State<'_, Arc<holder::RadioHolder>>,
+    freq_hz: u64,
+    mode: Option<String>,
+    call: String,
+) -> Qsy {
     if !link.bus().can_qsy() {
+        if holder.tune(freq_hz, mode.as_deref().unwrap_or_default(), &call) {
+            return Qsy::Program;
+        }
         return Qsy::Copied;
     }
     let sent = link
@@ -664,6 +676,27 @@ fn qsy(link: State<'_, Link>, freq_hz: u64, mode: Option<String>, call: String) 
     } else {
         Qsy::Copied
     }
+}
+
+/// Put a spot's station into a decoder program, after the operator chose to.
+/// The program sends nothing by itself.
+#[tauri::command]
+fn fill_decoder(
+    link: State<'_, Link>,
+    program: String,
+    call: String,
+    grid: String,
+) -> Result<(), String> {
+    let id = fathomlogger_ipc::new_event_id();
+    let request = link.bus().decoder_setup(id, &program, &call, &grid)?;
+    link.requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::Setup {
+            request,
+            asked: std::time::Instant::now(),
+        })
+        .map_err(|_| "the station link has ended".to_string())
 }
 
 /// Ask the station to point an antenna, after the operator chose to. The
@@ -1127,6 +1160,26 @@ fn set_contest_log(
 }
 
 #[tauri::command]
+fn radio_holder(holder: State<'_, Arc<holder::RadioHolder>>) -> holder::View {
+    holder.view()
+}
+
+#[tauri::command]
+fn set_radio_holder(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
+    holder: State<'_, Arc<holder::RadioHolder>>,
+    settings: holder::Settings,
+) -> Result<holder::View, String> {
+    holder.set(settings)?;
+    let mut bus = link.bus();
+    if bus.set_holder(holder.holder(), None) {
+        let _ = app.emit("bus", bus.view().clone());
+    }
+    Ok(holder.view())
+}
+
+#[tauri::command]
 fn programs(desk: State<'_, Arc<Desk>>) -> Vec<relay::ProgramView> {
     desk.relay.view()
 }
@@ -1435,6 +1488,7 @@ fn main() {
             path.with_file_name("alert-script.json"),
         ))
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
+        .manage(Arc::new(holder::RadioHolder::open(&path)))
         .manage(uploads::Uploads::open(&path))
         .manage(Arc::new(phone::Phone::open(&path)))
         .manage(Arc::new(parks::Parks::default()))
@@ -1481,6 +1535,31 @@ fn main() {
                             contestlog::Told::Radio(rig) => {
                                 let mut bus = link.bus();
                                 if bus.set_contest_rig(rig) {
+                                    let _ = app.emit("bus", bus.view().clone());
+                                }
+                            }
+                        }
+                    },
+                );
+            });
+            let app = handle.clone();
+            thread::spawn(move || {
+                let desk = Arc::clone(&app.state::<Arc<Desk>>());
+                let holder = Arc::clone(&app.state::<Arc<holder::RadioHolder>>());
+                let stop = Arc::clone(&app.state::<Link>().stop);
+                holder.run(
+                    &desk,
+                    || stop.load(Ordering::Relaxed),
+                    |told| {
+                        let link = app.state::<Link>();
+                        match told {
+                            contestlog::Told::Said(said) => {
+                                let _ = app.emit("logged", said);
+                            }
+                            contestlog::Told::Changed => renew_needs(&app, &desk, &link),
+                            contestlog::Told::Radio(rig) => {
+                                let mut bus = link.bus();
+                                if bus.set_holder(holder.holder(), rig) {
                                     let _ = app.emit("bus", bus.view().clone());
                                 }
                             }
@@ -1635,7 +1714,10 @@ fn main() {
             place,
             ask_for_card,
             forget_heard,
-            qsy
+            qsy,
+            fill_decoder,
+            radio_holder,
+            set_radio_holder
         ])
         .build(tauri::generate_context!())
         .expect("the window failed to start");

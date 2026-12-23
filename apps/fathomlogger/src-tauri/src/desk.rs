@@ -3294,7 +3294,10 @@ impl Desk {
                         SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("wsjtx-qso") => {
                             Origin::Wsjtx
                         }
-                        SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("n1mm-") => {
+                        SuiteEvent::QsoLogged { qso }
+                            if qso.event_id.starts_with("n1mm-")
+                                || qso.event_id.starts_with("n3fjp") =>
+                        {
                             Origin::ContestLog
                         }
                         _ => Origin::Own,

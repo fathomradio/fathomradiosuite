@@ -1,7 +1,8 @@
-//! Telling other logging programs about each new contact, by datagram.
+//! Telling other logging programs about each new contact, by datagram or over TCP.
 //!
-//! Two forms are widely read: an ADIF record as plain text, and the "logged
-//! ADIF" message of WSJT-X. Every program is added and switched on by the
+//! Two datagram forms are widely read: an ADIF record as plain text, and the
+//! "logged ADIF" message of WSJT-X. DXKeeper and the N3FJP programs take a
+//! record over TCP instead, each as its maker published. Every program is added and switched on by the
 //! operator, and has an address on this computer or the local network. Only a
 //! contact that is new here goes out, once: no import, correction or replay,
 //! so two programs that tell each other cannot go round in circles.
@@ -9,8 +10,8 @@
 //! Nothing comes back from a datagram. On this computer the system says when
 //! nobody listens; anywhere else a lost contact is not noticed.
 
-use std::io::ErrorKind;
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -32,6 +33,10 @@ pub enum Form {
     #[default]
     Adif,
     Wsjtx,
+    /// DXKeeper's `log` directive. It never asks for an upload.
+    Dxkeeper,
+    /// The `ADDADIFRECORD` command of the N3FJP programs.
+    N3fjp,
 }
 
 /// Which contacts a program is told about.
@@ -98,7 +103,7 @@ fn locked(all: &Mutex<Vec<Stand>>) -> MutexGuard<'_, Vec<Stand>> {
 }
 
 /// An address and port on this computer or the local network.
-fn local(address: &str) -> Result<SocketAddr, String> {
+pub fn local(address: &str) -> Result<SocketAddr, String> {
     let addr: SocketAddr = address
         .trim()
         .parse()
@@ -116,7 +121,23 @@ fn local(address: &str) -> Result<SocketAddr, String> {
 fn message(form: Form, qso: &Qso) -> Vec<u8> {
     let file = AdifFile::export(std::slice::from_ref(qso), env!("CARGO_PKG_VERSION"), &[]);
     let adif = fathomlogger_adif::write(&file);
+    // The record alone. A line break would end the message, and a space in its
+    // place keeps every length right.
+    let record = || {
+        let at = adif
+            .to_ascii_uppercase()
+            .find("<EOH>")
+            .map_or(0, |at| at + 5);
+        adif[at..].trim().replace(['\r', '\n'], " ")
+    };
     match form {
+        Form::Dxkeeper => {
+            let record = record();
+            format!("<command:3>log<parameters:{}>{record}", record.len()).into_bytes()
+        }
+        Form::N3fjp => {
+            format!("<CMD><ADDADIFRECORD><VALUE>{}</VALUE></CMD>\r\n", record()).into_bytes()
+        }
         Form::Adif => adif.into_bytes(),
         Form::Wsjtx => encode(&WsjtxMessage::LoggedAdif {
             id: "FathomLogger".into(),
@@ -125,7 +146,38 @@ fn message(form: Form, qso: &Qso) -> Vec<u8> {
     }
 }
 
-fn send(to: SocketAddr, bytes: &[u8]) -> Result<(), String> {
+/// Hand one message to a program that takes them over TCP. DXKeeper closes its
+/// port for a moment after each one, so a refusal is tried again.
+fn send_stream(to: SocketAddr, bytes: &[u8]) -> Result<(), String> {
+    let mut tries = 0;
+    let mut link = loop {
+        tries += 1;
+        match TcpStream::connect_timeout(&to, Duration::from_secs(2)) {
+            Ok(link) => break link,
+            Err(e) if e.kind() == ErrorKind::ConnectionRefused && tries < 4 => {
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            Err(e) if e.kind() == ErrorKind::ConnectionRefused => {
+                return Err(format!(
+                    "nothing listens at {to}. Start the program or check its port"
+                ))
+            }
+            Err(e) => return Err(format!("{to}: {e}")),
+        }
+    };
+    let sent = link.write_all(bytes).and_then(|()| {
+        link.set_read_timeout(Some(Duration::from_millis(500)))?;
+        // Closing at once could cut the message off. What it says is not used.
+        let _ = link.read(&mut [0; 1_024]);
+        Ok(())
+    });
+    sent.map_err(|e| format!("{to}: {e}"))
+}
+
+fn send(form: Form, to: SocketAddr, bytes: &[u8]) -> Result<(), String> {
+    if matches!(form, Form::Dxkeeper | Form::N3fjp) {
+        return send_stream(to, bytes);
+    }
     if bytes.len() > MOST_BYTES {
         return Err("the contact is too long for one message".into());
     }
@@ -247,7 +299,7 @@ impl Relay {
         let (all, qso) = (Arc::clone(&self.all), qso.clone());
         std::thread::spawn(move || {
             for (address, to, form) in wanted {
-                let done = send(to, &message(form, &qso));
+                let done = send(form, to, &message(form, &qso));
                 let mut all = locked(&all);
                 let Some(stand) = all.iter_mut().find(|s| s.program.address == address) else {
                     continue;
@@ -273,7 +325,7 @@ impl Relay {
             .into_iter()
             .find(|p| p.address == address)
             .ok_or("that program is not in the list")?;
-        send(local(address)?, &message(program.form, qso))?;
+        send(program.form, local(address)?, &message(program.form, qso))?;
         Ok(format!(
             "Sent {} to {}. Look for it there",
             qso.call.as_str(),
@@ -333,6 +385,42 @@ mod tests {
             on: true,
             ..Program::default()
         }
+    }
+
+    #[test]
+    fn dxkeeper_and_n3fjp_get_the_record_over_tcp_as_published() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = server.local_addr().unwrap().to_string();
+        let (dir, relay) = relay("tcp");
+        let mut noted = qso("K1ABC");
+        noted.comment = Some("two\r\nlines".into());
+        let got = |form| {
+            let program = Program {
+                form,
+                ..program(&at)
+            };
+            relay.set(vec![program]).unwrap();
+            relay.tell(&noted, Origin::Own);
+            let (mut link, _) = server.accept().unwrap();
+            let mut buf = [0; 4_096];
+            let n = link.read(&mut buf).unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        };
+        let text = got(Form::Dxkeeper);
+        let (head, record) = text.split_once("<parameters:").unwrap();
+        let (length, record) = record.split_once('>').unwrap();
+        assert_eq!(head, "<command:3>log");
+        assert_eq!(length.parse(), Ok(record.len()));
+        assert!(record.to_uppercase().contains("<CALL:5>K1ABC"), "{record}");
+        assert!(
+            record.starts_with('<') && !record.contains('\n'),
+            "{record}"
+        );
+        assert!(record.to_uppercase().ends_with("<EOR>"));
+        let text = got(Form::N3fjp);
+        assert!(text.starts_with("<CMD><ADDADIFRECORD><VALUE><"), "{text}");
+        assert!(text.ends_with("</VALUE></CMD>\r\n") && text.matches('\n').count() == 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

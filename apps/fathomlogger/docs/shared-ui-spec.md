@@ -145,7 +145,7 @@ The spot list is a second pane, same row height and mono calls as the log. Colum
 
 Select a report and choose **Draft** to fill an empty entry without tuning. The source and UTC stay visible while reviewing. A contact picked in FathomCW or another suite app opens the same way, or waits under the entry line with **Open** and **Dismiss** while another entry is in progress. **Hold dial** also freezes automatic updates for manual entry. Frequency and mode stay editable. **Release hold**, saving or clearing resumes following a fresh dial. Tuning is unavailable during the hold.
 
-`Ctrl+Enter` on a row publishes `SuiteEvent::Qsy` for the radio owner. If no peer owns the radio, the frequency is copied into the entry line and nothing is transmitted. FathomLogger does not key the radio.
+`Ctrl+Enter` on a row publishes `SuiteEvent::Qsy` for the radio owner. If no peer owns the radio, it tunes another logger's radio the operator allowed, or fills the call in at a decoder on that band and mode. A line under the controls names the destination, or why there is none. Otherwise the frequency is copied into the entry line and nothing is transmitted. FathomLogger does not key the radio.
 
 ## Settings drawer
 

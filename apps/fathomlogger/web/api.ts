@@ -223,7 +223,7 @@ export interface OtherProgram {
   name: string
   /** `127.0.0.1:2333`, on this computer or the local network. */
   address: string
-  form: "adif" | "wsjtx"
+  form: "adif" | "wsjtx" | "dxkeeper" | "n3fjp"
   takes: "all" | "contest" | "other"
   on: boolean
   fromWsjtx: boolean
@@ -305,6 +305,28 @@ export interface ContestLogView extends ContestLogSettings {
   heardMs: number
   station: string
   contacts: number
+  problem: string
+}
+
+/** Following the radio of another logging program. */
+export interface RadioHolderSettings {
+  on: boolean
+  kind: "n3fjp" | "commander"
+  address: string
+  /** A spot the operator picks may tune it. */
+  tune: boolean
+  /** The spot's call goes into its entry box too. */
+  fill: boolean
+  /** Contacts entered there are stored here. */
+  contacts: boolean
+}
+
+export interface RadioHolderView extends RadioHolderSettings {
+  connected: boolean
+  program: string
+  /** 0 when it has no radio. */
+  freqHz: number
+  stored: number
   problem: string
 }
 
@@ -855,7 +877,9 @@ export interface Backend {
    * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
    * radio to tune, so the page copies the frequency into the entry line.
    */
-  qsy(spot: SpotRow): Promise<"sent" | "copied">
+  qsy(spot: SpotRow): Promise<"sent" | "program" | "copied">
+  /** Put a station into a decoder program. It sends nothing by itself. */
+  fillDecoder(program: string, call: string, grid: string): Promise<void>
   /**
    * A function key. `sent`: the station relays it to the app that sends for
    * the station owner, which decides whether it goes on the air. The logger
@@ -870,6 +894,8 @@ export interface Backend {
   chooseLogFile(): Promise<FilesView | null>
   /** Read the files due now. Null when none was. */
   readLogFiles(moment: "start" | "connect" | "change"): Promise<FilesView | null>
+  radioHolder(): Promise<RadioHolderView>
+  setRadioHolder(settings: RadioHolderSettings): Promise<RadioHolderView>
   contestLog(): Promise<ContestLogView>
   setContestLog(settings: ContestLogSettings): Promise<ContestLogView>
   programs(): Promise<ProgramView[]>
@@ -1081,6 +1107,9 @@ async function tauriBackend(): Promise<Backend> {
       return invoke("change_log_file", { file, act: "keep" })
     },
     readLogFiles: (moment) => invoke("read_log_files", { moment }),
+    fillDecoder: (program, call, grid) => invoke("fill_decoder", { program, call, grid }),
+    radioHolder: () => invoke("radio_holder"),
+    setRadioHolder: (settings) => invoke("set_radio_holder", { settings }),
     contestLog: () => invoke("contest_log"),
     setContestLog: (settings) => invoke("set_contest_log", { settings }),
     programs: () => invoke("programs"),
