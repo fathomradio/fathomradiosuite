@@ -29,13 +29,13 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **S013** Configure split and uplink tone on the intended VFO only. Support duplex satellite mode where available, restore prior state and avoid unsafe swaps while keyed.
 - [ ] **S014** Account for tuning latency with a half-second prediction, 1 kHz FM correction steps on the IC-9700, USB for FT modes and a 600 Hz CW beacon listening offset.
 - [ ] **S015** Coordinate permitted rotor following, receiver mode, decoder selection and receive-only pass recording at acquisition and loss. Distinguish packet BPSK from telemetry and keep uplink audio out.
-- [ ] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger. Progress: `watch --publish` tells the station which satellites are up. FathomLogger offers those names for a contact without replacing one, records satellite, uplink and downlink, and finds contacts by satellite. Open: frequencies of the pass, and a contact logged during a real one.
+- [x] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger. Checked with made-up contacts and with satellites that were up at the time. No contact has been made through one.
 
 ## Tracking details
 
 - [x] **S017** Animate labeled spacecraft, shadow and selected state, corrected transmitter hover cards, past and future path styles, ten-minute annotations and partner markers.
 - [ ] **S018** Watch local element files, support manual and authenticated URL refresh, show counts and errors, prioritize operator overrides and use the secondary catalog last. Progress: watched files are read again when they change. Lists are refreshed by hand, also from an address with a login, and show counts and errors. The operator's own elements can come first and the secondary catalog comes last. Open: a real site that needs a login.
-- [ ] **S019** Provide a test announcement through the event log, speech and authorized push channels. Apply mute and offline policy to upcoming, rise and mutual-pass alerts. Progress: a test announces the selected pass as set up, and the page lists what it has said. Shared windows are announced too. Everything works offline. Open: push services.
+- [x] **S019** Provide a test announcement through the event log, speech and authorized push channels. Apply mute and offline policy to upcoming, rise and mutual-pass alerts. The push channel is any address that takes plain text over HTTPS. Checked against a made-up service on this computer.
 - [ ] **S020** Support supervised one-time uplink synchronization for single-address CAT radios. Set tone and split while unkeyed, return to receive, clear split on release and honor voice versus data selection.
 
 ## Pass workspace

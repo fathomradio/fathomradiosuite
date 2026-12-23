@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 
-use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Store, Want};
+use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Push, Store, Want};
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 
@@ -16,6 +16,9 @@ impl Get for Good {
             body: TLE.into(),
             ..Answer::default()
         })
+    }
+    fn post(&self, _: &Push, _: &str) -> Result<u16, Failure> {
+        Ok(200)
     }
 }
 
@@ -97,6 +100,18 @@ fn only_the_page_of_this_app_gets_answers() {
     assert!(ask(r#"{"do":"daily","on":false}"#).starts_with("HTTP/1.1 200"));
     assert!(ask(r#"{"do":"tune"}"#).starts_with("HTTP/1.1 400"));
     assert!(ask(r#"{"do":"switch","id":"x","on":true}"#).starts_with("HTTP/1.1 409"));
+
+    // Announcements go nowhere until an address is set up, and the page is
+    // shown only the site, not the topic or the login.
+    let say = r#"{"do":"say","text":"up","again":false}"#;
+    assert!(ask(say).starts_with("HTTP/1.1 409"));
+    let to = r#"{"do":"push","to":{"url":"https://push.example.org/topic","login":{"token":{"token":"s3cret"}}}}"#;
+    let set = ask(to);
+    assert!(set.contains("push.example.org"), "{set}");
+    assert!(!set.contains("topic") && !set.contains("s3cret"), "{set}");
+    assert!(ask(say).starts_with("HTTP/1.1 200"));
+    assert!(ask(r#"{"do":"push","to":null}"#).contains(r#""site":null"#));
+
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !get("/data/file/celestrak").ends_with(TLE) {
         assert!(std::time::Instant::now() < end);

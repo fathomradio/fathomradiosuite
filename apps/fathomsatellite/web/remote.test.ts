@@ -19,14 +19,14 @@ test("only files that changed are read again", async () => {
     return new Response(`text ${asked.length}`)
   }) as unknown as typeof fetch
   const none: ReadonlyMap<string, Kept> = new Map()
-  const one = await files({ daily: false, feeds: [feed(), feed({ id: "b", good: null })] }, none, get)
+  const one = await files({ feeds: [feed(), feed({ id: "b", good: null })] }, none, get)
   assert.deepEqual(asked, ["data/file/a"])
-  assert.equal(await files({ daily: true, feeds: [feed({ good: 2000 })] }, one, get), one, "the same map, so nothing is worked out again")
-  const two = await files({ daily: false, feeds: [feed({ version: 2 })] }, one, get)
+  assert.equal(await files({ feeds: [feed({ good: 2000 })] }, one, get), one, "the same map, so nothing is worked out again")
+  const two = await files({ feeds: [feed({ version: 2 })] }, one, get)
   assert.equal(two.get("a")!.text, "text 2")
-  assert.equal((await files({ daily: false, feeds: [] }, two, get)).size, 0, "removed")
+  assert.equal((await files({ feeds: [] }, two, get)).size, 0, "removed")
   const broken = (async () => new Response("", { status: 404 })) as unknown as typeof fetch
-  assert.equal(await files({ daily: false, feeds: [feed({ version: 3 })] }, two, broken), two, "the last good text stays")
+  assert.equal(await files({ feeds: [feed({ version: 3 })] }, two, broken), two, "the last good text stays")
 })
 
 test("a page that the local app does not serve has no downloads", async () => {

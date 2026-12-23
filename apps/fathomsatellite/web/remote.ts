@@ -24,7 +24,12 @@ export interface Feed {
   halted: boolean
   version: number
 }
-export interface Status { daily: boolean; feeds: Feed[] }
+export interface Status {
+  daily: boolean
+  feeds: Feed[]
+  /** Where announcements are also sent, and how the last one went. */
+  push: { site: string | null; sent: { good: number | null; error: string | null } }
+}
 
 export type Login = { password: { user: string; password: string } } | { token: { token: string } }
 export type Ask =
@@ -33,6 +38,9 @@ export type Ask =
   | { do: "refresh"; id: string | null }
   | { do: "add"; feed: { name: string; url: string; login: Login | null } }
   | { do: "remove"; id: string }
+  | { do: "push"; to: { url: string; login: Login | null } | null }
+  /** `again` sends words that were sent a moment ago. */
+  | { do: "say"; text: string; again: boolean }
 
 /** A kept file, and which one it is. */
 export interface Kept { version: number; good: number; text: string }
@@ -57,7 +65,7 @@ export async function ask(what: Ask, get: typeof fetch = fetch): Promise<Status>
 }
 
 /** The files of `now`, reading only those that changed. The same map when none did. */
-export async function files(now: Status, old: ReadonlyMap<string, Kept>, get: typeof fetch = fetch): Promise<ReadonlyMap<string, Kept>> {
+export async function files(now: Pick<Status, "feeds">, old: ReadonlyMap<string, Kept>, get: typeof fetch = fetch): Promise<ReadonlyMap<string, Kept>> {
   const next = new Map<string, Kept>()
   let changed = false
   for (const f of now.feeds) {

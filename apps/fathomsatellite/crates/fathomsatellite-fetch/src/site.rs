@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use fathom_pairing::http::{Listener, Reply, Request, Site};
 use serde::Deserialize;
 
-use crate::{Keeper, NewFeed};
+use crate::{Keeper, NewFeed, Push};
 
 /// The same as in the built page: its own files, and WebAssembly.
 const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -21,6 +21,8 @@ enum Ask {
     Refresh { id: Option<String> },
     Add { feed: NewFeed },
     Remove { id: String },
+    Push { to: Option<Push> },
+    Say { text: String, again: bool },
 }
 
 struct Pages {
@@ -107,8 +109,10 @@ fn missing() -> Reply {
 
 impl Pages {
     fn status(&self) -> Reply {
+        let (site, sent) = self.keeper.push();
         Reply::json(&serde_json::json!({
             "daily": self.keeper.daily(),
+            "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
         }))
     }
@@ -129,6 +133,8 @@ impl Pages {
             Ask::Refresh { id } => keeper.refresh(id.as_deref()).map(drop),
             Ask::Add { feed } => keeper.add(feed),
             Ask::Remove { id } => keeper.remove(&id),
+            Ask::Push { to } => keeper.set_push(to),
+            Ask::Say { text, again } => keeper.say(&text, again),
         };
         match done {
             Ok(()) => self.status(),

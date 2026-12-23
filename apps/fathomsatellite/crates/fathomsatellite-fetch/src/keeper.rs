@@ -10,8 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use crate::feed::{Feed, Holds, NewFeed};
+use crate::push::Pusher;
 use crate::store::count;
-use crate::{Get, Standing, Store};
+use crate::{Get, Push, Sent, Standing, Store};
 
 /// How often local files are looked at, and whether a feed is due.
 const LOOK: Duration = Duration::from_secs(2);
@@ -68,7 +69,7 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
-    get: Box<dyn Get>,
+    get: Arc<dyn Get>,
     clock: Clock,
 }
 
@@ -76,6 +77,7 @@ struct Shared {
 pub struct Keeper {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
+    pusher: Pusher,
 }
 
 impl Shared {
@@ -111,10 +113,12 @@ impl Keeper {
         };
         let clock = clock.unwrap_or(system_clock);
         look_at_files(&mut state, clock());
+        let get: Arc<dyn Get> = Arc::new(get);
+        let pusher = Pusher::start(Arc::clone(&get), clock)?;
         let shared = Arc::new(Shared {
             state: Mutex::new(state),
             wake: Condvar::new(),
-            get: Box::new(get),
+            get,
             clock,
         });
         let work = Arc::clone(&shared);
@@ -125,7 +129,38 @@ impl Keeper {
         Ok(Self {
             shared,
             thread: Some(thread),
+            pusher,
         })
+    }
+
+    /// The site that announcements go to, and how the last one went.
+    pub fn push(&self) -> (Option<String>, Sent) {
+        let state = self.shared.lock();
+        let site = state.store.push().map(|p| p.site().to_owned());
+        (site, self.pusher.last())
+    }
+
+    /// Set where announcements go, or stop them.
+    ///
+    /// # Errors
+    ///
+    /// See [`Store`].
+    pub fn set_push(&self, to: Option<Push>) -> Result<(), String> {
+        self.shared.lock().store.set_push(to)?;
+        self.pusher.forget();
+        Ok(())
+    }
+
+    /// Send one announcement now. It is not kept for later when it fails. The
+    /// same words are sent once in five minutes, unless `again` is set.
+    ///
+    /// # Errors
+    ///
+    /// No address is set up, the text cannot be sent, or too many are waiting.
+    pub fn say(&self, text: &str, again: bool) -> Result<(), String> {
+        let to = self.shared.lock().store.push().cloned();
+        let to = to.ok_or("no address for announcements is set up")?;
+        self.pusher.say(to, text, again)
     }
 
     pub fn daily(&self) -> bool {

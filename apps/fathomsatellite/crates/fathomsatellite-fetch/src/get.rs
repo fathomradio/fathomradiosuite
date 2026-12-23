@@ -6,6 +6,8 @@ use std::time::Duration;
 use rustls::pki_types::CertificateDer;
 use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
 
+use crate::Push;
+
 /// More than any of the lists needs.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -45,6 +47,13 @@ pub trait Get: Send + Sync + 'static {
     ///
     /// No whole answer came.
     fn get(&self, want: &Want) -> Result<Answer, Failure>;
+
+    /// Send a line of text there and say how the site answered.
+    ///
+    /// # Errors
+    ///
+    /// No answer came.
+    fn post(&self, to: &Push, text: &str) -> Result<u16, Failure>;
 }
 
 /// The real thing. Moves are reported and not followed, so a login never goes
@@ -135,5 +144,22 @@ impl Get for Https {
             modified,
             moved,
         })
+    }
+
+    fn post(&self, to: &Push, text: &str) -> Result<u16, Failure> {
+        let mut request = self.0.post(&to.url).config();
+        // Later than this it is no news.
+        request = request.timeout_global(Some(Duration::from_secs(20)));
+        let mut request = request.build().content_type("text/plain; charset=utf-8");
+        if let Some(login) = &to.login {
+            request = request.header("Authorization", login.header());
+        }
+        match request.send(text) {
+            Ok(answer) => Ok(answer.status().as_u16()),
+            Err(e) => Err(Failure {
+                why: e.to_string(),
+                reached: false,
+            }),
+        }
     }
 }

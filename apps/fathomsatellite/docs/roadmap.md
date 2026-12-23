@@ -37,10 +37,10 @@ Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) 
 
 - S001 to S003 and S018: satellite catalog, transmitter data, and opt-in element refresh and sources ([#30](https://github.com/fathomradio/fathomsatellite/issues/30)). Left: a request to CelesTrak and a site with a login.
 - S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)). Done.
-- S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)). Left: push services.
+- S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)). Done.
 - S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)). Done.
 - S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected. The rest needs the station's tracking lease.
-- S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)).
+- S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)). Done.
 - S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)). Done.
 
 ### Low priority

@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fathomsatellite_fetch::{
-    Answer, Failure, Get, Keeper, Login, NewFeed, Store, View, Want, DAY, GAP, OFFLINE_GAP,
+    Answer, Failure, Get, Keeper, Login, NewFeed, Push, Sent, Store, View, Want, DAY, GAP,
+    MAX_TEXT, OFFLINE_GAP, STALE,
 };
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
@@ -263,6 +264,9 @@ static NOW: AtomicI64 = AtomicI64::new(T0);
 struct Fake {
     answers: Arc<Mutex<VecDeque<Result<Answer, Failure>>>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// What was announced where, and how the site answers.
+    said: Arc<Mutex<Vec<(String, String)>>>,
+    takes: Arc<Mutex<VecDeque<Result<u16, Failure>>>>,
 }
 
 impl Get for Fake {
@@ -270,6 +274,16 @@ impl Get for Fake {
         self.asked.lock().unwrap().push(want.url.clone());
         let next = self.answers.lock().unwrap().pop_front();
         next.unwrap_or_else(|| no_answer(false))
+    }
+
+    fn post(&self, to: &Push, text: &str) -> Result<u16, Failure> {
+        // The answer first: a test holds the lock to keep the line busy.
+        let next = self.takes.lock().unwrap().pop_front();
+        self.said
+            .lock()
+            .unwrap()
+            .push((to.url.clone(), text.into()));
+        next.unwrap_or(Ok(200))
     }
 }
 
@@ -358,4 +372,103 @@ fn the_keeper_asks_only_when_told_and_reads_changed_files() {
             .all(|f| f.standing.good == Some(T0 + DAY))
     });
     assert_eq!(fake.asked.lock().unwrap().len(), 5);
+}
+
+static LATER: AtomicI64 = AtomicI64::new(T0);
+
+#[test]
+fn an_announcement_is_sent_once_now_or_not_at_all() {
+    let dir = Dir::new("push");
+    let fake = Fake::default();
+    let keeper = Keeper::start(
+        dir.store(),
+        vec![],
+        fake.clone(),
+        Some(|| LATER.load(Ordering::SeqCst)),
+    )
+    .unwrap();
+    let said = || -> Vec<String> {
+        let said = fake.said.lock().unwrap();
+        said.iter().map(|(_, text)| text.clone()).collect()
+    };
+    let until = |what: &dyn Fn(&Sent) -> bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !what(&keeper.push().1) {
+            assert!(Instant::now() < end, "{:?}", keeper.push());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert_eq!(keeper.push(), (None, Sent::default()));
+    assert!(keeper.say("up", false).unwrap_err().contains("set up"));
+    let to = |url: &str| {
+        Some(Push {
+            url: url.into(),
+            login: None,
+        })
+    };
+    assert!(keeper.set_push(to("http://push.example.org/t")).is_err());
+    keeper.set_push(to("https://push.example.org/t")).unwrap();
+    assert_eq!(keeper.push().0.as_deref(), Some("push.example.org"));
+
+    // Two pages say the same, and it is sent once. A test may repeat it.
+    keeper.say("up", false).unwrap();
+    keeper.say("up", false).unwrap();
+    until(&|s| s.good == Some(T0));
+    keeper.say("up", true).unwrap();
+    keeper.say("set", false).unwrap();
+    for bad in ["", " ", "a\nb", &"x".repeat(MAX_TEXT + 1)] {
+        assert!(keeper.say(bad, false).is_err());
+    }
+
+    // What fails is told and not tried again.
+    fake.takes.lock().unwrap().push_back(Ok(200));
+    LATER.store(T0 + 1, Ordering::SeqCst);
+    for (answer, why) in [
+        (Ok(403), "does not accept the login"),
+        (Ok(302), "error 302"),
+        (Ok(429), "too much"),
+        (
+            Err(Failure {
+                why: "cable".into(),
+                reached: false,
+            }),
+            "No answer: cable",
+        ),
+    ] {
+        // Everything before must be out, or it would take this answer.
+        let end = Instant::now() + Duration::from_secs(10);
+        while !fake.takes.lock().unwrap().is_empty() {
+            keeper.say("next", true).unwrap();
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        let before = said().len();
+        fake.takes.lock().unwrap().push_back(answer);
+        keeper.say(why, true).unwrap();
+        until(&|s| s.error.as_ref().is_some_and(|e| e.contains(why)));
+        assert_eq!(said().len(), before + 1);
+    }
+
+    // One that waited too long is no news any more.
+    let before = said().len();
+    let hold = fake.takes.lock().unwrap();
+    keeper.say("first", true).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    keeper.say("late", true).unwrap();
+    LATER.fetch_add(STALE + 1, Ordering::SeqCst);
+    drop(hold);
+    until(&|s| s.error.as_ref().is_some_and(|e| e.contains("too late")));
+    assert_eq!(said()[before..], ["first"]);
+
+    // The address is kept, and forgotten when it is taken away.
+    let file = dir.0.join("downloads.json");
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("push.example.org"));
+    keeper.set_push(None).unwrap();
+    assert_eq!(keeper.push(), (None, Sent::default()));
+    assert!(!std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("push.example.org"));
 }

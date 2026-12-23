@@ -165,6 +165,31 @@ pub(crate) fn check_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Where announcements are sent, set up by the operator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Push {
+    pub url: String,
+    #[serde(default)]
+    pub login: Option<Login>,
+}
+
+impl Push {
+    pub(crate) fn check(self) -> Result<Self, String> {
+        let url = self.url.trim().to_string();
+        check_url(&url)?;
+        if let Some(login) = &self.login {
+            login.check()?;
+        }
+        Ok(Self { url, ..self })
+    }
+
+    /// Only the site. The rest of the address can be as good as a password.
+    pub(crate) fn site(&self) -> &str {
+        host(&self.url)
+    }
+}
+
 impl NewFeed {
     pub(crate) fn check(self, id: String) -> Result<Feed, String> {
         let name = self.name.trim().to_string();

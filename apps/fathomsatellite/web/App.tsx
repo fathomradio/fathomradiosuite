@@ -21,6 +21,7 @@ import { rowName, type Look, type RowId } from "./layout.ts"
 import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MAX_TRACKED, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Downloads, useRemote } from "./Downloads.tsx"
+import { PushTo } from "./PushTo.tsx"
 import { feedName } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
 import { Transmitters, WishList } from "./Transmitters.tsx"
@@ -222,6 +223,7 @@ export function App() {
     if (!fresh.length) return
     spoken.current = [...spoken.current, ...fresh].slice(-1000)
     setLog(old => [...fresh.map(e => `${clock(now, local).slice(11)} ${e.text}`).reverse(), ...old].slice(0, 50))
+    if (status?.push.site) for (const e of fresh) void remote.send({ do: "say", text: e.text, again: false })
     if (settings.announce.how === "speech") speak(fresh.map(e => e.text).join(". "), isFirstWording(settings.announce.words))
   }, [said])
   const testAnnouncement = () => {
@@ -229,6 +231,7 @@ export function App() {
     const { how, leadMin, words } = settings.announce
     const text = `Test: ${wording(words.soon || words.rise || words.set, selected, "soon", leadMin, local)}`
     setLog(old => [`${clock(device, local).slice(11)} ${text}`, ...old].slice(0, 50))
+    if (how !== "off" && status?.push.site) void remote.send({ do: "say", text, again: true })
     if (how === "speech") speak(text, isFirstWording(words))
     return how === "off" ? "Announcements are off, so passes will not be announced." : text
   }
@@ -430,7 +433,7 @@ export function App() {
               </label>
               <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
             </details>
-            <Announcements value={settings.announce} field={FIELD} log={log} onChange={announce => set({ announce })} onTest={testAnnouncement} />
+            <Announcements value={settings.announce} field={FIELD} log={log} push={status && <PushTo push={status.push} now={device} field={FIELD} send={remote.send} />} onChange={announce => set({ announce })} onTest={testAnnouncement} />
             <Arrange settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Calendar</summary>

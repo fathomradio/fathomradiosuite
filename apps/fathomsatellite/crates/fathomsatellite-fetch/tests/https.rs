@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{mpsc, Arc};
 
-use fathomsatellite_fetch::{Get, Https, Want, MAX_BYTES};
+use fathomsatellite_fetch::{Get, Https, Login, Push, Want, MAX_BYTES};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 
 /// A site that gives `answers` in turn, its certificate, and what it is sent.
@@ -40,6 +40,12 @@ fn site(answers: Vec<Vec<u8>>) -> (String, CertificateDer<'static>, mpsc::Receiv
             if head.is_empty() {
                 continue;
             }
+            let text = String::from_utf8_lossy(&head).to_lowercase();
+            let length = text.split("content-length: ").nth(1);
+            let length = length.and_then(|l| l.lines().next()?.parse().ok());
+            let mut body = vec![0; length.unwrap_or(0)];
+            tls.read_exact(&mut body).unwrap();
+            head.extend(body);
             let _ = tell.send(String::from_utf8(head).unwrap());
             let Some(answer) = answers.next() else { break };
             let _ = tls.write_all(&answer);
@@ -141,4 +147,27 @@ fn a_site_must_prove_who_it_is_and_plain_http_is_refused() {
     let plain = url.replace("https:", "http:");
     assert!(https.get(&want(&plain)).is_err());
     assert!(told.try_recv().is_err(), "nothing was sent");
+}
+
+#[test]
+fn an_announcement_is_the_whole_text_and_nothing_more() {
+    let (url, cert, told) = site(vec![
+        reply("200 OK", "", b"{}"),
+        reply("302 Found", "Location: https://example.org/b\r\n", b""),
+    ]);
+    let https = Https::trusting(&[cert]);
+    let mut to = Push {
+        url: format!("{url}/topic"),
+        login: None,
+    };
+    assert_eq!(https.post(&to, "ISS rises, 49°").unwrap(), 200);
+    let sent = told.recv().unwrap();
+    let (head, body) = sent.split_once("\r\n\r\n").unwrap();
+    assert_eq!(body, "ISS rises, 49°");
+    assert!(head.starts_with("POST /topic HTTP/1.1\r\n"), "{head}");
+    assert!(!head.to_lowercase().contains("authorization"));
+    to.login = Some(Login::Token { token: "t".into() });
+    assert_eq!(https.post(&to, "again").unwrap(), 302, "not followed");
+    let head = told.recv().unwrap().to_lowercase();
+    assert!(head.contains("authorization: bearer t"), "{head}");
 }

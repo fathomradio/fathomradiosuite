@@ -10,7 +10,7 @@ use fathom_pairing::store::write_private;
 use fathomsatellite_core::{import_elements, import_transmitters};
 use serde::{Deserialize, Serialize};
 
-use crate::feed::{host, known, Feed, Holds, NewFeed};
+use crate::feed::{host, known, Feed, Holds, NewFeed, Push};
 use crate::{Answer, Failure, Want};
 
 /// Seconds between two requests for one file, also when the operator asks.
@@ -60,6 +60,8 @@ struct Saved {
     added: Vec<Feed>,
     next: u64,
     standing: BTreeMap<String, Standing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    push: Option<Push>,
 }
 
 /// The kept files and settings of one folder.
@@ -240,6 +242,21 @@ impl Store {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(told(&path, e)),
             _ => Ok(()),
         }
+    }
+
+    /// Where announcements are sent, if anywhere.
+    pub fn push(&self) -> Option<&Push> {
+        self.saved.push.as_ref()
+    }
+
+    /// Set where announcements are sent. None stops it and forgets the login.
+    ///
+    /// # Errors
+    ///
+    /// The address or login cannot be used.
+    pub fn set_push(&mut self, to: Option<Push>) -> Result<(), String> {
+        self.saved.push = to.map(Push::check).transpose()?;
+        self.save()
     }
 
     /// Where the file of a feed is kept.

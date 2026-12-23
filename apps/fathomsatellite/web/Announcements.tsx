@@ -1,13 +1,15 @@
 import { Button } from "@fathom/ui"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { canSpeak, DEFAULT_ANNOUNCE, KINDS, PLACEHOLDERS, unknownWords, type Announce, type How } from "./announce.ts"
 
 /** How the page announces passes, and what it has said since it was opened. */
-export function Announcements({ value, field, log, onChange, onTest }: {
+export function Announcements({ value, field, log, push, onChange, onTest }: {
   value: Announce
   field: string
   /** Newest first. */
   log: readonly string[]
+  /** The setup for sending them to a phone, when the local app can. */
+  push: ReactNode
   onChange: (next: Announce) => void
   /** Announces the selected pass and returns what was said. */
   onTest: () => string
@@ -51,6 +53,7 @@ export function Announcements({ value, field, log, onChange, onTest }: {
       {unknown.length > 0 && <p role="alert" className="text-xs text-amber">Not known: {unknown.join(" ")}</p>}
       <p className="text-xs text-muted">Leave a line empty to say nothing. You can use {PLACEHOLDERS.join(" ")}.</p>
       <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, words: DEFAULT_ANNOUNCE.words })}>Use the first wording</Button>
+      {push}
       {log.length > 0 && <ul aria-label="Said so far" className="border-t border-line pt-1 text-xs">{log.map((line, i) => <li key={log.length - i}>{line}</li>)}</ul>}
     </details>
   )
