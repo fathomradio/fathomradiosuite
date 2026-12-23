@@ -189,6 +189,16 @@ function rotator({ rotator: r }) {
   ]);
 }
 
+/** Who gets copies of what the decoders report. */
+function forwards({ forwards: list = [] }) {
+  $("forwards-box").hidden = !list.length;
+  rows($("forwards"), list.map((f) => [
+    f.name,
+    f.problem ? `Not sent: ${f.problem}` : f.last_ms == null ? "Nothing to send yet" : `${f.sent} sent, last ${span(f.last_ms)} ago`,
+    !!f.problem,
+  ]));
+}
+
 function setup({ setup: s }) {
   $("setup-box").hidden = !s;
   if (!s) return;
@@ -249,7 +259,7 @@ async function refresh() {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
-    [tracking, pointing, radio, transmit, rotator, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radio, transmit, rotator, forwards, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

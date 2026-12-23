@@ -30,8 +30,8 @@ pub mod wsjtx;
 
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
-    ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, LeaseReport, SetupReport,
-    StationReport,
+    ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, ForwardReport, LeaseReport,
+    SetupReport, StationReport,
 };
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};

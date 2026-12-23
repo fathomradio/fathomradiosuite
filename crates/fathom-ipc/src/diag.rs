@@ -61,9 +61,10 @@ impl ApiVersion {
     /// 1.17 adds [`StationReport::tx_stopped`].
     /// 1.18 adds [`SuiteEvent::StationGrid`](crate::SuiteEvent::StationGrid).
     /// 1.19 adds [`StationReport::pointing`].
+    /// 1.20 adds [`StationReport::forwards`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 19,
+        minor: 20,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -290,6 +291,28 @@ pub struct StationReport {
     /// before 1.17.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tx_stopped: bool,
+    /// Where decoder reports are passed on to. Absent before 1.20 and when
+    /// nowhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<ForwardReport>,
+}
+
+/// A program or display that gets copies of what decoders say (station API
+/// 1.20).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForwardReport {
+    /// What the operator calls it.
+    pub name: String,
+    /// Its address and port.
+    pub addr: String,
+    /// Datagrams sent.
+    pub sent: u64,
+    /// How long ago the last one was, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_ms: Option<u64>,
+    /// Why the last one was not sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// Where the station's clock reference comes from.
@@ -414,6 +437,15 @@ impl StationReport {
             lease,
             tracking,
             pointing,
+            forwards: self
+                .forwards
+                .iter()
+                .map(|f| ForwardReport {
+                    name: "(redacted)".into(),
+                    addr: "(redacted)".into(),
+                    ..f.clone()
+                })
+                .collect(),
             audio,
             setup: None,
             tx_stopped: false,
@@ -496,6 +528,12 @@ mod tests {
             rotator: None,
             pointing: None,
             tx_stopped: true,
+            forwards: vec![ForwardReport {
+                name: "Hall display".into(),
+                addr: "192.168.1.30:2237".into(),
+                sent: 4,
+                ..ForwardReport::default()
+            }],
             setup: Some(SetupReport {
                 name: "n0call shack".into(),
                 ..SetupReport::default()
@@ -511,7 +549,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.19");
+        assert_eq!(current.to_string(), "1.20");
     }
 
     #[test]
@@ -527,6 +565,8 @@ mod tests {
             "USB Audio",
             "ttyACM0",
             "RS-44",
+            "Hall display",
+            "192.168.1.30",
         ] {
             assert!(!json.contains(secret), "{secret} in {json}");
         }

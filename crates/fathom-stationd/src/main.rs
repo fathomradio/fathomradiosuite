@@ -15,7 +15,7 @@ use fathom_ipc::RotatorLimits;
 use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
-use fathom_stationd::{start, ClockConfig, Config, RotatorConfig, DEFAULT_PANEL_PORT};
+use fathom_stationd::{start, ClockConfig, Config, ForwardTo, RotatorConfig, DEFAULT_PANEL_PORT};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
@@ -389,6 +389,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--wsjtx-udp" => {
                 config.wsjtx = Some(address_or(&args, &mut index, DEFAULT_UDP_PORT)?);
             }
+            "--wsjtx-forward" => {
+                let to = ForwardTo::parse(&value(&args, &mut index, arg)?)?;
+                config.forward.push(to);
+            }
             other => return Err(format!("unknown argument {other}")),
         }
         index += 1;
@@ -606,6 +610,10 @@ PTT is not sent, and the rigctl t command is not sent.
                        --arm-tx is never saved
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
                        Off unless this flag is set. Datagrams never key
+  --wsjtx-forward [NAME=]ADDR:PORT
+                       Send copies of what the decoders report to a clock or
+                       display on this computer or a private network. Repeat it
+                       for more. Contacts and requests are not passed on
   --help
 "
     );

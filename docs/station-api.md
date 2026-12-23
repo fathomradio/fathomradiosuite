@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.19`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.20`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -20,6 +20,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.4 | Peers `fathom_satellite` and `fathom_sdr`; see [Peer names](#peer-names) |
 | 1.5 | `path` and `footprint_km` on map observations; see [Map observations](#map-observations) |
 | 1.6 | `point_request`; see [Pointing requests](#pointing-requests) |
+| 1.20 | `forwards` in the diagnostics report; see [Copies for other programs](#copies-for-other-programs) |
 | 1.7 | `message_request` and `message_stop`; see [Message requests](#message-requests) |
 | 1.8 | `clock` in the diagnostics report; see [Clock reference](#clock-reference) |
 | 1.9 | `draft_request`; see [Draft requests](#draft-requests) |
@@ -68,6 +69,16 @@ When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback 
 | Any other type | None. |
 
 A station built before 1.2 drops both fields when it relays an event.
+
+### Copies for other programs
+
+`--wsjtx-forward NAME=ADDR:PORT` sends copies of what the decoders report to a clock, a dashboard or another station. Repeat it for up to eight destinations. Each is a numeric address on this computer or a private network. Internet, group and broadcast addresses are refused, and so is the address the station itself listens on.
+
+- Heartbeat, Status, Decode, WSPR Decode, Clear and Close are passed on byte for byte. A Reply is not, because the program that gets it may answer the station it names. The other requests to a decoder and both contact types are not passed on either. The logger is the one that sends contacts to other programs.
+- The copies leave from a socket of their own that is never read, so a destination cannot control a decoder or the station through it.
+- The same datagram is passed on once in two seconds. Two stations that send to each other therefore fall silent instead of repeating a report without end.
+
+`StationReport.forwards` (1.20) lists each destination with its `name`, `addr`, how many datagrams were `sent`, `last_ms` since the last one, and the `problem` when it was not sent. A redacted report leaves out names and addresses. The panel shows the same.
 
 ## Peer names
 

@@ -19,6 +19,7 @@
 
 mod arbiter;
 pub mod clock;
+mod forward;
 mod panel;
 pub mod place;
 mod pointing;
@@ -31,6 +32,7 @@ mod tx;
 mod uplink;
 mod worker;
 
+pub use forward::ForwardTo;
 pub use rotator::RotatorConfig;
 pub use serve::{start, start_with, Running};
 
@@ -73,6 +75,9 @@ pub struct Config {
     ///
     /// Datagrams are published on the bus. They do not tune and they do not key.
     pub wsjtx: Option<SocketAddr>,
+    /// Who gets copies of what decoders report on that address. Nobody by
+    /// default. Requests to a decoder and contacts are never passed on.
+    pub forward: Vec<ForwardTo>,
     /// The clock reference reported in diagnostics. None by default.
     pub clock: ClockConfig,
     /// Serve the station panel to a browser at this loopback address. `None`
@@ -129,6 +134,7 @@ impl Default for Config {
             audio_output: None,
             setup: fathom_ipc::SetupReport::default(),
             wsjtx: None,
+            forward: Vec::new(),
             clock: ClockConfig::None,
             panel: None,
             rotator: None,

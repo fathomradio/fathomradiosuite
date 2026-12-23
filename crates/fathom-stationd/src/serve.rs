@@ -25,6 +25,7 @@ use fathom_rig::ptt::Ptt;
 
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
+use crate::forward::Forwarder;
 use crate::panel::{self, Panel};
 use crate::pointing::{Pointing, Wish};
 use crate::radio::{Radio, RadioPtt};
@@ -200,6 +201,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         None => None,
     };
     let wsjtx_addr = wsjtx.as_ref().map(UdpSocket::local_addr).transpose()?;
+    let forwarder = Forwarder::new(&config.forward, wsjtx_addr)?;
     let clock = start_clock(&config.clock);
     let audio_config = config.clone();
     let stop = Arc::new(AtomicBool::new(false));
@@ -228,6 +230,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 audio_fault,
                 setup,
                 wsjtx,
+                forwarder,
                 streams,
                 trips_at_grant: 0,
                 decoders: BTreeMap::new(),
@@ -302,6 +305,7 @@ struct World {
     audio_fault: Option<String>,
     setup: Option<SetupReport>,
     wsjtx: Option<UdpSocket>,
+    forwarder: Forwarder,
     streams: Vec<AudioStream>,
     /// How often the watchdog had ended a key when the lease was granted.
     trips_at_grant: u64,
@@ -1178,6 +1182,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         ),
         setup: world.setup.clone(),
         tx_stopped: tx_stopped(world),
+        forwards: world.forwarder.report(now),
     }
 }
 
@@ -1676,6 +1681,7 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
                     }
                     // A datagram never tunes and never keys.
                     if let Ok(message) = wsjtx::decode(&buf[..n]) {
+                        world.forwarder.pass(&buf[..n], &message, Instant::now());
                         packets.push((message, from));
                     }
                 }
