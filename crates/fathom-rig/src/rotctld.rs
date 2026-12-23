@@ -126,6 +126,8 @@ pub mod fake {
         pub position: (f64, f64),
         /// Read commands and answer nothing.
         pub stall: bool,
+        /// Take commands and stay where it is, as a slow rotator does.
+        pub stuck: bool,
     }
 
     /// Serves until dropped.
@@ -198,7 +200,9 @@ pub mod fake {
                     ["p"] => format!("{:.6}\n{:.6}\n", state.position.0, state.position.1),
                     ["P", az, el] => match (az.parse(), el.parse()) {
                         (Ok(az), Ok(el)) => {
-                            state.position = (az, el);
+                            if !state.stuck {
+                                state.position = (az, el);
+                            }
                             "RPRT 0\n".to_string()
                         }
                         _ => "RPRT -1\n".to_string(),

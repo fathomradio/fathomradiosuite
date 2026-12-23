@@ -3,7 +3,8 @@
 //! The station panel: a page the station serves to a browser on this computer.
 //!
 //! It shows the station's own diagnostics report. The operator answers a
-//! tracking lease here, and can stop transmitting: that ends the transmit
+//! tracking lease here, lets the antenna turn for a pointing request, and can
+//! stop transmitting: that ends the transmit
 //! lease and refuses every new one until the operator allows them again.
 //! Nothing here can key the radio, tune it or open an audio device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use fathom_ipc::StationReport;
 
+use crate::pointing::Wish;
 use crate::tracking::Answer;
 
 /// How often the station hands over a new report.
@@ -40,6 +42,7 @@ pub(crate) struct Board {
     /// The newest report and when it was made.
     report: Mutex<Option<(Instant, StationReport)>>,
     answers: Mutex<Vec<Click>>,
+    wishes: Mutex<Vec<Press>>,
     /// The operator stopped transmitting.
     tx_stopped: AtomicBool,
 }
@@ -51,6 +54,15 @@ pub(crate) struct Click {
     #[serde(rename = "do")]
     pub(crate) answer: Answer,
     pub(crate) lease: u64,
+}
+
+/// What the operator wants of a pointing request.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Press {
+    #[serde(rename = "do")]
+    pub(crate) wish: Wish,
+    pub(crate) id: u64,
 }
 
 /// What the operator wants of transmitting.
@@ -83,14 +95,19 @@ impl Board {
         std::mem::take(&mut *self.answers.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn click(&self, click: Click) -> bool {
-        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-        let room = answers.len() < MAX_ANSWERS;
-        if room {
-            answers.push(click);
-        }
-        room
+    pub(crate) fn take_wishes(&self) -> Vec<Press> {
+        std::mem::take(&mut *self.wishes.lock().unwrap_or_else(PoisonError::into_inner))
     }
+}
+
+/// Leave one for the station's loop, when there is room.
+fn leave<T>(list: &Mutex<Vec<T>>, one: T) -> bool {
+    let mut list = list.lock().unwrap_or_else(PoisonError::into_inner);
+    let room = list.len() < MAX_ANSWERS;
+    if room {
+        list.push(one);
+    }
+    room
 }
 
 pub(crate) type Shared = Arc<Board>;
@@ -248,9 +265,14 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
-    match serde_json::from_str(body) {
-        Ok(click) if shared.click(click) => ("204 No Content", text, String::new(), ""),
-        Ok(_) => ("503 Service Unavailable", text, "Try again.\n".into(), ""),
+    let left = if path == "/point" {
+        serde_json::from_str(body).map(|press| leave(&shared.wishes, press))
+    } else {
+        serde_json::from_str(body).map(|click| leave(&shared.answers, click))
+    };
+    match left {
+        Ok(true) => ("204 No Content", text, String::new(), ""),
+        Ok(false) => ("503 Service Unavailable", text, "Try again.\n".into(), ""),
         Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
     }
 }
@@ -267,7 +289,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
     let head_only = method == "HEAD";
     let text = "text/plain; charset=utf-8";
     let (status, kind, body, extra) =
-        if let (Some(host), "POST", "/tracking" | "/transmit") = (host, method, path) {
+        if let (Some(host), "POST", "/tracking" | "/transmit" | "/point") = (host, method, path) {
             take(head, path, sent, host, shared)
         } else if host.is_none() {
             (

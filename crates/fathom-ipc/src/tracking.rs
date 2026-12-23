@@ -200,6 +200,74 @@ impl RotatorLimits {
         let within = |(low, high): (f64, f64), x: f64| x >= low && x <= high;
         within(self.azimuth_deg, to.azimuth_deg) && within(self.elevation_deg, to.elevation_deg)
     }
+
+    /// Where to turn from `from` to look along the bearing `azimuth_deg`: the
+    /// shortest way that never crosses a stop. A rotator with overlap can
+    /// reach some bearings at two places. An elevation past the limits is
+    /// taken to the nearest one it can have. `None` keeps the elevation, and
+    /// for the whole answer means that the bearing cannot be reached.
+    #[must_use]
+    pub fn shortest(
+        &self,
+        azimuth_deg: f64,
+        elevation_deg: Option<f64>,
+        from: &RotatorState,
+    ) -> Option<PointStep> {
+        let (low, high) = self.azimuth_deg;
+        let (floor, ceiling) = self.elevation_deg;
+        let known = [
+            azimuth_deg,
+            elevation_deg.unwrap_or(0.0),
+            from.azimuth_deg,
+            from.elevation_deg,
+        ];
+        if !known.into_iter().all(f64::is_finite) || !(floor <= ceiling && low <= high) {
+            return None;
+        }
+        let bearing = azimuth_deg.rem_euclid(360.0);
+        let azimuth_deg = (-2..=2)
+            .map(|turn| bearing + 360.0 * f64::from(turn))
+            .filter(|a| (low..=high).contains(a))
+            .min_by(|a, b| {
+                let far = |x: &f64| (x - from.azimuth_deg).abs();
+                far(a).total_cmp(&far(b))
+            })?;
+        Some(PointStep {
+            azimuth_deg,
+            elevation_deg: elevation_deg
+                .unwrap_or(from.elevation_deg)
+                .clamp(floor, ceiling),
+        })
+    }
+}
+
+/// A pointing request that the operator can answer on the station's panel,
+/// or the turn that it became (station API 1.19).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointingReport {
+    /// Number of the request, for the answer.
+    pub id: u64,
+    /// Client id that asked.
+    pub client: String,
+    /// What to point at.
+    pub target: String,
+    /// The bearing that was asked for.
+    pub azimuth_deg: f64,
+    /// It is the long path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub long_path: bool,
+    /// Where the rotator would turn, or is turning. Absent when it cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<PointStep>,
+    /// The operator pressed **Turn**, and it is on its way.
+    pub turning: bool,
+    /// It has ended, and `note` says how.
+    pub over: bool,
+    /// Why it cannot turn, or how it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Milliseconds until it goes away or is stopped by itself.
+    pub left_ms: u64,
 }
 
 /// The lease was granted.
@@ -339,6 +407,51 @@ impl ActivityNotice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_antenna_goes_the_shortest_way_that_has_no_stop() {
+        let turn = |azimuth: (f64, f64), from: f64, to: f64| {
+            let limits = RotatorLimits {
+                azimuth_deg: azimuth,
+                ..RotatorLimits::default()
+            };
+            let from = RotatorState {
+                azimuth_deg: from,
+                ..RotatorState::default()
+            };
+            limits.shortest(to, None, &from).map(|p| p.azimuth_deg)
+        };
+        // Without overlap it has to go the long way round the stop.
+        assert_eq!(turn((0.0, 360.0), 350.0, 10.0), Some(10.0));
+        assert_eq!(turn((0.0, 450.0), 350.0, 10.0), Some(370.0));
+        assert_eq!(turn((0.0, 450.0), 100.0, 10.0), Some(10.0));
+        assert_eq!(turn((0.0, 450.0), 440.0, 100.0), Some(100.0));
+        // North is at both ends.
+        assert_eq!(turn((0.0, 360.0), 300.0, 0.0), Some(360.0));
+        assert_eq!(turn((0.0, 360.0), 20.0, 0.0), Some(0.0));
+        // One that counts from south to south.
+        assert_eq!(turn((-180.0, 180.0), -170.0, 190.0), Some(-170.0));
+        assert_eq!(turn((-180.0, 180.0), 0.0, 270.0), Some(-90.0));
+        // Behind a tower.
+        assert_eq!(turn((90.0, 270.0), 100.0, 0.0), None);
+        assert_eq!(turn((0.0, 360.0), f64::NAN, 0.0), None);
+        assert_eq!(turn((0.0, 360.0), 0.0, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn the_elevation_stays_or_is_kept_inside() {
+        let limits = RotatorLimits {
+            elevation_deg: (5.0, 85.0),
+            ..RotatorLimits::default()
+        };
+        let from = RotatorState {
+            elevation_deg: 30.0,
+            ..RotatorState::default()
+        };
+        let to = |e| limits.shortest(10.0, e, &from).unwrap().elevation_deg;
+        assert_eq!((to(None), to(Some(60.0))), (30.0, 60.0));
+        assert_eq!((to(Some(-3.0)), to(Some(90.0))), (5.0, 85.0));
+    }
     use crate::SuiteEvent;
 
     #[test]

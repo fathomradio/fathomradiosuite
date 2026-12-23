@@ -9,8 +9,9 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ActivityNotice, Band, ConnectOptions, DialStep, PointStep, Session, StationLink,
-    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, UplinkStep,
+    open, ActivityNotice, Band, ConnectOptions, DialStep, PointRequest, PointStep, Session,
+    StationLink, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep,
+    UplinkStep,
 };
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
@@ -822,4 +823,124 @@ fn hamlibs_own_dummy_radio_takes_an_uplink_and_has_its_own_back() {
     })
     .unwrap();
     until(|| state() == before);
+}
+
+/// Ask to point the antenna, and wait until the panel shows it.
+fn aim(shack: &Shack, app: &mut Session, id: &str, azimuth_deg: f64) -> serde_json::Value {
+    let before = pointing(shack)["id"].as_u64();
+    let request = PointRequest {
+        request_id: id.into(),
+        target: "K1ABC".into(),
+        azimuth_deg,
+        ..PointRequest::default()
+    };
+    app.send(&SuiteEvent::PointRequest { request }).unwrap();
+    until(|| !matches!(pointing(shack)["id"].as_u64(), id if id == before || id.is_none()));
+    pointing(shack)
+}
+
+fn pointing(shack: &Shack) -> serde_json::Value {
+    let got = page(shack, "GET", "/status.json", "", "");
+    let body = got.split_once("\r\n\r\n").unwrap().1;
+    let status: serde_json::Value = serde_json::from_str(body).unwrap();
+    status["report"]["pointing"].clone()
+}
+
+fn press(shack: &Shack, what: &str, id: &serde_json::Value) {
+    let origin = format!(
+        "Origin: http://{}\r\nContent-Type: application/json\r\n",
+        shack.station.panel_addr().unwrap()
+    );
+    let body = format!(r#"{{"do":"{what}","id":{id}}}"#);
+    let reply = page(shack, "POST", "/point", &origin, &body);
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+}
+
+#[test]
+fn a_pointing_request_turns_the_antenna_once_and_only_after_the_press() {
+    let shack = shack(false);
+    let mut app = join(&shack, "map");
+    let shown = aim(&shack, &mut app, "p1", 90.0);
+    assert_eq!(shown["client"], "map");
+    assert_eq!(shown["to"]["azimuth_deg"], 90.0);
+    // Shown, and nothing more. A page from elsewhere cannot answer.
+    let foreign = "Origin: http://example.com\r\nContent-Type: application/json\r\n";
+    let body = format!(r#"{{"do":"turn","id":{}}}"#, shown["id"]);
+    assert!(page(&shack, "POST", "/point", foreign, &body).starts_with("HTTP/1.1 403"));
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(shack.rotator.state().commands.is_empty());
+
+    press(&shack, "turn", &shown["id"]);
+    until(|| pointing(&shack)["over"] == true);
+    assert_eq!(pointing(&shack)["note"], "The antenna is there");
+    assert_eq!(shack.rotator.state().commands[0], "P 90.00 0.00");
+    // The same press again does nothing.
+    let sent = shack.rotator.state().commands.len();
+    press(&shack, "turn", &shown["id"]);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(shack.rotator.state().commands.len(), sent);
+
+    // Ignored.
+    let shown = aim(&shack, &mut app, "p2", 180.0);
+    press(&shack, "ignore", &shown["id"]);
+    until(|| pointing(&shack).is_null());
+    assert_eq!(shack.rotator.state().commands.len(), sent);
+}
+
+#[test]
+fn a_turn_stops_on_the_press_on_a_lost_rotator_and_for_a_lease() {
+    let shack = shack(false);
+    shack.rotator.state().stuck = true;
+    let mut app = join(&shack, "map");
+    let turning = |app: &mut Session, id: &str| {
+        let shown = aim(&shack, app, id, 90.0);
+        press(&shack, "turn", &shown["id"]);
+        until(|| pointing(&shack)["turning"] == true);
+        until(|| {
+            shack
+                .rotator
+                .state()
+                .commands
+                .last()
+                .is_some_and(|c| c.starts_with("P 90"))
+        });
+        shown["id"].clone()
+    };
+    let stopped = || {
+        until(|| {
+            shack
+                .rotator
+                .state()
+                .commands
+                .last()
+                .is_some_and(|c| c == "S")
+        })
+    };
+    let id = turning(&mut app, "p1");
+    press(&shack, "stop", &id);
+    stopped();
+    assert_eq!(pointing(&shack)["note"], "You stopped it");
+
+    // An app cannot take the rotator while the operator turns it.
+    turning(&mut app, "p2");
+    let only = TrackingRequest {
+        receive: None,
+        ..request()
+    };
+    ask(&mut app, only);
+    assert!(ended(&mut app).reason.contains("the operator is turning"));
+
+    shack.rotator.state().stall = true;
+    until_long(|| pointing(&shack)["over"] == true);
+    shack.rotator.state().stall = false;
+    stopped();
+}
+
+/// A silent rotator is given a few seconds.
+fn until_long(mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < end, "it never happened");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

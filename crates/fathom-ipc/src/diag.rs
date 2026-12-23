@@ -15,7 +15,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioMeta, HealthItem, RigSnapshot, RotatorState, SuitePeer, TrackingReport};
+use crate::{
+    AudioMeta, HealthItem, PointingReport, RigSnapshot, RotatorState, SuitePeer, TrackingReport,
+};
 
 /// Version of the station API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -58,9 +60,10 @@ impl ApiVersion {
     ///
     /// 1.17 adds [`StationReport::tx_stopped`].
     /// 1.18 adds [`SuiteEvent::StationGrid`](crate::SuiteEvent::StationGrid).
+    /// 1.19 adds [`StationReport::pointing`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 18,
+        minor: 19,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -276,6 +279,10 @@ pub struct StationReport {
     /// or it never answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotator: Option<RotatorState>,
+    /// The pointing request that waits for the operator, or the turn it
+    /// became. Absent before 1.19 and when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointing: Option<PointingReport>,
     /// The setup it was started with. Absent before 1.16 and when unnamed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<SetupReport>,
@@ -379,6 +386,14 @@ impl StationReport {
             target: "(redacted)".into(),
             ..t.clone()
         });
+        let pointing = self.pointing.as_ref().map(|p| PointingReport {
+            client: name_for(&p.client, None),
+            target: "(redacted)".into(),
+            // Bearings to known stations tell where this one is.
+            azimuth_deg: 0.0,
+            to: None,
+            ..p.clone()
+        });
         let audio = self
             .audio
             .iter()
@@ -398,6 +413,7 @@ impl StationReport {
             clients,
             lease,
             tracking,
+            pointing,
             audio,
             setup: None,
             tx_stopped: false,
@@ -478,6 +494,7 @@ mod tests {
                 ..TrackingReport::default()
             }),
             rotator: None,
+            pointing: None,
             tx_stopped: true,
             setup: Some(SetupReport {
                 name: "n0call shack".into(),
@@ -494,7 +511,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.18");
+        assert_eq!(current.to_string(), "1.19");
     }
 
     #[test]

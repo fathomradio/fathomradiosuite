@@ -21,6 +21,7 @@ mod arbiter;
 pub mod clock;
 mod panel;
 pub mod place;
+mod pointing;
 mod radio;
 mod rotator;
 mod serve;

@@ -26,6 +26,7 @@ use fathom_rig::ptt::Ptt;
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
 use crate::panel::{self, Panel};
+use crate::pointing::{Pointing, Wish};
 use crate::radio::{Radio, RadioPtt};
 use crate::rotator::Rotator;
 use crate::signal;
@@ -241,6 +242,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 tracking,
                 rotator,
                 rotator_told: None,
+                pointing: Pointing::default(),
                 no_uplink,
                 restoring: false,
                 connections: 0,
@@ -320,6 +322,8 @@ struct World {
     rotator: Option<Rotator>,
     /// What the clients last heard of the rotator.
     rotator_told: Option<RotatorState>,
+    /// A pointing request for the operator, or the turn it became.
+    pointing: Pointing,
     /// Why no app can set the uplink here.
     no_uplink: Option<&'static str>,
     /// The radio's uplink is being put back after a lease.
@@ -503,12 +507,14 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         publish_cat(&mut clients, &mut world);
         publish_grid(&mut clients, &mut world);
         watch_tracking(&mut clients, &mut world);
+        watch_pointing(&mut world);
         show(&clients, &mut world);
         read_udp(&mut world, &mut clients);
         let _open_streams = world.streams.len();
         thread::sleep(Duration::from_millis(5));
     }
     end_tracking(&mut clients, &mut world, "the station is stopping");
+    end_turn(&mut world, "The station is stopping");
     if world.arbiter.holder().is_some() {
         if let Some((client, lease)) = world.arbiter.take() {
             unkey(&world);
@@ -931,11 +937,18 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             ),
         },
-        // Relayed only. The station never moves equipment for a request; the
-        // sender's id comes from its connection, not from the request.
+        // Relayed, and put before the operator when the station has a rotator
+        // and a panel. The request itself never moves anything. The sender's
+        // id comes from its connection, not from the request.
         SuiteEvent::PointRequest { mut request } => match request.problem() {
             None => {
                 request.client = clients[index].id.clone();
+                let busy = world.tracking.loan().is_some_and(|l| l.request.rotator);
+                if world.rotator.is_some() && world.shown.is_some() && !busy {
+                    let id = world.tracking.number();
+                    world.pointing.ask(id, request.clone(), Instant::now());
+                    world.shown_at = None;
+                }
                 broadcast_since(
                     clients,
                     &SuiteEvent::PointRequest { request },
@@ -1158,6 +1171,11 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         }),
         tracking: world.tracking.report(now),
         rotator: world.rotator.as_ref().and_then(|r| r.state(now)),
+        pointing: world.pointing.report(
+            world.rotator.as_ref().map(Rotator::limits),
+            world.rotator.as_ref().and_then(|r| r.state(now)),
+            now,
+        ),
         setup: world.setup.clone(),
         tx_stopped: tx_stopped(world),
     }
@@ -1230,6 +1248,8 @@ fn ask_tracking(
         Some("the operator answers on the station panel, and it is off. Start the station with --panel")
     } else if world.tracking.loan().is_some() {
         Some("another request is waiting or active")
+    } else if request.rotator && world.pointing.is_turning() {
+        Some("the operator is turning the antenna")
     } else if let Some(text) = request.uplink.and(world.no_uplink) {
         Some(text)
     } else if request.uplink.is_some() && world.restoring {
@@ -1316,6 +1336,59 @@ fn on_tracked(
     }
 }
 
+/// Take the operator's presses about a pointing request, and end the turn when
+/// it is there or anything is wrong.
+fn watch_pointing(world: &mut World) {
+    let Some(rotator) = &world.rotator else {
+        return;
+    };
+    let now = Instant::now();
+    let state = rotator.state(now);
+    let presses = world.shown.as_ref().map(|board| board.take_wishes());
+    for press in presses.unwrap_or_default() {
+        world.shown_at = None;
+        match press.wish {
+            Wish::Turn => {
+                // An app may have been lent the rotator since it was shown.
+                let lent = world
+                    .tracking
+                    .loan()
+                    .is_some_and(|l| l.granted && l.request.rotator);
+                if lent {
+                    continue;
+                }
+                let to = world.pointing.turn(press.id, rotator.limits(), state, now);
+                if let Some(to) = to {
+                    world.tracking.turn_for(press.id);
+                    rotator.point(press.id, to);
+                }
+            }
+            Wish::Ignore => world.pointing.ignore(press.id),
+            Wish::Stop if world.pointing.turns(press.id) => {
+                end_turn(world, "You stopped it");
+                return;
+            }
+            Wish::Stop => {}
+        }
+    }
+    if let Some(why) = world.pointing.watch(state, now) {
+        end_turn(world, why);
+    }
+}
+
+/// Stop the turn that a pointing request became, if there is one.
+fn end_turn(world: &mut World, why: &str) {
+    let now = Instant::now();
+    if !world.pointing.end(why, now) {
+        return;
+    }
+    world.tracking.turn_for(0);
+    if let Some(rotator) = &world.rotator {
+        rotator.stop();
+    }
+    world.shown_at = None;
+}
+
 /// Take the operator's answers, and end a lease when anything it stands on
 /// is gone.
 fn watch_tracking(clients: &mut [Client], world: &mut World) {
@@ -1336,7 +1409,13 @@ fn watch_tracking(clients: &mut [Client], world: &mut World) {
                 let missing = world.tracking.loan().and_then(|l| lost(&l.request, world));
                 match missing {
                     Some(reason) => end_tracking(clients, world, reason),
-                    None => grant_tracking(clients, world),
+                    None => {
+                        let turns = world.tracking.loan().is_some_and(|l| l.request.rotator);
+                        if turns {
+                            end_turn(world, "An app has the rotator now");
+                        }
+                        grant_tracking(clients, world);
+                    }
                 }
             }
             Answer::Allow => {}
@@ -1350,6 +1429,7 @@ fn watch_tracking(clients: &mut [Client], world: &mut World) {
     }
     if let Some(text) = world.rotator.as_ref().and_then(Rotator::take_fault) {
         end_tracking(clients, world, &text);
+        end_turn(world, &text);
         broadcast(clients, &SuiteEvent::Fault { text });
     }
     let reason = world.tracking.over(now).or_else(|| {

@@ -41,9 +41,9 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
 - [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss.
 - [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting.
-- [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop.
+- [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop. Progress: a pointing request from a map or roster is shown on the station panel with the angle now and the angle to turn to. The operator turns it once within the limits and can stop it. A satellite is followed under a lease. Open: a real rotator (#7).
 - [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status. Progress: the station reads a serial receiver without a network, reports the clock error, the satellites and what is missing, and gives the locator to apps when the operator turns that on (API 1.18). Coordinates are kept inside on purpose. Open: altitude, and a real receiver (#7).
-- [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled. Progress: the station holds a square until the receiver is ten seconds in another one and 50 m past the edge, and keeps the last one when the fix is lost. Open: use and a record of changes in the apps.
+- [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled. Progress: the station holds a square until the receiver is ten seconds in another one and 50 m past the edge, and keeps the last one when the fix is lost. FathomLogger offers it for the station profile. Open: a record of changes in the apps.
 - [ ] **F031** Compare GPS or broadcast UTC to system time. Offer explicit clock correction with permission prompts, latency warnings and a record of the result.
 
 ## Network audio and gateways
@@ -75,7 +75,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 - [ ] **F048** Keep live decodes, map, local log, confirmation progress, alerts and operating context accessible as one workspace. Support field startup without an account or internet and recover after service outages.
 - [ ] **F049** Route individual service permissions through a single connectivity control. Disable background traffic and refresh source status on reconnect without re-sending observations.
-- [ ] **F050** Choose signed or 0–360 degree azimuth, overlap and stop positions. Test shortest safe turns, impossible targets, elevation clipping and missing feedback.
+- [x] **F050** Choose signed or 0–360 degree azimuth, overlap and stop positions. Test shortest safe turns, impossible targets, elevation clipping and missing feedback. Done with a simulated rotator. A real one is in #7.
 - [ ] **F051** Calibrate serial time delay against known UTC, retain the correction and display uncertainty before any user-approved clock adjustment.
 
 ## Acceptance exercise

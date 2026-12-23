@@ -20,14 +20,19 @@ const QUIET: Duration = Duration::from_millis(TrackingStep::QUIET_MS);
 pub(crate) struct Gate {
     /// The lease in force. Zero is none.
     lease: AtomicU64,
+    /// The pointing request that the operator lets the rotator turn for.
+    turn: AtomicU64,
     /// The transmitter is keyed, or is about to be.
     keyed: AtomicBool,
 }
 
 impl Gate {
-    /// Whether this lease is still in force.
+    /// Whether this lease, or this turn, is still in force.
     pub(crate) fn lent_to(&self, lease: u64) -> bool {
-        lease != 0 && self.lease.load(Ordering::SeqCst) == lease
+        lease != 0
+            && [&self.lease, &self.turn]
+                .iter()
+                .any(|n| n.load(Ordering::SeqCst) == lease)
     }
 
     /// Whether this lease may tune now.
@@ -97,6 +102,17 @@ impl Tracking {
             tuned: false,
             tuning: false,
         });
+    }
+
+    /// A number for a pointing request, from the same row as the leases.
+    pub(crate) fn number(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
+    /// Let the rotator turn for the pointing request `number`. Zero is none.
+    pub(crate) fn turn_for(&self, number: u64) {
+        self.gate.turn.store(number, Ordering::SeqCst);
     }
 
     /// The operator allowed the waiting request.

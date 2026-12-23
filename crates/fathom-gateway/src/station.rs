@@ -295,6 +295,7 @@ mod tests {
             clock: None,
             tracking: None,
             rotator: None,
+            pointing: None,
             setup: None,
             tx_stopped: false,
         };

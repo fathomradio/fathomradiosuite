@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.18`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.19`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -32,6 +32,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.16 | `app_health`, `health` for each client and `setup` in the diagnostics report; see [Station panel](#station-panel) |
 | 1.17 | `tx_stopped` in the diagnostics report; see [Station panel](#station-panel) |
 | 1.18 | `station_grid`, the grid square from a GPS receiver; see [Station grid](#station-grid) |
+| 1.19 | `pointing` in the diagnostics report; see [Pointing requests](#pointing-requests) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`.
 
@@ -111,7 +112,17 @@ From 1.6 an app can ask the station owner to point an antenna with `{"type": "po
 | `long_path` | The azimuth is the long path |
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
 
-The station never moves equipment for a request. It relays the request to every client that announced 1.6 or later, including the sender. A rotator controller run by the station owner decides whether and when to act. Older clients never receive it. A request with an empty `request_id` or `target`, an azimuth or elevation out of range, or a bad or half coordinate gets a `fault` back to the sender and is relayed to no one. `PointRequest::problem` gives the same answer before sending.
+A request by itself never moves equipment. The station relays it to every client that announced 1.6 or later, including the sender. Older clients never receive it. A request with an empty `request_id` or `target`, an azimuth or elevation out of range, or a bad or half coordinate gets a `fault` back to the sender and is relayed to no one. `PointRequest::problem` gives the same answer before sending.
+
+A station with a rotator (`--rotctld`) and a panel also puts the request on the [station panel](#station-panel) for one minute. The panel shows the bearing, where the antenna is, and where it would turn and which way. **Turn** turns it there once. **Ignore** drops the request. While it turns, **Stop** stops it at once. A newer request replaces one that waits, and never a turn.
+
+- The antenna takes the shortest way within `--rotator-limits` and never crosses a stop. With overlap, such as `0-450`, it can go past north. `-180-180` is for a rotator that counts from south.
+- An elevation past the limits is taken to the nearest one allowed. A request without one keeps the elevation.
+- A bearing outside the limits cannot be turned to, and neither can any while the rotator is not answering.
+- The turn ends when the antenna stands still within 3 degrees of where it should be, when the rotator stops answering or refuses, after 3 minutes, and when the operator allows an app to use the rotator. The antenna then stays where it is, and nothing starts it again.
+- While an app has the rotator, or asks for it, a pointing request is only relayed.
+
+`pointing` in the diagnostics report has `id`, `client`, `target`, `azimuth_deg`, `long_path`, `to` (the angles commanded), `turning`, `over`, `note` and `left_ms`. The report for a support request leaves out the target and the angles.
 
 ## Message requests
 
@@ -228,7 +239,7 @@ The lease ends, the antenna stops and the app gets `tracking_end` when:
 
 It never comes back by itself. The app needs a new request and a new answer. One request or lease exists at a time, and an app that connects again gets nothing back, even with the same client id.
 
-`fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease, and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves. A [pointing request](#pointing-requests) still moves nothing.
+`fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease or after **Turn** for a [pointing request](#pointing-requests), and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves.
 
 Without `--panel` nobody can answer, so every request is refused.
 
@@ -387,7 +398,7 @@ cargo run -p fathom-client --example station-watch -- --export --full   # everyt
 
 `fathom-stationd --panel` serves a page at `http://127.0.0.1:7310/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
 
-The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. When an app asks for a [tracking lease](#tracking-lease), the page shows the request with **Allow** and **Refuse**, and **Stop now** while it lasts. 
+The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. When an app asks for a [tracking lease](#tracking-lease), the page shows the request with **Allow** and **Refuse**, and **Stop now** while it lasts. A [pointing request](#pointing-requests) shows **Turn** and **Ignore**, and **Stop** while the antenna turns. 
 
 **Stop transmitting** ends the transmit lease at once, whichever app holds it, and refuses every new one until the operator presses **Let apps transmit again**. That button never keys: the operator has to send again from the app. The button is there only on a station that may transmit. The app hears `ptt_released` with the reason `shutdown`, and a refused request names the operator. The stop is not kept when the station restarts, and neither is any lease.
 
@@ -397,6 +408,7 @@ Nothing else on the page changes the station.
 | --- | --- |
 | `/status.json` | `{"age_ms": 120, "report": {...}}`. `age_ms` is the age of the report, which grows if the station's loop stops |
 | `POST /tracking` | Takes the operator's answer: `{"do": "allow", "lease": 3}`, or `refuse` or `stop`. The browser must say that it comes from this page |
+| `POST /point` | Takes `{"do": "turn", "id": 4}`, or `ignore` or `stop`, from this page only |
 | `POST /transmit` | Takes `{"do": "stop"}` or `{"do": "allow"}`, from this page only |
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 

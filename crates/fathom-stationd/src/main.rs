@@ -524,9 +524,13 @@ fn parse_addr(text: &str) -> Result<SocketAddr, String> {
 /// `0-450,0-90`: azimuth, then elevation.
 fn parse_limits(text: &str) -> Result<RotatorLimits, String> {
     let range = |text: &str, most: f64| {
-        let (low, high) = text.split_once('-')?;
+        // The dash after a digit parts them. Any other is a minus sign.
+        let dash = text
+            .match_indices('-')
+            .find(|(at, _)| text[..*at].ends_with(|c: char| c.is_ascii_digit()))?;
+        let (low, high) = (&text[..dash.0], &text[dash.0 + 1..]);
         let (low, high) = (low.parse::<f64>().ok()?, high.parse::<f64>().ok()?);
-        (low < high && high <= most).then_some((low, high))
+        (low < high && low >= -180.0 && high <= most).then_some((low, high))
     };
     text.split_once(',')
         .and_then(|(azimuth, elevation)| {
@@ -573,7 +577,8 @@ PTT is not sent, and the rigctl t command is not sent.
                        You allow or stop an app that follows a satellite there
   --rotctld ADDR       Use a rotctld that is already running, such as
                        127.0.0.1:4533. It turns only for an app you allow
-  --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90
+  --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90.
+                       -180-180,0-90 for one that counts from south
   --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
                        Main or Sub. Default VFOB. Needs --arm-tx and a
                        rigctld radio. The app never keys
@@ -736,10 +741,16 @@ mod tests {
         let limits = rotator.rotator.unwrap().limits;
         assert_eq!(limits.azimuth_deg, (0.0, 450.0));
         assert_eq!(limits.elevation_deg, (5.0, 90.0));
+        let south = args("--rotctld 127.0.0.1:4533 --rotator-limits -180-180,-5-90").unwrap();
+        let limits = south.rotator.unwrap().limits;
+        assert_eq!(limits.azimuth_deg, (-180.0, 180.0));
+        assert_eq!(limits.elevation_deg, (-5.0, 90.0));
         assert!(args("--rotator-limits 0-360,0-90").is_err());
         for bad in [
             "0-360",
             "360-0,0-90",
+            "-360-0,0-90",
+            "-,0-90",
             "0-999,0-90",
             "a-b,0-90",
             "0-360,NaN-90",

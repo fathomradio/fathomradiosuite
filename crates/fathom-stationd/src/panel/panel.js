@@ -145,6 +145,40 @@ async function post(path, body, problem) {
 for (const what of ["allow", "refuse", "stop"]) $(what).addEventListener("click", () => shown !== null && post("tracking", { do: what, lease: shown }, "tracking-problem"));
 for (const what of ["stop", "allow"]) $(`tx-${what}`).addEventListener("click", () => post("transmit", { do: what }, "tx-problem"));
 
+/** The pointing request on screen. A press answers this one and no other. */
+let asked = null;
+const degrees = (d) => `${Math.round(d)}°`;
+
+function pointing({ pointing: p, rotator: r, clients }) {
+  $("pointing").hidden = !p;
+  if (!p) {
+    asked = null;
+    $("pointing-problem").textContent = "";
+    return;
+  }
+  const fresh = asked !== p.id;
+  if (fresh) $("pointing-problem").textContent = "";
+  asked = p.id;
+  const who = APPS[clients.find((c) => c.client === p.client)?.peer] ?? p.client;
+  const what = p.over ? p.note : p.turning ? `Turning to ${p.target}` : `${who} asks to point the antenna at ${p.target}`;
+  if ($("pointing-what").textContent !== what) $("pointing-what").textContent = what;
+  const way = p.to && r ? p.to.azimuth_deg - r.azimuth_deg : 0;
+  rows($("pointing-list"), [
+    ["Bearing", `${degrees(p.azimuth_deg)}${p.long_path ? ", long path" : ""}`],
+    r && ["Antenna is at", degrees(r.azimuth_deg)],
+    p.to && [p.turning ? "Turning to" : "Would turn to", `${degrees(p.to.azimuth_deg)}, ${degrees(Math.abs(way))} ${way < 0 ? "counterclockwise" : "clockwise"}`],
+    p.to && !p.turning && ["Before you press", "Make sure nobody is near the antenna"],
+    !p.over && p.note && ["Problem", p.note, true],
+    !p.over && !p.turning && ["Waits for", span(p.left_ms)],
+  ]);
+  $("point-turn").hidden = p.over || p.turning;
+  // One that has just replaced another must not take the press meant for it.
+  $("point-turn").disabled = !p.to || fresh;
+  $("point-ignore").hidden = p.over || p.turning;
+  $("point-stop").hidden = !p.turning;
+}
+for (const what of ["turn", "ignore", "stop"]) $(`point-${what}`).addEventListener("click", () => asked !== null && post("point", { do: what, id: asked }, "pointing-problem"));
+
 function rotator({ rotator: r }) {
   $("rotator-box").hidden = !r;
   if (!r) return;
@@ -215,7 +249,7 @@ async function refresh() {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
-    [tracking, radio, transmit, rotator, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radio, transmit, rotator, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);
