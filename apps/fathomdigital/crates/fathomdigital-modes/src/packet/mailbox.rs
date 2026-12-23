@@ -219,10 +219,10 @@ impl Mailbox {
 
     /// Take in a received frame. `call` is this station, SSID included.
     pub fn receive(&mut self, report: &Report, call: &str) -> Option<Change> {
-        let Some(Ok(Aprs::Message(message))) = &report.aprs else {
+        let Some((source, Aprs::Message(message))) = report.said() else {
             return None;
         };
-        let (source, now) = (report.frame.source.to_string(), report.heard_at_ms);
+        let now = report.heard_at_ms;
         match message {
             Message::Text { to, text, id } if same(to, call) => {
                 let known = self.inbox.iter_mut().find(|known| {

@@ -18,6 +18,7 @@ use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
+use fathomdigital_modes::packet::stations::Stations;
 use fathomdigital_modes::packet::{self, describe};
 use fathomdigital_modes::pocsag;
 use fathomdigital_modes::pocsag::{PocsagEncoder, PocsagReceiver, PocsagSpeed, Sent};
@@ -31,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::periods::PeriodReader;
 use crate::recording::{Recorder, Recording};
+use crate::stations::{self, StationNews};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(20);
@@ -166,6 +168,8 @@ pub enum Heard {
         duplicate: bool,
         at_ms: i64,
     },
+    /// What the packet before this changed about a station, object or item.
+    Station(StationNews),
     /// Everything that was read in one period, which may be nothing.
     Period {
         mode: String,
@@ -237,7 +241,7 @@ enum Reader {
     Psk(Box<PskFinder>),
     Rtty(Box<RttyFinder>),
     One(Box<dyn ModeDecoder>),
-    Packet(Box<PacketDemodulator>, packet::Receiver),
+    Packet(Box<PacketDemodulator>, packet::Receiver, Box<Stations>),
     /// The mode, and what to add to this computer's clock.
     Periods(FtMode, i64, PeriodReader),
     Navtex(Box<NavtexReceiver>),
@@ -327,11 +331,15 @@ impl Ear {
                     out.push(Heard::Text { id: 0, text, at_ms });
                 }
             }
-            Reader::Packet(audio, frames) => {
+            Reader::Packet(audio, frames, heard) => {
                 for octets in audio.push(samples, rate)? {
-                    let (text, duplicate) = match frames.frame(0, &octets, at_ms) {
-                        Ok(report) => (describe(&report), report.duplicate),
-                        Err(bad) => (format!("unreadable frame: {}", bad.error), false),
+                    let (text, duplicate, news) = match frames.frame(0, &octets, at_ms) {
+                        Ok(report) => (
+                            describe(&report),
+                            report.duplicate,
+                            stations::news(heard, &report),
+                        ),
+                        Err(bad) => (format!("unreadable frame: {}", bad.error), false, None),
                     };
                     out.push(Heard::Packet {
                         text,
@@ -339,6 +347,7 @@ impl Ear {
                         duplicate,
                         at_ms,
                     });
+                    out.extend(news.map(Heard::Station));
                 }
             }
             Reader::Navtex(navtex) => {
@@ -396,7 +405,7 @@ impl Ear {
                 out.extend(found.into_iter().map(|f| news(f, at_ms, rtty_signal)));
             }
             Reader::One(decoder) => decoder.reset(),
-            Reader::Packet(audio, _) => audio.reset(),
+            Reader::Packet(audio, ..) => audio.reset(),
             Reader::Periods(_, _, periods) => periods.reset(),
             Reader::Navtex(navtex) => {
                 let mut messages = Vec::new();
@@ -522,6 +531,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             Reader::Packet(
                 Box::new(PacketDemodulator::new(speed)),
                 packet::Receiver::new(),
+                Box::default(),
             )
         }
         Reading::Periods {

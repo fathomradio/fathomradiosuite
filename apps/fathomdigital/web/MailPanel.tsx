@@ -7,13 +7,15 @@ import { FIELD } from "./Layer.tsx"
 import { incomingLine, mailPath, MAX_TEXT, outgoingLine, wantsAnswer, whyNotText } from "./mail.ts"
 import { isLocal, type Settings } from "./settings.ts"
 
-export function MailPanel({ backend, view, settings, onSettings }: {
+export function MailPanel({ backend, view, to: first = "", settings, onSettings }: {
   backend: Backend
   view: Mail
+  /** Who a new message is for. */
+  to?: string
   settings: Settings
   onSettings: (change: Partial<Settings>) => void
 }) {
-  const [to, setTo] = useState("")
+  const [to, setTo] = useState(first)
   const [text, setText] = useState("")
   const [addr, setAddr] = useState(settings.tnc)
   const [call, setCall] = useState(settings.mailCall)

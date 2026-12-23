@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "workspaces": [
+    ".foundation/packages/map",
     ".foundation/packages/theme",
     ".foundation/packages/ui",
     ".foundation/packages/waterfall"
@@ -16,6 +17,7 @@
     "build": "vite build --config web/vite.config.ts"
   },
   "dependencies": {
+    "@fathom/map": "*",
     "@fathom/waterfall": "*",
     "@fathom/theme": "*",
     "@fathom/ui": "*",

@@ -3,6 +3,7 @@
 
 import type { Backend, Heard, Macros, Mail, Reading, Sending, Transfers } from "./api.ts"
 import { PERIOD } from "./settings.ts"
+import type { Place, Station } from "./stations.ts"
 
 const SIGNALS = [
   { hz: 820, level: 200, width: 31, text: "CQ CQ CQ de N0CALL N0CALL FN31 pse k\r\n" },
@@ -16,6 +17,25 @@ const PERIODS = [
 ] as const
 
 const WARNING = "TEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT."
+
+/** Made-up places near the middle of FN31. */
+function places(now: number): Extract<Heard, { type: "station" }>[] {
+  const place = (lat: number, lon: number, symbol: string, symbol_name: string, comment: string): Place => ({
+    heard_ms: now, lat, lon, precision_km: 0.009, blurred: false, course_deg: null, speed_knots: null, altitude_m: null, range_km: null, symbol, symbol_name, comment, track: [],
+  })
+  const station = (name: string, ago: number, more: Partial<Station>): Extract<Heard, { type: "station" }> => ({
+    type: "station", key: more.what === "object" ? `object:${name}` : name,
+    station: { name, what: "station", reported_by: null, gateway: null, first_heard_ms: now - 3_600_000, last_heard_ms: now - ago * 60_000, reports: 4, place: null, status: null, weather: null, telemetry: null, ...more },
+  })
+  const nothing = { rain_hour_mm: 0, rain_day_mm: null, rain_since_midnight_mm: 1.5, snow_day_mm: null, sunlight_wm2: null }
+  return [
+    station("K1ABD", 40, { status: "monitoring 144.390", gateway: "K1ABC" }),
+    station("K1ABC-10", 12, { place: { ...place(41.92, -73.4, "/#", "Digipeater", "on the hill"), range_km: 40, altitude_m: 420 }, telemetry: { heard_ms: now, sequence: "005", readings: [{ name: "Battery", value: 13.2, unit: "V" }], switches: [{ name: "Door", label: "open", on: false }] } }),
+    station("FINISH", 6, { what: "object", reported_by: "K1ABC", place: place(41.35, -72.7, "/A", "Aid station", "first aid at the finish") }),
+    station("K1ABD-13", 2, { place: place(41.6, -72.45, "/_", "Weather station", ""), weather: { heard_ms: now, wind_from_deg: 220, wind_ms: 3.1, gust_ms: 6.7, temperature_c: -4.4, humidity_percent: 71, pressure_hpa: 1013.2, ...nothing } }),
+    station("N0CALL-9", 0, { place: { ...place(41.5, -73, "/>", "Car", "on the road"), course_deg: 88, speed_knots: 36, track: [[41.42, -73.3], [41.45, -73.2], [41.49, -73.1]] } }),
+  ]
+}
 
 export function preview(): Backend {
   let hear: (heard: Heard) => void = () => {}
@@ -140,6 +160,7 @@ export function preview(): Backend {
           const [state, repeat] = over ? ["complete" as const, message % 3 === 0] : ["receiving" as const, false]
           hear({ type: "navtex", message, title: `${about} | ${state}${repeat ? " | repeat" : ""}`, text: over ? WARNING : WARNING.split("\n")[0]!, state, repeat, started_ms: began + message * 10_000 })
         }
+        if (reading.kind === "packet" && at === 12) for (const news of places(Date.now())) hear(news)
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
         for (const s of chosen) hear({ type: "text", id: s.id, text: s.text[at % s.text.length]!, at_ms: Date.now() })
       }, 83)

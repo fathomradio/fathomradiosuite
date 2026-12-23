@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { Button } from "@fathom/ui"
+import { Button, cn } from "@fathom/ui"
 
 /** A drawer on the right. The browser keeps the focus inside and closes it on Escape. */
-export function Layer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Layer({ title, wide = false, onClose, children }: { title: string; /** Room for a map. */ wide?: boolean; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -11,7 +11,7 @@ export function Layer({ title, onClose, children }: { title: string; onClose: ()
     <dialog
       ref={dialog}
       aria-label={title}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-[28rem] max-w-full overflow-y-auto border-l border-line bg-panel p-4 text-ink backdrop:bg-black/40"
+      className={cn("fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none max-w-full overflow-y-auto border-l border-line bg-panel p-4 text-ink backdrop:bg-black/40", wide ? "w-[68rem]" : "w-[28rem]")}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
     >

@@ -12,11 +12,13 @@ use std::time::{Duration, Instant};
 
 use fathomdigital_core::store::Store;
 use fathomdigital_modes::packet::mailbox::{Change, Mailbox};
+use fathomdigital_modes::packet::stations::Stations;
 use fathomdigital_modes::packet::{kiss, Frame, Receiver as Frames};
 use fathomdigital_rig::{TncEndpoint, TncKind};
 use serde::{Deserialize, Serialize};
 
 use crate::receive::now_ms;
+use crate::stations::{self, StationNews};
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(100);
@@ -94,9 +96,23 @@ pub fn acknowledge(
 
 /// Listens to a TNC and keeps the mailbox up to date.
 #[derive(Default)]
-pub struct Listener(Frames);
+pub struct Listener {
+    frames: Frames,
+    stations: Stations,
+    news: Vec<StationNews>,
+}
 
 impl Listener {
+    /// Begin a new connection. Half a frame of the last one is dropped.
+    fn restart(&mut self) {
+        self.frames = Frames::default();
+    }
+
+    /// What the frames since the last call said about stations.
+    pub fn take_news(&mut self) -> Vec<StationNews> {
+        std::mem::take(&mut self.news)
+    }
+
     /// Read once, and put what came into the mailbox. The result is one line
     /// for each change, and the mailbox if there was one.
     ///
@@ -125,7 +141,10 @@ impl Listener {
         };
         let now = now_ms();
         let mut changes = Vec::new();
-        let mut reports = self.0.push(&buffer[..read], now);
+        let mut reports = self.frames.push(&buffer[..read], now);
+        for report in reports.iter().flatten() {
+            self.news.extend(stations::news(&mut self.stations, report));
+        }
         // Files are touched only when something can have changed.
         let due = |mailbox: &Mailbox| !mailbox.clone().expire(now).is_empty();
         if reports.is_empty() && !due(&store.read()?) {
@@ -201,13 +220,19 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Use the mailbox in `store` and pass each change to `show`.
+    /// Use the mailbox in `store` and pass each change to `show`, and what
+    /// the TNC hears of stations to `heard`.
     #[must_use]
-    pub fn start(store: Store<Mailbox>, show: impl FnMut(View) + Send + 'static) -> Self {
+    pub fn start(
+        store: Store<Mailbox>,
+        show: impl FnMut(View) + Send + 'static,
+        heard: impl FnMut(StationNews) + Send + 'static,
+    ) -> Self {
         let (to, jobs) = channel();
         let desk = Desk {
             store,
             show,
+            heard,
             shown: None,
             wanted: None,
             stream: None,
@@ -242,16 +267,17 @@ impl Drop for Worker {
     }
 }
 
-struct Desk<S> {
+struct Desk<S, H> {
     store: Store<Mailbox>,
     show: S,
+    heard: H,
     shown: Option<View>,
     wanted: Option<(SocketAddr, String)>,
     stream: Option<TcpStream>,
     problem: Option<String>,
 }
 
-impl<S: FnMut(View)> Desk<S> {
+impl<S: FnMut(View), H: FnMut(StationNews)> Desk<S, H> {
     fn run(mut self, jobs: &Receiver<Job>) {
         let mut ear = Listener::default();
         let (mut retry, mut reread) = (Instant::now(), Instant::now());
@@ -283,13 +309,15 @@ impl<S: FnMut(View)> Desk<S> {
                         retry = Instant::now() + RETRY;
                     }
                 }
+                ear.take_news().into_iter().for_each(&mut self.heard);
             } else if let Some((addr, _)) = self.wanted.as_ref().filter(|_| Instant::now() >= retry)
             {
                 match connect(*addr) {
                     Ok(stream) => (self.stream, self.problem) = (Some(stream), None),
                     Err(why) => self.problem = Some(why),
                 }
-                (ear, look) = (Listener::default(), true);
+                ear.restart();
+                look = true;
                 retry = Instant::now() + RETRY;
             }
             if look || Instant::now() >= reread {
@@ -410,9 +438,16 @@ mod tests {
         let store = || Store::new(Some(folder.0.join("mail.json")), "").unwrap();
         let tnc = TcpListener::bind("127.0.0.1:0").unwrap();
         let (tell, views) = channel();
-        let worker = Worker::start(store(), move |view| {
-            let _ = tell.send(view);
-        });
+        let (tell_station, stations) = channel();
+        let worker = Worker::start(
+            store(),
+            move |view| {
+                let _ = tell.send(view);
+            },
+            move |news| {
+                let _ = tell_station.send(news);
+            },
+        );
         worker
             .ask(Ask::Queue {
                 to: "N0CALL-7".into(),
@@ -462,6 +497,17 @@ mod tests {
             })
             .unwrap();
         assert_eq!(heard(&mut radio), [":N0CALL-7 :ack42"]);
+
+        // Positions are heard on the way, and never answered.
+        say(&mut radio, "K1ABC", "!4130.00N/07300.00W>on the road");
+        let news = loop {
+            let news = stations.recv_timeout(Duration::from_secs(10)).unwrap();
+            if news.key == "K1ABC" {
+                break news;
+            }
+        };
+        assert_eq!(news.map_notice().unwrap().lat, Some(41.5));
+        assert!(heard(&mut radio).is_empty());
 
         // What another program adds shows up too.
         store().change(|m| m.queue("N0CALL-9", "later")).unwrap();

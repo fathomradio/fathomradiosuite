@@ -1,5 +1,5 @@
-//! Gives the FT8 and FT4 messages read here to the station of this computer,
-//! which passes them to the logger. Off unless the operator turns it on.
+//! Gives the FT8 and FT4 messages and the packet positions read here to the
+//! station of this computer, which passes them to the logger and the map. Off unless the operator turns it on.
 //!
 //! It only tells. It never tunes, asks for the lease or keys, and messages
 //! read while no station was there are not sent later.
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use fathom_client::{
     ApiVersion, DecodeNotice, DecoderState, Identity, Session, StationLink, SuiteEvent, SuitePeer,
 };
-use fathom_ipc::{new_event_id, wsjtx};
+use fathom_ipc::{new_event_id, wsjtx, MapNotice};
 use fathomdigital_modes::ft::FtMode;
 
 use crate::receive::{now_ms, Heard, Message};
@@ -31,6 +31,7 @@ enum News {
         start_ms: i64,
         messages: Vec<Message>,
     },
+    Place(Box<MapNotice>),
 }
 
 /// Shares until it is dropped.
@@ -56,6 +57,10 @@ impl Sharer {
     pub fn hear(&self, heard: &Heard) {
         let news = match heard {
             Heard::Dial { hz } => News::Dial(*hz),
+            Heard::Station(news) => match news.map_notice() {
+                Some(notice) => News::Place(Box::new(notice)),
+                None => return,
+            },
             Heard::Period {
                 mode,
                 start_ms,
@@ -207,6 +212,12 @@ fn run(addr: SocketAddr, news: &Receiver<News>, mut say: impl FnMut(Option<Strin
                 events.extend(decodes);
                 lost = events.iter().any(|event| live.send(event).is_err());
             }
+            Some(News::Place(observation)) if !lost => {
+                let observation = *observation;
+                lost = live
+                    .send(&SuiteEvent::MapObservation { observation })
+                    .is_err();
+            }
             _ => {}
         }
         if lost {
@@ -246,6 +257,10 @@ mod tests {
     use fathom_rig::rigctld::fake::FakeRigctld;
     use fathom_rig::{Backend, RigOptions};
     use fathom_stationd::{start, Config};
+    use fathomdigital_modes::packet::stations::Stations;
+    use fathomdigital_modes::packet::{Frame, Receiver};
+
+    use crate::stations::news;
 
     fn period(start_ms: i64, texts: &[&str]) -> Heard {
         let message = |(id, text): (usize, &&str)| Message {
@@ -331,6 +346,29 @@ mod tests {
             (first.mode.as_str(), first.program.as_str()),
             ("FT8", "fathomdigital")
         );
+        // A position goes to the map, once.
+        let frame = Frame::ui("K1ABC", "APZ001", &[], b"!4130.00N/07300.00W>").unwrap();
+        let (mut frames, mut stations) = (Receiver::new(), Stations::new());
+        for _ in 0..2 {
+            let report = frames.frame(0, &frame.encode(), now_ms()).unwrap();
+            thread::sleep(Duration::from_millis(5));
+            sharer.hear(&Heard::Station(news(&mut stations, &report).unwrap()));
+        }
+        let mut places = Vec::new();
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end {
+            if let Some(SuiteEvent::MapObservation { observation }) =
+                logger.recv_timeout(POLL).unwrap()
+            {
+                places.push(observation);
+            }
+        }
+        assert_eq!(places.len(), 1);
+        assert_eq!(
+            (places[0].label.as_str(), places[0].lat),
+            ("K1ABC", Some(41.5))
+        );
+
         // The radio was only read.
         assert!(!fake
             .state()

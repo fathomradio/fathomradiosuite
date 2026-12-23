@@ -13,6 +13,8 @@ import { FIELD, Layer } from "./Layer.tsx"
 import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
+import { hearStation, homeOf, NONE, type Stations } from "./stations.ts"
+import { StationsPanel } from "./StationsPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 
@@ -37,7 +39,10 @@ export function App({ backend }: { backend: Backend }) {
   const [problem, setProblem] = useState<string | null>(null)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
-  const [open, setOpen] = useState<"files" | "mail" | "settings" | null>(null)
+  const [open, setOpen] = useState<"files" | "mail" | "stations" | "settings" | null>(null)
+  const [stations, setStations] = useState<Stations>(NONE)
+  const [mailTo, setMailTo] = useState("")
+  const [grid, setGrid] = useState<string>()
   const [hover, setHover] = useState<number | null>(null)
   const [pinned, setPinned] = useState<number | null>(null)
   /** A recording being played in place of the usual source. */
@@ -83,6 +88,7 @@ export function App({ backend }: { backend: Backend }) {
         if (gone) return
         if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
+        if (heard.type === "station") return setStations((all) => hearStation(all, heard))
         if (heard.type === "recording") return setRecording(heard.seconds)
         if (heard.type === "recorded") {
           setRecording(null)
@@ -282,7 +288,15 @@ export function App({ backend }: { backend: Backend }) {
           </span>
         )}
         <span className="ml-auto font-mono text-sm">{utcTime(now)} UTC</span>
-        <Button size="sm" variant="ghost" onClick={() => setOpen("mail")}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
+        <Button size="sm" variant="ghost" onClick={() => {
+          // The grid is kept with the messages to send.
+          backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
+          setOpen("stations")
+        }}>Stations{stations.size ? ` (${stations.size})` : ""}</Button>
+        <Button size="sm" variant="ghost" onClick={() => {
+          setMailTo("")
+          setOpen("mail")
+        }}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
           Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
         </Button>
@@ -319,7 +333,18 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {open === "mail" && (
         <Layer title="Mail" onClose={() => setOpen(null)}>
-          <MailPanel backend={backend} view={mail} settings={settings} onSettings={change} />
+          <MailPanel backend={backend} view={mail} to={mailTo} settings={settings} onSettings={change} />
+        </Layer>
+      )}
+      {open === "stations" && (
+        <Layer title="Packet stations" wide onClose={() => setOpen(null)}>
+          <StationsPanel
+            stations={stations} home={homeOf(grid)} settings={settings} onSettings={change} onClear={() => setStations(NONE)}
+            onMessage={(call) => {
+              setMailTo(call)
+              setOpen("mail")
+            }}
+          />
         </Layer>
       )}
       {open === "settings" && (
@@ -577,7 +602,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         </select>
       </label>
       <label className={row}>
-        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages to the station, for the logger</span>
+        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages and packet positions to the station, for the logger and the map</span>
       </label>
       <label className={row}>Longest recording
         <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>

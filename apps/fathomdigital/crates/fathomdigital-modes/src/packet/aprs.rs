@@ -1,15 +1,20 @@
 //! APRS information fields, from the "APRS Protocol Reference", version
-//! 1.0.1 (APRS Working Group, 2000).
+//! 1.0.1 (APRS Working Group, 2000), and what has changed since from version
+//! 1.2 draft c (November 2024).
 //!
 //! The first byte of the information field is the data type. This module
 //! reads positions (uncompressed, with position ambiguity, and compressed),
 //! status reports and messages, including acknowledgements and rejections.
 //! Mic-E positions are decoded by [`parse_frame`], which also reads the
-//! destination address that carries their latitude. Objects, items, raw NMEA and third-party traffic are recognised and
-//! reported as not yet decoded, so the station still appears in a list
-//! without a position.
+//! destination address that carries their latitude. Objects, items, weather
+//! and telemetry are read too, and a packet that a gateway passed on is
+//! opened. What stands after a position is read by [`super::extra`]. Raw
+//! NMEA and raw weather instruments are recognised and reported as not
+//! decoded, so the station still appears in a list without a position.
 
 use std::fmt;
+
+use super::extra::{self, Extra, Telemetry, Weather};
 
 /// Why an information field could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,9 +53,23 @@ pub enum Aprs {
         position: Position,
         /// Standard or custom Mic-E message, such as `En Route`.
         status: &'static str,
-        speed_knots: u16,
-        /// `None` when the sender reports no course.
-        course_deg: Option<u16>,
+    },
+    /// Something a station reports on behalf of, such as a storm or a runner.
+    Object(Object),
+    /// The same for a thing that stays where it is, without a timestamp.
+    Item(Object),
+    /// Weather from a station that gives its position in another report.
+    Weather {
+        /// Month, day, hour and minute, as sent.
+        time: String,
+        weather: Weather,
+    },
+    Telemetry(Telemetry),
+    /// A packet from another network that a gateway passed on.
+    ThirdParty {
+        /// Who sent it first, which is not the station that was heard.
+        source: String,
+        report: Box<Aprs>,
     },
     /// A known data type this module does not decode yet.
     NotDecoded {
@@ -60,6 +79,28 @@ pub enum Aprs {
     Other {
         data_type: char,
     },
+}
+
+/// An object or an item: a named thing at a position.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Object {
+    pub name: String,
+    /// `false` when the report takes the object off the map.
+    pub live: bool,
+    pub position: Position,
+}
+
+impl Aprs {
+    /// The position in the report, whatever kind it is.
+    #[must_use]
+    pub fn position(&self) -> Option<&Position> {
+        match self {
+            Self::Position(p) | Self::MicE { position: p, .. } => Some(p),
+            Self::Object(o) | Self::Item(o) => Some(&o.position),
+            Self::ThirdParty { report, .. } => report.position(),
+            _ => None,
+        }
+    }
 }
 
 /// A reported position. Coordinates are degrees, north and east positive.
@@ -79,7 +120,18 @@ pub struct Position {
     pub messaging: bool,
     /// The raw timestamp, such as `171944z`, when the report had one.
     pub timestamp: Option<String>,
+    /// What the sender wrote, without what is in `extra`.
     pub comment: String,
+    pub extra: Extra,
+}
+
+impl Position {
+    /// `false` for the position a station sends when it does not know where
+    /// it is: 0, 0 with the symbol for "ambiguous".
+    #[must_use]
+    pub fn is_known(&self) -> bool {
+        self.symbol != ('\\', '.') || self.lat.abs() > 0.01 || self.lon.abs() > 0.01
+    }
 }
 
 /// An APRS message, acknowledgement or rejection.
@@ -113,6 +165,9 @@ pub fn parse(info: &[u8]) -> Result<Aprs, AprsError> {
     let data_type = char::from(info[0]);
     let rest = &text[1..];
     Ok(match data_type {
+        '!' if rest.starts_with('!') => Aprs::NotDecoded {
+            kind: "raw weather",
+        },
         '!' | '=' => Aprs::Position(position(rest, None, data_type == '=')?),
         '/' | '@' => {
             let stamp = rest.get(..7).ok_or(AprsError::Truncated)?;
@@ -137,12 +192,24 @@ pub fn parse(info: &[u8]) -> Result<Aprs, AprsError> {
         }
         ':' => Aprs::Message(message(rest)?),
         '`' | '\'' => Aprs::NotDecoded { kind: "Mic-E" },
-        ';' => Aprs::NotDecoded { kind: "object" },
-        ')' => Aprs::NotDecoded { kind: "item" },
-        '$' => Aprs::NotDecoded { kind: "raw NMEA" },
-        '}' => Aprs::NotDecoded {
-            kind: "third-party",
+        ';' => object(rest)?,
+        ')' => item(rest)?,
+        '_' => {
+            let (time, weather) =
+                extra::positionless(rest).ok_or(AprsError::Malformed("weather report"))?;
+            Aprs::Weather { time, weather }
+        }
+        'T' if rest.starts_with('#') => {
+            Aprs::Telemetry(extra::telemetry(rest).ok_or(AprsError::Malformed("telemetry"))?)
+        }
+        '$' if rest.starts_with("ULTW") => Aprs::NotDecoded {
+            kind: "raw weather",
         },
+        '$' => Aprs::NotDecoded { kind: "raw NMEA" },
+        '#' | '*' => Aprs::NotDecoded {
+            kind: "raw weather",
+        },
+        '}' => third_party(rest)?,
         other => Aprs::Other { data_type: other },
     })
 }
@@ -154,6 +221,77 @@ pub fn parse_frame(dest: &str, info: &[u8]) -> Result<Aprs, AprsError> {
         Some(b'`' | b'\'') if info.is_ascii() => mic_e(dest, info),
         _ => parse(info),
     }
+}
+
+/// Nine characters of name, `*` or `_` for removed, a timestamp and a
+/// position (chapter 11). Some reports leave the timestamp out.
+fn object(s: &str) -> Result<Aprs, AprsError> {
+    if s.len() < 10 {
+        return Err(AprsError::Truncated);
+    }
+    let live = match s.as_bytes()[9] {
+        b'*' => true,
+        b'_' => false,
+        _ => return Err(AprsError::Malformed("object")),
+    };
+    let rest = &s[10..];
+    let stamp = rest.get(..7).filter(|t| valid_timestamp(t));
+    let at = if stamp.is_some() { 7 } else { 0 };
+    named(&s[..9], live, &rest[at..], stamp.map(Into::into)).map(Aprs::Object)
+}
+
+/// Three to nine characters of name, `!` or `_` for removed and a position.
+fn item(s: &str) -> Result<Aprs, AprsError> {
+    let end = s
+        .bytes()
+        .position(|b| matches!(b, b'!' | b'_'))
+        .ok_or(AprsError::Truncated)?;
+    if !(3..=9).contains(&end) {
+        return Err(AprsError::Malformed("item name"));
+    }
+    named(&s[..end], s.as_bytes()[end] == b'!', &s[end + 1..], None).map(Aprs::Item)
+}
+
+fn named(
+    name: &str,
+    live: bool,
+    rest: &str,
+    timestamp: Option<String>,
+) -> Result<Object, AprsError> {
+    let name = name.trim_end();
+    if name.is_empty() || !name.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+        return Err(AprsError::Malformed("name"));
+    }
+    Ok(Object {
+        name: name.into(),
+        live,
+        position: position(rest, timestamp, false)?,
+    })
+}
+
+/// `SOURCE>DEST,NETWORK,GATEWAY*:` and the packet as it was (chapter 17).
+fn third_party(s: &str) -> Result<Aprs, AprsError> {
+    let bad = AprsError::Malformed("third-party header");
+    let (header, info) = s.split_once(':').ok_or(bad.clone())?;
+    let (source, path) = header.split_once('>').ok_or(bad.clone())?;
+    let printable = |s: &str| s.bytes().all(|b| (b'!'..=b'~').contains(&b));
+    if !(1..=9).contains(&source.len()) || !printable(source) || !printable(path) {
+        return Err(bad);
+    }
+    let dest = path.split(',').next().unwrap_or_default();
+    let dest = dest.split('-').next().unwrap_or_default();
+    let report = if info.starts_with('}') {
+        // Passed on twice. One level is what the reference describes.
+        Aprs::NotDecoded {
+            kind: "third-party",
+        }
+    } else {
+        parse_frame(dest, info.as_bytes())?
+    };
+    Ok(Aprs::ThirdParty {
+        source: source.into(),
+        report: Box::new(report),
+    })
 }
 
 const STANDARD_MESSAGES: [&str; 8] = [
@@ -270,22 +408,29 @@ fn mic_e(dest: &str, info: &[u8]) -> Result<Aprs, AprsError> {
         _ => STANDARD_MESSAGES[bits],
     };
     let resolution_min = [0.01, 0.1, 1.0, 10.0, 60.0][usize::from(ambiguity)];
-    Ok(Aprs::MicE {
-        position: Position {
-            lat,
-            lon,
-            symbol: (char::from(info[8]), char::from(info[7])),
-            precision_m: resolution_min * METRES_PER_MINUTE / 2.0,
-            ambiguity,
-            compressed: false,
-            messaging: false,
-            timestamp: None,
-            comment: String::from_utf8_lossy(&info[9..]).into_owned(),
-        },
-        status,
-        speed_knots: speed,
+    let mut comment = String::from_utf8_lossy(&info[9..]).into_owned();
+    let mut extra = Extra {
         course_deg: (1..=360).contains(&course).then_some(course),
-    })
+        speed_knots: Some(f64::from(speed)),
+        altitude_m: extra::mic_e_altitude(&mut comment),
+        ..Extra::default()
+    };
+    let mut position = Position {
+        lat,
+        lon,
+        symbol: (char::from(info[8]), char::from(info[7])),
+        precision_m: resolution_min * METRES_PER_MINUTE / 2.0,
+        ambiguity,
+        compressed: false,
+        messaging: false,
+        timestamp: None,
+        comment: String::new(),
+        extra: Extra::default(),
+    };
+    extra::comment(&mut comment, &mut position, &mut extra);
+    position.comment = comment;
+    position.extra = extra;
+    Ok(Aprs::MicE { position, status })
 }
 
 /// `DDHHMMz`, `DDHHMM/` or `HHMMSSh`.
@@ -319,7 +464,7 @@ fn uncompressed(
     let lat = degrees(lat_text, 2, ambiguity, b'N', b'S', 90.0)?;
     let lon = degrees(&s[9..18], 3, ambiguity, b'E', b'W', 180.0)?;
     let resolution_min = [0.01, 0.1, 1.0, 10.0, 60.0][usize::from(ambiguity)];
-    Ok(Position {
+    let mut position = Position {
         lat,
         lon,
         symbol: (char::from(b[8]), char::from(b[18])),
@@ -329,7 +474,10 @@ fn uncompressed(
         messaging,
         timestamp,
         comment: s[19..].into(),
-    })
+        extra: Extra::default(),
+    };
+    extra::read(&mut position, None);
+    Ok(position)
 }
 
 /// Count blanked digits, which must be the rightmost ones of `DDMM.hh`.
@@ -415,7 +563,7 @@ fn compressed(s: &str, timestamp: Option<String>, messaging: bool) -> Result<Pos
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(AprsError::Malformed("compressed position"));
     }
-    Ok(Position {
+    let mut position = Position {
         lat,
         lon,
         symbol: (char::from(table), char::from(b[9])),
@@ -426,7 +574,10 @@ fn compressed(s: &str, timestamp: Option<String>, messaging: bool) -> Result<Pos
         messaging,
         timestamp,
         comment: s[13..].into(),
-    })
+        extra: Extra::default(),
+    };
+    extra::read(&mut position, Some([b[10], b[11], b[12]]));
+    Ok(position)
 }
 
 fn base91(digits: &[u8]) -> Option<u32> {
@@ -645,10 +796,17 @@ mod tests {
     fn other_data_types_are_named_not_guessed() {
         assert_eq!(parse(b"`abc").unwrap(), Aprs::NotDecoded { kind: "Mic-E" });
         assert_eq!(
-            parse_frame("APZ001", b";OBJ").unwrap(),
-            Aprs::NotDecoded { kind: "object" }
+            parse(b"$GPRMC,").unwrap(),
+            Aprs::NotDecoded { kind: "raw NMEA" }
         );
-        assert_eq!(parse(b";OBJ").unwrap(), Aprs::NotDecoded { kind: "object" });
+        for raw in ["!!006B0058", "#50B7500820082", "$ULTW0031", "*7007600"] {
+            assert_eq!(
+                parse(raw.as_bytes()).unwrap(),
+                Aprs::NotDecoded {
+                    kind: "raw weather"
+                }
+            );
+        }
         assert_eq!(parse(b"Tx").unwrap(), Aprs::Other { data_type: 'T' });
         assert_eq!(parse(b""), Err(AprsError::NotText));
         assert_eq!(parse(&[b'>', 0xC3]), Err(AprsError::NotText));
@@ -660,8 +818,6 @@ mod tests {
         let Aprs::MicE {
             position: p,
             status,
-            speed_knots,
-            course_deg,
         } = parse_frame("TQ3T5P", b"`dIgoZb>/mobile").unwrap()
         else {
             panic!()
@@ -669,8 +825,8 @@ mod tests {
         assert!((p.lat - 41.575).abs() < 1e-9);
         assert!((p.lon + 72.7625).abs() < 1e-9);
         assert_eq!(
-            (status, speed_knots, course_deg),
-            ("En Route", 36, Some(270))
+            (status, p.extra.speed_knots, p.extra.course_deg),
+            ("En Route", Some(36.0), Some(270))
         );
         assert_eq!(p.symbol, ('/', '>'));
         assert_eq!(p.comment, "mobile");
@@ -682,15 +838,13 @@ mod tests {
         let Aprs::MicE {
             position: p,
             status,
-            course_deg,
-            ..
         } = parse_frame("3351P0", b"`O(\x1c\x1c\x1c\x1c>/").unwrap()
         else {
             panic!()
         };
         assert!((p.lat + 33.85).abs() < 1e-9);
         assert!((p.lon - 151.2).abs() < 1e-9);
-        assert_eq!((status, course_deg), ("Emergency", None));
+        assert_eq!((status, p.extra.course_deg), ("Emergency", None));
         // Custom bits, and a mix of custom and standard.
         let status = |dest| match parse_frame(dest, b"`dIg\x1c\x1c\x1c>/").unwrap() {
             Aprs::MicE { status, .. } => status,

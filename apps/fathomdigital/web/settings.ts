@@ -2,6 +2,7 @@
 
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
+import { AGES_MIN, type Units } from "./stations.ts"
 
 export type Settings = {
   source: "device" | "stream" | "test"
@@ -38,7 +39,7 @@ export type Settings = {
   stepHz: number
   /** Longest recording, in minutes. */
   recordMin: number
-  /** Give FT8 and FT4 messages to the station, which passes them to the logger. */
+  /** Give FT8 and FT4 messages and packet positions to the station, which passes them to the logger and the map. */
   share: boolean
   /** Clicks on the waterfall do not move the chosen place. */
   locked: boolean
@@ -50,6 +51,10 @@ export type Settings = {
   mail: boolean
   mailCall: string
   mailPath: string
+  /** The station map: how long ago heard, in minutes or 0 for all, and how it looks. */
+  mapMinutes: number
+  mapProjection: string
+  units: Units
 }
 
 export const DEFAULTS: Settings = {
@@ -58,6 +63,7 @@ export const DEFAULTS: Settings = {
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
   recordMin: 60, share: false, locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
+  mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
 
 /** The modes the receiver has, by family. */
@@ -118,8 +124,8 @@ export function parseSettings(raw: string | null): Settings {
     const read: unknown = JSON.parse(raw ?? "{}")
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
-  const text = (key: "theme" | "palette" | "mailCall" | "mailPath", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
-  const among = (key: "speed" | "floorDb" | "spanDb" | "guideS" | "stepHz", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
+  const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
+  const among = (key: "speed" | "floorDb" | "spanDb" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
   const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   return {
     source: v.source === "stream" || v.source === "test" ? v.source : "device",
@@ -152,6 +158,9 @@ export function parseSettings(raw: string | null): Settings {
     mail: v.mail === true,
     mailCall: text("mailCall", ""),
     mailPath: text("mailPath", DEFAULTS.mailPath),
+    mapMinutes: among("mapMinutes", AGES_MIN),
+    mapProjection: text("mapProjection", DEFAULTS.mapProjection),
+    units: v.units === "imperial" ? "imperial" : "metric",
   }
 }
 

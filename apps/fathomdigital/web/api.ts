@@ -1,6 +1,8 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { Station } from "./stations.ts"
+
 export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" } | { kind: "file"; path: string }
 
 export type Reading =
@@ -27,6 +29,8 @@ export type Heard =
   | { type: "text"; id: number; text: string; at_ms: number }
   | { type: "lost"; id: number }
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
+  /** What the packet before it changed. No station: it was taken down. */
+  | { type: "station"; key: string; station: Station | null }
   | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean }
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }

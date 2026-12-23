@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Clean-room MIT
 
@@ -259,7 +259,7 @@ cargo run -p fathomdigital-cli -- split off
 
 ### Packet monitor
 
-`packet` reads KISS frames, or packet audio at 1200 or 300 baud, and prints the AX.25 header and APRS report of each, including Mic-E positions. It never writes to the TNC and opens no radio, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
+`packet` reads KISS frames, or packet audio at 1200 or 300 baud, and prints the AX.25 header and APRS report of each: positions, Mic-E, objects, items, weather, telemetry, status and messages. It never writes to the TNC and opens no radio, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
 
 ```bash
 cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/data/aprs-sample.kiss
@@ -290,9 +290,11 @@ Add `--detail` for a second line under each frame with the time in UTC, the modu
 
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 
-Add `--publish` to send each APRS position, including Mic-E, to `fathom-stationd` (default `127.0.0.1:7311`) as a station API 1.3 `map_observation` on the `aprs` layer, for FathomMap. Each station is one map item, keyed by its source address, so a new beacon replaces the last. Duplicates, status reports and messages are not sent. With no station running, the monitor says so and carries on. Publishing goes to the station only; nothing is ever written to the TNC.
+Add `--publish` to send each APRS position, including those of Mic-E, objects and items, to `fathom-stationd` (default `127.0.0.1:7311`) as a station API 1.3 `map_observation` on the `aprs` layer, for FathomMap. Each station is one map item, keyed by its source address, so a new beacon replaces the last. An object is labelled with the station that reported it. Duplicates, status reports, messages and objects that were taken down are not sent. With no station running, the monitor says so and carries on. Publishing goes to the station only; nothing is ever written to the TNC.
 
 ### Packet mail
+
+In the desktop window, choose **Packet 1200** or **Packet 300** under **Mode**, or turn on **Listen for messages** under **Mail** to hear with a KISS TNC. **Stations** shows who was heard on an offline map and in a list: range and bearing from your grid, track, speed, altitude, weather, telemetry, and who reported an object. The list is kept until the program ends. **Message** only opens a new message. Nothing here sends or asks anyone. Map coastlines are coarse, so look at the range and bearing when two places are close. With **Give FT8 and FT4 messages and packet positions to the station** on, positions also reach the suite's shared map.
 
 `mail` keeps APRS messages in a local inbox and outbox. Queueing, listing and listening work offline and send nothing.
 

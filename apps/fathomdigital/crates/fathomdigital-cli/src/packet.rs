@@ -9,12 +9,14 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use fathom_ipc::{MapNotice, Session, StationLink, SuiteEvent};
+use fathom_ipc::{Session, StationLink, SuiteEvent};
 use fathomdigital_core::SampleRate;
 use fathomdigital_modes::packet::audio::{PacketDemodulator, PacketSpeed};
-use fathomdigital_modes::packet::{describe, Aprs, Receiver, Report, Unreadable};
+use fathomdigital_modes::packet::stations::Stations;
+use fathomdigital_modes::packet::{describe, Receiver, Report, Unreadable};
 use fathomdigital_modes::packet_speed;
 use fathomdigital_rig::{default_kiss, station, TncEndpoint, TncKind};
+use fathomdigital_server::stations;
 
 use crate::keyboard::read_wav;
 use crate::listen::{hear_args, Listener};
@@ -25,6 +27,7 @@ pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss|FILE.wav [--baud 
 #[derive(Default)]
 struct Publisher {
     session: Option<Session>,
+    stations: Stations,
     sent: u64,
 }
 
@@ -36,7 +39,7 @@ impl Publisher {
                     .map_err(io_err)?;
                 Ok(Self {
                     session: Some(session),
-                    sent: 0,
+                    ..Self::default()
                 })
             }
             StationLink::Standalone { reason } => {
@@ -61,7 +64,8 @@ impl Publisher {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let Some(observation) = map_notice(report) else {
+        let news = stations::news(&mut self.stations, report);
+        let Some(observation) = news.and_then(|news| news.map_notice()) else {
             return;
         };
         if session
@@ -74,35 +78,6 @@ impl Publisher {
             self.session = None;
         }
     }
-}
-
-/// The map observation for a position report, or `None` for anything else
-/// and for duplicates. Each station is one map item: the ID is its source
-/// address, so a new beacon replaces the last one.
-pub fn map_notice(report: &Report) -> Option<MapNotice> {
-    if report.duplicate {
-        return None;
-    }
-    let p = match report.aprs.as_ref()?.as_ref().ok()? {
-        Aprs::Position(p) | Aprs::MicE { position: p, .. } => p,
-        _ => return None,
-    };
-    let source = report.frame.source.to_string();
-    Some(MapNotice {
-        event_id: format!("aprs:{source}"),
-        layer: "aprs".into(),
-        label: source,
-        utc_ms: (report.heard_at_ms > 0).then_some(report.heard_at_ms),
-        lat: Some(p.lat),
-        lon: Some(p.lon),
-        precision_km: Some(p.precision_m / 1000.0),
-        locator: String::new(),
-        freq_hz: None,
-        predicted: false,
-        footprint_km: None,
-        path: Vec::new(),
-        source: "fathomdigital".into(),
-    })
 }
 
 /// Split off a trailing `--publish [ADDR]`.

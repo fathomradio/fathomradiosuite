@@ -15,7 +15,7 @@ use fathomdigital_files::{Ask, Worker};
 use fathomdigital_modes::ft::exchange::{Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
-use fathomdigital_server::receive::{Reading, Receiver, Source};
+use fathomdigital_server::receive::{Heard, Reading, Receiver, Source};
 use fathomdigital_server::share::Sharer;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -276,9 +276,24 @@ fn main() {
             let handle = app.handle().clone();
             // The same file as `fathomdigital mail`.
             let desk = Store::new(None, "mail.json").map(|store| {
-                mail::Worker::start(store, move |view| {
-                    let _ = handle.emit("mail", view);
-                })
+                let window = app.handle().clone();
+                mail::Worker::start(
+                    store,
+                    move |view| {
+                        let _ = handle.emit("mail", view);
+                    },
+                    move |news| {
+                        let heard = Heard::Station(news);
+                        let sharing = window.state::<Sharing>();
+                        let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
+                        if let Some(sharer) = &*sharer {
+                            sharer.hear(&heard);
+                        }
+                        drop(sharer);
+                        // The same news whether a TNC or a sound device heard it.
+                        let _ = window.emit("heard", heard);
+                    },
+                )
             });
             app.manage(Mail(Mutex::new(desk)));
             Ok(())

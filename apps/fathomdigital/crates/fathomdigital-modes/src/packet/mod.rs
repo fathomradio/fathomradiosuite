@@ -7,7 +7,7 @@
 //! - AX.25: "AX.25 Link Access Protocol for Amateur Packet Radio", version
 //!   2.2, TAPR, 1998.
 //! - APRS: "APRS Protocol Reference", version 1.0.1, APRS Working Group,
-//!   2000.
+//!   2000, and version 1.2 draft c, 2024.
 //!
 //! Nothing here sends. There is no encoder on the receive path, no
 //! digipeating and no gating. [`mailbox`] keeps messages and builds the frame
@@ -19,15 +19,20 @@ pub mod aprs;
 pub mod audio;
 pub mod ax25;
 mod describe;
+mod extra;
 pub mod kiss;
 pub mod mailbox;
+pub mod stations;
+mod symbols;
 
 use std::collections::VecDeque;
 
-pub use aprs::{parse_frame, Aprs, AprsError, Message, Position};
+pub use aprs::{parse_frame, Aprs, AprsError, Message, Object, Position};
 pub use ax25::{Address, Ax25Error, Frame, Kind};
 pub use describe::describe;
+pub use extra::{Extra, Reading, Switch, Telemetry, TelemetryNames, Weather};
 pub use kiss::{KissDecoder, KissFrame};
+pub use symbols::symbol_name;
 
 /// A digipeated copy of a packet inside this window is a duplicate, as the
 /// APRS reference recommends for duplicate checking.
@@ -46,6 +51,18 @@ pub struct Report {
     /// The same source, destination and information were heard within
     /// [`DUPLICATE_WINDOW_MS`], typically through another digipeater.
     pub duplicate: bool,
+}
+
+impl Report {
+    /// Who said it and what, with a packet that a gateway passed on opened:
+    /// then it is the first sender, not the gateway that was heard.
+    #[must_use]
+    pub fn said(&self) -> Option<(String, &Aprs)> {
+        match self.aprs.as_ref()?.as_ref().ok()? {
+            Aprs::ThirdParty { source, report } => Some((source.clone(), report)),
+            aprs => Some((self.frame.source.to_string(), aprs)),
+        }
+    }
 }
 
 /// Why a KISS data frame produced no report.
