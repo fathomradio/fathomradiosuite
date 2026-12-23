@@ -269,6 +269,18 @@ fn native_cat_confirms_dial_changes_and_refuses_the_lease() {
     let bridge = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = bridge.local_addr().unwrap();
     let rig = thread::spawn(move || {
+        // The cable is pulled after a reading, twice, and put back.
+        for _ in 0..2 {
+            let (mut stream, _) = bridge.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut cmd = [0; 3];
+            for reply in ["FA00003573000;", "MD1;"] {
+                stream.read_exact(&mut cmd).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        }
         let (stream, _) = bridge.accept().unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -303,7 +315,7 @@ fn native_cat_confirms_dial_changes_and_refuses_the_lease() {
     })
     .unwrap();
     let mut client = session(running.addr(), SuitePeer::FathomLogger, "logger");
-    let wait = Duration::from_secs(3);
+    let wait = Duration::from_secs(8);
     for (hz, mode) in [(7_100_000, "LSB"), (14_074_000, "USB")] {
         if hz == 14_074_000 {
             client

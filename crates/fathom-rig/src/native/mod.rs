@@ -11,7 +11,10 @@ use serial2::SerialPort;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long to wait before a lost port is opened again.
+const REOPEN_EVERY: Duration = Duration::from_secs(2);
 
 /// Experimental profiles. The name selects a protocol, never a detected identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -159,9 +162,13 @@ enum Wire {
 
 /// One owner serializes all requests and reads back changes.
 pub struct Session {
+    options: Options,
     profile: &'static Profile,
-    wire: Wire,
+    /// None once the port is gone.
+    wire: Option<Wire>,
     address: u8,
+    /// When the port may be opened again.
+    reopen_at: Instant,
 }
 
 impl Options {
@@ -186,7 +193,11 @@ impl Options {
 
     pub fn connect(&self) -> io::Result<Session> {
         self.validate()?;
-        let wire = match &self.port {
+        Ok(Session::over(self.clone(), self.open()?))
+    }
+
+    fn open(&self) -> io::Result<Wire> {
+        Ok(match &self.port {
             Port::Bridge(addr) => {
                 let stream = TcpStream::connect_timeout(addr, CONNECT_TIMEOUT)?;
                 stream.set_write_timeout(Some(IO_TIMEOUT))?;
@@ -198,26 +209,65 @@ impl Options {
                 device.set_write_timeout(IO_TIMEOUT)?;
                 Wire::Serial(device)
             }
-        };
-        Ok(Session {
-            profile: self.model.profile(),
-            wire,
-            address: self.civ_address.unwrap_or(0x94),
         })
     }
 }
 
 impl Session {
+    fn over(options: Options, wire: Wire) -> Self {
+        Self {
+            profile: options.model.profile(),
+            address: options.civ_address.unwrap_or(0x94),
+            options,
+            wire: Some(wire),
+            reopen_at: Instant::now(),
+        }
+    }
+
+    /// Open the port again when it is gone. Only the chosen port is tried, and
+    /// nothing is sent. A request that failed is never sent again, so read the
+    /// dial next.
+    ///
+    /// # Errors
+    ///
+    /// The port is still gone, or was tried less than two seconds ago.
+    pub fn reconnect(&mut self) -> io::Result<()> {
+        if self.wire.is_some() {
+            return Ok(());
+        }
+        if Instant::now() < self.reopen_at {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let opened = self.options.open();
+        self.reopen_at = Instant::now() + REOPEN_EVERY;
+        self.wire = Some(opened?);
+        Ok(())
+    }
+
+    /// A slow or odd reply leaves the port open. Anything else closes it.
+    fn note<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        use io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+        if let Err(err) = &result {
+            if !matches!(err.kind(), Interrupted | TimedOut | WouldBlock) {
+                self.wire = None;
+                self.reopen_at = Instant::now() + REOPEN_EVERY;
+            }
+        }
+        result
+    }
+
     #[must_use]
     pub fn profile(&self) -> &'static Profile {
         self.profile
     }
 
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
-        match &mut self.wire {
-            Wire::Bridge(s) => s.write_all(bytes),
-            Wire::Serial(s) => s.write_all(bytes),
-        }
+        let sent = match &mut self.wire {
+            None => return Err(io::ErrorKind::NotConnected.into()),
+            Some(Wire::Bridge(s)) => s.write_all(bytes),
+            Some(Wire::Serial(s)) => s.write_all(bytes),
+        };
+        self.note(sent)
     }
 
     // Limit both the frame length and total elapsed time even with unsolicited data.
@@ -229,16 +279,16 @@ impl Session {
             if left.as_millis() == 0 {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            match &mut self.wire {
-                Wire::Bridge(s) => {
-                    s.set_read_timeout(Some(left))?;
-                    s.read_exact(&mut byte)?;
-                }
-                Wire::Serial(s) => {
-                    s.set_read_timeout(left)?;
-                    s.read_exact(&mut byte)?;
-                }
-            }
+            let read = match &mut self.wire {
+                None => return Err(io::ErrorKind::NotConnected.into()),
+                Some(Wire::Bridge(s)) => s
+                    .set_read_timeout(Some(left))
+                    .and_then(|()| s.read_exact(&mut byte)),
+                Some(Wire::Serial(s)) => s
+                    .set_read_timeout(left)
+                    .and_then(|()| s.read_exact(&mut byte)),
+            };
+            self.note(read)?;
             if byte[0] == end {
                 return Ok(out);
             }

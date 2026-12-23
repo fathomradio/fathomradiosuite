@@ -160,6 +160,7 @@ impl Radio {
                 Some(self.snap.clone())
             }
             Kind::Native(radio) => {
+                radio.reconnect().ok()?;
                 let freq = radio.frequency_hz().ok()?;
                 let mode = radio.mode().ok()?;
                 self.snap.freq_hz = freq;

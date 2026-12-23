@@ -187,13 +187,50 @@ fn serial_pair_exercises_binary_io() {
         );
         peer
     });
-    let mut session = Session {
-        profile: Model::Ic7300.profile(),
-        wire: Wire::Serial(device),
-        address: 0x90,
+    let options = Options {
+        model: Model::Ic7300,
+        port: Port::Serial {
+            path: "pair".into(),
+            baud: 19_200,
+        },
+        civ_address: Some(0x90),
     };
+    let mut session = Session::over(options, Wire::Serial(device));
     assert_eq!(session.mode().unwrap(), "CW");
     handle.join().unwrap();
+}
+
+#[test]
+fn a_lost_port_opens_again_and_nothing_is_sent_twice() {
+    let bridge = TcpListener::bind("127.0.0.1:0").unwrap();
+    let options = Options {
+        model: Model::Ts590Sg,
+        port: Port::Bridge(bridge.local_addr().unwrap()),
+        civ_address: None,
+    };
+    let mut session = options.connect().unwrap();
+    let (first, _) = bridge.accept().unwrap();
+    drop(first);
+    assert!(session.tune(14_074_000, Some("USB")).is_err());
+    // Closed until it is asked to look, and not at once either.
+    let gone = session.frequency_hz().unwrap_err();
+    assert_eq!(gone.kind(), io::ErrorKind::NotConnected);
+    assert!(session.reconnect().is_err());
+    session.reopen_at = Instant::now();
+    session.reconnect().unwrap();
+    let (mut second, _) = bridge.accept().unwrap();
+    let radio = thread::spawn(move || {
+        second.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+        // The dial is read. The lost change is not made after all.
+        replay(&mut second, &[(b"FA;", b"FA00007100000;")]);
+        second
+    });
+    assert_eq!(session.frequency_hz().unwrap(), 7_100_000);
+    // Silence is not a lost port.
+    let quiet = radio.join().unwrap();
+    assert!(session.frequency_hz().is_err());
+    assert!(session.wire.is_some());
+    drop(quiet);
 }
 
 #[test]

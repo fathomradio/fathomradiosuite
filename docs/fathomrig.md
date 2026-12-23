@@ -44,7 +44,7 @@ These are the only system calls in `fathom-rig` outside the Hamlib loader that n
 cargo run -p fathom-stationd -- check-native --native ts-590sg --cat-bridge 127.0.0.1:9600
 ```
 
-An open failure leaves the daemon on the standalone shadow dial. Check the startup reason and station report before relying on a dial value. An interrupted poll marks CAT as unanswered. After losing a port, check cabling and settings, then restart the station with the same explicit options. The diagnostic exits with an error if it cannot read both fields. No command is replayed automatically. A failed multi-command tune can leave the hardware partially changed. Read it back before retrying.
+An open failure leaves the daemon on the standalone shadow dial. Check the startup reason and station report before relying on a dial value. An interrupted poll marks CAT as unanswered. When an open port is lost, the station opens the same port again every two seconds and reads the dial once it is back. A radio that only stays silent keeps its port open. The diagnostic exits with an error if it cannot read both fields. No command is replayed automatically. A failed multi-command tune can leave the hardware partially changed. Read it back before retrying.
 
 ## Experimental coverage
 
@@ -69,7 +69,7 @@ Track coverage by model, firmware, transport, operating system and operation. Fo
 | Receiver | Dial, mode and selected library controls | Verify both VFOs, active receiver, filters, data modes, gains, meters, DSP, RIT, antennas, memories, scan and scope data |
 | Transmitter | Existing station lease and watchdog on supported backends | Native split, XIT, power, ATU, keyer, VOX and PTT. Prove disconnect, crash, stalled CAT, watchdog and emergency release with simulated loads before any hardware trial |
 | Interoperability | Existing rigctld and XML-RPC clients remain available | Test rigctld server commands and error codes, flrig XML-RPC methods and callbacks, OmniRig Windows COM events, profiles and multi-radio clients independently |
-| Operator tools | Profile listing, one-shot checks and station reports | Capability-driven controls, saved configurations, device changes, reconnect, tracing, accessible desktop controls and simultaneous receivers |
+| Operator tools | Profile listing, one-shot checks and station reports | Capability-driven controls, saved configurations, device changes, tracing, accessible desktop controls and simultaneous receivers |
 | Station equipment | Single station owner | Network radios, satellite tracking, rotators, amplifiers, tuners, antenna switching and multi-station arbitration |
 | Reliability | Bounded replies, readback, fake devices and lease refusal | Run repeated disconnects, delayed replies, unsolicited events and long sessions on Linux, Windows, macOS and Pi 5. Compare p50 and p95 latency, CPU, memory and missed updates with the same radio and baud rate |
 
