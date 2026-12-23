@@ -1,6 +1,6 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
-import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
+import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
@@ -40,6 +40,7 @@ import {
   type CallFiles,
   type Check,
   type ConflictSide,
+  type ConfirmedView,
   type ContactEdit,
   type ContactView,
   type ContestSetup,
@@ -69,7 +70,7 @@ import {
   undoTarget,
   type FixKind,
 } from "./contacts.ts"
-import { cardIds, cardTo, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
+import { cardIds, cardTo, confirmedNote, perCardFrom, QSL_LAYOUT_KEY, queueNote, routeName, ROUTES, type QslLayout } from "./qsl.ts"
 import {
   COUNTRIES_KEY,
   countryFileNote,
@@ -1447,6 +1448,7 @@ export function App({ backend }: { backend: Backend }) {
               backend={backend}
               rows={rows}
               station={info?.profile?.call ?? null}
+              onContact={setContactId}
               onChanged={(said) => {
                 setStatus(said)
                 changed()
@@ -2290,7 +2292,12 @@ function CountedRule({ backend, logged, onCounted, onContact }: { backend: Backe
         <label className="flex flex-col gap-1">From this UTC time on
           <input type="datetime-local" className={cn(FIELD, "h-7")} value={counted.since} onChange={(e) => setCounted({ ...counted, since: e.target.value })} />
         </label>
-        <Button size="sm" variant="ghost" disabled={!text} onClick={() => setCounted(ALL_COUNT)}>Count every contact</Button>
+        <label className="flex flex-col gap-1">A station's place comes from
+          <select className={cn(FIELD, "h-7 font-sans")} value={counted.place} onChange={(e) => setCounted({ ...counted, place: e.target.value as PlaceFrom })}>
+            {PLACES.map(([place, name]) => <option key={place} value={place}>{name}</option>)}
+          </select>
+        </label>
+        <Button size="sm" variant="ghost" disabled={!text} onClick={() => setCounted({ ...ALL_COUNT, place: counted.place })}>Count every contact</Button>
         <datalist id="counted-stations">{view?.stations.map((s) => <option key={s} value={s} />)}</datalist>
         <datalist id="counted-grids">{view?.grids.map((g) => <option key={g} value={g} />)}</datalist>
       </div>
@@ -2875,12 +2882,68 @@ function ProfileForm({
  * per station, mark them sent once the print is confirmed, and record cards
  * that arrive. Each change is a revision in the contact's history.
  */
+/** Read a downloaded report of confirmations into the log. */
+function ReadConfirmations({ backend, onChanged, onContact }: { backend: Backend; onChanged: (said: string) => void; onContact: (id: number) => void }) {
+  const [source, setSource] = useState<"lotw" | "eqsl">("lotw")
+  const [view, setView] = useState<ConfirmedView | null>(null)
+  const [problem, setProblem] = useState("")
+  const [reading, setReading] = useState(false)
+  const read = async () => {
+    setReading(true)
+    setProblem("")
+    try {
+      const next = await backend.readConfirmations(source)
+      if (!next) return
+      setView(next)
+      onChanged(confirmedNote(next))
+    } catch (e) {
+      setProblem(String(e))
+    } finally {
+      setReading(false)
+    }
+  }
+  const more = (shown: number, all: number) => shown < all && <li className="text-muted">and {all - shown} more</li>
+  return (
+    <section aria-label="Read confirmations" className="flex flex-col gap-1">
+      <div className="flex items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Read confirmations downloaded from
+          <select aria-label="Report from" value={source} onChange={(e) => setSource(e.target.value as "lotw" | "eqsl")} className={cn(FIELD, "font-sans")}>
+            <option value="lotw">LoTW</option>
+            <option value="eqsl">eQSL</option>
+          </select>
+        </label>
+        <Button size="sm" variant="outline" disabled={reading} onClick={read}>Read file…</Button>
+      </div>
+      {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
+      {view && (
+        <div className="text-xs">
+          <p role="status">{confirmedNote(view)}</p>
+          {view.elsewhere > 0 && (
+            <details><summary className="cursor-pointer">{view.elsewhere} give another place than your log</summary>
+              <ul className="max-h-32 overflow-auto">
+                {view.differs.map(({ row, said }) => <li key={row.id}><button type="button" className="font-mono underline" onClick={() => onContact(row.id)}>{row.call}</button> <span className="font-mono">{row.date} {row.band}</span> {said}</li>)}
+                {more(view.differs.length, view.elsewhere)}
+              </ul>
+              <p className="text-muted">Your log keeps its own. Awards has a choice of whose place counts.</p>
+            </details>
+          )}
+          {view.missing > 0 && <details><summary className="cursor-pointer">{view.missing} not in your log</summary><ul className="max-h-32 overflow-auto font-mono">{view.notLogged.map((l, i) => <li key={i}>{l}</li>)}{more(view.notLogged.length, view.missing)}</ul></details>}
+          {view.unread > 0 && <details><summary className="cursor-pointer">{view.unread} could not be read</summary><ul className="max-h-32 overflow-auto">{view.problems.map((l, i) => <li key={i}>{l}</li>)}{more(view.problems.length, view.unread)}</ul></details>}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function QslPanel({
   backend,
   rows,
   station,
   onChanged,
+  onContact,
 }: {
+  onContact: (id: number) => void
   backend: Backend
   rows: Row[]
   station: string | null
@@ -2925,6 +2988,7 @@ function QslPanel({
 
   return (
     <div className="flex max-h-[70vh] flex-col gap-4 overflow-auto text-sm">
+      <ReadConfirmations backend={backend} onChanged={onChanged} onContact={onContact} />
       <section aria-label="Queue cards" className="flex items-end gap-2">
         <label className={label}>
           Queue the {rows.length} contacts the log shows, by

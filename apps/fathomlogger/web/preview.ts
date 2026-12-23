@@ -710,6 +710,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       if (run.length > 1) groups.push(run)
       return groups.sort((a, b) => at(a[0]) - at(b[0])).map((g) => g.map(plain))
     },
+    async readConfirmations() {
+      // As if the report had the newest contact and one that was never logged.
+      const [first] = rows
+      return {
+        matched: first ? 1 : 0, confirmed: first ? 1 : 0, unconfirmed: 0, unread: 0, problems: [], missing: 1, notLogged: ["K1AMXT 2026-12-20 1300 20M CW"],
+        elsewhere: first ? 1 : 0, differs: first ? [{ row: plain(first), said: "STATE MA, logged CT" }] : [],
+      }
+    },
     importAdif: async () => "Import works in the window, not the preview",
     importCabrillo: async () => "Cabrillo import works in the window, not the preview",
     async summitChases(from, to) {

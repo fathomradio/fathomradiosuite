@@ -71,11 +71,19 @@ pub enum QslSource {
 impl QslSource {
     pub const ALL: [QslSource; 3] = [Self::Card, Self::Lotw, Self::Eqsl];
 
-    fn field(self) -> &'static str {
+    pub(crate) fn field(self) -> &'static str {
         match self {
             Self::Card => "QSL_RCVD",
             Self::Lotw => "LOTW_QSL_RCVD",
             Self::Eqsl => "EQSL_QSL_RCVD",
+        }
+    }
+
+    pub(crate) fn date_field(self) -> Option<&'static str> {
+        match self {
+            Self::Card => Some("QSLRDATE"),
+            Self::Lotw => Some("LOTW_QSLRDATE"),
+            Self::Eqsl => Some("EQSL_QSLRDATE"),
         }
     }
 }

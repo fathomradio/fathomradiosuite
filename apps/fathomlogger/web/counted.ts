@@ -5,8 +5,18 @@ export type Counted = {
   grid: string
   /** The first UTC minute, `2026-01-31T13:00`. */
   since: string
+  /** Whose word decides where a station was. */
+  place: PlaceFrom
 }
-export const ALL_COUNT: Counted = { station: "", grid: "", since: "" }
+export type PlaceFrom = "log" | "none" | "last" | "lotw" | "eqsl"
+export const PLACES: [PlaceFrom, string][] = [
+  ["log", "my log, and reports where it has nothing"],
+  ["none", "my log only"],
+  ["last", "the newest report"],
+  ["lotw", "LoTW"],
+  ["eqsl", "eQSL"],
+]
+export const ALL_COUNT: Counted = { station: "", grid: "", since: "", place: "log" }
 
 const KEY = "fathomlogger.counted"
 
@@ -14,7 +24,7 @@ export function readCounted(store: Pick<Storage, "getItem">): Counted {
   try {
     const saved = JSON.parse(store.getItem(KEY) ?? "{}") as Partial<Record<keyof Counted, unknown>> | null
     const text = (value: unknown) => (typeof value === "string" ? value : "")
-    return { station: text(saved?.station), grid: text(saved?.grid), since: text(saved?.since) }
+    return { station: text(saved?.station), grid: text(saved?.grid), since: text(saved?.since), place: PLACES.find(([place]) => place === saved?.place)?.[0] ?? "log" }
   } catch {
     return ALL_COUNT
   }

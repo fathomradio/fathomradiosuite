@@ -1,7 +1,14 @@
 // Words and checks for the QSL dialog. The logbook keeps the card state in
 // the contacts' ADIF fields; this file only describes it.
 
-import type { CardView, QslRoute } from "./api.ts"
+import type { CardView, ConfirmedView, QslRoute } from "./api.ts"
+
+/** What reading a report did, for the status line. */
+export function confirmedNote(v: Pick<ConfirmedView, "matched" | "confirmed">): string {
+  const contacts = (n: number) => `${n} contact${n === 1 ? "" : "s"}`
+  if (!v.matched) return "The report confirms no contact in the log"
+  return `${v.confirmed ? `${contacts(v.confirmed)} newly confirmed` : "Nothing new"}. ${v.matched} of the report's records are in the log`
+}
 
 export const ROUTES: [QslRoute, string][] = [
   ["bureau", "Bureau"],

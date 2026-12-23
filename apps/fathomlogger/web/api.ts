@@ -117,6 +117,19 @@ export type CabrilloHeader = {
   operators: string | null
 }
 
+/** What a report of confirmations did. The lists hold the first 100. */
+export type ConfirmedView = {
+  matched: number
+  confirmed: number
+  unconfirmed: number
+  unread: number
+  problems: string[]
+  missing: number
+  notLogged: string[]
+  elsewhere: number
+  differs: { row: Row; said: string }[]
+}
+
 export type Logged =
   | { kind: "saved"; row: Row }
   | { kind: "dupe"; of: Row }
@@ -519,6 +532,8 @@ export interface Backend {
   /** Groups of contacts with the same call, band and mode within `minutes`. */
   findDuplicates(minutes: number): Promise<Row[][]>
   importAdif(): Promise<string | null>
+  /** Ask for a downloaded report and read it. Null when none was picked. */
+  readConfirmations(source: "lotw" | "eqsl"): Promise<ConfirmedView | null>
   /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
   importCabrillo(digital: string | null): Promise<string | null>
   exportAdif(): Promise<string | null>
@@ -660,6 +675,10 @@ async function tauriBackend(): Promise<Backend> {
     markQsl: (ids, action) => invoke("mark_qsl", { ids, action }),
     correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
     findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
+    async readConfirmations(source) {
+      const path = await dialog.open({ multiple: false, directory: false, filters: adif })
+      return typeof path === "string" ? invoke("read_confirmations", { path, source }) : null
+    },
     async importAdif() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("import_adif", { path }) : null

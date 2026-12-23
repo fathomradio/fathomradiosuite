@@ -14,6 +14,7 @@ mod bulk;
 mod callaids;
 mod callsign;
 mod chaser;
+mod confirm;
 mod contest;
 mod counted;
 mod country;
@@ -49,6 +50,7 @@ pub use bulk::{find_duplicates, BulkFix};
 pub use callaids::{CallHistory, CheckPartial, HistoryHint};
 pub use callsign::Callsign;
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
+pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{
     BandChangeLimit, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope,
     EntryPreview, Multiplier, MultiplierRule, MultiplierScope,

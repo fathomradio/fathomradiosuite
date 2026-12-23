@@ -117,6 +117,16 @@ the radio's band and kind of mode.
 follows the same order. A hidden box shows itself when it holds something that
 would be logged, so nothing is saved unseen.
 
+## Confirmations
+
+**QSL**, then **Read file…**, reads a report you downloaded from LoTW or eQSL. It
+marks your contacts as confirmed and lists what is not in your log. A report
+matches a contact with the same call, band and kind of mode within 30 minutes.
+
+A report can place a station somewhere other than your log does. Your log keeps
+what you logged. In **Awards**, open the counting line and choose whose place
+counts: your log, the newest report, LoTW, eQSL, or your log with gaps filled in.
+
 ## The contact form
 
 Double-click a contact in the log, or press Enter on it, to correct it. The

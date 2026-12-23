@@ -16,13 +16,13 @@ use fathomlogger_awards::{
 };
 use fathomlogger_core::{
     build_qso, chaser_csv, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note,
-    own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix, CallHistory,
-    Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition,
-    ContestRates, ContestRules, ContestSession, Counted, CountedRule, Countries, EntryLine,
-    FieldStanding, Happened, Heard, HistoryHint, LogbookHandle, ModeFamily, Multiplier,
-    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
-    SourceKey, StationProfile, SummitChase, SummitRef, SyncState, SyncTarget, UtcDate, UtcTime,
-    WorkedSet, DEFAULT_DUPE_MINUTES,
+    next_load, own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix,
+    CallHistory, Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, Confirmation,
+    ContactEdit, ContestDefinition, ContestRates, ContestRules, ContestSession, Counted,
+    CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard, HistoryHint, LogbookHandle,
+    Matcher, ModeFamily, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange,
+    QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef, SyncState,
+    SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -175,6 +175,7 @@ fn status_field(name: &str) -> bool {
     ["QSL_", "QSLRDATE", "QSLSDATE", "LOTW_", "EQSL_", "DCL_"]
         .iter()
         .any(|p| name.starts_with(p))
+        || name.starts_with(PLACE_FIELDS)
         || name.contains("_QSO_UPLOAD")
         || name.contains("_QSO_DOWNLOAD")
 }
@@ -201,6 +202,34 @@ fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
         header: Vec::new(),
         records: vec![record],
     }))
+}
+
+/// How many lines of each kind a report of confirmations lists.
+const CONFIRMED_ROWS: usize = 100;
+
+/// What a report of confirmations did.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmedView {
+    /// Records that match a contact, and contacts not confirmed before.
+    pub matched: usize,
+    pub confirmed: usize,
+    /// Records that are not confirmations, and those that cannot be read.
+    pub unconfirmed: usize,
+    pub unread: usize,
+    pub problems: Vec<String>,
+    /// Confirmations of contacts that are not in the log.
+    pub missing: usize,
+    pub not_logged: Vec<String>,
+    /// Contacts whose report gives another place than the log.
+    pub elsewhere: usize,
+    pub differs: Vec<PlaceDiffers>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct PlaceDiffers {
+    pub row: Row,
+    pub said: String,
 }
 
 /// How this computer shares its log. The page keeps it.
@@ -1451,6 +1480,10 @@ impl Desk {
     }
 
     fn place(&self, mut contacts: Vec<Qso>) -> (Vec<Qso>, usize) {
+        let from = self.counted().place;
+        for qso in &mut contacts {
+            from.place(qso);
+        }
         let Some(countries) = self.countries() else {
             return (contacts, 0);
         };
@@ -2504,6 +2537,89 @@ impl Desk {
         Ok(text)
     }
 
+    /// Read a report of confirmations from `source` into the contacts it is
+    /// for. The contacts keep the place they were logged with.
+    pub fn read_confirmations(
+        &self,
+        file: &Path,
+        source: QslSource,
+    ) -> Result<ConfirmedView, String> {
+        let _changed = self.writing();
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let report = fathomlogger_adif::parse(&text).map_err(err)?;
+        let mut view = ConfirmedView::default();
+        let contacts = self.logbook.contacts().map_err(err)?;
+        let matcher = Matcher::new(&contacts);
+        let load = next_load(&contacts);
+        // Two records can be for one contact.
+        let mut next: BTreeMap<QsoId, Qso> = BTreeMap::new();
+        let note = |list: &mut Vec<String>, text: String| {
+            if list.len() < CONFIRMED_ROWS {
+                list.push(text);
+            }
+        };
+        for record in &report.records {
+            let confirmation = match Confirmation::read(record, source) {
+                None => {
+                    view.unconfirmed += 1;
+                    continue;
+                }
+                Some(Err(problem)) => {
+                    view.unread += 1;
+                    note(&mut view.problems, problem);
+                    continue;
+                }
+                Some(Ok(confirmation)) => confirmation,
+            };
+            let Some((id, qso)) = matcher.find(&confirmation).and_then(|q| Some((q.id?, q))) else {
+                view.missing += 1;
+                let c = &confirmation;
+                let (day, time) = (c.date.to_adif(), c.time.to_adif());
+                note(
+                    &mut view.not_logged,
+                    format!(
+                        "{} {}-{}-{} {} {} {}",
+                        c.call.as_str(),
+                        &day[..4],
+                        &day[4..6],
+                        &day[6..],
+                        &time[..4],
+                        c.band.as_adif(),
+                        c.mode.as_adif()
+                    ),
+                );
+                continue;
+            };
+            view.matched += 1;
+            let differs = confirmation.differs(qso);
+            if !differs.is_empty() {
+                view.elsewhere += 1;
+                if view.differs.len() < CONFIRMED_ROWS {
+                    view.differs.push(PlaceDiffers {
+                        row: Row::from(qso),
+                        said: differs.join("; "),
+                    });
+                }
+            }
+            let now = next.get(&id).unwrap_or(qso);
+            let after = confirmation.record_on(now, source, load);
+            if !qso.confirmed_by(source) && !now.confirmed_by(source) {
+                view.confirmed += 1;
+            }
+            next.insert(id, after);
+        }
+        let changes: Vec<_> = contacts
+            .iter()
+            .filter_map(|qso| {
+                let after = next.remove(&qso.id?)?;
+                (after != *qso)
+                    .then(|| QsoChange::Update(qso.id.unwrap_or(QsoId(0)), Box::new(after)))
+            })
+            .collect();
+        self.logbook.change_qsos(&changes).map_err(err)?;
+        Ok(view)
+    }
+
     /// Import a Cabrillo log. `digital` is the ADIF mode for `DG` lines,
     /// which do not say which digital mode they were. Contacts already in
     /// the log, by the same fingerprint as an ADIF import, are not added
@@ -2716,6 +2832,7 @@ pub struct ChaseLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathomlogger_core::PlaceFrom;
     use fathomlogger_core::SyncSubject;
     use fathomlogger_core::{Callsign, Grid};
 
@@ -3322,6 +3439,56 @@ mod tests {
         desk.set_counted(&Counted::default()).unwrap();
         assert_eq!(grids().len(), 3);
         drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_report_confirms_contacts_and_the_chosen_place_counts() {
+        let dir = scratch("confirm");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let log = dir.join("log.adi");
+        std::fs::write(&log, "<EOH>\n\
+             <CALL:5>K1ABC<QSO_DATE:8>20261220<TIME_ON:4>1200<BAND:3>20M<MODE:2>CW<DXCC:3>291<STATE:2>CT<EOR>\n\
+             <CALL:5>K1ABD<QSO_DATE:8>20261220<TIME_ON:4>1300<BAND:3>20M<MODE:2>CW<DXCC:3>291<EOR>\n").unwrap();
+        desk.import(&log).unwrap();
+        let report = dir.join("report.adi");
+        std::fs::write(&report, "<APP_LoTW_EXAMPLE:1>1<EOH>\n\
+             <CALL:5>K1ABC<QSO_DATE:8>20261220<TIME_ON:4>1204<BAND:3>20M<MODE:2>CW<QSL_RCVD:1>Y<DXCC:3>291<STATE:2>MA<EOR>\n\
+             <CALL:5>K1ABD<QSO_DATE:8>20261220<TIME_ON:4>1300<BAND:3>20M<MODE:2>CW<QSL_RCVD:1>Y<STATE:2>VT<EOR>\n\
+             <CALL:6>K1AMXT<QSO_DATE:8>20261220<TIME_ON:4>1300<BAND:3>20M<MODE:2>CW<QSL_RCVD:1>Y<EOR>\n\
+             <CALL:5>K1ABD<QSO_DATE:8>20261220<TIME_ON:4>1300<BAND:3>40M<MODE:2>CW<QSL_RCVD:1>N<EOR>\n").unwrap();
+        let view = desk.read_confirmations(&report, QslSource::Lotw).unwrap();
+        assert_eq!(
+            (view.matched, view.confirmed, view.missing, view.unconfirmed),
+            (2, 2, 1, 1)
+        );
+        assert_eq!(view.not_logged, ["K1AMXT 2026-12-20 1300 20M CW"]);
+        assert_eq!(view.differs[0].said, "STATE MA, logged CT");
+        assert_eq!(
+            desk.read_confirmations(&report, QslSource::Lotw)
+                .unwrap()
+                .confirmed,
+            0
+        );
+        let states = |place: PlaceFrom| {
+            desk.set_counted(&Counted {
+                place,
+                ..Counted::default()
+            })
+            .unwrap();
+            let view = desk.award_slots("was", None, &[QslSource::Lotw]).unwrap();
+            view.slots
+                .iter()
+                .filter(|s| s.confirmed)
+                .map(|s| s.key.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(states(PlaceFrom::None), ["CT"]);
+        assert_eq!(states(PlaceFrom::Log), ["CT", "VT"]);
+        assert_eq!(states(PlaceFrom::Lotw), ["MA", "VT"]);
+        // The log shows what was logged, whatever counts.
+        let id = desk.search("K1ABC", 5).unwrap()[0].id;
+        assert_eq!(desk.contact(id).unwrap().edit.state, "CT");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::{DomainError, Qso, UtcDate, UtcTime};
+use crate::{DomainError, PlaceFrom, Qso, UtcDate, UtcTime};
 
 /// What a contact must have to count. An empty text asks for nothing. The
 /// log itself is never changed by this.
@@ -15,6 +15,8 @@ pub struct Counted {
     pub grid: String,
     /// The first UTC minute that counts, `2026-01-31 13:00`, or a day.
     pub since: String,
+    /// Whose word decides where a station was.
+    pub place: PlaceFrom,
 }
 
 /// Why a contact does not count.
@@ -45,6 +47,7 @@ pub struct CountedRule {
     station: Option<String>,
     grid: Option<String>,
     since: Option<(UtcDate, UtcTime)>,
+    pub place: PlaceFrom,
 }
 
 impl Counted {
@@ -75,6 +78,7 @@ impl Counted {
             station: text(&self.station),
             grid,
             since: since.transpose()?,
+            place: self.place,
         })
     }
 }
@@ -124,6 +128,7 @@ mod tests {
                 station: station.into(),
                 grid: grid.into(),
                 since: since.into(),
+                ..Counted::default()
             };
             counted.rule().unwrap().excludes(qso)
         };

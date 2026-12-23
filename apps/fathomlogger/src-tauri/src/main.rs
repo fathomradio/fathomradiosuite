@@ -460,6 +460,19 @@ fn import_adif(
     imported
 }
 
+#[tauri::command(async)]
+fn read_confirmations(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    path: PathBuf,
+    source: QslSource,
+) -> Result<desk::ConfirmedView, String> {
+    let read = desk.read_confirmations(&path, source);
+    renew_needs(&app, &desk, &link);
+    read
+}
+
 #[tauri::command]
 fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
     desk.export(&path)
@@ -830,6 +843,7 @@ fn main() {
             find_duplicates,
             search_log,
             import_adif,
+            read_confirmations,
             export_adif,
             export_final,
             summit_chases,
