@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { previewBackend } from "./preview.ts";
-import { queuedNote, queueLine, SYNC_TARGETS } from "./sync.ts";
+import { sendable, unsentLine, queuedNote, queueLine, SYNC_TARGETS } from "./sync.ts";
 
 const view = { target: "lotw" as const, name: "LoTW", takes: "every contact", on: true, waiting: 0, sent: 0, failed: 0, conflicts: 0, lastError: null };
 
@@ -33,3 +33,10 @@ test("every target starts off and queues only what it takes", async () => {
   assert.equal(await backend.queueEarlier("lotw"), "Queued 1 contact for LoTW");
   assert.match(await backend.queueEarlier("lotw"), /already queued/);
 });
+
+test("a waiting contact is one line, naming another station call", () => {
+  const u = { call: "K1ABC", date: "20261220", time: "1944", band: "20M", mode: "CW", station: "N0CALL", state: "pending", error: null } as const
+  assert.equal(unsentLine(u, "n0call"), "K1ABC 2026-12-20 1944 20M CW")
+  assert.equal(unsentLine(u, "K1ABD"), "K1ABC 2026-12-20 1944 20M CW as N0CALL")
+  assert.ok(sendable("lotw") && sendable("eqsl") && !sendable("pota"))
+})

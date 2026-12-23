@@ -4,6 +4,7 @@
 // the logbook in the window is the authority.
 
 import type {
+  AutoSend,
   ActivityRow,
   AwardBoard,
   AwardRow,
@@ -198,6 +199,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   // The preview's upload queue: which contacts wait for each switched-on target.
   const syncOn = new Set<SyncTarget>()
   const waiting = new Map<SyncTarget, Set<number>>(SYNC_TARGETS.map(([t]) => [t, new Set<number>()]))
+  const sent = new Map<SyncTarget, number>()
+  let auto: AutoSend[] = []
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
     for (const t of targets) if (takes(t, r)) waiting.get(t)!.add(r.id)
@@ -209,7 +212,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       takes: what,
       on: syncOn.has(target),
       waiting: waiting.get(target)!.size,
-      sent: 0,
+      sent: sent.get(target) ?? 0,
       failed: 0,
       conflicts: 0,
       lastError: null,
@@ -584,6 +587,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     deletedContacts: async () => deleted.map(plain),
     syncStatus,
+    autoSend: async () => auto,
+    setAutoSend: async (target, on) => (auto = [...auto.filter((a) => a.target !== target), ...(on ? [{ target, held: "" }] : [])]),
+    unsent: async (target) =>
+      rows.filter((r) => waiting.get(target)!.has(r.id)).map((r) => ({ call: r.call, date: r.date.replaceAll("-", ""), time: r.time, band: r.band, mode: r.mode, station: profile?.call ?? "", state: "pending", error: null })),
+    exportUnsent: async (target) => ({ said: `Wrote ${waiting.get(target)!.size} contacts to waiting-${target}.adi`, ids: [...waiting.get(target)!] }),
+    async markSent(target, ids) {
+      for (const id of ids) if (waiting.get(target)!.delete(id)) sent.set(target, (sent.get(target) ?? 0) + 1)
+      return syncStatus()
+    },
     async setSyncTarget(target, on) {
       if (on) syncOn.add(target)
       else syncOn.delete(target)

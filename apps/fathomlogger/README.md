@@ -214,7 +214,8 @@ again. The Logger never sees your certificate or its password.
 ## Sending to QRZ, Club Log, eQSL and HRDLOG.net
 
 Switch the service on in **Settings**, **Sync**, type your station call and its
-key, press **Save**, then **Send now**. Nothing is sent before you press it.
+key, press **Save**, then **Send now**. Nothing is sent before you press it, unless you
+switch on **Send by itself**.
 
 | Service | What to type | Where it is |
 | --- | --- | --- |
@@ -236,6 +237,17 @@ key, press **Save**, then **Send now**. Nothing is sent before you press it.
 - Notes, comments, addresses and exact positions are not sent. A QSL message is.
 
 POTA only queues contacts so far.
+
+### By itself, and by file
+
+- **Send by itself** is off for every service. Switched on, contacts go out every
+  5 minutes, or every 30 for LoTW, while the Logger runs. Each waits at least two
+  minutes first, so you can correct a slip.
+- Without a network it tries again later. A password that is not accepted, or
+  several refusals in a row, stops it. Put that right and press **Send now**.
+- **Show what waits** lists the contacts a service does not have yet.
+- **Export as ADIF…** writes them to a file to upload yourself. The queue stays as
+  it is until you press **I uploaded them**.
 
 ## Callsign lookup
 

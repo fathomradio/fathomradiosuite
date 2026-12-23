@@ -374,6 +374,63 @@ const SHARED_FIELDS: &[&str] = &[
 ];
 
 /// The station call in a queued record.
+fn value_in(payload: &str, name: &str) -> Option<String> {
+    let file = fathomlogger_adif::parse(payload).ok()?;
+    let field = file.records.first()?.iter();
+    let mut field = field.filter(|f| f.name.eq_ignore_ascii_case(name));
+    Some(field.next()?.value.trim().to_string())
+}
+
+/// Whether `target` does not have the contact and could still get it.
+fn unsent(job: &SyncJob, target: SyncTarget) -> bool {
+    job.target == target
+        && matches!(
+            job.state,
+            SyncState::Pending | SyncState::RetryWait | SyncState::Failed
+        )
+}
+
+/// How sending a queue went.
+#[derive(Debug)]
+pub struct Ran {
+    said: String,
+    failed: bool,
+    /// The service could not be reached.
+    pub offline: bool,
+    /// What the operator has to sort out before more is sent.
+    pub trouble: Option<String>,
+}
+
+impl Ran {
+    /// What to tell the operator, as an error when something was not sent.
+    pub fn said(self) -> Result<String, String> {
+        if self.failed {
+            Err(self.said)
+        } else {
+            Ok(self.said)
+        }
+    }
+}
+
+/// A contact a target does not have yet.
+#[derive(Debug, Serialize)]
+pub struct Unsent {
+    pub call: String,
+    pub date: String,
+    pub time: String,
+    pub band: String,
+    pub mode: String,
+    pub station: String,
+    pub state: SyncState,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Exported {
+    pub said: String,
+    pub ids: Vec<i64>,
+}
+
 fn station_of(payload: &str) -> Option<String> {
     let file = fathomlogger_adif::parse(payload).ok()?;
     let fields = file.records.first()?;
@@ -2200,14 +2257,106 @@ impl Desk {
     /// Send `target`'s waiting contacts of `call`, `batch` at a time and at
     /// most `most`. `send` gives one outcome for each it gets. Contacts of
     /// another station call, or of none, stay: an account is for one call.
+    #[cfg(test)]
     pub fn send_waiting(
         &self,
         target: SyncTarget,
         call: &str,
         batch: usize,
         most: usize,
-        mut send: impl FnMut(&[Contact]) -> Vec<Outcome>,
+        send: impl FnMut(&[Contact]) -> Vec<Outcome>,
     ) -> Result<String, String> {
+        self.run_queue(target, call, batch, most, i64::MAX, send)?
+            .said()
+    }
+
+    /// Whether a contact queued by `until_ms` waits for `target`.
+    pub fn waits(&self, target: SyncTarget, until_ms: i64) -> Result<bool, String> {
+        let on = self.logbook.sync_targets().map_err(err)?;
+        if !on.iter().any(|(t, _)| *t == target) {
+            return Ok(false);
+        }
+        self.change_queue(|queue| {
+            let changed = queue.reap(now_ms());
+            let waits = queue.jobs().iter().any(|j| {
+                j.target == target
+                    && matches!(j.state, SyncState::Pending | SyncState::RetryWait)
+                    && j.next_attempt_ms <= until_ms
+            });
+            (changed, waits)
+        })
+    }
+
+    /// The contacts not at `target` yet, newest first, at most `most`.
+    pub fn unsent(&self, target: SyncTarget, most: usize) -> Result<Vec<Unsent>, String> {
+        let jobs = self.logbook.sync_jobs().map_err(err)?;
+        let mut out = Vec::new();
+        for job in jobs.iter().rev().filter(|j| unsent(j, target)).take(most) {
+            let field = |name: &str| value_in(&job.payload, name).unwrap_or_default();
+            out.push(Unsent {
+                call: field("CALL"),
+                date: field("QSO_DATE"),
+                time: field("TIME_ON").chars().take(4).collect(),
+                band: field("BAND"),
+                mode: field("MODE"),
+                station: field("STATION_CALLSIGN"),
+                state: job.state,
+                error: job.last_error.clone(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Write every contact not at `target` yet to `file`. The queue stays as
+    /// it is. Gives the jobs, for [`Desk::mark_sent`].
+    pub fn export_unsent(&self, target: SyncTarget, file: &Path) -> Result<Exported, String> {
+        let jobs = self.logbook.sync_jobs().map_err(err)?;
+        let (mut ids, mut contacts) = (Vec::new(), Vec::new());
+        for job in jobs.into_iter().filter(|j| unsent(j, target)) {
+            ids.push(job.id);
+            contacts.push(Contact {
+                adif: job.payload,
+                before: None,
+            });
+        }
+        write_atomically(file, &crate::uploads::one_file(&contacts))?;
+        Ok(Exported {
+            said: format!("Wrote {} contacts to {}", ids.len(), file.display()),
+            ids,
+        })
+    }
+
+    /// The operator uploaded these another way. One that was corrected or
+    /// sent meanwhile is left as it is.
+    pub fn mark_sent(&self, target: SyncTarget, ids: &[i64]) -> Result<Vec<TargetView>, String> {
+        self.change_queue(|queue| {
+            let mut changed = Vec::new();
+            for &id in ids {
+                let Some(job) = queue.job(id).filter(|j| unsent(j, target)) else {
+                    continue;
+                };
+                if job.state == SyncState::Failed {
+                    let _ = queue.retry(id, 0);
+                }
+                queue.begin_waiting(target, 1, 0, |j| j.id == id);
+                if queue.succeed(id).is_ok() {
+                    changed.push(id);
+                }
+            }
+            (changed, ())
+        })?;
+        self.sync_status()
+    }
+
+    pub fn run_queue(
+        &self,
+        target: SyncTarget,
+        call: &str,
+        batch: usize,
+        most: usize,
+        until_ms: i64,
+        mut send: impl FnMut(&[Contact]) -> Vec<Outcome>,
+    ) -> Result<Ran, String> {
         let name = target_name(target)?;
         let on = self.logbook.sync_targets().map_err(err)?;
         if !on.iter().any(|(t, _)| *t == target) {
@@ -2216,11 +2365,14 @@ impl Desk {
         let made_as = |job: &SyncJob| station_of(&job.payload).as_deref() == Some(call);
         let (mut sent, mut refused, mut in_a_row) = (0, 0, 0);
         let (mut why, mut away) = (String::new(), None);
+        let (mut offline, mut trouble) = (false, None);
         while sent + refused < most && away.is_none() {
             let room = batch.min(most - sent - refused);
             let (ids, contacts) = self.change_queue(|queue| {
                 let mut changed = queue.reap(now_ms());
-                let jobs = queue.begin_waiting(target, room, now_ms(), made_as);
+                let jobs = queue.begin_waiting(target, room, now_ms(), |j| {
+                    j.next_attempt_ms <= until_ms && made_as(j)
+                });
                 let ids: Vec<i64> = jobs.iter().map(|j| j.id).collect();
                 changed.extend(&ids);
                 let contacts: Vec<_> = jobs
@@ -2252,7 +2404,14 @@ impl Desk {
                         (refused, in_a_row) = (refused + 1, in_a_row + 1);
                         why = said.clone();
                     }
-                    Outcome::Later(said) => away = Some(said.clone()),
+                    Outcome::Later(said) => {
+                        away = Some(said.clone());
+                        trouble = Some(said.clone());
+                    }
+                    Outcome::Offline(said) => {
+                        away = Some(said.clone());
+                        offline = true;
+                    }
                 }
             }
             self.change_queue(|queue| {
@@ -2260,7 +2419,9 @@ impl Desk {
                     // One settled some other way meanwhile stays as it is.
                     let _ = match outcome {
                         Outcome::Sent => queue.succeed(id),
-                        Outcome::Later(why) => queue.postpone(id, now_ms() + LATER_MS, why),
+                        Outcome::Later(why) | Outcome::Offline(why) => {
+                            queue.postpone(id, now_ms() + LATER_MS, why)
+                        }
                         Outcome::Refused(why) => queue.refuse(id, why),
                     };
                 }
@@ -2268,6 +2429,7 @@ impl Desk {
             })?;
             // Something is wrong with more than one contact.
             if in_a_row >= MOST_REFUSED && away.is_none() {
+                trouble = Some(why.clone());
                 break;
             }
         }
@@ -2304,11 +2466,12 @@ impl Desk {
             said.push(format!("{} not made as {call} in the queue", some(others)));
         }
         let said = said.join(". ");
-        if refused > 0 || away.is_some() {
-            Err(said)
-        } else {
-            Ok(said)
-        }
+        Ok(Ran {
+            said,
+            failed: refused > 0 || away.is_some(),
+            offline,
+            trouble,
+        })
     }
 
     pub fn info(&self) -> Result<Info, String> {
@@ -4881,6 +5044,54 @@ mod tests {
         assert_ne!(again.id, row.id);
         assert_eq!(desk.deleted_contacts(10).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn waiting_contacts_can_be_listed_written_and_marked_as_sent() {
+        let dir = scratch("unsent");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let target = SyncTarget::Eqsl;
+        desk.set_sync_target(target, true).unwrap();
+        desk.save_profile(&serde_json::from_str(r#"{"call":"N0CALL"}"#).unwrap())
+            .unwrap();
+        for (call, time) in [
+            ("K1ABC", "194400"),
+            ("K1ABD", "194500"),
+            ("K1AMXT", "194600"),
+        ] {
+            desk.log(&line(call), true, at(time)).unwrap();
+        }
+        // The first is refused, and one that is refused is still not there.
+        let refuse = |_: &[Contact]| vec![Outcome::Refused("no".into())];
+        assert!(desk.send_waiting(target, "N0CALL", 1, 1, refuse).is_err());
+        let list = desk.unsent(target, 9).unwrap();
+        let calls: Vec<_> = list.iter().map(|u| u.call.as_str()).collect();
+        assert_eq!(calls, ["K1AMXT", "K1ABD", "K1ABC"]);
+        assert_eq!(
+            (list[0].time.as_str(), list[0].station.as_str()),
+            ("1946", "N0CALL")
+        );
+        assert_eq!(
+            (list[2].state, list[2].error.as_deref()),
+            (SyncState::Failed, Some("no"))
+        );
+        let file = dir.join("waiting.adi");
+        let out = desk.export_unsent(target, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(fathomlogger_adif::parse(&text).unwrap().records.len(), 3);
+        assert_eq!(desk.unsent(target, 9).unwrap().len(), 3, "still waiting");
+        // One logged after the file was written is not marked with it.
+        desk.log(&line("W1AMXY"), true, at("194700")).unwrap();
+        let of = |all: Vec<TargetView>| {
+            let one = all.into_iter().find(|t| t.target == target).unwrap();
+            (one.waiting, one.sent, one.failed)
+        };
+        assert_eq!(of(desk.mark_sent(target, &out.ids).unwrap()), (1, 3, 0));
+        // Another target's jobs are not touched by the wrong name.
+        let qrz = desk.mark_sent(SyncTarget::Qrz, &out.ids).unwrap();
+        assert_eq!(of(qrz), (1, 3, 0));
+        drop(desk);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

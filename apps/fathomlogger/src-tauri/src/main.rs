@@ -11,6 +11,7 @@ mod live;
 mod logfiles;
 mod lookup;
 mod script;
+mod sending;
 mod services;
 mod share;
 mod uploads;
@@ -969,21 +970,45 @@ fn send_lotw(
     desk: State<'_, Arc<Desk>>,
     uploads: State<'_, uploads::Uploads>,
 ) -> Result<String, String> {
-    let Ok(_one) = uploads.sending.try_lock() else {
-        return Err("contacts are being sent already".into());
-    };
-    let view = uploads.lotw();
-    if view.lotw.location.is_empty() || view.lotw.call.is_empty() {
-        return Err("name the TQSL station location and its call first".into());
-    }
-    let program = view.found.ok_or("TQSL was not found. Choose it first")?;
-    let send = |contacts: &[uploads::Contact]| {
-        let file = uploads::one_file(contacts);
-        let outcome = uploads::send_to_lotw(&program, &view.lotw.location, &file);
-        vec![outcome; contacts.len()]
-    };
-    let most = uploads::LOTW_BATCH;
-    desk.send_waiting(SyncTarget::Lotw, &view.lotw.call, most, most, send)
+    sending::send_now(&desk, &uploads, SyncTarget::Lotw)
+}
+
+#[tauri::command]
+fn auto_send(uploads: State<'_, uploads::Uploads>) -> Vec<uploads::AutoView> {
+    uploads.auto()
+}
+
+#[tauri::command]
+fn set_auto_send(
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+    on: bool,
+) -> Result<Vec<uploads::AutoView>, String> {
+    uploads.set_auto(target, on)?;
+    Ok(uploads.auto())
+}
+
+#[tauri::command(async)]
+fn unsent(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<Vec<desk::Unsent>, String> {
+    desk.unsent(target, 500)
+}
+
+#[tauri::command(async)]
+fn export_unsent(
+    desk: State<'_, Arc<Desk>>,
+    target: SyncTarget,
+    path: PathBuf,
+) -> Result<desk::Exported, String> {
+    desk.export_unsent(target, &path)
+}
+
+#[tauri::command(async)]
+fn mark_sent(
+    desk: State<'_, Arc<Desk>>,
+    target: SyncTarget,
+    ids: Vec<i64>,
+) -> Result<Vec<TargetView>, String> {
+    desk.mark_sent(target, &ids)
 }
 
 #[tauri::command]
@@ -1039,15 +1064,7 @@ fn send_service(
     uploads: State<'_, uploads::Uploads>,
     target: SyncTarget,
 ) -> Result<String, String> {
-    let Ok(_one) = uploads.sending.try_lock() else {
-        return Err("contacts are being sent already".into());
-    };
-    let (account, secret) = uploads.login(target)?;
-    let login = login(&account, &secret);
-    let (batch, most) = (services::batch(target), services::most(target));
-    desk.send_waiting(target, &account.call, batch, most, |contacts| {
-        services::send(target, &login, contacts)
-    })
+    sending::send_now(&desk, &uploads, target)
 }
 
 #[tauri::command(async)]
@@ -1123,6 +1140,19 @@ fn main() {
             let handle = app.handle().clone();
             let link = app.state::<Link>();
             let (bus, stop) = (link.bus.clone(), link.stop.clone());
+            let sender = app.handle().clone();
+            // Ends with the app. A run cut short is sent again next time.
+            thread::spawn(move || {
+                let mut auto = sending::Auto::default();
+                loop {
+                    thread::sleep(std::time::Duration::from_secs(30));
+                    let (desk, uploads) = (
+                        sender.state::<Arc<Desk>>(),
+                        sender.state::<uploads::Uploads>(),
+                    );
+                    auto.tick(&desk, &uploads, desk::now_ms());
+                }
+            });
             let addr = fathomlogger_ipc::station_addr();
             let thread = thread::spawn(move || {
                 bus::run(addr, bus, asked, desk, stop, |note| {
@@ -1179,6 +1209,11 @@ fn main() {
             send_message,
             point_antenna,
             lotw_settings,
+            auto_send,
+            set_auto_send,
+            unsent,
+            export_unsent,
+            mark_sent,
             known_station,
             look_up,
             lookup_settings,

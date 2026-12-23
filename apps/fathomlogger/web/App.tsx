@@ -44,6 +44,7 @@ import {
   type ServiceTarget,
   type CountedView,
   type CabrilloHeader,
+  type AutoSend,
   type CallAids,
   type FoundStation,
   type LookupSettings,
@@ -70,6 +71,7 @@ import {
   type ShareView,
   type SyncTarget,
   type TargetView,
+  type Unsent,
 } from "./api.ts"
 import {
   CONTACT_TABS,
@@ -106,7 +108,7 @@ import {
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { onlyWorked, partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
-import { isService, queueLine, SERVICES } from "./sync.ts"
+import { sendable, unsentLine, isService, queueLine, SERVICES } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
   fillMessage,
@@ -1917,7 +1919,7 @@ export function App({ backend }: { backend: Backend }) {
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
-            <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
+            <SyncSection backend={backend} own={info?.profile?.call ?? ""} logged={rows.length} onSaid={setStatus} />
             <TilesSection tiles={tiles} onChange={(next) => {
               saveTiles(localStorage, next)
               setTiles(next)
@@ -3022,11 +3024,23 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
  * Contacts saved while a target is on wait in the queue, and a corrected
  * contact is queued again. The uploaders come with Phase 5's transports.
  */
-function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: number; onSaid: (text: string) => void }) {
+function SyncSection({ backend, logged, own, onSaid }: { backend: Backend; logged: number; own: string; onSaid: (text: string) => void }) {
   const [targets, setTargets] = useState<TargetView[]>([])
+  const [auto, setAuto] = useState<AutoSend[]>([])
+  // Contacts can go out by themselves while this is open.
   useEffect(() => {
-    backend.syncStatus().then(setTargets, (e) => onSaid(String(e)))
+    const read = () => {
+      backend.syncStatus().then(setTargets, (e) => onSaid(String(e)))
+      backend.autoSend().then(setAuto, (e) => onSaid(String(e)))
+    }
+    read()
+    const every = setInterval(read, 15_000)
+    return () => clearInterval(every)
   }, [backend, logged, onSaid])
+  const status = () => {
+    backend.autoSend().then(setAuto, () => {})
+    return run(backend.syncStatus())
+  }
   const run = (work: Promise<TargetView[]>) => work.then(setTargets, (e) => onSaid(String(e)))
   const queue = (target: SyncTarget) =>
     backend.queueEarlier(target).then(
@@ -3040,7 +3054,7 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
     <section aria-label="Sync" className="mb-6">
       <h3 className="mb-2 text-sm font-medium">Sync</h3>
       <p className="mb-2 text-xs text-muted">
-        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent until you press Send now. POTA cannot be sent yet and keeps its queue.
+        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent until you press Send now, or let a target send by itself. POTA cannot be sent to from here yet: export its contacts and upload the file.
       </p>
       <ul className="flex flex-col gap-2">
         {targets.map((t) => (
@@ -3068,12 +3082,59 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
               {queueLine(t)}
               {t.lastError ? ` · last error: ${t.lastError}` : ""}
             </p>
-            {t.target === "lotw" && t.on && <LotwFields backend={backend} waiting={t.waiting} onSaid={onSaid} onSent={() => run(backend.syncStatus())} />}
-            {t.on && isService(t.target) && <ServiceFields backend={backend} target={t.target} name={t.name} waiting={t.waiting} onSaid={onSaid} onSent={() => run(backend.syncStatus())} />}
+            {t.target === "lotw" && t.on && <LotwFields backend={backend} waiting={t.waiting} onSaid={onSaid} onSent={status} />}
+            {t.on && isService(t.target) && <ServiceFields backend={backend} target={t.target} name={t.name} waiting={t.waiting} onSaid={onSaid} onSent={status} />}
+            {t.on && sendable(t.target) && (
+              <label className="mt-1 flex items-center gap-2 text-xs">
+                <input type="checkbox" aria-label={`Send to ${t.name} by itself`} checked={auto.some((a) => a.target === t.target)} onChange={(e) => backend.setAutoSend(t.target, e.target.checked).then(setAuto, (error) => onSaid(String(error)))} />
+                Send by itself, {t.target === "lotw" ? "every 30 minutes" : "every 5 minutes"}
+              </label>
+            )}
+            {auto.filter((a) => a.target === t.target && a.held && t.on).map((a) => (
+              <p key={a.target} role="alert" className="text-xs text-amber">Stopped sending by itself. {a.held}. Put that right and press Send now to start it again.</p>
+            ))}
+            {t.waiting + t.failed > 0 && <UnsentList backend={backend} target={t} own={own} onSaid={onSaid} onMarked={setTargets} />}
           </li>
         ))}
       </ul>
     </section>
+  )
+}
+
+/** The contacts a target does not have yet, and taking them there by file. */
+function UnsentList({ backend, target, own, onSaid, onMarked }: { backend: Backend; target: TargetView; own: string; onSaid: (text: string) => void; onMarked: (all: TargetView[]) => void }) {
+  const [list, setList] = useState<Unsent[] | null>(null)
+  const [written, setWritten] = useState<number[]>([])
+  const all = target.waiting + target.failed
+  const shown = list !== null
+  useEffect(() => {
+    if (shown) backend.unsent(target.target).then(setList, (e) => onSaid(String(e)))
+  }, [backend, target.target, target.waiting, target.failed, shown, onSaid])
+  return (
+    <div role="group" aria-label={`Waiting for ${target.name}`} className="mt-1 text-xs text-muted">
+      <div className="flex flex-wrap gap-1">
+        <Button size="sm" type="button" variant="ghost" aria-expanded={list !== null} onClick={() => setList(list ? null : [])}>{list ? "Hide the list" : "Show what waits"}</Button>
+        <Button size="sm" type="button" variant="ghost" onClick={() => backend.exportUnsent(target.target).then((out) => {
+          if (!out) return
+          onSaid(out.said)
+          setWritten(out.ids)
+        }, (e) => onSaid(String(e)))}>Export as ADIF…</Button>
+        {written.length > 0 && (
+          <Button size="sm" type="button" variant="outline" onClick={() => backend.markSent(target.target, written).then((next) => {
+            setWritten([])
+            onMarked(next)
+          }, (e) => onSaid(String(e)))}>I uploaded them: mark {written.length} as sent</Button>
+        )}
+      </div>
+      {list && (
+        <ul aria-label={`Not at ${target.name} yet`} className="max-h-48 overflow-auto font-mono">
+          {list.map((u, i) => (
+            <li key={i}>{unsentLine(u, own)}{u.error && <span className="text-amber"> · {u.error}</span>}</li>
+          ))}
+          {all > list.length && <li>and {all - list.length} older</li>}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -3129,7 +3190,6 @@ function LotwFields({ backend, waiting, onSaid, onSent }: { backend: Backend; wa
   )
 }
 
-/** The account at a service the Logger reaches itself, and sending to it. */
 /** Who the station on the entry line is, from the lookup services. */
 function StationFound({ found, looking, onLookUp }: { found: FoundStation | null; looking: boolean; onLookUp: () => void }) {
   const shown = fromService(found) ? found : null
@@ -3366,6 +3426,7 @@ function LookupAccount({ backend, source, settings, onSettings }: { backend: Bac
   )
 }
 
+/** The account at a service the Logger reaches itself, and sending to it. */
 function ServiceFields({ backend, target, name, waiting, onSaid, onSent }: { backend: Backend; target: ServiceTarget; name: string; waiting: number; onSaid: (text: string) => void; onSent: () => void }) {
   const [account, setAccount] = useState<AccountView | null>(null)
   const [edit, setEdit] = useState({ call: "", nickname: "", secret: "" })

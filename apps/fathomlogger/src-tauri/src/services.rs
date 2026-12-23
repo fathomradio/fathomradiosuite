@@ -341,6 +341,17 @@ pub(crate) fn said(text: &str) -> String {
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// An answer with an HTTP error. Codes from 500 on are the service's own
+/// trouble, which passes.
+fn by_code(name: &str, code: u16) -> Outcome {
+    let why = format!("{name} answered with code {code}");
+    if code >= 500 {
+        Outcome::Offline(why)
+    } else {
+        Outcome::Later(why)
+    }
+}
+
 fn send_to(
     agent: &Agent,
     at: &str,
@@ -443,15 +454,13 @@ fn qrz(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome {
     ];
     let answer = match read(agent.post(at).send_form(form)) {
         Ok(answer) => answer,
-        Err(why) => return Outcome::Later(format!("QRZ {why}")),
+        Err(why) => return Outcome::Offline(format!("QRZ {why}")),
     };
     let result = pair(&answer.text, "RESULT").unwrap_or_default();
     let reason = said(&pair(&answer.text, "REASON").unwrap_or_default());
     let low = reason.to_ascii_lowercase();
     match result.as_str() {
-        _ if answer.status != 200 => {
-            Outcome::Later(format!("QRZ answered with code {}", answer.status))
-        }
+        _ if answer.status != 200 => by_code("QRZ", answer.status),
         "OK" | "REPLACE" => Outcome::Sent,
         "AUTH" => Outcome::Later(format!("QRZ did not accept the key. {reason}")),
         "FAIL" if low.contains("duplicate") => had("QRZ", contact),
@@ -487,7 +496,7 @@ fn club_log(agent: &Agent, at: &str, login: &Login, contacts: &[Contact]) -> Vec
     );
     let answer = match answer {
         Ok(answer) => answer,
-        Err(why) => return all(Outcome::Later(format!("Club Log {why}"))),
+        Err(why) => return all(Outcome::Offline(format!("Club Log {why}"))),
     };
     match answer.status {
         200..=299 => {}
@@ -498,8 +507,9 @@ fn club_log(agent: &Agent, at: &str, login: &Login, contacts: &[Contact]) -> Vec
         }
         429 => {
             let why = "Club Log takes no more for now. Try again later";
-            return all(Outcome::Later(why.into()));
+            return all(Outcome::Offline(why.into()));
         }
+        500.. => return all(Outcome::Offline(club_log_said(&answer))),
         _ => return all(Outcome::Later(club_log_said(&answer))),
     }
     // One result for each contact, in order. The article does not name the
@@ -571,9 +581,9 @@ fn eqsl(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome {
     let answer = match read(sent) {
         Ok(answer) if answer.status == 200 => answer.text,
         Ok(answer) => {
-            return Outcome::Later(format!("eQSL answered with code {}", answer.status));
+            return by_code("eQSL", answer.status);
         }
-        Err(why) => return Outcome::Later(format!("eQSL {why}")),
+        Err(why) => return Outcome::Offline(format!("eQSL {why}")),
     };
     let find = |word: &str| {
         let from = answer.find(word)?;
@@ -592,7 +602,11 @@ fn eqsl(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome {
         return if why.contains("for date") {
             Outcome::Refused(format!("eQSL: {why}"))
         } else {
-            Outcome::Later(format!("eQSL: {why}"))
+            if why.to_ascii_lowercase().contains("system is down") {
+                Outcome::Offline(format!("eQSL: {why}"))
+            } else {
+                Outcome::Later(format!("eQSL: {why}"))
+            }
         };
     }
     match find("Warning:") {
@@ -613,8 +627,8 @@ fn hrdlog(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome 
         let form: Vec<_> = base.iter().chain(more).copied().collect();
         match read(agent.post(at).send_form(form)) {
             Ok(answer) if answer.status == 200 => Ok(answer.text),
-            Ok(answer) => Err(format!("HRDLOG answered with code {}", answer.status)),
-            Err(why) => Err(format!("HRDLOG {why}")),
+            Ok(answer) => Err(by_code("HRDLOG", answer.status)),
+            Err(why) => Err(Outcome::Offline(format!("HRDLOG {why}"))),
         }
     };
     let told = |answer: &str, name: &str| {
@@ -624,7 +638,7 @@ fn hrdlog(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome 
     // A corrected contact replaces the one sent before.
     if let Some(key) = contact.before.as_deref().and_then(key_of) {
         match ask(&[("Cmd", "UPDATE"), ("ADIFKey", &key)]) {
-            Err(why) => return Outcome::Later(why),
+            Err(outcome) => return outcome,
             Ok(answer) if told(&answer, "update").as_deref() == Some("1") => return Outcome::Sent,
             Ok(answer) => match told(&answer, "error") {
                 Some(why) if why.contains("Unable to find") => {}
@@ -637,7 +651,7 @@ fn hrdlog(agent: &Agent, at: &str, login: &Login, contact: &Contact) -> Outcome 
     }
     let answer = match ask(&[]) {
         Ok(answer) => answer,
-        Err(why) => return Outcome::Later(why),
+        Err(outcome) => return outcome,
     };
     match (told(&answer, "insert").as_deref(), told(&answer, "error")) {
         (_, Some(why)) => hrdlog_refused(&why),
@@ -752,6 +766,7 @@ pub(crate) mod tests {
             .map(|o| match o {
                 Outcome::Sent => 'S',
                 Outcome::Later(_) => 'L',
+                Outcome::Offline(_) => 'O',
                 Outcome::Refused(_) => 'R',
             })
             .collect()
@@ -773,7 +788,7 @@ pub(crate) mod tests {
             (200, "<html>hello</html>"),
         ];
         let got = made_of(SyncTarget::Qrz, &answers, None);
-        assert_eq!(kinds(&got), "SSRLLLLL");
+        assert_eq!(kinds(&got), "SSRLLOLL");
         assert_eq!(
             got[2],
             Outcome::Refused("QRZ refused it: wrong date range".into())
@@ -832,7 +847,7 @@ pub(crate) mod tests {
             (200, "not json"),
         ];
         let got = made_of(SyncTarget::ClubLog, &answers, Some("x"));
-        assert_eq!(kinds(&got), "SLLLLLLL");
+        assert_eq!(kinds(&got), "SLLLLLOL");
     }
 
     #[test]
@@ -848,7 +863,7 @@ pub(crate) mod tests {
             (200, ""),
         ];
         let got = made_of(SyncTarget::Eqsl, &answers, None);
-        assert_eq!(kinds(&got), "SSRRLLLL");
+        assert_eq!(kinds(&got), "SSRRLOOL");
         assert_eq!(
             got[2],
             Outcome::Refused("eQSL refused it: Warning: Y=2026 M=12 D=20 Bad Mode: XX".into())
@@ -895,7 +910,7 @@ pub(crate) mod tests {
             (200, "hello"),
         ];
         let got = made_of(SyncTarget::Hrdlog, &answers, None);
-        assert_eq!(kinds(&got), "SSLRLL");
+        assert_eq!(kinds(&got), "SSLROL");
 
         let updated = xml("<update>1</update>\n<id>123456</id>");
         let lost = xml("<error>Unable to find QSO</error>");
@@ -929,8 +944,8 @@ pub(crate) mod tests {
             SyncTarget::Hrdlog,
         ] {
             let got = send_to(&build(false), &at, target, &LOGIN, &[contact(None)]);
-            assert_eq!(kinds(&got), "L");
-            let Outcome::Later(why) = &got[0] else {
+            assert_eq!(kinds(&got), "O");
+            let Outcome::Offline(why) = &got[0] else {
                 panic!()
             };
             assert!(!why.contains("s3cret"));
@@ -938,7 +953,7 @@ pub(crate) mod tests {
         }
         let (at, _handle) = service(&[(200, "RESULT=OK")]);
         let got = send_to(&build(true), &at, SyncTarget::Qrz, &LOGIN, &[contact(None)]);
-        assert_eq!(kinds(&got), "L");
+        assert_eq!(kinds(&got), "O");
     }
 
     #[test]

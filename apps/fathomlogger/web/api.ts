@@ -343,6 +343,22 @@ export type AccountView = {
 }
 
 /** One upload target in the Sync settings. Every target starts off. */
+/** A contact a target does not have yet. */
+export type Unsent = {
+  call: string
+  /** `20261220` */
+  date: string
+  time: string
+  band: string
+  mode: string
+  station: string
+  state: "pending" | "in_flight" | "retry_wait" | "failed"
+  error: string | null
+}
+
+/** A target that sends by itself, and why it has stopped, or empty. */
+export type AutoSend = { target: SyncTarget; held: string }
+
 export type TargetView = {
   target: SyncTarget
   name: string
@@ -602,6 +618,14 @@ export interface Backend {
   /** Deleted contacts, most recently deleted first. */
   deletedContacts(): Promise<Row[]>
   syncStatus(): Promise<TargetView[]>
+  autoSend(): Promise<AutoSend[]>
+  setAutoSend(target: SyncTarget, on: boolean): Promise<AutoSend[]>
+  /** What `target` does not have yet, newest first, at most 500. */
+  unsent(target: SyncTarget): Promise<Unsent[]>
+  /** Write those to an ADIF file. `ids` are for `markSent`. Null when cancelled. */
+  exportUnsent(target: SyncTarget): Promise<{ said: string; ids: number[] } | null>
+  /** The operator uploaded these another way. */
+  markSent(target: SyncTarget, ids: number[]): Promise<TargetView[]>
   /** Switch a target on or off. On queues contacts saved from then on; off keeps the queue. */
   setSyncTarget(target: SyncTarget, on: boolean): Promise<TargetView[]>
   /** Queue every contact the target takes that it has not received as it now is. */
@@ -786,6 +810,14 @@ async function tauriBackend(): Promise<Backend> {
     sharedContacts: (keyFile) => invoke("shared_contacts", { keyFile }),
     resolveConflict: (keyFile, contact, version) => invoke("resolve_conflict", { keyFile, contact, version }),
     deletedContacts: () => invoke("deleted_contacts"),
+    autoSend: () => invoke("auto_send"),
+    setAutoSend: (target, on) => invoke("set_auto_send", { target, on }),
+    unsent: (target) => invoke("unsent", { target }),
+    async exportUnsent(target) {
+      const path = await dialog.save({ defaultPath: `waiting-${target}.adi`, filters: adif })
+      return path ? invoke("export_unsent", { target, path }) : null
+    },
+    markSent: (target, ids) => invoke("mark_sent", { target, ids }),
     syncStatus: () => invoke("sync_status"),
     setSyncTarget: (target, on) => invoke("set_sync_target", { target, on }),
     queueEarlier: (target) => invoke("queue_earlier", { target }),

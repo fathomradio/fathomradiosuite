@@ -38,6 +38,8 @@ pub struct Lotw {
 #[serde(default, rename_all = "camelCase")]
 struct Choice {
     lotw: Lotw,
+    /// The targets that send by themselves, each with why it is held, or empty.
+    auto: BTreeMap<String, String>,
     accounts: BTreeMap<String, Account>,
 }
 
@@ -65,6 +67,15 @@ pub struct AccountView {
     pub target: SyncTarget,
     #[serde(flatten)]
     pub account: Account,
+}
+
+/// A target that sends by itself.
+#[derive(Debug, Serialize)]
+pub struct AutoView {
+    pub target: SyncTarget,
+    /// Why it has stopped, until the operator sends once or switches it on
+    /// again. Empty while it runs.
+    pub held: String,
 }
 
 /// The services this app reaches itself.
@@ -144,6 +155,8 @@ pub enum Outcome {
     /// The service could not be reached or does not know the operator. Nothing
     /// more is sent now, and this does not count as a try.
     Later(String),
+    /// The service could not be reached. It passes without the operator.
+    Offline(String),
     /// Sending the same again would not help.
     Refused(String),
 }
@@ -175,6 +188,48 @@ impl Uploads {
             .map_err(|e| format!("cannot keep the upload settings: {e}"))?;
         *now = next;
         Ok(())
+    }
+
+    pub fn auto(&self) -> Vec<AutoView> {
+        let choice = self.choice();
+        let view = |(target, held): (&String, &String)| {
+            Some(AutoView {
+                target: SyncTarget::parse(target)?,
+                held: held.clone(),
+            })
+        };
+        choice.auto.iter().filter_map(view).collect()
+    }
+
+    /// Have `target` send by itself, or not.
+    pub fn set_auto(&self, target: SyncTarget, on: bool) -> Result<(), String> {
+        if target != SyncTarget::Lotw && !SERVICES.contains(&target) {
+            return Err("contacts cannot be sent there yet".into());
+        }
+        self.change(|c| {
+            c.auto.remove(target.as_str());
+            if on {
+                c.auto.insert(target.as_str().into(), String::new());
+            }
+        })
+    }
+
+    /// Stop sending by itself because of `why`, until [`Uploads::let_auto`].
+    pub fn hold_auto(&self, target: SyncTarget, why: &str) -> Result<(), String> {
+        self.change(|c| {
+            if let Some(held) = c.auto.get_mut(target.as_str()) {
+                *held = why.into();
+            }
+        })
+    }
+
+    /// Whatever held it is over.
+    pub fn let_auto(&self, target: SyncTarget) -> Result<(), String> {
+        let held = self.choice().auto.get(target.as_str()).cloned();
+        if held.is_none_or(|h| h.is_empty()) {
+            return Ok(());
+        }
+        self.hold_auto(target, "")
     }
 
     pub fn accounts(&self) -> Vec<AccountView> {
@@ -472,7 +527,8 @@ fn read_tqsl(said: &str) -> Outcome {
             }
         }
         // Nobody was there, or LoTW was away.
-        1 | 3 | 11 => Outcome::Later(told),
+        11 => Outcome::Offline(told),
+        1 | 3 => Outcome::Later(told),
         _ => Outcome::Refused(told),
     }
 }
@@ -509,7 +565,7 @@ mod tests {
         assert!(refused(read_tqsl("Final Status: odd")));
         assert!(matches!(
             ended("", "LoTW Connection error (11)"),
-            Outcome::Later(_)
+            Outcome::Offline(_)
         ));
     }
 
