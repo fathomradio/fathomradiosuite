@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use fathomdigital_core::data_dir;
-use fathomdigital_files::{Direction, Entry, Files, State};
+use fathomdigital_files::{Direction, Entry, Files, State, Teller};
 use fathomdigital_rig::ModemEndpoint;
 
 use crate::keyboard::io_err;
@@ -133,12 +133,23 @@ fn follow(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let started = Instant::now();
+    let mut teller = Teller::start(fathomdigital_server::compose::station_addr());
+    // What was there before is no news, except the transfer this command began.
+    let old: Vec<Entry> = files
+        .entries()
+        .iter()
+        .filter(|e| Some(e.number) != only)
+        .cloned()
+        .collect();
+    teller.tell(&old);
     let mut shown: Vec<String> = files.entries().iter().map(line).collect();
     loop {
         if limit.is_some_and(|limit| started.elapsed() > limit) {
             return Ok(());
         }
-        files.poll(Duration::from_millis(200))?;
+        let polled = files.poll(Duration::from_millis(200));
+        teller.tell(files.entries());
+        polled?;
         for entry in files.entries() {
             let text = line(entry);
             if !shown.contains(&text) {
@@ -169,31 +180,10 @@ fn line(entry: &Entry) -> String {
         Direction::Send => "to",
         Direction::Receive => "from",
     };
-    let peer = if entry.peer == "*" {
-        "all"
-    } else {
-        &entry.peer
-    };
-    let name = if entry.name.is_empty() {
-        "?"
-    } else {
-        &entry.name
-    };
+    let peer = entry.other();
+    let name = entry.title();
     let size = entry.size.map_or("?".into(), |n| n.to_string());
-    let state = match (&entry.state, entry.direction) {
-        (State::Calling, _) => "waiting".into(),
-        (State::Moving, _) => "under way".into(),
-        (State::Checking, _) => "all sent, waiting for the check".into(),
-        (State::Verified, _) => "whole and checked".into(),
-        (State::Unchecked, Direction::Send) => "delivered, not checked as a whole".into(),
-        (State::Unchecked, Direction::Receive) => "received, not checked".into(),
-        (State::Damaged, _) => "damaged".into(),
-        (State::Sent, _) => "sent, nobody confirms a broadcast".into(),
-        (State::Stopped { why, can_resume }, _) => {
-            let more = if *can_resume { "; can go on" } else { "" };
-            format!("stopped: {why}{more}")
-        }
-    };
+    let state = entry.standing();
     let mut line = format!(
         "{}\t{way} {peer}\t{name}\t{} of {size} bytes\t{state}",
         entry.number, entry.done

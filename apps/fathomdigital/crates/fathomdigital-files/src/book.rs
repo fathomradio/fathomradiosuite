@@ -85,6 +85,47 @@ pub struct Entry {
     answer: Vec<u8>,
 }
 
+impl Entry {
+    /// The other station in words.
+    #[must_use]
+    pub fn other(&self) -> &str {
+        if self.peer == "*" {
+            "all"
+        } else {
+            &self.peer
+        }
+    }
+
+    /// The file's name, or `?` until it is known.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        if self.name.is_empty() {
+            "?"
+        } else {
+            &self.name
+        }
+    }
+
+    /// How it stands, in words.
+    #[must_use]
+    pub fn standing(&self) -> String {
+        match (&self.state, self.direction) {
+            (State::Calling, _) => "waiting".into(),
+            (State::Moving, _) => "under way".into(),
+            (State::Checking, _) => "all sent, waiting for the check".into(),
+            (State::Verified, _) => "whole and checked".into(),
+            (State::Unchecked, Direction::Send) => "delivered, not checked as a whole".into(),
+            (State::Unchecked, Direction::Receive) => "received, not checked".into(),
+            (State::Damaged, _) => "damaged".into(),
+            (State::Sent, _) => "sent, nobody confirms a broadcast".into(),
+            (State::Stopped { why, can_resume }, _) => {
+                let more = if *can_resume { "; can go on" } else { "" };
+                format!("stopped: {why}{more}")
+            }
+        }
+    }
+}
+
 /// What the caller has to do after an event.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {

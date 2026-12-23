@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Entry, Files};
+use crate::{Entry, Files, Teller};
 
 /// Try a modem that is not there again after this long.
 const RETRY: Duration = Duration::from_secs(5);
@@ -66,15 +66,21 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Open the folder `dir` and pass each change to `show`.
+    /// Open the folder `dir` and pass each change to `show`. The station at
+    /// `station` hears how each transfer goes, when it runs.
     ///
     /// # Errors
     ///
     /// The folder cannot be used, or another program has it.
-    pub fn start(dir: PathBuf, show: impl FnMut(View) + Send + 'static) -> Result<Self, String> {
+    pub fn start(
+        dir: PathBuf,
+        station: Option<SocketAddr>,
+        show: impl FnMut(View) + Send + 'static,
+    ) -> Result<Self, String> {
         let files = Files::open(&dir)?;
+        let teller = station.map(Teller::start);
         let (to, jobs) = channel();
-        let thread = thread::spawn(move || run(files, &jobs, show));
+        let thread = thread::spawn(move || run(files, &jobs, teller, show));
         Ok(Self {
             jobs: Some(to),
             thread: Some(thread),
@@ -104,7 +110,12 @@ impl Drop for Worker {
     }
 }
 
-fn run(mut files: Files, jobs: &Receiver<Job>, mut show: impl FnMut(View)) {
+fn run(
+    mut files: Files,
+    jobs: &Receiver<Job>,
+    mut teller: Option<Teller>,
+    mut show: impl FnMut(View),
+) {
     let mut wanted: Option<SocketAddr> = None;
     let mut problem = None;
     let mut retry = Instant::now();
@@ -152,6 +163,9 @@ fn run(mut files: Files, jobs: &Receiver<Job>, mut show: impl FnMut(View)) {
                 entries: files.entries().to_vec(),
                 problem: problem.clone(),
             };
+            if let Some(teller) = &mut teller {
+                teller.tell(&view.entries);
+            }
             if first || asked || view != shown {
                 shown = view.clone();
                 show(view);
@@ -233,7 +247,7 @@ mod tests {
         let file = dir.join("net.txt");
         std::fs::write(&file, "QST").unwrap();
         let (to, views) = mpsc::channel();
-        let worker = Worker::start(dir.join("files"), move |view| {
+        let worker = Worker::start(dir.join("files"), None, move |view| {
             let _ = to.send(view);
         })
         .unwrap();

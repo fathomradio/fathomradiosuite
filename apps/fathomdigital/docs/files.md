@@ -32,6 +32,8 @@ One command or window uses the folder at a time.
 | sent | A broadcast went out |
 | stopped | The transfer broke or was stopped. "can go on" means the modem kept it |
 
+When `fathom-stationd` runs, it hears how each new transfer begins and ends, with the file's name, its size and the other station's call, never the contents. FathomLogger can keep these beside the log. Without a station nothing is lost: they wait in memory, up to 100, until one starts or the program ends.
+
 Nothing is sent again or resumed by itself. The one automatic transmission is the answer to a station that sent a file, inside the session that station opened. Files are not encrypted.
 
 ## Format

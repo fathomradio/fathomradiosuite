@@ -205,7 +205,8 @@ fn main() {
             let worker = fathomdigital_core::data_dir()
                 .ok_or_else(|| "no home directory for the transfers".to_string())
                 .and_then(|dir| {
-                    Worker::start(dir.join("files"), move |view| {
+                    let station = fathomdigital_server::compose::station_addr();
+                    Worker::start(dir.join("files"), Some(station), move |view| {
                         let _ = handle.emit("transfers", view);
                     })
                 });

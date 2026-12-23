@@ -11,9 +11,11 @@
 mod book;
 pub mod envelope;
 mod link;
+mod tell;
 mod worker;
 
 pub use book::{Direction, Entry, State};
+pub use tell::Teller;
 pub use worker::{Ask, View, Worker};
 
 use std::fs::{self, File, OpenOptions};
