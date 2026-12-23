@@ -112,6 +112,10 @@ import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import {
   computerLine, copiesLine, isJoined, keyComes, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
   shareBadge, shareProblem, shareSetup, spokenCode, withJoined, type Share,
+  fromPassed,
+  othersHere,
+  passedLine,
+  toPass,
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { onlyWorked, partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
@@ -951,6 +955,7 @@ export function App({ backend }: { backend: Backend }) {
     return true
   }
 
+  const putAway = (id: string) => void backend.livePutAway(id).then(() => liveNow.current(), (e) => setStatus(String(e)))
   const dropDraft = (id: string) => backend.dropDraft(id).catch((e) => setStatus(String(e)))
   const openDraft = (draft: DraftRow) => {
     if (!draftSpot(draft.spot)) return
@@ -1045,6 +1050,12 @@ export function App({ backend }: { backend: Backend }) {
       case "tune": qsyTo(spot, true).catch((e) => setStatus(String(e))); return
       case "lookup": setAbout(action.call); return
       case "fill": fillAt(spot, action.program); return
+      case "pass":
+        backend.livePass(action.to, toPass(spot)).then(
+          () => setStatus(`Passing ${spot.call} to ${action.name}, who decides about it`),
+          (e) => setStatus(`Not passed: ${e}`),
+        )
+        return
       case "copy":
         navigator.clipboard.writeText(action.text).then(() => setStatus(`Copied ${action.text}`), () => setStatus("The system did not allow copying"))
         return
@@ -1684,6 +1695,19 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </ul>
           )}
+          {live.view && live.view.passed.length > 0 && (
+            <ul aria-label="Spots from other operators" aria-live="polite" className="mt-1 space-y-1 text-sm">
+              {live.view.passed.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-2">
+                  <span>{passedLine(p)}</span>
+                  {p.spot.comment && <span className="min-w-0 truncate text-xs text-muted">{p.spot.comment}</span>}
+                  <Button size="sm" onClick={() => { if (draftSpot(fromPassed(p))) putAway(p.id) }}>Draft</Button>
+                  <Button size="sm" variant="outline" onClick={() => qsyTo(fromPassed(p), true).catch((e) => setStatus(String(e)))}>Tune</Button>
+                  <Button size="sm" variant="outline" onClick={() => putAway(p.id)}>Dismiss</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {(aids.matches.length > 0 || aids.neighbours.length > 0 || aids.history || aids.country || aids.mobile) && (
             <div aria-label="Call aids" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
               {aids.mobile ? <span aria-label="Country">{aids.mobile}</span> : null}
@@ -1871,7 +1895,7 @@ export function App({ backend }: { backend: Backend }) {
           )}
         </div>
 
-        {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
+        {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program), othersHere(live.view))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
         {voiceOpen && voice && (
           <Layer label="Voice" wide onClose={() => {
             setVoiceOpen(false)

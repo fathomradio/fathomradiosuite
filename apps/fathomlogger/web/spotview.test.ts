@@ -45,6 +45,7 @@ test("the actions suit the cell", () => {
   assert.ok(labels("spotter").includes("Watch for W1AMXY"), "a skimmer by its plain call")
   assert.ok(labels("spotter").includes("Look up W1AMXY"))
   assert.ok(spotActions(spot, "call", null, ["WSJT-X"]).some((a) => a.kind === "fill" && a.label === "Fill in at WSJT-X"))
+  assert.ok(spotActions(spot, "refs", null, [], [{ id: null, name: "Lead tent" }]).some((a) => a.kind === "pass" && a.label === "Pass to Lead tent"))
   assert.ok(labels("zone").includes("Contacts with CQ zone 5"))
   assert.deepEqual(labels("itu"), labels("call"), "nothing there falls back to the call")
   // Each starts the same way, so drafting and tuning never move.

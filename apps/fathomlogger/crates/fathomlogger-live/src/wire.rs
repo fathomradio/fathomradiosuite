@@ -7,7 +7,7 @@ use fathomlogger_core::FieldTaken;
 use serde::{Deserialize, Serialize};
 
 use crate::book::Roster;
-use crate::{Computer, Contacts};
+use crate::{Computer, Contacts, Passed, Spot};
 
 /// Both ends must speak the same. A later release that changes the meaning of
 /// a message raises this.
@@ -54,6 +54,16 @@ pub(crate) struct Meet {
 pub(crate) struct Ask {
     pub protocol: u32,
     pub sum: String,
+    /// Spots that arrived, by id.
+    #[serde(default)]
+    pub got: Vec<String>,
+}
+
+/// Hand a spot to the computer `to`. None is the coordinator.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Pass {
+    pub to: Option<String>,
+    pub spot: Spot,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -61,6 +71,9 @@ pub(crate) struct Standing {
     pub sum: String,
     pub computers: Vec<Computer>,
     pub verified: bool,
+    /// Spots for the one that asks, until it says that it has them.
+    #[serde(default)]
+    pub passed: Vec<Passed>,
 }
 
 #[derive(Serialize, Deserialize)]

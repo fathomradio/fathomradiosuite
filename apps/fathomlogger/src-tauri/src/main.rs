@@ -253,6 +253,20 @@ fn live_remove(live: State<'_, live::Live>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn live_pass(
+    live: State<'_, live::Live>,
+    to: Option<String>,
+    spot: fathomlogger_live::Spot,
+) -> Result<(), String> {
+    live.pass(to.as_deref(), spot)
+}
+
+#[tauri::command(async)]
+fn live_put_away(live: State<'_, live::Live>, id: String) {
+    live.put_away(&id);
+}
+
+#[tauri::command(async)]
 fn live_look(address: String) -> Result<String, String> {
     live::look(&address)
 }
@@ -1818,6 +1832,8 @@ fn main() {
             live_invite,
             live_decide,
             live_remove,
+            live_pass,
+            live_put_away,
             live_look,
             live_join,
             live_leave,

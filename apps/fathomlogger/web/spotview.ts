@@ -84,13 +84,14 @@ export type SpotAction = { label: string } & (
   | { kind: "ignore"; ignore: Ignore }
   | { kind: "aim"; azimuth: number; longPath: boolean }
   | { kind: "flash"; entity: string }
+  | { kind: "pass"; to: string | null; name: string }
 )
 
 /** A skimmer or node by its plain call. */
 const spotterCall = (s: RosterRow) => s.reporter.replace(/-(#|\d+)$/, "")
 
 /** What can be done with a spot, starting with what suits the cell. */
-export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, decoders: string[] = []): SpotAction[] {
+export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, decoders: string[] = [], others: { id: string | null; name: string }[] = []): SpotAction[] {
   const copy = (text: string): SpotAction => ({ kind: "copy", text, label: `Copy ${text}` })
   const log = (query: string, what: string): SpotAction => ({ kind: "log", query, label: `Contacts with ${what}` })
   const watch = (field: Watch["field"], text: string): SpotAction => ({ kind: "watch", field, text, label: `Watch for ${text}` })
@@ -136,6 +137,7 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, dec
     { kind: "draft", label: "Draft for logging and messages" },
     { kind: "tune", label: `Tune to ${s.mhz}` },
     ...decoders.map((program): SpotAction => ({ kind: "fill", program, label: `Fill in at ${program}` })),
+    ...others.map(({ id, name }): SpotAction => ({ kind: "pass", to: id, name, label: `Pass to ${name}` })),
     ...(first.length ? first : call),
     { kind: "lookup", call: s.call, label: `Look up ${s.call}` },
     { kind: "map", label: "Show on the map" },

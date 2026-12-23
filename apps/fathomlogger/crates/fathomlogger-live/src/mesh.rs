@@ -16,7 +16,7 @@ use crate::book::{Book, Entry};
 use crate::host::{folder, Inner};
 use crate::member::{ask_in, forget, keep_key, Broke, Round, Saved, ASK};
 use crate::wire::{self, Meet, Welcome};
-use crate::{Contacts, Host, HostSetup, Key, Log, Since, State, View, EVERY};
+use crate::{Contacts, Host, HostSetup, Key, Log, Since, Spot, State, View, EVERY};
 
 const FILE: &str = "direct.json";
 /// How often to look for laptops that are new.
@@ -130,6 +130,7 @@ impl Mesh {
             verified: false,
             changes: 0,
             direct: true,
+            passed: Vec::new(),
         };
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
@@ -191,6 +192,22 @@ impl Mesh {
         let gone = self.host(|host| host.remove(id)).unwrap_or(false);
         self.nudge();
         gone
+    }
+
+    /// Hand a spot to the operator of another laptop, which fetches it at its
+    /// next comparison.
+    ///
+    /// # Errors
+    ///
+    /// That laptop is not here now, or the spot says too little.
+    pub fn pass(&self, to: &str, spot: Spot) -> Result<(), String> {
+        self.host(|host| host.pass(to, spot))
+            .unwrap_or_else(|| Err("this computer was not accepted yet".into()))
+    }
+
+    /// The operator is done with a spot that was handed over.
+    pub fn put_away(&self, id: &str) {
+        self.host(|host| host.put_away(id));
     }
 
     /// Something was logged or changed: compare now.
@@ -484,6 +501,7 @@ fn call(shared: &Shared, inner: &Inner, id: &str, line: &Line) {
             since: inner.setup.since,
             stopped: &over,
             stored: &|| inner.stored(),
+            mail: &inner.mail,
         };
         let done = meet(inner, client)
             .map_err(Broke::from)

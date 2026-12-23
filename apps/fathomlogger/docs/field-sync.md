@@ -149,6 +149,19 @@ shows whom it heard from itself. A computer that is gone for good keeps
 the logs from being called the same until you remove it. One that never joined
 cannot be shown.
 
+### Pass a spot to another operator
+
+Open a spot's menu and choose **Pass to** and the computer whose station can
+work it. The other operator sees the call, frequency, mode, park or summit and
+comment above the spot list, and can draft it, tune to it or dismiss it. Their
+radio, entry line and log stay as they are until then. The contact they log
+keeps the summit or park, and comes back to you like any other.
+
+Only computers heard from in the last 15 seconds are offered. A spot arrives
+within a few seconds, is shown for ten minutes and is not kept on disk. You are
+not told whether the other operator worked it. It needs sharing over the
+network, not a shared folder.
+
 ### How it stays right
 
 The two sides compare a digest of every contact with all its versions. Where
@@ -162,7 +175,7 @@ A contact that one side refuses is named and does not hold up the others.
 ### Who can do what
 
 - A computer that joined can read, add and change contacts of this activation,
-  as with the folder. It cannot reach a radio, a file or a setting: the
+  as with the folder, and pass a spot to an operator. It cannot reach a radio, a file or a setting: the
   coordinator has no request for any of these.
 - **Remove** ends a computer's connection at once. It keeps the contacts and the
   activation key it has. If it must not read a shared folder either, make a new

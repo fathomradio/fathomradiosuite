@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fathomlogger_core::{FieldHolding, FieldTaken};
 use fathomlogger_live::{
-    Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, State, View, DEFAULT_PORT,
+    Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, Spot, State, View, DEFAULT_PORT,
 };
 use serde::Serialize;
 
@@ -260,6 +260,27 @@ impl Live {
             .ok_or_else(|| "that computer is no longer in the log".into())
     }
 
+    /// Hand a spot to the operator of another computer. None is the
+    /// coordinator.
+    pub fn pass(&self, to: Option<&str>, spot: Spot) -> Result<(), String> {
+        match (&*self.lock(), to) {
+            (Running::Lead(host), Some(to)) => host.pass(to, spot),
+            (Running::Direct(mesh), Some(to)) => mesh.pass(to, spot),
+            (Running::Member(member), to) => member.pass(to, spot),
+            _ => Err("the log is not shared over the network now".into()),
+        }
+    }
+
+    /// The operator is done with a spot that was handed over.
+    pub fn put_away(&self, id: &str) {
+        match &*self.lock() {
+            Running::Lead(host) => host.put_away(id),
+            Running::Direct(mesh) => mesh.put_away(id),
+            Running::Member(member) => member.put_away(id),
+            Running::Off => {}
+        }
+    }
+
     /// Send the code, after the operator compared the fingerprint.
     pub fn join(&self, desk: &Desk, join: &Join) -> Result<(), String> {
         let mut running = self.lock();
@@ -374,6 +395,7 @@ mod tests {
             verified,
             changes: 0,
             direct: false,
+            passed: Vec::new(),
         };
         let here = || computer("Tent 2", Some(0), Some(1));
         assert_eq!(unsettled(&view(true, 0, vec![here()])), None);

@@ -13,7 +13,10 @@ use fathom_pairing::{address, secret, store};
 use serde::{Deserialize, Serialize};
 
 use crate::host::folder;
-use crate::wire::{self, Ask, Compare, Compared, Join, Joined, Receipt, Standing, Take, Welcome};
+use crate::pass::{Mail, Spot};
+use crate::wire::{
+    self, Ask, Compare, Compared, Join, Joined, Pass, Receipt, Standing, Take, Welcome,
+};
 use crate::{lacking, Contacts, Key, Log, Since, State, View, EVERY};
 
 const FILE: &str = "member.json";
@@ -156,6 +159,11 @@ struct Inner {
     wake: Condvar,
     view: Mutex<View>,
     key_file: Mutex<Option<PathBuf>>,
+    mail: Mutex<Mail>,
+    /// Spots to hand to the coordinator, with the name of the computer.
+    out: Mutex<Vec<(String, Pass)>>,
+    /// Why the last one was not handed over.
+    not_passed: Mutex<Option<String>>,
 }
 
 /// Keeps this computer and the coordinator the same. Drop stops it.
@@ -183,6 +191,9 @@ impl Member {
             nudged: Mutex::default(),
             wake: Condvar::new(),
             key_file: Mutex::default(),
+            mail: Mutex::default(),
+            out: Mutex::default(),
+            not_passed: Mutex::default(),
             view: Mutex::new(View {
                 state: if saved.activation.is_some() {
                     State::Joining
@@ -202,6 +213,7 @@ impl Member {
                 verified: false,
                 changes: 0,
                 direct: false,
+                passed: Vec::new(),
             }),
         });
         let work = Arc::clone(&inner);
@@ -222,10 +234,47 @@ impl Member {
         self.inner.wake.notify_all();
     }
 
+    /// Hand a spot to the operator of another computer, by way of the
+    /// coordinator. None is the coordinator.
+    ///
+    /// # Errors
+    ///
+    /// The coordinator does not answer now, so a spot would arrive too late.
+    pub fn pass(&self, to: Option<&str>, spot: Spot) -> Result<(), String> {
+        let name = {
+            let view = lock(&self.inner.view);
+            if !matches!(view.state, State::Together | State::Behind) {
+                return Err("the coordinator is not reached now".into());
+            }
+            let other = |id: &str| view.computers.iter().find(|c| c.id == id && !c.own);
+            match to {
+                None => view.lead.clone(),
+                Some(id) => other(id)
+                    .ok_or("that computer is no longer in the log")?
+                    .name
+                    .clone(),
+            }
+        };
+        let to = to.map(str::to_string);
+        *lock(&self.inner.not_passed) = None;
+        lock(&self.inner.out).push((name, Pass { to, spot }));
+        self.nudge();
+        Ok(())
+    }
+
+    /// The operator is done with a spot that was handed over.
+    pub fn put_away(&self, id: &str) {
+        lock(&self.inner.mail).put_away(id);
+    }
+
     /// Everything the window shows.
     #[must_use]
     pub fn view(&self) -> View {
-        lock(&self.inner.view).clone()
+        let mut view = lock(&self.inner.view).clone();
+        view.passed = lock(&self.inner.mail).here();
+        let not_passed = lock(&self.inner.not_passed).clone();
+        view.problem = view.problem.or(not_passed);
+        view
     }
 
     /// The activation key, once the coordinator sent it.
@@ -292,6 +341,7 @@ fn run(inner: &Inner, mut saved: Saved, mut client: Client) {
     // What the coordinator confirmed that it stored.
     let mut confirmed = Contacts::new();
     while !inner.stopped() {
+        hand_over(inner, &mut client);
         let done = round(inner, &key, &mut client, &mut confirmed);
         if inner.stopped() {
             return;
@@ -311,6 +361,19 @@ fn run(inner: &Inner, mut saved: Saved, mut client: Client) {
             return;
         }
         inner.pause(EVERY);
+    }
+}
+
+/// Give the coordinator the spots for others. One that cannot be given now is
+/// dropped and named: later it would be of no use.
+fn hand_over(inner: &Inner, client: &mut Client) {
+    let out = std::mem::take(&mut *lock(&inner.out));
+    for (name, pass) in out {
+        if let Err(failure) = client.post::<serde_json::Value>("/pass", &pass) {
+            let call = &pass.spot.call;
+            let text = format!("{call} was not passed to {name}: {failure}");
+            *lock(&inner.not_passed) = Some(text);
+        }
     }
 }
 
@@ -390,6 +453,8 @@ pub(crate) struct Round<'a> {
     pub stopped: &'a dyn Fn() -> bool,
     /// Contacts from the other side were stored here.
     pub stored: &'a dyn Fn(),
+    /// Where spots from other operators go.
+    pub mail: &'a Mutex<Mail>,
 }
 
 impl Round<'_> {
@@ -412,8 +477,12 @@ impl Round<'_> {
             let ask = Ask {
                 protocol: wire::PROTOCOL,
                 sum: sum.clone(),
+                got: lock(self.mail).got(),
             };
-            let standing: Standing = client.post("/state", &ask)?;
+            let mut standing: Standing = client.post("/state", &ask)?;
+            for passed in standing.passed.drain(..) {
+                lock(self.mail).receive(passed);
+            }
             let same = standing.sum == sum;
             let now = (sum, standing.sum.clone());
             // Neither side took anything: a contact one of them refuses.
@@ -494,6 +563,7 @@ fn round(
         since: inner.since,
         stopped: &|| inner.stopped(),
         stored: &|| lock(&inner.view).changes += 1,
+        mail: &inner.mail,
     };
     match round.run(client, confirmed) {
         Ok(Some(done)) => {

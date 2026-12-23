@@ -13,8 +13,9 @@
 //! count, a clock or a queue, so a lost message, a repeat or a restored backup
 //! ends the same way: the next round finds the difference and repairs it.
 //!
-//! A computer that joined can exchange contacts of one activation. There is no
-//! request here for a radio, a file or a setting.
+//! A computer that joined can exchange contacts of one activation, and hand a
+//! [`Spot`] to another operator, who decides about it. There is no request here
+//! for a radio, a file or a setting.
 
 #![forbid(unsafe_code)]
 
@@ -29,12 +30,14 @@ mod book;
 mod host;
 mod member;
 mod mesh;
+mod pass;
 mod wire;
 
 pub use fathom_pairing::address;
 pub use host::{Host, HostSetup};
 pub use member::{join, leave, look, Member};
 pub use mesh::{Mesh, MeshSetup};
+pub use pass::{Passed, Place, Spot};
 
 /// The port to offer for a coordinator.
 pub const DEFAULT_PORT: u16 = 7330;
@@ -154,6 +157,8 @@ pub struct View {
     pub changes: u64,
     /// Every computer exchanges with every other. There is no coordinator.
     pub direct: bool,
+    /// Spots that other operators handed to this one.
+    pub passed: Vec<Passed>,
 }
 
 /// Private addresses of this computer to offer for a coordinator. Nothing is

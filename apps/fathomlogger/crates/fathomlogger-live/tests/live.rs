@@ -14,7 +14,9 @@ use fathomlogger_core::{
     UtcTime,
 };
 use fathomlogger_db::SqliteLogbook;
-use fathomlogger_live::{join, leave, look, Host, HostSetup, Log, Member, State, View};
+use fathomlogger_live::{
+    join, leave, look, Host, HostSetup, Log, Member, Place, Spot, State, View,
+};
 
 #[path = "live/direct.rs"]
 mod direct;
@@ -132,6 +134,21 @@ fn contact(n: usize) -> Qso {
     qso.my_sig_info = Some("US-9998".into());
     qso.comment = Some(format!("contact {n:03}"));
     qso
+}
+
+/// A summit that one operator hears and another can work.
+fn summit() -> Spot {
+    Spot {
+        call: "K1ABC/P".into(),
+        freq_hz: 14_062_000,
+        mode: "CW".into(),
+        grid: None,
+        places: vec![Place {
+            program: "SOTA".into(),
+            reference: "W1/XX-001".into(),
+        }],
+        comment: String::new(),
+    }
 }
 
 struct Dir(PathBuf);
@@ -666,6 +683,38 @@ fn three_laptops_see_who_is_behind() {
         books.iter().all(|b| b.notes().len() == 3).then_some(())
     });
     until("verified", || lead.view().verified.then_some(()));
+    // A summit goes to one operator, by way of the coordinator, and no log
+    // changes.
+    let third_id = until("the list", || {
+        let all = second.view().computers;
+        let found = all.into_iter().find(|c| c.name == "Tent 3");
+        found.map(|c| c.id)
+    });
+    second.pass(Some(&third_id), summit()).unwrap();
+    let passed = until("the summit", || {
+        third.nudge();
+        third.view().passed.pop()
+    });
+    assert_eq!((&*passed.from, &passed.spot), ("Tent 2", &summit()));
+    assert!(lead.view().passed.is_empty() && second.view().passed.is_empty());
+    third.put_away(&passed.id);
+    third.nudge();
+    second.pass(None, summit()).unwrap();
+    until("at the lead", || {
+        lead.view().passed.pop().filter(|p| p.from == "Tent 2")
+    });
+    lead.pass(&third_id, summit()).unwrap();
+    let passed = until("from the lead", || {
+        third.nudge();
+        third.view().passed.pop()
+    });
+    assert_eq!(passed.from, "Lead tent");
+    let mut nobody = summit();
+    nobody.call.clear();
+    assert!(lead.pass(&third_id, nobody).is_err());
+    assert!(lead.pass("0", summit()).is_err());
+    assert!(second.pass(Some("0"), summit()).is_err());
+    assert!(books.iter().all(|b| b.notes().len() == 3));
     // One leaves the air. The others say what it misses, and since when.
     drop(third);
     books[0].log(10);

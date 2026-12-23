@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { LiveView, ShareView } from "./api.ts"
-import { computerLine, copiesLine, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, shareBadge, shareProblem, shareSetup, spokenCode, withJoined } from "./share.ts"
+import { spotDraft, nextLine } from "./entry.ts"
+import { computerLine, copiesLine, fromPassed, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, othersHere, passedLine, readShare, saveShare, shareBadge, shareProblem, shareSetup, spokenCode, toPass, withJoined } from "./share.ts"
 
 const view = (over: Partial<ShareView> = {}): ShareView => ({
   joined: 0, added: 0, updated: 0, shared: 3, conflicts: 0, onlyHere: 0, computers: [{ name: "Tent 2", behind: 0 }], problems: [], ...over,
@@ -45,7 +46,7 @@ test("a contact on one computer never reads as copied", () => {
 
 const live = (over: Partial<LiveView> = {}): LiveView => ({
   state: "together", problem: null, address: "192.168.1.20:7330", fingerprint: "AB", lead: "Lead tent", invitation: null, asking: [],
-  computers: [{ id: "1", name: "Tent 2", behind: 0, heard: 1, own: true }], shared: 3, onlyHere: 0, conflicts: 0, verified: false, changes: 0, direct: false, keyFile: null, ...over,
+  computers: [{ id: "1", name: "Tent 2", behind: 0, heard: 1, own: true }], shared: 3, onlyHere: 0, conflicts: 0, verified: false, changes: 0, direct: false, passed: [], keyFile: null, ...over,
 })
 
 test("live sharing is off until chosen, and needs what its way needs", () => {
@@ -97,4 +98,27 @@ test("each computer says how far behind it is and when it was heard", () => {
   assert.equal(liveComputer({ ...c, behind: null, heard: null }), "Tent 3: not compared yet, not heard from yet")
   assert.equal(liveComputer({ ...c, behind: 0, heard: 3 }), "Tent 3: has everything, here now")
   assert.equal(spokenCode("ABCD2345"), "ABCD-2345")
+})
+
+test("a spot is handed to computers that are here now", () => {
+  const other = { id: "2", name: "Tent 3", behind: 0, heard: 3, own: false }
+  const computers = [...live().computers, other, { ...other, id: "3", heard: 60 }, { ...other, id: "4", heard: null }]
+  assert.deepEqual(othersHere(live({ computers })), [{ id: null, name: "Lead tent" }, { id: "2", name: "Tent 3" }])
+  assert.deepEqual(othersHere(live({ computers: [other], state: "open" })), [{ id: "2", name: "Tent 3" }])
+  for (const state of ["lost", "waiting", "joining", "removed", "closed"] as const) assert.deepEqual(othersHere(live({ computers, state })), [])
+  assert.deepEqual(othersHere(null), [])
+})
+
+test("a summit arrives whole and fills the line of the one who drafts it", () => {
+  const spot = {
+    call: "K1ABC/P", freqHz: 14_062_000, mhz: "14.062", band: "20M", mode: "CW", sources: ["cluster"], reporter: "N0CALL", heardMs: 1, dupe: false, needs: [],
+    comment: `a\nb${"x".repeat(100)}`, activations: [{ program: "SOTA" as const, reference: "W1/XX-001", name: "Example", status: "new" as const }, { program: "POTA" as const, reference: null, name: null, status: "unknown" as const }],
+  }
+  const passed = toPass(spot)
+  assert.deepEqual(passed.places, [{ program: "SOTA", reference: "W1/XX-001" }])
+  assert.deepEqual([passed.comment.length, passed.comment.slice(0, 3)], [80, "a b"])
+  const here = { id: "1", from: "Tent 3", spot: passed }
+  assert.equal(passedLine(here), "Tent 3 passes you K1ABC/P on 14.062 CW at SOTA W1/XX-001")
+  const line = spotDraft(nextLine({ freqHz: null, mode: "", myRef: "" }), fromPassed(here))!
+  assert.deepEqual([line.call, line.theirRef, line.freqHz, line.mode], ["K1ABC/P", "W1/XX-001", 14_062_000, "CW"])
 })

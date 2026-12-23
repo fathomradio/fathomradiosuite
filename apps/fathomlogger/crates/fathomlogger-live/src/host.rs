@@ -17,8 +17,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::book::Book;
+use crate::pass::{Mail, Passed, Spot};
 use crate::wire::{
-    self, Ask, Compare, Compared, Join, Joined, Meet, Receipt, Standing, Take, Welcome,
+    self, Ask, Compare, Compared, Join, Joined, Meet, Pass, Receipt, Standing, Take, Welcome,
 };
 use crate::{
     differing, lacking, Asking, Computer, Contacts, Invitation, Key, Log, Since, State, View, QUIET,
@@ -91,6 +92,7 @@ pub(crate) struct Inner {
     /// Why it no longer listens.
     problem: Mutex<Option<String>>,
     changes: AtomicU64,
+    pub mail: Mutex<Mail>,
 }
 
 /// A running coordinator. Drop closes its listener and connections, and waits
@@ -169,6 +171,7 @@ impl Host {
             direct,
             problem: Mutex::default(),
             changes: AtomicU64::new(0),
+            mail: Mutex::default(),
         });
         let listener =
             Listener::start(listen, Some(tls), Arc::clone(&inner) as _).map_err(|e| {
@@ -229,6 +232,21 @@ impl Host {
     #[must_use]
     pub fn remove(&self, id: &str) -> bool {
         self.inner.remove(id)
+    }
+
+    /// Hand a spot to the operator of another computer, which fetches it at its
+    /// next comparison.
+    ///
+    /// # Errors
+    ///
+    /// That computer is not here now, or the spot says too little.
+    pub fn pass(&self, to: &str, spot: Spot) -> Result<(), String> {
+        self.inner.pass(to, &self.inner.setup.name, spot)
+    }
+
+    /// The operator is done with a spot that was handed over.
+    pub fn put_away(&self, id: &str) {
+        lock(&self.inner.mail).put_away(id);
     }
 
     /// Everything the window shows.
@@ -300,6 +318,7 @@ impl Host {
             conflicts: holding.conflicts,
             verified,
             changes: inner.changes.load(Ordering::SeqCst),
+            passed: lock(&inner.mail).here(),
         }
     }
 }
@@ -400,7 +419,22 @@ impl Inner {
         devices.map(|d| (d.id.clone(), d.name.clone())).collect()
     }
 
+    fn pass(&self, to: &str, from: &str, spot: Spot) -> Result<(), String> {
+        let others = self.others();
+        let (_, name) = others
+            .iter()
+            .find(|(id, _)| id == to)
+            .ok_or("that computer is no longer in the log")?;
+        let heard = lock(&self.seen).get(to).map(|seen| seen.at.elapsed());
+        if heard.is_none_or(|ago| ago > QUIET) {
+            return Err(format!("{name} is not here now"));
+        }
+        lock(&self.mail).hold(to, Passed::new(from, spot)?);
+        Ok(())
+    }
+
     fn remove(&self, id: &str) -> bool {
+        lock(&self.mail).forget(id);
         lock(&self.seen).remove(id);
         let Some(direct) = &self.direct else {
             return lock(&self.registry).remove(id);
@@ -611,7 +645,24 @@ impl Inner {
             sum,
             computers: self.computers(&holding.contacts, Some(&id), now),
             verified: holding.conflicts == 0 && self.verified(&holding.contacts, now),
+            passed: lock(&self.mail).fetch(&id, &ask.got),
         }))
+    }
+
+    /// Hand a spot on. The coordinator does this for the others, who do not
+    /// reach each other.
+    fn hand_on(&self, request: &Request) -> Result<Reply, Reply> {
+        let id = self.member(request)?;
+        let Pass { to, spot } = body(request)?;
+        let others = self.others();
+        let from = others.iter().find(|(other, _)| *other == id);
+        let from = from.map_or("", |(_, name)| name);
+        let done = match to {
+            Some(to) => self.pass(&to, from, spot),
+            None => Passed::new(from, spot).map(|passed| lock(&self.mail).receive(passed)),
+        };
+        done.map_err(|text| Reply::say(FORBIDDEN, &text))?;
+        Ok(Reply::done())
     }
 
     fn compare(&self, request: &Request) -> Result<Reply, Reply> {
@@ -663,6 +714,7 @@ impl Site for Inner {
             "/state" => self.state(request),
             "/compare" => self.compare(request),
             "/take" => self.take(request),
+            "/pass" => self.hand_on(request),
             "/leave" => self.leave(request),
             _ => Err(Reply::say("404 Not Found", "Not found")),
         };

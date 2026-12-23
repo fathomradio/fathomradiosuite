@@ -114,6 +114,17 @@ fn one_yes_lets_a_laptop_in_everywhere_and_any_of_them_may_be_off() {
     let key = std::fs::read(c.mesh().key_file().unwrap()).unwrap();
     assert_eq!(key, KEY);
 
+    // A summit goes to one operator only.
+    a.mesh().pass(&a.id_of("Tent C"), summit()).unwrap();
+    let passed = until("the summit", || {
+        c.mesh().nudge();
+        c.view().passed.pop()
+    });
+    assert_eq!((&*passed.from, passed.spot), ("Tent A", summit()));
+    c.mesh().put_away(&passed.id);
+    c.mesh().nudge();
+    assert!(b.view().passed.is_empty() && c.view().passed.is_empty());
+
     // The one that began it is off. The others go on, and it catches up at
     // another address, which they are told by itself.
     a.off();

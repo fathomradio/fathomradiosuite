@@ -2,7 +2,11 @@
 // private network. The logbook does the exchange; this keeps the settings and
 // words the result.
 
-import type { LiveSetup, LiveView, ShareSetup, ShareView } from "./api.ts"
+import type { Activation } from "./activations.ts"
+import type { LiveSetup, LiveView, PassedSpot, ShareSetup, ShareView } from "./api.ts"
+import type { SpotRow } from "./bus.ts"
+import { bandOf } from "./bandmap.ts"
+import { formatFrequency } from "./entry.ts"
 
 const SHARE_KEY = "fathomlogger.field.share"
 /** Seconds between exchanges while sharing is on. */
@@ -161,6 +165,42 @@ export function liveComputer({ name, behind, heard, own }: LiveView["computers"]
   if (own) return `${name} (this computer)`
   const stands = behind === null ? "not compared yet" : behind ? `${contacts(behind)} behind` : "has everything"
   return `${name}: ${stands}, ${heard === null ? "not heard from yet" : ago(heard)}`
+}
+
+/** Whom a spot can be handed to: computers that are here now. Null is the coordinator. */
+export function othersHere(view: LiveView | null): { id: string | null; name: string }[] {
+  if (!view) return []
+  const joined = view.state === "together" || view.state === "behind"
+  if (!joined && view.state !== "open") return []
+  const here = view.computers.filter((c) => !c.own && c.heard !== null && c.heard < 15).map(({ id, name }) => ({ id, name }))
+  return joined ? [{ id: null, name: view.lead || "the coordinator" }, ...here] : here
+}
+
+/** What another operator needs to work this spot. */
+export function toPass(spot: SpotRow): PassedSpot {
+  return {
+    call: spot.call,
+    freqHz: spot.freqHz,
+    mode: spot.mode,
+    grid: spot.grid ?? null,
+    places: spot.activations.flatMap((a) => (a.reference ? [{ program: a.program, reference: a.reference }] : [])).slice(0, 5),
+    comment: [...spot.comment.replace(/\p{Cc}/gu, " ")].slice(0, 80).join(""),
+  }
+}
+
+/** A spot that was handed over, as one to draft or tune to. */
+export function fromPassed({ from, spot }: LiveView["passed"][number]): SpotRow {
+  const activations = spot.places.flatMap(({ program, reference }): Activation[] =>
+    program === "POTA" || program === "SOTA" ? [{ program, reference, name: null, status: "unknown" }] : [])
+  return {
+    call: spot.call, freqHz: spot.freqHz, mode: spot.mode, grid: spot.grid, comment: spot.comment, activations,
+    mhz: formatFrequency(spot.freqHz), band: bandOf(spot.freqHz), sources: [], reporter: from, heardMs: Date.now(), dupe: false, needs: [],
+  }
+}
+
+export function passedLine({ from, spot }: LiveView["passed"][number]): string {
+  const places = spot.places.map((p) => ` at ${p.program} ${p.reference}`).join("")
+  return `${from} passes you ${spot.call} on ${formatFrequency(spot.freqHz)}${spot.mode && ` ${spot.mode}`}${places}`
 }
 
 export function liveBadge(on: boolean, view: LiveView | null, problem: string | null): string {

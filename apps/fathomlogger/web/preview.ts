@@ -1062,7 +1062,7 @@ function previewLive(conflicts: () => number) {
   const print = "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A 6A05 C3EF 7712 04DB E8B9 2F56 A0CD 913B"
   const fresh = (): LiveView => ({
     state: "open", problem: null, address: "", fingerprint: print, lead: "", invitation: null, asking: [], computers: [],
-    shared: 12, onlyHere: 12, conflicts: conflicts(), verified: false, changes: 0, direct: false, keyFile: null,
+    shared: 12, onlyHere: 12, conflicts: conflicts(), verified: false, changes: 0, direct: false, passed: [], keyFile: null,
   })
   let view: LiveView | null = null
   let looks = 0
@@ -1081,7 +1081,8 @@ function previewLive(conflicts: () => number) {
       if (view?.state === "waiting" && looks > 2) {
         const other = { id: "2", name: "Tent 3", behind: 2, heard: 95, own: false }
         const own = view.direct ? [] : [{ id: "1", name: "This one", behind: 0, heard: 0, own: true }]
-        view = { ...view, state: view.direct ? "open" : "together", onlyHere: 0, keyFile: "preview.key", computers: [...own, other] }
+        const spot = { call: "K1ABC/P", freqHz: 14_062_000, mode: "CW", grid: null, places: [{ program: "SOTA", reference: "W1/XX-001" }], comment: "" }
+        view = { ...view, state: view.direct ? "open" : "together", onlyHere: 0, keyFile: "preview.key", computers: [...own, { ...other, heard: 2 }], passed: [{ id: "1", from: "Tent 3", spot }] }
       }
       if (view?.invitation && looks > 2) view = { ...view, invitation: null, asking: [{ id: "1", name: "Tent 2", from: "192.168.1.31" }] }
       return view && { ...view, conflicts: conflicts() }
@@ -1099,6 +1100,10 @@ function previewLive(conflicts: () => number) {
     },
     async liveRemove(id: string) {
       if (view) view = { ...view, computers: view.computers.filter((c) => c.id !== id), onlyHere: 12 }
+    },
+    async livePass() {},
+    async livePutAway(id: string) {
+      if (view) view = { ...view, passed: view.passed.filter((p) => p.id !== id) }
     },
     liveLook: async () => print,
     async liveJoin({ code }: { code: string }) {

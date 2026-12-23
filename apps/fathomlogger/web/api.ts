@@ -622,6 +622,16 @@ export type ShareView = {
 /** How this computer shares its log over a private network. */
 export type LiveSetup = { way: "lead" | "join" | "direct"; keyFile: string | null; address: string; label: string; since: string }
 
+/** A spot on its way to another operator. */
+export type PassedSpot = {
+  call: string
+  freqHz: number
+  mode: string
+  grid: string | null
+  places: { program: string; reference: string }[]
+  comment: string
+}
+
 /** Where live sharing stands. `onlyHere` contacts were not confirmed by another computer since the program started. */
 export type LiveView = {
   state: "open" | "closed" | "waiting" | "joining" | "together" | "behind" | "lost" | "removed"
@@ -641,6 +651,8 @@ export type LiveView = {
   changes: number
   /** Every computer exchanges with every other. There is no coordinator. */
   direct: boolean
+  /** Spots that other operators handed to this one. */
+  passed: { id: string; from: string; spot: PassedSpot }[]
   /** Where the key that another computer sent is kept. */
   keyFile: string | null
 }
@@ -733,6 +745,10 @@ export interface Backend {
   liveInvite(open: boolean): Promise<void>
   liveDecide(id: string, accept: boolean): Promise<void>
   liveRemove(id: string): Promise<void>
+  /** Hand a spot to the operator of another computer. Null is the coordinator. */
+  livePass(to: string | null, spot: PassedSpot): Promise<void>
+  /** The operator is done with a spot that was handed over. */
+  livePutAway(id: string): Promise<void>
   /** The fingerprint of whoever answers at an address. Nothing is sent. */
   liveLook(address: string): Promise<string>
   /** Send the code to the computer with this fingerprint. */
@@ -996,6 +1012,8 @@ async function tauriBackend(): Promise<Backend> {
     liveInvite: (open) => invoke("live_invite", { open }),
     liveDecide: (id, accept) => invoke("live_decide", { id, accept }),
     liveRemove: (id) => invoke("live_remove", { id }),
+    livePass: (to, spot) => invoke("live_pass", { to, spot }),
+    livePutAway: (id) => invoke("live_put_away", { id }),
     liveLook: (address) => invoke("live_look", { address }),
     liveJoin: (join) => invoke("live_join", { join }),
     liveLeave: (direct) => invoke("live_leave", { direct }),
