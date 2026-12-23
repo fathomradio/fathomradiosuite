@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { alertFor, alertText, choiceFor, firedList, localVoice, markFor, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import { alertFor, alertText, choiceFor, fill, firedList, keepSound, localVoice, ownSound, markFor, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (over: Partial<RosterRow> = {}): RosterRow => ({
@@ -137,4 +137,30 @@ test("a highlight has its own choice for each band and mode, also with alerts of
   assert.equal(markFor(row({ band: "40M", needs: ["new grid"] }), settings), "new grid")
   assert.equal(markFor(row({ band: "40M", needs: ["marathon country"] }), settings), null, "a marathon point is needed, not new")
   assert.deepEqual(newAlerts([row({ watched: ["A"] })], settings, new Map(), 1000), [])
+})
+
+test("the operator's own words take in what the alert says", () => {
+  const spot = row({ watched: ["Friend"], entity: "Canada", activations: park("before"), comment: "tnx  $& {call}" })
+  const [alert] = newAlerts([spot], on({ kinds: ["watched"] }), new Map(), 1000)
+  assert.equal(fill("{call} {reference} in {entity}, {mhz} {mode}", alert), "K1ABC US-9998 in Canada, 14.025 CW")
+  assert.equal(fill("{nothing} {constructor} {comment}", alert), "{nothing} {constructor} tnx $& {call}", "what a spot says is never filled in again")
+  assert.equal(alertText([alert], "{call} up"), "K1ABC up")
+  assert.equal(alertText([alert], "  "), alertText([alert]))
+  assert.match(alertText([alert, alert], "{call} up"), /^2 stations/)
+  assert.equal(spokenText([alert], "{call} on {band}"), "K 1 A B C on 20 meters")
+})
+
+test("own words and sounds survive a restart, and a damaged sound is left out", () => {
+  const kept = new Map<string, string>()
+  const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) }, removeItem: (k: string) => { kept.delete(k) } }
+  saveAlerts(store, on({ words: "{call}" }))
+  assert.equal(readAlerts(store).words, "{call}")
+  assert.equal(ownSound(store, "ever"), null)
+  keepSound(store, "ever", { name: "bell.wav", data: "AAAA" })
+  assert.deepEqual(ownSound(store, "ever"), { name: "bell.wav", data: "AAAA" })
+  assert.equal(ownSound(store, "watched"), null)
+  keepSound(store, "ever", null)
+  assert.equal(ownSound(store, "ever"), null)
+  for (const key of ["ever"]) kept.set(`fathomlogger.spots.sound.${key}`, "{")
+  assert.equal(ownSound(store, "ever"), null)
 })

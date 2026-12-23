@@ -123,6 +123,9 @@ Alerts are off until you turn them on.
   kinds. It also works with alerts off, and a band or mode can have its own.
 - A notice in the corner gives the time, station and reason. Speech is
   there where the computer has a voice of its own. Online voices are never used.
+- **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
+  computer. **Say** sets your own words, such as `{call} on {band}`.
+- **Show** on a notice selects the spot. It does not tune or fill the entry line.
 - A station alerts once on each band and mode, or again after a time you set.
   **Reset** lets every station alert again.
 - Alerts can cover every band, the radio's band, or its band and kind of mode.

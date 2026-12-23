@@ -244,6 +244,12 @@ export function App({ backend }: { backend: Backend }) {
   }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
+  // Selects the station in the list or on the map. It never tunes or drafts.
+  const showAlerted = (one: NonNullable<Notice["spot"]>) => {
+    const found = spots.find((s) => s.call === one.call && s.band === one.band && s.mode === one.mode)
+    if (found) selectSpot(spotKey(found))
+    else setStatus(`${one.call} is not in the spots shown. It may be gone, or a filter hides it`)
+  }
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
   const [publicNote, setPublicNote] = useState("")
@@ -520,7 +526,7 @@ export function App({ backend }: { backend: Backend }) {
     const due = newAlerts(roster.rows, alerts, fired.current, now, dialBand ? { band: dialBand, mode: dialMode } : null)
       .filter((a) => a.call !== line.call.trim().toUpperCase())
     if (!due.length || now < quietUntil.current) return
-    const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due) }
+    const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due, alerts.words), spot: { call: due[0].call, band: due[0].band, mode: due[0].mode } }
     setNotices((shown) => [notice, ...shown].slice(0, 3))
     setLastNotice(notice)
     // Each band and mode has its own say. The most important that wants a sound makes it.
@@ -532,7 +538,7 @@ export function App({ backend }: { backend: Backend }) {
         .catch((e) => setStatus(String(e)))
     }
     const spoken = wants("speak")
-    if (spoken.length && !speakAlert(spokenText(spoken), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
+    if (spoken.length && !speakAlert(spokenText(spoken, alerts.words), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
   }, [roster, alerts, line.call, dialBand, dialMode])
 
   // Alerts for the band just left are out of date. Losing the dial is not a
@@ -1074,6 +1080,7 @@ export function App({ backend }: { backend: Backend }) {
               <p key={n.id} className="pointer-events-auto mt-2 flex items-center gap-2 rounded border border-amber bg-panel px-2 py-1 text-sm shadow-lg">
                 <span className="font-mono text-xs text-muted">{n.at}</span>
                 <span className="min-w-0 flex-1 break-words">{n.text}</span>
+                {n.spot && <Button size="sm" variant="ghost" aria-label={`Show the spot of ${n.spot.call}`} onClick={() => showAlerted(n.spot!)}>Show</Button>}
                 <Button size="sm" variant="ghost" aria-label={`Dismiss the alert ${n.text}`} onClick={() => setNotices((shown) => shown.filter((other) => other.id !== n.id))}>×</Button>
               </p>
             ))}

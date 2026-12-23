@@ -47,10 +47,12 @@ export type AlertSettings = {
   volume: number
   /** Minutes before a station that is still spotted alerts again. 0 for once. */
   again: number
+  /** The operator's own words for one station, or empty for the usual ones. See `WORDS`. */
+  words: string
   profiles: AlertProfile[]
 }
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], marks: [], where: "all", sound: true, speak: false, volume: 0.5, again: 0, profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], marks: [], where: "all", sound: true, speak: false, volume: 0.5, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string): AlertChoice {
@@ -91,6 +93,7 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
       speak: saved?.speak === true,
       volume: number(saved?.volume, 0, 1, NO_ALERTS.volume),
       again: number(saved?.again, 0, 240, 0),
+      words: typeof saved?.words === "string" ? saved.words.slice(0, 200) : "",
       profiles: profilesOf(saved?.profiles),
     }
   } catch {
@@ -109,6 +112,9 @@ export type Alert = {
   mode: string
   mhz: string
   why: string
+  entity: string
+  reference: string
+  comment: string
 }
 
 /** `new grid` was never worked anywhere. `new grid on 20M` and `unconfirmed grid` were. */
@@ -117,7 +123,9 @@ const everNew = (need: string) => need.startsWith("new ") && !need.includes(" on
 /** The most important reason to alert for a spot, or null. */
 export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
   if (s.dupe || s.mine) return null
-  const make = (kind: AlertKind, why: string): Alert => ({ kind, call: s.call, band: s.band ?? "", mode: s.mode, mhz: s.mhz, why })
+  const make = (kind: AlertKind, why: string): Alert => ({ kind, call: s.call, band: s.band ?? "", mode: s.mode, mhz: s.mhz, why,
+    entity: s.entity ?? "", reference: s.activations.map((a) => a.reference ?? "").filter(Boolean).join(" "), comment: s.comment,
+  })
   const ever = s.needs.filter(everNew)
   const active = s.activations.filter((a) => a.reference && a.status !== "today")
   if (kinds.includes("ever") && ever.length) return make("ever", ever.join(", "))
@@ -141,7 +149,7 @@ export type Fired = Map<string, { at: number; kind: AlertKind }>
 export const firedList = (fired: Fired) => [...fired].map(([key, { at, kind }]) => ({ key, at, kind })).sort((a, b) => b.at - a.at)
 
 /** An alert on the screen. `at` is the UTC time. */
-export type Notice = { id: number; at: string; text: string }
+export type Notice = { id: number; at: string; text: string; spot?: { call: string; band: string; mode: string } }
 
 const rank = (kind: AlertKind) => ["ever", "watched", "needed", "activations"].indexOf(kind)
 
@@ -172,20 +180,29 @@ export function newAlerts(rows: RosterRow[], settings: AlertSettings, fired: Fir
 
 const where = (a: Alert) => [a.mhz, a.mode].filter(Boolean).join(" ")
 
+/** What the operator's own words can take in, such as `{call} on {band}`. */
+export const WORDS = ["call", "band", "mode", "mhz", "why", "entity", "reference", "comment"] as const
+
+/** `words` with what the alert says in place of each `{name}`. Anything else stays as typed. */
+export function fill(words: string, alert: Alert): string {
+  return words.replace(/\{(\w+)\}/g, (typed, name: string) => (WORDS.some((w) => w === name) ? alert[name as (typeof WORDS)[number]] : typed)).replace(/\s+/g, " ").trim()
+}
+
 /** One line for the notice, whether one station arrived or several. */
-export function alertText(alerts: Alert[]): string {
+export function alertText(alerts: Alert[], words = ""): string {
   const [first] = alerts
+  if (alerts.length === 1 && words.trim()) return fill(words, first)
   if (alerts.length === 1) return `${first.call} ${where(first)}: ${first.why}`
   const shown = alerts.slice(0, 5).map((a) => `${a.call} ${where(a)}`).join(", ")
   return `${alerts.length} stations: ${shown}${alerts.length > 5 ? " and more" : ""}`
 }
 
 /** The same for a voice, which reads a call letter by letter. */
-export function spokenText(alerts: Alert[]): string {
+export function spokenText(alerts: Alert[], words = ""): string {
   const [first] = alerts
   const spelled = first.call.replace(/\//g, " stroke ").split(" ").map((w) => (w === "stroke" ? w : [...w].join(" "))).join(" ")
   const band = first.band.replace(/CM$/, " centimeters").replace(/M$/, " meters")
-  const one = `${spelled}, ${band}, ${first.why}`
+  const one = words.trim() ? fill(words, { ...first, call: spelled, band }) : `${spelled}, ${band}, ${first.why}`
   return alerts.length === 1 ? one : `${alerts.length} stations. ${one}`
 }
 
@@ -197,15 +214,73 @@ export const TONES: Record<AlertKind, readonly (readonly [number, number])[]> = 
   activations: [[880, 0.1], [660, 0.16]],
 }
 
+/** A sound file of the operator's, kept on this computer. */
+export type OwnSound = { name: string; data: string }
+/** Large enough for a few seconds, small enough for the window's own storage. */
+export const SOUND_BYTES = 400_000
+const soundKey = (kind: AlertKind) => `fathomlogger.spots.sound.${kind}`
+
+export function ownSound(store: Pick<Storage, "getItem">, kind: AlertKind): OwnSound | null {
+  try {
+    const saved = JSON.parse(store.getItem(soundKey(kind)) ?? "null") as Partial<OwnSound> | null
+    return typeof saved?.name === "string" && typeof saved.data === "string" ? { name: saved.name, data: saved.data } : null
+  } catch {
+    return null
+  }
+}
+
+/** Keep a sound for a kind of alert, or forget it with null. */
+export function keepSound(store: Pick<Storage, "setItem" | "removeItem">, kind: AlertKind, sound: OwnSound | null): void {
+  if (sound) store.setItem(soundKey(kind), JSON.stringify(sound))
+  else store.removeItem(soundKey(kind))
+}
+
+/** Seconds an own sound may last. A longer one is cut off. */
+const OWN_SECONDS = 8
+
+const bytesOf = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer
+
+async function playOwn(on: AudioContext, data: string, volume: number): Promise<boolean> {
+  try {
+    const source = on.createBufferSource()
+    const level = on.createGain()
+    source.buffer = await on.decodeAudioData(bytesOf(data))
+    level.gain.value = volume
+    source.connect(level).connect(on.destination)
+    source.start(0, 0, OWN_SECONDS)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Read a chosen file, or say why it cannot be used. */
+export async function readSound(file: File): Promise<OwnSound> {
+  if (file.size > SOUND_BYTES) throw new Error(`${file.name} is too large. Use up to ${SOUND_BYTES / 1000} kB`)
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let text = ""
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  const data = btoa(text)
+  audio ??= new AudioContext()
+  try {
+    await audio.decodeAudioData(bytesOf(data))
+  } catch {
+    throw new Error(`${file.name} is not a sound this computer can play`)
+  }
+  return { name: file.name, data }
+}
+
 let audio: AudioContext | null = null
 
 /** Play the notes for `kind`. False when the system will not play sound. */
-export async function playAlert(kind: AlertKind, volume: number): Promise<boolean> {
+export async function playAlert(kind: AlertKind, volume: number, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
   if (typeof AudioContext === "undefined") return false
   audio ??= new AudioContext()
   // The window may refuse sound until the operator has clicked something.
   if (audio.state !== "running") await Promise.race([audio.resume(), new Promise((done) => setTimeout(done, 300))])
   if (audio.state !== "running") return false
+  const own = ownSound(store, kind)
+  if (own && (await playOwn(audio, own.data, volume))) return true
   let at = audio.currentTime + 0.02
   for (const [hz, seconds] of TONES[kind]) {
     const tone = audio.createOscillator()

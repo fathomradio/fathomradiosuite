@@ -2,11 +2,18 @@ import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
 import {
-  ALERT_KINDS, ALERT_WHERE, canSpeak, firedList, MODE_GROUPS, playAlert, profileName, speakAlert,
+  ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, profileName, readSound, speakAlert,
+  spokenText, WORDS, type Alert,
   type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
 } from "./alerts.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
+
+/** Made up, to show what the operator's words come out as. */
+const EXAMPLE: Alert = {
+  kind: "watched", call: "N0CALL", band: "20M", mode: "CW", mhz: "14.025", why: "watched: Friend",
+  entity: "United States", reference: "US-9999", comment: "CQ POTA",
+}
 
 const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
   ALERT_KINDS.map(([k]) => k).filter((k) => (k === kind ? on : kinds.includes(k)))
@@ -26,6 +33,7 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
 }) {
   const [said, setSaid] = useState("")
   const [voice, setVoice] = useState(canSpeak)
+  const [sounds, setSounds] = useState(() => Object.fromEntries(ALERT_KINDS.map(([kind]) => [kind, ownSound(localStorage, kind)?.name ?? ""])))
   const [stations, setStations] = useState(() => firedList(fired))
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
@@ -57,6 +65,30 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
             <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
               setSaid((await playAlert(kind, settings.volume)) ? "" : "The system did not play the sound")
             }}>Play</Button>
+            {sounds[kind] ? (
+              <Button size="sm" variant="ghost" title={sounds[kind]} aria-label={`Use the usual sound for ${label} instead of ${sounds[kind]}`} onClick={() => {
+                keepSound(localStorage, kind, null)
+                setSounds((now) => ({ ...now, [kind]: "" }))
+                setSaid("The usual sound is back")
+              }}>Usual sound</Button>
+            ) : (
+              <label className="cursor-pointer whitespace-nowrap rounded px-3 py-1 focus-within:outline">
+                Own sound…
+                <input type="file" accept="audio/*" className="sr-only" aria-label={`Own sound for ${label}`} onChange={async (e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ""
+                  if (!file) return
+                  try {
+                    const sound = await readSound(file)
+                    keepSound(localStorage, kind, sound)
+                    setSounds((now) => ({ ...now, [kind]: sound.name }))
+                    setSaid(`${sound.name} is the sound for ${label.toLowerCase()}`)
+                  } catch (problem) {
+                    setSaid(problem instanceof DOMException ? "There is no room left to keep that sound" : (problem as Error).message)
+                  }
+                }} />
+              </label>
+            )}
             </span>
           </div>
         ))}
@@ -85,6 +117,15 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
           <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)} onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) / 100 })} />
         </label>
       </div>
+      <section aria-label="Your own words" className="flex flex-col gap-1">
+        <label className="flex items-center gap-2">
+          Say
+          <input className={`${field} flex-1`} maxLength={200} placeholder="{call} on {band}, {why}" value={settings.words} onChange={(e) => onChange({ ...settings, words: e.target.value })} />
+          <Button size="sm" variant="ghost" disabled={!voice} onClick={() => speakAlert(spokenText([EXAMPLE], settings.words), settings.volume)}>Speak</Button>
+        </label>
+        <p className="text-xs text-muted">For one station. Leave it empty for the usual words. It can take in {WORDS.map((w) => `{${w}}`).join(" ")}.</p>
+        <p className="text-xs">Example: <output aria-label="Example alert">{alertText([EXAMPLE], settings.words)}</output></p>
+      </section>
       {!voice && <p className="text-xs text-muted">This computer has no voice of its own for speech.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <label>
