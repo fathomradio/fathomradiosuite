@@ -1,7 +1,9 @@
 //! How weak a signal is still read, how often noise is read as a message, and
 //! how long a period takes.
 //!
-//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB]`
+//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB] [focus]`
+//!
+//! `focus` counts one signal of the twelve, at the chosen place.
 
 use std::time::Instant;
 
@@ -34,11 +36,16 @@ fn height(snr: f64) -> f64 {
     (2.0 * 10f64.powf(snr / 10.0) * 2_500.0 / (RATE / 2.0)).sqrt()
 }
 
-fn period(mode: FtMode, noise: &mut Noise, signals: &[(String, f64)]) -> Vec<f32> {
+/// The audio, and the lowest tone of the sixth signal.
+fn period(mode: FtMode, noise: &mut Noise, signals: &[(String, f64)]) -> (Vec<f32>, f64) {
+    let mut chosen = 1_500.0;
     let len = f64::from(mode.period_ms()) / 1_000.0 * RATE;
     let mut audio: Vec<f64> = (0..len as usize).map(|_| noise.next()).collect();
     for (n, (text, snr)) in signals.iter().enumerate() {
         let base = 250.0 + (2_600.0 * n as f64 / signals.len() as f64) + 20.0 * noise.flat();
+        if n == 5 {
+            chosen = base;
+        }
         let start = ((0.5 + 0.8 * (noise.flat() - 0.5)) * RATE) as usize;
         let sent = tones(mode, pack(text).unwrap());
         for (slot, s) in audio[start..]
@@ -48,7 +55,8 @@ fn period(mode: FtMode, noise: &mut Noise, signals: &[(String, f64)]) -> Vec<f32
             *slot += height(*snr) * f64::from(s);
         }
     }
-    audio.iter().map(|s| (s * 0.05) as f32).collect()
+    let audio = audio.iter().map(|s| (s * 0.05) as f32).collect();
+    (audio, chosen)
 }
 
 fn main() {
@@ -66,6 +74,7 @@ fn main() {
     };
     let periods: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(10);
     let from: Option<i32> = args.next().and_then(|n| n.parse().ok());
+    let focus = args.next().is_some();
     for mode in modes {
         println!("{}", mode.id());
         for &depth in &depths {
@@ -85,13 +94,19 @@ fn main() {
                     let signals: Vec<(String, f64)> = (0..12)
                         .map(|n| (format!("K1ABC K1ABD FN{n:02}"), f64::from(snr)))
                         .collect();
-                    let audio = period(mode, &mut noise, &signals);
+                    let (audio, chosen) = period(mode, &mut noise, &signals);
+                    // Not quite the place, as a hand would choose it.
+                    let near = chosen + 30.0 * (noise.flat() - 0.5);
+                    decoder.set_focus(focus.then_some(near));
                     let found =
                         decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default());
                     done += 1;
-                    sent += signals.len();
+                    sent += if focus { 1 } else { signals.len() };
                     for f in found {
                         if signals.iter().any(|(text, _)| *text == f.text) {
+                            if focus && f.text != signals[5].0 {
+                                continue;
+                            }
                             read += 1;
                             off += f64::from(f.snr_db) - f64::from(snr);
                         } else {
@@ -110,7 +125,7 @@ fn main() {
             let noisy = Instant::now();
             let mut false_reads = Vec::new();
             for _ in 0..periods * 4 {
-                let audio = period(mode, &mut noise, &[]);
+                let (audio, _) = period(mode, &mut noise, &[]);
                 for f in decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default()) {
                     false_reads.push((f.text, f.quality));
                 }

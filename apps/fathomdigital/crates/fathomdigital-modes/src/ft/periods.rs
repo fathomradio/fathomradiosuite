@@ -11,6 +11,11 @@ const LATE_S: f64 = 0.9;
 /// most of its tones.
 const LEAST_PART: f64 = 0.6;
 
+/// When a period of FT8 can be read for the first time, from its start. All
+/// parts of a message on time have been heard then, and only the last known
+/// tones are missing.
+const EARLY_S: f64 = 12.0;
+
 /// The audio of one period, from its start.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Period {
@@ -20,6 +25,8 @@ pub struct Period {
     /// Shorter than a period: it ends when every usual signal has ended, so
     /// that there is time to read it before the next one starts.
     pub audio: Vec<f32>,
+    /// Not all of it yet. The rest follows with the whole period.
+    pub early: bool,
 }
 
 /// Collects audio until a period is complete.
@@ -29,6 +36,7 @@ pub struct Period {
 #[derive(Debug)]
 pub struct Periods {
     mode: FtMode,
+    early: bool,
     rate: Option<SampleRate>,
     /// Samples taken since the start or the last [`reset`](Self::reset).
     taken: u64,
@@ -46,6 +54,7 @@ impl Periods {
     pub fn new(mode: FtMode) -> Self {
         Self {
             mode,
+            early: false,
             rate: None,
             taken: 0,
             origin_ms: None,
@@ -55,9 +64,16 @@ impl Periods {
         }
     }
 
+    /// Give each period of FT8 also before it is over.
+    pub fn set_early(&mut self, early: bool) {
+        self.early = early && self.mode == FtMode::Ft8;
+    }
+
     /// Forget what was collected, after a gap or a retune.
     pub fn reset(&mut self) {
+        let early = self.early;
         *self = Self::new(self.mode);
+        self.early = early;
     }
 
     /// How long a period is listened to.
@@ -91,6 +107,7 @@ impl Periods {
 
         let length = f64::from(self.mode.period_ms());
         let whole = (self.listened_s() * f64::from(rate.hz())) as usize;
+        let soon = (EARLY_S * f64::from(rate.hz())) as usize;
         let mut out = Vec::new();
         for (n, &sample) in samples.iter().enumerate() {
             let at = (origin + (first + n as u64) as f64 / per_ms) / length;
@@ -112,11 +129,13 @@ impl Periods {
             }
             if self.audio.len() < whole {
                 self.audio.push(sample);
-                if self.audio.len() == whole {
+                let early = self.early && self.audio.len() == soon;
+                if early || self.audio.len() == whole {
                     out.push(Period {
                         start_ms: self.current.unwrap_or(0) * i64::from(self.mode.period_ms()),
                         rate,
                         audio: self.audio.clone(),
+                        early,
                     });
                 }
             }
@@ -166,6 +185,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_first_look_comes_before_the_whole_period() {
+        let mut periods = Periods::new(FtMode::Ft8);
+        periods.set_early(true);
+        // A gap does not turn it off.
+        periods.reset();
+        let got = feed(&mut periods, 0, 30, 0);
+        let said: Vec<_> = got.iter().map(|p| (p.early, p.audio.len())).collect();
+        let whole = got[1].audio.len();
+        assert_eq!(
+            said,
+            [
+                (true, 96_000),
+                (false, whole),
+                (true, 96_000),
+                (false, whole)
+            ]
+        );
+        assert_eq!(got[0].start_ms, got[1].start_ms);
+        // FT4 has no time for it.
+        let mut short = Periods::new(FtMode::Ft4);
+        short.set_early(true);
+        assert!(feed(&mut short, 0, 30, 0).iter().all(|p| !p.early));
     }
 
     #[test]

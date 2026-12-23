@@ -66,6 +66,7 @@ impl Sharer {
                 start_ms,
                 messages,
                 left_out: false,
+                early,
                 ..
             } => {
                 let Some(mode) = FtMode::ALL.into_iter().find(|m| m.id() == mode) else {
@@ -74,7 +75,12 @@ impl Sharer {
                 News::Period {
                     mode,
                     start_ms: *start_ms,
-                    messages: messages.clone(),
+                    // The early ones went out with the first look.
+                    messages: messages
+                        .iter()
+                        .filter(|m| *early || !m.early)
+                        .cloned()
+                        .collect(),
                 }
             }
             _ => return,
@@ -269,6 +275,11 @@ mod tests {
             snr_db: -12.4,
             dt_s: 0.25,
             freq_hz: 1_200.0,
+            quality: 0.5,
+            early: false,
+            subtracted: false,
+            guessed: false,
+            focused: false,
         };
         Heard::Period {
             mode: "ft8".into(),
@@ -276,6 +287,7 @@ mod tests {
             width_hz: 50.0,
             messages: texts.iter().enumerate().map(message).collect(),
             left_out: false,
+            early: false,
         }
     }
 

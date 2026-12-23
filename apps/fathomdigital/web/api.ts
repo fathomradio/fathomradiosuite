@@ -11,13 +11,15 @@ export type Reading =
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
   | { kind: "pages" }
-  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number }
+  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
 export type Depth = "fast" | "normal" | "deep"
 
+/** How a message was read. `quality` is how clearly its tones stand out, from 0 to 1. */
+export type How = { quality: number; early: boolean; subtracted: boolean; guessed: boolean; focused: boolean }
 /** One message of a period. `dt_s` is how much later than usual it started. */
-export type Message = { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number }
+export type Message = How & { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number }
 
 export type Line = { levels: number[]; hz_per_bin: number; db_min: number; db_max: number }
 
@@ -31,7 +33,7 @@ export type Heard =
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
   /** What the packet before it changed. No station: it was taken down. */
   | { type: "station"; key: string; station: Station | null }
-  | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean }
+  | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean; /** A first look. The whole period follows. */ early: boolean }
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
   | { type: "page"; title: string; text: string; at_ms: number }

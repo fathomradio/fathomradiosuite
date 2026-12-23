@@ -5,7 +5,7 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "
 
 import type { Backend, Depth, Device, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
-import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
+import { clockOff, EMPTY, hear, howText, isCq, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
@@ -428,6 +428,7 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
   const follow = useRef(true)
   const [said, setSaid] = useState("")
   const { period } = decodes
+  const newest = periods ? decodes.rows.findLast((r) => r.dtS !== undefined)?.atMs ?? null : null
   const off = clockOff(period)
   const shown = pinned === null ? decodes.rows : decodes.rows.filter((r) => r.signal === pinned || r.signal === null)
   const slots = periods && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
@@ -485,7 +486,7 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} />
+          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} />
         ))}
       </ol>
     </section>
@@ -516,16 +517,17 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
 }
 
 /** One message of a period, and the headings above them. */
-const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
+const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr_auto] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ row, first, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
   if (isPeriods(row.mode)) {
     const out = row.kind === "sent"
+    const how = row.how && howText(row.how)
     return (
       <li
-        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", out && "border-l-amber")}
+        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", out && "border-l-amber", old && "text-muted")}
         onPointerEnter={() => signal && onHover(signal.id)}
         onPointerLeave={() => onHover(null)}
       >
@@ -536,6 +538,7 @@ function DecodeRow({ row, first, signal, marked, pinned, onHover, onPick, onPin,
         {out ? <span className="break-words">{row.text}</span> : (
           <button type="button" title="Write the answer" className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
+        {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}
       </li>
     )
   }

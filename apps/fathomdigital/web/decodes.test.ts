@@ -2,11 +2,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Heard } from "./api.ts"
-import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, slotsAt, slotsText, withoutOld, type Decodes } from "./decodes.ts"
+import { clockOff, EMPTY, hear, howText, isCq, rawHex, rowLine, sent, slotsAt, slotsText, withoutOld, type Decodes } from "./decodes.ts"
 
 const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, mode: "psk31", center_hz, width_hz: 62, snr_db: 9.6, reversed: false })
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
 const all = (heard: Heard[], from: Decodes = EMPTY) => heard.reduce((s, h) => hear(s, h, 5), from)
+
+const HOW = { quality: 0.5, early: false, subtracted: false, guessed: false, focused: false }
 
 test("signals that talk at the same time keep their own lines", () => {
   const s = all([signal(1, 820), signal(2, 1240), text(1, "CQ de "), text(2, "hello"), text(1, "N0CALL\r\n\r\nFN31"), text(2, " there")])
@@ -56,8 +58,8 @@ test("a sent message is marked, and does not cut a signal that is talking", () =
 
 test("each period adds its messages, and only the last one is marked", () => {
   const period = (start_ms: number, dt: number[], left_out = false): Heard => ({
-    type: "period", mode: "ft8", start_ms, width_hz: 50, left_out,
-    messages: dt.map((dt_s, n) => ({ id: start_ms + n, text: `CQ K1ABC FN3${n}`, snr_db: -12.4, dt_s, freq_hz: 1500 })),
+    type: "period", mode: "ft8", start_ms, width_hz: 50, left_out, early: false,
+    messages: dt.map((dt_s, n) => ({ ...HOW, id: start_ms + n, text: `CQ K1ABC FN3${n}`, snr_db: -12.4, dt_s, freq_hz: 1500 })),
   })
   const s = all([period(0, [0.1, 0.2]), period(15000, [1.1, -0.2, 1.3])])
   assert.equal(s.rows.length, 5)
@@ -84,10 +86,25 @@ test("a page is one row with its pager", () => {
   assert.equal(rowLine(s.rows[0]!), "00:00:00  pocsag  1000 | function 0 | 1200 baud\n0123")
 })
 
+test("a first look is filled in where it stands, and says nothing about what is clear", () => {
+  const look = (early: boolean, ids: number[]): Heard => ({
+    type: "period", mode: "ft8", start_ms: 15000, width_hz: 50, left_out: false, early,
+    messages: ids.map((id) => ({ ...HOW, early: id === 7, id, text: `K1ABC K1ABD ${id}`, snr_db: early ? -3 : -4, dt_s: 0, freq_hz: 100 * id })),
+  })
+  const first = all([look(true, [7])])
+  assert.deepEqual([first.rows.length, first.signals.length, first.period, first.heard], [1, 1, null, []])
+  const s = hear(sent(first, 28000, 1000, "ft8", "K1ABD K1ABC FN31"), look(false, [5, 7]))
+  assert.deepEqual(s.rows.map((r) => [r.key, r.signal, r.snrDb]), [[1, 7, -4], [3, 5, -4], [2, null, null]])
+  assert.deepEqual([s.period!.count, s.heard], [2, [15000]])
+  assert.equal(howText(s.rows[0]!.how!).marks, "E")
+  assert.equal(howText({ ...HOW, guessed: true, subtracted: true }).marks, "SG")
+  assert.match(howText(HOW).words, /^Clarity 50 of 100$/)
+})
+
 test("the place to send is judged by the last even and odd period", () => {
   const period = (n: number, hz: number[]): Heard => ({
-    type: "period", mode: "ft8", start_ms: n * 15000, width_hz: 50, left_out: false,
-    messages: hz.map((freq_hz, k) => ({ id: 10 * n + k, text: "CQ K1ABC FN31", snr_db: -12, dt_s: 0, freq_hz })),
+    type: "period", mode: "ft8", start_ms: n * 15000, width_hz: 50, left_out: false, early: false,
+    messages: hz.map((freq_hz, k) => ({ ...HOW, id: 10 * n + k, text: "CQ K1ABC FN31", snr_db: -12, dt_s: 0, freq_hz })),
   })
   const at = (s: Decodes, lowHz = 1000) => slotsAt(s, 15000, lowHz, lowHz + 50)
   assert.deepEqual(at(EMPTY), { even: null, odd: null })

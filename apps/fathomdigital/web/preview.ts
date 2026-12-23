@@ -129,16 +129,22 @@ export function preview(): Backend {
       let id = 100
       timer = setInterval(() => {
         if (last !== reading) {
-          ;[last, chosen, period] = [reading, read(), 0]
+          // Another place to look closer at does not start over.
+          const same = last?.kind === "periods" && reading.kind === "periods" && last.mode === reading.mode
+          ;[last, chosen, period] = [reading, read(), same ? period : 0]
         }
         if (reading.kind === "periods") {
           const length = reading.mode === "ft8" ? 15000 : 7500
           const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000 }))
+            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false }))
             id += messages.length
-            hear({ type: "period", mode: reading.mode, start_ms: before * length, width_hz: reading.mode === "ft8" ? 50 : 83, messages, left_out: false })
+            const all = { type: "period", mode: reading.mode, start_ms: before * length, width_hz: reading.mode === "ft8" ? 50 : 83, messages, left_out: false, early: false } as const
+            if (reading.mode === "ft8") {
+              hear({ ...all, messages: messages.slice(0, 1), early: true })
+              setTimeout(() => hear(all), 1500)
+            } else hear(all)
           }
         }
         at += 1

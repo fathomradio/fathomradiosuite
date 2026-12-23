@@ -22,7 +22,7 @@ test("a choice becomes what the receiver is asked for", () => {
   assert.deepEqual(sourceOf(DEFAULTS), { kind: "device", name: null })
   assert.deepEqual(readingOf(DEFAULTS), { kind: "find_psk" })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300" })
-  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0 })
+  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0, focus_hz: DEFAULTS.centerHz - (4 * 12000) / 576 / 2 })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "rtty-45", centerHz: 2210 }), { kind: "one", mode: "rtty-45", center_hz: 2210, shift_hz: null, reverse: false })
 })
 
@@ -58,7 +58,7 @@ test("pages are received and never sent", () => {
 
 test("a clock that is wrong moves the periods and only their messages", () => {
   const s = { ...DEFAULTS, mode: "ft8", output: { kind: "default" as const } }
-  assert.deepEqual(readingOf(s, -1400), { kind: "periods", mode: "ft8", depth: "normal", clock_ms: -1400 })
+  assert.deepEqual(readingOf(s, -1400), { kind: "periods", mode: "ft8", depth: "normal", clock_ms: -1400, focus_hz: s.centerHz - 25 })
   assert.equal(orderOf(s, "CQ K1ABC FN31", -1400)!.clock_ms, -1400)
   assert.equal(orderOf({ ...s, mode: "psk31" }, "CQ", -1400)!.clock_ms, 0)
   assert.deepEqual(periodAt("ft8", 15000, 0), { turn: "odd", part: 0, secondsLeft: 15 })

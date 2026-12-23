@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 use std::path::PathBuf;
 
 use fathomdigital_core::{ModeDecoder, ModeEncoder, SampleRate};
-use fathomdigital_modes::ft::decode::{Decode, PeriodDecoder};
+use fathomdigital_modes::ft::decode::{Decode, Depth, PeriodDecoder};
 use fathomdigital_modes::ft::message::{pack, CallBook};
 use fathomdigital_modes::ft::{tones, waveform, FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 
@@ -297,4 +297,58 @@ fn strong_signals_leave_nothing_behind_to_read() {
             assert_eq!(read(mode, &audio, RATE).len(), 2, "{} {text}", mode.id());
         }
     }
+}
+
+#[test]
+fn a_message_can_be_read_before_its_period_is_over() {
+    let signals = [
+        signal("CQ K1ABC FN31", -8.0, 900.0, 0.5),
+        signal("K1ABD K1ABC -12", -12.0, 1_700.0, 0.7),
+    ];
+    let audio = period(FtMode::Ft8, RATE, 77, &signals);
+    let mut decoder = PeriodDecoder::new(FtMode::Ft8);
+    decoder.set_depth(Depth::Fast);
+    let found = decoder.decode(&audio[..12 * 12_000], RATE, &mut CallBook::default());
+    assert_eq!(texts(&found), ["CQ K1ABC FN31", "K1ABD K1ABC -12"]);
+}
+
+#[test]
+fn a_message_says_how_it_was_read() {
+    // The weak one lies under the strong one.
+    let signals = [
+        signal("CQ K1ABC FN31", 5.0, 1_200.0, 0.5),
+        signal("K1ABD K1ABC -12", -10.0, 1_212.0, 0.6),
+        signal("CQ N0CALL", -5.0, 2_200.0, 0.5),
+    ];
+    let found = read(FtMode::Ft8, &period(FtMode::Ft8, RATE, 5, &signals), RATE);
+    assert_eq!(found.len(), 3, "{found:?}");
+    let of = |text: &str| found.iter().find(|d| d.text == text).unwrap();
+    assert!(!of("CQ K1ABC FN31").subtracted && !of("CQ N0CALL").subtracted);
+    assert!(of("K1ABD K1ABC -12").subtracted);
+    assert!(found.iter().all(|d| !d.focused));
+}
+
+#[test]
+fn the_closer_look_reads_weaker_signals_at_the_chosen_place() {
+    let (mut wide, mut close) = (0, 0);
+    for seed in 1..=8 {
+        let signals = [signal("K1ABC K1ABD FN31", -21.0, 1_500.0, 0.6)];
+        let audio = period(FtMode::Ft8, RATE, 900 + seed, &signals);
+        let mut decoder = PeriodDecoder::new(FtMode::Ft8);
+        decoder.set_depth(Depth::Fast);
+        let mut found = |focus| {
+            decoder.set_focus(focus);
+            let found = decoder.decode(&audio, RATE, &mut CallBook::default());
+            assert!(found.iter().all(|d| d.text == "K1ABC K1ABD FN31"));
+            found
+        };
+        let without = found(None);
+        assert!(without.iter().all(|d| !d.focused));
+        let with = found(Some(1_510.0));
+        assert!(with.len() >= without.len());
+        assert_eq!(found(Some(800.0)).len(), without.len(), "another place");
+        wide += without.len();
+        close += with.len();
+    }
+    assert!(close >= wide + 2, "{close} of 8, and {wide} without");
 }

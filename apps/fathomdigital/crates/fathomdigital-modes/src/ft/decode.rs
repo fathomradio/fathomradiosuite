@@ -61,6 +61,19 @@ impl Depth {
         }
     }
 
+    /// How to look at the whole range.
+    fn look(self, mode: FtMode, from_hz: f64, to_hz: f64) -> Look {
+        Look {
+            from_hz,
+            to_hz,
+            candidates: self.candidates(),
+            lags: 2,
+            least_score: LEAST_SCORE,
+            least_known: least_known(mode),
+            flips: self.flips(mode),
+        }
+    }
+
     /// Bits changed at once by ordered statistics. None at all without it.
     /// Three take FT4 longer than its short period allows a slow computer.
     fn flips(self, mode: FtMode) -> Option<usize> {
@@ -88,6 +101,26 @@ pub struct Decode {
     /// How clearly the tones stand out, from 0 to 1. A low number is a weak
     /// signal that could be a mistake.
     pub quality: f32,
+    /// Read only after stronger signals were taken out of the audio.
+    pub subtracted: bool,
+    /// Correction alone did not do. The least certain bits were tried out, by
+    /// ordered statistics.
+    pub guessed: bool,
+    /// Read only by the closer look at the chosen place.
+    pub focused: bool,
+}
+
+/// One search, and what it is content with.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    from_hz: f64,
+    to_hz: f64,
+    candidates: usize,
+    /// Times to try at one frequency.
+    lags: usize,
+    least_score: f32,
+    least_known: f32,
+    flips: Option<usize>,
 }
 
 /// A place where a signal may be.
@@ -104,6 +137,7 @@ struct Read {
     base_hz: f64,
     start_s: f64,
     quality: f32,
+    guessed: bool,
 }
 
 /// Reads whole periods of one mode.
@@ -112,6 +146,7 @@ pub struct PeriodDecoder {
     depth: Depth,
     from_hz: f64,
     to_hz: f64,
+    focus_hz: Option<f64>,
     plans: Transforms,
     code: Decoder,
 }
@@ -124,6 +159,7 @@ impl PeriodDecoder {
             depth: Depth::default(),
             from_hz: 100.0,
             to_hz: 3_500.0,
+            focus_hz: None,
             plans: Transforms::default(),
             code: Decoder::default(),
         }
@@ -144,6 +180,12 @@ impl PeriodDecoder {
         self.to_hz = to_hz.clamp(self.from_hz, 11_000.0);
     }
 
+    /// Look closer at signals whose lowest tone is within [`FOCUS_HZ`] of this,
+    /// once everything else is done.
+    pub fn set_focus(&mut self, hz: Option<f64>) {
+        self.focus_hz = hz.filter(|hz| (0.0..=11_000.0).contains(hz));
+    }
+
     /// Samples at [`RATE`] in the piece of audio that is worked on. It is a
     /// little longer than a period.
     fn len(&self) -> usize {
@@ -161,23 +203,36 @@ impl PeriodDecoder {
     /// period. It may be shorter than one. Calls read are added to `calls`.
     pub fn decode(&mut self, audio: &[f32], rate: SampleRate, calls: &mut CallBook) -> Vec<Decode> {
         let (mut left, noise) = self.prepare(audio, rate);
-        let mut found: Vec<(Read, f32)> = Vec::new();
+        // Each with its strength, and with the number of the look.
+        let mut found: Vec<(Read, f32, usize)> = Vec::new();
         let mut powers: Vec<(f64, f32)> = Vec::new();
-        for look in 0..self.depth.looks() {
-            let candidates = self.search(&left);
+        let looks = self.depth.looks();
+        let whole = self.depth.look(self.mode, self.from_hz, self.to_hz);
+        let focus = self.focus_hz.map(|hz| self.focus(hz));
+        let mut enough = false;
+        for number in 0..looks + 2 {
+            // The last two are for the chosen place, the second of them after
+            // what the first one read is gone.
+            let look = match focus {
+                _ if number < looks && enough => continue,
+                _ if number < looks => whole,
+                Some(look) if number == looks || !enough => look,
+                _ => break,
+            };
+            let candidates = self.search(&left, look);
             let mut spectrum = left.clone();
             self.plans.plan(self.len(), false).run(&mut spectrum);
             let slow = self.plans.plan(self.len() * SLOW / self.symbol(), true);
             let (shared, slow) = (&*self, &slow);
             let mut items = candidates;
-            let reads = map_parallel(&mut items, |c| shared.read(&spectrum, slow, *c));
+            let reads = map_parallel(&mut items, |c| shared.read(&spectrum, slow, *c, look));
             // A signal is often read from several places near it. The clearest
             // is the closest.
             let mut reads: Vec<Read> = reads.into_iter().flatten().collect();
             reads.sort_by(|a, b| b.quality.total_cmp(&a.quality));
             let before = found.len();
             for read in reads {
-                let known = |(old, _): &(Read, f32)| old.message == read.message;
+                let known = |(old, ..): &(Read, f32, usize)| old.message == read.message;
                 if found.iter().any(known) {
                     continue;
                 }
@@ -194,22 +249,20 @@ impl PeriodDecoder {
                 // The path is followed in 0.3 of a tone's width, noise included.
                 let own = power - 0.3 * floor / self.mode.symbol_s() as f32;
                 let snr = 10.0 * (own / (floor * 2_500.0)).max(1.0e-3).log10();
-                found.push((read, snr));
+                found.push((read, snr, number));
             }
-            if found.len() == before && look > 0 {
-                break;
-            }
+            enough = found.len() == before && number > 0;
         }
         // Calls first, so that the order does not matter for the codes.
         let empty = CallBook::default();
-        for (read, _) in &found {
+        for (read, ..) in &found {
             if let Some(text) = unpack(read.message, &empty) {
                 calls_in(&text).for_each(|call| calls.hear(call));
             }
         }
         let mut out: Vec<Decode> = found
             .into_iter()
-            .filter_map(|(read, snr_db)| {
+            .filter_map(|(read, snr_db, number)| {
                 Some(Decode {
                     text: unpack(read.message, calls)?,
                     bits: read.message,
@@ -217,11 +270,26 @@ impl PeriodDecoder {
                     dt_s: (read.start_s - START_S) as f32,
                     freq_hz: read.base_hz as f32,
                     quality: read.quality,
+                    subtracted: (1..looks).contains(&number),
+                    guessed: read.guessed,
+                    focused: number >= looks,
                 })
             })
             .collect();
         out.sort_by(|a, b| a.freq_hz.total_cmp(&b.freq_hz));
         out
+    }
+
+    fn focus(&self, hz: f64) -> Look {
+        Look {
+            from_hz: (hz - FOCUS_HZ).max(0.0),
+            to_hz: hz + FOCUS_HZ,
+            candidates: 200,
+            lags: 8,
+            least_score: 1.5,
+            least_known: 0.7 * least_known(self.mode),
+            flips: Depth::Deep.flips(self.mode),
+        }
     }
 
     /// The audio as complex samples at [`RATE`], and its noise.
@@ -245,14 +313,14 @@ impl PeriodDecoder {
     }
 
     /// Where the known tones stand out, the clearest first.
-    fn search(&mut self, audio: &[Complex32]) -> Vec<Candidate> {
+    fn search(&mut self, audio: &[Complex32], look: Look) -> Vec<Candidate> {
         let symbol = self.symbol();
         // Four steps to a tone in time and two in frequency.
         let (step, size) = (symbol / 4, symbol * 2);
         let bin_hz = RATE / size as f64;
         let tones = self.mode.tones();
-        let first = (self.from_hz / bin_hz) as usize;
-        let last = ((self.to_hz / bin_hz) as usize).min(size - 2 * tones);
+        let first = (look.from_hz / bin_hz) as usize;
+        let last = ((look.to_hz / bin_hz) as usize).min(size - 2 * tones);
         let bins = last - first + 2 * tones;
         let columns = audio.len() / step;
         let plan = self.plans.plan(size, false);
@@ -336,7 +404,7 @@ impl PeriodDecoder {
                 })
                 .collect();
             let mut kept = Vec::new();
-            while kept.len() < 2 {
+            while kept.len() < look.lags {
                 let Some(top) = scores.iter().copied().max_by(|a, b| a.2.total_cmp(&b.2)) else {
                     break;
                 };
@@ -347,14 +415,14 @@ impl PeriodDecoder {
             kept
         });
         let mut all: Vec<(usize, i64, f32)> = scored.into_iter().flatten().collect();
-        all.retain(|c| c.2 > LEAST_SCORE);
+        all.retain(|c| c.2 > look.least_score);
         all.sort_by(|a, b| b.2.total_cmp(&a.2));
         let mut kept: Vec<(usize, i64, f32)> = Vec::new();
         for c in all {
             let same = |k: &(usize, i64, f32)| k.0.abs_diff(c.0) < FINE && (k.1 - c.1).abs() <= 2;
             if !kept.iter().any(same) {
                 kept.push(c);
-                if kept.len() == self.depth.candidates() {
+                if kept.len() == look.candidates {
                     break;
                 }
             }
@@ -368,7 +436,13 @@ impl PeriodDecoder {
     }
 
     /// Line a candidate up and try to read it.
-    fn read(&self, spectrum: &[Complex32], slow: &Transform, c: Candidate) -> Option<Read> {
+    fn read(
+        &self,
+        spectrum: &[Complex32],
+        slow: &Transform,
+        c: Candidate,
+        look: Look,
+    ) -> Option<Read> {
         let mode = self.mode;
         let piece = Piece::new(mode, spectrum, slow, c.base_hz);
         let (start, shift_hz) = piece.line_up(mode, (c.start_s * piece.rate).round() as i64);
@@ -377,31 +451,32 @@ impl PeriodDecoder {
             .sync()
             .iter()
             .flat_map(|&(at, known)| heard[at..].iter().zip(known));
-        if standing_out(mode, known) < least_known(mode) {
+        if standing_out(mode, known) < look.least_known {
             return None;
         }
         let soft = soft_bits(mode, &heard);
-        let read = |message: u128, least: f32| {
+        let read = |message: u128, least: f32, guessed: bool| {
             let quality = standing_out(mode, heard.iter().zip(&tones(mode, message)));
             (quality >= least && unpack(message, &CallBook::default()).is_some()).then_some(Read {
                 message,
                 base_hz: piece.base_hz + shift_hz,
                 start_s: start as f64 / piece.rate,
                 quality,
+                guessed,
             })
         };
         let mut beliefs = Vec::with_capacity(soft.len());
         for soft in &soft {
             let (found, belief) = self.code.propagate(soft);
             if let Some(found) = found {
-                return read(mode.whiten(found.message), LEAST_CORRECTED);
+                return read(mode.whiten(found.message), LEAST_CORRECTED, false);
             }
             beliefs.push(belief);
         }
-        let flips = self.depth.flips(mode)?;
+        let flips = look.flips?;
         for soft in soft.iter().chain(&beliefs) {
             if let Some(found) = self.code.closest(soft, flips) {
-                if let Some(read) = read(mode.whiten(found.message), least_guessed(mode)) {
+                if let Some(read) = read(mode.whiten(found.message), least_guessed(mode), true) {
                     return Some(read);
                 }
             }
@@ -518,6 +593,8 @@ impl PeriodDecoder {
     }
 }
 
+/// Reach of the closer look to each side of the chosen place, in hertz.
+pub const FOCUS_HZ: f64 = 25.0;
 /// Parts a bin of the search is divided into.
 const FINE: usize = 4;
 /// Least a candidate has to stand out of what is around it.

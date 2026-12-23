@@ -3,6 +3,7 @@
 //! A period can take a second to read, and the sound device waits for less.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use fathomdigital_core::SampleRate;
@@ -22,14 +23,18 @@ pub struct ReadPeriod {
     pub start_ms: i64,
     /// `None` when this computer was too slow and the period was left out.
     pub found: Option<Vec<Decode>>,
+    /// A first look before the period was over. The whole of it follows.
+    pub early: bool,
 }
 
 /// Cuts audio into periods and reads them beside whoever brings the audio.
 pub struct PeriodReader {
     periods: Periods,
     live: bool,
+    focus: Arc<Mutex<Option<f64>>>,
     work: Sender<Period>,
     done: Receiver<ReadPeriod>,
+    /// Whole periods that are not read yet.
     waiting: usize,
     left_out: Vec<ReadPeriod>,
 }
@@ -40,16 +45,24 @@ impl PeriodReader {
     pub fn new(mode: FtMode, depth: Depth, live: bool) -> Self {
         let (work, periods) = channel::<Period>();
         let (tell, done) = channel();
+        let focus = Arc::new(Mutex::new(None));
+        let chosen = Arc::clone(&focus);
         // Not joined, so that a window that closes does not wait for a long
         // read. The thread ends after the period it is on.
         thread::spawn(move || {
             let mut decoder = PeriodDecoder::new(mode);
-            decoder.set_depth(depth);
             let mut calls = CallBook::default();
             for period in periods {
-                let found = Some(decoder.decode(&period.audio, period.rate, &mut calls));
-                let start_ms = period.start_ms;
-                if tell.send(ReadPeriod { start_ms, found }).is_err() {
+                // The early look has to be a quick one. The weak ones come later.
+                decoder.set_depth(if period.early { Depth::Fast } else { depth });
+                let near = *chosen.lock().unwrap_or_else(PoisonError::into_inner);
+                decoder.set_focus(near.filter(|_| !period.early));
+                let read = ReadPeriod {
+                    start_ms: period.start_ms,
+                    found: Some(decoder.decode(&period.audio, period.rate, &mut calls)),
+                    early: period.early,
+                };
+                if tell.send(read).is_err() {
                     break;
                 }
             }
@@ -57,6 +70,7 @@ impl PeriodReader {
         Self {
             periods: Periods::new(mode),
             live,
+            focus,
             work,
             done,
             waiting: 0,
@@ -64,16 +78,32 @@ impl PeriodReader {
         }
     }
 
+    /// Read each period of FT8 also a first time, two seconds before the rest.
+    pub fn set_early(&mut self, early: bool) {
+        self.periods.set_early(early);
+    }
+
+    /// Look closer at the signals near this place, by their lowest tone.
+    pub fn set_focus(&mut self, hz: Option<f64>) {
+        *self.focus.lock().unwrap_or_else(PoisonError::into_inner) = hz;
+    }
+
     /// Take `samples`, the last of which was heard at `now_ms`.
     pub fn push(&mut self, samples: &[f32], rate: SampleRate, now_ms: i64) {
         for period in self.periods.push(samples, rate, now_ms) {
-            if self.live && self.waiting >= WAITING {
+            let early = period.early;
+            if early && self.waiting > 0 {
+                // This computer has enough to do. The whole period follows.
+                continue;
+            }
+            if self.live && !early && self.waiting >= WAITING {
                 self.left_out.push(ReadPeriod {
                     start_ms: period.start_ms,
                     found: None,
+                    early,
                 });
             } else if self.work.send(period).is_ok() {
-                self.waiting += 1;
+                self.waiting += usize::from(!early);
             }
         }
     }
@@ -82,7 +112,7 @@ impl PeriodReader {
     pub fn take(&mut self) -> Vec<ReadPeriod> {
         let mut out = std::mem::take(&mut self.left_out);
         while let Ok(read) = self.done.try_recv() {
-            self.waiting -= 1;
+            self.waiting -= usize::from(!read.early);
             out.push(read);
         }
         out.sort_by_key(|read| read.start_ms);
@@ -95,8 +125,9 @@ impl PeriodReader {
         if self.waiting == 0 {
             return None;
         }
-        self.waiting -= 1;
-        self.done.recv().ok()
+        let read = self.done.recv().ok()?;
+        self.waiting -= usize::from(!read.early);
+        Some(read)
     }
 
     /// Drop the period being collected, after a gap or a retune. Those that

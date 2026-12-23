@@ -94,6 +94,9 @@ pub enum Reading {
         /// What to add to this computer's clock to get UTC.
         #[serde(default)]
         clock_ms: i64,
+        /// Lowest tone of the signals to look closer at, in audio hertz.
+        #[serde(default)]
+        focus_hz: Option<f64>,
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
@@ -107,6 +110,9 @@ pub enum Reading {
     },
 }
 
+/// A message told early is the same one when it is this near.
+const SAME_PLACE_HZ: f32 = 10.0;
+
 /// One message of a period.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Message {
@@ -119,6 +125,16 @@ pub struct Message {
     pub dt_s: f32,
     /// Its lowest tone, in audio hertz.
     pub freq_hz: f32,
+    /// How clearly its tones stand out, from 0 to 1.
+    pub quality: f32,
+    /// It was told before the period was over.
+    pub early: bool,
+    /// Read only after stronger signals were taken out of the audio.
+    pub subtracted: bool,
+    /// The least certain bits were tried out.
+    pub guessed: bool,
+    /// Read only by the closer look at the chosen place.
+    pub focused: bool,
 }
 
 /// What the receiver has to say.
@@ -178,6 +194,9 @@ pub enum Heard {
         messages: Vec<Message>,
         /// The period was not read, because this computer is too slow.
         left_out: bool,
+        /// A first look before it was over. The whole period follows, with
+        /// these messages in it under the same names.
+        early: bool,
     },
     /// A NAVTEX message, again each time there is more of it.
     Navtex {
@@ -242,8 +261,8 @@ enum Reader {
     Rtty(Box<RttyFinder>),
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver, Box<Stations>),
-    /// The mode, and what to add to this computer's clock.
-    Periods(FtMode, i64, PeriodReader),
+    /// The mode, what to add to this computer's clock, and how hard to look.
+    Periods(FtMode, i64, Depth, PeriodReader),
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
 }
@@ -257,6 +276,8 @@ pub struct Ear {
     /// Messages so far, and those of the last period.
     messages: u32,
     marked: std::ops::Range<u32>,
+    /// The start of the period that was read early, and its messages.
+    early: (i64, Vec<Message>),
     out: Vec<Heard>,
     /// From now to the time the audio was heard, for a file.
     shift_ms: i64,
@@ -275,6 +296,7 @@ impl Ear {
             until_level: 0,
             messages: 1,
             marked: 0..0,
+            early: (0, Vec::new()),
             out,
             shift_ms: 0,
         })
@@ -286,6 +308,22 @@ impl Ear {
     ///
     /// The mode has no decoder. The one in use stays.
     pub fn change(&mut self, reading: &Reading) -> Result<(), String> {
+        if let (
+            Reader::Periods(ft, clock, looks, periods),
+            Reading::Periods {
+                mode,
+                depth,
+                clock_ms,
+                focus_hz,
+            },
+        ) = (&mut self.reader, reading)
+        {
+            // Another place is no reason to lose the period that runs.
+            if ft.id() == mode && clock == clock_ms && Depth::named(depth) == Some(*looks) {
+                periods.set_focus(*focus_hz);
+                return Ok(());
+            }
+        }
         let mut first = Vec::new();
         let reader = reader(reading, &mut first)?;
         self.reset();
@@ -360,29 +398,49 @@ impl Ear {
                 pocsag.push(samples, rate, &mut pages)?;
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
-            Reader::Periods(mode, clock_ms, periods) => {
+            Reader::Periods(mode, clock_ms, _, periods) => {
                 periods.push(samples, rate, at_ms + *clock_ms);
                 for read in periods.take() {
-                    let first = self.messages;
                     let left_out = read.found.is_none();
-                    let messages: Vec<Message> = (first..)
-                        .zip(read.found.unwrap_or_default())
-                        .map(|(id, decode)| Message {
+                    let mut told = match std::mem::take(&mut self.early) {
+                        (start_ms, told) if start_ms == read.start_ms => told,
+                        _ => Vec::new(),
+                    };
+                    let first = told.first().map_or(self.messages, |m| m.id);
+                    let mut messages = Vec::new();
+                    for decode in read.found.unwrap_or_default() {
+                        let known = told.iter().position(|m| {
+                            m.text == decode.text
+                                && (m.freq_hz - decode.freq_hz).abs() < SAME_PLACE_HZ
+                        });
+                        let id = known.map_or(self.messages, |at| told.remove(at).id);
+                        self.messages += u32::from(known.is_none());
+                        messages.push(Message {
                             id,
                             text: decode.text,
                             snr_db: decode.snr_db,
                             dt_s: decode.dt_s,
                             freq_hz: decode.freq_hz,
-                        })
-                        .collect();
-                    self.messages += messages.len() as u32;
+                            quality: decode.quality,
+                            early: read.early || known.is_some(),
+                            subtracted: decode.subtracted,
+                            guessed: decode.guessed,
+                            focused: decode.focused,
+                        });
+                    }
+                    // What was told stays told.
+                    messages.append(&mut told);
                     self.marked = first..self.messages;
+                    if read.early {
+                        self.early = (read.start_ms, messages.clone());
+                    }
                     out.push(Heard::Period {
                         mode: mode.id().into(),
                         start_ms: read.start_ms,
                         width_hz: mode.width_hz(),
                         messages,
                         left_out,
+                        early: read.early,
                     });
                 }
             }
@@ -406,7 +464,7 @@ impl Ear {
             }
             Reader::One(decoder) => decoder.reset(),
             Reader::Packet(audio, ..) => audio.reset(),
-            Reader::Periods(_, _, periods) => periods.reset(),
+            Reader::Periods(.., periods) => periods.reset(),
             Reader::Navtex(navtex) => {
                 let mut messages = Vec::new();
                 navtex.reset(at_ms, &mut messages);
@@ -538,13 +596,17 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             mode,
             depth,
             clock_ms,
+            focus_hz,
         } => {
             let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
             if clock_ms.abs() > MAX_CLOCK_MS {
                 return Err("the clock is too far off. Set it in the system".into());
             }
-            Reader::Periods(ft, *clock_ms, PeriodReader::new(ft, depth, true))
+            let mut periods = PeriodReader::new(ft, depth, true);
+            periods.set_early(true);
+            periods.set_focus(*focus_hz);
+            Reader::Periods(ft, *clock_ms, depth, periods)
         }
         Reading::Broadcast {
             mode,
@@ -1428,6 +1490,7 @@ mod tests {
             mode: "ft4".into(),
             depth: "fast".into(),
             clock_ms: 0,
+            focus_hz: None,
         };
         let (_receiver, news) = start(Source::File { path: path.clone() }, &reading);
         let all = until(&news, |h| matches!(h, Heard::Ended { .. }));
@@ -1505,6 +1568,7 @@ mod tests {
                 mode: mode.id().into(),
                 depth: "normal".into(),
                 clock_ms,
+                focus_hz: Some(1_000.0),
             };
             assert!(Ear::new(&reading(60_000)).is_err());
             let mut ear = Ear::new(&reading(clock_ms)).unwrap();
@@ -1513,15 +1577,22 @@ mod tests {
                 ear.push_at(block, rate, noon - clock_ms + (n as i64 + 1) * 50)
                     .unwrap();
             }
-            let mut periods = Vec::new();
+            let (mut periods, mut early) = (Vec::new(), 0);
             let asked = Instant::now();
             while periods.len() < 2 && asked.elapsed() < Duration::from_secs(60) {
                 thread::sleep(POLL);
                 let end = noon - clock_ms + 2 * i64::from(mode.period_ms());
                 ear.push_at(&[], rate, end).unwrap();
                 let news = ear.take().into_iter();
-                periods.extend(news.filter(|h| matches!(h, Heard::Period { .. })));
+                periods.extend(news.filter(|h| {
+                    early += usize::from(matches!(h, Heard::Period { early: true, .. }));
+                    matches!(h, Heard::Period { early: false, .. })
+                }));
             }
+            // FT8 is told twice, and each message keeps its name. The second
+            // may be left out here, where both periods come at once.
+            let ft8 = mode == FtMode::Ft8;
+            assert_eq!(early > 0, ft8);
             let mut ids = Vec::new();
             for (n, period) in periods.iter().enumerate() {
                 let Heard::Period {
@@ -1542,9 +1613,17 @@ mod tests {
                 ];
                 assert_eq!(texts, expected[n], "{}", mode.id());
                 assert!(messages.iter().all(|m| m.dt_s.abs() < 0.1));
+                assert!(n > 0 || messages.iter().all(|m| m.early == ft8));
                 ids.push(messages.iter().map(|m| m.id).collect::<Vec<_>>());
             }
             assert_eq!(ids, [[1, 2, 3], [4, 5, 6]]);
+            // Another place to look closer at changes nothing else.
+            let mut near = reading(clock_ms);
+            if let Reading::Periods { focus_hz, .. } = &mut near {
+                *focus_hz = Some(2_000.0);
+            }
+            ear.change(&near).unwrap();
+            assert!(ear.take().is_empty());
             // Their marks go when something else is read.
             ear.change(&Reading::FindPsk).unwrap();
             let lost: Vec<Heard> = [4, 5, 6].map(|id| Heard::Lost { id }).into();

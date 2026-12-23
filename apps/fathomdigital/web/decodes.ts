@@ -1,6 +1,6 @@
 // The decode column: what each signal said, one line at a time.
 
-import type { Heard } from "./api.ts"
+import type { Heard, How, Message } from "./api.ts"
 
 export type Signal = { id: number; mode: string; centerHz: number; widthHz: number; snrDb: number | null }
 
@@ -20,6 +20,8 @@ export type Row = {
   octets?: number[]
   /** How much later than usual a message of a period started, in seconds. */
   dtS?: number
+  /** How a message of a period was read. */
+  how?: How
   /** A NAVTEX message. */
   message?: number
   /** What is known about a NAVTEX message or a page. */
@@ -101,15 +103,29 @@ function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): De
   const { mode, start_ms: atMs, width_hz: widthHz, messages } = heard
   const middle = (hz: number) => hz + widthHz / 2
   const late = messages.map((m) => m.dt_s).sort((a, b) => a - b)
-  const rows = messages.map((m, n): Row => ({
-    key: state.next + n, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false,
-  }))
+  const row = (m: Message, key: number): Row => ({
+    key, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false,
+    how: { quality: m.quality, early: m.early, subtracted: m.subtracted, guessed: m.guessed, focused: m.focused },
+  })
+  // What was told early stays where it is. The rest goes under it, above what was sent since.
+  const ofPeriod = (r: Row) => r.atMs === atMs && r.dtS !== undefined
+  const known = new Set(state.rows.filter(ofPeriod).map((r) => r.signal))
+  const rows = state.rows.map((r) => {
+    const again = ofPeriod(r) ? messages.find((m) => m.id === r.signal) : undefined
+    return again ? row(again, r.key) : r
+  })
+  const fresh = messages.filter((m) => !known.has(m.id)).map((m, n) => row(m, state.next + n))
+  const last = rows.findLastIndex(ofPeriod)
+  rows.splice(last < 0 ? rows.length : last + 1, 0, ...fresh)
   return {
     signals: messages.map((m) => ({ id: m.id, mode, centerHz: middle(m.freq_hz), widthHz, snrDb: m.snr_db })),
-    rows: [...state.rows, ...rows].slice(-MAX_ROWS),
-    next: state.next + rows.length,
+    rows: rows.slice(-MAX_ROWS),
+    next: state.next + fresh.length,
+    // A first look does not say what is clear.
+    ...(heard.early ? { heard: state.heard, period: state.period } : {
     heard: [...state.heard, atMs].slice(-2),
     period: { startMs: atMs, count: messages.length, dtS: late.length < 3 ? null : late[late.length >> 1]! },
+    }),
   }
 }
 
@@ -118,6 +134,21 @@ export function withoutOld(state: Decodes, periodMs: number | null): Decodes {
   const here = new Set(state.signals.map((s) => s.id))
   const since = periodMs === null ? null : (state.period?.startMs ?? 0) - periodMs
   return { ...state, rows: state.rows.filter((r) => r.open || (since === null ? r.signal !== null && here.has(r.signal) : r.atMs >= since)) }
+}
+
+/** One letter for each thing worth knowing about how a message was read, and the same in words. */
+export function howText(how: How): { marks: string; words: string } {
+  const all: [boolean, string, string][] = [
+    [how.early, "E", "Told before the period was over"],
+    [how.subtracted, "S", "Read after stronger signals were taken out"],
+    [how.focused, "F", "Read only by the closer look at the chosen place"],
+    [how.guessed, "G", "The least certain bits were tried out, so compare it with what you expect"],
+  ]
+  const said = all.filter(([is]) => is)
+  return {
+    marks: said.map(([, mark]) => mark).join(""),
+    words: [`Clarity ${Math.round(100 * how.quality)} of 100`, ...said.map(([, , words]) => words)].join(". "),
+  }
 }
 
 /** Whether `lowHz` to `highHz` was used in the last even and odd period that was read. Null when none was. */

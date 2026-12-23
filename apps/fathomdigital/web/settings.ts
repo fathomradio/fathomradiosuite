@@ -211,7 +211,7 @@ export function periodAt(mode: string, now: number, clockMs: number): { turn: "e
 /** `clockMs` is not kept: a clock is set sooner or later. */
 export function readingOf(s: Settings, clockMs = 0): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
-  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs }
+  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2 }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }

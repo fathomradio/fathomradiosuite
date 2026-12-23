@@ -148,6 +148,7 @@ FT8 and FT4 are read a period at a time. `Periods` cuts live audio on the UTC cl
 3. Make soft bits from single tones, pairs, and groups of three (FT8) or four (FT4). Correct them by belief propagation, then by ordered statistics.
 4. Refuse a message that passes the check sum but whose tones do not stand out. One word in 16,000 passes by chance.
 5. Take each signal out of the audio, following its fading, and look again, up to three times.
+6. Look once more within 25 Hz of the chosen place with more candidates and the settings of `deep`. In simulated noise this lifts `fast` from 27 to 68 % of the FT8 messages read at −21 dB there, and from 70 to 92 % at −20 dB. It adds about 0.15 s to a period. `normal` and `deep` gain little.
 
 In simulated white noise half of the messages are read at −21.3 dB (FT8) and −17.5 dB (FT4), against −20.8 and −17.5 dB in the article. A period with 12 weak signals takes about 0.4 s for FT8 and 0.3 s for FT4 on four x86_64 cores. `cargo run --release -p fathomdigital-modes --example ft_report` measures this. `fast` needs about 0.7 dB more. FT8 may start up to 2.4 s late in a file, and FT4 1 s. Only our own encoder has been used, so another program, off-air signals and Raspberry Pi 5 are not tested.
 
@@ -253,7 +254,7 @@ The Send button is the only control in the window that keys a radio for text. Fi
 - `web/decodes.ts` turns the text into rows. Each signal has its own open row, so signals that talk at the same time do not mix.
 - The waterfall draws with WebGL2. On a software rasterizer it draws the same bytes on the CPU.
 - An FT8 or FT4 message is encoded first and then waits for its period (`turn`). The station is asked for the transmitter 1 second before, so waiting holds nothing. A stop while waiting never keys. A period that is joined late loses its start and keeps its place in time.
-- FT8 and FT4 are read on a thread of their own (`periods`), and each period comes to the page as one message. Live audio never waits for it. When two periods are waiting, the next one is left out and the window says so.
+- FT8 and FT4 are read on a thread of their own (`periods`), and each period comes to the page as one message. Live audio never waits for it. FT8 is also read after 12 s of its period, at `fast`, unless the computer still has another one to read. The whole period follows with the same messages under the same names, and only the new ones go to the station. When two periods are waiting, the next one is left out and the window says so.
 - Settings stay in the page's local storage. Receive starts with the window only if it was running when the window closed.
 
 `src-tauri` is its own Cargo workspace, so the crates build without a system webview. The page opened in a browser shows made-up signals and is marked as a preview.
