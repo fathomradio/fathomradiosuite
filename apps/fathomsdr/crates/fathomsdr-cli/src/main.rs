@@ -9,6 +9,7 @@ mod broadcast;
 mod live;
 mod pipe;
 mod serve;
+mod simulate;
 
 const USAGE: &str = "Usage:
   fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
@@ -31,6 +32,7 @@ const USAGE: &str = "Usage:
       [--listen 127.0.0.1:7312] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
   fathomsdr record live:test OUT.sigmf-meta RECEIVER OPTIONS
+  fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
   fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
   fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
   fathomsdr memories import CHIRP.csv FILE
@@ -54,6 +56,8 @@ audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
 --blanker silences impulses such as ignition noise before the receiver.
 --reduce lowers steady noise in the audio by up to that many dB; 12 suits
 most listening. Both are off by default. Leave them off for a decoder.
+simulate writes a recording of made-up signals and lists them: modes has AM,
+FM, both sidebands and Morse, fm has three broadcast stations.
 stations looks for broadcast stations: fm every 100 kHz, fm-200 every
 200 kHz as in the Americas, am every 9 kHz or am-10 every 10 kHz. --bank
 keeps them as memories in a new file.
@@ -106,6 +110,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "broadcast" => broadcast::listen(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
+        [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),

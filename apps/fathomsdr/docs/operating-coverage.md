@@ -16,11 +16,11 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Listening, scanning and broadcast data
 
-- [ ] **R006** Demodulate USB, LSB, AM, narrow FM and wide FM at a selected point in the capture. Support output selection, volume, squelch, frequency and bandwidth control and correctly oriented LSB scale. Progress: `fathomsdr broadcast` and the app view hear broadcast FM, and the other modes work from recordings. Open: live receivers and the choice of an output.
+- [ ] **R006** Demodulate USB, LSB, AM, narrow FM and wide FM at a selected point in the capture. Support output selection, volume, squelch, frequency and bandwidth control and correctly oriented LSB scale. Progress: `fathomsdr broadcast` and the app view hear broadcast FM, and the other modes work from recordings. Open: live receivers and the choice of an output, for which a browser asks to use the microphone.
 - [ ] **R007** Decode FM stereo with pilot indication and smooth weak-signal mono fallback, force mono and provide regional 50 or 75 µs de-emphasis. Decode C-QUAM AM stereo. Progress: pilot, gradual fall back to mono, forced mono and 50 or 75 µs, from ITU-R BS.450 and tested with made-up stations ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Open: C-QUAM, stations off the air.
 - [ ] **R008** Parse RDS and RBDS service name, program ID and type, North American call, scrolling text, RadioText and tagged artist and title. Mark incomplete fields and reject corrupt data. Open: the published description of the checkwords.
 - [ ] **R009** Scan broadcast FM in 100 or 200 kHz steps and AM in 9 or 10 kHz steps by region. Show progress, cancel, persist a selectable station list, mark stations on the spectrum and highlight the tuned channel. Progress: `fathomsdr stations` and the app view search what one capture holds, on each raster, with progress, cancel, a kept list and marks on the waterfall. Open: moving a live receiver through a whole band.
-- [ ] **R010** Simulate each demodulator including stereo and broadcast metadata. Populate a logging draft from the listening frequency and retain the distinction between capture center and tuned signal.
+- [ ] **R010** Simulate each demodulator including stereo and broadcast metadata. Populate a logging draft from the listening frequency and retain the distinction between capture center and tuned signal. Progress: `fathomsdr simulate` and the app view make signals in AM, narrow FM, both sidebands, Morse and stereo broadcast FM, and tests hear each one as what it is. Open: broadcast metadata (R008) and a logging draft.
 
 ## Receiver details
 

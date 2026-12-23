@@ -20,6 +20,7 @@ mod replay;
 mod samples;
 mod scan;
 mod schedule;
+mod simulate;
 mod spectrum;
 mod stations;
 mod stream;
@@ -41,6 +42,7 @@ pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Sq
 pub use schedule::{
     Conflict, Entry, Issue, Occurrence, Outcome, Schedule, ScheduleError, ScheduledRecorder,
 };
+pub use simulate::{MadeUp, Scene, Simulation};
 pub use spectrum::Spectrum;
 pub use stations::{FoundStation, StationBand, StationScan};
 pub use stream::{Block, BlockReader, StreamError};

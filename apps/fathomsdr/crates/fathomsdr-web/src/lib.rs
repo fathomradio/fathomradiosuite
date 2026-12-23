@@ -7,8 +7,8 @@
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
     decode, Block, BlockReader, BroadcastReceiver, DeEmphasis, Demod, ListenEvent, Listener,
-    ReceiverConfig, ReceiverError, Recording, Spectrum, Squelch, StationBand, StationScan,
-    VirtualReceiver,
+    ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation, Spectrum,
+    Squelch, StationBand, StationScan, Tuning, VirtualReceiver,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -17,6 +17,80 @@ use wasm_bindgen::prelude::wasm_bindgen;
 const BLOCK: usize = 16_384;
 /// Audio rate asked of every receiver, Hz.
 const AUDIO_RATE: f64 = 16_000.0;
+
+/// A recording of made-up signals, as its two files. `kind` is `modes` or
+/// `fm`.
+#[wasm_bindgen]
+pub struct MadeUp {
+    simulation: Simulation,
+    writer: RecordingWriter<Vec<u8>>,
+}
+
+#[wasm_bindgen]
+impl MadeUp {
+    #[wasm_bindgen(constructor)]
+    pub fn new(kind: &str) -> Result<MadeUp, String> {
+        let scene = Scene::named(kind).ok_or("unknown signals")?;
+        let mut writer = RecordingWriter::new(scene.datatype(), scene.sample_rate(), Vec::new())
+            .map_err(|e| e.to_string())?;
+        let tuning = Tuning {
+            frequency_hz: Some(scene.center_hz()),
+            ..Tuning::default()
+        };
+        writer
+            .begin_segment(tuning, false)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            simulation: Simulation::new(scene),
+            writer,
+        })
+    }
+
+    pub fn rate(&self) -> f64 {
+        self.writer.recording().sample_rate
+    }
+
+    /// What there is to hear: `[{hz, widthHz, mode, about}]`.
+    pub fn signals(&self) -> String {
+        let one = |s: &fathomsdr_core::MadeUp| {
+            let mode = match s.demod {
+                Demod::Am => "am",
+                Demod::Usb => "usb",
+                Demod::Lsb => "lsb",
+                Demod::Cw { .. } => "cw",
+                Demod::Fm { .. } if s.width_hz > 100_000.0 => "wfm",
+                Demod::Fm { .. } => "fm",
+            };
+            json!({ "hz": s.dial_hz, "widthHz": s.width_hz, "mode": mode, "about": s.about })
+        };
+        let all = self.simulation.scene().signals();
+        Value::from_iter(all.iter().map(one)).to_string()
+    }
+
+    /// Make this many samples more, so that the page can breathe in between.
+    pub fn grow(&mut self, samples: usize) -> Result<(), String> {
+        let mut part = vec![[0.0; 2]; samples.min(BLOCK)];
+        let mut left = samples;
+        while left > 0 {
+            let part = &mut part[..left.min(BLOCK)];
+            self.simulation.fill(part);
+            self.writer.write_iq(part).map_err(|e| e.to_string())?;
+            left -= part.len();
+        }
+        Ok(())
+    }
+
+    pub fn meta(&self) -> Result<String, String> {
+        let recording = self.writer.recording();
+        recording.to_sigmf_meta().map_err(|e| e.to_string())
+    }
+
+    /// The samples, once.
+    pub fn data(self) -> Result<Vec<u8>, String> {
+        let (data, _) = self.writer.finish().map_err(|e| e.to_string())?;
+        Ok(data)
+    }
+}
 
 /// One recording and the receivers listening to it.
 #[wasm_bindgen]

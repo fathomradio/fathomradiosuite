@@ -27,6 +27,23 @@ cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --ce
 
 `live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. It is the only live source so far. `pipe` and `serve` take it in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
 
+### Make signals to try
+
+```sh
+cargo run --release --locked -q -p fathomsdr-cli -- simulate modes all.sigmf-meta
+```
+
+```text
+wrote 5 s of made-up signals | all.sigmf-meta
+7062000 Hz | CW | Morse: TEST
+7075000 Hz | LSB | 1200 Hz tone
+7088000 Hz | USB | 800 and 1500 Hz tones
+7120000 Hz | AM | 1000 Hz tone
+7135000 Hz | FM | 600 Hz tone
+```
+
+`simulate fm` makes three broadcast stations instead, for `stations` and `broadcast`. Every other command reads the result like any recording. Nothing in it was heard on the air.
+
 ### Inspect a recording
 
 ```sh
@@ -194,7 +211,7 @@ npm run build
 npm run preview      # http://127.0.0.1:43122, this computer only
 ```
 
-Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or **Show an example**. Click a signal to put a receiver on it, or type a frequency. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so.
+Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the made-up signals: **Every mode** has AM, narrow FM, both sidebands and Morse, and **FM stations** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so.
 
 The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
 

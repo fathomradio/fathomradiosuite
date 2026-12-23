@@ -1,8 +1,6 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState } from "react"
-import exampleMeta from "../examples/scan-net.sigmf-meta?raw"
-import exampleData from "../examples/scan-net.sigmf-data?url"
-import { Workspace } from "./pkg/fathomsdr_web.js"
+import { MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
 import { Player, type Heard } from "./player.ts"
 import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
@@ -11,15 +9,23 @@ import { Waterfall } from "./Waterfall.tsx"
 const FIELD = "h-8 rounded-md border border-line bg-abyss px-2 text-sm"
 const MAX_RECEIVERS = 8
 
-type Open = { name: string; data: Blob; workspace: Workspace; info: Info; total: number }
+/** A signal in a made-up recording. */
+type Signal = { hz: number; widthHz: number; mode: Mode; about: string }
+type Open = { id: number; signals: Signal[]; name: string; data: Blob; workspace: Workspace; info: Info; total: number }
 
-function load(name: string, meta: string, data: Blob): Open {
+let opened = 0
+function load(name: string, meta: string, data: Blob, signals: Signal[] = []): Open {
   const workspace = new Workspace(meta)
   const info = JSON.parse(workspace.info()) as Info
   const total = Math.floor(data.size / info.sampleBytes)
   if (total === 0) throw Error(`${name} has no samples.`)
   if (info.segments.every(s => s.centerHz === null)) throw Error(`${name} does not say what frequency it was recorded on.`)
-  return { name, data, workspace, info, total }
+  return { id: (opened += 1), signals, name, data, workspace, info, total }
+}
+/** Recordings the page can make itself. */
+const MADE = {
+  modes: { button: "Every mode", name: "Made-up signals in every mode", seconds: 20 },
+  fm: { button: "FM stations", name: "Made-up FM stations", seconds: 6 },
 }
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -34,11 +40,21 @@ export function App() {
       setMessage("")
     } catch (e) { setMessage(text(e)) }
   }
-  const example = async () => {
+  const [busy, setBusy] = useState(false)
+  const example = async (kind: keyof typeof MADE) => {
+    setBusy(true)
     try {
-      setOpen(load("Example: a made-up carrier on 7106 kHz", exampleMeta, await (await fetch(exampleData)).blob()))
+      const { name, seconds } = MADE[kind]
+      const made = new MadeUp(kind)
+      for (let n = 0; n < 10 * seconds; n += 1) {
+        setMessage(`Making signals, ${Math.round((10 * n) / seconds)}%`)
+        await new Promise(next => setTimeout(next))
+        made.grow(Math.round(made.rate() / 10))
+      }
+      const [meta, signals] = [made.meta(), JSON.parse(made.signals()) as Signal[]]
+      setOpen(load(name, meta, new Blob([made.data() as Uint8Array<ArrayBuffer>]), signals))
       setMessage("")
-    } catch (e) { setMessage(text(e)) }
+    } catch (e) { setMessage(text(e)) } finally { setBusy(false) }
   }
   return (
     <div className="flex min-h-dvh flex-col">
@@ -49,13 +65,17 @@ export function App() {
           <input type="file" multiple accept=".sigmf-meta,.sigmf-data" className="max-w-56"
             onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length > 0) void choose(files) }} />
         </label>
+        <span role="group" aria-label="Made-up signals" className="flex items-center gap-2 text-sm">
+          Or try made-up signals
+          {Object.entries(MADE).map(([kind, m]) => <Button key={kind} size="sm" variant="outline" disabled={busy} onClick={() => void example(kind as keyof typeof MADE)}>{m.button}</Button>)}
+        </span>
       </header>
-      {message && <p role="alert" className="px-4 py-2">{message}</p>}
-      {open ? <Recording key={open.name + open.total} open={open} /> : (
+      {message && <p role={busy ? "status" : "alert"} className="px-4 py-2">{message}</p>}
+      {open ? <Recording key={open.id} open={open} /> : (
         <main className="flex max-w-xl flex-col gap-3 p-6">
           <h2 className="text-lg font-semibold">Look at and listen to an I/Q recording</h2>
           <p>Choose a recording's .sigmf-meta and .sigmf-data files together. They are read on this device and sent nowhere. FathomSDR only receives.</p>
-          <div><Button variant="outline" onClick={() => void example()}>Show an example</Button></div>
+          <p>Without one, try the made-up signals. They are made on this device, and nothing in them was heard on the air.</p>
         </main>
       )}
     </div>
@@ -166,12 +186,16 @@ function Recording({ open }: { open: Open }) {
   }
   const listenTo = (s: Station) => {
     const mode = isFm(s.hz) ? "wfm" : "am"
-    if (chosen) change(chosen.id, { dialHz: s.hz, mode, widthHz: mode === "wfm" ? MODES.wfm.widthHz : 8000 })
-    else add(s.hz, mode)
+    tuneTo(s.hz, mode, mode === "wfm" ? MODES.wfm.widthHz : 8000)
+  }
+  const tuneTo = (dialHz: number, mode: Mode, widthHz: number) => {
+    if (chosen) change(chosen.id, { dialHz, mode, widthHz })
+    else add(dialHz, mode)
   }
   const keep = (list: Station[]) => {
     setStations(list)
-    saveStations(list)
+    // Made-up stations stay out of the list on this device.
+    if (open.signals.length === 0) saveStations(list)
   }
   const chosen = receivers.find(r => r.id === selected)
   const pick = (offset: number, at: number) => {
@@ -225,6 +249,18 @@ function Recording({ open }: { open: Open }) {
           <Button size="sm" variant="outline" disabled={receivers.length >= MAX_RECEIVERS} onClick={() => add(Math.round(center + (span.low + span.high) / 2))}>Add receiver</Button>
         </div>
         {problem && <p role="alert" className="text-sm text-amber">{problem}</p>}
+        {open.signals.length > 0 && (
+          <ul aria-label="Made-up signals to hear" className="flex flex-col text-sm">
+            {open.signals.map(s => (
+              <li key={s.hz}>
+                <button type="button" aria-pressed={s.hz === chosen?.dialHz} className="flex w-full justify-between gap-2 rounded px-2 py-1 text-left hover:bg-line/40" onClick={() => tuneTo(s.hz, s.mode, s.widthHz)}>
+                  <span className="font-mono">{kHz(s.hz)} kHz {MODES[s.mode].name}</span>
+                  <span className="text-right text-muted">{s.about}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {receivers.length === 0 && <p className="text-sm text-muted">Click a signal in the waterfall, or add a receiver and type its frequency.</p>}
         {receivers.map(r => (
           <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined}
