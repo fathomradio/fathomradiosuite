@@ -9,7 +9,14 @@ export const SLOT_AWARDS: readonly (readonly [SlotAward, string])[] = [
   ["provinces", "Canadian provinces"],
   ["counties", "US counties"],
   ["prefixes", "Prefixes (WPX)"],
+  ["grids", "Grids"],
+  ["iota", "Islands (IOTA)"],
+  ["parks", "Parks hunted"],
+  ["summits", "Summits chased"],
 ]
+
+/** Whether only what was worked is known, and not what is left. */
+export const onlyWorked = (award: SlotAward) => ["counties", "prefixes", "grids", "iota", "parks", "summits"].includes(award)
 
 /** What to say about a list that has only what was worked. */
 export function partialNote(award: SlotAward): string {
@@ -23,6 +30,9 @@ export function sourceNote(award: SlotAward): string {
     return "Taken from the contact, or from its call and your country file where the contact has none. That is a guess for a station away from home."
   if (award === "prefixes") return "Taken from the call by the CQ WPX rules."
   if (award === "counties") return "Taken from the county in the contact (CNTY)."
+  if (award === "grids") return "Taken from the grid in the contact, by its first four characters."
+  if (award === "iota") return "Taken from the island number in the contact (IOTA)."
+  if (award === "parks" || award === "summits") return "Taken from the references in the contact. These need no confirmation from the other station."
   if (award === "provinces") return "Taken from the contact, for stations in Canada. Territories are included."
   return "Entities are the current DXCC list in your country file. One you worked that is no longer on it shows by number."
 }
@@ -60,5 +70,8 @@ export function slotQuery(award: SlotAward, slot: AwardSlot): string | null {
   const key = slot.key.replace(/ /g, "_")
   if (award === "dxcc") return `dxcc:${key}`
   if (award === "was") return `state:${key}`
+  if (award === "parks") return `park:${key}`
+  if (award === "summits") return `summit:${key}`
+  if (award === "grids") return `grid:${key}`
   return award === "counties" ? `county:${key}` : null
 }

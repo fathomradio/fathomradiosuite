@@ -152,6 +152,8 @@ pub struct SpotRow {
     /// From the operator's country file.
     pub entity: Option<String>,
     pub continent: Option<String>,
+    /// The entity's DXCC number, from a file that has them.
+    pub dxcc: Option<u16>,
     pub cq_zone: Option<u8>,
     pub itu_zone: Option<u8>,
     /// The prefix that counts for WPX. It needs no file.
@@ -485,6 +487,7 @@ impl Bus {
                         band: Band::from_hz(heard.freq_hz).map(|b| b.as_adif().to_string()),
                         entity: None,
                         continent: None,
+                        dxcc: None,
                         cq_zone: None,
                         itu_zone: None,
                         prefix: wpx_prefix(heard.call.as_str()),
@@ -652,6 +655,7 @@ impl Bus {
                     needs: row.needs.iter().map(|n| n.to_string()).collect(),
                     entity: row.spot.entity.clone(),
                     continent: row.spot.continent.clone(),
+                    dxcc: row.spot.dxcc,
                     cq_zone: row.spot.cqz,
                     itu_zone: row.spot.ituz,
                     prefix: wpx_prefix(row.spot.call.as_str()),

@@ -19,10 +19,10 @@ use fathomlogger_core::{
     own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix, CallHistory,
     Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition,
     ContestRates, ContestRules, ContestSession, Counted, CountedRule, Countries, EntryLine,
-    FieldStanding, Happened, Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark,
-    QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile,
-    SummitChase, SummitRef, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
-    DEFAULT_DUPE_MINUTES,
+    FieldStanding, Happened, Heard, HistoryHint, LogbookHandle, ModeFamily, Multiplier,
+    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
+    SourceKey, StationProfile, SummitChase, SummitRef, SyncState, SyncTarget, UtcDate, UtcTime,
+    WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -1208,9 +1208,14 @@ impl Desk {
     }
 
     /// The parts of one of the lists that are not on the award board.
-    fn list_slots(&self, id: ListId, sources: &[QslSource]) -> Result<AwardSlots, String> {
+    fn list_slots(
+        &self,
+        id: ListId,
+        mode: Option<ModeFamily>,
+        sources: &[QslSource],
+    ) -> Result<AwardSlots, String> {
         let mut list = ListTracker::new(id);
-        let mut contacts = self.counted_contacts()?.0;
+        let mut contacts = self.counted_in(mode)?;
         if let Some(countries) = self.countries() {
             contacts.iter_mut().for_each(|q| countries.fill_region(q));
         }
@@ -1231,27 +1236,45 @@ impl Desk {
         })
     }
 
-    /// What is worked and what is still needed, part by part.
-    pub fn award_slots(&self, award: &str, sources: &[QslSource]) -> Result<AwardSlots, String> {
+    /// The contacts that count, in one kind of mode or in all.
+    fn counted_in(&self, mode: Option<ModeFamily>) -> Result<Vec<Qso>, String> {
+        let mut contacts = self.counted_contacts()?.0;
+        if let Some(family) = mode {
+            contacts.retain(|q| q.mode.as_ref().is_some_and(|m| m.family() == family));
+        }
+        Ok(contacts)
+    }
+
+    /// What is worked and what is still needed, part by part, in one kind of
+    /// mode or in all.
+    pub fn award_slots(
+        &self,
+        award: &str,
+        mode: Option<ModeFamily>,
+        sources: &[QslSource],
+    ) -> Result<AwardSlots, String> {
         let id = match award {
             "dxcc" => AwardId::Dxcc,
             "was" => AwardId::Was,
             "waz" => AwardId::Waz,
-            "ituz" => return self.list_slots(ListId::ItuZones, sources),
-            "continents" => return self.list_slots(ListId::Continents, sources),
-            "provinces" => return self.list_slots(ListId::Provinces, sources),
-            "counties" => return self.list_slots(ListId::Counties, sources),
-            "prefixes" => return self.list_slots(ListId::Prefixes, sources),
+            "grids" | "summits" => AwardId::Vucc,
+            "iota" => AwardId::Iota,
+            "parks" => AwardId::PotaHunter,
+            "ituz" => return self.list_slots(ListId::ItuZones, mode, sources),
+            "continents" => return self.list_slots(ListId::Continents, mode, sources),
+            "provinces" => return self.list_slots(ListId::Provinces, mode, sources),
+            "counties" => return self.list_slots(ListId::Counties, mode, sources),
+            "prefixes" => return self.list_slots(ListId::Prefixes, mode, sources),
             _ => return Err(format!("no list for {award}")),
         };
         let mut tracker = AwardTracker::new();
-        for qso in self.counted_contacts()?.0 {
+        for qso in self.counted_in(mode)? {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
         let bands = tracker.bands();
         let row = |slot: Slot, name: String| SlotRow::new(slot, name, &bands);
         let mut slots: Vec<SlotRow> = Vec::new();
-        let mut complete = true;
+        let complete;
         let countries = self.countries.lock().unwrap_or_else(|p| p.into_inner());
         if id == AwardId::Dxcc {
             let mut worked = tracker.slots(id);
@@ -1278,7 +1301,13 @@ impl Desk {
                 row(slot, name)
             }));
         } else {
-            slots.extend(tracker.slots(id).into_iter().map(|slot| {
+            // There is no list of the grids, islands, parks and summits left.
+            complete = matches!(id, AwardId::Was | AwardId::Waz);
+            let worked = match award {
+                "summits" => tracker.summits(),
+                _ => tracker.slots(id),
+            };
+            slots.extend(worked.into_iter().map(|slot| {
                 let name = match id {
                     AwardId::Waz => format!("Zone {}", slot.key),
                     _ => slot.key.clone(),
@@ -3938,11 +3967,17 @@ mod tests {
         let score = || desk.contest(&session, at("1300")).unwrap().multipliers;
         assert_eq!((count("DXCC entities"), score()), (0, 0));
         assert_eq!(desk.call_aids("K1ABC").unwrap().country, None);
-        let list = desk.award_slots("dxcc", &[]).unwrap();
+        let list = desk.award_slots("dxcc", None, &[]).unwrap();
         assert_eq!((list.complete, list.slots.len()), (false, 0));
-        assert_eq!(desk.award_slots("was", &[]).unwrap().slots.len(), 50);
-        assert_eq!(desk.award_slots("waz", &[]).unwrap().slots.len(), 40);
-        assert!(desk.award_slots("iota", &[]).is_err());
+        assert_eq!(desk.award_slots("was", None, &[]).unwrap().slots.len(), 50);
+        assert_eq!(desk.award_slots("waz", None, &[]).unwrap().slots.len(), 40);
+        assert!(desk.award_slots("moon", None, &[]).is_err());
+        let grids = desk.award_slots("grids", None, &[]).unwrap();
+        assert_eq!((grids.complete, grids.slots.len()), (false, 0));
+        let phone = desk.award_slots("prefixes", Some(ModeFamily::Phone), &[]);
+        assert!(phone.unwrap().slots.is_empty(), "the contacts are CW");
+        let cw = desk.award_slots("prefixes", Some(ModeFamily::Cw), &[]);
+        assert_eq!(cw.unwrap().slots.len(), 2);
 
         let loaded = desk.load_country_file(Some(&file)).unwrap().unwrap();
         assert_eq!((loaded.prefixes, loaded.numbers), (5, true));
@@ -3959,7 +3994,7 @@ mod tests {
         let log = &desk.hunted().unwrap().log;
         assert!(log.itu_zones.contains(&28) && log.continents.contains("EU"));
         // The file names what was worked, and what is still needed.
-        let list = desk.award_slots("dxcc", &[]).unwrap();
+        let list = desk.award_slots("dxcc", None, &[]).unwrap();
         assert!(list.complete);
         assert_eq!(list.bands, ["20M"]);
         let us = list.slots.iter().find(|s| s.key == "291").unwrap();
@@ -3970,7 +4005,7 @@ mod tests {
         assert!(!needed.is_empty() && needed.iter().all(|s| s.cells == [None]));
         // The other lists take what the record lacks from the file too.
         let worked = |award: &str| {
-            let slots = desk.award_slots(award, &[]).unwrap().slots;
+            let slots = desk.award_slots(award, None, &[]).unwrap().slots;
             let names = slots.into_iter().filter(|s| s.worked).map(|s| s.name);
             names.collect::<Vec<_>>()
         };
@@ -3978,7 +4013,7 @@ mod tests {
         assert_eq!(worked("ituz"), ["Zone 8", "Zone 28"]);
         assert_eq!(worked("prefixes"), ["IT9", "K1"]);
         assert!(worked("provinces").is_empty() && worked("counties").is_empty());
-        assert!(!desk.award_slots("counties", &[]).unwrap().complete);
+        assert!(!desk.award_slots("counties", None, &[]).unwrap().complete);
         let card = desk.scorecard(&[]).unwrap();
         assert_eq!((card.total.contacts, card.total.stations), (3, 3));
         assert_eq!(card.bands[0].name, "20M");

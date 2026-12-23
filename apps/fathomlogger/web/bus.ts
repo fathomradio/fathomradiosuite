@@ -27,6 +27,8 @@ export type SpotRow = {
   /** From the operator's country file. */
   entity?: string | null
   continent?: string | null
+  /** The entity's DXCC number, from a file that has them. */
+  dxcc?: number | null
   cqZone?: number | null
   ituZone?: number | null
   /** The prefix that counts for WPX. */
@@ -100,7 +102,9 @@ export function rigDial(view: BusView): { freqHz: number; mode: string } | null 
 const PHONE = ["PHONE", "SSB", "USB", "LSB", "AM", "FM", "WFM", "DIGITALVOICE"]
 
 /** The group a mode counts in, or empty when it is not known. `CW-U` and `USB-D` are how some radios say it. */
-export function modeGroup(mode: string): "CW" | "Phone" | "Digital" | "" {
+export type ModeGroup = "CW" | "Phone" | "Digital"
+
+export function modeGroup(mode: string): ModeGroup | "" {
   const name = mode.trim().toUpperCase()
   if (!name) return ""
   if (/^CW/.test(name)) return "CW"

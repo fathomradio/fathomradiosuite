@@ -88,9 +88,10 @@ fn scorecard(
 fn award_slots(
     desk: State<'_, Arc<Desk>>,
     award: String,
+    mode: Option<fathomlogger_core::ModeFamily>,
     sources: Vec<QslSource>,
 ) -> Result<AwardSlots, String> {
-    desk.award_slots(&award, &sources)
+    desk.award_slots(&award, mode, &sources)
 }
 
 #[tauri::command]

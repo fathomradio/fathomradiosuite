@@ -351,7 +351,7 @@ impl AwardTracker {
 
     /// Each part of `award`, worked or not, where the award has a fixed list:
     /// every state for WAS and every zone for WAZ. For DXCC, the entities
-    /// worked. Empty for the others.
+    /// worked, and so for grids, islands and hunted parks. Empty for the others.
     pub fn slots(&self, award: AwardId) -> Vec<Slot> {
         match award {
             AwardId::Dxcc => self.list(self.all.dxcc.keys().copied(), |s| &s.dxcc),
@@ -361,8 +361,20 @@ impl AwardTracker {
                 self.list(states, |s| &s.states)
             }
             AwardId::Waz => self.list(1..=WAZ_ZONES as u8, |s| &s.zones),
-            _ => Vec::new(),
+            AwardId::Vucc => self.list(self.all.grids.keys().cloned(), |s| &s.grids),
+            AwardId::Iota => self.list(self.all.iota.keys().cloned(), |s| &s.iota),
+            AwardId::PotaHunter => {
+                self.list(self.all.hunter_parks.keys().cloned(), |s| &s.hunter_parks)
+            }
+            AwardId::PotaActivator => Vec::new(),
         }
+    }
+
+    /// Each summit chased.
+    pub fn summits(&self) -> Vec<Slot> {
+        self.list(self.all.chased_summits.keys().cloned(), |s| {
+            &s.chased_summits
+        })
     }
 
     fn list<K: Ord + ToString>(

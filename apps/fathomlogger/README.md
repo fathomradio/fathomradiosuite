@@ -123,7 +123,10 @@ county in the log.
 
 **Awards**, then **Goals**, follows as many goals as you like, such as 100
 entities, or 50 states on 20M. Each shows what is worked and confirmed and what
-counts toward it. Pause or remove any of them. A goal is your own count, not an
+counts toward it. A goal can be for one band or kind of mode. Pause or remove
+any of them. A spot says which goals it would bring closer, such as
+`for 50 US states on 20M`. To hunt only your goals, leave just **Award goals**
+ticked under Hunt in Rules. A goal is your own count, not an
 application to a sponsor.
 
 ## Columns

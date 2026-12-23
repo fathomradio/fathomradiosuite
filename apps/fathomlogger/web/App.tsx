@@ -2,6 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
+import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
 import { SortHead } from "./SortHead.tsx"
 import { sortRows, type Sort } from "./sorting.ts"
@@ -82,7 +83,7 @@ import {
   shareBadge, shareProblem, shareSetup, spokenCode, withJoined, type Share,
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
-import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
+import { onlyWorked, partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
@@ -100,7 +101,7 @@ import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rate
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
-import { applyRules, FEEDS, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow } from "./rules.ts"
+import { applyRules, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow } from "./rules.ts"
 import { shows, SHOW, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
@@ -223,7 +224,35 @@ export function App({ backend }: { backend: Backend }) {
     backend.callAids(ownCall).then((aids) => live && setOwnEntity(aids.country?.entity ?? ""), (e) => live && setStatus(String(e)))
     return () => { live = false }
   }, [backend, ownCall, placed])
-  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity), [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow])
+  const [goals, setGoals] = useState(() => readGoals(localStorage))
+  const [goalLists, setGoalLists] = useState<Record<string, AwardSlots>>({})
+  const goalsWanted = [...new Set(goals.filter((g) => !g.paused).map(listOf))].sort().join(",")
+  // Counted again shortly after the log changes, and when Awards closes,
+  // which is where the confirmations that count are chosen.
+  useEffect(() => {
+    if (!goalsWanted || awards) return
+    let live = true
+    const soon = setTimeout(() => {
+      Promise.all(goalsWanted.split(",").map(async (each) => {
+        const [award, mode] = each.split(" ") as [SlotAward, Goal["mode"]]
+        return [each, await backend.awardSlots(award, readQslSources(), mode)] as const
+      })).then((lists) => {
+        if (!live) return
+        // What spots now say about goals is not news about the spots.
+        quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
+        setGoalLists(Object.fromEntries(lists))
+      }, (e) => live && setStatus(String(e)))
+    }, 700)
+    return () => { live = false; clearTimeout(soon) }
+  }, [backend, goalsWanted, awards, rows])
+  const tracked = useMemo(
+    () => goals.flatMap((goal) => (goal.paused || !goalLists[listOf(goal)] ? [] : [{ goal, progress: progressOf(goal, goalLists[listOf(goal)]) }])),
+    [goals, goalLists],
+  )
+  const roster = useMemo(
+    () => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed)),
+    [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow, tracked],
+  )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)
@@ -525,7 +554,7 @@ export function App({ backend }: { backend: Backend }) {
   )
 
   // As text, so a new watch does not count the log again.
-  const hunts = JSON.stringify([rules.hunt, ownHunts(rules)])
+  const hunts = JSON.stringify([logHunt(rules.hunt), ownHunts(rules)])
   // Awards decides which confirmations count, so ask again when it closes.
   useEffect(() => {
     if (awards) return
@@ -1487,6 +1516,7 @@ export function App({ backend }: { backend: Backend }) {
             <AwardsPanel
               backend={backend}
               logged={rows.length}
+              onGoals={setGoals}
               onContact={(id) => {
                 setAwards(false)
                 setContactId(id)
@@ -2257,7 +2287,7 @@ function CountedRule({ backend, logged, onCounted, onContact }: { backend: Backe
   )
 }
 
-function AwardsPanel({ backend, logged: saved, onContact, onQuery }: { backend: Backend; logged: number; onContact: (id: number) => void; onQuery: (query: string) => void }) {
+function AwardsPanel({ backend, logged: saved, onContact, onQuery, onGoals }: { onGoals: (goals: Goal[]) => void; backend: Backend; logged: number; onContact: (id: number) => void; onQuery: (query: string) => void }) {
   // Goes up when something else counts, so every view asks again.
   const [logged, setLogged] = useState(0)
   const onCounted = useCallback(() => setLogged((n) => n + 1), [])
@@ -2323,7 +2353,7 @@ function AwardsPanel({ backend, logged: saved, onContact, onQuery }: { backend: 
       ) : view === "marathon" ? (
         <MarathonTable years={years} />
       ) : view === "goals" ? (
-        <GoalsPanel backend={backend} sources={sources} logged={logged} field={FIELD} report={setProblem} />
+        <GoalsPanel backend={backend} sources={sources} logged={logged} field={FIELD} onGoals={onGoals} report={setProblem} />
       ) : view === "needed" ? (
         <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} onQuery={onQuery} />
       ) : !board ? (
@@ -2401,7 +2431,7 @@ function SlotList({ backend, sources, logged, report, onQuery }: { backend: Back
               const next = e.target.value as SlotAward
               setAward(next)
               // Only what was worked is known for these.
-              if (next === "counties" || next === "prefixes") setShow("all")
+              if (onlyWorked(next)) setShow("all")
             }}>
             {SLOT_AWARDS.map(([id, label]) => (
               <option key={id} value={id}>

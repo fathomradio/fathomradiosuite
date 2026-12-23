@@ -5,6 +5,7 @@
 
 import type { Counted } from "./counted.ts"
 import type { BusView, SpotRow } from "./bus.ts"
+import type { ModeGroup } from "./bus.ts"
 import type { Hunt, OwnHunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
@@ -291,7 +292,7 @@ export type QslSource = "card" | "lotw" | "eqsl"
 export type AwardRow = { name: string; worked: number; confirmed: number | null; granted: number | null; total: number | null }
 
 /** The awards whose parts can be listed one by one. */
-export type SlotAward = "dxcc" | "was" | "waz" | "ituz" | "continents" | "provinces" | "counties" | "prefixes"
+export type SlotAward = "dxcc" | "was" | "waz" | "ituz" | "continents" | "provinces" | "counties" | "prefixes" | "grids" | "iota" | "parks" | "summits"
 
 /** One contact and the distance between the middles of both grids. */
 export type Reach = { contact: number | null; call: string; km: number }
@@ -425,7 +426,8 @@ export interface Backend {
   /** Contacts, stations and distances for the log, each band and each mode group. */
   scorecard(sources: QslSource[]): Promise<ScorecardView>
   /** Each part of one award, worked or still needed. */
-  awardSlots(award: SlotAward, sources: QslSource[]): Promise<AwardSlots>
+  /** One award's list, for one kind of mode or for all. */
+  awardSlots(award: SlotAward, sources: QslSource[], mode?: ModeGroup | ""): Promise<AwardSlots>
   /** The CQ DX Marathon, this year and the four before it. */
   marathon(): Promise<MarathonYear[]>
   /** The readouts for the line, scored against `contest` when one is running. */
@@ -567,7 +569,7 @@ async function tauriBackend(): Promise<Backend> {
     saveProfile: (edit) => invoke("save_profile", { edit }),
     operators: () => invoke("operators"),
     awards: (sources) => invoke("awards", { sources }),
-    awardSlots: (award, sources) => invoke("award_slots", { award, sources }),
+    awardSlots: (award, sources, mode) => invoke("award_slots", { award, sources, mode: mode ? mode.toLowerCase() : null }),
     scorecard: (sources) => invoke("scorecard", { sources }),
     marathon: () => invoke("marathon"),
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),

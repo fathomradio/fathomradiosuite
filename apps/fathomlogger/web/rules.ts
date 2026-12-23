@@ -27,12 +27,13 @@ export const HUNT_KINDS = [
   ["prefix", "Prefixes"],
   ["marathoncountry", "Marathon countries"],
   ["marathonzone", "Marathon zones"],
+  ["goals", "Award goals"],
 ] as const
 
 export type HuntScope = (typeof HUNT_SCOPES)[number][0]
 export type HuntKind = (typeof HUNT_KINDS)[number][0]
 /** Hunted until the operator chooses. */
-const USUAL: HuntKind[] = ["dxcc", "was", "vucc", "waz", "iota", "pota", "sota"]
+const USUAL: HuntKind[] = ["dxcc", "was", "vucc", "waz", "iota", "pota", "sota", "goals"]
 export type Hunt = { scope: HuntScope; confirmed: boolean; kinds: HuntKind[] }
 
 export const WATCH_FIELDS = [
@@ -195,8 +196,11 @@ export type OwnHunt = { band: string | null; feed: string | null; modes: string[
 
 /** The hunts of `rules.own`, as the logbook takes them. */
 export const ownHunts = (rules: Rules): OwnHunt[] => rules.own.map((o) => ({
-  band: o.band || null, feed: o.feed || null, modes: o.modes.map((m) => m.toLowerCase()), hunt: o.rules.hunt,
+  band: o.band || null, feed: o.feed || null, modes: o.modes.map((m) => m.toLowerCase()), hunt: logHunt(o.rules.hunt),
 }))
+
+/** A hunt as the logbook takes it. The page works out award goals by itself. */
+export const logHunt = (hunt: Hunt): Hunt => ({ ...hunt, kinds: hunt.kinds.filter((k) => k !== "goals") })
 
 export function saveRules(store: Pick<Storage, "setItem">, rules: Rules): void {
   store.setItem(RULES_KEY, JSON.stringify(rules))
@@ -309,6 +313,8 @@ export type RosterRow = SpotRow & { watched: string[]; mine?: boolean }
  */
 export function applyRules(
   all: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
+  /** The award goals a spot would bring closer. */
+  goals: (s: SpotRow, confirmed: boolean) => string[] = () => [],
 ): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
   let recent = 0
@@ -321,7 +327,7 @@ export function applyRules(
     const mine = ownCall(s.call, own)
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
       || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity)) && watched.length === 0)
-    if (!hide || same(s.call, working)) rows.push({ ...s, watched, ...(mine && { mine }) })
+    if (!hide || same(s.call, working)) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }) })
   }
   return { rows, hidden: recent - rows.length }
 }
