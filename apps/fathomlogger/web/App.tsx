@@ -413,7 +413,7 @@ export function App({ backend }: { backend: Backend }) {
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
   }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
-  const tuned = (s: RosterRow) => onRadio(s, bus.rig)
+  const tuned = useCallback((s: RosterRow) => onRadio(s, bus.rig), [bus.rig])
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
     e.preventDefault()
     if (!spots[i]) return

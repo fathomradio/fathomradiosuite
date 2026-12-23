@@ -1,6 +1,6 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
-import { useEffect, useMemo, useState, type MouseEvent } from "react"
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Row, QslSource } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
@@ -44,7 +44,13 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const minute = Math.floor(Date.now() / 60000)
   const utc = useMemo(() => new Date(minute * 60000), [minute])
   const policy = sources.join(",")
-  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now(), own), [contacts, spots, policy, home, own, minute])
+  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now(), own, (s) => tuned(s as RosterRow)), [contacts, spots, policy, home, own, minute, tuned])
+  // Only spots of one entity are joined. A log contact has its grid cell.
+  const entities = useMemo(() => new Map(spots.map((s) => [spotKey(s), s.entity ?? undefined])), [spots])
+  const entityOf = useCallback(({ observation: o }: StationRow) => (o.layer === "spots" ? entities.get(o.sourceId) : undefined), [entities])
+  /** The stations of a number on the map, and which of them are still there. */
+  const [group, setGroup] = useState<string[]>([])
+  const members = group.flatMap((key) => data.rows.find((r) => r.key === key) ?? [])
   const rows = data.rows.filter(row => !hidden.has(row.observation.layer))
   const selected = rows.find(({ observation: o }) => o.sourceId === (o.layer === "spots" ? selectedSpot : contact))
   const spot = selected?.observation.layer === "spots" ? spots.find(s => spotKey(s) === selectedSpot) : undefined
@@ -111,7 +117,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
         <div className="relative min-h-60 overflow-auto">
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} /></div>}
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} />
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
@@ -166,6 +172,13 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 const inspection = look(locator)
                 return inspection && <CellCard key={locator} inspection={inspection} onLookup={onLookup} onClose={() => setKept(kept.filter((k) => k !== locator))} />
               })}
+            </div>
+          )}
+          {members.length > 0 && (
+            <div role="group" aria-label="Stations at one place" className="flex max-h-40 shrink-0 flex-wrap items-center gap-1 overflow-auto rounded border border-line p-2 text-sm">
+              <span className="text-muted">{entityOf(members[0]!)}, {members.length} spots here:</span>
+              {members.map((r) => <Button key={r.key} size="sm" variant={r === selected ? "default" : "ghost"} aria-pressed={r === selected} className="font-mono" onClick={() => select(r)}>{r.observation.label}{r.observation.frequencyHz ? ` ${(r.observation.frequencyHz / 1e6).toFixed(3)}` : ""}</Button>)}
+              <Button size="sm" variant="ghost" onClick={() => setGroup([])}>Close</Button>
             </div>
           )}
           <div aria-live="polite" className="flex flex-wrap items-center gap-2 text-sm">

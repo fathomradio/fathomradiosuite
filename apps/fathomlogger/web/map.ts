@@ -11,7 +11,10 @@ export const FROM_LOG = "grid from your log"
 /** Said of a spot placed by the park or summit it named. */
 export const FROM_PLACE = "grid of the park or summit"
 
-export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number, own?: string | null) {
+/** A summit goes over a park, and a park over any other spot. */
+const rankOf = (spot: Pick<SpotRow, "activations">) => (spot.activations.some((a) => a.program === "SOTA") ? 3 : spot.activations.length ? 2 : 1)
+
+export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number, own?: string | null, tuned: (spot: SpotRow) => boolean = () => false) {
   const home = grid ? parseLocator(grid)?.center : undefined
   const observations: MapObservation[] = contacts.map(row => {
     const confirmed = row.confirmations?.some(source => sources.includes(source))
@@ -29,8 +32,10 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
   for (const spot of spots) {
     const place = placeGrid(spot)
     observations.push({
-      sourceId: spotKey(spot), layer: "spots", label: spot.call, traffic: trafficOf(spot, own), observedAt: spot.heardMs,
+      sourceId: spotKey(spot), layer: "spots", label: spot.call, traffic: trafficOf(spot, own), ...(spot.decode?.to && { calling: spot.decode.to }), observedAt: spot.heardMs,
       locator: spot.grid || place || spot.logGrid || undefined, frequencyHz: spot.freqHz, mode: spot.mode,
+      rank: rankOf(spot),
+      style: { ...(tuned(spot) && { ring: "var(--color-amber)" }), ...(spot.dupe && { hollow: true }) },
       // A park names its place itself. An earlier contact may have been made elsewhere.
       ...(!spot.grid && !place && spot.logGrid ? { estimated: true } : {}),
       source: [spot.reporter, ...(place ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),

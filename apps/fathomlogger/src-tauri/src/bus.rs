@@ -1547,6 +1547,8 @@ mod tests {
                 setup: None,
                 rotator: None,
                 tx_stopped: false,
+                pointing: None,
+                forwards: Vec::new(),
             }),
         }
     }

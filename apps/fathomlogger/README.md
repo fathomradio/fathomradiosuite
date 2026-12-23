@@ -549,12 +549,21 @@ that card beside the map while you look at other squares, up to six of them. Res
 mouse on a square for a short look at the same. **Fit to spots** shows all spots that
 have a place as close as they allow.
 
+Spots of one entity that lie on each other show as one with their number. Choose the
+number to see them all beside the map. A summit lies over a park and a park over other
+spots. A ring marks the spot the radio is on, and an outline without color one that you
+have worked already.
+
 **Display** sets what the map draws:
 
 - **Projection**: Mercator, Mercator centered on home, or the round map from home, where
   a straight line from the middle is the beam heading.
 - **Lines**: coastlines, meridians, tropics, grid squares with their names, and range
   rings from home, each with its color, strength and width.
+- **Paths** of decoded messages: stations that call you, stations that call each other
+  and stations heard here. Each is solid, dashed or dotted, and its dashes can move from
+  the sender to the listener. They stand still when your system asks for less motion. A
+  path needs a place at both ends, and one with an estimated end is always dotted.
 - **Stations**: colored by kind (worked, confirmed, spot), by band or by mode, each with a
   color you can change. Gray means that the band or mode is not known.
 - **Sky**: night from the horizon or from the end of a twilight, and where the sun and

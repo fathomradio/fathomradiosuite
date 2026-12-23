@@ -16,8 +16,8 @@ test("map uses only reported grids and keeps unknown spots selectable", async ()
   assert.equal(rows[0].location.kind, "area")
   assert.equal(rows[0].distanceKm, 0)
   assert.equal(rows[0].observation.sourceId, spotKey(spots[1]))
-  assert.equal(rows[2].location.kind, "unknown")
-  assert.equal(rows[2].distanceKm, undefined)
+  assert.equal(rows.at(-1)!.location.kind, "unknown")
+  assert.equal(rows.at(-1)!.distanceKm, undefined)
   assert.equal(logMap([], spots, [], null, now).rows[0].distanceKm, undefined)
   assert.equal((await backend.search("")).length, 0)
 })
@@ -44,9 +44,21 @@ test("the same call keeps its contact and spot separate with the chosen QSL sour
   const [saved] = await backend.search("")
   const contact = { ...saved, grid: "FN31", confirmations: ["lotw" as const] }
   const { rows } = logMap([contact], spots, ["lotw"], null, now)
-  assert.equal(rows.length, 6)
+  assert.equal(rows.length, 7)
   const confirmed = rows.find(row => row.observation.layer === "confirmed")!
   assert.equal(confirmed.observedAt, now)
   assert.equal(confirmed.observation.sourceId, String(saved.id))
   assert.equal(logMap([contact], [], ["card"], null, now).rows[0].observation.layer, "worked")
+})
+
+test("a summit lies over a park, and worked or tuned spots look different", async () => {
+  const backend = previewBackend(() => new Date(now))
+  await backend.setBusSpots(true)
+  const [park, plain] = (await backend.busView()).spots
+  const summit = { ...plain, call: "K1AMXT", dupe: true, activations: [{ program: "SOTA" as const, reference: "W1/XX-001", name: null, status: "today" as const }] }
+  const { rows } = logMap([], [park, plain, summit], [], null, now, null, (s) => s.call === park.call)
+  const of = (call: string) => rows.find((r) => r.observation.label === call)!.observation
+  assert.deepEqual([of(park.call).rank, of(plain.call).rank, of("K1AMXT").rank], [2, 1, 3])
+  assert.ok(of(park.call).style?.ring && !of(plain.call).style?.ring)
+  assert.deepEqual([of("K1AMXT").style?.hollow, of(plain.call).style?.hollow], [true, undefined])
 })
