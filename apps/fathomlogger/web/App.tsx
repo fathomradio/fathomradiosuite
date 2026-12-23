@@ -2,6 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
+import { GoalsPanel } from "./GoalsPanel.tsx"
 import { SortHead } from "./SortHead.tsx"
 import { sortRows, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -2158,13 +2159,14 @@ function readQslSources(): QslSource[] {
 }
 
 const AWARD_VIEW_KEY = "fathomlogger.awards.view"
-type AwardView = "scorecard" | "total" | "band" | "mode" | "needed" | "marathon"
+type AwardView = "scorecard" | "total" | "band" | "mode" | "needed" | "goals" | "marathon"
 const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
   ["total", "All bands and modes"],
   ["scorecard", "Scorecard"],
   ["band", "By band"],
   ["mode", "By mode"],
   ["needed", "Needed"],
+  ["goals", "Goals"],
   ["marathon", "DX Marathon"],
 ]
 
@@ -2307,6 +2309,8 @@ function AwardsPanel({ backend, logged: saved, onContact, onQuery }: { backend: 
         <Scorecard backend={backend} sources={sources} logged={logged} report={setProblem} onContact={onContact} />
       ) : view === "marathon" ? (
         <MarathonTable years={years} />
+      ) : view === "goals" ? (
+        <GoalsPanel backend={backend} sources={sources} logged={logged} field={FIELD} report={setProblem} />
       ) : view === "needed" ? (
         <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} onQuery={onQuery} />
       ) : !board ? (
@@ -2338,6 +2342,8 @@ function AwardsPanel({ backend, logged: saved, onContact, onQuery }: { backend: 
       <p className="text-xs text-muted">
         {view === "scorecard"
           ? "Distances run between the middles of both grids, and only for contacts that have your grid and theirs. With four-character grids they can be off by 100 km or more."
+          : view === "goals"
+          ? "A band counts only the contacts confirmed on that band."
           : view === "needed"
           ? "C is confirmed and W is worked but not confirmed, on that band."
           : view === "marathon"

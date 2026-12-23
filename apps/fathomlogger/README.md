@@ -116,6 +116,13 @@ search, and sorting orders only those. In **Awards**, the Needed list sorts the
 same way, finds a row by name, and opens the contacts of an entity, state or
 county in the log.
 
+## Award goals
+
+**Awards**, then **Goals**, follows as many goals as you like, such as 100
+entities, or 50 states on 20M. Each shows what is worked and confirmed and what
+counts toward it. Pause or remove any of them. A goal is your own count, not an
+application to a sponsor.
+
 ## Columns
 
 **Columns…** above the spot list chooses the columns, their order and color.
