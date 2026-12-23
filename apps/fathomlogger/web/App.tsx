@@ -1,5 +1,6 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
+import { ChaserPanel } from "./ChaserPanel.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
@@ -176,6 +177,7 @@ export function App({ backend }: { backend: Backend }) {
   const [drawer, setDrawer] = useState(false)
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
+  const [chaserOpen, setChaserOpen] = useState(false)
   const [correcting, setCorrecting] = useState(false)
   const [qslOpen, setQslOpen] = useState(false)
   const [sharedOpen, setSharedOpen] = useState(false)
@@ -824,7 +826,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || seatOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || rulesOpen) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -839,7 +841,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || sharedOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || sharedOpen || rulesOpen) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -1413,6 +1415,12 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {chaserOpen && (
+          <Layer label="SOTA chaser file" wide onClose={() => setChaserOpen(false)}>
+            <ChaserPanel backend={backend} field={cn(FIELD, "h-7")} />
+          </Layer>
+        )}
+
         {awards && (
           <Layer label="Awards" wide onClose={() => setAwards(false)}>
             <AwardsPanel
@@ -1587,6 +1595,9 @@ export function App({ backend }: { backend: Backend }) {
                 }}
               >
                 Export…
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setChaserOpen(true) }}>
+                SOTA chaser file…
               </Button>
             </div>
             <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>

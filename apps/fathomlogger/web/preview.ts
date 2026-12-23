@@ -695,6 +695,24 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     importAdif: async () => "Import works in the window, not the preview",
     importCabrillo: async () => "Cabrillo import works in the window, not the preview",
+    async summitChases(from, to) {
+      const seen = new Set<string>()
+      return rows
+        .map(plain)
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+        .filter((r) => /^[A-Z0-9]+\/[A-Z]{2}-\d{3}$/.test(r.theirRef))
+        .map((row) => {
+          const key = `${row.date} ${row.theirRef}`
+          const again = seen.has(key)
+          seen.add(key)
+          return { row, summit: row.theirRef, own: "", again, note: row.comment }
+        })
+        .filter(({ row }) => {
+          const at = Date.parse(`${row.date}T${row.time.slice(0, 2)}:${row.time.slice(2, 4)}:00Z`)
+          return at >= from && at < to
+        })
+    },
+    exportChases: async (lines) => `Saved ${lines.length} contacts to sota-chaser.csv`,
     exportFinal: async () => { throw "not checked to hold the same: Tent 3. Wait until every computer is here and has everything, or remove one that is gone for good" },
     exportAdif: async () => "Export works in the window, not the preview",
     busView: async () => bus,

@@ -464,6 +464,24 @@ fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, Stri
 }
 
 #[tauri::command(async)]
+fn summit_chases(
+    desk: State<'_, Arc<Desk>>,
+    from: i64,
+    to: i64,
+) -> Result<Vec<desk::ChaseRow>, String> {
+    desk.summit_chases(from, to)
+}
+
+#[tauri::command(async)]
+fn export_chases(
+    desk: State<'_, Arc<Desk>>,
+    lines: Vec<desk::ChaseLine>,
+    path: PathBuf,
+) -> Result<String, String> {
+    desk.export_chases(&lines, &path)
+}
+
+#[tauri::command(async)]
 fn export_final(
     desk: State<'_, Arc<Desk>>,
     live: State<'_, live::Live>,
@@ -747,6 +765,8 @@ fn main() {
             import_adif,
             export_adif,
             export_final,
+            summit_chases,
+            export_chases,
             connect_cluster,
             disconnect_cluster,
             post_spot,

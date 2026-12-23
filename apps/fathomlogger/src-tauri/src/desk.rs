@@ -15,13 +15,13 @@ use fathomlogger_awards::{
     Scope, Scorecard, Slot, Tally,
 };
 use fathomlogger_core::{
-    build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
-    spawn_logbook, utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind,
-    Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates,
-    ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Happened, Heard,
-    HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
-    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget,
-    UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    build_qso, chaser_csv, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note,
+    qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix, CallHistory, Callsign,
+    ChangeKind, Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition,
+    ContestRates, ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Happened,
+    Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
+    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef,
+    SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -2374,6 +2374,66 @@ impl Desk {
         Ok(text)
     }
 
+    /// Contacts with stations on summits from `from` until before `to`, in
+    /// milliseconds since 1970 so the window can start a day at local
+    /// midnight. A repeat is judged against the whole log.
+    pub fn summit_chases(&self, from: i64, to: i64) -> Result<Vec<ChaseRow>, String> {
+        let (from, to) = (
+            utc_from_ms(from).map_err(err)?,
+            utc_from_ms(to).map_err(err)?,
+        );
+        Ok(self
+            .chases()?
+            .into_iter()
+            .filter(|c| (from..to).contains(&(c.qso.qso_date, c.qso.time_on)))
+            .map(|c| ChaseRow {
+                summit: c.summit.as_str().into(),
+                own: c.own.map(|s| s.as_str().to_string()).unwrap_or_default(),
+                again: c.again,
+                note: c.qso.comment.clone().unwrap_or_default(),
+                row: Row::from(&c.qso),
+            })
+            .collect())
+    }
+
+    fn chases(&self) -> Result<Vec<SummitChase>, String> {
+        let mut qsos = self.logbook.contacts().map_err(err)?;
+        qsos.sort_by_key(|q| (q.qso_date, q.time_on, q.id.map(|id| id.0)));
+        Ok(summit_chases(&qsos))
+    }
+
+    /// Write the reviewed `lines` for the SOTA site. The log keeps what it has.
+    pub fn export_chases(&self, lines: &[ChaseLine], file: &Path) -> Result<String, String> {
+        if lines.is_empty() {
+            return Err("no contacts are chosen".into());
+        }
+        let own = self.logbook.default_profile().map_err(err)?.map(|p| p.call);
+        let known = self.chases()?;
+        let chases: Vec<SummitChase> = lines
+            .iter()
+            .map(|line| {
+                let mut chase = known
+                    .iter()
+                    .find(|c| c.qso.id.is_some_and(|id| id.0 == line.id))
+                    .cloned()
+                    .ok_or("a contact changed since the list was made. List them again")?;
+                chase.summit = SummitRef::parse(&line.summit).map_err(err)?;
+                chase.own = match line.own.trim() {
+                    "" => None,
+                    own => Some(SummitRef::parse(own).map_err(err)?),
+                };
+                chase.qso.comment = Some(line.note.clone());
+                Ok(chase)
+            })
+            .collect::<Result<_, String>>()?;
+        write_atomically(file, &chaser_csv(&chases, own.as_ref()).map_err(err)?)?;
+        Ok(format!(
+            "Saved {} contacts to {}",
+            chases.len(),
+            file.display()
+        ))
+    }
+
     /// Write the contacts shared under `key` to `file`, and what they were
     /// beside it. `computers` are the ones that were checked to hold the
     /// same. Refused when the log no longer holds `shared` settled contacts,
@@ -2447,6 +2507,27 @@ impl Desk {
     }
 }
 
+/// A contact with a station on a summit, to review before the file is made.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChaseRow {
+    row: Row,
+    summit: String,
+    own: String,
+    again: bool,
+    note: String,
+}
+
+/// One reviewed line of the file.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChaseLine {
+    id: i64,
+    summit: String,
+    own: String,
+    note: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2476,6 +2557,60 @@ mod tests {
             std::env::temp_dir().join(format!("fathomlogger-desk-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_reviewed_chaser_file_leaves_the_log_alone() {
+        let dir = scratch("chaser");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        for (call, time) in [
+            ("K1ABC", "194400"),
+            ("K1ABD", "194500"),
+            ("K1AMXT", "200000"),
+        ] {
+            let mut draft = line(call);
+            draft.their_ref = "W1/AA-001".into();
+            assert!(matches!(
+                desk.log(&draft, false, at(time)).unwrap(),
+                Logged::Saved { .. }
+            ));
+        }
+        let all = desk.summit_chases(0, i64::from(i32::MAX) * 1000).unwrap();
+        assert_eq!(all.len(), 3);
+        // The end is not included, and a repeat outside the range still counts.
+        let ms = |time: &str| {
+            let (date, time) = at(time);
+            (date.julian_day() - UtcDate::new(1970, 1, 1).unwrap().julian_day()) * 86_400_000
+                + i64::from(time.millis_since_midnight())
+        };
+        let some = desk.summit_chases(ms("194500"), ms("200000")).unwrap();
+        assert_eq!(some.len(), 1);
+        assert!(some[0].again && some[0].summit == "W1/AA-001");
+
+        let mut reviewed = ChaseLine {
+            id: some[0].row.id,
+            summit: "w1/aa-002".into(),
+            own: String::new(),
+            note: "a, b".into(),
+        };
+        let file = dir.join("chaser.csv");
+        desk.export_chases(std::slice::from_ref(&reviewed), &file)
+            .unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("V2,N0CALL,,"), "{text}");
+        assert!(text.ends_with(",K1ABD,W1/AA-002,a b\r\n"), "{text}");
+        assert_eq!(desk.search("K1ABD", 1).unwrap()[0].their_ref, "W1/AA-001");
+        reviewed.summit = "nowhere".into();
+        assert!(desk.export_chases(&[reviewed], &file).is_err());
+        assert!(desk.export_chases(&[], &file).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

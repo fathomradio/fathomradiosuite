@@ -13,6 +13,7 @@ mod band;
 mod bulk;
 mod callaids;
 mod callsign;
+mod chaser;
 mod contest;
 mod country;
 mod edit;
@@ -46,6 +47,7 @@ pub use band::Band;
 pub use bulk::{find_duplicates, BulkFix};
 pub use callaids::{CallHistory, CheckPartial, HistoryHint};
 pub use callsign::Callsign;
+pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use contest::{
     BandChangeLimit, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope,
     EntryPreview, Multiplier, MultiplierRule, MultiplierScope,

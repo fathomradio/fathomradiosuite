@@ -32,6 +32,11 @@ export type Row = {
   satellite?: string
 }
 
+/** A contact with a station on a summit. `again` means the summit was already worked that UTC day. */
+export type ChaseRow = { row: Row; summit: string; own: string; again: boolean; note: string }
+/** One reviewed line of the chaser file. */
+export type ChaseLine = { id: number; summit: string; own: string; note: string }
+
 /** What a contact on the entry line would add to the contest. */
 export type ContestCheck = {
   points: number
@@ -495,6 +500,9 @@ export interface Backend {
   /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
   importCabrillo(digital: string | null): Promise<string | null>
   exportAdif(): Promise<string | null>
+  /** Contacts with summits in a time given in milliseconds, end not included. */
+  summitChases(from: number, to: number): Promise<ChaseRow[]>
+  exportChases(lines: ChaseLine[]): Promise<string | null>
   /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
   exportFinal(keyFile: string): Promise<string | null>
   /** The station bus as the shell sees it now. */
@@ -633,6 +641,11 @@ async function tauriBackend(): Promise<Backend> {
     async exportAdif() {
       const path = await dialog.save({ defaultPath: "fathomlogger.adi", filters: adif })
       return path ? invoke("export_adif", { path }) : null
+    },
+    summitChases: (from, to) => invoke("summit_chases", { from, to }),
+    async exportChases(lines) {
+      const path = await dialog.save({ defaultPath: "sota-chaser.csv", filters: [{ name: "CSV", extensions: ["csv"] }] })
+      return path ? invoke("export_chases", { lines, path }) : null
     },
     async exportFinal(keyFile) {
       const path = await dialog.save({ defaultPath: "final-log.adi", filters: adif })
