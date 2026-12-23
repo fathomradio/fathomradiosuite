@@ -25,5 +25,6 @@ test("an award row is found by name and leads to its contacts", () => {
   assert.equal(slotQuery("dxcc", list[1]), null, "nothing worked, nothing to open")
   assert.equal(slotQuery("was", slot("CT", "CT")), "state:CT")
   assert.equal(slotQuery("counties", slot("CT, NEW HAVEN", "CT, NEW HAVEN")), "county:CT,_NEW_HAVEN")
-  assert.equal(slotQuery("waz", slot("Zone 5", "5")), null)
+  assert.equal(slotQuery("waz", slot("Zone 5", "5")), "cqz:5")
+  assert.equal(slotQuery("continents", slot("EU Europe", "EU")), "cont:EU")
 })

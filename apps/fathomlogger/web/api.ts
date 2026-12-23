@@ -5,6 +5,7 @@
 
 import type { Counted } from "./counted.ts"
 import type { BusView, SpotRow } from "./bus.ts"
+import type { LogColumn, Sort } from "./sorting.ts"
 import type { ScriptView } from "./roster.ts"
 import type { ModeGroup } from "./bus.ts"
 import type { Hunt, OwnHunt } from "./rules.ts"
@@ -33,6 +34,8 @@ export type Row = {
   comment: string
   /** The satellite's name, `SAT` when the record does not name it, or empty. */
   satellite?: string
+  /** What a confirmation would be the first for, such as `state VT`. */
+  wants?: string[]
 }
 
 /** What does not count, oldest first, and what the rule can be set to. */
@@ -467,7 +470,8 @@ export interface Backend {
   contestScore(setup: ContestSetup): Promise<ContestView>
   /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
-  search(query: string, limit?: number): Promise<Row[]>
+  /** Newest first, or the whole result in the order asked for before it is cut short. */
+  search(query: string, limit?: number, sort?: Sort<LogColumn>): Promise<Row[]>
   /** A saved contact and its history. Rejects when it is not in the log. */
   contact(id: number): Promise<ContactView>
   /** Save a correction. Fields the form does not show stay as they were. */
@@ -617,7 +621,7 @@ async function tauriBackend(): Promise<Backend> {
       const path = await dialog.save({ defaultPath: name, filters: [{ name: "Cabrillo", extensions: ["log", "cbr"] }] })
       return path ? invoke("export_cabrillo", { setup, header, path }) : null
     },
-    search: (query, limit) => invoke("search_log", { query, limit }),
+    search: (query, limit, sort) => invoke("search_log", { query, limit, sort }),
     contact: (id) => invoke("open_contact", { id }),
     editContact: (id, edit) => invoke("edit_contact", { id, edit }),
     deleteContact: (id) => invoke("delete_contact", { id }),

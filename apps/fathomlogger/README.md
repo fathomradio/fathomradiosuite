@@ -137,10 +137,15 @@ checked when they change, and fields the form does not show stay as they were.
 ## The log list
 
 Choose a heading of the log to sort by it, again to turn it around, and once
-more for the newest first. The list holds the newest 200 contacts that match the
-search, and sorting orders only those. In **Awards**, the Needed list sorts the
-same way, finds a row by name, and opens the contacts of an entity, state or
-county in the log.
+more for the newest first. The whole result is put in order, and the first 200
+are shown. **Wanted** in the QSL column marks a contact whose confirmation would
+be your first for an entity, a US state or a CQ zone. `confirmed:wanted` lists
+them.
+
+In **Awards**, the Needed list sorts the same way, finds a row by name, and opens
+the contacts of a row in the log. Searches such as `cqz:5`, `cont:EU`,
+`province:ON` or `prefix:K1` do the same, and use your country file where a
+contact does not say.
 
 ## Award goals
 

@@ -1,5 +1,7 @@
 // Sorting a table by its headings.
 
+import type { QslSource, Row } from "./api.ts"
+
 export type Sort<K extends string> = { by: K; down: boolean } | null
 
 /** A click on a heading: up, down, then the usual order again. */
@@ -20,3 +22,25 @@ export function sortRows<T, K extends string>(rows: T[], sort: Sort<K>, value: (
     })
     .map(({ row }) => row)
 }
+
+export const LOG_COLUMNS = [
+  ["date", "Date"], ["time", "UTC"], ["call", "Call"], ["band", "Band"], ["mode", "Mode"], ["mhz", "MHz"], ["rstSent", "Sent"],
+  ["rstRcvd", "Rcvd"], ["exchange", "Exch"], ["theirRef", "Ref"], ["qsl", "QSL"], ["comment", "Comment"],
+] as const
+export type LogColumn = (typeof LOG_COLUMNS)[number][0]
+
+/** For the preview. The window's logbook sorts by itself. */
+export function logValue(r: Row, by: LogColumn): string | number {
+  switch (by) {
+    // A date or a time by itself would mix up the contacts of a day.
+    case "date": return `${r.date} ${r.time}`
+    case "time": return `${r.time} ${r.date}`
+    case "band": case "mhz": return Number(r.mhz) || r.band
+    case "exchange": return [r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")
+    case "qsl": return qslNames(r)
+    default: return r[by]
+  }
+}
+
+const QSL_SHORT: Record<QslSource, string> = { card: "Card", lotw: "LoTW", eqsl: "eQSL" }
+export const qslNames = (r: Row) => (r.confirmations ?? []).map((source) => QSL_SHORT[source] ?? source).join(" ")

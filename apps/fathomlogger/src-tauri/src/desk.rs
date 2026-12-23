@@ -11,18 +11,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{
-    AwardId, AwardTracker, ListId, ListTracker, Marathon, MarathonGroup, MarathonScore, Reach,
-    Scope, Scorecard, Slot, Tally,
+    us_state, AwardId, AwardTracker, ListId, ListTracker, Marathon, MarathonGroup, MarathonScore,
+    Reach, Scope, Scorecard, Slot, Tally,
 };
 use fathomlogger_core::{
     build_qso, chaser_csv, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note,
     next_load, own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix,
     CallHistory, Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, Confirmation,
     ContactEdit, ContestDefinition, ContestRates, ContestRules, ContestSession, Counted,
-    CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard, HistoryHint, LogbookHandle,
-    Matcher, ModeFamily, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange,
-    QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef, SyncState,
-    SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS,
+    CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard, HistoryHint, HistoryQuery,
+    LogbookHandle, Matcher, ModeFamily, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
+    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef,
+    SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS,
+    PLACE_FILTERS,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -88,20 +89,104 @@ impl Toward {
     }
 }
 
-/// The entity a search asks for, and the search without it. None when it
-/// asks for none or not clearly for one, which the logbook then judges.
-fn by_entity(query: &str) -> Option<(u16, String)> {
-    let is = |word: &&str| {
-        word.get(..5)
-            .is_some_and(|k| k.eq_ignore_ascii_case("dxcc:"))
-    };
-    let mut asked = query.split_whitespace().filter(is);
-    let entity = asked.next()?[5..].parse().ok()?;
-    if asked.next().is_some() {
-        return None;
+/// The search word for contacts that would count for more once confirmed.
+const WANTED: &str = "confirmed:wanted";
+
+/// A search split into what the logbook answers, the filters on where a
+/// station is, and whether only wanted contacts are asked for.
+fn split_search(query: &str) -> (String, String, bool) {
+    let (mut rest, mut place, mut wanted) = (Vec::new(), Vec::new(), false);
+    for word in query.split_whitespace() {
+        let key = word.split_once(':').map_or("", |(key, _)| key);
+        if word.eq_ignore_ascii_case(WANTED) {
+            wanted = true;
+        } else if PLACE_FILTERS.iter().any(|f| f.eq_ignore_ascii_case(key)) {
+            place.push(word);
+        } else {
+            rest.push(word);
+        }
     }
-    let rest: Vec<_> = query.split_whitespace().filter(|w| !is(w)).collect();
-    Some((entity, rest.join(" ")))
+    (rest.join(" "), place.join(" "), wanted)
+}
+
+/// A heading of the log list, and which way it sorts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct LogSort {
+    pub by: LogColumn,
+    pub down: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LogColumn {
+    Date,
+    Time,
+    Call,
+    Band,
+    Mode,
+    Mhz,
+    RstSent,
+    RstRcvd,
+    Exchange,
+    TheirRef,
+    Qsl,
+    Comment,
+}
+
+/// What sorts a contact under a heading: a number where there is one, then
+/// text in capitals with its numbers padded, so `K2` comes before `K10`.
+fn sort_key(qso: &Qso, by: LogColumn) -> (u64, String) {
+    let text = |v: &Option<String>| v.as_deref().unwrap_or_default().trim().to_string();
+    let when = |first: String, then: String| (0, first + &then);
+    let (day, time) = (qso.qso_date.to_adif(), qso.time_on.to_adif());
+    let raw = match by {
+        LogColumn::Date => return when(day, time),
+        LogColumn::Time => return when(time, day),
+        LogColumn::Band | LogColumn::Mhz => {
+            let hz = qso.freq_hz.or(qso.band.map(|b| b.range_hz().0));
+            return (hz.unwrap_or(0), String::new());
+        }
+        LogColumn::Call => qso.call.as_str().to_string(),
+        LogColumn::Mode => qso
+            .mode
+            .as_ref()
+            .map(|m| m.as_adif().to_string())
+            .unwrap_or_default(),
+        LogColumn::RstSent => text(&qso.rst_sent),
+        LogColumn::RstRcvd => text(&qso.rst_rcvd),
+        LogColumn::Exchange => format!("{} {}", text(&qso.stx), text(&qso.srx)),
+        LogColumn::TheirRef => text(&qso.sig_info),
+        LogColumn::Qsl => QslSource::ALL
+            .into_iter()
+            .filter(|source| qso.confirmed_by(*source))
+            .map(|source| format!("{source:?} "))
+            .collect(),
+        LogColumn::Comment => text(&qso.comment),
+    };
+    let mut key = String::new();
+    let mut digits = String::new();
+    for c in raw.trim().to_uppercase().chars().chain(['\0']) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        if !digits.is_empty() {
+            key.push_str(&format!("{digits:0>12}"));
+            digits.clear();
+        }
+        if c != '\0' {
+            key.push(c);
+        }
+    }
+    (0, key)
+}
+
+/// Entities, states and CQ zones worked without a confirmation that counts.
+#[derive(Default)]
+struct Unconfirmed {
+    entities: BTreeSet<String>,
+    states: BTreeSet<String>,
+    zones: BTreeSet<String>,
 }
 
 /// The prefix of a country that only the CQ list has.
@@ -119,6 +204,8 @@ pub struct Desk {
     /// What the log has worked, for marking spots needed. Cleared whenever a
     /// contact is stored, rebuilt on the next read.
     worked: Mutex<Option<Arc<Hunted>>>,
+    /// What is worked and not confirmed. Cleared with the worked cache.
+    unconfirmed: Mutex<Option<Arc<Unconfirmed>>>,
     /// What the operator hunts, and the confirmations that count toward it.
     hunt: Mutex<(Hunt, Vec<OwnHunt>, Vec<QslSource>)>,
     /// Which contacts count toward awards, scores and needed spots.
@@ -867,6 +954,8 @@ pub struct Row {
     pub comment: String,
     /// The satellite's name, or `SAT` when the record does not name it.
     pub satellite: String,
+    /// What a confirmation would be the first for. Only a search fills it.
+    pub wants: Vec<String>,
 }
 
 impl Row {
@@ -874,6 +963,7 @@ impl Row {
         let date = qso.qso_date.to_adif();
         let opt = |v: &Option<String>| v.clone().unwrap_or_default();
         Row {
+            wants: Vec::new(),
             grid: qso.grid.as_ref().map(|g| g.as_str().to_string()),
             confirmations: QslSource::ALL
                 .into_iter()
@@ -1078,6 +1168,7 @@ impl Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
             worked: Mutex::new(None),
+            unconfirmed: Mutex::new(None),
             counted: Mutex::new(CountedRule::default()),
             hunt: Mutex::default(),
             contest: Mutex::new(None),
@@ -1098,6 +1189,7 @@ impl Desk {
     pub fn set_hunt(&self, hunt: Hunt, own: Vec<OwnHunt>, sources: Vec<QslSource>) {
         *self.hunt.lock().unwrap_or_else(|p| p.into_inner()) = (hunt, own, sources);
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.unconfirmed.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     /// Count only some contacts from now on, in awards, the scorecard and
@@ -1109,6 +1201,7 @@ impl Desk {
             if *now != rule {
                 *now = rule.clone();
                 *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                *self.unconfirmed.lock().unwrap_or_else(|p| p.into_inner()) = None;
             }
         }
         let mut view = CountedView::default();
@@ -1496,6 +1589,7 @@ impl Desk {
 
     fn log_changed(&self) {
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.unconfirmed.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.from_log.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
@@ -2393,28 +2487,137 @@ impl Desk {
     }
 
     /// Newest first. An empty query lists the latest contacts.
+    #[cfg(test)]
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Row>, String> {
-        // The logbook knows only the entity in the record. With a country
-        // file, a contact without one is found by where its call belongs.
-        if let (Some((entity, rest)), true) = (by_entity(query), self.countries().is_some()) {
-            let found = self.logbook.search(&rest, usize::MAX).map_err(err)?;
-            let rows = self.place(found).0.into_iter();
-            return Ok(rows
-                .filter(|qso| match entity {
-                    0 => qso.in_no_entity(),
-                    number => qso.dxcc == Some(number),
-                })
-                .take(limit)
-                .map(|qso| Row::from(&qso))
-                .collect());
-        }
-        Ok(self
+        self.find(query, None, limit)
+    }
+
+    /// The first `limit` contacts of a search in the order asked for, newest
+    /// first without one.
+    pub fn find(
+        &self,
+        query: &str,
+        sort: Option<LogSort>,
+        limit: usize,
+    ) -> Result<Vec<Row>, String> {
+        let (rest, place, wanted) = split_search(query);
+        let Some(place_query) = HistoryQuery::parse(&place) else {
+            return Ok(Vec::new());
+        };
+        let all = sort.is_some() || wanted || !place.is_empty();
+        let mut found = self
             .logbook
-            .search(query, limit)
-            .map_err(err)?
+            .search(&rest, if all { usize::MAX } else { limit })
+            .map_err(err)?;
+        let open = self.unconfirmed()?;
+        // Where a station was is judged on a copy, as Awards does. The rows
+        // show what was logged.
+        if !place.is_empty() {
+            let placed = self.whole_place(found.clone());
+            let mut keep = placed.iter().map(|qso| place_query.matches(qso));
+            found.retain(|_| keep.next().unwrap_or(false));
+        }
+        if wanted {
+            let wants = self.wants(&found, &open);
+            let mut keep = wants.iter().map(|w| !w.is_empty());
+            found.retain(|_| keep.next().unwrap_or(false));
+        }
+        if let Some(LogSort { by, down }) = sort {
+            let mut keyed: Vec<_> = found.into_iter().map(|q| (sort_key(&q, by), q)).collect();
+            // Empty values go last either way.
+            let empty = |key: &(u64, String)| key.0 == 0 && key.1.is_empty();
+            keyed.sort_by(|(a, _), (b, _)| {
+                empty(a).cmp(&empty(b)).then_with(|| match down {
+                    true => b.cmp(a),
+                    false => a.cmp(b),
+                })
+            });
+            found = keyed.into_iter().map(|(_, qso)| qso).collect();
+        }
+        found.truncate(limit);
+        let wants = self.wants(&found, &open);
+        Ok(found
             .iter()
-            .map(Row::from)
+            .zip(wants)
+            .map(|(qso, wants)| Row {
+                wants,
+                ..Row::from(qso)
+            })
             .collect())
+    }
+
+    /// [`Self::place`], with the continent and ITU zone too.
+    fn whole_place(&self, contacts: Vec<Qso>) -> Vec<Qso> {
+        let mut placed = self.place(contacts).0;
+        if let Some(countries) = self.countries() {
+            for qso in &mut placed {
+                countries.fill_region(qso);
+            }
+        }
+        placed
+    }
+
+    /// What still lacks a confirmation that counts. Kept until the log or
+    /// what counts changes.
+    fn unconfirmed(&self) -> Result<Arc<Unconfirmed>, String> {
+        let mut cache = self.unconfirmed.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(open) = cache.as_ref() {
+            return Ok(open.clone());
+        }
+        let sources = self
+            .hunt
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .2
+            .clone();
+        let mut open = Unconfirmed::default();
+        // Without a source nothing could ever be confirmed.
+        if !sources.is_empty() {
+            let mut tracker = AwardTracker::new();
+            for qso in self.counted_contacts()?.0 {
+                tracker.observe(&qso, qso.confirmed_by_any(&sources));
+            }
+            let left = |award| {
+                let slots = tracker.slots(award).into_iter();
+                slots
+                    .filter(|s| s.worked && !s.confirmed && !s.granted)
+                    .map(|s| s.key)
+                    .collect()
+            };
+            open.entities = left(AwardId::Dxcc);
+            open.states = left(AwardId::Was);
+            open.zones = left(AwardId::Waz);
+        }
+        let open = Arc::new(open);
+        *cache = Some(open.clone());
+        Ok(open)
+    }
+
+    /// For each contact, what a confirmation of it would be the first for.
+    fn wants(&self, contacts: &[Qso], open: &Unconfirmed) -> Vec<Vec<String>> {
+        let rule = self.counted();
+        let placed = self.place(contacts.to_vec()).0;
+        contacts
+            .iter()
+            .zip(placed)
+            .map(|(logged, qso)| {
+                if rule.excludes(logged).is_some() {
+                    return Vec::new();
+                }
+                let among = |open: &BTreeSet<String>, word: &str, key: Option<String>| {
+                    let key = key.filter(|key| open.contains(key))?;
+                    Some(format!("{word} {key}"))
+                };
+                [
+                    among(&open.entities, "entity", qso.dxcc.map(|v| v.to_string())),
+                    among(&open.states, "state", us_state(&qso)),
+                    among(&open.zones, "CQ zone", qso.cqz.map(|v| v.to_string())),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
+            })
+            .collect()
     }
 
     /// Keep heard stations, and what other apps report, beside the log.
@@ -3489,6 +3692,90 @@ mod tests {
         // The log shows what was logged, whatever counts.
         let id = desk.search("K1ABC", 5).unwrap()[0].id;
         assert_eq!(desk.contact(id).unwrap().edit.state, "CT");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_search_goes_by_place_marks_what_is_wanted_and_sorts_everything() {
+        let dir = scratch("drill");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let log = dir.join("log.adi");
+        let rec = |call: &str, time: &str, band: &str, extra: &str| {
+            format!(
+                "<CALL:{}>{call}<QSO_DATE:8>20261220<TIME_ON:4>{time}<BAND:3>{band}<MODE:2>CW{extra}<EOR>\n",
+                call.len()
+            )
+        };
+        let text = [
+            "<EOH>\n".to_string(),
+            rec(
+                "K10ABC",
+                "1200",
+                "20M",
+                "<DXCC:3>291<STATE:2>CT<CQZ:1>5<QSL_RCVD:1>Y<COMMENT:1>b",
+            ),
+            rec(
+                "K2ABC",
+                "1201",
+                "40M",
+                "<DXCC:3>291<STATE:2>VT<CQZ:1>5<ITUZ:1>8<CONT:2>NA",
+            ),
+            rec(
+                "VE3/N0CALL",
+                "1202",
+                "80M",
+                "<DXCC:1>1<STATE:2>ON<CQZ:1>4<COMMENT:1>a",
+            ),
+        ]
+        .concat();
+        std::fs::write(&log, text).unwrap();
+        desk.import(&log).unwrap();
+        desk.set_hunt(Hunt::default(), Vec::new(), vec![QslSource::Card]);
+        let calls = |query: &str, sort| -> Vec<String> {
+            let rows = desk.find(query, sort, 10).unwrap().into_iter();
+            rows.map(|r| r.call).collect()
+        };
+        for (query, want) in [
+            ("cqz:5", vec!["K2ABC", "K10ABC"]),
+            ("ituz:8", vec!["K2ABC"]),
+            ("cont:na", vec!["K2ABC"]),
+            ("province:on", vec!["VE3/N0CALL"]),
+            ("state:on", vec!["VE3/N0CALL"]),
+            ("prefix:VE3", vec!["VE3/N0CALL"]),
+            ("cqz:5 band:20m", vec!["K10ABC"]),
+            ("cqz:x", vec![]),
+            ("confirmed:wanted", vec!["VE3/N0CALL", "K2ABC"]),
+            ("confirmed:wanted cqz:5", vec!["K2ABC"]),
+        ] {
+            assert_eq!(calls(query, None), want, "{query}");
+        }
+        let sort = |by, down| Some(LogSort { by, down });
+        assert_eq!(
+            calls("", sort(LogColumn::Call, false)),
+            ["K2ABC", "K10ABC", "VE3/N0CALL"]
+        );
+        assert_eq!(
+            calls("", sort(LogColumn::Band, true)),
+            ["K10ABC", "K2ABC", "VE3/N0CALL"]
+        );
+        // Without a comment goes last, whichever way it sorts.
+        assert_eq!(
+            calls("", sort(LogColumn::Comment, false)),
+            ["VE3/N0CALL", "K10ABC", "K2ABC"]
+        );
+        assert_eq!(
+            calls("", sort(LogColumn::Comment, true)),
+            ["K10ABC", "VE3/N0CALL", "K2ABC"]
+        );
+        // The whole log is put in order before it is cut short.
+        let first = desk.find("", sort(LogColumn::Date, false), 1).unwrap();
+        assert_eq!(first[0].call, "K10ABC");
+        let wants = |call: &str| desk.find(call, None, 1).unwrap()[0].wants.clone();
+        assert_eq!(wants("K2ABC"), ["state VT"]);
+        assert!(wants("K10ABC").is_empty());
+        assert_eq!(wants("VE3/N0CALL"), ["entity 1", "CQ zone 4"]);
+        desk.set_hunt(Hunt::default(), Vec::new(), Vec::new());
+        assert!(wants("K2ABC").is_empty(), "no source could confirm it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

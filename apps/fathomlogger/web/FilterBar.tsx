@@ -52,7 +52,9 @@ export function FilterBar({ backend, query, field, onQuery }: { backend: Backend
       ))}
       {pick("band", "Band", Object.keys(BANDS).map((b) => [b, b]))}
       {pick("mode", "Mode", [["CW", "CW"], ["phone", "Phone"], ["digital", "Digital"], ["FT8", "FT8"], ["FT4", "FT4"], ["RTTY", "RTTY"], ["SSB", "SSB"], ["FM", "FM"]])}
-      {pick("confirmed", "Confirmed", [["yes", "Yes"], ["no", "No"], ["card", "By card"], ["lotw", "By LoTW"], ["eqsl", "By eQSL"]])}
+      {pick("confirmed", "Confirmed", [["yes", "Yes"], ["no", "No"], ["card", "By card"], ["lotw", "By LoTW"], ["eqsl", "By eQSL"], ["wanted", "Not yet, and wanted"]])}
+      {pick("cont", "Continent", [["AF", "Africa"], ["AN", "Antarctica"], ["AS", "Asia"], ["EU", "Europe"], ["NA", "North America"], ["OC", "Oceania"], ["SA", "South America"]])}
+      {pick("cqz", "CQ zone", Array.from({ length: 40 }, (_, i) => [`${i + 1}`, `${i + 1}`]))}
       {pick("dxcc", "Entity", entities.map((e) => [e.key, e.name]))}
       <label className="flex items-center gap-1 py-1 text-xs text-muted">
         <input type="checkbox" checked={of("date").toLowerCase() === "today"} onChange={(e) => set("date", e.target.checked ? "today" : "")} />

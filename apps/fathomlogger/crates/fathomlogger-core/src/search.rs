@@ -1,7 +1,15 @@
 use crate::grid::Grid;
 use crate::mode::ModeFamily;
+use crate::prefix::wpx_prefix;
 use crate::qso::{QslSource, Qso};
 use crate::time::UtcDate;
+use crate::was::CANADA_DXCC;
+
+/// The filters on where the other station is. The log window answers these
+/// from its country file and confirmation reports too.
+pub const PLACE_FILTERS: [&str; 10] = [
+    "dxcc", "state", "county", "grid", "cqz", "ituz", "cont", "province", "prefix", "iota",
+];
 
 /// Tokens of a logbook search. Letters, digits, `-`, and `/` stay together;
 /// everything else separates tokens. The memory store and the FTS5 query builder
@@ -44,6 +52,15 @@ pub enum ContactFilter {
     /// The entity number the record carries.
     Dxcc(u16),
     State(String),
+    CqZone(u8),
+    ItuZone(u8),
+    /// `NA`, as `CONT` in the record.
+    Continent(String),
+    /// A Canadian province or territory.
+    Province(String),
+    /// The prefix of the call, by the CQ WPX rules.
+    Prefix(String),
+    Iota(String),
     /// `HARTFORD` or `CT,HARTFORD`.
     County(String),
     Park(String),
@@ -79,6 +96,12 @@ impl ContactFilter {
             },
             "DXCC" => value.parse().ok().map(Self::Dxcc),
             "STATE" => Some(Self::State(text)),
+            "CQZ" => value.parse().ok().map(Self::CqZone),
+            "ITUZ" => value.parse().ok().map(Self::ItuZone),
+            "CONT" => Some(Self::Continent(text)),
+            "PROVINCE" => Some(Self::Province(text)),
+            "PREFIX" => Some(Self::Prefix(text)),
+            "IOTA" => Some(Self::Iota(text)),
             // A search splits at spaces, so a name has _ in their place.
             "COUNTY" => Some(Self::County(text.replace('_', " "))),
             "PARK" => Some(Self::Park(text)),
@@ -108,6 +131,16 @@ impl ContactFilter {
             Self::Confirmed(sources, want) => qso.confirmed_by_any(sources) == *want,
             Self::Dxcc(entity) => qso.dxcc.unwrap_or(0) == *entity && entity_known(qso),
             Self::State(state) => qso.state.as_deref() == Some(state.as_str()),
+            Self::CqZone(zone) => qso.cqz == Some(*zone),
+            Self::ItuZone(zone) => qso.ituz == Some(*zone),
+            Self::Continent(continent) => qso
+                .adif_value("CONT")
+                .is_some_and(|c| c.eq_ignore_ascii_case(continent)),
+            Self::Province(province) => {
+                qso.dxcc == Some(CANADA_DXCC) && qso.state.as_deref() == Some(province.as_str())
+            }
+            Self::Prefix(prefix) => wpx_prefix(qso.call.as_str()).as_ref() == Some(prefix),
+            Self::Iota(iota) => qso.iota.as_deref() == Some(iota.as_str()),
             Self::County(county) => qso.adif_value("CNTY").is_some_and(|whole| {
                 // `CT,Hartford` and `CT, Hartford` are the same county.
                 let parts = |text: &str| -> Vec<String> {

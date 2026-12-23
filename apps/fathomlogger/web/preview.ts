@@ -30,6 +30,7 @@ import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
 import { queuedNote, SYNC_TARGETS } from "./sync.ts"
 import { modeGroup as groupOf, NO_BUS, type BusView, type SpotRow } from "./bus.ts"
+import { logValue, sortRows } from "./sorting.ts"
 import type { EntryFields } from "./entry.ts"
 import { NO_SCRIPT, type ScriptView } from "./roster.ts"
 import { formatFrequency, parseFrequency } from "./entry.ts"
@@ -212,7 +213,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     const filters = new Map<string, string>()
     const words: string[] = []
     for (const term of query.toUpperCase().split(/\s+/)) {
-      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE|GRID|PARK|MYPARK|SUMMIT|MYSUMMIT|CONFIRMED|DXCC|STATE|COUNTY|SAT):(.*)$/.exec(term)
+      const match = /^(CALL|STATION|OPERATOR|DATE|UTC|BAND|MODE|GRID|PARK|MYPARK|SUMMIT|MYSUMMIT|CONFIRMED|DXCC|STATE|COUNTY|SAT|CQZ|ITUZ|CONT|PROVINCE|PREFIX|IOTA):(.*)$/.exec(term)
       if (!match) {
         words.push(...term.split(/[^A-Z0-9/-]/).filter(Boolean))
         continue
@@ -468,8 +469,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
       return { kind: "saved", row }
     },
-    async search(query, limit = 200) {
-      return rows.filter((r) => finds(query, r)).slice(0, limit).map(plain)
+    async search(query, limit = 200, sort = null) {
+      return sortRows(rows.filter((r) => finds(query, r)).map(plain), sort, logValue).slice(0, limit)
     },
     async contact(id) {
       return { id, edit: editOf(stored(id)), history: history.get(id) ?? [] }

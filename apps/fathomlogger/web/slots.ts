@@ -73,5 +73,6 @@ export function slotQuery(award: SlotAward, slot: AwardSlot): string | null {
   if (award === "parks") return `park:${key}`
   if (award === "summits") return `summit:${key}`
   if (award === "grids") return `grid:${key}`
-  return award === "counties" ? `county:${key}` : null
+  const words = { waz: "cqz", ituz: "ituz", continents: "cont", provinces: "province", counties: "county", prefixes: "prefix", iota: "iota" } as const
+  return `${words[award]}:${key}`
 }

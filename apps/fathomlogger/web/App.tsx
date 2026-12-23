@@ -8,7 +8,7 @@ import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { SortHead } from "./SortHead.tsx"
-import { sortRows, type Sort } from "./sorting.ts"
+import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
@@ -152,7 +152,6 @@ const STOP_WINDOW_MS = 60_000
 const THEME_KEY = "fathomlogger.theme"
 /** The most contacts the log lists at once. */
 const LOG_SHOWN = 200
-const QSL_SHORT: Record<QslSource, string> = { card: "Card", lotw: "LoTW", eqsl: "eQSL" }
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
@@ -309,10 +308,16 @@ export function App({ backend }: { backend: Backend }) {
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
   const checkSeq = useRef(0)
 
+  const [logSort, setLogSort] = useState<Sort<LogColumn>>(null)
+  const sortNow = useRef(logSort)
   const refresh = useMemo(
-    () => historySearch<Row>((q) => backend.search(q, LOG_SHOWN), setRows, setStatus),
+    () => historySearch<Row>((q) => backend.search(q, LOG_SHOWN, sortNow.current), setRows, setStatus),
     [backend],
   )
+  useEffect(() => {
+    sortNow.current = logSort
+    refresh()
+  }, [refresh, logSort])
 
   useEffect(() => {
     setTheme(applyTheme(localStorage.getItem(THEME_KEY) ?? "system"))
@@ -554,11 +559,13 @@ export function App({ backend }: { backend: Backend }) {
         const [hunt, own] = JSON.parse(hunts) as [Hunt, OwnHunt[]]
         return backend.setHunt(hunt, own, readQslSources())
       })
+      // What is wanted in the log depends on both.
+      .then(() => { if (live) return refresh() })
       .catch((e) => setStatus(String(e)))
       // The list with the new marks may arrive just after the answer.
       .finally(() => { if (live) quietUntil.current = Date.now() + 1000 })
     return () => { live = false }
-  }, [backend, hunts, awards])
+  }, [backend, hunts, awards, refresh])
 
   useEffect(() => {
     const now = Date.now()
@@ -1286,7 +1293,7 @@ export function App({ backend }: { backend: Backend }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, sat:yes, sat:AO-7, state:CT or confirmed:no · Esc closes</span>
+            <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, sat:yes, sat:AO-7, state:CT, cqz:5, confirmed:no or confirmed:wanted · Esc closes</span>
             </div>
             <FilterBar backend={backend} query={query} field={cn(FIELD, "h-7 text-sm")} onQuery={setQuery} />
           </div>
@@ -1296,7 +1303,7 @@ export function App({ backend }: { backend: Backend }) {
           {mapOpen ? (
             <LogMap contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
-          ) : <LogTable rows={rows} onOpen={setContactId} />}
+          ) : <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster) && (
             <div className="flex min-h-0 w-[38rem] max-w-[60%] shrink-0 flex-col border-l border-line">
               <div className="flex flex-wrap items-center gap-2 px-2 py-1">
@@ -1761,33 +1768,12 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
+
 /**
  * The log as a grid. Arrow keys move the selected row while it has focus;
  * Enter or a double click opens it.
  */
-const LOG_COLUMNS = [
-  ["date", "Date"], ["time", "UTC"], ["call", "Call"], ["band", "Band"], ["mode", "Mode"], ["mhz", "MHz"], ["rstSent", "Sent"],
-  ["rstRcvd", "Rcvd"], ["exchange", "Exch"], ["theirRef", "Ref"], ["qsl", "QSL"], ["comment", "Comment"],
-] as const
-type LogColumn = (typeof LOG_COLUMNS)[number][0]
-
-function logValue(r: Row, by: LogColumn): string | number {
-  switch (by) {
-    // A date or a time by itself would mix up the contacts of a day.
-    case "date": return `${r.date} ${r.time}`
-    case "time": return `${r.time} ${r.date}`
-    case "band": case "mhz": return Number(r.mhz) || r.band
-    case "exchange": return [r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")
-    case "qsl": return qslNames(r)
-    default: return r[by]
-  }
-}
-
-const qslNames = (r: Row) => (r.confirmations ?? []).map((source) => QSL_SHORT[source] ?? source).join(" ")
-
-function LogTable({ rows: found, onOpen }: { rows: Row[]; onOpen: (id: number) => void }) {
-  const [sort, setSort] = useState<Sort<LogColumn>>(null)
-  const rows = useMemo(() => sortRows(found, sort, logValue), [found, sort])
+function LogTable({ rows, sort, onSort, onOpen }: { rows: Row[]; sort: Sort<LogColumn>; onSort: (next: Sort<LogColumn>) => void; onOpen: (id: number) => void }) {
   const [active, setActive] = useState(0)
   const onKey = (e: ReactKeyboardEvent<HTMLTableElement>) => {
     // Enter on a heading sorts. It does not open a contact.
@@ -1821,7 +1807,7 @@ function LogTable({ rows: found, onOpen }: { rows: Row[]; onOpen: (id: number) =
       >
         <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
           <tr>
-            {LOG_COLUMNS.map(([by, title]) => <SortHead key={by} by={by} title={title} sort={sort} onSort={(next) => { setSort(next); setActive(0) }} className="px-3 py-1" />)}
+            {LOG_COLUMNS.map(([by, title]) => <SortHead key={by} by={by} title={title} sort={sort} onSort={(next) => { onSort(next); setActive(0) }} className="px-3 py-1" />)}
           </tr>
         </thead>
         <tbody>
@@ -1844,13 +1830,13 @@ function LogTable({ rows: found, onOpen }: { rows: Row[]; onOpen: (id: number) =
               <td className="px-3 py-1 font-mono">{r.rstRcvd}</td>
               <td className="px-3 py-1 font-mono">{[r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")}</td>
               <td className="px-3 py-1 font-mono">{r.theirRef}</td>
-              <td className="px-3 py-1 text-xs">{qslNames(r)}</td>
+              <td className="px-3 py-1 text-xs">{qslNames(r)}{r.wants?.length ? <span className="text-amber" title={`A confirmation would be your first for ${r.wants.join(", ")}`}>{qslNames(r) && " "}Wanted</span> : null}</td>
               <td className="px-3 py-1">{r.comment}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {found.length >= LOG_SHOWN && <p className="px-3 py-2 text-xs text-muted">The newest {LOG_SHOWN} that match. Sorting puts only these in order.</p>}
+      {rows.length >= LOG_SHOWN && <p className="px-3 py-2 text-xs text-muted">The first {LOG_SHOWN} that match, in this order. Search to see the others.</p>}
     </div>
   )
 }

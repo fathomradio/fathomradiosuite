@@ -65,7 +65,7 @@ impl Band {
         self.range_hz().0 / 1000
     }
 
-    fn range_hz(self) -> (u64, u64) {
+    pub fn range_hz(self) -> (u64, u64) {
         match self {
             Self::M160 => (1_800_000, 2_000_000),
             Self::M80 => (3_500_000, 4_000_000),

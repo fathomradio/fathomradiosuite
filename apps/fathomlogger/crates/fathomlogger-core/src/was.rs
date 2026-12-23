@@ -8,6 +8,8 @@ pub const US_STATES: &[&str] = &[
 
 /// ADIF DXCC entity code for the United States of America.
 pub const USA_DXCC: u16 = 291;
+/// ADIF DXCC entity code for Canada.
+pub const CANADA_DXCC: u16 = 1;
 /// Alaska and Hawaii are states with DXCC entities of their own.
 pub const ALASKA_DXCC: u16 = 6;
 pub const HAWAII_DXCC: u16 = 110;

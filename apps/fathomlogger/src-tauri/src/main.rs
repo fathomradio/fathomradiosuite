@@ -439,13 +439,14 @@ fn renew_needs(app: &tauri::AppHandle, desk: &Desk, link: &Link) {
     let _ = app.emit("bus", view);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn search_log(
     desk: State<'_, Arc<Desk>>,
     query: String,
     limit: Option<usize>,
+    sort: Option<desk::LogSort>,
 ) -> Result<Vec<Row>, String> {
-    desk.search(&query, limit.unwrap_or(RECENT).min(5_000))
+    desk.find(&query, sort, limit.unwrap_or(RECENT).min(5_000))
 }
 
 #[tauri::command]

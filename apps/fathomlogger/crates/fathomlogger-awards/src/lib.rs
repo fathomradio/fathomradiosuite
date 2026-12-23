@@ -192,20 +192,8 @@ impl Slots {
         if let Some(entity) = qso.dxcc {
             mark(&mut self.dxcc, entity, at(AwardId::Dxcc));
         }
-        if let Some(state) = qso.state.as_deref() {
-            let us = match qso.dxcc {
-                None | Some(USA_DXCC) => true,
-                Some(ALASKA_DXCC) => state.eq_ignore_ascii_case("AK"),
-                Some(HAWAII_DXCC) => state.eq_ignore_ascii_case("HI"),
-                Some(_) => false,
-            };
-            if us && is_us_state(state) {
-                mark(
-                    &mut self.states,
-                    state.to_ascii_uppercase(),
-                    at(AwardId::Was),
-                );
-            }
+        if let Some(state) = us_state(qso) {
+            mark(&mut self.states, state, at(AwardId::Was));
         }
         for square in squares {
             mark(&mut self.grids, square.clone(), none);
@@ -262,6 +250,18 @@ pub struct AwardTracker {
     bands: BTreeMap<Band, Slots>,
     modes: BTreeMap<ModeFamily, Slots>,
     vucc: BTreeMap<VuccBand, BTreeMap<String, Mark>>,
+}
+
+/// The US state a contact counts for toward Worked All States.
+pub fn us_state(qso: &Qso) -> Option<String> {
+    let state = qso.state.as_deref()?;
+    let us = match qso.dxcc {
+        None | Some(USA_DXCC) => true,
+        Some(ALASKA_DXCC) => state.eq_ignore_ascii_case("AK"),
+        Some(HAWAII_DXCC) => state.eq_ignore_ascii_case("HI"),
+        Some(_) => false,
+    };
+    (us && is_us_state(state)).then(|| state.to_ascii_uppercase())
 }
 
 impl AwardTracker {

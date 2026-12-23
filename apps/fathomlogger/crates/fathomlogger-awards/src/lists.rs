@@ -5,12 +5,12 @@
 
 use std::collections::BTreeMap;
 
-use fathomlogger_core::{is_us_state, wpx_prefix, Band, Qso, ALASKA_DXCC, HAWAII_DXCC, USA_DXCC};
+use fathomlogger_core::{
+    is_us_state, wpx_prefix, Band, Qso, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC,
+};
 
 use crate::Slot;
 
-/// ADIF DXCC entity code for Canada.
-const CANADA_DXCC: u16 = 1;
 /// Zones above this lie at sea.
 const LAND_ITU_ZONES: u8 = 75;
 const ITU_ZONES: u8 = 90;

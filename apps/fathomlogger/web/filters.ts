@@ -1,7 +1,7 @@
 // The controls beside the log search. They only write the search words, so
 // what they do can be read, typed and changed in the search box.
 
-export type FilterKey = "call" | "grid" | "band" | "mode" | "confirmed" | "dxcc" | "state" | "county" | "park" | "summit" | "date"
+export type FilterKey = "call" | "grid" | "band" | "mode" | "confirmed" | "dxcc" | "state" | "county" | "park" | "summit" | "date" | "cqz" | "cont"
 
 /**
  * Search words split at spaces, so a name has _ in their place. A space at the
