@@ -132,6 +132,18 @@ export type Ask =
   | { op: "pause" | "resume" | "remove"; number: number }
   | { op: "save"; number: number; path: string }
 
+/** The radio of this computer's station. */
+export type RadioView = {
+  connected: boolean
+  /** The dial, or 0 while it is not known. */
+  hz: number
+  mode: string
+  /** The radio does not answer the station. */
+  stale: boolean
+  /** Why there is no radio, or why the last order was not carried out. */
+  why: string | null
+}
+
 export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
@@ -159,6 +171,10 @@ export interface Backend {
   share(on: boolean): Promise<void>
   /** Why messages cannot be given, or null when they can. */
   onSharing(hear: (why: string | null) => void): Promise<() => void>
+  followRadio(on: boolean): Promise<void>
+  /** Move the radio's dial. Only a press of the operator calls it. */
+  tune(hz: number, mode: string | null): Promise<void>
+  onRadio(show: (view: RadioView) => void): Promise<() => void>
   onSending(hear: (news: Sending) => void): Promise<() => void>
   onMail(show: (view: Mail) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
@@ -192,6 +208,9 @@ export async function connect(): Promise<Backend> {
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
     share: (on) => invoke("share", { on }),
     onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),
+    followRadio: (on) => invoke("follow_radio", { on }),
+    tune: (hz, mode) => invoke("tune", { hz, mode }),
+    onRadio: (show) => listen<RadioView>("radio", (e) => show(e.payload)),
     onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),
     onMail: (show) => listen<Mail>("mail", (e) => show(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),

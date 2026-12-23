@@ -1,0 +1,247 @@
+//! The radio of this computer's station: where its dial is, and a new place
+//! for it when the operator asks for one.
+//!
+//! It never keys, asks for the lease or tunes by itself. An order that finds
+//! no station is refused and not kept for later.
+
+use std::net::SocketAddr;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
+use serde::Serialize;
+
+/// Try a station that is not there again after this long.
+const RETRY: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(50);
+/// A fault this soon after an order is taken as the answer to it.
+const ANSWER: Duration = Duration::from_secs(4);
+/// The highest dial that can be asked for, in hertz.
+pub const MAX_HZ: u64 = 300_000_000_000;
+
+/// The radio as the station tells it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct RadioView {
+    /// There is a station, and it has a radio.
+    pub connected: bool,
+    /// The dial in hertz, or zero while it is not known.
+    pub hz: u64,
+    /// The radio's own name for its mode.
+    pub mode: String,
+    /// The radio does not answer the station.
+    pub stale: bool,
+    /// Why there is no radio, or why the last order was not carried out.
+    pub why: Option<String>,
+}
+
+struct Order {
+    hz: u64,
+    mode: Option<String>,
+}
+
+/// Follows the radio until it is dropped.
+pub struct Radio {
+    orders: Sender<Order>,
+}
+
+impl Radio {
+    /// Follow the station at `addr`. `show` gets the radio on each change.
+    pub fn start(addr: SocketAddr, show: impl FnMut(RadioView) + Send + 'static) -> Self {
+        let (orders, inbox) = channel();
+        thread::spawn(move || run(addr, &inbox, show));
+        Self { orders }
+    }
+
+    /// Move the dial, and set the mode if one is named. The answer is the
+    /// next view.
+    ///
+    /// # Errors
+    ///
+    /// The place or the mode cannot be asked for.
+    pub fn tune(&self, hz: u64, mode: Option<String>) -> Result<(), String> {
+        if !(1_000..=MAX_HZ).contains(&hz) {
+            return Err("that is no frequency for a radio".into());
+        }
+        let word = |m: &String| {
+            (1..=16).contains(&m.len()) && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        };
+        if !mode.as_ref().is_none_or(word) {
+            return Err("that is no mode of a radio".into());
+        }
+        self.orders
+            .send(Order { hz, mode })
+            .map_err(|_| "the radio is no longer followed".into())
+    }
+}
+
+fn connect(addr: SocketAddr) -> Result<Session, String> {
+    let who = Identity::new(
+        SuitePeer::FathomDigital,
+        "fathomdigital-dial",
+        env!("CARGO_PKG_VERSION"),
+    );
+    match fathom_client::connect(addr, &who).map_err(|e| e.to_string())? {
+        StationLink::Live(session) => Ok(session),
+        StationLink::Standalone { reason } => Err(reason),
+    }
+}
+
+fn run(addr: SocketAddr, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView)) {
+    let mut session: Option<Session> = None;
+    let mut retry_at = Instant::now();
+    let mut view = RadioView::default();
+    let mut shown: Option<RadioView> = None;
+    let mut asked: Option<Instant> = None;
+    loop {
+        if session.is_none() && Instant::now() >= retry_at {
+            match connect(addr) {
+                Ok(live) => {
+                    session = Some(live);
+                    view = RadioView::default();
+                }
+                Err(why) => {
+                    retry_at = Instant::now() + RETRY;
+                    view.why = Some(why);
+                }
+            }
+        }
+        let order = match inbox.recv_timeout(POLL) {
+            Ok(order) => Some(order),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        if let Some(live) = &mut session {
+            let mut lost = false;
+            loop {
+                match live.recv_timeout(Duration::from_millis(1)) {
+                    Ok(Some(event)) => hear(&mut view, &event, &mut asked),
+                    Ok(None) => break,
+                    Err(_) => {
+                        lost = true;
+                        break;
+                    }
+                }
+            }
+            if let Some(Order { hz, mode }) = order {
+                if !lost && view.connected {
+                    let event = SuiteEvent::SetDial {
+                        freq_hz: hz,
+                        mode,
+                        passband_hz: None,
+                    };
+                    view.why = None;
+                    asked = Some(Instant::now());
+                    lost = live.send(&event).is_err();
+                }
+            }
+            if lost {
+                session = None;
+                retry_at = Instant::now() + RETRY;
+                view = RadioView {
+                    why: Some("the station closed".into()),
+                    ..RadioView::default()
+                };
+            }
+        }
+        if shown.as_ref() != Some(&view) {
+            show(view.clone());
+            shown = Some(view.clone());
+        }
+    }
+}
+
+fn hear(view: &mut RadioView, event: &SuiteEvent, asked: &mut Option<Instant>) {
+    match event {
+        SuiteEvent::RigState { snapshot } => {
+            view.connected = snapshot.radio != "none";
+            view.hz = if view.connected { snapshot.freq_hz } else { 0 };
+            view.mode = if view.connected {
+                snapshot.mode.clone()
+            } else {
+                String::new()
+            };
+            view.why = (!view.connected).then(|| "the station has no radio open".into());
+            *asked = None;
+        }
+        SuiteEvent::CatHealth { health } => view.stale = health.stale,
+        SuiteEvent::Fault { text } if asked.is_some_and(|at| at.elapsed() < ANSWER) => {
+            view.why = Some(text.clone());
+            *asked = None;
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fathom_rig::rigctld::fake::FakeRigctld;
+    use fathom_rig::{Backend, RigOptions};
+    use fathom_stationd::Config;
+    use std::sync::mpsc::Receiver;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn follow(addr: SocketAddr) -> (Radio, Receiver<RadioView>) {
+        let (tell, views) = channel();
+        let radio = Radio::start(addr, move |view| {
+            let _ = tell.send(view);
+        });
+        (radio, views)
+    }
+
+    fn until(views: &Receiver<RadioView>, want: impl Fn(&RadioView) -> bool) -> RadioView {
+        let end = Instant::now() + WAIT;
+        let mut last = None;
+        while Instant::now() < end {
+            if let Ok(view) = views.recv_timeout(POLL) {
+                if want(&view) {
+                    return view;
+                }
+                last = Some(view);
+            }
+        }
+        panic!("last seen {last:?}");
+    }
+
+    #[test]
+    fn the_dial_is_shown_and_moves_only_when_asked() {
+        let fake = FakeRigctld::start();
+        let station = fathom_stationd::start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            rig: RigOptions {
+                passive_rx: true,
+                backend: Backend::Rigctld { addr: fake.addr() },
+            },
+            ..Config::default()
+        })
+        .unwrap();
+        let before = fake.state().frequency;
+        let (radio, views) = follow(station.addr());
+        let view = until(&views, |v| v.hz == before);
+        assert!(view.connected && view.why.is_none(), "{view:?}");
+        assert_eq!(fake.state().frequency, before, "following moves nothing");
+
+        radio.tune(14_074_000, Some("USB".into())).unwrap();
+        let view = until(&views, |v| v.hz == 14_074_000);
+        assert_eq!(view.mode, "USB");
+        assert_eq!(fake.state().frequency, 14_074_000);
+
+        for (hz, mode) in [
+            (0, None),
+            (MAX_HZ + 1, None),
+            (14_074_000, Some("USB\nT 1")),
+            (14_074_000, Some("")),
+        ] {
+            assert!(radio.tune(hz, mode.map(String::from)).is_err());
+        }
+        drop(station);
+        let view = until(&views, |v| !v.connected);
+        assert_eq!((view.hz, view.why.is_some()), (0, true));
+        // Refused, not kept for the next station.
+        radio.tune(7_074_000, None).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(fake.state().frequency, 14_074_000);
+    }
+}

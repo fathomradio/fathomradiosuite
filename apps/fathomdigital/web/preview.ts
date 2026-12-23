@@ -1,7 +1,7 @@
 // A made-up station, so the page can be tried in a browser. Nothing here
 // listens or sends.
 
-import type { Backend, Heard, Macros, Mail, Reading, Sending, Transfers } from "./api.ts"
+import type { Backend, Heard, Macros, Mail, RadioView, Reading, Sending, Transfers } from "./api.ts"
 import { PERIOD } from "./settings.ts"
 import type { Place, Station } from "./stations.ts"
 
@@ -53,6 +53,8 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null }
+  let showRadio: (view: RadioView) => void = () => {}
   let sharing: (why: string | null) => void = () => {}
   let taping: { path: string; from: number } | null = null
   const began = Date.now()
@@ -205,6 +207,17 @@ export function preview(): Backend {
     },
     onSharing: async (to) => {
       sharing = to
+      return () => {}
+    },
+    followRadio: async (on) => {
+      if (on) setTimeout(() => showRadio(radio))
+    },
+    tune: async (hz, mode) => {
+      radio = { ...radio, hz, mode: mode ?? radio.mode }
+      showRadio(radio)
+    },
+    onRadio: async (to) => {
+      showRadio = to
       return () => {}
     },
     onSending: async (to) => {

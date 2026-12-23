@@ -3,7 +3,7 @@ import { Button, cn } from "@fathom/ui"
 import { applyTheme, THEMES } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Depth, Device, Mail, Order, Transfers } from "./api.ts"
+import type { Backend, Depth, Device, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
@@ -15,6 +15,8 @@ import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
+import { FrequencyPanel } from "./FrequencyPanel.tsx"
+import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 
@@ -39,7 +41,7 @@ export function App({ backend }: { backend: Backend }) {
   const [problem, setProblem] = useState<string | null>(null)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
-  const [open, setOpen] = useState<"files" | "mail" | "stations" | "settings" | null>(null)
+  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | null>(null)
   const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
   // Written a moment after the last packet, not with each one.
   useEffect(() => {
@@ -48,6 +50,10 @@ export function App({ backend }: { backend: Backend }) {
     return () => clearTimeout(timer)
   }, [backend, stations])
   const [mailTo, setMailTo] = useState("")
+  const [radio, setRadio] = useState<RadioView | null>(null)
+  const [plan, setPlan] = useState(readPlan)
+  /** The mode was changed and the dial has not been moved since. */
+  const [moved, setMoved] = useState(false)
   const [grid, setGrid] = useState<string>()
   const [hover, setHover] = useState<number | null>(null)
   const [pinned, setPinned] = useState<number | null>(null)
@@ -122,6 +128,7 @@ export function App({ backend }: { backend: Backend }) {
       backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSharing((why) => !gone && setUnshared(why)),
+      backend.onRadio((view) => !gone && setRadio(view)),
       backend.onSending((news) => {
         if (gone) return
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
@@ -163,6 +170,11 @@ export function App({ backend }: { backend: Backend }) {
     setUnshared("looking for the station")
     backend.share(settings.share).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.share])
+  useEffect(() => {
+    if (!ready) return
+    setRadio(null)
+    backend.followRadio(settings.radio).catch((e) => setProblem(String(e)))
+  }, [backend, ready, settings.radio])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -245,13 +257,19 @@ export function App({ backend }: { backend: Backend }) {
     }
   }
   const transferring = files.entries.find(isActive)
+  // Only offered: choosing a mode does not move the radio by itself.
+  const plans = planMode(settings.mode)
+  const offer = moved && plans && settings.radio && radio?.connected && !radio.stale && file === null ? placeAt(placesFor(plan, plans, settings.region), radio.hz).go : null
 
   return (
     <div className="flex h-screen min-w-0 flex-col bg-abyss text-ink">
       <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
         <h1 className="font-semibold">Fathom Digital</h1>
         {backend.preview && <span className="rounded-md border border-line px-2 text-xs text-muted">Preview</span>}
-        <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => change(modeChange(e.target.value))}>
+        <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => {
+          change(modeChange(e.target.value))
+          setMoved(true)
+        }}>
           {MODES.map((f) => (
             <optgroup key={f.label} label={f.label}>
               {f.modes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -278,6 +296,15 @@ export function App({ backend }: { backend: Backend }) {
         <label className="flex items-center gap-1 text-sm text-muted" title="Clicks on the waterfall do not move the chosen place or mode">
           <input type="checkbox" checked={settings.locked} onChange={(e) => change({ locked: e.target.checked })} />Lock
         </label>
+        <Button size="sm" variant="ghost" className="font-mono" title="Frequencies and the radio" onClick={() => setOpen("frequency")}>
+          {settings.radio && radio?.hz ? `${dialText(radio.hz)} ${radio.mode}` : "Frequency"}
+        </Button>
+        {offer && (
+          <Button size="sm" variant="outline" title={`Tune the radio to ${PLAN_MODES[plans!]}`} onClick={() => {
+            setMoved(false)
+            backend.tune(offer.hz, rigMode(offer.rig, radio!.mode)).catch((e) => setProblem(String(e)))
+          }}>Tune to {dialText(offer.hz)}</Button>
+        )}
         <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
           {settings.running ? "Stop listening" : "Listen"}
         </Button>
@@ -334,6 +361,14 @@ export function App({ backend }: { backend: Backend }) {
         periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />
+      {open === "frequency" && (
+        <Layer title="Frequencies" onClose={() => setOpen(null)}>
+          <FrequencyPanel backend={backend} radio={radio} settings={settings} onSettings={change} plan={plan} onProblem={setProblem} onPlan={(next) => {
+            setPlan(next)
+            savePlan(next)
+          }} />
+        </Layer>
+      )}
       {open === "files" && (
         <Layer title="Files" onClose={() => setOpen(null)}>
           <FilesPanel backend={backend} view={files} settings={settings} onSettings={change} />

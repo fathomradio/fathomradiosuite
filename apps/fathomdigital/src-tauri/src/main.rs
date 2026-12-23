@@ -15,6 +15,7 @@ use fathomdigital_files::{Ask, Worker};
 use fathomdigital_modes::ft::exchange::{Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
+use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{Heard, Reading, Receiver, Source};
 use fathomdigital_server::share::Sharer;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,10 @@ struct Ears(Mutex<Option<Receiver>>);
 /// Gives FT8 and FT4 messages to the station, when that is turned on.
 #[derive(Default)]
 struct Sharing(Mutex<Option<Sharer>>);
+
+/// The radio of the station, when the operator follows it.
+#[derive(Default)]
+struct Dial(Mutex<Option<Radio>>);
 
 /// The transmission under way, if there is one.
 #[derive(Default)]
@@ -109,6 +114,36 @@ fn share(app: tauri::AppHandle, sharing: State<'_, Sharing>, on: bool) {
         })
     });
     *sharing.0.lock().unwrap_or_else(PoisonError::into_inner) = sharer;
+}
+
+/// Follow the radio of this computer's station, or stop.
+#[tauri::command(async)]
+fn follow_radio(app: tauri::AppHandle, dial: State<'_, Dial>, on: bool) {
+    let addr = fathomdigital_server::compose::station_addr();
+    let radio = on.then(|| {
+        Radio::start(addr, move |view| {
+            let _ = app.emit("radio", view);
+        })
+    });
+    *dial.0.lock().unwrap_or_else(PoisonError::into_inner) = radio;
+}
+
+/// Move the radio's dial, from a press of the operator. Never while sending.
+#[tauri::command(async)]
+fn tune(
+    dial: State<'_, Dial>,
+    mouth: State<'_, Mouth>,
+    hz: u64,
+    mode: Option<String>,
+) -> Result<(), String> {
+    let mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
+        return Err("a message is being sent".into());
+    }
+    match &*dial.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        Some(radio) => radio.tune(hz, mode),
+        None => Err("the radio is not followed".into()),
+    }
 }
 
 /// Read something else in the same audio.
@@ -261,6 +296,7 @@ fn main() {
         .manage(Ears::default())
         .manage(Sharing::default())
         .manage(Mouth::default())
+        .manage(Dial::default())
         .setup(|app| {
             let handle = app.handle().clone();
             // The same folder as `fathomdigital files`.
@@ -312,6 +348,8 @@ fn main() {
             stop_listening,
             record,
             share,
+            follow_radio,
+            tune,
             transfers
         ])
         .build(tauri::generate_context!())
