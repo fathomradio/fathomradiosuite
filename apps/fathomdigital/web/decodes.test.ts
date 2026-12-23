@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Heard } from "./api.ts"
-import { EMPTY, hear, isCq, rawHex, rowLine, sent, type Decodes } from "./decodes.ts"
+import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, type Decodes } from "./decodes.ts"
 
 const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, mode: "psk31", center_hz, width_hz: 62, snr_db: 9.6, reversed: false })
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
@@ -52,4 +52,21 @@ test("a sent message is marked, and does not cut a signal that is talking", () =
   const s = hear(sent(all([signal(1, 820), text(1, "N0")]), 0, 1000, "psk31", "K"), text(1, "CALL"))
   assert.deepEqual(s.rows.map((r) => [r.kind, r.text]), [["text", "N0CALL"], ["sent", "K"]])
   assert.equal(rowLine(s.rows[1]!), "00:00:00  1000 Hz  psk31 sent  K")
+})
+
+test("each period adds its messages, and only the last one is marked", () => {
+  const period = (start_ms: number, dt: number[], left_out = false): Heard => ({
+    type: "period", mode: "ft8", start_ms, width_hz: 50, left_out,
+    messages: dt.map((dt_s, n) => ({ id: start_ms + n, text: `CQ K1ABC FN3${n}`, snr_db: -12.4, dt_s, freq_hz: 1500 })),
+  })
+  const s = all([period(0, [0.1, 0.2]), period(15000, [1.1, -0.2, 1.3])])
+  assert.equal(s.rows.length, 5)
+  assert.deepEqual(s.signals.map((x) => [x.id, x.centerHz]), [[15000, 1525], [15001, 1525], [15002, 1525]])
+  assert.equal(rowLine(s.rows[0]!), "00:00:00  1500 Hz  -12 dB  0.1 s  ft8  CQ K1ABC FN30")
+  assert.deepEqual([s.period!.count, clockOff(s.period)], [3, 1.1])
+  // Too few to judge the clock, and a quiet period clears the marks.
+  assert.equal(clockOff(all([period(0, [2])]).period), null)
+  const quiet = all([period(30000, [])], s)
+  assert.deepEqual([quiet.rows.length, quiet.signals.length, quiet.period!.count], [5, 0, 0])
+  assert.equal(all([period(45000, [], true)], s).rows.at(-1)!.kind, "note")
 })

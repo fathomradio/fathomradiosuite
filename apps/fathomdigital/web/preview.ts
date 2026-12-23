@@ -9,6 +9,11 @@ const SIGNALS = [
   { hz: 2210, level: 170, width: 170, text: "RYRYRY CQ TEST DE N0CALL N0CALL FN31 K\r\n" },
 ]
 
+const PERIODS = [
+  [["CQ K1ABC FN31", 900, -6], ["K1ABD K1ABC -12", 1650, -18], ["CQ N0CALL", 2300, 2]],
+  [["CQ TEST K1ABD FN31", 520, -14], ["K1ABC K1ABD FN31", 905, -21], ["K1ABC K1ABD R-09", 1650, -9]],
+] as const
+
 export function preview(): Backend {
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
@@ -75,12 +80,26 @@ export function preview(): Backend {
       hear({ type: "started", source: "made-up signals", rate_hz: 12000 })
       let last: Reading | null = null
       let chosen: ReturnType<typeof read> = []
+      let period = 0
+      let id = 100
       timer = setInterval(() => {
-        if (last !== reading) [last, chosen] = [reading, read()]
+        if (last !== reading) {
+          ;[last, chosen, period] = [reading, read(), 0]
+        }
+        if (reading.kind === "periods") {
+          const length = reading.mode === "ft8" ? 15000 : 7500
+          const before = Math.floor(Date.now() / length) - 1
+          if (period !== before) {
+            period = before
+            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.1 * n }))
+            id += messages.length
+            hear({ type: "period", mode: reading.mode, start_ms: before * length, width_hz: reading.mode === "ft8" ? 50 : 83, messages, left_out: false })
+          }
+        }
         at += 1
         const levels = Array.from({ length: 1366 }, (_, bin) => {
           const hz = bin * 2.93
-          const near = SIGNALS.reduce((top, s) => Math.max(top, s.level * Math.exp(-(((hz - s.hz) / s.width) ** 2))), 0)
+          const near = (reading.kind === "periods" ? PERIODS[Math.floor(Date.now() / (reading.mode === "ft8" ? 15000 : 7500)) % 2]!.map(([, hz, snr]) => ({ hz: hz + 25, level: 130 + 4 * snr, width: 25 })) : SIGNALS).reduce((top, s) => Math.max(top, s.level * Math.exp(-(((hz - s.hz) / s.width) ** 2))), 0)
           return Math.min(255, Math.round(near + 20 + 25 * Math.random()))
         })
         hear({ type: "line", levels, hz_per_bin: 2.93, db_min: -70, db_max: -10 })

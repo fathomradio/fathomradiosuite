@@ -34,6 +34,17 @@ pub enum Depth {
 }
 
 impl Depth {
+    /// `fast`, `normal` or `deep`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "fast" => Some(Self::Fast),
+            "normal" => Some(Self::Normal),
+            "deep" => Some(Self::Deep),
+            _ => None,
+        }
+    }
+
     fn looks(self) -> usize {
         match self {
             Self::Fast => 1,

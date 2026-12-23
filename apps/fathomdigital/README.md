@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes live FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes live FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Clean-room MIT
 
@@ -134,6 +134,8 @@ Each message is one line: the start of its period in UTC, strength in 2500 Hz, h
 ```
 
 `listen` needs this computer's clock to be right within half a second. If most messages show a second or more, set the clock. A WAV file has to start with a period, and its times count from 00:00:00.
+
+In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. The window warns when signals start late or early enough to suggest a wrong clock.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 

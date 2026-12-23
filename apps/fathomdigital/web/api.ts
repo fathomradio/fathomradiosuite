@@ -8,6 +8,12 @@ export type Reading =
   | { kind: "find_rtty" }
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
+  | { kind: "periods"; mode: string; depth: Depth }
+
+export type Depth = "fast" | "normal" | "deep"
+
+/** One message of a period. `dt_s` is how much later than usual it started. */
+export type Message = { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number }
 
 export type Line = { levels: number[]; hz_per_bin: number; db_min: number; db_max: number }
 
@@ -19,6 +25,7 @@ export type Heard =
   | { type: "text"; id: number; text: string; at_ms: number }
   | { type: "lost"; id: number }
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
+  | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "ended"; why: string | null }

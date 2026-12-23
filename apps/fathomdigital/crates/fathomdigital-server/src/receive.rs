@@ -13,14 +13,18 @@ use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
 use fathomdigital_audio::{open_input, samples_for, SpscRing};
 use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_dsp::{power_db, Spectrum};
+use fathomdigital_modes::ft::decode::Depth;
+use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::{self, describe};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use fathomdigital_modes::psk_find::PskFinder;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
-use fathomdigital_modes::{packet_speed, psk_config, rtty_speed};
+use fathomdigital_modes::{ft_mode, packet_speed, psk_config, rtty_speed};
 use serde::{Deserialize, Serialize};
+
+use crate::periods::PeriodReader;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(20);
@@ -66,6 +70,26 @@ pub enum Reading {
     },
     /// Packet at `packet-300` or `packet-1200`.
     Packet { mode: String },
+    /// Every signal of `ft8` or `ft4`, period by period.
+    Periods {
+        mode: String,
+        /// `fast`, `normal` or `deep`.
+        depth: String,
+    },
+}
+
+/// One message of a period.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Message {
+    /// Names it, and its place on the waterfall until the next period.
+    pub id: u32,
+    pub text: String,
+    /// In 2500 Hz.
+    pub snr_db: f32,
+    /// How much later than usual it started, in seconds.
+    pub dt_s: f32,
+    /// Its lowest tone, in audio hertz.
+    pub freq_hz: f32,
 }
 
 /// What the receiver has to say.
@@ -115,6 +139,15 @@ pub enum Heard {
         duplicate: bool,
         at_ms: i64,
     },
+    /// Everything that was read in one period, which may be nothing.
+    Period {
+        mode: String,
+        start_ms: i64,
+        width_hz: f64,
+        messages: Vec<Message>,
+        /// The period was not read, because this computer is too slow.
+        left_out: bool,
+    },
     /// Audio went missing.
     Gap {
         samples: u64,
@@ -137,6 +170,7 @@ enum Reader {
     Rtty(Box<RttyFinder>),
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver),
+    Periods(FtMode, PeriodReader),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -145,6 +179,9 @@ pub struct Ear {
     spectrum: Option<Lines>,
     peak: f32,
     until_level: usize,
+    /// Messages so far, and those of the last period.
+    messages: u32,
+    marked: std::ops::Range<u32>,
     out: Vec<Heard>,
 }
 
@@ -159,6 +196,8 @@ impl Ear {
             spectrum: None,
             peak: 0.0,
             until_level: 0,
+            messages: 1,
+            marked: 0..0,
             out,
         })
     }
@@ -175,6 +214,8 @@ impl Ear {
         if matches!(self.reader, Reader::One(_)) {
             self.out.push(Heard::Lost { id: 0 });
         }
+        let marked = std::mem::take(&mut self.marked);
+        self.out.extend(marked.map(|id| Heard::Lost { id }));
         self.reader = reader;
         self.out.extend(first);
         Ok(())
@@ -186,8 +227,13 @@ impl Ear {
     ///
     /// The rate does not suit the mode.
     pub fn push(&mut self, samples: &[f32], rate: SampleRate) -> Result<(), ModeError> {
+        self.push_at(samples, rate, now_ms())
+    }
+
+    /// `samples` ended at `at_ms`.
+    fn push_at(&mut self, samples: &[f32], rate: SampleRate, at_ms: i64) -> Result<(), ModeError> {
         self.look(samples, rate);
-        let (out, at_ms) = (&mut self.out, now_ms());
+        let out = &mut self.out;
         match &mut self.reader {
             Reader::Psk(finder) => {
                 let mut found = Vec::new();
@@ -221,6 +267,32 @@ impl Ear {
                     });
                 }
             }
+            Reader::Periods(mode, periods) => {
+                periods.push(samples, rate, at_ms);
+                for read in periods.take() {
+                    let first = self.messages;
+                    let left_out = read.found.is_none();
+                    let messages: Vec<Message> = (first..)
+                        .zip(read.found.unwrap_or_default())
+                        .map(|(id, decode)| Message {
+                            id,
+                            text: decode.text,
+                            snr_db: decode.snr_db,
+                            dt_s: decode.dt_s,
+                            freq_hz: decode.freq_hz,
+                        })
+                        .collect();
+                    self.messages += messages.len() as u32;
+                    self.marked = first..self.messages;
+                    out.push(Heard::Period {
+                        mode: mode.id().into(),
+                        start_ms: read.start_ms,
+                        width_hz: mode.width_hz(),
+                        messages,
+                        left_out,
+                    });
+                }
+            }
         }
         Ok(())
     }
@@ -241,6 +313,7 @@ impl Ear {
             }
             Reader::One(decoder) => decoder.reset(),
             Reader::Packet(audio, _) => audio.reset(),
+            Reader::Periods(_, periods) => periods.reset(),
         }
         self.spectrum = None;
     }
@@ -355,6 +428,11 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
                 Box::new(PacketDemodulator::new(speed)),
                 packet::Receiver::new(),
             )
+        }
+        Reading::Periods { mode, depth } => {
+            let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
+            let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
+            Reader::Periods(ft, PeriodReader::new(ft, depth, true))
         }
         Reading::One {
             mode,
@@ -635,11 +713,33 @@ impl Run {
         let (started, mut played) = (Instant::now(), Duration::ZERO);
         let step = Duration::from_millis(50);
         let count = rate.hz() as usize / 20;
+        let mut periods: Option<(FtMode, Vec<f32>)> = None;
         for block in samples.chunks_exact(count).cycle() {
             if self.stopped() {
                 break;
             }
-            self.hear(ear, block, rate, sink)?;
+            // Periods have to lie on the clock.
+            let wanted = match &ear.reader {
+                Reader::Periods(mode, _) => Some(*mode),
+                _ => None,
+            };
+            if periods.as_ref().map(|p| p.0) != wanted {
+                periods = wanted
+                    .map(|mode| Ok((mode, test_periods(mode, rate)?)))
+                    .transpose()
+                    .map_err(|e: ModeError| e.to_string())?;
+            }
+            if let Some((_, audio)) = &periods {
+                let started_ms = now_ms() - started.elapsed().as_millis() as i64;
+                let from = started_ms + played.as_millis() as i64 - step.as_millis() as i64;
+                let from = from * i64::from(rate.hz()) / 1_000;
+                let block: Vec<f32> = (from..from + count as i64)
+                    .map(|n| audio[n.rem_euclid(audio.len() as i64) as usize])
+                    .collect();
+                self.hear(ear, &block, rate, sink)?;
+            } else {
+                self.hear(ear, block, rate, sink)?;
+            }
             played += step;
             thread::sleep(played.saturating_sub(started.elapsed()));
         }
@@ -688,6 +788,40 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
+}
+
+/// Two periods of a made-up contact and other calls, in noise.
+fn test_periods(mode: FtMode, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut mixed = Vec::new();
+    let mut x = 1u32;
+    for signals in [
+        [
+            ("CQ K1ABC FN31", 900.0, 0.02),
+            ("K1ABD K1ABC -12", 1_650.0, 0.004),
+            ("CQ N0CALL", 2_300.0, 0.05),
+        ],
+        [
+            ("K1ABC K1ABD FN31", 905.0, 0.003),
+            ("K1ABC K1ABD R-09", 1_650.0, 0.01),
+            ("CQ TEST K1ABD FN31", 520.0, 0.006),
+        ],
+    ] {
+        let mut period: Vec<f32> = Vec::new();
+        for (text, hz, gain) in signals {
+            let mut pcm = Vec::new();
+            FtEncoder::new(mode, hz).encode(text, rate, &mut pcm)?;
+            period.resize(pcm.len(), 0.0);
+            for (out, sample) in period.iter_mut().zip(&pcm) {
+                *out += gain * sample;
+            }
+        }
+        for sample in &mut period {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+        }
+        mixed.append(&mut period);
+    }
+    Ok(mixed)
 }
 
 #[cfg(test)]
@@ -803,6 +937,60 @@ mod tests {
     }
 
     #[test]
+    fn each_period_comes_with_its_messages() {
+        for mode in FtMode::ALL {
+            let rate = SampleRate::HZ_12K;
+            let audio = test_periods(mode, rate).unwrap();
+            let reading = Reading::Periods {
+                mode: mode.id().into(),
+                depth: "normal".into(),
+            };
+            let mut ear = Ear::new(&reading).unwrap();
+            let noon = 20_000 * 86_400_000 + 43_200_000;
+            for (n, block) in audio.chunks(600).enumerate() {
+                ear.push_at(block, rate, noon + (n as i64 + 1) * 50)
+                    .unwrap();
+            }
+            let mut periods = Vec::new();
+            let asked = Instant::now();
+            while periods.len() < 2 && asked.elapsed() < Duration::from_secs(60) {
+                thread::sleep(POLL);
+                let end = noon + 2 * i64::from(mode.period_ms());
+                ear.push_at(&[], rate, end).unwrap();
+                let news = ear.take().into_iter();
+                periods.extend(news.filter(|h| matches!(h, Heard::Period { .. })));
+            }
+            let mut ids = Vec::new();
+            for (n, period) in periods.iter().enumerate() {
+                let Heard::Period {
+                    start_ms,
+                    messages,
+                    left_out,
+                    ..
+                } = period
+                else {
+                    unreachable!()
+                };
+                assert_eq!(*start_ms, noon + n as i64 * i64::from(mode.period_ms()));
+                assert!(!left_out);
+                let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+                let expected = [
+                    ["CQ K1ABC FN31", "K1ABD K1ABC -12", "CQ N0CALL"],
+                    ["CQ TEST K1ABD FN31", "K1ABC K1ABD FN31", "K1ABC K1ABD R-09"],
+                ];
+                assert_eq!(texts, expected[n], "{}", mode.id());
+                assert!(messages.iter().all(|m| m.dt_s.abs() < 0.1));
+                ids.push(messages.iter().map(|m| m.id).collect::<Vec<_>>());
+            }
+            assert_eq!(ids, [[1, 2, 3], [4, 5, 6]]);
+            // Their marks go when something else is read.
+            ear.change(&Reading::FindPsk).unwrap();
+            let lost: Vec<Heard> = [4, 5, 6].map(|id| Heard::Lost { id }).into();
+            assert_eq!(ear.take(), lost);
+        }
+    }
+
+    #[test]
     fn a_stream_is_received_until_the_receiver_is_dropped() {
         let offer = StreamOffer::new(Payload::Audio, 12_000);
         let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
@@ -863,6 +1051,7 @@ mod tests {
             r#"{"kind":"find_psk"}"#,
             r#"{"kind":"find_rtty"}"#,
             r#"{"kind":"packet","mode":"packet-1200"}"#,
+            r#"{"kind":"periods","mode":"ft4","depth":"fast"}"#,
             r#"{"kind":"one","mode":"rtty-45","center_hz":2210,"shift_hz":170}"#,
         ] {
             Ear::new(&serde_json::from_str(text).unwrap()).unwrap();

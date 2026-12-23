@@ -3,14 +3,14 @@ import { Button, cn } from "@fathom/ui"
 import { applyTheme, THEMES } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Device, Mail, Order, Transfers } from "./api.ts"
+import type { Backend, Depth, Device, Mail, Order, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
-import { EMPTY, hear, isCq, rawHex, rowLine, sent, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
+import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, signed, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { isLocal, isOne, MAX_TX_S, MODES, orderOf, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, isLocal, isOne, isPeriods, MAX_TX_S, MODES, orderOf, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -123,12 +123,13 @@ export function App({ backend }: { backend: Backend }) {
 
   const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
   const one = isOne(settings.mode)
+  const periods = isPeriods(settings.mode)
   const here = decodes.signals[0]
   const passband = one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
   const pick = (signal: Signal) => {
     // The mark goes away with the choice, so the pointer never leaves it.
     setHover(null)
-    if (!one) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
+    if (!one && !periods) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
   }
   // Remembers the order, so the row that shows it has its place and mode.
   const [sender] = useState<Backend>(() => ({
@@ -200,7 +201,7 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} passband={passband}
           onHover={setHover} onSignal={pick} onPlace={(hz) => one && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} />
+        <DecodeColumn decodes={decodes} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} />
       </main>
       <Composer
         backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text)}
@@ -225,8 +226,10 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, one, hover, onHover, onPick, onClear }: {
+function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear }: {
   decodes: Decodes
+  /** The mode is read a period at a time. */
+  periods: boolean
   /** Only one signal is being read. */
   one: boolean
   hover: number | null
@@ -237,6 +240,10 @@ function DecodeColumn({ decodes, one, hover, onHover, onPick, onClear }: {
   const list = useRef<HTMLOListElement>(null)
   const follow = useRef(true)
   const [said, setSaid] = useState("")
+  const { period } = decodes
+  const off = clockOff(period)
+  const count = periods ? period?.count ?? 0 : decodes.signals.length
+  const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
     if (follow.current) list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [decodes.rows])
@@ -251,11 +258,21 @@ function DecodeColumn({ decodes, one, hover, onHover, onPick, onClear }: {
   return (
     <section aria-label="Decodes" className="flex min-h-0 flex-1 flex-col border-line max-[959px]:border-t min-[960px]:w-[360px] min-[960px]:flex-none min-[960px]:border-l">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-2 text-xs text-muted">
-        <span className="mr-auto">{decodes.signals.length === 1 ? "1 signal" : `${decodes.signals.length} signals`}</span>
+        <span className="mr-auto">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
+      {periods && off !== null && (
+        <p role="status" className="border-b border-line px-2 py-1 text-xs text-amber">
+          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. Check this computer's clock.
+        </p>
+      )}
+      {periods && (
+        <div aria-hidden className={cn(PERIOD_ROW, "border-b border-line px-2 text-muted")}>
+          <span>UTC</span><span className="text-right">dB</span><span className="text-right">DT</span><span className="text-right">Hz</span><span>Message</span>
+        </div>
+      )}
       <ol
         ref={list}
         tabIndex={0}
@@ -267,16 +284,35 @@ function DecodeColumn({ decodes, one, hover, onHover, onPick, onClear }: {
         }}
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
-        {decodes.rows.map((row) => (
-          <DecodeRow key={row.key} row={row} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && s.centerHz === row.hz)} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} />
+        {decodes.rows.map((row, n) => (
+          <DecodeRow key={row.key} row={row} first={row.atMs !== decodes.rows[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} />
         ))}
       </ol>
     </section>
   )
 }
 
-function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void }) {
+/** One message of a period, and the headings above them. */
+const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
+
+function DecodeRow({ row, first, signal, marked, onHover, onPick }: { row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
+  const cq = isCq(row.text) && row.kind !== "sent"
+  if (row.dtS !== undefined) {
+    return (
+      <li
+        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash")}
+        onPointerEnter={() => signal && onHover(signal.id)}
+        onPointerLeave={() => onHover(null)}
+      >
+        <span className="text-muted">{utcTime(row.atMs)}</span>
+        <span className="text-right text-muted" title="Strength in dB">{Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title="Seconds later than usual">{signed(row.dtS, 1)}</span>
+        <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
+        <span className={cn("break-words select-text", cq && "font-medium text-amber")}>{row.text}</span>
+      </li>
+    )
+  }
   return (
     <li
       className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", row.kind === "repeat" && "opacity-60", row.kind === "sent" && "border-amber")}
@@ -290,7 +326,7 @@ function DecodeRow({ row, signal, marked, onHover, onPick }: { row: Row; signal?
         <span>{row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode}</span>
         {signal && row.hz !== null && <button type="button" className="ml-auto font-sans hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>}
       </span>
-      <span className={cn("break-words whitespace-pre-wrap select-text", isCq(row.text) && row.kind !== "sent" && "font-medium text-amber")}>{row.text}</span>
+      <span className={cn("break-words whitespace-pre-wrap select-text", cq && "font-medium text-amber")}>{row.text}</span>
       {row.octets && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer font-sans">Raw frame, {row.octets.length} bytes</summary>
@@ -370,6 +406,11 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       <label className="flex items-center gap-2 border-t border-line pt-4 text-sm">
         <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
         Reversed signal (one RTTY or QPSK signal)
+      </label>
+      <label className={row}>FT8 and FT4 search
+        <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>
+          {DEPTHS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
       </label>
       <label className={row}>Show up to
         <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>

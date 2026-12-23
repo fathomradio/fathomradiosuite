@@ -1,15 +1,12 @@
 //! FT8 and FT4 for `decode`, `encode` and `listen`: one line a message.
 
 use std::io::Write;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::thread::{self, JoinHandle};
 
 use fathomdigital_core::{ModeEncoder, SampleRate};
-use fathomdigital_modes::ft::decode::{Decode, Depth, PeriodDecoder};
-use fathomdigital_modes::ft::message::CallBook;
-use fathomdigital_modes::ft::periods::{Period, Periods};
+use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::{FtEncoder, FtMode, USUAL_HZ};
 use fathomdigital_modes::ft_mode;
+use fathomdigital_server::periods::{PeriodReader, ReadPeriod};
 
 use crate::keyboard::io_err;
 use crate::listen::Listener;
@@ -51,12 +48,8 @@ impl FtOptions {
             match arg.as_str() {
                 "--mode" => _ = value()?,
                 "--depth" => {
-                    options.depth = match value()? {
-                        "fast" => Depth::Fast,
-                        "normal" => Depth::Normal,
-                        "deep" => Depth::Deep,
-                        _ => return Err("--depth is fast, normal or deep".into()),
-                    }
+                    options.depth =
+                        Depth::named(value()?).ok_or("--depth is fast, normal or deep")?;
                 }
                 "--center" => {
                     let center: f64 = value()?
@@ -83,73 +76,43 @@ impl FtOptions {
     }
 }
 
-/// The messages of one period.
-struct Read {
-    start_ms: i64,
-    found: Vec<Decode>,
-}
-
 /// Prints the messages of each period, in a file or as they are heard.
 pub(crate) struct FtReader {
-    periods: Periods,
+    periods: PeriodReader,
     /// Samples so far of a file, which has no clock. A period starts with it.
     file: Option<u64>,
-    work: Option<Sender<Period>>,
-    done: Receiver<Read>,
-    thread: Option<JoinHandle<()>>,
-    waiting: usize,
 }
 
 impl FtReader {
     pub(crate) fn new(options: FtOptions, live: bool) -> Self {
-        let (work, periods) = channel::<Period>();
-        let (tell, done) = channel();
-        // Reading a period may take longer than the sound device waits.
-        let thread = thread::spawn(move || {
-            let mut decoder = PeriodDecoder::new(options.mode);
-            decoder.set_depth(options.depth);
-            let mut calls = CallBook::default();
-            for period in periods {
-                let found = decoder.decode(&period.audio, period.rate, &mut calls);
-                let start_ms = period.start_ms;
-                if tell.send(Read { start_ms, found }).is_err() {
-                    break;
-                }
-            }
-        });
         Self {
-            periods: Periods::new(options.mode),
+            periods: PeriodReader::new(options.mode, options.depth, live),
             file: (!live).then_some(0),
-            work: Some(work),
-            done,
-            thread: Some(thread),
-            waiting: 0,
         }
     }
+}
 
-    fn hand_over(&mut self, periods: Vec<Period>) {
-        for period in periods {
-            if self.work.as_ref().is_some_and(|w| w.send(period).is_ok()) {
-                self.waiting += 1;
-            }
-        }
+fn print(read: ReadPeriod, out: &mut dyn Write) -> Result<(), String> {
+    let time = utc(read.start_ms);
+    // Only the time of day, and for a file the time from its start.
+    let time = &time[11..19];
+    let Some(found) = read.found else {
+        writeln!(
+            out,
+            "{time}\tleft out, this computer is too slow. Try --depth fast"
+        )
+        .map_err(io_err)?;
+        return out.flush().map_err(io_err);
+    };
+    for decode in found {
+        writeln!(
+            out,
+            "{time}\t{:.0} dB\t{:+.1} s\t{:.0} Hz\t{}",
+            decode.snr_db, decode.dt_s, decode.freq_hz, decode.text
+        )
+        .map_err(io_err)?;
     }
-
-    fn print(&mut self, read: Read, out: &mut dyn Write) -> Result<(), String> {
-        self.waiting -= 1;
-        let time = utc(read.start_ms);
-        // Only the time of day, and for a file the time from its start.
-        let time = &time[11..19];
-        for decode in read.found {
-            writeln!(
-                out,
-                "{time}\t{:.0} dB\t{:+.1} s\t{:.0} Hz\t{}",
-                decode.snr_db, decode.dt_s, decode.freq_hz, decode.text
-            )
-            .map_err(io_err)?;
-        }
-        out.flush().map_err(io_err)
-    }
+    out.flush().map_err(io_err)
 }
 
 impl Listener for FtReader {
@@ -160,21 +123,18 @@ impl Listener for FtReader {
         out: &mut dyn Write,
     ) -> Result<(), String> {
         if let Some(heard) = &mut self.file {
-            let mut periods = Vec::new();
             for piece in samples.chunks(rate.hz() as usize / 10 + 1) {
                 *heard += piece.len() as u64;
                 let now = (*heard * 1_000).div_ceil(u64::from(rate.hz()));
-                periods.extend(self.periods.push(piece, rate, now as i64));
+                self.periods.push(piece, rate, now as i64);
             }
-            self.hand_over(periods);
         } else {
-            let periods = self.periods.push(samples, rate, now_ms());
-            self.hand_over(periods);
+            self.periods.push(samples, rate, now_ms());
         }
-        while let Ok(read) = self.done.try_recv() {
-            self.print(read, out)?;
-        }
-        Ok(())
+        self.periods
+            .take()
+            .into_iter()
+            .try_for_each(|r| print(r, out))
     }
 
     fn reset(&mut self, _out: &mut dyn Write) -> Result<(), String> {
@@ -183,21 +143,9 @@ impl Listener for FtReader {
     }
 
     fn finish(&mut self, out: &mut dyn Write) -> Result<(), String> {
-        while self.waiting > 0 {
-            let Ok(read) = self.done.recv() else {
-                return Err("reading a period failed".into());
-            };
-            self.print(read, out)?;
+        while let Some(read) = self.periods.wait() {
+            print(read, out)?;
         }
         Ok(())
-    }
-}
-
-impl Drop for FtReader {
-    fn drop(&mut self) {
-        self.work = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }

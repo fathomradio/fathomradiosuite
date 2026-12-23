@@ -18,11 +18,16 @@ export type Row = {
   open: boolean
   /** The frame as it came. */
   octets?: number[]
+  /** How much later than usual a message of a period started, in seconds. */
+  dtS?: number
 }
 
-export type Decodes = { signals: Signal[]; rows: Row[]; next: number }
+/** The last period that was read. */
+export type Period = { startMs: number; count: number; /** Null when too few were read to say. */ dtS: number | null }
 
-export const EMPTY: Decodes = { signals: [], rows: [], next: 1 }
+export type Decodes = { signals: Signal[]; rows: Row[]; next: number; period: Period | null }
+
+export const EMPTY: Decodes = { signals: [], rows: [], next: 1, period: null }
 
 const MAX_ROWS = 500
 /** A line this long ends at the next space, or anyway a little later. */
@@ -44,7 +49,11 @@ const close = (rows: Row[], signal?: number) =>
 export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
   switch (heard.type) {
     case "started":
-      return { ...state, signals: [], rows: close(state.rows) }
+      return { ...state, signals: [], rows: close(state.rows), period: null }
+    case "period":
+      return heard.left_out
+        ? note(state, heard.start_ms, "This period was left out, because this computer is too slow. Try a faster search in Settings")
+        : periodOf(state, heard)
     case "signal": {
       const signal = { id: heard.id, mode: heard.mode, centerHz: heard.center_hz, widthHz: heard.width_hz, snrDb: heard.snr_db }
       return { ...state, signals: [...state.signals.filter((s) => s.id !== heard.id), signal], rows: close(state.rows, heard.id) }
@@ -68,6 +77,26 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
       return state
   }
 }
+
+function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): Decodes {
+  const { mode, start_ms: atMs, width_hz: widthHz, messages } = heard
+  const middle = (hz: number) => hz + widthHz / 2
+  const late = messages.map((m) => m.dt_s).sort((a, b) => a - b)
+  const rows = messages.map((m, n): Row => ({
+    key: state.next + n, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false,
+  }))
+  return {
+    signals: messages.map((m) => ({ id: m.id, mode, centerHz: middle(m.freq_hz), widthHz, snrDb: m.snr_db })),
+    rows: [...state.rows, ...rows].slice(-MAX_ROWS),
+    next: state.next + rows.length,
+    period: { startMs: atMs, count: messages.length, dtS: late.length < 3 ? null : late[late.length >> 1]! },
+  }
+}
+
+/** Seconds the clock seems to be wrong by, once that costs messages. */
+export const clockOff = (period: Period | null) => (period?.dtS != null && Math.abs(period.dtS) >= 0.8 ? period.dtS : null)
+
+export const signed = (value: number, digits = 0) => (value < 0 ? "\u2212" : "+") + Math.abs(value).toFixed(digits)
 
 function say(state: Decodes, id: number, text: string, atMs: number): Decodes {
   const signal = state.signals.find((s) => s.id === id)
@@ -106,7 +135,7 @@ export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 
 /** One line to copy. */
 export function rowLine(row: Row): string {
-  const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
+  const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
   return [...about.filter(Boolean), row.text].join("  ")
 }
 

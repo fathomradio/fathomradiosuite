@@ -1,6 +1,6 @@
 // What the page keeps between visits, on this device only.
 
-import type { Order, Reading, Source } from "./api.ts"
+import type { Depth, Order, Reading, Source } from "./api.ts"
 
 export type Settings = {
   source: "device" | "stream" | "test"
@@ -10,6 +10,8 @@ export type Settings = {
   /** `find_psk`, `find_rtty`, or a catalog mode. */
   mode: string
   centerHz: number
+  /** How hard to look in FT8 and FT4. */
+  depth: Depth
   reverse: boolean
   running: boolean
   /** Null until the operator picks what feeds the radio. */
@@ -31,7 +33,7 @@ export type Settings = {
 }
 
 export const DEFAULTS: Settings = {
-  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, reverse: false, running: false,
+  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
@@ -46,7 +48,12 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ["qpsk31", "QPSK31"], ["qpsk63", "QPSK63"], ["qpsk125", "QPSK125"], ["qpsk250", "QPSK250"], ["qpsk500", "QPSK500"],
       ["rtty-45", "RTTY 45"], ["rtty-50", "RTTY 50"], ["rtty-75", "RTTY 75"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
+  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }] },
+]
+
+export const DEPTHS: { id: Depth; name: string }[] = [
+  { id: "fast", name: "Fast, for a slow computer" }, { id: "normal", name: "Normal" }, { id: "deep", name: "Deep, for the weakest FT8" },
 ]
 
 const KEY = "fathom.digital.settings"
@@ -76,6 +83,7 @@ export function parseSettings(raw: string | null): Settings {
     stream: addr("stream"),
     mode: MODES.some((f) => f.modes.some((m) => m.id === v.mode)) ? (v.mode as string) : DEFAULTS.mode,
     centerHz: typeof v.centerHz === "number" && v.centerHz >= 100 && v.centerHz <= 3900 ? v.centerHz : DEFAULTS.centerHz,
+    depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
     reverse: v.reverse === true,
     running: v.running === true,
     output: outputOf(v.output),
@@ -105,14 +113,18 @@ export function sourceOf(s: Settings): Source {
 
 export const isOne = (mode: string) => MODES[1]!.modes.some((m) => m.id === mode)
 
+export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
+
 export function readingOf(s: Settings): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
+  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth }
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
 
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
+  if (isPeriods(s.mode)) return `${s.mode.toUpperCase()} can only be received so far`
   if (!isOne(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"

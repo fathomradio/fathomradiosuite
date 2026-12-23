@@ -17,6 +17,7 @@ mod bind;
 pub mod compose;
 pub mod mail;
 mod messages;
+pub mod periods;
 pub mod receive;
 mod session;
 pub mod transmit;
