@@ -305,7 +305,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     })
   }
   const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
-  let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true }
+  let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true, gpsGrid: "FN31pr" }
   const decodeListeners = new Set<(rows: Decode[]) => void>()
   const busListeners = new Set<(view: BusView) => void>()
   const showBus = () => {

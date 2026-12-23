@@ -581,6 +581,12 @@ park list counts as missing, at a summit the summit list does.
 It only looks. It fetches nothing, changes nothing and sends nothing. The clock can
 only be compared when the station has a GPS receiver or an offset you entered.
 
+A station started with `--gps DEVICE --gps-grid` also says which grid square it is in.
+When that is not the one in your profile, FathomLogger asks: **Use FN32ab** puts it in
+the profile, so that new contacts are logged from there, and **Keep** leaves it. Your
+profile never changes by itself, and the square is sent to nobody until you use it.
+Then it goes with your contacts like any grid in the profile.
+
 ## Awards and scorecard
 
 **Awards** counts worked and confirmed entities, states, zones, grids, islands

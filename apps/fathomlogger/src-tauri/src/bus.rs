@@ -140,6 +140,10 @@ pub struct BusView {
     pub overhead: Vec<String>,
     /// The station's clock against its reference, when it has one (API 1.8).
     pub clock: Option<Clock>,
+    /// The grid square from the station's GPS receiver while it has a fix,
+    /// when the operator turned that on at the station (API 1.18). Offered for
+    /// the station profile and never put in by itself.
+    pub gps_grid: Option<String>,
 }
 
 /// How far the computer's clock is off.
@@ -610,6 +614,7 @@ impl Bus {
             self.vox = None;
             self.view.fills = false;
             self.view.decoders.clear();
+            self.view.gps_grid = None;
             self.cat_stale = false;
         }
     }
@@ -722,6 +727,10 @@ impl Bus {
                 if let Some(rig) = &mut self.view.rig {
                     rig.stale = self.cat_stale;
                 }
+            }
+            SuiteEvent::StationGrid { grid, fixed } => {
+                let shape = [2, 4, 6].contains(&grid.len()) && Grid::parse(grid).is_ok();
+                self.view.gps_grid = (*fixed && shape).then(|| grid.clone());
             }
             SuiteEvent::Diagnostics { report } => {
                 let mut peers: Vec<String> = report
@@ -1820,6 +1829,19 @@ mod tests {
         ));
         assert_eq!(bus.view().peers, ["fathomcw", "fathomdigital"]);
         assert_eq!(bus.view().clock, None);
+
+        // A GPS square is shown only while the receiver knows where it is.
+        let told = |grid: &str, fixed| SuiteEvent::StationGrid {
+            grid: grid.into(),
+            fixed,
+        };
+        assert!(bus.apply(&told("FN31pr", true), 0));
+        assert_eq!(bus.view().gps_grid.as_deref(), Some("FN31pr"));
+        assert!(!bus.apply(&told("FN31pr", true), 0), "nothing changed");
+        bus.apply(&told("FN31pr", false), 0);
+        assert_eq!(bus.view().gps_grid, None);
+        bus.apply(&told("here", true), 0);
+        assert_eq!(bus.view().gps_grid, None);
 
         // The clock is shown to a tenth of a second.
         let mut timed = report(&[]);

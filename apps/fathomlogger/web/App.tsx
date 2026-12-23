@@ -147,7 +147,7 @@ import { PlannedParks } from "./PlannedParks.tsx"
 import { ReadyPanel } from "./ReadyPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
@@ -398,6 +398,9 @@ export function App({ backend }: { backend: Backend }) {
     setLayoutNow(next)
   }, [spotFeed])
   const ownGrid = info?.profile?.grid
+  /** Squares as `FN31` the operator chose not to use this time. */
+  const [gridKept, setGridKept] = useState<string | null>(null)
+  const moved = info?.profile ? newGrid(bus.gpsGrid, ownGrid) : null
   const home = useMemo(() => (ownGrid ? parseLocator(ownGrid)?.center ?? null : null), [ownGrid])
   // The list holds still while the operator points at it, when they asked for that.
   const [pointing, setPointing] = useState(false)
@@ -1720,6 +1723,17 @@ export function App({ backend }: { backend: Backend }) {
               }}>Post a spot for {parkSpot.reference}…</Button>
             )}
           </p>
+          {moved && moved.slice(0, 4) !== gridKept && (
+            <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+              <span>GPS says you are in <span className="font-mono">{moved}</span>. {ownGrid ? <>New contacts are logged from <span className="font-mono">{ownGrid}</span>.</> : "Your station profile has no grid."}</span>
+              <Button size="sm" onClick={() => {
+                backend.saveProfile({ ...profileFields(info!.profile), grid: moved })
+                  .then((saved) => { setInfo(saved); setStatus(`New contacts are logged from ${moved}.`) })
+                  .catch((error) => setStatus(error instanceof Error ? error.message : String(error)))
+              }}>Use {moved}</Button>
+              <Button size="sm" variant="outline" onClick={() => setGridKept(moved.slice(0, 4))}>{ownGrid ? `Keep ${ownGrid}` : "Not now"}</Button>
+            </p>
+          )}
           {waitingSpots.length > 0 && (
             <ul aria-label="Spots waiting for a cluster" className="mt-1 space-y-1 text-sm">
               {waitingSpots.map((s) => (
@@ -2279,7 +2293,7 @@ export function App({ backend }: { backend: Backend }) {
               ))}
             </div>
             <h3 className="mb-2 text-sm font-medium">Station</h3>
-            <ProfileForm backend={backend} profile={info?.profile ?? null} onSaved={setInfo} />
+            <ProfileForm backend={backend} profile={info?.profile ?? null} gps={bus.gpsGrid ?? null} onSaved={setInfo} />
             <h3 className="mb-2 text-sm font-medium">Radio</h3>
             <p className="mb-6 text-sm text-muted">
               {!bus.connected
@@ -3996,10 +4010,13 @@ function OtherCalls({ name, about, secret, calls, onAdd, onDrop }: { name: strin
 function ProfileForm({
   backend,
   profile,
+  gps,
   onSaved,
 }: {
   backend: Backend
   profile: Profile | null
+  /** The square the station's GPS receiver is in. */
+  gps: string | null
   onSaved: (info: Info) => void
 }) {
   const [edit, setEdit] = useState<ProfileEdit>(() => profileFields(profile))
@@ -4041,6 +4058,11 @@ function ProfileForm({
         {field("antenna", "Antenna")}
         {field("rig", "Rig")}
       </div>
+      {gps && gps !== edit.grid && (
+        <p className="text-xs text-muted">GPS says {gps}.{" "}
+          <Button size="sm" type="button" variant="ghost" onClick={() => setEdit({ ...edit, grid: gps })}>Fill in</Button>
+        </p>
+      )}
       <fieldset className="flex flex-wrap items-center gap-3 text-sm">
         <legend className="mb-1 text-xs text-muted">Operating from</legend>
         {(

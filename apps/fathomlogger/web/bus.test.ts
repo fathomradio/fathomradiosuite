@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -58,4 +58,14 @@ test("a contact from another app opens once, however often the view repeats it",
   assert.deepEqual(newDrafts([one], seen), [one])
   assert.deepEqual(newDrafts([one], seen), [])
   assert.deepEqual(newDrafts([one, { id: "fathomcw/2", spot }], seen).map((d) => d.id), ["fathomcw/2"])
+})
+
+test("a GPS square is offered only when the profile has another one or none", () => {
+  assert.equal(newGrid("FN32ab", "FN31"), "FN32ab")
+  assert.equal(newGrid("FN31pr", "FN31"), null, "the same place, told more exactly")
+  assert.equal(newGrid("FN31pr", "fn31PR"), null)
+  assert.equal(newGrid("FN31pr", "FN31pr21"), null)
+  assert.equal(newGrid("FN31pr", "FN31ab"), "FN31pr")
+  assert.equal(newGrid("FN31pr", " "), "FN31pr")
+  assert.equal(newGrid(null, "FN31"), null)
 })

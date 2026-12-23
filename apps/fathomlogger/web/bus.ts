@@ -128,6 +128,15 @@ export type BusView = {
   overhead?: string[]
   /** The station's clock against its reference, to a tenth of a second. */
   clock?: { source: "gps" | "manual" | "system"; offsetMs: number | null; stale: boolean } | null
+  /** Where the station's GPS receiver is, while it has a fix. */
+  gpsGrid?: string | null
+}
+
+/** The GPS square, when the profile's grid is another one or empty. */
+export function newGrid(gps: string | null | undefined, profile: string | null | undefined): string | null {
+  if (!gps) return null
+  const [a, b] = [gps.toUpperCase(), (profile ?? "").trim().toUpperCase()]
+  return b && (a.startsWith(b) || b.startsWith(a)) ? null : gps
 }
 
 /** What the voice sender does. `sending` names the message on the air. */
