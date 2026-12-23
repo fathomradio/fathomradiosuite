@@ -186,6 +186,10 @@ A contact needs an operator. The program writes the usual answer when you click 
 
 In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. Click the waterfall to choose where you send. Your callsign and grid come from **Messages**. The window warns when signals start late or early enough to suggest a wrong clock.
 
+When you cannot set the clock, press **follow the signals** in that warning, or move the periods with the arrows beside the period bar. This counts for receiving and for the period you send in. It does not change the system clock, and it ends when the receiver is retuned or the window closes. Under the bar, a line says whether the place you send at was clear in the last even and odd periods.
+
+**Lock** keeps clicks on the waterfall from moving that place. **Pin** beside a line of text shows only that signal while the others are still read.
+
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
 ### Live text and sending

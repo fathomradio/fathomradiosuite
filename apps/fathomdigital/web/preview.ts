@@ -102,10 +102,10 @@ export function preview(): Backend {
         }
         if (reading.kind === "periods") {
           const length = reading.mode === "ft8" ? 15000 : 7500
-          const before = Math.floor(Date.now() / length) - 1
+          const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.1 * n }))
+            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000 }))
             id += messages.length
             hear({ type: "period", mode: reading.mode, start_ms: before * length, width_hz: reading.mode === "ft8" ? 50 : 83, messages, left_out: false })
           }

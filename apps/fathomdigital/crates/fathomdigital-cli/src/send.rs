@@ -177,6 +177,7 @@ fn send_period(
         mode: mode.id().into(),
         center_hz: Some(ft.base_hz + mode.width_hz() / 2.0),
         turn,
+        clock_ms: 0,
         reverse: false,
         output: match options.output.as_str() {
             "none" => compose::Output::None,

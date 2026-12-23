@@ -60,13 +60,17 @@ function cpu(canvas: HTMLCanvasElement): Body | null {
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line): void }
 
-export function Waterfall({ feed, palette, topHz, signals, chosen, passband, onSignal, onPlace, onHover }: {
+export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
   feed: RefObject<Feed | null>
   palette: Palette
   topHz: number
   signals: Signal[]
   /** The signal the operator points at or picked. */
   chosen: number | null
+  /** The signal whose text alone is shown. */
+  pinned: number | null
+  /** A click moves nothing. */
+  locked: boolean
   /** Where the one signal being read is. */
   passband: { lowHz: number; highHz: number } | null
   onSignal: (signal: Signal) => void
@@ -76,6 +80,7 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, passband, onS
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
+  const [at, setAt] = useState<number | null>(null)
   const kept = useRef<Line[]>([])
   const look = useRef({ palette, topHz })
   const again = useRef(() => {})
@@ -142,16 +147,23 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, passband, onS
         {ticks(topHz, width || 900).map((hz) => (
           <span key={hz} className="absolute top-1 -translate-x-1/2" style={{ left: x(hz) }}>{hz}</span>
         ))}
+        {at !== null && <span className="absolute inset-y-0 -translate-x-1/2 bg-panel px-1 pt-1 text-ink" style={{ left: `clamp(3ch, ${x(at)}, calc(100% - 3ch))` }}>{at}</span>}
       </div>
       <div
         ref={box}
-        className="relative min-h-0 flex-1 cursor-crosshair overflow-hidden"
+        className={`relative min-h-0 flex-1 overflow-hidden ${locked ? "cursor-default" : "cursor-crosshair"}`}
+        onPointerMove={(e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          setAt(Math.round(((e.clientX - box.left) / box.width) * topHz))
+        }}
+        onPointerLeave={() => setAt(null)}
         onClick={(e) => {
-          const at = e.currentTarget.getBoundingClientRect()
-          onPlace(Math.round(((e.clientX - at.left) / at.width) * topHz))
+          const box = e.currentTarget.getBoundingClientRect()
+          if (!locked) onPlace(Math.round(((e.clientX - box.left) / box.width) * topHz))
         }}
       >
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+        {at !== null && <div className="pointer-events-none absolute inset-y-0 border-l border-white/50" style={{ left: x(at) }} />}
         {passband && (
           <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/30" style={{ left: x(passband.lowHz), width: x(passband.highHz - passband.lowHz) }} />
         )}
@@ -160,8 +172,8 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, passband, onS
             key={s.id}
             type="button"
             aria-label={`${s.mode} at ${Math.round(s.centerHz)} hertz`}
-            aria-pressed={chosen === s.id}
-            className={`absolute top-0 h-5 min-w-2 -translate-x-1/2 border-x border-t-4 border-foam ${chosen === s.id ? "bg-foam/40" : ""}`}
+            aria-pressed={pinned === s.id}
+            className={`absolute top-0 h-5 min-w-2 -translate-x-1/2 border-x border-t-4 border-foam ${chosen === s.id || pinned === s.id ? "bg-foam/40" : ""}`}
             style={{ left: x(s.centerHz), width: x(s.widthHz) }}
             onPointerEnter={() => onHover(s.id)}
             onPointerLeave={() => onHover(null)}

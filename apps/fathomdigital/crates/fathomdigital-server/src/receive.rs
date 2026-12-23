@@ -44,6 +44,10 @@ const SILENT_DB: f32 = -100.0;
 /// Noise floor to draw with until one has been measured.
 const FIRST_FLOOR_DB: f32 = -70.0;
 
+/// Farthest that the periods can be moved from this computer's clock. More is
+/// a clock to set, not to work around.
+pub const MAX_CLOCK_MS: i64 = 7_000;
+
 /// Where the audio comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -79,6 +83,9 @@ pub enum Reading {
         mode: String,
         /// `fast`, `normal` or `deep`.
         depth: String,
+        /// What to add to this computer's clock to get UTC.
+        #[serde(default)]
+        clock_ms: i64,
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
@@ -204,7 +211,8 @@ enum Reader {
     Rtty(Box<RttyFinder>),
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver),
-    Periods(FtMode, PeriodReader),
+    /// The mode, and what to add to this computer's clock.
+    Periods(FtMode, i64, PeriodReader),
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
 }
@@ -313,8 +321,8 @@ impl Ear {
                 pocsag.push(samples, rate, &mut pages)?;
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
-            Reader::Periods(mode, periods) => {
-                periods.push(samples, rate, at_ms);
+            Reader::Periods(mode, clock_ms, periods) => {
+                periods.push(samples, rate, at_ms + *clock_ms);
                 for read in periods.take() {
                     let first = self.messages;
                     let left_out = read.found.is_none();
@@ -359,7 +367,7 @@ impl Ear {
             }
             Reader::One(decoder) => decoder.reset(),
             Reader::Packet(audio, _) => audio.reset(),
-            Reader::Periods(_, periods) => periods.reset(),
+            Reader::Periods(_, _, periods) => periods.reset(),
             Reader::Navtex(navtex) => {
                 let mut messages = Vec::new();
                 navtex.reset(at_ms, &mut messages);
@@ -486,10 +494,17 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
                 packet::Receiver::new(),
             )
         }
-        Reading::Periods { mode, depth } => {
+        Reading::Periods {
+            mode,
+            depth,
+            clock_ms,
+        } => {
             let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
-            Reader::Periods(ft, PeriodReader::new(ft, depth, true))
+            if clock_ms.abs() > MAX_CLOCK_MS {
+                return Err("the clock is too far off. Set it in the system".into());
+            }
+            Reader::Periods(ft, *clock_ms, PeriodReader::new(ft, depth, true))
         }
         Reading::Broadcast {
             mode,
@@ -839,7 +854,7 @@ impl Run {
             }
             // Periods have to lie on the clock.
             let wanted = match &ear.reader {
-                Reader::Periods(mode, _) => Some(*mode),
+                Reader::Periods(mode, ..) => Some(*mode),
                 _ => None,
             };
             if periods.as_ref().map(|p| p.0) != wanted {
@@ -1175,24 +1190,27 @@ mod tests {
 
     #[test]
     fn each_period_comes_with_its_messages() {
-        for mode in FtMode::ALL {
+        // The second time by a clock that is 1.4 s fast.
+        for (mode, clock_ms) in [(FtMode::ALL[0], 0), (FtMode::ALL[1], -1_400)] {
             let rate = SampleRate::HZ_12K;
             let audio = test_periods(mode, rate).unwrap();
-            let reading = Reading::Periods {
+            let reading = |clock_ms| Reading::Periods {
                 mode: mode.id().into(),
                 depth: "normal".into(),
+                clock_ms,
             };
-            let mut ear = Ear::new(&reading).unwrap();
+            assert!(Ear::new(&reading(60_000)).is_err());
+            let mut ear = Ear::new(&reading(clock_ms)).unwrap();
             let noon = 20_000 * 86_400_000 + 43_200_000;
             for (n, block) in audio.chunks(600).enumerate() {
-                ear.push_at(block, rate, noon + (n as i64 + 1) * 50)
+                ear.push_at(block, rate, noon - clock_ms + (n as i64 + 1) * 50)
                     .unwrap();
             }
             let mut periods = Vec::new();
             let asked = Instant::now();
             while periods.len() < 2 && asked.elapsed() < Duration::from_secs(60) {
                 thread::sleep(POLL);
-                let end = noon + 2 * i64::from(mode.period_ms());
+                let end = noon - clock_ms + 2 * i64::from(mode.period_ms());
                 ear.push_at(&[], rate, end).unwrap();
                 let news = ear.take().into_iter();
                 periods.extend(news.filter(|h| matches!(h, Heard::Period { .. })));

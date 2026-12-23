@@ -9,7 +9,7 @@ export type Reading =
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
   | { kind: "pages" }
-  | { kind: "periods"; mode: string; depth: Depth }
+  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
 export type Depth = "fast" | "normal" | "deep"
@@ -67,6 +67,8 @@ export type Order = {
   reverse: boolean
   /** The period of an FT8 or FT4 message. */
   turn: Turn
+  /** What to add to this computer's clock for the periods. */
+  clock_ms: number
   output: { kind: "default" } | { kind: "device"; name: string }
   rigctld: string | null
   max_tx_s: number

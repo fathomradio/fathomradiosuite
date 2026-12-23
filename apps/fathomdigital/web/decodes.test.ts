@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Heard } from "./api.ts"
-import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, type Decodes } from "./decodes.ts"
+import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, slotsAt, slotsText, withoutOld, type Decodes } from "./decodes.ts"
 
 const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, mode: "psk31", center_hz, width_hz: 62, snr_db: 9.6, reversed: false })
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
@@ -82,4 +82,29 @@ test("a page is one row with its pager", () => {
   const s = all([{ type: "page", title: "1000 | function 0 | 1200 baud", text: "0123", at_ms: 0 }, { type: "page", title: "8 | function 1 | 512 baud | no message", text: "", at_ms: 1000 }])
   assert.deepEqual(s.rows.map((r) => [r.mode, r.open, r.text]), [["pocsag", false, "0123"], ["pocsag", false, ""]])
   assert.equal(rowLine(s.rows[0]!), "00:00:00  pocsag  1000 | function 0 | 1200 baud\n0123")
+})
+
+test("the place to send is judged by the last even and odd period", () => {
+  const period = (n: number, hz: number[]): Heard => ({
+    type: "period", mode: "ft8", start_ms: n * 15000, width_hz: 50, left_out: false,
+    messages: hz.map((freq_hz, k) => ({ id: 10 * n + k, text: "CQ K1ABC FN31", snr_db: -12, dt_s: 0, freq_hz })),
+  })
+  const at = (s: Decodes, lowHz = 1000) => slotsAt(s, 15000, lowHz, lowHz + 50)
+  assert.deepEqual(at(EMPTY), { even: null, odd: null })
+  assert.equal(slotsText(at(EMPTY)), "")
+  const one = all([period(2, [1040])])
+  assert.deepEqual(at(one), { even: true, odd: null })
+  assert.equal(slotsText(at(one)), "Even periods in use, odd not heard yet")
+  const two = all([period(3, [1100])], one)
+  assert.deepEqual([at(two), at(two, 1060), at(two, 500)], [{ even: true, odd: false }, { even: true, odd: true }, { even: false, odd: false }])
+  assert.equal(slotsText(at(two, 500)), "Clear in even and odd periods")
+  // An older use does not count, and a period that was missed says nothing.
+  assert.deepEqual(at(all([period(4, [])], two)), { even: false, odd: false })
+  assert.deepEqual(at(all([period(5, [])], one)), { even: null, odd: false })
+  assert.equal(withoutOld(all([period(4, [900])], two), 15000).rows.length, 2)
+})
+
+test("old text goes and what still talks stays", () => {
+  const s = all([signal(1, 820), text(1, "CQ\r\nDE"), signal(2, 1240), text(2, "73\r\n"), { type: "lost", id: 2 }, { type: "gap", samples: 1 }])
+  assert.deepEqual(withoutOld(s, null).rows.map((r) => r.text), ["CQ", "DE"])
 })

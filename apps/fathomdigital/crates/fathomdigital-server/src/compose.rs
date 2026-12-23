@@ -21,7 +21,7 @@ pub use fathomdigital_rig::default_addr as station_addr;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
-use crate::receive::{now_ms, Keyboard};
+use crate::receive::{now_ms, Keyboard, MAX_CLOCK_MS};
 use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
 use crate::turn::{self, Turn};
 
@@ -53,6 +53,9 @@ pub struct Order {
     /// The period of an FT8 or FT4 message.
     #[serde(default)]
     pub turn: Turn,
+    /// What to add to this computer's clock to get UTC, for those periods.
+    #[serde(default)]
+    pub clock_ms: i64,
     #[serde(default)]
     pub reverse: bool,
     pub output: Output,
@@ -67,6 +70,7 @@ pub struct Order {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Sending {
     /// The message is ready and waits for its period. Nothing is keyed.
+    /// `starts_ms` is by this computer's clock.
     Waiting { text: String, starts_ms: i64 },
     /// The transmitter was granted and is about to be keyed.
     Started {
@@ -153,28 +157,32 @@ pub fn send(
     if stop.load(Ordering::SeqCst) {
         return Ok(Outcome::Stopped);
     }
+    if order.clock_ms.abs() > MAX_CLOCK_MS {
+        return Err("the clock is too far off. Set it in the system".into());
+    }
+    let utc_ms = || now_ms() + order.clock_ms;
     let lead_ms = timing.lead.as_millis() as i64;
     let period: Option<(FtMode, i64)> = ft_mode(&order.mode).map(|mode| {
-        let start = turn::next(mode, order.turn, now_ms() + lead_ms);
+        let start = turn::next(mode, order.turn, utc_ms() + lead_ms);
         (mode, start)
     });
     if let Some((_, start)) = period {
         news(Sending::Waiting {
             text: order.text.clone(),
-            starts_ms: start,
+            starts_ms: start - order.clock_ms,
         });
         let ask = start - lead_ms - ASK_AHEAD.as_millis() as i64;
-        if !turn::wait(ask, &now_ms, stop) {
+        if !turn::wait(ask, &utc_ms, stop) {
             return Ok(Outcome::Stopped);
         }
     }
     let switch = transmit_switch(station, order.rigctld, keyed + ASK_AHEAD + MARGIN)
         .map_err(|e| e.to_string())?;
     if let Some((mode, start)) = period {
-        if !turn::wait(start - lead_ms, &now_ms, stop) {
+        if !turn::wait(start - lead_ms, &utc_ms, stop) {
             return Ok(Outcome::Stopped);
         }
-        let first = now_ms() + lead_ms;
+        let first = utc_ms() + lead_ms;
         samples = turn::from_now(&samples, playback.rate(), mode, start, first)?;
     }
     news(Sending::Started {
@@ -345,11 +353,14 @@ mod tests {
     fn what_cannot_be_sent_never_keys() {
         let (open, fake) = station(false);
         let long = order(&"N0CALL ".repeat(60));
+        let mut off = ft4("CQ K1ABC FN31");
+        off.clock_ms = 60_000;
         let mut unknown = order("K");
         unknown.mode = "packet-1200".into();
         for (order, expected) in [
             (long, "the limit is 30 s"),
             (order(" \n"), "nothing to send"),
+            (off, "clock is too far off"),
             (unknown, "not one of the keyboard modes"),
         ] {
             let (_sender, news) = ask(order, &open);
@@ -382,12 +393,21 @@ mod tests {
 
     #[test]
     fn a_message_waits_for_its_period_and_keys_once() {
+        for clock_ms in [0, -1_300] {
+            keys_once(clock_ms);
+        }
+    }
+
+    /// `clock_ms` is what this computer's clock lacks.
+    fn keys_once(clock_ms: i64) {
         let (station, fake) = station(false);
-        let (_sender, news) = ask(ft4("K1ABC K1ABD RR73"), &station);
+        let mut order = ft4("K1ABC K1ABD RR73");
+        order.clock_ms = clock_ms;
+        let (_sender, news) = ask(order, &station);
         let Sending::Waiting { starts_ms, .. } = next(&news) else {
             panic!("not waiting");
         };
-        assert_eq!(starts_ms % 7_500, 500);
+        assert_eq!((starts_ms + clock_ms) % 7_500, 500);
         let Sending::Started { seconds, .. } = next(&news) else {
             panic!("not started");
         };

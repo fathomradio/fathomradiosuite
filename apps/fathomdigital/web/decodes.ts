@@ -29,9 +29,9 @@ export type Row = {
 /** The last period that was read. */
 export type Period = { startMs: number; count: number; /** Null when too few were read to say. */ dtS: number | null }
 
-export type Decodes = { signals: Signal[]; rows: Row[]; next: number; period: Period | null }
+export type Decodes = { signals: Signal[]; rows: Row[]; next: number; period: Period | null; /** Starts of the last periods that were read. */ heard: number[] }
 
-export const EMPTY: Decodes = { signals: [], rows: [], next: 1, period: null }
+export const EMPTY: Decodes = { signals: [], rows: [], next: 1, period: null, heard: [] }
 
 const MAX_ROWS = 500
 /** A line this long ends at the next space, or anyway a little later. */
@@ -53,7 +53,7 @@ const close = (rows: Row[], signal?: number) =>
 export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
   switch (heard.type) {
     case "started":
-      return { ...state, signals: [], rows: close(state.rows), period: null }
+      return { ...state, signals: [], rows: close(state.rows), period: null, heard: [] }
     case "period":
       return heard.left_out
         ? note(state, heard.start_ms, "This period was left out, because this computer is too slow. Try a faster search in Settings")
@@ -108,8 +108,38 @@ function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): De
     signals: messages.map((m) => ({ id: m.id, mode, centerHz: middle(m.freq_hz), widthHz, snrDb: m.snr_db })),
     rows: [...state.rows, ...rows].slice(-MAX_ROWS),
     next: state.next + rows.length,
+    heard: [...state.heard, atMs].slice(-2),
     period: { startMs: atMs, count: messages.length, dtS: late.length < 3 ? null : late[late.length >> 1]! },
   }
+}
+
+/** Rows of signals that are gone, and of periods before the last two, taken away. Open lines and notes of signals still here stay. */
+export function withoutOld(state: Decodes, periodMs: number | null): Decodes {
+  const here = new Set(state.signals.map((s) => s.id))
+  const since = periodMs === null ? null : (state.period?.startMs ?? 0) - periodMs
+  return { ...state, rows: state.rows.filter((r) => r.open || (since === null ? r.signal !== null && here.has(r.signal) : r.atMs >= since)) }
+}
+
+/** Whether `lowHz` to `highHz` was used in the last even and odd period that was read. Null when none was. */
+export function slotsAt(state: Decodes, periodMs: number, lowHz: number, highHz: number): { even: boolean | null; odd: boolean | null } {
+  const last = state.period?.startMs
+  const used = (odd: boolean) => {
+    if (last === undefined) return null
+    const start = (last / periodMs) % 2 === (odd ? 1 : 0) ? last : last - periodMs
+    if (start < last && !state.heard.includes(start)) return null
+    const width = highHz - lowHz
+    return state.rows.some((r) => r.kind === "text" && r.dtS !== undefined && r.atMs === start && r.hz! < highHz && r.hz! + width > lowHz)
+  }
+  return { even: used(false), odd: used(true) }
+}
+
+/** What `slotsAt` found, in words. */
+export function slotsText({ even, odd }: { even: boolean | null; odd: boolean | null }): string {
+  if (even === null && odd === null) return ""
+  if (even === false && odd === false) return "Clear in even and odd periods"
+  if (even && odd) return "In use in even and odd periods"
+  const word = (used: boolean | null) => (used === null ? "not heard yet" : used ? "in use" : "clear")
+  return `Even periods ${word(even)}, odd ${word(odd)}`
 }
 
 /** Seconds the clock seems to be wrong by, once that costs messages. */

@@ -24,6 +24,8 @@ export type Settings = {
   theme: string
   palette: string
   topHz: number
+  /** Clicks on the waterfall do not move the chosen place. */
+  locked: boolean
   modem: string
   /** Stay connected to the modem for files. */
   files: boolean
@@ -37,7 +39,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, modem: "127.0.0.1:8303", files: false,
+  theme: "system", palette: "ocean", topHz: 3000, locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
 }
 
@@ -97,6 +99,7 @@ export function parseSettings(raw: string | null): Settings {
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
     topHz: v.topHz === 4000 ? 4000 : 3000,
+    locked: v.locked === true,
     modem: addr("modem"),
     files: v.files === true,
     tnc: addr("tnc"),
@@ -132,9 +135,21 @@ export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { 
 /** The periods the station does not send in that was heard at `atMs`. */
 export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs / PERIOD[mode]!.ms) % 2 ? "even" : "odd")
 
-export function readingOf(s: Settings): Reading {
+/** Farthest that the periods can be moved from this computer's clock, in milliseconds. */
+export const MAX_CLOCK_MS = 7000
+
+/** Even or odd, and how much of the period has passed. `clockMs` is what this computer's clock lacks. */
+export function periodAt(mode: string, now: number, clockMs: number): { turn: "even" | "odd"; part: number; secondsLeft: number } {
+  const { ms } = PERIOD[mode]!
+  const number = Math.floor((now + clockMs) / ms)
+  const into = now + clockMs - number * ms
+  return { turn: number % 2 ? "odd" : "even", part: into / ms, secondsLeft: Math.ceil((ms - into) / 1000) }
+}
+
+/** `clockMs` is not kept: a clock is set sooner or later. */
+export function readingOf(s: Settings, clockMs = 0): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
-  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth }
+  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
@@ -151,7 +166,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   return text.trim() ? null : "Nothing to send"
 }
 
-export const orderOf = (s: Settings, text: string): Order | null =>
+export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output
     ? null
-    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, turn: s.turn, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
+    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }

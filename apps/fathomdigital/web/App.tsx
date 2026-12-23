@@ -5,24 +5,25 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "
 
 import type { Backend, Depth, Device, Mail, Order, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
-import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, signed, utcTime, type Decodes, type Row, type Signal } from "./decodes.ts"
+import { clockOff, EMPTY, hear, isCq, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 
-const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "sent"; order: Order; text: string }) => {
+const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
+  if (act.type === "old") return withoutOld(state, act.periodMs)
   if (act.type !== "sent") return hear(state, act)
   const { mode, center_hz } = act.order
   const period = PERIOD[mode]
   // Listed like the messages around it: the start of its period, and its lowest tone.
   return period
-    ? sent(state, Math.floor(Date.now() / period.ms) * period.ms, center_hz - period.widthHz / 2, mode, act.text)
+    ? sent(state, Math.floor((Date.now() + act.order.clock_ms) / period.ms) * period.ms, center_hz - period.widthHz / 2, mode, act.text)
     : sent(state, Date.now(), center_hz, mode, act.text)
 }
 
@@ -37,6 +38,9 @@ export function App({ backend }: { backend: Backend }) {
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
   const [open, setOpen] = useState<"files" | "mail" | "settings" | null>(null)
   const [hover, setHover] = useState<number | null>(null)
+  const [pinned, setPinned] = useState<number | null>(null)
+  /** What this computer's clock lacks, by the signals. */
+  const [clockMs, setClockMs] = useState(0)
   const feed = useRef<Feed | null>(null)
   const [progress, setProgress] = useState<Progress>(null)
   const ordered = useRef<Order | null>(null)
@@ -71,6 +75,8 @@ export function App({ backend }: { backend: Backend }) {
           setLevel(null)
           if (heard.why) setProblem(heard.why)
         }
+        // Another band may bring stations whose clocks are right.
+        if (heard.type === "retuned") setClockMs(0)
         dispatch(heard)
       }),
       backend.onMail((view) => !gone && setMail(view)),
@@ -101,7 +107,7 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend])
 
   const source = JSON.stringify(sourceOf(settings))
-  const reading = JSON.stringify(readingOf(settings))
+  const reading = JSON.stringify(readingOf(settings, clockMs))
   const wanted = useRef(reading)
   useEffect(() => {
     if (!ready || !settings.running) return
@@ -140,6 +146,11 @@ export function App({ backend }: { backend: Backend }) {
     setHover(null)
     if (!one && !periods) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
   }
+  // A signal that is gone takes its pin along, so new ones are not hidden.
+  useEffect(() => {
+    if (pinned !== null && !decodes.signals.some((s) => s.id === pinned)) setPinned(null)
+  }, [pinned, decodes.signals])
+  const moveClock = (ms: number) => setClockMs(Math.round(Math.max(-MAX_CLOCK_MS, Math.min(MAX_CLOCK_MS, ms))))
   // The answer to a message, in the other station's silent periods.
   const [draft, setDraft] = useState<{ to: string; text: string } | null>(null)
   const answer = async (row: Row | null) => {
@@ -193,6 +204,9 @@ export function App({ backend }: { backend: Backend }) {
             Hz
           </label>
         )}
+        <label className="flex items-center gap-1 text-sm text-muted" title="Clicks on the waterfall do not move the chosen place or mode">
+          <input type="checkbox" checked={settings.locked} onChange={(e) => change({ locked: e.target.checked })} />Lock
+        </label>
         <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
           {settings.running ? "Stop listening" : "Listen"}
         </Button>
@@ -219,13 +233,13 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
-          feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} passband={passband}
-          onHover={setHover} onSignal={pick} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+          feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+          onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
+        <DecodeColumn decodes={decodes} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
       </main>
       <Composer
-        backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text)}
+        backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text, clockMs)}
         periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />
@@ -248,8 +262,17 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
+function DecodeColumn({ decodes, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
   decodes: Decodes
+  mode: string
+  clockMs: number
+  onClock: (ms: number) => void
+  passband: { lowHz: number; highHz: number } | null
+  /** Only this signal's text is shown. */
+  pinned: number | null
+  onPin: (id: number | null) => void
+  /** Take away what is no longer on the waterfall. */
+  onOld: () => void
   /** The mode is read a period at a time. */
   periods: boolean
   /** Only one signal is being read. */
@@ -265,14 +288,16 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear, 
   const [said, setSaid] = useState("")
   const { period } = decodes
   const off = clockOff(period)
+  const shown = pinned === null ? decodes.rows : decodes.rows.filter((r) => r.signal === pinned || r.signal === null)
+  const slots = periods && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
   const count = periods ? period?.count ?? 0 : decodes.signals.length
   const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
     if (follow.current) list.current?.scrollTo({ top: list.current.scrollHeight })
-  }, [decodes.rows])
+  }, [decodes.rows, pinned])
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(decodes.rows.map(rowLine).join("\n"))
+      await navigator.clipboard.writeText(shown.map(rowLine).join("\n"))
       setSaid("Copied")
     } catch {
       setSaid("Could not copy")
@@ -284,11 +309,21 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear, 
         <span className="mr-auto">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
+        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear old</Button>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
       {periods && off !== null && (
         <p role="status" className="border-b border-line px-2 py-1 text-xs text-amber">
-          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. Check this computer's clock.
+          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. Set this computer's clock, or
+          {" "}<button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>follow the signals</button>.
+        </p>
+      )}
+      {periods && <PeriodBar mode={mode} clockMs={clockMs} onClock={onClock} />}
+      {slots && <p className="border-b border-line px-2 py-1 text-xs text-muted" title="At the place where you send, by the last two periods">{slots}</p>}
+      {pinned !== null && (
+        <p className="flex items-center justify-between border-b border-line px-2 text-xs text-muted">
+          Only the signal at {Math.round(decodes.signals.find((s) => s.id === pinned)?.centerHz ?? 0)} Hz
+          <Button size="sm" variant="ghost" className="h-6" onClick={() => onPin(null)}>Show all</Button>
         </p>
       )}
       {periods && (
@@ -307,18 +342,41 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear, 
         }}
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
-        {decodes.rows.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== decodes.rows[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onAnswer={onAnswer} />
+        {shown.map((row, n) => (
+          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} />
         ))}
       </ol>
     </section>
   )
 }
 
+/** Which period runs, how far it is, and the correction of the clock. */
+function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; onClock: (ms: number) => void }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const { turn, part, secondsLeft } = periodAt(mode, now, clockMs)
+  return (
+    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-2 text-xs text-muted">
+      <span className="w-9">{turn === "even" ? "Even" : "Odd"}</span>
+      <progress aria-label="Period" className="h-1.5 min-w-0 flex-1 accent-foam" max={1} value={part} />
+      <span className="w-[4ch] text-right font-mono">{secondsLeft} s</span>
+      <span role="group" aria-label="Clock for the periods" title="Added to this computer's clock for the periods. The clock itself is not set." className={cn("flex items-center", clockMs !== 0 && "text-amber")}>
+        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Periods earlier" onClick={() => onClock(clockMs + 100)}>◂</Button>
+        <span className="w-[7ch] whitespace-nowrap text-center font-mono">{signed(clockMs / 1000, 1)} s</span>
+        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Periods later" onClick={() => onClock(clockMs - 100)}>▸</Button>
+        {clockMs !== 0 && <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => onClock(0)}>Normal</Button>}
+      </span>
+    </div>
+  )
+}
+
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ row, first, signal, marked, onHover, onPick, onAnswer }: { row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ row, first, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
   if (isPeriods(row.mode)) {
@@ -351,7 +409,12 @@ function DecodeRow({ row, first, signal, marked, onHover, onPick, onAnswer }: { 
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
         <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>
         {row.title && !row.open && <button type="button" className="ml-auto shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(rowLine(row)).catch(() => {})}>Copy</button>}
-        {signal && row.hz !== null && <button type="button" className="ml-auto font-sans hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>}
+        {signal && row.hz !== null && (
+          <span className="ml-auto flex gap-2 font-sans">
+            {!pinned && <button type="button" className="hover:text-ink" title="Show only this signal's text. The others are still read." onClick={() => onPin(signal.id)}>Pin</button>}
+            <button type="button" className="hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>
+          </span>
+        )}
       </span>
       <span className={cn("break-words whitespace-pre-wrap select-text", cq && "font-medium text-amber")}>{row.text}</span>
       {row.octets && (
