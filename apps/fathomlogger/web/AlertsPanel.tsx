@@ -3,11 +3,12 @@ import { Phones } from "./Phones.tsx"
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
-import { EACH_TIME,
-  ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, profileName, readSound, speakAlert,
+import {
+  ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, EACH_TIME, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, profileName, readSound, speakAlert,
   spokenText, WORDS, type Alert,
   type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
 } from "./alerts.ts"
+import { HEIGHTS, HOW_MANY, keysOf, soundName, TUNES, VOICES, type Sound } from "./sounds.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
 import { ALERT_FEEDS, type ScriptView } from "./roster.ts"
@@ -41,6 +42,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
   const [said, setSaid] = useState("")
   const [voice, setVoice] = useState(canSpeak)
   const [sounds, setSounds] = useState(() => Object.fromEntries(ALERT_KINDS.map(([kind]) => [kind, ownSound(localStorage, kind)?.name ?? ""])))
+  const [choosing, setChoosing] = useState<AlertKind | null>(null)
   const [stations, setStations] = useState(() => firedList(fired))
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
@@ -70,8 +72,11 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
               Highlight
             </label>
             <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
-              setSaid((await playAlert(kind, settings.volume)) ? "" : "The system did not play the sound")
+              setSaid((await playAlert(kind, settings.volume, settings.tones[kind])) ? "" : "The system did not play the sound")
             }}>Play</Button>
+            {!sounds[kind] && <Button size="sm" variant="ghost" aria-expanded={choosing === kind} aria-label={`Choose a sound for ${label} from the library`} onClick={() => setChoosing(choosing === kind ? null : kind)}>
+              {settings.tones[kind] ? "Chosen sound…" : "Library…"}
+            </Button>}
             {sounds[kind] ? (
               <Button size="sm" variant="ghost" title={sounds[kind]} aria-label={`Use the usual sound for ${label} instead of ${sounds[kind]}`} onClick={() => {
                 keepSound(localStorage, kind, null)
@@ -99,6 +104,14 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
             </span>
           </div>
         ))}
+        {choosing && !sounds[choosing] && (
+          <Library kind={choosing} chosen={settings.tones[choosing]} volume={settings.volume} field={field} onSaid={setSaid} onChange={(tone) => {
+            const tones = { ...settings.tones }
+            if (tone) tones[choosing] = tone
+            else delete tones[choosing]
+            onChange({ ...settings, tones })
+          }} />
+        )}
       </section>
       <Profiles settings={settings} voice={voice} field={field} onChange={onChange} />
       <label>
@@ -124,6 +137,10 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
           <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)} onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) / 100 })} />
         </label>
       </div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={settings.center} onChange={(e) => onChange({ ...settings, center: e.target.checked })} />
+        Center the open map on the station
+      </label>
       <section aria-label="Your own words" className="flex flex-col gap-1">
         <label className="flex items-center gap-2">
           Say
@@ -198,6 +215,36 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
       <p className="text-xs text-muted">A highlighted spot has a bar beside it in the list and band map, also while alerts are off. Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
     </div>
+  )
+}
+
+/** The sounds this app makes itself. Each change is played. */
+function Library({ kind, chosen, volume, field, onSaid, onChange }: {
+  kind: AlertKind; chosen: Sound | undefined; volume: number; field: string; onSaid: (said: string) => void; onChange: (tone: Sound | null) => void
+}) {
+  const now = chosen ?? { tune: "rise", voice: "plain", height: "middle" } as const
+  const choose = (change: Partial<Sound>) => {
+    const tone = { ...now, ...change }
+    onChange(tone)
+    void playAlert(kind, volume, tone).then((played) => onSaid(played ? soundName(tone) : "The system did not play the sound"))
+  }
+  const names = <T extends Record<string, readonly [string, unknown]>>(from: T) =>
+    keysOf(from).map((key) => <option key={String(key)} value={String(key)}>{from[key][0]}</option>)
+  const label = ALERT_KINDS.find(([k]) => k === kind)![1]
+  return (
+    <fieldset className="mt-1 rounded border border-line px-2 py-1">
+      <legend className="text-xs">Sound for {label.toLowerCase()}, {HOW_MANY} to choose from</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Tune" className={field} value={now.tune} onChange={(e) => choose({ tune: e.target.value as Sound["tune"] })}>{names(TUNES)}</select>
+        <select aria-label="Voice" className={field} value={now.voice} onChange={(e) => choose({ voice: e.target.value as Sound["voice"] })}>{names(VOICES)}</select>
+        <select aria-label="Height" className={field} value={now.height} onChange={(e) => choose({ height: e.target.value as Sound["height"] })}>{names(HEIGHTS)}</select>
+        <Button size="sm" variant="outline" onClick={() => choose({})}>{chosen ? "Play" : "Use this"}</Button>
+        {chosen && <Button size="sm" variant="ghost" onClick={() => {
+          onChange(null)
+          onSaid("The usual sound is back")
+        }}>Usual sound</Button>}
+      </div>
+    </fieldset>
   )
 }
 

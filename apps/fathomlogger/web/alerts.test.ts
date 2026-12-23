@@ -57,6 +57,16 @@ test("spots already listed stay quiet when alerts are turned on", () => {
   assert.deepEqual(newAlerts(later, on(), fired, 1).map((a) => a.call), ["K1AMXT"])
 })
 
+test("a sound from the library is kept by kind, and anything else is dropped", () => {
+  const kept = new Map<string, string>()
+  const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }
+  const bell = { tune: "cq", voice: "bell", height: "low" } as const
+  saveAlerts(store, on({ tones: { watched: bell }, center: true }))
+  assert.deepEqual([readAlerts(store).tones, readAlerts(store).center], [{ watched: bell }, true])
+  store.setItem("fathomlogger.spots.alerts", JSON.stringify({ tones: { watched: "x", other: bell } }))
+  assert.deepEqual(readAlerts(store).tones, {})
+})
+
 test("one notice covers one station or several", () => {
   const alerts = (n: number) => Array.from({ length: n }, () => alertFor(row({ watched: ["Friend"] }), ALL)!)
   assert.equal(alertText(alerts(1)), "K1ABC 14.025 CW: watched: Friend")

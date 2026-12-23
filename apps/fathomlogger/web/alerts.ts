@@ -2,6 +2,7 @@
 // spot list shows, so an ignored station never alerts. An alert changes
 // nothing: it does not select, draft, tune or log.
 
+import { playWaves, readTone, waves, type Sound } from "./sounds.ts"
 import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
 import { feedsOf } from "./roster.ts"
@@ -45,6 +46,10 @@ export type AlertSettings = {
   where: AlertWhere
   sound: boolean
   speak: boolean
+  /** Sounds chosen from the library, by kind. */
+  tones: Partial<Record<AlertKind, Sound>>
+  /** Bring the station of an alert to the middle of the map while the map is open. */
+  center: boolean
   /** 0 to 1. */
   volume: number
   /** Minutes before a station that is still spotted alerts again. 0 for once. */
@@ -57,7 +62,7 @@ export type AlertSettings = {
 /** The value of `again` for an alert on every decode. Three seconds is shorter than most periods. */
 export const EACH_TIME = 0.05
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, volume: 0.5, again: 0, words: "", profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, tones: {}, center: false, volume: 0.5, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
@@ -97,6 +102,11 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
       where: ALERT_WHERE.find(([w]) => w === saved?.where)?.[0] ?? "all",
       sound: saved?.sound !== false,
       speak: saved?.speak === true,
+      tones: Object.fromEntries(ALERT_KINDS.flatMap(([k]) => {
+        const tone = readTone(saved?.tones?.[k])
+        return tone ? [[k, tone]] : []
+      })),
+      center: saved?.center === true,
       volume: number(saved?.volume, 0, 1, NO_ALERTS.volume),
       again: number(saved?.again, 0, 240, 0),
       words: typeof saved?.words === "string" ? saved.words.slice(0, 200) : "",
@@ -287,8 +297,8 @@ export async function readSound(file: File): Promise<OwnSound> {
 
 let audio: AudioContext | null = null
 
-/** Play the notes for `kind`. False when the system will not play sound. */
-export async function playAlert(kind: AlertKind, volume: number, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
+/** Play the operator's own file for `kind`, or else `tone`, or else the usual notes. False when the system will not play sound. */
+export async function playAlert(kind: AlertKind, volume: number, tone: Sound | undefined = undefined, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
   if (typeof AudioContext === "undefined") return false
   audio ??= new AudioContext()
   // The window may refuse sound until the operator has clicked something.
@@ -296,21 +306,13 @@ export async function playAlert(kind: AlertKind, volume: number, store: Pick<Sto
   if (audio.state !== "running") return false
   const own = ownSound(store, kind)
   if (own && (await playOwn(audio, own.data, volume))) return true
-  let at = audio.currentTime + 0.02
-  for (const [hz, seconds] of TONES[kind]) {
-    const tone = audio.createOscillator()
-    const level = audio.createGain()
-    tone.frequency.value = hz
-    // Short ramps keep each note from clicking.
-    level.gain.setValueAtTime(0, at)
-    level.gain.linearRampToValueAtTime(volume * 0.4, at + 0.01)
-    level.gain.setValueAtTime(volume * 0.4, at + seconds - 0.03)
-    level.gain.linearRampToValueAtTime(0, at + seconds)
-    tone.connect(level).connect(audio.destination)
-    tone.start(at)
-    tone.stop(at + seconds)
+  let at = 0
+  // The usual notes, when none is chosen from the library.
+  playWaves(audio, tone ? waves(tone) : TONES[kind].map(([hz, seconds]) => {
+    const from = at
     at += seconds + 0.05
-  }
+    return { from, to: from + seconds, hz, level: 0.4, wave: "sine" as const, rings: false }
+  }), volume)
   return true
 }
 

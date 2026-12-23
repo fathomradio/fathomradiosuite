@@ -346,6 +346,7 @@ export function App({ backend }: { backend: Backend }) {
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)
+  const [center, setCenter] = useState<{ key: string; at: number } | null>(null)
   const fired = useRef<Fired>(new Map())
   // Until then, spots are noted without an alert: at the start, and after the
   // operator changes what counts.
@@ -782,11 +783,16 @@ export function App({ backend }: { backend: Backend }) {
     const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due, alerts.words), spot: { call: due[0].call, band: due[0].band, mode: due[0].mode } }
     setNotices((shown) => [notice, ...shown].slice(0, 3))
     setLastNotice(notice)
+    const first = alerts.center && mapOpen && roster.rows.find((s) => s.call === due[0].call && s.band === due[0].band)
+    if (first) {
+      selectSpot(spotKey(first))
+      setCenter({ key: spotKey(first), at: now })
+    }
     // Each band and mode has its own say. The most important that wants a sound makes it.
     const wants = (how: "sound" | "speak") => due.filter((a) => choiceFor(alerts, a.band, a.mode, a.sources)[how])
     const [loud] = wants("sound")
     if (loud) {
-      playAlert(loud.kind, alerts.volume)
+      playAlert(loud.kind, alerts.volume, alerts.tones[loud.kind])
         .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
         .catch((e) => setStatus(String(e)))
     }
@@ -796,7 +802,7 @@ export function App({ backend }: { backend: Backend }) {
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
     if (spoken.length && !speakAlert(spokenText(spoken, alerts.words), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
-  }, [backend, script, roster, alerts, line.call, dialBand, dialMode])
+  }, [backend, script, roster, alerts, line.call, dialBand, dialMode, mapOpen])
 
   const onScript = (what: Parameters<Parameters<typeof AlertsPanel>[0]["onScript"]>[0]) => {
     const show = (work: Promise<ScriptView>) => work.then(setScript, (e) => setStatus(String(e)))
@@ -1681,7 +1687,7 @@ export function App({ backend }: { backend: Backend }) {
 
         <div className="flex min-h-0 flex-1">
           {mapOpen ? (
-            <LogMap tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
+            <LogMap center={center} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
           ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
@@ -1799,7 +1805,7 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
         {rulesOpen === "alerts" && (
-          <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
+          <Layer label="Spot alerts" wide onClose={() => setRulesOpen(null)}>
             <AlertsPanel
               backend={backend}
               script={script}
