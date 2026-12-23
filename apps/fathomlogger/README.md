@@ -72,7 +72,8 @@ remember for 90 days what your enabled spot feeds report and which files
 FathomDigital sent or received. **Activity** then shows them together with your
 contacts. It uses the log's search words, such as `call:K1ABC
 date:2026-12-17`. The history stays in your logbook file and is never exported,
-uploaded or shared. You can delete it without changing a contact.
+uploaded or shared. You can delete it without changing a contact. A contact's recordings can be
+heard from its row, and a recording without a contact has a row of its own.
 
 **Stations I heard** and **Who heard me** in the same window ask PSK Reporter for
 the last 24 hours. Your callsign is sent there when you press one. In December 2026
@@ -516,6 +517,12 @@ A right click on a spot, or Alt+M, offers what suits that column: its contacts
 in the log, copy, watch, ignore, draft, tune or the map. With your grid and
 theirs known, it can also ask the station to point the antenna. The logger
 turns nothing; the station's owner decides.
+
+**Worth a look**, above the spots, opens a short list with the reason, the source and
+the age of each entry: a band where your own receivers hear several stations after half
+an hour of silence, a park or summit within 100 km of you, and stations from your log
+that you hear again. Each kind can be switched off. Needs of your log are marked on the
+spots themselves, and **Alerts…** can announce them.
 
 ## Band map
 

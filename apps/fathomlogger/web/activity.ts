@@ -1,3 +1,6 @@
+import { clipsOf, type Clip } from "./voice.ts"
+import type { ActivityRow } from "./api.ts"
+
 /** What came of asking for reception reports, in words. */
 export function fetchedText(call: string, side: "by" | "of", got: { reports: number; oldestMs: number }): string {
   if (got.reports === 0) return side === "by" ? `PSK Reporter gave no reports from ${call}.` : `PSK Reporter gave no reports of ${call}.`
@@ -18,3 +21,25 @@ export function stayText(since: string | null, at: string): string {
 /** The call PSK Reporter is asked about by itself, or empty. Off unless switched on. */
 export const RECEPTION_KEY = "fathomlogger.reception.call"
 export const RECEPTION_EVERY_MS = 30 * 60_000
+
+/** A row of the list, with the recordings that belong to it. */
+export type TimelineRow = ActivityRow & { clips: Clip[] }
+
+const clockOf = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, "")
+
+/**
+ * The rows with their recordings. One that belongs to no contact is a row of
+ * its own, unless the search asks for more than a call or a date.
+ */
+export function withClips(rows: readonly ActivityRow[], clips: readonly Clip[], query: string): TimelineRow[] {
+  const out = rows.map((r): TimelineRow => ({ ...r, clips: r.contact === null ? [] : clipsOf(clips, { id: r.contact, date: r.at.slice(0, 10) }) }))
+  const words = query.trim().split(/\s+/).filter(Boolean)
+  const fits = (c: Clip) => words.every((w) => {
+    const [, key, value] = /^(call|date):(.+)$/i.exec(w) ?? []
+    return key?.toLowerCase() === "call" ? c.call === value.toUpperCase() : key ? clockOf(c.atMs).slice(0, 10) === value : false
+  })
+  const loose = clips.filter((c) => c.contact === null && fits(c)).map((c): TimelineRow => ({
+    contact: null, happened: "recording", at: clockOf(c.atMs), since: null, call: c.call, mhz: c.freqHz ? String(c.freqHz / 1e6) : "", band: "", mode: c.mode, heardBy: "", comment: c.text, clips: [c],
+  }))
+  return loose.length ? [...out, ...loose].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : out
+}

@@ -10,7 +10,9 @@ import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
 import { ProgramsPanel } from "./ProgramsPanel.tsx"
 import { ContactClips, SenderBar, useVoice, VoiceBar, VoicePanel } from "./VoicePanel.tsx"
-import { clipsOf, recordingFor, secondsSince } from "./voice.ts"
+import { HintList } from "./Hints.tsx"
+import { follow as followBands, hintsFor, newTrack, readMuted, saveMuted } from "./hints.ts"
+import { type Clip, clipLine, clipsOf, recordingFor, secondsSince } from "./voice.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -26,7 +28,7 @@ import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
-import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, kindOf, stayText } from "./activity.ts"
+import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, kindOf, stayText, withClips } from "./activity.ts"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
@@ -409,6 +411,13 @@ export function App({ backend }: { backend: Backend }) {
     // A key press has no pointer to go by.
     setMenu({ spot: spots[i], cell, x: e.clientX || box.left, y: e.clientY || box.bottom })
   }
+  const bands = useRef(newTrack(Date.now()))
+  const [mutedHints, setMutedHints] = useState(() => readMuted(localStorage))
+  const hints = useMemo(() => {
+    const now = Date.now()
+    bands.current = followBands(bands.current, roster.rows, dialBand, now)
+    return hintsFor(roster.rows, bands.current, home, mutedHints, now)
+  }, [roster, dialBand, home, mutedHints])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -1841,6 +1850,15 @@ export function App({ backend }: { backend: Backend }) {
                   }}>Post spot…</Button>}
               </div>}
               {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
+              <HintList hints={hints} muted={mutedHints} onShow={(key) => {
+                const at = spots.findIndex((s) => spotKey(s) === key)
+                if (at < 0) setStatus("The filters hide that spot")
+                else setSpotSel(at)
+              }} onMute={(kind, on) => {
+                const next = on ? [...mutedHints, kind] : mutedHints.filter((k) => k !== kind)
+                setMutedHints(next)
+                saveMuted(localStorage, next)
+              }} />
               <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
               <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
@@ -5028,7 +5046,12 @@ function ActivityPanel({
     setArmed(false)
     load(query)
   }, [load, query])
+  const [clips, setClips] = useState<Clip[]>([])
+  useEffect(() => {
+    backend.voiceClips().then(setClips, () => {})
+  }, [backend])
   const heard = rows.filter((r) => r.contact === null).length
+  const shown = useMemo(() => withClips(rows, clips, query), [rows, clips, query])
   const [mine, setMine] = useState(station)
   const [asking, setAsking] = useState(false)
   const fetchDay = async (side: "by" | "of") => {
@@ -5065,7 +5088,7 @@ function ActivityPanel({
         <label className="flex items-center gap-2"><input type="checkbox" checked={reception !== ""} disabled={!reception && !mine.trim()} onChange={(e) => onReception(e.target.checked ? mine.trim().toUpperCase() : "")} />Ask for both every 30 minutes{reception && ` for ${reception}`}</label>
       </div>
       {problem && <p role="alert" className="text-xs text-amber">Not kept: {problem}</p>}
-      {rows.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="py-4 text-sm text-muted">Nothing found.</p>
       ) : (
         <div className="max-h-[50vh] overflow-auto">
@@ -5080,7 +5103,7 @@ function ActivityPanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
+              {shown.map((r, i) => (
                 <tr key={r.contact ?? `heard-${i}`} className="border-t border-line">
                   <td className="whitespace-nowrap px-2 py-1 font-mono text-xs">{stayText(r.since, r.at)}</td>
                   <td className="px-2 py-1 text-xs">
@@ -5090,7 +5113,7 @@ function ActivityPanel({
                   <td className="px-2 py-1 font-mono">{r.mhz || r.band}</td>
                   <td className="px-2 py-1 font-mono">{r.mode}</td>
                   <td className="px-2 py-1 text-xs">{r.heardBy}</td>
-                  <td className="px-2 py-1">{r.comment}</td>
+                  <td className="px-2 py-1">{r.comment}{r.clips.map((c) => <Button key={c.id} size="sm" variant="ghost" aria-label={`Hear ${clipLine(c)}`} onClick={() => backend.voicePlay({ kind: "clip", id: c.id }).catch((e) => setSaid(String(e)))}>Hear {Math.round(c.seconds)} s</Button>)}</td>
                 </tr>
               ))}
             </tbody>
