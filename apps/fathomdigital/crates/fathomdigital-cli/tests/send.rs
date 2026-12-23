@@ -248,7 +248,7 @@ fn a_bad_request_never_reaches_the_station() {
         (vec![" "], "usage"),
         (vec!["K", "K"], "usage"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
-        (vec!["K", "--mode", "ft8"], "not implemented"),
+        (vec!["K", "--mode", "ft8"], "on the clock"),
         (vec!["K", "--station", "192.0.2.1:7311"], "loopback"),
     ] {
         let out = send(&[&["--station", &addr], &args[..]].concat());

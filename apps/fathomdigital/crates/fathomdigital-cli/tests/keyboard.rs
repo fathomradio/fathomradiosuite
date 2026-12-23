@@ -73,10 +73,45 @@ fn psk_reads_and_writes_with_its_own_options() {
 }
 
 #[test]
+fn ft8_and_ft4_print_a_line_for_each_message() {
+    for (mode, level) in [("ft8", "1500 Hz"), ("ft4", "1500 Hz")] {
+        let golden = GOLDEN.replace("rtty-45", mode);
+        let out = digital(&["decode", &golden, "--mode", mode, "--depth", "fast"]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let line = text(&out.stdout);
+        let parts: Vec<&str> = line.trim_end().split('\t').collect();
+        assert_eq!(parts.len(), 5, "{line}");
+        assert_eq!((parts[0], parts[2]), ("00:00:00", "+0.0 s"));
+        assert_eq!((parts[3], parts[4]), (level, "CQ N0CALL"));
+        for bad in [
+            &["--shift", "170"][..],
+            &["--depth", "x"],
+            &["--center", "9"],
+        ] {
+            let out = digital(&[&["decode", &golden, "--mode", mode][..], bad].concat());
+            assert_eq!(out.status.code(), Some(1), "{bad:?}");
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("fathomdigital-ft-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ft4.wav");
+    let file = file.to_str().unwrap();
+    let how = ["--mode", "ft4", "--center", "800"];
+    let made = digital(&[&["encode", file, "k1abc k1abd rr73"][..], &how].concat());
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let read = text(&digital(&["decode", file, "--mode", "ft4"]).stdout);
+    assert!(read.ends_with("758 Hz\tK1ABC K1ABD RR73\n"), "{read}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let long = digital(&["encode", "never.wav", "THIS IS TOO LONG", "--mode", "ft8"]);
+    assert_eq!(long.status.code(), Some(1));
+    assert!(text(&long.stderr).contains("13 characters"));
+}
+
+#[test]
 fn a_mode_without_a_codec_says_so() {
-    let out = digital(&["decode", GOLDEN, "--mode", "ft8"]);
+    let out = digital(&["decode", GOLDEN, "--mode", "jt65"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).contains("ft8 is not implemented"));
+    assert!(text(&out.stderr).contains("jt65 is not implemented"));
     assert_eq!(digital(&["decode"]).status.code(), Some(1));
     assert_eq!(
         digital(&["decode", GOLDEN, "--shift"]).status.code(),

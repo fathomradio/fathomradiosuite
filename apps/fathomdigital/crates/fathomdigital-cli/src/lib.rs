@@ -16,6 +16,7 @@
 mod capture;
 pub mod files;
 pub mod form;
+mod ft;
 pub mod keyboard;
 pub mod listen;
 pub mod macros;

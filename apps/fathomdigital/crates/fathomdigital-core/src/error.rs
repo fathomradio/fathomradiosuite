@@ -19,4 +19,6 @@ pub enum ModeError {
     SampleRate { expected: u32, got: u32 },
     #[error("text is outside the {0} alphabet")]
     Alphabet(String),
+    #[error("{0}")]
+    Message(String),
 }

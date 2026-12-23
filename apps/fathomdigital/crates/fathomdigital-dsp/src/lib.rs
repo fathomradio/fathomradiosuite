@@ -9,11 +9,14 @@
 mod goertzel;
 mod pool;
 mod spectrum;
+mod transform;
 mod window;
 
 pub use goertzel::goertzel_power;
 pub use pool::map_parallel;
+pub use rustfft::num_complex::Complex32;
 pub use spectrum::{peak_bin, power_db, Spectrum};
+pub use transform::{Transform, Transforms};
 pub use window::hann;
 
 use thiserror::Error;
@@ -48,6 +51,20 @@ mod tests {
         power_db(&power, &mut db);
         assert!(db[bin as usize].is_finite());
         assert!(db[bin as usize] > db[10]);
+    }
+
+    #[test]
+    fn a_transform_and_its_inverse_give_the_values_back() {
+        let mut plans = Transforms::default();
+        let start: Vec<Complex32> = (0..84)
+            .map(|n| Complex32::new(n as f32, 5.0 - n as f32))
+            .collect();
+        let mut values = start.clone();
+        plans.plan(84, false).run(&mut values);
+        plans.plan(84, true).run(&mut values);
+        for (value, was) in values.iter().zip(&start) {
+            assert!((value / 84.0 - was).norm() < 1.0e-3);
+        }
     }
 
     #[test]

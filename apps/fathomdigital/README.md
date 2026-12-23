@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes packet audio, and reads and writes RTTY and PSK in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for FT8 and SSTV.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes live FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Clean-room MIT
 
@@ -117,6 +117,25 @@ cargo run -p fathomdigital-cli -- listen --find psk
 ```
 
 A signal needs a few seconds of text before it is believed, and its first words are kept. A much stronger signal close by can cost a weak one its first word. To read just one of them, give its mode and carrier to `--mode` and `--center`.
+
+### FT8 and FT4
+
+`decode`, `listen` and `encode` take `--mode ft8` and `--mode ft4`. Both are written from the authors' article in QEX, July/August 2020, and the tables they placed in the public domain. Neither can be sent on the air yet.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode ft8
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/ft8.wav --mode ft8
+```
+
+Each message is one line: the start of its period in UTC, strength in 2500 Hz, how much later than usual it started, its lowest tone, and the text.
+
+```text
+14:03:15	-12 dB	+0.1 s	1500 Hz	CQ K1ABC FN31
+```
+
+`listen` needs this computer's clock to be right within half a second. If most messages show a second or more, set the clock. A WAV file has to start with a period, and its times count from 00:00:00.
+
+`--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
 ### Live text and sending
 

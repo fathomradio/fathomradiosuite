@@ -129,17 +129,27 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 - `Planned` — public specification, codec not in this tree yet.
 - `FathomModem` — the waveform runs in FathomModem. This process keeps the session.
 - `ExternalTnc` — closed protocol, TCP only.
-- `InTree` — a codec in this workspace whose golden vector passes. `rtty-45`, `rtty-50`, `rtty-75`, `packet-300` and `packet-1200` today. The channel probe uses it too, and is not in the catalog.
+- `InTree` — a codec in this workspace whose golden vector passes. RTTY, PSK, QPSK, packet audio, FT8 and FT4 today. The channel probe uses it too, and is not in the catalog.
 
 `ModeDecoder::push_samples` appends to a caller-owned `Vec<DecodeEvent>`. `ModeEncoder::encode` appends to a caller-owned sample buffer and leaves that buffer unchanged on error.
 
-`open_decoder` and `open_encoder` return the codec, or say why there is none: `NotImplemented`, `ModemOnly`, or `ExternalOnly`. The probe is constructed with `probe_decoder` / `probe_encoder` so tests can run the whole path without pretending FT8 works.
+`open_decoder` and `open_encoder` return the codec, or say why there is none: `NotImplemented`, `ModemOnly`, or `ExternalOnly`. The probe is constructed with `probe_decoder` / `probe_encoder` so tests can run the whole path without a real mode.
 
 The probe is 160 samples at 8 kHz (20 ms). A `1` is a 1 kHz tone at amplitude 0.5. A `0` is silence. The decoder assumes the block is aligned, which is enough to prove the ring, the session, and the traits. Clock recovery is per mode and is not this type.
 
 The RTTY receiver mixes each tone to zero and sums it over one bit. A character starts where the stronger tone changes from mark to space, and its bits are read when the sum holds exactly one bit. Each tone's recent peak sets the decision level, so one faded tone does not stop reception. Text prints once three characters in a row average enough contrast between the tones. At 45.45 baud, simulated white noise gives about 1 % wrong characters at −4 dB in 2500 Hz and 8 % at −6 dB, and ten minutes of noise alone prints 3 characters at most. A 48 kHz input takes about 0.3 % of one core on x86_64. Raspberry Pi 5 not tested.
 
 `RttyFinder` averages the spectrum of the last eight seconds every two seconds and lists places where two tones stand a usual shift apart. It reads each at every speed and both ways round. It keeps the settings that give the best run of characters, and only when both tones are keyed against each other. Each signal then has its own receiver, started from the beginning of that run. Signals whose tones are within 60 Hz of each other are not separated.
+
+FT8 and FT4 are read a period at a time. `Periods` cuts live audio on the UTC clock, and lets go of a period 0.9 s after the usual end, so that it is read before the next one starts. `PeriodDecoder` then works on complex samples at 12 kHz:
+
+1. Look for the known tones on a grid of a quarter tone in time and an eighth in frequency. Runs of three or four known tones are added up with their phase.
+2. Bring each candidate down to 32 samples a tone and line it up closely. If the known tones do not stand out, stop there.
+3. Make soft bits from single tones, pairs, and groups of three (FT8) or four (FT4). Correct them by belief propagation, then by ordered statistics.
+4. Refuse a message that passes the check sum but whose tones do not stand out. One word in 16,000 passes by chance.
+5. Take each signal out of the audio, following its fading, and look again, up to three times.
+
+In simulated white noise half of the messages are read at −21.3 dB (FT8) and −17.5 dB (FT4), against −20.8 and −17.5 dB in the article. A period with 12 weak signals takes about 0.4 s for FT8 and 0.3 s for FT4 on four x86_64 cores. `cargo run --release -p fathomdigital-modes --example ft_report` measures this. `fast` needs about 0.7 dB more. FT8 may start up to 2.4 s late in a file, and FT4 1 s. Only our own encoder has been used, so another program, off-air signals and Raspberry Pi 5 are not tested.
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 

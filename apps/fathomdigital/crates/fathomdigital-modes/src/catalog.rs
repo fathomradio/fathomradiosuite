@@ -1,5 +1,6 @@
 use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
 
+use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
@@ -37,7 +38,7 @@ const CATALOG: &[ModeInfo] = &[
         "ft8",
         ModeFamily::WeakSignal,
         "FT8",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         50.0,
         "Franke, Somerville, Taylor, QEX Jul/Aug 2020",
     ),
@@ -45,7 +46,7 @@ const CATALOG: &[ModeInfo] = &[
         "ft4",
         ModeFamily::WeakSignal,
         "FT4",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         90.0,
         "Franke, Somerville, Taylor, QEX Jul/Aug 2020",
     ),
@@ -532,6 +533,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if let Some(config) = psk_config(id) {
         return Ok(Box::new(PskDecoder::new(config)));
     }
+    if let Some(mode) = ft_mode(id) {
+        return Ok(Box::new(FtDecoder::new(mode)));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -546,6 +550,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if let Some(config) = psk_config(id) {
         return Ok(Box::new(PskEncoder::new(config)));
+    }
+    if let Some(mode) = ft_mode(id) {
+        return Ok(Box::new(FtEncoder::new(mode, USUAL_HZ)));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),
@@ -566,6 +573,12 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
         .into_iter()
         .flat_map(|speed| [false, true].map(|quadrature| PskConfig::new(speed, quadrature)))
         .find(|config| config.id() == id)
+}
+
+/// Mode of the FT8 and FT4 rows.
+#[must_use]
+pub fn ft_mode(id: &str) -> Option<FtMode> {
+    FtMode::ALL.into_iter().find(|mode| mode.id() == id)
 }
 
 /// Speed of a packet audio row.

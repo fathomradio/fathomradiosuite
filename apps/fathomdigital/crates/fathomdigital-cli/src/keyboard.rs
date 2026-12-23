@@ -3,13 +3,14 @@
 
 use std::io::Write;
 
+use crate::ft::{FtOptions, FtReader};
 use crate::listen::Listener;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
-use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
+use fathomdigital_modes::{ft_mode, open_decoder, psk_config, rtty_speed};
 
 pub const USAGE: &str = "\
 usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
@@ -19,7 +20,8 @@ usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
 /// The options every command that takes a mode shares.
 pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
-              --mode psk31|qpsk31|... [--center 1000] [--reverse]\n";
+              --mode psk31|qpsk31|... [--center 1000] [--reverse]
+              --mode ft8|ft4 [--depth fast|normal|deep], and [--center 1525] for encode\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -67,6 +69,9 @@ impl ModeOptions {
         } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),
+                Ok(_) if ft_mode(mode).is_some() => {
+                    format!("{mode} has to start on the clock, which this command cannot do")
+                }
                 Ok(_) => format!("{mode} cannot be used here"),
             });
         };
@@ -98,6 +103,8 @@ impl ModeOptions {
 pub(crate) enum Reader {
     One(Box<dyn ModeDecoder>),
     Find(Finder, Signals),
+    /// The messages of whole periods.
+    Ft(FtReader),
 }
 
 /// What `--find` looks for.
@@ -191,8 +198,12 @@ fn psk_signal(signal: &PskSignal) -> String {
 }
 
 impl Reader {
-    /// Take `--find` or the mode options out of `args`.
-    pub(crate) fn take(args: &[String]) -> Result<(Self, Vec<String>), String> {
+    /// Take `--find` or the mode options out of `args`. `live` audio is timed
+    /// by the clock and a file from its start.
+    pub(crate) fn take(args: &[String], live: bool) -> Result<(Self, Vec<String>), String> {
+        if let Some((options, rest)) = FtOptions::take(args)? {
+            return Ok((Self::Ft(FtReader::new(options, live)), rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -232,6 +243,7 @@ impl Listener for Reader {
                 print(&events, out)
             }
             Self::Find(finder, signals) => signals.print(finder.push(samples, rate)?, out),
+            Self::Ft(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -242,6 +254,7 @@ impl Listener for Reader {
                 Ok(())
             }
             Self::Find(finder, signals) => signals.print(finder.reset(), out),
+            Self::Ft(reader) => reader.reset(out),
         }
     }
 
@@ -252,6 +265,7 @@ impl Listener for Reader {
                 signals.print(finder.finish()?, out)?;
                 signals.flush(out)
             }
+            Self::Ft(reader) => reader.finish(out),
         }
     }
 }
@@ -348,7 +362,7 @@ pub(crate) fn io_err(err: std::io::Error) -> String {
 
 /// `decode FILE.wav`.
 pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mut reader, rest) = Reader::take(args)?;
+    let (mut reader, rest) = Reader::take(args, false)?;
     let [file] = rest.as_slice() else {
         return Err(usage());
     };
@@ -359,12 +373,22 @@ pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 
 /// `encode FILE.wav TEXT`. An existing file is left alone.
 pub fn encode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (mode, rest) = ModeOptions::take(args)?;
-    let [file, text] = rest.as_slice() else {
-        return Err(usage());
+    let (pcm, file) = match FtOptions::take(args)? {
+        Some((mode, rest)) => {
+            let [file, text] = rest.as_slice() else {
+                return Err(usage());
+            };
+            (mode.encode(text, ENCODE_RATE)?, file.clone())
+        }
+        None => {
+            let (mode, rest) = ModeOptions::take(args)?;
+            let [file, text] = rest.as_slice() else {
+                return Err(usage());
+            };
+            (mode.encode(text, ENCODE_RATE)?, file.clone())
+        }
     };
-    let pcm = mode.encode(text, ENCODE_RATE)?;
-    let target = std::fs::File::create_new(file).map_err(|e| format!("{file}: {e}"))?;
+    let target = std::fs::File::create_new(&file).map_err(|e| format!("{file}: {e}"))?;
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: ENCODE_RATE.hz(),

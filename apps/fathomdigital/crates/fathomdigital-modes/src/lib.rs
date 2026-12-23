@@ -2,7 +2,7 @@
 //!
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
-//! [`psk`], [`rtty`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
+//! [`ft`], [`psk`], [`rtty`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+pub mod ft;
 mod ita2;
 pub mod packet;
 mod probe;
@@ -22,7 +23,9 @@ pub mod rtty;
 pub mod rtty_find;
 mod varicode;
 
-pub use catalog::{catalog, open_decoder, open_encoder, packet_speed, psk_config, rtty_speed};
+pub use catalog::{
+    catalog, ft_mode, open_decoder, open_encoder, packet_speed, psk_config, rtty_speed,
+};
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
 
 use fathomdigital_core::{ModeInfo, ModeRegistry};
@@ -143,7 +146,7 @@ mod tests {
         assert!(mode("probe").is_none());
         assert_eq!(mode("ardop").unwrap().status, ModeStatus::FathomModem);
         assert_eq!(mode("vara-bridge").unwrap().status, ModeStatus::ExternalTnc);
-        assert!(open_decoder("ft8").is_err());
+        assert!(open_decoder("jt65").is_err());
         assert!(open_decoder("ardop").is_err());
         assert!(open_decoder("vara-bridge").is_err());
         assert!(open_decoder("not-a-mode").is_err());

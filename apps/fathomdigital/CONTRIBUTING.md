@@ -68,7 +68,7 @@ Comments say what the code does. They carry no review history, issue shorthand, 
 
 Operator-facing text, release notes, and UI copy use generic wording. They do not name other products, people, or teams, and they do not compare FathomDigital with another program. The clean-room section names copyleft and closed programs only as sources that must not be copied.
 
-Fixtures use `N0CALL` and grid `FN31` only. The repository holds no real callsigns, names, street addresses, or coordinates.
+Fixtures use `N0CALL` and grid `FN31`. Where a message needs a second call, or one that fits the usual pattern, use the made-up `K1ABC` and `K1ABD`. The repository holds no real callsigns, names, street addresses, or coordinates.
 
 ## Crate layout
 

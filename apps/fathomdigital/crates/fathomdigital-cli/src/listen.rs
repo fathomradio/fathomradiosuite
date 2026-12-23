@@ -63,7 +63,7 @@ pub fn devices(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 /// `listen`: print text as it is decoded, until the source ends.
 pub fn listen(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (file, rest) = capture::take(args)?;
-    let (mut reader, rest) = Reader::take(&rest)?;
+    let (mut reader, rest) = Reader::take(&rest, true)?;
     let chosen = parse(&rest)?;
     let Some(file) = file else {
         return hear(&mut reader, chosen, out);
@@ -274,6 +274,59 @@ mod tests {
         listen(&args(&["--stream", &addr]), &mut out).unwrap();
         source.join().unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "CQ DE N0CALFN31 K\n");
+    }
+
+    #[test]
+    fn live_periods_follow_the_clock() {
+        let offer = StreamOffer::new(Payload::Audio, 12_000);
+        let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+        let addr = server.local_addr().to_string();
+        let source = thread::spawn(move || {
+            use fathomdigital_core::ModeEncoder;
+            use fathomdigital_modes::ft::{FtEncoder, FtMode};
+            assert!(server.wait_for_clients(1, Duration::from_secs(5)));
+            let mut pcm = Vec::new();
+            FtEncoder::new(FtMode::Ft4, 1_000.0)
+                .encode("CQ K1ABC FN31", SampleRate::HZ_12K, &mut pcm)
+                .unwrap();
+            // Whatever the time is, the audio is where it belongs in its period.
+            let started = Instant::now();
+            let first = crate::packet::now_ms();
+            for n in 0..150u64 {
+                let at = first + n as i64 * 100;
+                let from = (at.rem_euclid(7_500) * 12) as usize;
+                let values = (0..1_200).map(|k| pcm[(from + k) % pcm.len()]).collect();
+                server
+                    .publish(Block {
+                        epoch: 1,
+                        start_sample: n * 1_200,
+                        center_hz: None,
+                        utc_ns: None,
+                        gain_db: None,
+                        clipped: 0,
+                        discontinuity: n == 0,
+                        payload: Payload::Audio,
+                        values,
+                    })
+                    .unwrap();
+                let next = Duration::from_millis((n + 1) * 100);
+                thread::sleep(next.saturating_sub(started.elapsed()));
+            }
+            server.end("done");
+            server.drain(Duration::from_secs(5));
+        });
+        let mut out = Vec::new();
+        listen(&args(&["--stream", &addr, "--mode", "ft4"]), &mut out).unwrap();
+        source.join().unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!((1..=2).contains(&out.lines().count()), "{out}");
+        for line in out.lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            let off: f32 = parts[2].trim_end_matches(" s").parse().unwrap();
+            assert!(off.abs() <= 0.2, "{line}");
+            assert!(["00", "07", "15", "22", "30", "37", "45", "52"].contains(&&parts[0][6..]));
+            assert_eq!(parts[4], "CQ K1ABC FN31");
+        }
     }
 
     #[test]
