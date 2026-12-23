@@ -5,6 +5,7 @@ import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
 import { arrowHead, dashes, observationShapes } from "./overlays.ts"
 import { trafficPaths, type TrafficKind } from "./paths.ts"
+import { byRank, groupMarkers } from "./groups.ts"
 import { DEFAULT_PINS, pinColor } from "./pins.ts"
 import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
 import { greatCirclePath, parseLocator, solarPosition, toLocator, type LatLon } from "./geo.ts"
@@ -28,6 +29,8 @@ import { describeRow, formatBearing, formatDistance, type StationRow } from "./s
 
 /** Projected units are scaled to this many SVG units. */
 const S = 500
+/** Markers this near each other can be joined, in the pixels of the usual size. */
+const GROUP_PX = 14
 /** Decimals of those units, fine enough for the closest view. */
 const DIGITS = 4
 
@@ -80,6 +83,14 @@ export interface MapViewProps {
   onHoverCell?: (locator: string | undefined) => void
   /** Called as a mouse, pen or finger comes onto a marker, and with nothing as it leaves. */
   onHover?: (row: StationRow | undefined) => void
+  /**
+   * What a marker belongs to, such as its entity. Markers of one that lie on
+   * each other are drawn as one with their number, which `onGroup` opens.
+   * Keep the function between renders. Without it every marker is drawn.
+   */
+  groupBy?: (row: StationRow) => string | undefined
+  /** The operator chose a number on the map: all stations it stands for, the top one first. */
+  onGroup?: (rows: StationRow[]) => void
   /** Zoom and centre. Omit to let the map keep its own. */
   view?: ViewState
   /** Called when the operator zooms or pans by wheel or keyboard. */
@@ -122,6 +133,8 @@ export function MapView({
   onHover,
   picture,
   onHoverCell,
+  groupBy,
+  onGroup,
   view: controlledView,
   onViewChange,
   distanceUnit = "km",
@@ -192,6 +205,11 @@ export function MapView({
     const kinds = display ? (["heard", "others", "own"] as TrafficKind[]).filter((kind) => display.lines[kind].on) : []
     return trafficPaths(rows, { home, kinds }).map((p) => ({ ...p, runs: (greatCirclePath(p.from, p.to) ?? []).flatMap((run) => projectLine(projection, run)) }))
   }, [rows, home, projection, display])
+  const groups = useMemo(() => (groupBy ? groupMarkers(rows, projection, (GROUP_PX * px) / S, groupBy) : []), [rows, projection, px, groupBy])
+  const markers = useMemo(() => {
+    const under = new Set(groups.flatMap((g) => g.rows.slice(1).map((r) => r.key)))
+    return byRank(rows).filter((r) => r.key === selectedKey || !under.has(r.key))
+  }, [rows, groups, selectedKey])
   const homePoint = home ? project(projection, home) : undefined
   const moonMark = useMemo(() => {
     if (!moon || utcMs === undefined) return undefined
@@ -425,7 +443,7 @@ export function MapView({
               </g>
             )
           })}
-          {rows.map((row) => {
+          {markers.map((row) => {
             const loc = row.location
             if (loc.kind === "unknown") return null
             const isSelected = row.key === selectedKey
@@ -447,7 +465,7 @@ export function MapView({
                   d={line(boxOutline(loc.bounds, 0.5)) + "Z"}
                   fill={color}
                   // A coloured cell already shows this grid, so only the pointer meets it.
-                  fillOpacity={inCells.has(row.key) ? 0 : row.fresh ? 0.25 : 0.1}
+                  fillOpacity={inCells.has(row.key) || style?.hollow ? 0 : row.fresh ? 0.25 : 0.1}
                   stroke={isSelected ? "var(--color-amber)" : inCells.has(row.key) ? "none" : color}
                   strokeWidth={isSelected ? 2 : 1}
                   strokeDasharray={row.observation.estimated ? "4 3" : undefined}
@@ -479,9 +497,9 @@ export function MapView({
                   cy={y}
                   r={r}
                   fill={isSelected ? "var(--color-amber)" : color}
-                  fillOpacity={row.fresh ? 1 : 0.4}
+                  fillOpacity={style?.hollow ? 0 : row.fresh ? 1 : 0.4}
                   strokeDasharray={row.observation.predicted || row.observation.estimated ? "2 2" : undefined}
-                  stroke="var(--color-ink)"
+                  stroke={style?.hollow ? color : "var(--color-ink)"}
                 />}
                 {text ? (
                   <text
@@ -499,6 +517,32 @@ export function MapView({
                   </text>
                 ) : null}
                 <title>{describeRow(row)}</title>
+              </g>
+            )
+          })}
+          {markers.map((row) => {
+            const { style } = row.observation
+            const q = style?.ring && row.location.kind !== "unknown" ? project(projection, row.location.position) : undefined
+            return q ? <circle key={`ring:${row.key}`} vectorEffect="non-scaling-stroke" cx={q.x * S} cy={q.y * S} r={10 * px} stroke={style!.ring} strokeWidth={2} pointerEvents="none" /> : null
+          })}
+          {groups.map((g) => {
+            const x = g.at.x * S + 14 * px
+            const y = g.at.y * S - 14 * px
+            const names = g.rows.map((r) => r.observation.label)
+            return (
+              <g
+                key={`group:${g.top.key}`}
+                data-group={g.rows.length}
+                className="cursor-pointer"
+                pointerEvents="all"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onGroup?.(g.rows)
+                }}
+              >
+                <title>{`${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""}`}</title>
+                <circle cx={x} cy={y} r={13 * px} fill="var(--color-panel)" stroke="var(--color-ink)" strokeWidth={px} />
+                <text x={x} y={y} fontSize={17 * px} textAnchor="middle" dominantBaseline="central" fill="var(--color-ink)" stroke="none">{g.rows.length > 99 ? "99+" : g.rows.length}</text>
               </g>
             )
           })}

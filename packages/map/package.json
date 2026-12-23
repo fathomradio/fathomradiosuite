@@ -9,6 +9,7 @@
     "./coastline": "./src/coastline.ts",
     "./display": "./src/display.ts",
     "./geo": "./src/geo.ts",
+    "./groups": "./src/groups.ts",
     "./moon": "./src/moon.ts",
     "./overlays": "./src/overlays.ts",
     "./paths": "./src/paths.ts",

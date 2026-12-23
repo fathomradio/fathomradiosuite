@@ -26,6 +26,10 @@ export interface ObservationStyle {
   dash?: "solid" | "dashed" | "dotted"
   /** An arrowhead where the path ends. */
   arrow?: boolean
+  /** A color for a ring around the marker, such as for a station the radio is on. */
+  ring?: string
+  /** Only the outline, such as for a station that is worked already. */
+  hollow?: boolean
   /** Marker radius. The usual one is 4. */
   size?: number
 }
@@ -80,6 +84,8 @@ export interface MapObservation {
   traffic?: LiveKind
   /** The station that this one was heard to call, for a line between them. */
   calling?: string
+  /** Of markers that lie on each other the highest is on top. The usual one is 0. */
+  rank?: number
   /** A log contact that is confirmed. Read only on log layers. */
   confirmed?: boolean
 }
