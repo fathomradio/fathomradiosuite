@@ -451,3 +451,35 @@ fn pointing_stays_inside_the_limits_while_tuning_goes_on() {
         .iter()
         .any(|(t, r)| *t > peak_t && matches!(r, Request::Point { .. })));
 }
+
+#[test]
+fn tuning_can_look_ahead_and_keep_to_whole_steps() {
+    let (aos, los) = pass();
+    let mid = (aos + los) / 2.0;
+    let tuned = |lead_s: f64, grid: f64| {
+        let config = TrackerConfig {
+            lead_s,
+            limits: Limits {
+                tuning_grid_hz: grid,
+                ..Limits::default()
+            },
+            ..TrackerConfig::new(fn31(), DOWNLINK)
+        };
+        let mut tracker = ReceiveTracker::new(predictor(), config);
+        tracker.arm(approval(1), &good(aos - 60.0)).unwrap();
+        run(&mut tracker, aos - 59.0, mid + 1.0, |c| c)
+            .into_iter()
+            .filter_map(|(_, r)| match r {
+                Request::TuneReceiver { downlink_hz } => Some(downlink_hz),
+                _ => None,
+            })
+            .next_back()
+            .unwrap()
+    };
+    // The satellite goes from coming to leaving, so later is lower.
+    let ahead = tuned(0.0, 0.0) - tuned(2.0, 0.0);
+    assert!((50.0..1_000.0).contains(&ahead), "{ahead}");
+    let whole = tuned(0.0, 1_000.0);
+    assert!((whole / 1_000.0).fract().abs() < 1e-6);
+    assert!((whole - tuned(0.0, 0.0)).abs() <= 600.0);
+}

@@ -13,9 +13,9 @@ use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::{start, Config, RotatorConfig, Running};
 use fathomsatellite_core::{
-    heard_hz, import_tle, ContactDraft, Observer, Predictor, SearchOptions,
+    heard_hz, import_tle, sent_hz, ContactDraft, Observer, Predictor, SearchOptions,
 };
-use fathomsatellite_station::{log_contact, Follower, Phase, Plan};
+use fathomsatellite_station::{log_contact, Follower, Phase, Plan, Uplink};
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 const DOWN: f64 = 435_850_000.0;
@@ -52,15 +52,19 @@ fn pass() -> (f64, f64) {
 
 /// Everything answers, and the clock stands `before` seconds before the rise.
 fn shack(before: f64) -> Shack {
+    shack_that(before, false)
+}
+
+fn shack_that(before: f64, may_transmit: bool) -> Shack {
     let radio = FakeRigctld::start();
     radio.state().frequency = BEFORE;
     let rotator = FakeRotctld::start();
     let station = start(Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         panel: Some("127.0.0.1:0".parse().unwrap()),
-        passive_rx: true,
+        passive_rx: !may_transmit,
         rig: RigOptions {
-            passive_rx: true,
+            passive_rx: !may_transmit,
             backend: Backend::Rigctld { addr: radio.addr() },
         },
         rotator: Some(RotatorConfig {
@@ -140,6 +144,8 @@ fn plan() -> Plan {
         downlink_hz: Some(DOWN),
         passband: Some((DOWN - 25_000.0, DOWN + 25_000.0)),
         mode: Some("USB".into()),
+        listen_offset_hz: 0.0,
+        uplink: None,
         rotator: true,
         clock_s: Some(0.2),
     }
@@ -237,7 +243,7 @@ fn a_dial_that_the_operator_turns_stays_where_they_put_it() {
     let down = {
         let utc = (shack.now)().0;
         let look = predictor().look(&home(), utc).unwrap();
-        fathomsatellite_core::sent_hz(there as f64, look.range_rate_km_s).unwrap()
+        sent_hz(there as f64, look.range_rate_km_s).unwrap()
     };
     shack.radio.state().frequency = there;
     until("the app has seen it", || {
@@ -420,4 +426,146 @@ fn a_reviewed_contact_reaches_the_logger_once_it_listens() {
     ] {
         assert!(qso.adif.contains(field), "{field} is not in {}", qso.adif);
     }
+}
+
+const UP: f64 = 145_950_000.0;
+
+/// An inverting transponder, 50 kHz wide.
+fn duplex() -> Plan {
+    Plan {
+        rotator: false,
+        uplink: Some(Uplink {
+            band: (UP - 25_000.0, UP + 25_000.0),
+            inverting: true,
+            mode: Some("LSB".into()),
+            tone_hz: None,
+            once: false,
+        }),
+        ..plan()
+    }
+}
+
+/// What to send on now to arrive at `up`.
+fn send_on(shack: &Shack, up: f64) -> f64 {
+    let look = predictor().look(&home(), (shack.now)().0).unwrap();
+    sent_hz(up, look.range_rate_km_s).unwrap()
+}
+
+#[test]
+fn both_ways_are_followed_and_the_uplink_is_put_back() {
+    let shack = shack_that(0.0, true);
+    {
+        let mut radio = shack.radio.state();
+        radio.tx_frequency = 146_520_000;
+        radio.tx_mode = "FM".into();
+    }
+    shack.follower.follow(duplex()).unwrap();
+    let asked = answer(&shack, "allow");
+    assert!(asked["uplink"]["low_hz"].as_u64().unwrap() > 145_900_000);
+    until("the uplink is set", || {
+        let radio = shack.radio.state();
+        radio.split && radio.tx_mode == "LSB" && radio.frequency != BEFORE
+    });
+    let mut worst: f64 = 0.0;
+    for _ in 0..30 {
+        let hz = shack.radio.state().tx_frequency as f64;
+        worst = worst.max((hz - send_on(&shack, UP)).abs());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(worst < 700.0, "{worst} Hz off");
+    let view = shack.follower.view();
+    assert!(view.uplink_dial_hz.unwrap().abs_diff(UP as u64) < 6_000);
+    assert_eq!((view.uplink_offset_hz, view.no_uplink), (0.0, false));
+
+    // 4 kHz up in the downlink is 4 kHz down in this uplink.
+    let there = shack.radio.state().frequency + 4_000;
+    shack.radio.state().frequency = there;
+    until("the uplink goes along", || {
+        let hz = shack.radio.state().tx_frequency as f64;
+        (hz - send_on(&shack, UP - 4_000.0)).abs() < 1_000.0
+    });
+    // The operator nets the uplink by ear, and that stays.
+    until("they turn it", || {
+        shack.radio.state().tx_frequency += 2_000;
+        std::thread::sleep(Duration::from_millis(400));
+        shack.follower.view().uplink_offset_hz.abs() > 1_000.0
+    });
+    let kept = shack.follower.view().uplink_offset_hz;
+    std::thread::sleep(Duration::from_secs(1));
+    let hz = shack.radio.state().tx_frequency as f64;
+    let off = hz - send_on(&shack, UP - 4_000.0) - kept;
+    assert!(off.abs() < 1_200.0, "{off} Hz off");
+    // Back to where it began.
+    shack.follower.recenter();
+    until("it is recentered", || {
+        let view = shack.follower.view();
+        view.uplink_offset_hz == 0.0 && (view.downlink_hz.unwrap() - DOWN).abs() < 1.0
+    });
+    until("the uplink is back too", || {
+        let hz = shack.radio.state().tx_frequency as f64;
+        (hz - send_on(&shack, UP)).abs() < 1_000.0
+    });
+
+    shack.follower.stop();
+    assert_eq!(over(&shack), "Stopped here.");
+    until("the radio is as it was", || {
+        let radio = shack.radio.state();
+        !radio.split && radio.tx_frequency == 146_520_000 && radio.tx_mode == "FM"
+    });
+    let commands = shack.radio.state().commands.clone();
+    assert!(commands.iter().all(|c| !c.starts_with('T') || c == "T 0"));
+}
+
+#[test]
+fn an_uplink_that_cannot_be_set_is_refused_with_a_reason() {
+    let shack = shack(60.0);
+    let no = |plan: Plan| shack.follower.follow(plan).unwrap_err();
+    assert!(no(Plan {
+        downlink_hz: None,
+        rotator: true,
+        ..duplex()
+    })
+    .contains("Choose both"));
+    assert!(no(Plan {
+        passband: Some((DOWN - 5_000.0, DOWN + 5_000.0)),
+        ..duplex()
+    })
+    .contains("equally wide"));
+    // This station only receives.
+    shack.follower.follow(duplex()).unwrap();
+    assert!(over(&shack).contains("only receives"));
+}
+
+#[test]
+fn fm_is_set_in_whole_kilohertz_with_a_tone_and_once_stays() {
+    let shack = shack_that(0.0, true);
+    let fm = Plan {
+        passband: None,
+        mode: Some("FM".into()),
+        uplink: Some(Uplink {
+            band: (UP, UP),
+            inverting: false,
+            mode: Some("FM".into()),
+            tone_hz: Some(67.0),
+            once: true,
+        }),
+        ..duplex()
+    };
+    shack.follower.follow(fm).unwrap();
+    answer(&shack, "allow");
+    until("both are set", || {
+        let radio = shack.radio.state();
+        radio.split && radio.tones[1] == (670, true) && radio.frequency != BEFORE
+    });
+    let first = shack.radio.state().tx_frequency;
+    assert_eq!(first % 1_000, 0);
+    let dial = shack.radio.state().frequency;
+    until("the receiver goes on", || {
+        shack.radio.state().frequency.abs_diff(dial) >= 3_000
+    });
+    let radio = shack.radio.state();
+    assert_eq!((radio.frequency % 1_000, radio.tx_frequency), (0, first));
+    assert_eq!(radio.tones[0], (0, false));
+    let swaps = radio.commands.iter().filter(|c| c.starts_with('V')).count();
+    assert_eq!(swaps, 2, "there and back");
 }

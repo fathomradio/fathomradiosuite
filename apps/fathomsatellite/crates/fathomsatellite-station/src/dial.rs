@@ -34,6 +34,15 @@ impl Dial {
         }
     }
 
+    /// A dial the station cannot read before it has set it once. The first
+    /// step comes from 0.
+    pub(crate) fn unknown(rounds_hz: u64) -> Self {
+        Self {
+            read: Some(0),
+            ..Self::new(rounds_hz)
+        }
+    }
+
     pub(crate) fn read(&self) -> Option<u64> {
         self.read
     }

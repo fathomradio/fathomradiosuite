@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use fathom_pairing::http::{Listener, Reply, Request, Site};
 use fathomsatellite_core::{import_omm_json, ContactDraft, Observer};
-use fathomsatellite_station::{log_contact, Follower, Plan};
+use fathomsatellite_station::{log_contact, Follower, Plan, Uplink};
 use serde::Deserialize;
 
 use crate::{Keeper, NewFeed, Push};
@@ -27,6 +27,7 @@ enum Ask {
     Say { text: String, again: bool },
     Follow { pass: Wanted },
     StopFollowing,
+    Recenter,
     Log { contact: Contact },
 }
 
@@ -43,8 +44,21 @@ struct Wanted {
     downlink_hz: Option<f64>,
     passband: Option<(f64, f64)>,
     mode: Option<String>,
+    listen_offset_hz: f64,
+    uplink: Option<WantedUplink>,
     rotator: bool,
     clock_s: Option<f64>,
+}
+
+/// What the operator chose to transmit on.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WantedUplink {
+    band: (f64, f64),
+    inverting: bool,
+    mode: Option<String>,
+    tone_hz: Option<f64>,
+    once: bool,
 }
 
 impl Wanted {
@@ -57,7 +71,8 @@ impl Wanted {
         let mode = |m: &String| {
             !m.is_empty() && m.len() <= 12 && m.bytes().all(|b| b.is_ascii_alphanumeric())
         };
-        if !self.mode.as_ref().is_none_or(mode) {
+        let sends = self.uplink.as_ref().and_then(|u| u.mode.as_ref());
+        if !self.mode.as_ref().into_iter().chain(sends).all(mode) {
             return Err("This is not a mode.".into());
         }
         Ok(Plan {
@@ -68,6 +83,14 @@ impl Wanted {
             downlink_hz: self.downlink_hz,
             passband: self.passband,
             mode: self.mode,
+            listen_offset_hz: self.listen_offset_hz,
+            uplink: self.uplink.map(|u| Uplink {
+                band: u.band,
+                inverting: u.inverting,
+                mode: u.mode,
+                tone_hz: u.tone_hz,
+                once: u.once,
+            }),
             rotator: self.rotator,
             clock_s: self.clock_s,
         })
@@ -230,6 +253,10 @@ impl Pages {
             Ask::Follow { pass } => pass.plan().and_then(|plan| self.follower.follow(plan)),
             Ask::StopFollowing => {
                 self.follower.stop();
+                Ok(())
+            }
+            Ask::Recenter => {
+                self.follower.recenter();
                 Ok(())
             }
             Ask::Log { contact } => contact.send(&self.follower),

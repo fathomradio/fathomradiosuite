@@ -8,9 +8,22 @@ export interface Follow {
   dialHz: number | null
   /** What is heard there, at the satellite, Hz. */
   downlinkHz: number | null
+  /** What the radio transmits on when the operator keys it, Hz. */
+  uplinkDialHz: number | null
+  /** How far the operator has turned that, Hz. */
+  uplinkOffsetHz: number
+  /** The spot in use has no uplink. */
+  noUplink: boolean
   antenna: [azimuth: number, elevation: number] | null
   note: string
   until: number | null
+}
+export interface WantedUplink {
+  band: Band
+  inverting: boolean
+  mode: string | null
+  toneHz: number | null
+  once: boolean
 }
 /** What the local app asks the station to lend. */
 export interface WantedPass {
@@ -22,6 +35,8 @@ export interface WantedPass {
   downlinkHz: number | null
   passband: Band | null
   mode: string | null
+  listenOffsetHz: number
+  uplink: WantedUplink | null
   rotator: boolean
   clockS: number | null
 }
@@ -48,8 +63,30 @@ export const transmitterAt = (list: readonly Transmitter[], hz: number) =>
   list.find(t => t.downlink && middle(t.downlink) === hz) ?? list.find(t => t.downlink && t.downlink[0] <= hz && hz <= t.downlink[1])
 
 const MODES: Partial<Record<Kind, string>> = { fm: "FM", linear: "USB", cw: "CW" }
+/** FT8 and FT4 are sent and heard in upper sideband everywhere. */
+const ft = (t: Transmitter) => /\bFT[48]\b/i.test(`${t.mode} ${t.description}`)
 /** The radio's mode for a transmitter, or an empty string to leave it. */
-export const modeFor = (t: Transmitter | undefined) => t ? MODES[t.kind] ?? "" : ""
+export const modeFor = (t: Transmitter | undefined) => t ? ft(t) && t.kind === "digital" ? "USB" : MODES[t.kind] ?? "" : ""
+
+/** Modes by the names radios are set with. The data ones take their audio from a computer. */
+export const RADIO_MODES: Record<string, string> = { USB: "USB", LSB: "LSB", CW: "CW", FM: "FM", PKTUSB: "USB, data", PKTLSB: "LSB, data", PKTFM: "FM, data" }
+const OTHER_SIDE: Record<string, string> = { USB: "LSB", LSB: "USB", PKTUSB: "PKTLSB", PKTLSB: "PKTUSB" }
+/** What to send in to be heard in `down`. An inverting transponder swaps the sidebands. */
+export const uplinkModeFor = (t: Transmitter | undefined, down: string) => t?.inverting && t.kind === "linear" ? OTHER_SIDE[down] ?? down : down
+
+/** A CW beacon is heard as a tone this far from the dial in a sideband mode, Hz. In CW the radio does it by itself. */
+export const BEACON_HZ = 600
+export const listenOffset = (t: Transmitter | undefined, mode: string) =>
+  t?.kind !== "cw" ? 0 : mode.endsWith("USB") ? -BEACON_HZ : mode.endsWith("LSB") ? BEACON_HZ : 0
+
+/** Whether the station can set the uplink of this transmitter, and why not. */
+export function noUplink(t: Transmitter | undefined): string {
+  if (!t?.uplink) return "It has no published uplink."
+  if (!t.amateur) return "Its uplink is not in the amateur service."
+  if (t.unconfirmed) return "Its uplink is not confirmed."
+  if (t.uplink[0] !== t.uplink[1] && (!t.downlink || Math.round(t.uplink[1] - t.uplink[0]) !== Math.round(t.downlink[1] - t.downlink[0]))) return "Its uplink and downlink are not published as equally wide."
+  return ""
+}
 
 /** What to send on to come down at `down`, both at the satellite. */
 export function uplinkFor(t: Transmitter | undefined, down: number): number | undefined {
@@ -65,7 +102,9 @@ export const loggedName = (name: string) => /\(([A-Z]{1,5}-\d{1,3}[A-Z]?)\)/i.ex
 const mhz = (hz: number) => (hz / 1e6).toFixed(5)
 /** How it stands, in a sentence or two. */
 export function follows(f: Follow): string {
-  const at = [f.dialHz === null ? "" : `dial ${mhz(f.dialHz)} MHz`, f.antenna ? `antenna ${Math.round(f.antenna[0])}°, ${Math.round(f.antenna[1])}° up` : ""].filter(Boolean).join(", ")
+  const turned = Math.round(f.uplinkOffsetHz)
+  const up = f.noUplink ? "no uplink for this spot" : f.uplinkDialHz === null ? "" : `sends on ${mhz(f.uplinkDialHz)} MHz${turned ? `, ${Math.abs(turned)} Hz ${turned > 0 ? "above" : "below"} the usual` : ""}`
+  const at = [f.dialHz === null ? "" : `dial ${mhz(f.dialHz)} MHz`, up, f.antenna ? `antenna ${Math.round(f.antenna[0])}°, ${Math.round(f.antenna[1])}° up` : ""].filter(Boolean).join(", ")
   switch (f.phase) {
     case "idle": return ""
     case "asking": return `Allow ${f.target} on the station's panel. Nothing moves before that.`

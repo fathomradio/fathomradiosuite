@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    Band, ClockSource, DialStep, PointStep, RotatorLimits, Session, SuiteEvent, TrackingGrant,
-    TrackingRequest, TrackingStep,
+    Band, ClockSource, DialStep, PointStep, RigSnapshot, RotatorLimits, Session, SuiteEvent,
+    TrackingGrant, TrackingRequest, TrackingStep,
 };
 use fathomsatellite_core::{
     plan_route, sent_hz, Approval, Conditions, ElementSet, Lease, Limits, Observer, Predictor,
@@ -16,6 +16,7 @@ use fathomsatellite_core::{
 use serde::Serialize;
 
 use crate::dial::Dial;
+use crate::uplink::{Sender, Uplink};
 use crate::{join, ANSWER};
 
 /// The antenna starts for the point of rise this long before it, seconds.
@@ -28,6 +29,12 @@ const MAX_HOLD_S: f64 = (TrackingRequest::MAX_HOLD_MS / 1000) as f64;
 const DOPPLER: f64 = 3e-5;
 /// Room for the operator to tune around, Hz.
 const ROOM_HZ: f64 = 10_000.0;
+/// A radio gets a step this long after the orbit was looked at, more or less,
+/// and holds it until the next one, seconds.
+const LEAD_S: f64 = 0.5;
+/// FM is corrected in whole steps of this, Hz. Radios that tune in steps then
+/// land where they are sent, and it is a small part of an FM signal.
+const FM_GRID_HZ: f64 = 1_000.0;
 
 /// UTC Unix seconds, and seconds of a clock that never jumps.
 pub type Now = Arc<dyn Fn() -> (f64, f64) + Send + Sync>;
@@ -47,6 +54,11 @@ pub struct Plan {
     pub passband: Option<(f64, f64)>,
     /// Mode to set at the start. None leaves it.
     pub mode: Option<String>,
+    /// How far the dial has to be from the carrier to hear it, Hz, such as
+    /// -600 for a CW beacon in upper sideband.
+    pub listen_offset_hz: f64,
+    /// Set what the radio transmits on too. None leaves it alone.
+    pub uplink: Option<Uplink>,
     pub rotator: bool,
     /// How exact this computer's clock is, seconds, as the operator says.
     pub clock_s: Option<f64>,
@@ -70,12 +82,7 @@ impl Plan {
     fn band(&self) -> Option<Band> {
         let f = self.downlink_hz?;
         let (low, high) = self.passband.unwrap_or((f, f));
-        let (low, high) = (low.min(f), high.max(f));
-        let room = high * DOPPLER + ROOM_HZ;
-        Some(Band {
-            low_hz: (low - room).max(1.0) as u64,
-            high_hz: (high + room) as u64,
-        })
+        Some(room(low.min(f), high.max(f)))
     }
 
     fn request(&self, now: f64) -> Result<TrackingRequest, String> {
@@ -94,6 +101,19 @@ impl Plan {
         {
             return Err("This downlink is not a frequency a radio can be set to.".into());
         }
+        if let Some(uplink) = &self.uplink {
+            if self.downlink_hz.is_none() {
+                return Err(
+                    "The uplink goes with a receiver that is followed. Choose both.".into(),
+                );
+            }
+            if let Some(problem) = uplink.problem(self.passband) {
+                return Err(problem);
+            }
+        }
+        if !(-3_000.0..=3_000.0).contains(&self.listen_offset_hz) {
+            return Err("Listen at most 3 kHz beside the carrier.".into());
+        }
         let hold = (self.end - now + ANSWERED_WITHIN.as_secs_f64()).min(MAX_HOLD_S);
         let request = TrackingRequest {
             request_id: format!("pass-{}-{:.0}", self.set.catalog_id(), now * 1000.0),
@@ -101,6 +121,7 @@ impl Plan {
             hold_ms: (hold * 1000.0) as u64,
             receive: self.band(),
             rotator: self.rotator,
+            uplink: self.uplink.as_ref().map(|u| room(u.band.0, u.band.1)),
             client: String::new(),
         };
         match request.problem() {
@@ -110,6 +131,15 @@ impl Plan {
             }
             Some(problem) => Err(format!("The station would not take this: {problem}")),
         }
+    }
+}
+
+/// These frequencies with room for Doppler and for the operator to tune.
+fn room(low: f64, high: f64) -> Band {
+    let room = high * DOPPLER + ROOM_HZ;
+    Band {
+        low_hz: (low - room).max(1.0) as u64,
+        high_hz: (high + room) as u64,
     }
 }
 
@@ -146,6 +176,12 @@ pub struct View {
     pub dial_hz: Option<u64>,
     /// What is heard there, at the satellite, Hz.
     pub downlink_hz: Option<f64>,
+    /// What the radio transmits on when the operator keys it, Hz.
+    pub uplink_dial_hz: Option<u64>,
+    /// How far the operator has turned that from where it would be, Hz.
+    pub uplink_offset_hz: f64,
+    /// The spot in use has no uplink, so that is not set.
+    pub no_uplink: bool,
     /// Where the antenna is: azimuth, elevation.
     pub antenna: Option<(f64, f64)>,
     /// Something the operator should know, such as why it ended.
@@ -158,6 +194,7 @@ pub struct View {
 struct Shared {
     view: View,
     stop: bool,
+    recenter: bool,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -222,7 +259,7 @@ impl Follower {
                 target: request.target.clone(),
                 ..View::default()
             },
-            stop: false,
+            ..Shared::default()
         };
         drop(shared);
         let run = Run {
@@ -231,6 +268,10 @@ impl Follower {
             every: self.every,
             shared: Arc::clone(&self.shared),
             dial: Dial::new(if plan.fm() { 5_000 } else { 0 }),
+            up: plan.uplink.clone().map(|uplink| {
+                let grid = if plan.fm() { FM_GRID_HZ } else { 0.0 };
+                Sender::new(uplink, plan.passband, grid)
+            }),
             stale: true,
             plan,
             request,
@@ -244,6 +285,12 @@ impl Follower {
             shared.view.until = None;
         });
         Ok(())
+    }
+
+    /// Go back to the downlink that was chosen, and set the uplink for it now
+    /// without the operator's own offset.
+    pub fn recenter(&self) {
+        lock(&self.shared).recenter = true;
     }
 
     /// Stop at once and give everything back.
@@ -266,6 +313,7 @@ struct Run {
     plan: Plan,
     request: TrackingRequest,
     dial: Dial,
+    up: Option<Sender>,
     /// The rotator's place is not known.
     stale: bool,
 }
@@ -320,6 +368,10 @@ impl Run {
         if !session.peer_api().supports(api) {
             return "This station is too old to lend its receiver. Update it.".into();
         }
+        let api = fathom_ipc::ApiVersion::UPLINK;
+        if self.up.is_some() && !session.peer_api().supports(api) {
+            return "This station is too old to set an uplink. Update it, or follow the downlink alone.".into();
+        }
         let lost = |e: std::io::Error| format!("The station was lost: {e}");
         let clock = self.clock(session);
         let request = self.request.clone();
@@ -341,6 +393,9 @@ impl Run {
                 Err(e) => return lost(e),
             }
         };
+        if self.up.is_some() && grant.uplink != self.request.uplink {
+            return "The station did not lend the uplink.".into();
+        }
         self.lent(session, &grant, clock)
     }
 
@@ -377,9 +432,11 @@ impl Run {
         config.limits = Limits {
             // The route knows what the rotator can reach.
             min_elevation_deg: -90.0,
-            tuning_step_hz: if plan.fm() { 500.0 } else { 20.0 },
+            tuning_step_hz: if plan.fm() { 1.0 } else { 20.0 },
+            tuning_grid_hz: if plan.fm() { FM_GRID_HZ } else { 0.0 },
             ..Limits::default()
         };
+        config.lead_s = LEAD_S;
         let mut tracker = ReceiveTracker::new(predictor, config);
         let approval = Approval {
             id: grant.lease,
@@ -409,6 +466,7 @@ impl Run {
             Err(why) => return why,
         };
         lock(&self.shared).view.until = Some(end);
+        let chosen = self.plan.downlink_hz;
         let mut due = Instant::now();
         loop {
             // The orbit is looked at on time, and the station heard meanwhile.
@@ -416,6 +474,13 @@ impl Run {
             if lock(&self.shared).stop {
                 tracker.local_stop();
                 return "Stopped here.".into();
+            }
+            if let (true, Some(down)) = (std::mem::take(&mut lock(&self.shared).recenter), chosen) {
+                tracker.retune(down);
+                self.plan.downlink_hz = Some(down);
+                if let Some(up) = &mut self.up {
+                    up.recenter();
+                }
             }
             match heard {
                 Ok(Said::Ended(why)) => {
@@ -427,7 +492,10 @@ impl Run {
                     let there = predictor
                         .look(&self.plan.observer, utc)
                         .ok()
-                        .and_then(|look| sent_hz(hz as f64, look.range_rate_km_s).ok());
+                        .and_then(|look| {
+                            sent_hz(hz as f64 - self.plan.listen_offset_hz, look.range_rate_km_s)
+                                .ok()
+                        });
                     if let Some(there) = there {
                         tracker.retune(there);
                         self.plan.downlink_hz = Some(there);
@@ -457,7 +525,10 @@ impl Run {
                                 elevation_deg,
                             });
                     }
-                    Request::TuneReceiver { downlink_hz } => self.dial.want(downlink_hz as u64),
+                    Request::TuneReceiver { downlink_hz } => {
+                        let hz = downlink_hz + self.plan.listen_offset_hz;
+                        self.dial.want(hz.round() as u64);
+                    }
                     Request::Stop { reason } => {
                         return match reason {
                             StopReason::PassEnded if !whole => {
@@ -482,12 +553,31 @@ impl Run {
                         mode: self.plan.mode.clone().filter(|_| first),
                     });
             }
+            if now.utc >= self.plan.start - EARLY_S {
+                self.send_on(&mut step, &predictor, now.utc);
+            }
             self.show(now.utc >= self.plan.start);
             // An empty step says that this app is still there.
             if let Err(e) = session.send(&SuiteEvent::TrackingStep { step }) {
                 return format!("The station was lost: {e}");
             }
         }
+    }
+
+    /// The transmit side of a step, for where the receiver is.
+    fn send_on(&mut self, step: &mut TrackingStep, predictor: &Predictor, utc: f64) {
+        let (Some(up), Some(down)) = (&mut self.up, self.plan.downlink_hz) else {
+            return;
+        };
+        let Ok(ahead) = predictor.look(&self.plan.observer, utc + LEAD_S) else {
+            return;
+        };
+        let known = up.look(down, |hz| sent_hz(hz, ahead.range_rate_km_s));
+        let band = self.request.uplink;
+        step.uplink = up
+            .next(Instant::now())
+            .filter(|to| band.is_some_and(|b| b.contains(to.to_hz)));
+        lock(&self.shared).view.no_uplink = !known;
     }
 
     fn show(&self, risen: bool) {
@@ -499,6 +589,10 @@ impl Run {
             Phase::Waiting
         };
         view.downlink_hz = self.plan.downlink_hz;
+        if let Some(up) = &self.up {
+            view.uplink_dial_hz = up.read();
+            view.uplink_offset_hz = up.offset_hz();
+        }
     }
 
     /// Wait a moment for the station.
@@ -515,6 +609,7 @@ impl Run {
                 Said::Ended(sentence(&end.reason))
             }
             SuiteEvent::RigState { snapshot } if self.request.receive.is_some() => {
+                self.hear_uplink(&snapshot);
                 let turned = self.dial.seen(snapshot.freq_hz);
                 lock(&self.shared).view.dial_hz = self.dial.read();
                 if turned {
@@ -530,6 +625,24 @@ impl Run {
             }
             _ => Said::Nothing,
         })
+    }
+}
+
+impl Run {
+    /// Where the transmit dial is, once the station has set split.
+    fn hear_uplink(&mut self, snapshot: &RigSnapshot) {
+        let (Some(up), Some(down), true) = (&mut self.up, self.plan.downlink_hz, snapshot.split)
+        else {
+            return;
+        };
+        let look = Predictor::new(self.plan.set.clone())
+            .ok()
+            .and_then(|p| p.look(&self.plan.observer, (self.now)().0).ok());
+        if let Some(look) = look {
+            up.seen(snapshot.tx_freq_hz, down, |hz| {
+                sent_hz(hz, look.range_rate_km_s)
+            });
+        }
     }
 }
 

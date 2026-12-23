@@ -53,6 +53,8 @@ pub struct Limits {
     pub pointing_step_deg: f64,
     /// Tuning requests are sent when the downlink has moved this far.
     pub tuning_step_hz: f64,
+    /// Tune in whole steps of this, Hz. Zero tunes to the hertz.
+    pub tuning_grid_hz: f64,
 }
 
 impl Default for Limits {
@@ -64,6 +66,7 @@ impl Default for Limits {
             max_elevation_deg: 90.0,
             pointing_step_deg: 1.0,
             tuning_step_hz: 10.0,
+            tuning_grid_hz: 0.0,
         }
     }
 }
@@ -86,6 +89,9 @@ pub struct TrackerConfig {
     pub max_clock_step_s: f64,
     /// Rotator telemetry older than this stops tracking, seconds.
     pub telemetry_timeout_s: f64,
+    /// Tune for this long from now, seconds: a radio takes a moment to get
+    /// there, and stays until the next step.
+    pub lead_s: f64,
 }
 
 impl TrackerConfig {
@@ -99,6 +105,7 @@ impl TrackerConfig {
             clock_limit_s: 1.0,
             max_clock_step_s: 2.0,
             telemetry_timeout_s: 10.0,
+            lead_s: 0.0,
         }
     }
 }
@@ -327,11 +334,21 @@ impl ReceiveTracker {
         let Ok(look) = self.predictor.look(&self.config.observer, now.utc) else {
             return self.stop(StopReason::Propagation);
         };
-        let Ok(downlink_hz) = heard_hz(self.config.downlink_at_satellite_hz, look.range_rate_km_s)
+        let ahead = self
+            .predictor
+            .look(&self.config.observer, now.utc + self.config.lead_s);
+        let Ok(ahead) = ahead else {
+            return self.stop(StopReason::Propagation);
+        };
+        let Ok(mut downlink_hz) =
+            heard_hz(self.config.downlink_at_satellite_hz, ahead.range_rate_km_s)
         else {
             return self.stop(StopReason::Propagation);
         };
         let limits = self.config.limits;
+        if limits.tuning_grid_hz > 0.0 {
+            downlink_hz = (downlink_hz / limits.tuning_grid_hz).round() * limits.tuning_grid_hz;
+        }
         let mut requests = Vec::new();
         let reachable = self.config.rotator
             && (limits.min_azimuth_deg..=limits.max_azimuth_deg).contains(&look.azimuth_deg)

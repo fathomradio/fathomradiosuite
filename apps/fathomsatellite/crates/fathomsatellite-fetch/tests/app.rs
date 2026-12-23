@@ -130,7 +130,7 @@ fn only_the_page_of_this_app_gets_answers() {
     assert!(ask(&contact("K1ABC")).contains("The station does not answer"));
     let follow = |elements: &str| {
         format!(
-            r#"{{"do":"follow","pass":{{"elements":{elements},"home":[41.5,-73,0,0],"start":0,"end":1e11,"downlinkHz":435850000,"passband":null,"mode":"USB","rotator":true,"clockS":0.5}}}}"#
+            r#"{{"do":"follow","pass":{{"elements":{elements},"home":[41.5,-73,0,0],"start":0,"end":1e11,"downlinkHz":435850000,"passband":null,"mode":"USB","listenOffsetHz":0,"uplink":null,"rotator":true,"clockS":0.5}}}}"#
         )
     };
     assert!(ask(&follow("\"[]\"")).contains("could not be read"));

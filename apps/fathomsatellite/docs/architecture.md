@@ -45,7 +45,7 @@ site --https--> Https -> Store (rules, last good file) -> Keeper (one thread) ->
 - **What is kept.** The last good file of each feed. A new one replaces it in one step, and only when it holds at least one record that can be used. `downloads.json` holds the settings, times, counts and logins, and only the operator's account can read it. One program uses a folder at a time.
 - **The local page server.** It listens on 127.0.0.1 only and answers requests that name that address. A request from another page is refused by its `Origin`, and changes must be JSON from the page itself. It serves files from the page's folder only. Logins are never given to the page.
 - **Merging.** For each satellite, elements marked by the operator come first, then the newest from any list, then the fallback list. The fallback is used only for satellites with an amateur transmitter and elements at most 30 days old, because it holds many others.
-- **Transmitters.** `import_transmitters` keeps active entries with a believable frequency and sorts them into FM, linear, digital, SSTV and CW. They are nominal frequencies at the satellite. An uplink from this data is shown and never used as a command.
+- **Transmitters.** `import_transmitters` keeps active entries with a believable frequency and sorts them into FM, linear, digital, SSTV and CW. They are nominal frequencies at the satellite. An uplink from this data is shown. It is used for the radio only when the operator turns that on for a pass and allows it at the station.
 
 ## Doppler and transponder preview
 
@@ -77,6 +77,8 @@ The station owner checks antenna sharing, slew limits, cable wrap, end stops and
 ## Receive tracking
 
 `ReceiveTracker` turns a prediction into receive-only requests for the station owner: `Point` the antenna and `TuneReceiver` to the predicted downlink (`heard_hz`), then `Stop` and `Release` the lease. It never asks for an uplink or transmission. It holds no clock or connection. On every `tick`, the caller passes UTC, a monotonic clock, the clock's known uncertainty, whether the owner is connected, and the time of the rotator's last position report.
+
+The uplink is not part of `ReceiveTracker`. `Uplink` in `fathomsatellite-station` takes the published uplink of the transmitter that the operator chose, maps the place they listen to through the transponder, and corrects it for the way up (`sent_hz`). A predicted downlink is never sent back up. It goes to the station as part of the same lease, which has its own range for it that the operator allows. Only the station sets it, by split, and nothing here can key.
 
 | Step | Rule |
 | --- | --- |

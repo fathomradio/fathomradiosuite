@@ -46,6 +46,8 @@ export type Ask =
   | { do: "say"; text: string; again: boolean }
   | { do: "follow"; pass: WantedPass }
   | { do: "stopFollowing" }
+  /** Back to the chosen downlink, with the uplink set for it now. */
+  | { do: "recenter" }
   | { do: "log"; contact: Contact }
 
 /** A kept file, and which one it is. */

@@ -1,10 +1,10 @@
 import { Button } from "@fathom/ui"
 import { useState } from "react"
-import { active, ASK_S, follows, loggedName, modeFor, transmitterAt, uplinkFor, type Follow } from "./follow.ts"
+import { active, ASK_S, follows, listenOffset, loggedName, modeFor, noUplink, RADIO_MODES, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
 import { span, type Pass } from "./passes.ts"
 import type { Ask } from "./remote.ts"
 import type { Observer } from "./search.ts"
-import type { Transmitter } from "./transmitters.ts"
+import { toneIn, type Transmitter } from "./transmitters.ts"
 
 type Send = (what: Ask) => Promise<string>
 
@@ -14,6 +14,7 @@ export function FollowBar({ follow, send }: { follow: Follow; send: Send }) {
   return (
     <p className="flex flex-wrap items-center gap-3 py-2">
       <span className={active(follow) ? "font-medium text-foam" : ""}>{follows(follow)}</span>
+      {(follow.phase === "waiting" || follow.phase === "following") && follow.uplinkDialHz !== null && <Button size="sm" variant="outline" onClick={() => void send({ do: "recenter" })}>Recenter</Button>}
       {active(follow) && <Button size="sm" variant="outline" onClick={() => void send({ do: "stopFollowing" })}>Stop</Button>}
     </p>
   )
@@ -39,34 +40,63 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
   const [rotator, setRotator] = useState(false)
   const from = downlink === undefined ? undefined : transmitterAt(list, downlink)
   const [mode, setMode] = useState<string | null>(null)
+  const [up, setUp] = useState(false)
+  const [upMode, setUpMode] = useState<string | null>(null)
+  const [tone, setTone] = useState<string | null>(null)
+  const [once, setOnce] = useState(false)
   const [said, setSaid] = useState("")
+  const down = mode ?? modeFor(from)
+  const beside = listenOffset(from, down)
+  const why = noUplink(from)
+  const sends = radio && up && !why
+  const toneText = tone ?? toneIn(from?.description ?? "")?.toFixed(1) ?? ""
+  const toneHz = toneText.trim() ? Number(toneText) : null
   const early = pass.start - now - ASK_S
   const start = async () => {
     setSaid(await send({
       do: "follow", pass: {
         elements: elements(), home, start: pass.start, end: pass.end,
         downlinkHz: radio ? downlink ?? null : null, passband: radio ? from?.downlink ?? null : null,
-        mode: radio ? (mode ?? modeFor(from)) || null : null, rotator, clockS,
+        mode: radio ? down || null : null, listenOffsetHz: radio ? beside : 0, rotator, clockS,
+        uplink: sends ? { band: from!.uplink!, inverting: from!.inverting, mode: (upMode ?? uplinkModeFor(from, down)) || null, toneHz, once } : null,
       },
     }))
   }
   const missing = !radio && !rotator ? "Choose the receiver, the antenna or both."
     : radio && !downlink ? "Choose a downlink below first."
+    : sends && toneHz !== null && !(toneHz >= 67 && toneHz <= 254.1) ? "A tone is between 67.0 and 254.1 Hz. Leave it empty for none."
     : clockS === null ? "Say how exact this computer's clock is."
     : early > 0 ? `Can be asked in ${span(early)}. The station lends for at most 30 minutes.` : ""
+  const modes = [<option key="" value="">Leave it</option>, ...Object.entries(RADIO_MODES).map(([m, name]) => <option key={m} value={m}>{name}</option>)]
   return (
     <details className="text-sm">
       <summary className="font-medium">Follow this pass</summary>
       <div className="flex flex-col gap-2 py-1">
-        <p className="text-xs text-muted">The station lends its receiver and antenna once you allow it on the station's panel. It never transmits. Turn the dial at any time, and it goes on from there.</p>
+        <p className="text-xs text-muted">The station lends its receiver and antenna once you allow it on the station's panel. It never keys the radio. Turn the dial at any time, and it goes on from there.</p>
         <label className="flex items-center gap-1"><input type="checkbox" checked={radio} onChange={e => setRadio(e.target.checked)} /> Tune the receiver{downlink ? ` to ${(downlink / 1e6).toFixed(4)} MHz` : ""}</label>
         {radio && (
           <label className="flex flex-col gap-1 text-xs text-muted">Mode
-            <select className={field} value={mode ?? modeFor(from)} onChange={e => setMode(e.target.value)}>
-              <option value="">Leave it</option>{["USB", "LSB", "CW", "FM"].map(m => <option key={m}>{m}</option>)}
-            </select>
+            <select className={field} value={down} onChange={e => setMode(e.target.value)}>{modes}</select>
+            {beside !== 0 && <span>The dial goes {Math.abs(beside)} Hz {beside < 0 ? "below" : "above"} the beacon, so you hear it as a tone.</span>}
           </label>
         )}
+        {radio && downlink && (why ? <p className="text-xs text-muted">The transmit side stays as it is. {why}</p> : (
+          <>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={up} onChange={e => setUp(e.target.checked)} /> Set the uplink too, by split</label>
+            {up && (
+              <fieldset className="flex flex-wrap items-end gap-3 pl-5">
+                <label className="flex flex-col gap-1 text-xs text-muted">Transmit mode
+                  <select className={field} value={upMode ?? uplinkModeFor(from, down)} onChange={e => setUpMode(e.target.value)}>{modes}</select>
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-muted">Tone, Hz
+                  <input className={`${field} w-20 font-mono`} inputMode="decimal" value={toneText} maxLength={5} placeholder="none" onChange={e => setTone(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} /> Only once, and again when you press Recenter</label>
+                <p className="w-full text-xs text-muted">You key the radio yourself. Nothing is changed while it transmits, and at the end it gets back the split, mode and tone it had. The station needs <code>--arm-tx</code> for this. Check the satellite's schedule and what your licence allows first.</p>
+              </fieldset>
+            )}
+          </>
+        ))}
         <label className="flex items-center gap-1"><input type="checkbox" checked={rotator} onChange={e => setRotator(e.target.checked)} /> Turn the antenna</label>
         <label className="flex flex-col gap-1 text-xs text-muted">This computer's clock is right to within, s
           <input type="number" step="any" min={0} max={60} className={`${field} w-24`} defaultValue={clockS ?? ""} placeholder="0.5"

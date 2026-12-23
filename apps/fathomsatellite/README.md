@@ -201,11 +201,24 @@ These sites serve everyone for free, so the rules are strict. No list is asked f
 Start `fathom-stationd` with your radio, `--panel` and, for an antenna, `--rotctld`. Then start `fathomsatellite app`, choose a pass and open **Follow this pass**. It can be asked for from 15 minutes before the rise. Choose what to use, say how exact this computer's clock is, and press **Ask the station**. Nothing moves until you press **Allow** on the station's panel.
 
 - The receiver follows the Doppler shift of the downlink. Turn the dial whenever you like, and it goes on from there.
+- **Set the uplink too** also sets what the radio transmits on, by split, with the mode and a CTCSS tone. You key the radio yourself. See [Work both ways](#work-both-ways).
 - The antenna goes to the point of rise 90 seconds early and then follows. The route takes the rotator's limits and cable wrap into account.
 - It ends when the satellite sets, when you press **Stop** on either page, or when the station, radio, rotator or clock is lost. It never starts again by itself.
 - The station lends for at most 30 minutes, so a longer pass is followed for that long.
 
 A station with a GPS clock tells how exact the time is, and that is used instead of what you typed. The clock must be right to within a second. A frequency converter between the antenna and the radio is not supported yet.
+
+### Work both ways
+
+The station needs `--arm-tx` and a radio connected through rigctld for this. It sends on `VFOB`, or on the VFO named with `--uplink-vfo`.
+
+- In a linear transponder the uplink goes along with the spot you listen to. An inverting one swaps the sidebands, and the page chooses the transmit mode to match.
+- If your own signal comes down beside the spot, turn the transmit dial until it fits. That difference is kept for the rest of the pass. **Recenter** takes it away and goes back to the downlink you chose.
+- Nothing is changed while the radio transmits. The next change comes when you let go of the key.
+- **Only once** sets the uplink one time instead of all the time, for a radio that has to change its VFO to be set. **Recenter** sets it again.
+- When it ends, the radio gets back the split, transmit frequency, mode and tone it had.
+
+An uplink is offered only for a confirmed transmitter of the amateur service. The published data can be wrong or old: check the satellite's schedule and what your licence allows.
 
 **Log a contact** takes a call, a grid and the satellite with both frequencies, and hands them to FathomLogger once you have checked them. FathomLogger must be connected to the station. If it is not, the page says so and keeps the contact for another try. `--station` names another address on this computer than `127.0.0.1:7311`.
 

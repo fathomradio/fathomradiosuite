@@ -2,12 +2,14 @@
 //! and to pass a reviewed contact on to the logger.
 //!
 //! The station owns the equipment. It lends it for at most 30 minutes, after
-//! the operator has allowed the request at the station. The lease is for
-//! receiving. Nothing here has a transmit frequency or can key anything.
+//! the operator has allowed the request at the station. A request can include
+//! the uplink, which the station then sets by split. Nothing here can key
+//! anything.
 
 mod contact;
 mod dial;
 mod follow;
+mod uplink;
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
 
 pub use contact::log_contact;
 pub use follow::{Follower, Now, Phase, Plan, View};
+pub use uplink::Uplink;
 
 /// How long the station may take for an answer of its own.
 const ANSWER: Duration = Duration::from_secs(3);
