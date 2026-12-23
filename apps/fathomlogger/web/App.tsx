@@ -24,7 +24,7 @@ import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
-import { kindOf, stayText } from "./activity.ts"
+import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, kindOf, stayText } from "./activity.ts"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
@@ -778,6 +778,18 @@ export function App({ backend }: { backend: Backend }) {
       stops.forEach((stop) => stop())
     }
   }, [backend, refresh, tellBackup])
+
+  const [reception, setReception] = useState(() => localStorage.getItem(RECEPTION_KEY) ?? "")
+  useEffect(() => {
+    if (!reception) return
+    // A failure is not worth a notice: the next one asks again, and Activity shows it when pressed.
+    const ask = () => {
+      for (const side of ["by", "of"] as const) backend.fetchReception(reception, side).catch(() => {})
+    }
+    ask()
+    const every = setInterval(ask, RECEPTION_EVERY_MS)
+    return () => clearInterval(every)
+  }, [backend, reception])
 
   // With a radio open, frequency and mode come from it, not the entry line.
   // Through a satellite that reading may be the downlink, so it stays out.
@@ -1832,6 +1844,12 @@ export function App({ backend }: { backend: Backend }) {
             <ActivityPanel
               backend={backend}
               call={line.call.trim().toUpperCase()}
+              station={info?.profile?.call ?? ""}
+              reception={reception}
+              onReception={(call) => {
+                setReception(call)
+                localStorage.setItem(RECEPTION_KEY, call)
+              }}
               keeping={bus.historyOn}
               problem={bus.historyProblem}
               onContact={(id) => {
@@ -4683,6 +4701,9 @@ function ContactPanel({
 function ActivityPanel({
   backend,
   call,
+  station,
+  reception,
+  onReception,
   keeping,
   problem,
   onContact,
@@ -4690,6 +4711,11 @@ function ActivityPanel({
   backend: Backend
   /** The call on the entry line, which the search starts from. */
   call: string
+  /** The operator's own call, which PSK Reporter is asked about. */
+  station: string
+  /** The call it is asked about by itself, or empty. */
+  reception: string
+  onReception: (call: string) => void
   keeping: boolean
   problem: string | null
   onContact: (id: number) => void
@@ -4704,6 +4730,20 @@ function ActivityPanel({
     load(query)
   }, [load, query])
   const heard = rows.filter((r) => r.contact === null).length
+  const [mine, setMine] = useState(station)
+  const [asking, setAsking] = useState(false)
+  const fetchDay = async (side: "by" | "of") => {
+    const asked = mine.trim().toUpperCase()
+    setAsking(true)
+    setSaid("Asking PSK Reporter…")
+    try {
+      setSaid(fetchedText(asked, side, await backend.fetchReception(asked, side)))
+      await load(query)
+    } catch (error) {
+      setSaid(String(error))
+    }
+    setAsking(false)
+  }
   return (
     <section className="flex flex-col gap-3">
       <input
@@ -4717,6 +4757,14 @@ function ActivityPanel({
         {keeping ? "Spotted stations and file transfers are kept for 90 days." : "Spotted stations and file transfers are not being kept. Turn that on in Settings under Spots."} They are
         reports, not contacts.
       </p>
+      <div role="group" aria-label="PSK Reporter" className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <label className="flex items-center gap-2">PSK Reporter, for
+          <input className={cn(FIELD, "h-7 w-28 uppercase")} autoComplete="off" spellCheck={false} maxLength={20} value={mine} onChange={(e) => setMine(e.target.value)} />
+        </label>
+        <Button size="sm" variant="outline" disabled={asking || !mine.trim()} onClick={() => fetchDay("by")}>Stations I heard</Button>
+        <Button size="sm" variant="outline" disabled={asking || !mine.trim()} onClick={() => fetchDay("of")}>Who heard me</Button>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={reception !== ""} disabled={!reception && !mine.trim()} onChange={(e) => onReception(e.target.checked ? mine.trim().toUpperCase() : "")} />Ask for both every 30 minutes{reception && ` for ${reception}`}</label>
+      </div>
       {problem && <p role="alert" className="text-xs text-amber">Not kept: {problem}</p>}
       {rows.length === 0 ? (
         <p className="py-4 text-sm text-muted">Nothing found.</p>

@@ -887,6 +887,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }))
       return [...contacts, ...heardFor(query)].sort((a, b) => b.at.localeCompare(a.at))
     },
+    async fetchReception(call, side) {
+      const at = new Date().toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, "")
+      const [sender, receiver] = side === "by" ? ["K1ABD", call] : [call, "K1ABD"]
+      heard.push({ contact: null, happened: null, at, since: null, call: sender, mhz: "14.07521", band: "20M", mode: "FT8", heardBy: `${receiver} · PSK Reporter`, comment: "-12 dB, heard in FN31" })
+      return { reports: 1, oldestMs: Date.now() - 3_000_000 }
+    },
     async forgetHeard(query) {
       const gone = heardFor(query)
       heard = heard.filter((r) => !gone.includes(r))

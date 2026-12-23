@@ -230,6 +230,12 @@ export interface OtherProgram {
   fromContestLog: boolean
 }
 
+/** Reports taken in from PSK Reporter, and when the oldest was heard, or 0. */
+export interface Fetched {
+  reports: number
+  oldestMs: number
+}
+
 /** Listening to N1MM Logger+ on this computer. */
 export interface ContestLogSettings {
   on: boolean
@@ -751,6 +757,8 @@ export interface Backend {
   setHistory(on: boolean): Promise<void>
   /** Contacts and heard stations for a log search, newest first. */
   activity(query: string): Promise<ActivityRow[]>
+  /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
+  fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
   /** Delete the heard stations a search finds, never contacts. Resolves to how many went. */
   forgetHeard(query: string): Promise<number>
   /**
@@ -948,6 +956,7 @@ async function tauriBackend(): Promise<Backend> {
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),
+    fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
     logFiles: () => invoke("log_files"),

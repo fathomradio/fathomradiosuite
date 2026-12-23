@@ -74,6 +74,14 @@ contacts. It uses the log's search words, such as `call:K1ABC
 date:2026-12-17`. The history stays in your logbook file and is never exported,
 uploaded or shared. You can delete it without changing a contact.
 
+**Stations I heard** and **Who heard me** in the same window ask PSK Reporter for
+the last 24 hours. Your callsign is sent there when you press one. In December 2026
+it answered with about one hour, so the window says how far back the reports go.
+**Ask for both every 30 minutes** builds up a full day while the app is open. It is
+off until you tick it. The reports are kept for 90 days, whether or not you keep
+spotted stations, and never become contacts. PSK Reporter wants five minutes
+between questions, so the app waits that long.
+
 ## Parks and summits
 
 A spot whose comment names a park or summit shows the reference and whether you

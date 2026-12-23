@@ -11,6 +11,7 @@ mod desk;
 mod live;
 mod logfiles;
 mod lookup;
+mod reception;
 mod relay;
 mod script;
 mod sending;
@@ -859,6 +860,16 @@ fn set_backup(
     desk.log_files_view(String::new())
 }
 
+#[tauri::command(async)]
+fn fetch_reception(
+    desk: State<'_, Arc<Desk>>,
+    reception: State<'_, reception::Reception>,
+    call: String,
+    side: reception::Side,
+) -> Result<reception::Fetched, String> {
+    reception.fetch(&desk, &call, side)
+}
+
 #[tauri::command]
 fn contest_log(log: State<'_, Arc<contestlog::ContestLog>>) -> contestlog::View {
     log.view()
@@ -1170,6 +1181,7 @@ fn main() {
         ))
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(uploads::Uploads::open(&path))
+        .manage(reception::Reception::default())
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .setup(move |app| {
@@ -1333,6 +1345,7 @@ fn main() {
             set_bus_spots,
             set_history,
             activity,
+            fetch_reception,
             forget_heard,
             qsy
         ])

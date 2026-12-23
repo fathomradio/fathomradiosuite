@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { kindOf, stayText } from "./activity.ts"
+import { fetchedText, kindOf, stayText } from "./activity.ts"
 import { NO_BUS, type BusView } from "./bus.ts"
 import { previewBackend } from "./preview.ts"
 
@@ -27,4 +27,9 @@ test("the preview keeps heard stations only when asked, and forgetting them leav
   assert.deepEqual(await kinds("call:"), [])
   assert.equal(await backend.forgetHeard("call:K1ABC"), 1)
   assert.deepEqual(await kinds(""), ["Contact", "Heard", "Heard", "Transfer"])
+})
+
+test("reception reports are told as reports, not contacts", () => {
+  assert.equal(fetchedText("N0CALL", "by", { reports: 0, oldestMs: 0 }), "PSK Reporter gave no reports from N0CALL.")
+  assert.equal(fetchedText("N0CALL", "of", { reports: 1, oldestMs: Date.UTC(2026, 11, 17, 19, 44) }), "Took in 1 report of N0CALL, the oldest from 2026-12-17 1944 UTC. The log is unchanged.")
 })

@@ -311,7 +311,7 @@ pub(crate) fn read(
     read_up_to(sent, MAX_ANSWER)
 }
 
-fn read_up_to(
+pub(crate) fn read_up_to(
     sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     most: u64,
 ) -> Result<Answer, String> {
