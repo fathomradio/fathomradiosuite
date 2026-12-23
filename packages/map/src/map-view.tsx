@@ -4,14 +4,15 @@ import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPreci
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
 import { arrowHead, dashes, observationShapes, overlay } from "./overlays.ts"
-import { greatCirclePath, toLocator, type LatLon } from "./geo.ts"
+import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
+import { greatCirclePath, solarPosition, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
   fromHome,
   graticule,
   maidenheadLines,
   majorParallels,
-  nightShade,
+  darkPath,
   project,
   projectLine,
   rangeRings,
@@ -40,6 +41,11 @@ export interface MapViewProps {
   graticuleDeg?: number
   majorParallels?: boolean
   rangeRingsKm?: readonly number[]
+  /**
+   * Lines, rings, night shading, labels, sun, moon and cell colours in one
+   * value, as `DisplayPanel` edits it. It replaces the separate props for these.
+   */
+  display?: MapDisplay
   /** Mark where the Moon is overhead at `utc`; its title gives azimuth and elevation from home. */
   moon?: boolean
   /** Maidenhead cells from `buildCells`, drawn under the pins. */
@@ -86,14 +92,15 @@ export function MapView({
   rows,
   home,
   utc,
-  coastline = true,
-  maidenhead = true,
-  graticuleDeg = 30,
-  majorParallels: showParallels = false,
-  rangeRingsKm = [],
-  moon = false,
+  coastline: plainCoast = true,
+  maidenhead: plainGrid = true,
+  graticuleDeg: plainSpacing = 30,
+  majorParallels: plainParallels = false,
+  rangeRingsKm: plainRings = [],
+  display,
+  moon: plainMoon = false,
   cells = [],
-  cellStyle = DEFAULT_CELL_STYLE,
+  cellStyle: plainCells = DEFAULT_CELL_STYLE,
   onInspectCell,
   cellPrecision = 4,
   selectedKey,
@@ -105,6 +112,18 @@ export function MapView({
   label = "Station map",
   className,
 }: MapViewProps) {
+  const coastline = display ? display.lines.coast.on : plainCoast
+  const maidenhead = display ? display.lines.grid.on : plainGrid
+  const graticuleDeg = display ? (display.lines.meridians.on ? display.spacingDeg : 0) : plainSpacing
+  const showParallels = display ? display.lines.parallels.on : plainParallels
+  const rangeRingsKm = display ? (display.lines.rings.on ? ringDistances(display.ringsKm) : []) : plainRings
+  const moon = display ? display.moon : plainMoon
+  const cellStyle = display ? { fillOpacity: display.cells.fillOpacity, gridOpacity: display.lines.grid.opacity, colors: display.cells.colors } : plainCells
+  const night = display?.night ?? DEFAULT_DISPLAY.night
+  const drawn = (kind: LineKind) => {
+    const style = (display ?? DEFAULT_DISPLAY).lines[kind]
+    return { stroke: style.color, strokeWidth: style.width, opacity: kind === "grid" ? cellStyle.gridOpacity : style.opacity }
+  }
   const [cursor, setCursor] = useState<Cursor>()
   const [ownView, setOwnView] = useState<ViewState>(WHOLE_MAP)
   const view = controlledView ?? ownView
@@ -129,11 +148,21 @@ export function MapView({
 
   const shade = useMemo(() => {
     if (utcMs === undefined) return []
-    return nightShade(new Date(utcMs)).map((run) => ({
-      level: run.level,
-      d: toPathData(projectLine(projection, boxOutline(run, 3), 0.3), S) + "Z",
-    }))
-  }, [projection, utcMs])
+    return nightLayers(night).map(({ below, opacity }) => ({ opacity, d: darkPath(projection, new Date(utcMs), below, S) }))
+  }, [projection, utcMs, night])
+
+  // Close in, the squares inside each field. The lines beside the view are not made.
+  const close = view.zoom >= SQUARES_ZOOM
+  const squares = useMemo(() => {
+    const box = maidenhead && close ? viewBounds(projection, view) : undefined
+    if (!box) return ""
+    const parts = box.east > 180 ? [{ ...box, east: 180 }, { ...box, west: -180, east: box.east - 360 }] : box.west < -180 ? [{ ...box, west: -180 }, { ...box, west: box.west + 360, east: 180 }] : [box]
+    return parts.flatMap((p) => maidenheadLines(2, p)).map((points) => toPathData(projectLine(projection, points), S)).join("")
+  }, [projection, maidenhead, close, view])
+  const labels = useMemo(() => (display?.gridLabels ? gridLabels(projection, view) : []), [display?.gridLabels, projection, view])
+  const sunPoint = display?.sun && utc ? project(projection, solarPosition(utc).subsolar) : undefined
+
+  const inCells = useMemo(() => new Set(cells.flatMap((c) => c.stations.map((s) => s.key))), [cells])
 
   const rings = home && rangeRingsKm.length ? rangeRings(home, rangeRingsKm).map(line).join("") : ""
   const selected = rows.find((r) => r.key === selectedKey)
@@ -267,7 +296,7 @@ export function MapView({
         </clipPath>
         <g clipPath="url(#fathom-map-frame)" fill="none" strokeLinejoin="round">
           {shade.map((s, i) => (
-            <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fill="black" stroke="none" opacity={0.12 * s.level} />
+            <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fillRule="evenodd" fill="black" stroke="none" opacity={s.opacity} />
           ))}
           {cells.map((cell) => {
             const paint = cellPaint(cell, cellStyle)
@@ -291,11 +320,17 @@ export function MapView({
               </g>
             )
           })}
-          <path vectorEffect="non-scaling-stroke" d={base.graticule} stroke="var(--color-line)" strokeWidth={0.6} />
-          <path vectorEffect="non-scaling-stroke" d={base.parallels} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="6 4" />
-          <path vectorEffect="non-scaling-stroke" d={base.coast} stroke="currentColor" strokeWidth={1} opacity={0.8} />
-          <path vectorEffect="non-scaling-stroke" d={base.fields} stroke="var(--color-muted)" strokeWidth={0.8} opacity={cellStyle.gridOpacity} />
-          <path vectorEffect="non-scaling-stroke" d={rings} stroke="var(--color-amber)" strokeWidth={0.8} strokeDasharray="3 3" />
+          <path vectorEffect="non-scaling-stroke" d={base.graticule} {...drawn("meridians")} />
+          <path vectorEffect="non-scaling-stroke" d={base.parallels} {...drawn("parallels")} strokeDasharray="6 4" />
+          <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />
+          <path vectorEffect="non-scaling-stroke" d={base.fields} {...drawn("grid")} />
+          {squares ? <path vectorEffect="non-scaling-stroke" d={squares} {...drawn("grid")} strokeWidth={drawn("grid").strokeWidth / 2} /> : null}
+          {labels.map((l) => (
+            <text key={l.locator} x={l.at.x * S} y={l.at.y * S} fontSize={(l.locator.length === 2 ? 14 : 16) * px} textAnchor="middle" dominantBaseline="central" fill={drawn("grid").stroke} opacity={drawn("grid").opacity} pointerEvents="none" aria-hidden>
+              {l.locator}
+            </text>
+          ))}
+          <path vectorEffect="non-scaling-stroke" d={rings} {...drawn("rings")} strokeDasharray="3 3" />
           {selectedPath ? (
             <path
               vectorEffect="non-scaling-stroke"
@@ -357,8 +392,9 @@ export function MapView({
                   key={row.key}
                   d={line(boxOutline(loc.bounds, 0.5)) + "Z"}
                   fill={color}
-                  fillOpacity={row.fresh ? 0.25 : 0.1}
-                  stroke={isSelected ? "var(--color-amber)" : color}
+                  // A coloured cell already shows this grid, so only the pointer meets it.
+                  fillOpacity={inCells.has(row.key) ? 0 : row.fresh ? 0.25 : 0.1}
+                  stroke={isSelected ? "var(--color-amber)" : inCells.has(row.key) ? "none" : color}
                   strokeWidth={isSelected ? 2 : 1}
                   {...events}
                 >
@@ -404,6 +440,13 @@ export function MapView({
               </g>
             )
           })}
+          {sunPoint ? (
+            <g pointerEvents="all">
+              <circle vectorEffect="non-scaling-stroke" cx={sunPoint.x * S} cy={sunPoint.y * S} r={6 * px} fill="var(--color-amber)" stroke="var(--color-ink)" strokeWidth={1}>
+                <title>Sun overhead</title>
+              </circle>
+            </g>
+          ) : null}
           {moonMark ? (
             <circle
               vectorEffect="non-scaling-stroke"

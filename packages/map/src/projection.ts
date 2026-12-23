@@ -17,6 +17,7 @@ import {
   normalizeLon,
   path,
   solarElevation,
+  solarPosition,
   type LatLon,
 } from "./geo.ts"
 
@@ -41,8 +42,8 @@ export function project(projection: Projection, p: LatLon): Point | undefined {
     const lat = Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, p.lat))
     // Keep both edges: −180 maps to the left edge and 180 to the right.
     let lon = p.lon - (projection.centerLon ?? 0)
-    if (lon > 180) lon -= 360
-    else if (lon < -180) lon += 360
+    if (lon > 180 + 1e-9) lon -= 360
+    else if (lon < -180 - 1e-9) lon += 360
     return { x: lon / 180, y: -Math.log(Math.tan(Math.PI / 4 + (lat * DEG) / 2)) / Math.PI }
   }
   const result = path(projection.home, p)
@@ -139,9 +140,9 @@ export function maidenheadLines(
   const west = Math.floor((bounds.west + 180) / w) * w - 180
   const south = Math.floor((bounds.south + 90) / h) * h - 90
   const lines: LatLon[][] = []
-  for (const lon of range(west, bounds.east, w)) lines.push(meridian(lon, bounds.south, bounds.north, h / 2))
+  for (const lon of range(west, bounds.east, w)) lines.push(meridian(lon, bounds.south, bounds.north, Math.min(2, h / 2)))
   for (const lat of range(south, bounds.north, h)) {
-    if (lat > -90 && lat < 90) lines.push(parallel(lat, bounds.west, bounds.east, w / 4))
+    if (lat > -90 && lat < 90) lines.push(parallel(lat, bounds.west, bounds.east, Math.min(2, w / 4)))
   }
   return lines
 }
@@ -202,6 +203,85 @@ export function nightShade(utc: Date, stepDeg = 3, maxRunDeg = 30): ShadeRun[] {
     if (current) runs.push(current)
   }
   return runs
+}
+
+/** The part of an outline east (`side` 1) or west (`side` -1) of a meridian. */
+function clipLon(ring: readonly LatLon[], at: number, side: 1 | -1): LatLon[] {
+  const out: LatLon[] = []
+  ring.forEach((p, i) => {
+    const q = ring[(i + ring.length - 1) % ring.length]!
+    const [inP, inQ] = [(p.lon - at) * side >= 0, (q.lon - at) * side >= 0]
+    if (inP !== inQ) out.push({ lat: q.lat + ((p.lat - q.lat) * (at - q.lon)) / (p.lon - q.lon), lon: at })
+    if (inP) out.push(p)
+  })
+  return out
+}
+
+/**
+ * Where the sun is lower than `below` degrees, as strips along the latitudes
+ * whose ends follow the exact edge, so the edge is smooth at any zoom. Each
+ * strip is a closed outline at most `maxRunDeg` wide and does not cross
+ * the edge at `edgeLon`. Correct in polar day and night.
+ */
+export function darkStrips(utc: Date, below: number, edgeLon = -180, stepDeg = 2, maxRunDeg = 30): LatLon[][] {
+  const { subsolar } = solarPosition(utc)
+  const rad = Math.PI / 180
+  const decl = subsolar.lat * rad
+  // Degrees of longitude from noon to the edge: 0 all dark, 180 all light.
+  const half = (lat: number): number => {
+    const phi = Math.max(-89.999, Math.min(89.999, lat)) * rad
+    const c = (Math.sin(below * rad) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl))
+    return Math.acos(Math.max(-1, Math.min(1, c))) / rad
+  }
+  const out: LatLon[][] = []
+  // The longitude of noon, counted east from the map's left edge.
+  const noon = ((subsolar.lon - edgeLon) % 360 + 360) % 360
+  // The edge turns sharply where it reaches its farthest north and south, so
+  // the steps are close there.
+  const tips = [subsolar.lat + 90 - below, subsolar.lat - 90 + below, 90 + below - subsolar.lat, -90 - below - subsolar.lat]
+  const lats = new Set<number>([90])
+  for (let lat = -90; lat < 90; lat += stepDeg) lats.add(lat)
+  for (const tip of tips) for (const off of [0, 0.02, 0.1, 0.25, 0.5, 1, 1.5, 2.2, 3]) for (const lat of [tip - off, tip + off]) if (Math.abs(lat) < 90) lats.add(lat)
+  const steps = [...lats].sort((a, b) => a - b)
+  for (let i = 1; i < steps.length; i++) {
+    const [south, north] = [steps[i - 1]!, steps[i]!]
+    if (north - south < 1e-9) continue
+    const [hs, hn] = [half(south), half(north)]
+    if (hs >= 180 && hn >= 180) continue
+    // The dark part runs from dusk to the next dawn. Again one turn earlier, for the part left of noon.
+    for (const turn of [0, -360]) {
+      const [ws, wn, es, en] = [noon + hs + turn, noon + hn + turn, noon + 360 - hs + turn, noon + 360 - hn + turn]
+      const pieces = Math.max(1, Math.ceil(Math.max(es - ws, en - wn) / maxRunDeg))
+      for (let piece = 0; piece < pieces; piece++) {
+        const line = (lat: number, a: number, b: number) => Array.from({ length: 7 }, (_, k) => ({ lat, lon: a + ((b - a) * (piece + k / 6)) / pieces }))
+        const ring = clipLon(clipLon([...line(south, ws, es), ...line(north, wn, en).reverse()], 0, 1), 360, -1)
+        if (ring.length < 3) continue
+        const outline = ring.map((p) => ({ lat: p.lat, lon: edgeLon + p.lon }))
+        out.push([...outline, outline[0]!])
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * SVG path of where the sun is lower than `below` degrees, for a fill with
+ * the `evenodd` rule. On the round map that is one circle on the earth, or
+ * all outside it when the far side of the earth is dark.
+ */
+export function darkPath(projection: Projection, utc: Date, below: number, scale = 1): string {
+  if (projection.kind === "mercator") {
+    const edge = (projection.centerLon ?? 0) - 180
+    return darkStrips(utc, below, edge, 2, 180).map((strip) => toPathData([strip.map((p) => project(projection, p)!)], scale) + "Z").join("")
+  }
+  const { subsolar } = solarPosition(utc)
+  const midnight = { lat: -subsolar.lat, lon: normalizeLon(subsolar.lon + 180) }
+  const far = { lat: -projection.home.lat, lon: normalizeLon(projection.home.lon + 180) }
+  const ring = (center: LatLon, km: number, points: number) => range(0, 360, 360 / points).flatMap((b) => project(projection, destination(center, b, km)) ?? [])
+  const edge = toPathData([ring(midnight, (90 + below) * DEG * EARTH_RADIUS_KM, 1440)], scale) + "Z"
+  if (solarElevation(far, utc) >= below) return edge
+  const rim = range(0, 360, 2).map((a) => ({ x: Math.sin(a * DEG), y: -Math.cos(a * DEG) }))
+  return toPathData([rim], scale) + "Z" + edge
 }
 
 /** Outline of a latitude/longitude box, densified so it curves correctly in any projection. */

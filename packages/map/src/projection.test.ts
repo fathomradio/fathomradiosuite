@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { parseLocator, path, type LatLon } from "./geo.ts"
+import { normalizeLon, parseLocator, path, solarElevation, type LatLon } from "./geo.ts"
 import {
   MERCATOR_MAX_LAT,
   darkness,
+  darkPath,
+  darkStrips,
   graticule,
   maidenheadLines,
   nightShade,
@@ -144,4 +146,64 @@ test("projection choices need a home for the home-based views", () => {
   assert.equal(across.length, 1)
   // Home on the prime meridian still reads back as the home-centred choice.
   assert.equal(projectionChoiceId(projectionChoices({ lat: 51.5, lon: 0 })[1].projection!), "mercator-home")
+})
+
+test("dark strips follow the sun's edge, also over the poles", () => {
+  const inside = (ring: readonly LatLon[], p: LatLon) => {
+    let odd = false
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [a, b] = [ring[i]!, ring[j]!]
+      if (a.lat > p.lat !== b.lat > p.lat && p.lon < ((b.lon - a.lon) * (p.lat - a.lat)) / (b.lat - a.lat) + a.lon) odd = !odd
+    }
+    return odd
+  }
+  for (const when of [Date.UTC(2026, 11, 21, 3), Date.UTC(2026, 5, 21, 15, 20), Date.UTC(2026, 2, 20, 12)]) {
+    const utc = new Date(when)
+    for (const below of [0, -18]) {
+      for (const edge of [-180, 10]) {
+        const strips = darkStrips(utc, below, edge)
+        for (let lat = -88.7; lat < 90; lat += 7.3) {
+          for (let lon = edge + 1.3; lon < edge + 360; lon += 11.7) {
+            const elevation = solarElevation({ lat, lon: normalizeLon(lon) }, utc)
+            // The edge is straight inside a strip, so leave half a degree.
+            if (Math.abs(elevation - below) < 0.5) continue
+            const hits = strips.filter((s) => inside(s, { lat, lon })).length
+            assert.equal(hits, elevation < below ? 1 : 0, `${utc.toISOString()} ${below} ${lat} ${lon} ${elevation}`)
+          }
+        }
+      }
+    }
+  }
+})
+
+test("the night path covers exactly what is dark on both maps", () => {
+  const odd = (d: string, q: { x: number; y: number }) => {
+    let inside = false
+    for (const part of d.split("Z").filter(Boolean)) {
+      const ring = part.slice(1).split("L").map((s) => s.split(" ").map(Number) as [number, number])
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [[ax, ay], [bx, by]] = [ring[i]!, ring[j]!]
+        if (ay > q.y !== by > q.y && q.x < ((bx - ax) * (q.y - ay)) / (by - ay) + ax) inside = !inside
+      }
+    }
+    return inside
+  }
+  const far: Projection = { kind: "azimuthal", home: { lat: -35, lon: 149 } }
+  for (const projection of [mercator, { kind: "mercator", centerLon: 100.3 } as const, azimuthal, far]) {
+    for (const when of [Date.UTC(2026, 11, 21, 3), Date.UTC(2026, 5, 21, 15, 20), Date.UTC(2026, 2, 20, 20)]) {
+      const utc = new Date(when)
+      for (const below of [0, -12]) {
+        const d = darkPath(projection, utc, below, 1000)
+        assert.ok(d.length < 120_000, `${d.length}`)
+        for (let lat = -80; lat <= 80; lat += 11.3) {
+          for (let lon = -179; lon < 180; lon += 23.3) {
+            const elevation = solarElevation({ lat, lon }, utc)
+            if (Math.abs(elevation - below) < 1) continue
+            const q = project(projection, { lat, lon })!
+            assert.equal(odd(d, { x: q.x * 1000, y: q.y * 1000 }), elevation < below, `${projection.kind} ${utc.toISOString()} ${below} ${lat} ${lon}`)
+          }
+        }
+      }
+    }
+  }
 })
