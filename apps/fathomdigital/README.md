@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY and PSK, decodes live FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK and RTTY text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Clean-room MIT
 
@@ -120,7 +120,7 @@ A signal needs a few seconds of text before it is believed, and its first words 
 
 ### FT8 and FT4
 
-`decode`, `listen` and `encode` take `--mode ft8` and `--mode ft4`. Both are written from the authors' article in QEX, July/August 2020, and the tables they placed in the public domain. Neither can be sent on the air yet.
+`decode`, `listen` and `encode` take `--mode ft8` and `--mode ft4`. Both are written from the authors' article in QEX, July/August 2020, and the tables they placed in the public domain.
 
 ```bash
 cargo run -p fathomdigital-cli -- listen --mode ft8
@@ -135,7 +135,17 @@ Each message is one line: the start of its period in UTC, strength in 2500 Hz, h
 
 `listen` needs this computer's clock to be right within half a second. If most messages show a second or more, set the clock. A WAV file has to start with a period, and its times count from 00:00:00.
 
-In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. The window warns when signals start late or early enough to suggest a wrong clock.
+`send` puts one message in one period, and ends:
+
+```bash
+cargo run -p fathomdigital-cli -- send "K1ABC K1ABD -07" --mode ft8 --turn odd --output "USB Audio"
+```
+
+`--turn even` is the first of each pair of periods, counted from the start of a minute, `odd` is the second, and `next` is whichever comes first. The radio is keyed just before the signal starts. A period that has begun can still be joined for 2.5 seconds in FT8 and 1 second in FT4.
+
+A contact needs an operator. The program writes the usual answer when you click a message, and picks the periods in which the other station listens. It sends only when you press Send, once for each press. It never answers, repeats or goes on by itself.
+
+In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. Click the waterfall to choose where you send. Your callsign and grid come from **Messages**. The window warns when signals start late or early enough to suggest a wrong clock.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 

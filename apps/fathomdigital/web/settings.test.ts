@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { DEFAULTS, isLocal, orderOf, parseSettings, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { DEFAULTS, isLocal, orderOf, otherTurn, parseSettings, readingOf, sourceOf, whyNotSend } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
   assert.deepEqual(parseSettings("nonsense"), DEFAULTS)
-  const own = { ...DEFAULTS, source: "stream" as const, mode: "psk63", centerHz: 1500, depth: "deep" as const, running: true, files: true, topHz: 4000, output: { kind: "device" as const, name: "Radio" }, rigctld: "127.0.0.1:4532", maxTxS: 120 }
+  const own = { ...DEFAULTS, source: "stream" as const, mode: "psk63", centerHz: 1500, depth: "deep" as const, turn: "odd" as const, running: true, files: true, topHz: 4000, output: { kind: "device" as const, name: "Radio" }, rigctld: "127.0.0.1:4532", maxTxS: 120 }
   assert.deepEqual(parseSettings(JSON.stringify(own)), own)
   const odd = { source: "ftp", mode: "jt65", depth: "all", centerHz: 9e9, stream: "192.0.2.1:7312", modem: 3, topHz: 1, running: "yes", output: { kind: "file" }, rigctld: "192.0.2.1:4532", maxTxS: 9999 }
   assert.deepEqual(parseSettings(JSON.stringify(odd)), DEFAULTS)
@@ -31,11 +31,14 @@ test("nothing is sent until a mode, a place and an output are chosen", () => {
   assert.equal(whyNotSend(ready, "CQ"), null)
   assert.match(whyNotSend(DEFAULTS, "CQ")!, /one mode/)
   assert.match(whyNotSend({ ...ready, mode: "packet-1200" }, "CQ")!, /one mode/)
-  assert.match(whyNotSend({ ...ready, mode: "ft8" }, "CQ")!, /only be received/)
+  assert.equal(whyNotSend({ ...ready, mode: "ft8" }, "CQ K1ABC FN31"), null)
+  assert.match(whyNotSend({ ...ready, mode: "ft8", source: "test", running: true }, "CQ")!, /Test signals/)
+  assert.equal(orderOf({ ...ready, mode: "ft4", turn: "odd" }, "CQ")!.turn, "odd")
+  assert.deepEqual([otherTurn("ft8", 0), otherTurn("ft8", 15000), otherTurn("ft4", 52500)], ["odd", "even", "even"])
   assert.match(whyNotSend({ ...ready, output: null }, "CQ")!, /sound output/)
   assert.match(whyNotSend({ ...ready, source: "test", running: true }, "CQ")!, /Test signals/)
   assert.equal(orderOf(ready, " \n"), null)
   assert.deepEqual(orderOf({ ...ready, rigctld: "localhost:4532" }, "CQ"), {
-    text: "CQ", mode: "psk31", center_hz: 1000, reverse: false, output: { kind: "default" }, rigctld: "127.0.0.1:4532", max_tx_s: 60,
+    text: "CQ", mode: "psk31", center_hz: 1000, reverse: false, turn: "next", output: { kind: "default" }, rigctld: "127.0.0.1:4532", max_tx_s: 60,
   })
 })

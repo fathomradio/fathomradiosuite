@@ -938,6 +938,7 @@ dependencies = [
  "fathomdigital-audio",
  "fathomdigital-core",
  "fathomdigital-files",
+ "fathomdigital-modes",
  "fathomdigital-server",
  "serde",
  "serde_json",

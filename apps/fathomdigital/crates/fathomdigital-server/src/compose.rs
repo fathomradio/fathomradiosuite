@@ -1,8 +1,9 @@
 //! Messages the operator sends from a window.
 //!
 //! One [`Order`] is one press of Send. It becomes audio before the station is
-//! asked for the transmitter, and it keys once. Nothing here repeats, queues
-//! or schedules.
+//! asked for the transmitter, and it keys once. Nothing here repeats or
+//! answers. An FT8 or FT4 message waits for its period, and each period needs
+//! another press.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use fathomdigital_core::{ModeEncoder, SampleRate};
+use fathomdigital_modes::ft::{FtEncoder, FtMode};
+use fathomdigital_modes::ft_mode;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 /// Where the station of this computer listens.
@@ -18,13 +21,16 @@ pub use fathomdigital_rig::default_addr as station_addr;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
-use crate::receive::Keyboard;
+use crate::receive::{now_ms, Keyboard};
 use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
+use crate::turn::{self, Turn};
 
 /// Longest transmission that can be asked for.
 pub const MAX_TX_S: u64 = 600;
 /// How far the watchdog is set past the planned end.
 const MARGIN: Duration = Duration::from_secs(2);
+/// How long before a period the transmitter is asked for.
+const ASK_AHEAD: Duration = Duration::from_secs(1);
 
 /// Where the audio goes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -44,6 +50,9 @@ pub struct Order {
     pub text: String,
     pub mode: String,
     pub center_hz: Option<f64>,
+    /// The period of an FT8 or FT4 message.
+    #[serde(default)]
+    pub turn: Turn,
     #[serde(default)]
     pub reverse: bool,
     pub output: Output,
@@ -57,6 +66,8 @@ pub struct Order {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Sending {
+    /// The message is ready and waits for its period. Nothing is keyed.
+    Waiting { text: String, starts_ms: i64 },
     /// The transmitter was granted and is about to be keyed.
     Started {
         text: String,
@@ -91,6 +102,15 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     if order.text.trim().is_empty() {
         return Err("there is nothing to send".into());
     }
+    if let Some(mode) = ft_mode(&order.mode) {
+        let center = order.center_hz.unwrap_or(1_500.0);
+        if !(100.0..=3_900.0).contains(&center) {
+            return Err("choose a place between 100 and 3900 Hz".into());
+        }
+        return FtEncoder::new(mode, center - mode.width_hz() / 2.0)
+            .signal(&order.text, rate)
+            .map_err(|e| e.to_string());
+    }
     let signal = Keyboard::new(&order.mode, order.center_hz, None, order.reverse)?;
     let mut encoder: Box<dyn ModeEncoder> = match signal {
         Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
@@ -103,11 +123,17 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     Ok(pcm)
 }
 
-fn run(
+/// Send `order` and wait for its end. `news` hears how it goes until then.
+///
+/// # Errors
+///
+/// Why it was not sent, or not to its end. The radio is unkeyed.
+pub fn send(
     order: &Order,
     station: SocketAddr,
+    timing: Timing,
     stop: &AtomicBool,
-    started: &mut dyn FnMut(Sending),
+    news: &mut dyn FnMut(Sending),
 ) -> Result<Outcome, String> {
     // Everything that can fail without the radio comes first.
     let mut playback: Box<dyn Playback> = match &order.output {
@@ -115,8 +141,7 @@ fn run(
         Output::Default => Box::new(Card::open(None)?),
         Output::Device { name } => Box::new(Card::open(Some(name))?),
     };
-    let samples = encode(order, playback.rate())?;
-    let timing = Timing::default();
+    let mut samples = encode(order, playback.rate())?;
     let keyed = timing.keyed(samples.len(), playback.rate());
     let limit = order.max_tx_s.clamp(1, MAX_TX_S);
     if keyed > Duration::from_secs(limit) {
@@ -128,11 +153,33 @@ fn run(
     if stop.load(Ordering::SeqCst) {
         return Ok(Outcome::Stopped);
     }
-    let switch =
-        transmit_switch(station, order.rigctld, keyed + MARGIN).map_err(|e| e.to_string())?;
-    started(Sending::Started {
+    let lead_ms = timing.lead.as_millis() as i64;
+    let period: Option<(FtMode, i64)> = ft_mode(&order.mode).map(|mode| {
+        let start = turn::next(mode, order.turn, now_ms() + lead_ms);
+        (mode, start)
+    });
+    if let Some((_, start)) = period {
+        news(Sending::Waiting {
+            text: order.text.clone(),
+            starts_ms: start,
+        });
+        let ask = start - lead_ms - ASK_AHEAD.as_millis() as i64;
+        if !turn::wait(ask, &now_ms, stop) {
+            return Ok(Outcome::Stopped);
+        }
+    }
+    let switch = transmit_switch(station, order.rigctld, keyed + ASK_AHEAD + MARGIN)
+        .map_err(|e| e.to_string())?;
+    if let Some((mode, start)) = period {
+        if !turn::wait(start - lead_ms, &now_ms, stop) {
+            return Ok(Outcome::Stopped);
+        }
+        let first = now_ms() + lead_ms;
+        samples = turn::from_now(&samples, playback.rate(), mode, start, first)?;
+    }
+    news(Sending::Started {
         text: order.text.clone(),
-        seconds: keyed.as_secs_f64(),
+        seconds: timing.keyed(samples.len(), playback.rate()).as_secs_f64(),
         through: switch.describe(),
     });
     let mut rig = RigLink::new(Link::Standalone {
@@ -163,8 +210,9 @@ impl Sender {
         let stopped = Arc::clone(&stop);
         let thread = thread::spawn(move || {
             let mut keyed = false;
-            let result = run(&order, station, &stopped, &mut |news| {
-                keyed = true;
+            let timing = Timing::default();
+            let result = send(&order, station, timing, &stopped, &mut |news| {
+                keyed = matches!(news, Sending::Started { .. });
                 sink(news);
             });
             let (outcome, why) = match result {
@@ -234,7 +282,7 @@ mod tests {
         .unwrap()
     }
 
-    fn send(order: Order, station: &Running) -> (Sender, Receiver<Sending>) {
+    fn ask(order: Order, station: &Running) -> (Sender, Receiver<Sending>) {
         let (tell, news) = channel();
         let sender = Sender::start(order, station.addr(), move |n| {
             let _ = tell.send(n);
@@ -253,7 +301,7 @@ mod tests {
     #[test]
     fn a_message_keys_once_and_reports_its_end() {
         let (station, fake) = station(false);
-        let (_sender, news) = send(order("DE N0CALL"), &station);
+        let (_sender, news) = ask(order("DE N0CALL"), &station);
         let Sending::Started { text, seconds, .. } = next(&news) else {
             panic!("not started");
         };
@@ -273,7 +321,7 @@ mod tests {
     fn a_stop_and_a_closed_window_unkey_at_once() {
         for close in [false, true] {
             let (station, fake) = station(false);
-            let (sender, news) = send(order(&"N0CALL ".repeat(15)), &station);
+            let (sender, news) = ask(order(&"N0CALL ".repeat(15)), &station);
             next(&news);
             while !fake.is_keyed() {
                 thread::sleep(Duration::from_millis(5));
@@ -304,7 +352,7 @@ mod tests {
             (order(" \n"), "nothing to send"),
             (unknown, "not one of the keyboard modes"),
         ] {
-            let (_sender, news) = send(order, &open);
+            let (_sender, news) = ask(order, &open);
             let Sending::Ended {
                 outcome: Ending::Failed,
                 why: Some(why),
@@ -319,10 +367,65 @@ mod tests {
 
         // A station that only receives says no, and nothing else is tried.
         let (passive, _) = station(true);
-        let (_sender, news) = send(order("K"), &passive);
+        let (_sender, news) = ask(order("K"), &passive);
         let Sending::Ended { outcome, keyed, .. } = next(&news) else {
             panic!("not ended");
         };
         assert_eq!((outcome, keyed), (Ending::Failed, false));
+    }
+
+    fn ft4(text: &str) -> Order {
+        let mut order = order(text);
+        order.mode = "ft4".into();
+        order
+    }
+
+    #[test]
+    fn a_message_waits_for_its_period_and_keys_once() {
+        let (station, fake) = station(false);
+        let (_sender, news) = ask(ft4("K1ABC K1ABD RR73"), &station);
+        let Sending::Waiting { starts_ms, .. } = next(&news) else {
+            panic!("not waiting");
+        };
+        assert_eq!(starts_ms % 7_500, 500);
+        let Sending::Started { seconds, .. } = next(&news) else {
+            panic!("not started");
+        };
+        // Keyed 100 ms before the signal, or at once when it is joined.
+        let early = starts_ms - now_ms();
+        assert!((-1_700..=120).contains(&early), "{early}");
+        assert!((4.2..5.4).contains(&seconds), "{seconds}");
+        let Sending::Ended { outcome, .. } = next(&news) else {
+            panic!("not ended");
+        };
+        assert_eq!(outcome, Ending::Sent);
+        assert!(!fake.is_keyed());
+        assert_eq!(keys(&fake), 1);
+        // The next period is not used without another order.
+        thread::sleep(Duration::from_millis(100));
+        assert!(news.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_stop_while_waiting_never_keys() {
+        let (station, fake) = station(false);
+        let mut later = ft4("CQ K1ABC FN31");
+        // The period that is not the next one, so that there is time to stop.
+        let soon = turn::next(FtMode::Ft4, Turn::Next, now_ms());
+        later.turn = if soon / 7_500 % 2 == 0 {
+            Turn::Odd
+        } else {
+            Turn::Even
+        };
+        let (sender, news) = ask(later, &station);
+        assert!(matches!(next(&news), Sending::Waiting { .. }));
+        sender.stop();
+        let Sending::Ended { outcome, keyed, .. } = next(&news) else {
+            panic!("not ended");
+        };
+        assert_eq!((outcome, keyed), (Ending::Stopped, false));
+        let (_sender, news) = ask(ft4("THIS IS TOO LONG TO SEND"), &station);
+        assert!(matches!(next(&news), Sending::Ended { keyed: false, .. }));
+        assert_eq!(keys(&fake), 0);
     }
 }

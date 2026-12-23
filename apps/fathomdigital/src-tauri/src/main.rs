@@ -11,6 +11,7 @@ use fathomdigital_core::forms::GeneralMessage;
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
+use fathomdigital_modes::ft::exchange::{Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::receive::{Reading, Receiver, Source};
@@ -163,6 +164,22 @@ fn fill_macro(name: &str, given: BTreeMap<String, String>) -> Result<String, Str
         .map_err(|e| e.to_string())
 }
 
+/// The FT8 or FT4 message that usually comes next: the answer to `heard`, or a
+/// CQ. This only makes text.
+#[tauri::command(async)]
+fn period_text(heard: Option<String>, snr_db: Option<f32>) -> Result<Reply, String> {
+    let macros = macro_store()?.read()?;
+    let mine = |field: &str| macros.station.get(field).map_or("", String::as_str);
+    let station = Station::new(mine("mycall"), mine("mygrid"))?;
+    match heard {
+        Some(heard) => station.reply(&heard, snr_db.unwrap_or(0.0)),
+        None => station.cq().map(|text| Reply {
+            to: String::new(),
+            text,
+        }),
+    }
+}
+
 /// An ICS 213 general message as text, from its fields and `message`.
 #[tauri::command(async)]
 fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
@@ -227,6 +244,7 @@ fn main() {
             stop_sending,
             macros,
             fill_macro,
+            period_text,
             form_text,
             mail,
             listen,

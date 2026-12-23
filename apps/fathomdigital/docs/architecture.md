@@ -247,6 +247,7 @@ The Send button is the only control in the window that keys a radio for text. Fi
 - A change of mode keeps the sound device open. Audio that was lost and a retuned receiver are shown between the lines of text.
 - `web/decodes.ts` turns the text into rows. Each signal has its own open row, so signals that talk at the same time do not mix.
 - The waterfall draws with WebGL2. On a software rasterizer it draws the same bytes on the CPU.
+- An FT8 or FT4 message is encoded first and then waits for its period (`turn`). The station is asked for the transmitter 1 second before, so waiting holds nothing. A stop while waiting never keys. A period that is joined late loses its start and keeps its place in time.
 - FT8 and FT4 are read on a thread of their own (`periods`), and each period comes to the page as one message. Live audio never waits for it. When two periods are waiting, the next one is left out and the window says so.
 - Settings stay in the page's local storage. Receive starts with the window only if it was running when the window closed.
 

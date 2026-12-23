@@ -9,19 +9,25 @@ use std::net::SocketAddr;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use fathomdigital_modes::ft::FtMode;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
+use fathomdigital_server::compose::{self, Order, Sending};
 use fathomdigital_server::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
+use fathomdigital_server::turn::Turn;
 
 use crate::capture::{self, Capture};
 use crate::form;
+use crate::ft::FtOptions;
 use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
 use crate::macros::Fields;
+use crate::packet::utc;
 
 pub const USAGE: &str = "\
 usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7311]
        fathomdigital send --macro NAME [--with FIELD=VALUE]... --output NAME|default|none
        fathomdigital send --form FILE --output NAME|default|none
        [--save FILE] [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
+       With --mode ft8|ft4: [--turn next|even|odd]. One message is sent in one period.
 ";
 
 /// Longest transmission that can be asked for.
@@ -99,6 +105,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
 /// `send TEXT`.
 pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (file, rest) = capture::take(args)?;
+    if let Some((ft, rest)) = FtOptions::take(&rest)? {
+        return send_period(ft, &rest, file, out);
+    }
     let (mode, rest) = ModeOptions::take(&rest)?;
     let options = parse(&rest)?;
 
@@ -108,7 +117,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         "default" => Box::new(Card::open(None)?),
         name => Box::new(Card::open(Some(name))?),
     };
-    let mut capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;
+    let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;
     let samples = mode.encode(&options.text, playback.rate())?;
     let keyed = options.timing.keyed(samples.len(), playback.rate());
     if keyed > options.max_tx {
@@ -142,6 +151,73 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         options.timing,
         &running,
     )?;
+    end(outcome, &options.text, capture, out)
+}
+
+/// One FT8 or FT4 message, in the next period that suits.
+fn send_period(
+    ft: FtOptions,
+    args: &[String],
+    file: Option<String>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let mut rest = args.to_vec();
+    let mut turn = Turn::default();
+    if let Some(at) = rest.iter().position(|arg| arg == "--turn") {
+        turn = rest
+            .get(at + 1)
+            .and_then(|name| Turn::named(name))
+            .ok_or("--turn is next, even or odd")?;
+        rest.drain(at..at + 2);
+    }
+    let options = parse(&rest)?;
+    let mode: FtMode = ft.mode;
+    let order = Order {
+        text: options.text.clone(),
+        mode: mode.id().into(),
+        center_hz: Some(ft.base_hz + mode.width_hz() / 2.0),
+        turn,
+        reverse: false,
+        output: match options.output.as_str() {
+            "none" => compose::Output::None,
+            "default" => compose::Output::Default,
+            name => compose::Output::Device { name: name.into() },
+        },
+        rigctld: options.rigctld,
+        max_tx_s: options.max_tx.as_secs(),
+    };
+    let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;
+    let running = AtomicBool::new(false);
+    let mut said = Ok(());
+    let outcome = compose::send(
+        &order,
+        options.station,
+        options.timing,
+        &running,
+        &mut |news| {
+            let line = match news {
+                Sending::Waiting { text, starts_ms } => {
+                    format!("{text:?} goes out at {}", utc(starts_ms))
+                }
+                Sending::Started {
+                    seconds, through, ..
+                } => format!("sending, {seconds:.1} s, through {through}"),
+                Sending::Ended { .. } => return,
+            };
+            said = writeln!(out, "{line}").and_then(|()| out.flush());
+        },
+    )?;
+    said.map_err(io_err)?;
+    end(outcome, &options.text, capture, out)
+}
+
+/// Save what was sent, and say how it ended.
+fn end(
+    outcome: Outcome,
+    text: &str,
+    mut capture: Option<Capture>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
     if let Some(capture) = &mut capture {
         let cut = if outcome == Outcome::Sent {
             ""
@@ -149,7 +225,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "[cut off] "
         };
         capture
-            .add(&format!("{cut}{}", options.text))
+            .add(&format!("{cut}{text}"))
             .and_then(|()| capture.finish())
             .map_err(|e| format!("the transmission is over, but not saved: {e}"))?;
     }

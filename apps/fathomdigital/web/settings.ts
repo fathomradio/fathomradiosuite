@@ -1,6 +1,6 @@
 // What the page keeps between visits, on this device only.
 
-import type { Depth, Order, Reading, Source } from "./api.ts"
+import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
 
 export type Settings = {
   source: "device" | "stream" | "test"
@@ -12,6 +12,8 @@ export type Settings = {
   centerHz: number
   /** How hard to look in FT8 and FT4. */
   depth: Depth
+  /** The periods to send in. */
+  turn: Turn
   reverse: boolean
   running: boolean
   /** Null until the operator picks what feeds the radio. */
@@ -33,7 +35,7 @@ export type Settings = {
 }
 
 export const DEFAULTS: Settings = {
-  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", reverse: false, running: false,
+  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
@@ -84,6 +86,7 @@ export function parseSettings(raw: string | null): Settings {
     mode: MODES.some((f) => f.modes.some((m) => m.id === v.mode)) ? (v.mode as string) : DEFAULTS.mode,
     centerHz: typeof v.centerHz === "number" && v.centerHz >= 100 && v.centerHz <= 3900 ? v.centerHz : DEFAULTS.centerHz,
     depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
+    turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
     reverse: v.reverse === true,
     running: v.running === true,
     output: outputOf(v.output),
@@ -115,6 +118,12 @@ export const isOne = (mode: string) => MODES[1]!.modes.some((m) => m.id === mode
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
+/** How long a period takes, and how wide a signal is. */
+export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) } }
+
+/** The periods the station does not send in that was heard at `atMs`. */
+export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs / PERIOD[mode]!.ms) % 2 ? "even" : "odd")
+
 export function readingOf(s: Settings): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
   if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth }
@@ -124,8 +133,7 @@ export function readingOf(s: Settings): Reading {
 
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
-  if (isPeriods(s.mode)) return `${s.mode.toUpperCase()} can only be received so far`
-  if (!isOne(s.mode)) return "To send, choose one mode or pick a signal"
+  if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"
   return text.trim() ? null : "Nothing to send"
@@ -134,4 +142,4 @@ export function whyNotSend(s: Settings, text: string): string | null {
 export const orderOf = (s: Settings, text: string): Order | null =>
   whyNotSend(s, text) || !s.output
     ? null
-    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
+    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, turn: s.turn, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }

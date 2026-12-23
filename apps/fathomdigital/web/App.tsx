@@ -10,14 +10,20 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, isLocal, isOne, isPeriods, MAX_TX_S, MODES, orderOf, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, isLocal, isOne, isPeriods, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 
 const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
-  return act.type === "sent" ? sent(state, Date.now(), act.order.center_hz, act.order.mode, act.text) : hear(state, act)
+  if (act.type !== "sent") return hear(state, act)
+  const { mode, center_hz } = act.order
+  const period = PERIOD[mode]
+  // Listed like the messages around it: the start of its period, and its lowest tone.
+  return period
+    ? sent(state, Math.floor(Date.now() / period.ms) * period.ms, center_hz - period.widthHz / 2, mode, act.text)
+    : sent(state, Date.now(), center_hz, mode, act.text)
 }
 
 export function App({ backend }: { backend: Backend }) {
@@ -71,6 +77,7 @@ export function App({ backend }: { backend: Backend }) {
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSending((news) => {
         if (gone) return
+        if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
         if (news.type === "started") {
           setProgress({ seconds: news.seconds, endsAt: Date.now() + 1000 * news.seconds, through: news.through })
           if (ordered.current) dispatch({ type: "sent", order: ordered.current, text: news.text })
@@ -125,11 +132,24 @@ export function App({ backend }: { backend: Backend }) {
   const one = isOne(settings.mode)
   const periods = isPeriods(settings.mode)
   const here = decodes.signals[0]
-  const passband = one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
+  const width = PERIOD[settings.mode]?.widthHz
+  const passband = width ? { lowHz: settings.centerHz - width / 2, highHz: settings.centerHz + width / 2 } : one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
   const pick = (signal: Signal) => {
     // The mark goes away with the choice, so the pointer never leaves it.
     setHover(null)
     if (!one && !periods) change({ mode: signal.mode, centerHz: Math.round(signal.centerHz) })
+  }
+  // The answer to a message, in the other station's silent periods.
+  const [draft, setDraft] = useState<{ to: string; text: string } | null>(null)
+  const answer = async (row: Row | null) => {
+    try {
+      const reply = await backend.periodText(row && { text: row.text, snrDb: row.snrDb ?? 0 })
+      setDraft(reply)
+      setProblem(null)
+      if (row) change({ turn: otherTurn(row.mode, row.atMs) })
+    } catch (e) {
+      setProblem(String(e))
+    }
   }
   // Remembers the order, so the row that shows it has its place and mode.
   const [sender] = useState<Backend>(() => ({
@@ -160,10 +180,10 @@ export function App({ backend }: { backend: Backend }) {
             </optgroup>
           ))}
         </select>
-        {one && (
+        {(one || periods) && (
           <label className="flex items-center gap-1 text-sm text-muted">
             <input
-              type="number" min={100} max={3900} step={1} className={cn(FIELD, "w-20 font-mono")} aria-label="Signal place in hertz" value={settings.centerHz}
+              type="number" min={100} max={3900} step={1} className={cn(FIELD, "w-20 font-mono")} aria-label={periods ? "Place to send at, in hertz" : "Signal place in hertz"} title={periods ? "Where you send. Click the waterfall to change it." : undefined} value={settings.centerHz}
               onChange={(e) => {
                 const hz = Number(e.target.value)
                 if (hz >= 100 && hz <= 3900) change({ centerHz: hz })
@@ -199,12 +219,13 @@ export function App({ backend }: { backend: Backend }) {
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
           feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} passband={passband}
-          onHover={setHover} onSignal={pick} onPlace={(hz) => one && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+          onHover={setHover} onSignal={pick} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} />
+        <DecodeColumn decodes={decodes} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
       </main>
       <Composer
         backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text)}
+        periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />
       {open === "files" && (
@@ -226,7 +247,7 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear }: {
+function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
   decodes: Decodes
   /** The mode is read a period at a time. */
   periods: boolean
@@ -236,6 +257,7 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear }
   onHover: (id: number | null) => void
   onPick: (signal: Signal) => void
   onClear: () => void
+  onAnswer: (row: Row) => void
 }) {
   const list = useRef<HTMLOListElement>(null)
   const follow = useRef(true)
@@ -285,7 +307,7 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear }
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {decodes.rows.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== decodes.rows[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} />
+          <DecodeRow key={row.key} row={row} first={row.atMs !== decodes.rows[n - 1]?.atMs} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onAnswer={onAnswer} />
         ))}
       </ol>
     </section>
@@ -295,21 +317,24 @@ function DecodeColumn({ decodes, periods, one, hover, onHover, onPick, onClear }
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ row, first, signal, marked, onHover, onPick }: { row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void }) {
+function DecodeRow({ row, first, signal, marked, onHover, onPick, onAnswer }: { row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent"
-  if (row.dtS !== undefined) {
+  if (isPeriods(row.mode)) {
+    const out = row.kind === "sent"
     return (
       <li
-        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash")}
+        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", out && "border-l-amber")}
         onPointerEnter={() => signal && onHover(signal.id)}
         onPointerLeave={() => onHover(null)}
       >
         <span className="text-muted">{utcTime(row.atMs)}</span>
-        <span className="text-right text-muted" title="Strength in dB">{Math.round(row.snrDb!)}</span>
-        <span className="text-right text-muted" title="Seconds later than usual">{signed(row.dtS, 1)}</span>
+        <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
-        <span className={cn("break-words select-text", cq && "font-medium text-amber")}>{row.text}</span>
+        {out ? <span className="break-words">{row.text}</span> : (
+          <button type="button" title="Write the answer" className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
+        )}
       </li>
     )
   }

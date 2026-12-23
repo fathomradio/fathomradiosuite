@@ -2,6 +2,7 @@
 // listens or sends.
 
 import type { Backend, Heard, Macros, Mail, Reading, Sending, Transfers } from "./api.ts"
+import { PERIOD } from "./settings.ts"
 
 const SIGNALS = [
   { hz: 820, level: 200, width: 31, text: "CQ CQ CQ de N0CALL N0CALL FN31 pse k\r\n" },
@@ -54,6 +55,15 @@ export function preview(): Backend {
     preview: true,
     soundDevices: async () => ({ inputs: [{ label: "Preview input", default: true }], outputs: [{ label: "Preview output", default: true }] }),
     async send(order) {
+      const period = PERIOD[order.mode]
+      if (period) {
+        const next = Math.ceil((Date.now() - 1500) / period.ms)
+        const starts_ms = (next + (order.turn === "next" ? 0 : (next + (order.turn === "odd" ? 1 : 0)) % 2)) * period.ms + 500
+        tell({ type: "waiting", text: order.text, starts_ms })
+        await new Promise((go) => {
+          sending = setTimeout(go, starts_ms - Date.now())
+        })
+      }
       tell({ type: "started", text: order.text, seconds: 4, through: "nothing, this is a preview" })
       sending = setTimeout(() => tell({ type: "ended", outcome: "sent", why: null, keyed: true }), 4000)
     },
@@ -113,6 +123,11 @@ export function preview(): Backend {
     async stopListening() {
       clearInterval(timer)
       hear({ type: "ended", why: null })
+    },
+    async periodText(heard) {
+      if (!heard) return { to: "", text: "CQ N0CALL" }
+      const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
+      return { to, text: `${to} N0CALL` }
     },
     async formText(fields) {
       return `ICS 213 GENERAL MESSAGE\nTO: ${fields.to}\nMESSAGE:\n${fields.message}\nEND MESSAGE\n`

@@ -10,7 +10,7 @@ use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
-use fathomdigital_modes::{ft_mode, open_decoder, psk_config, rtty_speed};
+use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
 
 pub const USAGE: &str = "\
 usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
@@ -69,9 +69,6 @@ impl ModeOptions {
         } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),
-                Ok(_) if ft_mode(mode).is_some() => {
-                    format!("{mode} has to start on the clock, which this command cannot do")
-                }
                 Ok(_) => format!("{mode} cannot be used here"),
             });
         };

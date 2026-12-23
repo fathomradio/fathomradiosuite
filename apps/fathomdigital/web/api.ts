@@ -53,17 +53,22 @@ export type Transfers = { call: string | null; entries: Transfer[]; problem: str
 
 export type Device = { label: string; default: boolean }
 
+export type Turn = "next" | "even" | "odd"
+
 export type Order = {
   text: string
   mode: string
   center_hz: number
   reverse: boolean
+  /** The period of an FT8 or FT4 message. */
+  turn: Turn
   output: { kind: "default" } | { kind: "device"; name: string }
   rigctld: string | null
   max_tx_s: number
 }
 
 export type Sending =
+  | { type: "waiting"; text: string; starts_ms: number }
   | { type: "started"; text: string; seconds: number; through: string }
   | { type: "ended"; outcome: "sent" | "stopped" | "watchdog" | "station" | "failed"; why: string | null; keyed: boolean }
 
@@ -123,6 +128,8 @@ export interface Backend {
   stopSending(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
+  /** The usual FT8 or FT4 answer to a message, or a CQ. Only text. */
+  periodText(heard: { text: string; snrDb: number } | null): Promise<{ to: string; text: string }>
   /** An ICS 213 general message as text. */
   formText(fields: Record<string, string>): Promise<string>
   mail(ask: MailAsk): Promise<void>
@@ -150,6 +157,7 @@ export async function connect(): Promise<Backend> {
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
+    periodText: (heard) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null }),
     formText: (fields) => invoke("form_text", { fields }),
     mail: (ask) => invoke("mail", { ask }),
     transfers: (ask) => invoke("transfers", { ask }),

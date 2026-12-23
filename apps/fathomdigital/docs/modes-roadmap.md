@@ -45,8 +45,8 @@ Sources: the QEX description of FT4 and FT8 (Franke, Somerville, Taylor, July/Au
 
 | Mode | What is public | Catalog id | Status |
 | --- | --- | --- | --- |
-| FT8 | 15 s T/R, 77-bit messages, 8-GFSK, LDPC, Costas synchronization, about 50 Hz | `ft8` | In tree: `ft/`. Receive, and audio files |
-| FT4 | 7.5 s T/R, 4-GFSK, about 90 Hz, same message family as FT8 | `ft4` | In tree: `ft/`. Receive, and audio files |
+| FT8 | 15 s T/R, 77-bit messages, 8-GFSK, LDPC, Costas synchronization, about 50 Hz | `ft8` | In tree: `ft/`. Receive, supervised sending and audio files |
+| FT4 | 7.5 s T/R, 4-GFSK, about 90 Hz, same message family as FT8 | `ft4` | In tree: `ft/`. Receive, supervised sending and audio files |
 | WSPR | 4-FSK beacon, about 110.6 s, about 6 Hz | `wspr` | Planned |
 | JT65 | 60 s, 65-FSK, Reed-Solomon, submodes A–C | `jt65` | Planned |
 | JT9 | 60 s, 9-FSK, submodes A–H | `jt9` | Planned |
@@ -58,7 +58,7 @@ Sources: the QEX description of FT4 and FT8 (Franke, Somerville, Taylor, July/Au
 | Echo | EME delay and SNR of the station's own echo. Not a message mode | `echo` | Planned |
 | JS8 | Directed messages on a 15 s frame derived from FT8, as documented for JS8 | `js8` | Planned |
 
-The article allows the names FT4 and FT8 only for programs that keep to its definitions and do not make contacts without an operator. Sending has to respect both.
+The article allows the names FT4 and FT8 only for programs that keep to its definitions and do not make contacts without an operator. Sending respects both. One press of Send is one transmission in one period. The program suggests the usual answer to a message the operator clicks. It does not answer, repeat or go on by itself, and there is no setting for it.
 
 One decoder instance per slot is the multi-channel case: the scheduler already maps a worker per `ModeDecoder`. A wide 3 kHz passband is many FT8 decoders on one FFT, not a second architecture.
 
@@ -169,7 +169,7 @@ Decided on 2026-12-22. Planned:
 - **Winlink position reports.** Send only a position the operator typed, only when they ask. This waits for a Winlink client.
 - **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213. The desktop window writes it too. Reading a received one is on the command line only.
 - **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
-- **FT contest messages and Fox/Hound.** Contest messages are read already. Sending them, and Fox/Hound, come after ordinary contacts.
+- **FT contest messages and Fox/Hound.** Contest messages are read already. They can be sent as text, without a suggested answer. Contest exchanges and Fox/Hound come next.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 

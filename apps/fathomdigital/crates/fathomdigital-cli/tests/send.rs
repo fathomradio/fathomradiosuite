@@ -11,7 +11,12 @@ use fathom_stationd::{Config, Running};
 
 fn start(args: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
-        .args(["send", "--output", "none", "--mode", "rtty-75"])
+        .args(["send", "--output", "none"])
+        .args(if args.contains(&"--mode") {
+            &[][..]
+        } else {
+            &["--mode", "rtty-75"]
+        })
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -248,7 +253,15 @@ fn a_bad_request_never_reaches_the_station() {
         (vec![" "], "usage"),
         (vec!["K", "K"], "usage"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
-        (vec!["K", "--mode", "ft8"], "on the clock"),
+        (vec!["K", "--mode", "jt65"], "not implemented"),
+        (
+            vec!["K1ABC K1ABD 73", "--mode", "ft8", "--turn", "x"],
+            "next, even or odd",
+        ),
+        (
+            vec!["THIS IS TOO LONG TO SEND", "--mode", "ft8"],
+            "13 characters",
+        ),
         (vec!["K", "--station", "192.0.2.1:7311"], "loopback"),
     ] {
         let out = send(&[&["--station", &addr], &args[..]].concat());
@@ -256,6 +269,22 @@ fn a_bad_request_never_reaches_the_station() {
         assert!(stderr(&out).contains(why), "{args:?}: {}", stderr(&out));
     }
     assert_eq!(keys(&fake), 0);
+}
+
+#[test]
+fn an_ft4_message_takes_one_period() {
+    let (running, fake) = station(false, Duration::from_secs(120));
+    let addr = running.addr().to_string();
+    let args = ["K1ABC K1ABD RR73", "--mode", "ft4", "--station", &addr];
+    let out = send(&args);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains("goes out at") && text.ends_with("sent\n"),
+        "{text}"
+    );
+    assert_eq!(keys(&fake), 1);
+    assert!(!fake.is_keyed());
 }
 
 #[test]

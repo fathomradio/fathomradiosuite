@@ -17,6 +17,7 @@ use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeI
 
 mod code;
 pub mod decode;
+pub mod exchange;
 pub mod message;
 pub mod periods;
 mod tables;
@@ -99,6 +100,19 @@ impl FtEncoder {
     pub fn new(mode: FtMode, base_hz: f64) -> Self {
         Self { mode, base_hz }
     }
+
+    /// The signal alone, without the silence around it.
+    ///
+    /// # Errors
+    ///
+    /// The text does not fit in a message.
+    pub fn signal(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+        let message = message::pack(text).map_err(|e| ModeError::Message(e.to_string()))?;
+        let tones = tones(self.mode, message);
+        let mut signal = waveform(self.mode, &tones, self.base_hz, f64::from(rate.hz()));
+        signal.iter_mut().for_each(|sample| *sample *= LEVEL);
+        Ok(signal)
+    }
 }
 
 impl ModeEncoder for FtEncoder {
@@ -112,13 +126,12 @@ impl ModeEncoder for FtEncoder {
         rate: SampleRate,
         out: &mut Vec<f32>,
     ) -> Result<(), ModeError> {
-        let message = message::pack(text).map_err(|e| ModeError::Message(e.to_string()))?;
         let hz = f64::from(rate.hz());
-        let sent = waveform(self.mode, &tones(self.mode, message), self.base_hz, hz);
+        let signal = self.signal(text, rate)?;
         let from = out.len();
         let whole = (f64::from(self.mode.period_ms()) / 1_000.0 * hz) as usize;
         out.resize(from + (START_S * hz) as usize, 0.0);
-        out.extend(sent.iter().map(|sample| sample * LEVEL));
+        out.extend(signal);
         out.resize(from + whole, 0.0);
         Ok(())
     }

@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from "react"
 import { Button, cn } from "@fathom/ui"
 
-import type { Backend, MacroChange, Macros, Order } from "./api.ts"
+import type { Backend, MacroChange, Macros, Order, Turn } from "./api.ts"
 import { FIELD, Layer } from "./Layer.tsx"
 
-export type Progress = { seconds: number; endsAt: number; through: string } | "asking" | null
+export type Progress = { seconds: number; endsAt: number; through: string } | { startsAt: number } | "asking" | null
 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"]] as const
 
 /** The row at the bottom. Its Send button is the only thing in the window that sends text. */
-export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }: {
+export function Composer({ backend, whyNot, orderOf, periods, progress, now, onProblem }: {
   backend: Backend
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
+  /** For FT8 and FT4: the periods to send in, and a message to start from. */
+  periods: { turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   progress: Progress
   now: number
   onProblem: (why: string) => void
@@ -39,10 +41,16 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
   }, [backend, progress === null])
 
   // The text stays in the box until the transmitter was granted.
-  const started = progress !== null && progress !== "asking"
+  const started = progress !== null && progress !== "asking" && "endsAt" in progress
+  // A message of a period stays, since it often has to be sent again.
+  const keep = periods !== null
   useEffect(() => {
-    if (started) setText("")
-  }, [started])
+    if (started && !keep) setText("")
+  }, [started, keep])
+  const draft = periods?.draft
+  useEffect(() => {
+    if (draft) setText(draft.text)
+  }, [draft])
 
   const why = whyNot(text)
   const send = () => {
@@ -59,9 +67,22 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
       fail(e)
     }
   }
-  const left = progress && progress !== "asking" ? Math.max(0, Math.ceil((progress.endsAt - now) / 1000)) : null
+  const left = progress && progress !== "asking" && "endsAt" in progress ? Math.max(0, Math.ceil((progress.endsAt - now) / 1000)) : null
+  const wait = progress && progress !== "asking" && "startsAt" in progress ? Math.max(0, Math.ceil((progress.startsAt - now) / 1000)) : null
+  const through = progress && progress !== "asking" && "through" in progress ? progress.through : undefined
   return (
     <section aria-label="Send" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
+      {periods ? (
+        <>
+          <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>
+          <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
+            <option value="next">Next period</option>
+            <option value="even">Even periods</option>
+            <option value="odd">Odd periods</option>
+          </select>
+        </>
+      ) : (
+      <>
       <select aria-label="Insert a saved message" className={cn(FIELD, "w-28")} value="" onChange={(e) => insert(e.target.value)}>
         <option value="" disabled>Insert…</option>
         {Object.keys(macros.texts).map((name) => <option key={name} value={name}>{name}</option>)}
@@ -73,11 +94,13 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
         />
       ))}
       <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
+      </>
+      )}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
-      <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>
+      {!periods && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}
       <div className="flex min-w-80 flex-1 items-center gap-2">
       <textarea
-        ref={box} rows={1} aria-label="Text to send" placeholder="Text to send" maxLength={2000} spellCheck={false}
+        ref={box} rows={1} aria-label="Text to send" placeholder={periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -88,12 +111,12 @@ export function Composer({ backend, whyNot, orderOf, progress, now, onProblem }:
         }}
       />
       <span role="status" className={cn("max-w-40 text-xs", progress ? "text-amber" : "text-muted")}>
-        {progress === "asking" ? "Asking for the transmitter…" : left !== null && progress ? <span title={progress.through}>Sending, {left} s left</span> : why && text.trim() ? why : ""}
+        {progress === "asking" ? "Asking for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Sending, {left} s left</span> : why && text.trim() ? why : ""}
       </span>
       {progress ? (
-        <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>Stop sending</Button>
+        <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop sending" : "Cancel"}</Button>
       ) : (
-        <Button disabled={why !== null} title={why ?? "Ctrl+Enter. Keys the radio."} onClick={send}>Send</Button>
+        <Button disabled={why !== null} title={why ?? (periods ? "Ctrl+Enter. Keys the radio once, in the next period that suits." : "Ctrl+Enter. Keys the radio.")} onClick={send}>Send</Button>
       )}
       </div>
       {form && (
