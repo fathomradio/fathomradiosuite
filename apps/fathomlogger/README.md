@@ -92,14 +92,16 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 
 - **Show** sets how long a spot stays, up to an hour, and hides beacons or spots
   of your own call. **Only** keeps to stations that call a general CQ, are not in
-  your log, or gave a grid. Watched stations and new parks and summits stay.
+  your log, or gave a grid, and **From** to other entities or your own. A closing
+  73 can count as a CQ, and contest stations can be hidden. Watched stations and new parks and summits stay.
 - **Hunt** picks what counts as needed: entities, states, grids, CQ and ITU zones,
   continents, prefixes, islands, parks, summits, or this year's CQ DX Marathon.
   Count over the whole log, by band, by mode group, by single mode, or by band
   and mode, until worked or until confirmed. The badge says why, such as `new grid on 20M`.
 - **Watch** marks stations by call, park or summit, grid, entity, spotter or
   comment. Give a watch a name and a last day if you like.
-- **Ignore** hides a call, entity, zone, grid or spotter, or every spotter on a
+- **Ignore** hides a call, entity, zone, grid or spotter, a CQ directed to
+  others such as `CQ DX`, or every spotter on a
   continent or in a CQ zone. The count of hidden spots stays visible.
 
 Select a spot first to watch or ignore it with one click. Rules stay on this

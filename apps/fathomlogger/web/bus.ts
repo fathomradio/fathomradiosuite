@@ -28,6 +28,9 @@ export type SpotRow = {
   entity?: string | null
   continent?: string | null
   cqZone?: number | null
+  ituZone?: number | null
+  /** The prefix that counts for WPX. */
+  prefix?: string | null
   reporterContinent?: string | null
   reporterZone?: number | null
   /** The parks and summit the station says it is at. */

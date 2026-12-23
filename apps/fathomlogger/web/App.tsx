@@ -207,7 +207,17 @@ export function App({ backend }: { backend: Backend }) {
   const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | null>(null)
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
-  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today(), info?.profile?.call, Date.now()), [rules, bus.spots, line.call, info, minuteNow])
+  const [ownEntity, setOwnEntity] = useState("")
+  const ownCall = info?.profile?.call ?? ""
+  // Spots get their entity once there is a country file.
+  const placed = bus.spots.some((s) => s.entity)
+  useEffect(() => {
+    if (!ownCall || !placed) return setOwnEntity("")
+    let live = true
+    backend.callAids(ownCall).then((aids) => live && setOwnEntity(aids.country?.entity ?? ""), (e) => live && setStatus(String(e)))
+    return () => { live = false }
+  }, [backend, ownCall, placed])
+  const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity), [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow])
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)

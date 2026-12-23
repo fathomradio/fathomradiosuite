@@ -15,6 +15,8 @@ export const COLUMNS = [
   ["entity", "Entity"],
   ["continent", "Continent"],
   ["zone", "CQ zone"],
+  ["itu", "ITU zone"],
+  ["prefix", "Prefix"],
   ["grid", "Grid"],
   ["km", "km"],
   ["bearing", "Bearing"],
@@ -124,6 +126,8 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "entity": return s.entity ?? null
     case "continent": return s.continent ?? null
     case "zone": return s.cqZone ?? null
+    case "itu": return s.ituZone ?? null
+    case "prefix": return s.prefix ?? null
     case "grid": return s.grid ?? null
     case "km": return reach(s, home)?.km ?? null
     case "bearing": return reach(s, home)?.bearing ?? null

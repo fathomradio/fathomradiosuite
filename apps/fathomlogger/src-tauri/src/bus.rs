@@ -20,7 +20,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
-    mhz_string, utc_from_ms, Activation, Band, Callsign, Countries, Happened, Heard, Mode, UtcDate,
+    mhz_string, utc_from_ms, wpx_prefix, Activation, Band, Callsign, Countries, Happened, Heard,
+    Mode, UtcDate,
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
@@ -152,6 +153,9 @@ pub struct SpotRow {
     pub entity: Option<String>,
     pub continent: Option<String>,
     pub cq_zone: Option<u8>,
+    pub itu_zone: Option<u8>,
+    /// The prefix that counts for WPX. It needs no file.
+    pub prefix: Option<String>,
     /// Where the reporter's call is, from the same file.
     pub reporter_continent: Option<String>,
     pub reporter_zone: Option<u8>,
@@ -482,6 +486,8 @@ impl Bus {
                         entity: None,
                         continent: None,
                         cq_zone: None,
+                        itu_zone: None,
+                        prefix: wpx_prefix(heard.call.as_str()),
                         reporter_continent: None,
                         reporter_zone: None,
                         activations: self.activation_rows(
@@ -647,6 +653,8 @@ impl Bus {
                     entity: row.spot.entity.clone(),
                     continent: row.spot.continent.clone(),
                     cq_zone: row.spot.cqz,
+                    itu_zone: row.spot.ituz,
+                    prefix: wpx_prefix(row.spot.call.as_str()),
                     reporter_zone: spotter.as_ref().and_then(|place| place.1),
                     reporter_continent: spotter.map(|place| place.0),
                     activations: self.activation_rows(
@@ -1030,6 +1038,7 @@ mod tests {
         let row = &bus.view().spots[0];
         assert_eq!(row.reporter_continent.as_deref(), Some("NA"));
         assert_eq!((row.cq_zone, row.reporter_zone), (Some(5), Some(4)));
+        assert_eq!((row.itu_zone, row.prefix.as_deref()), (Some(8), Some("K1")));
         hear(&mut bus, "VE/N0CALL", 14_030_000);
         hear(&mut bus, "K1AMXT/MM", 14_035_000);
         let mut worked = WorkedSet::default();

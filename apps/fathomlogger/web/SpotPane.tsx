@@ -5,17 +5,17 @@ import { activationNote, bothActive } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy } from "./columns.ts"
 import { utcClock } from "./entry.ts"
-import { callsCq, type RosterRow } from "./rules.ts"
+import { callsCq, isContest, type RosterRow } from "./rules.ts"
 
 const TITLE = Object.fromEntries(COLUMNS) as Record<Column, string>
 const INK: Record<Ink, string> = { "": "", muted: "text-muted", accent: "text-amber", bold: "font-bold" }
-const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "heard"]
+const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "itu", "prefix", "heard"]
 
 function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRow; myRef: string; home: LatLon | null }) {
   switch (column) {
     case "mhz": return s.mhz
     case "band": return s.band
-    case "mode": return <>{s.mode}{callsCq(s.comment) && <div className="text-xs text-muted">CQ</div>}</>
+    case "mode": return <>{s.mode}{(callsCq(s.comment) || isContest(s.comment)) && <div className="text-xs text-muted">{isContest(s.comment) ? "Contest" : "CQ"}</div>}</>
     case "needed":
       return (
         <span className="text-xs">
@@ -43,6 +43,8 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "entity": return s.entity
     case "continent": return s.continent
     case "zone": return s.cqZone
+    case "itu": return s.ituZone
+    case "prefix": return s.prefix
     case "grid": return s.grid
     case "km": return reach(s, home)?.km
     case "bearing": {

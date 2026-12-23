@@ -63,6 +63,7 @@ export const IGNORE_FIELDS = [
   ["entity", "Entity"],
   ["zone", "CQ zone"],
   ["grid", "Grid"],
+  ["cq", "CQ directed to"],
   ["spotter", "Spotter"],
   ["spotterContinent", "Spotter's continent"],
   ["spotterZone", "Spotter's CQ zone"],
@@ -79,14 +80,26 @@ export const ONLY = [
 ] as const
 export type Only = (typeof ONLY)[number][0]
 
+/** Which stations to keep to, by the operator's own entity. */
+export const FROM = [
+  ["", "anywhere"],
+  ["other", "other entities"],
+  ["same", "my entity"],
+] as const
+export type From = (typeof FROM)[number][0]
+
 export type Rules = {
   hunt: Hunt
   only: Only[]
+  /** Take a closing message, such as RR73, for a CQ. */
+  closing: boolean
+  from: From
   watch: Watch[]
   ignore: Ignore[]
   /** Leave out spots of the operator's own call. */
   hideOwn: boolean
   hideBeacons: boolean
+  hideContest: boolean
   /** How long a spot stays after it was last heard. */
   minutes: number
 }
@@ -94,10 +107,13 @@ export type Rules = {
 export const NO_RULES: Rules = {
   hunt: { scope: "log", confirmed: false, kinds: USUAL },
   only: [],
+  closing: false,
+  from: "",
   watch: [],
   ignore: [],
   hideOwn: false,
   hideBeacons: false,
+  hideContest: false,
   minutes: 30,
 }
 
@@ -118,12 +134,15 @@ export function readRules(store: Pick<Storage, "getItem">): Rules {
         kinds: Array.isArray(hunt?.kinds) ? hunt.kinds.filter((k) => has(HUNT_KINDS, k)) : NO_RULES.hunt.kinds,
       },
       only: Array.isArray(saved?.only) ? saved.only.filter((o) => has(ONLY, o)) : [],
+      closing: saved?.closing === true,
+      from: has(FROM, saved?.from) ? saved.from : "",
       watch: list<Watch>(saved?.watch)
         .map((w) => ({ ...w, name: String(w.name ?? ""), until: w.until ?? "", on: w.on !== false }))
         .filter((w) => has(WATCH_FIELDS, w.field) && has(WATCH_HOW, w.how) && day(w.until) && !watchProblem(w)),
       ignore: list<Ignore>(saved?.ignore).filter((i) => has(IGNORE_FIELDS, i.field) && i.text.trim()),
       hideOwn: saved?.hideOwn === true,
       hideBeacons: saved?.hideBeacons === true,
+      hideContest: saved?.hideContest === true,
       minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
     }
   } catch {
@@ -156,6 +175,7 @@ function values(field: Watch["field"] | Ignore["field"], s: SpotRow): string[] {
     case "spotterContinent": return s.reporterContinent ? [s.reporterContinent] : []
     case "spotterZone": return s.reporterZone ? [String(s.reporterZone)] : []
     case "comment": return [s.comment]
+    case "cq": return directedTo(s.comment)
     case "grid": return s.grid ? [s.grid] : []
     case "entity": return s.entity ? [s.entity] : []
     case "zone": return s.cqZone ? [String(s.cqZone)] : []
@@ -198,12 +218,29 @@ export const isBeacon = (s: Pick<SpotRow, "call" | "comment">) => /\/B$/i.test(s
  * and `CQ zone 5` or `CQ 14` names a zone.
  */
 export const callsCq = (comment: string) =>
-  /\bCQ\b(?!\s*(zone\b|z?\d))/i.test(comment) && !/\b(test|contest|WPX|WW)\b/i.test(comment)
+  /\bCQ\b(?!\s*(zone\b|z?\d))/i.test(comment) && !isContest(comment)
+
+/** A station in a contest, by the comment. */
+export const isContest = (comment: string) => /\b(test|contest|WPX|WW)\b/i.test(comment)
+
+/** A station that has just finished, and may be free to call. */
+export const isClosing = (comment: string) => /\b(RR73|73|TU)\b/i.test(comment)
+
+/** Words after CQ that say what the station does, not whom it calls. */
+const NOT_WHOM = ["POTA", "SOTA", "WWFF", "IOTA", "TEST", "WPX", "WW", "QRP", "UP", "DE", "ON", "TNX", "ZONE"]
+
+/** Whom a CQ is for: `DX` in `CQ DX`. Empty for a CQ to anyone. */
+function directedTo(comment: string): string[] {
+  const to = /\bCQ\s+([A-Z]{2,4})\b/i.exec(comment)?.[1].toUpperCase()
+  return to && !NOT_WHOM.includes(to) ? [to] : []
+}
 
 /** Whether a station has what the operator asks for. A new activation always does. */
-const passes = (only: Only[], s: SpotRow) =>
+const passes = ({ only, closing, from }: Rules, s: SpotRow, ownEntity: string) =>
   s.activations.some((a) => a.status === "new")
-  || only.every((o) => (o === "cq" ? callsCq(s.comment) : o === "call" ? !s.known : Boolean(s.grid)))
+  // Without a country file nothing says which entity is the operator's own.
+  || (from === "" || !ownEntity || (s.entity ? same(s.entity, ownEntity) === (from === "same") : false))
+  && only.every((o) => (o === "cq" ? callsCq(s.comment) || (closing && isClosing(s.comment)) : o === "call" ? !s.known : Boolean(s.grid)))
 
 /** The same station with or without `/P` and the like. */
 const ownCall = (call: string, own: string) => own.trim() !== "" && call.toUpperCase().split("/").includes(own.trim().toUpperCase())
@@ -223,7 +260,7 @@ export type RosterRow = SpotRow & { watched: string[]; mine?: boolean }
  * worked is always shown, except that an old spot of it goes like any other.
  */
 export function applyRules(
-  rules: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0,
+  rules: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
 ): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
   const oldest = now - rules.minutes * 60_000
@@ -233,7 +270,7 @@ export function applyRules(
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
     const mine = ownCall(s.call, own)
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
-      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || !passes(rules.only, s)) && watched.length === 0)
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity)) && watched.length === 0)
     if (!hide || same(s.call, working)) rows.push({ ...s, watched, ...(mine && { mine }) })
   }
   return { rows, hidden: recent.length - rows.length }
@@ -247,6 +284,7 @@ export function ignoreChoices(s: SpotRow): Ignore[] {
     ...one("entity", s.entity),
     ...one("zone", s.cqZone ? String(s.cqZone) : null),
     ...one("grid", s.grid?.slice(0, 4)),
+    ...one("cq", directedTo(s.comment)[0]),
     ...one("spotter", plainSpotter(s.reporter)),
     ...one("spotterContinent", s.reporterContinent),
     ...one("spotterZone", s.reporterZone ? String(s.reporterZone) : null),

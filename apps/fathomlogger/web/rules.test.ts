@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, minutes: 5 }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5 }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
-  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, minutes: 30 })
+  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], from: "moon", watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30 })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -113,4 +113,20 @@ test("only what the operator asks for is shown, with watched stations and new ac
   assert.equal(show({ only: ["grid"] }, plain({ grid: null }), "K1ABC"), true)
   assert.equal(show({ only: ["grid"], watch: [watch({})] }, plain({ grid: null })), true)
   assert.equal(show({ only: ["grid", "cq"] }, spot({ grid: null })), true, "a park never worked")
+})
+
+test("closing messages, contests, directed CQs and the own entity", () => {
+  const plain = (over: Partial<SpotRow>) => spot({ activations: [], comment: "CQ", known: false, ...over })
+  const show = (over: Partial<Rules>, s: SpotRow, ownEntity = "Canada") => applyRules({ ...NO_RULES, ...over }, [s], "", TODAY, "", 0, ownEntity).rows.length === 1
+  assert.equal(show({ only: ["cq"], closing: true }, plain({ comment: "RR73" })), true)
+  assert.equal(show({ only: ["cq"] }, plain({ comment: "RR73" })), false)
+  assert.equal(show({ only: ["cq"], closing: true }, plain({ comment: "5735" })), false)
+  assert.equal(show({ hideContest: true }, plain({ comment: "CQ TEST" })), false)
+  assert.equal(show({ hideContest: true }, plain({ comment: "latest CQ" })), true)
+  const dx: Partial<Rules> = { ignore: [{ field: "cq", text: "dx" }] }
+  assert.deepEqual([show(dx, plain({ comment: "CQ DX up" })), show(dx, plain({ comment: "CQ" })), show(dx, plain({ comment: "nice DX" }))], [false, true, true])
+  const from = (f: Rules["from"], entity: string | null, own?: string) => show({ from: f }, plain({ entity }), own)
+  assert.deepEqual([from("other", "Canada"), from("other", "Italy"), from("other", null), from("other", "Canada", "")], [false, true, false, true])
+  assert.deepEqual([from("same", "canada"), from("same", "Italy")], [true, false])
+  assert.equal(show({ from: "same" }, spot({ entity: "Italy" })), true, "a park never worked")
 })
