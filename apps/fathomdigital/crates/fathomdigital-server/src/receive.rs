@@ -232,6 +232,9 @@ pub enum Heard {
     Recording {
         path: String,
         seconds: f64,
+        /// How much longer there is room for on the disk, when that is less
+        /// than the recording may still take.
+        room_s: Option<f64>,
     },
     /// The recording is closed, and why when that was not asked for.
     Recorded {
@@ -270,6 +273,8 @@ enum Reader {
 /// Turns audio into spectrum lines and text.
 pub struct Ear {
     reader: Reader,
+    /// What the test signals are to be.
+    test: String,
     spectrum: Option<Lines>,
     peak: f32,
     until_level: usize,
@@ -291,6 +296,7 @@ impl Ear {
         let mut out = Vec::new();
         Ok(Self {
             reader: reader(reading, &mut out)?,
+            test: test_mode(reading),
             spectrum: None,
             peak: 0.0,
             until_level: 0,
@@ -333,6 +339,7 @@ impl Ear {
         let marked = std::mem::take(&mut self.marked);
         self.out.extend(marked.map(|id| Heard::Lost { id }));
         self.reader = reader;
+        self.test = test_mode(reading);
         self.out.extend(first);
         Ok(())
     }
@@ -865,6 +872,32 @@ struct Taping {
     to: Recorder,
     longest: Duration,
     told: u64,
+    room_s: Option<f64>,
+    looked: Instant,
+}
+
+/// How often to ask how much room the disk has.
+const LOOK_EVERY: Duration = Duration::from_secs(10);
+
+impl Taping {
+    /// See how much room there is. True when the recording should end now, so
+    /// that this computer keeps working.
+    fn look(&mut self) -> bool {
+        self.looked = Instant::now();
+        let left = self.longest.as_secs_f64() - self.to.seconds();
+        let end;
+        (self.room_s, end) = room(self.to.room_s(), left);
+        end
+    }
+}
+
+/// What to warn of, and whether to end, with room for `room_s` when up to
+/// `left_s` is still to come. A disk that does not say is no reason to stop.
+fn room(room_s: Option<f64>, left_s: f64) -> (Option<f64>, bool) {
+    (
+        room_s.filter(|room| *room < left_s),
+        room_s.is_some_and(|room| room <= 0.0),
+    )
 }
 
 type Sink<'a> = &'a mut dyn FnMut(Heard);
@@ -905,6 +938,7 @@ impl Run {
         if tape.is_some() {
             self.end_recording(None, sink);
         }
+        let mut full = false;
         if let Some(Tape::Start { path, longest }) = tape {
             let length_ms = samples.len() as i64 * 1_000 / i64::from(rate.hz());
             let started = if pages {
@@ -915,11 +949,15 @@ impl Run {
             };
             match started {
                 Ok(to) => {
-                    self.recorder = Some(Taping {
+                    let mut taping = Taping {
                         to,
                         longest,
                         told: u64::MAX,
-                    });
+                        room_s: None,
+                        looked: Instant::now(),
+                    };
+                    full = taping.look();
+                    self.recorder = Some(taping);
                 }
                 Err(why) => sink(Heard::Recorded {
                     path: path.display().to_string(),
@@ -934,6 +972,8 @@ impl Run {
             Some("pages are not recorded".into())
         } else if let Err(e) = taping.to.push(samples) {
             Some(e.to_string())
+        } else if full || (taping.looked.elapsed() >= LOOK_EVERY && taping.look()) {
+            Some("the disk is nearly full".into())
         } else if taping.to.seconds() >= taping.longest.as_secs_f64() {
             Some("it is as long as you allowed".into())
         } else {
@@ -948,6 +988,7 @@ impl Run {
             sink(Heard::Recording {
                 path: taping.to.path().display().to_string(),
                 seconds,
+                room_s: taping.room_s,
             });
         }
     }
@@ -1100,7 +1141,7 @@ impl Run {
     }
 
     fn test(&mut self, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
-        let (samples, rate) = test_signals().map_err(|e| e.to_string())?;
+        let rate = SampleRate::HZ_12K;
         sink(Heard::Started {
             source: "test signals".into(),
             rate_hz: rate.hz(),
@@ -1108,48 +1149,75 @@ impl Run {
         let (started, mut played) = (Instant::now(), Duration::ZERO);
         let step = Duration::from_millis(50);
         let count = rate.hz() as usize / 20;
-        let broadcast = test_broadcast(rate).map_err(|e| e.to_string())?;
-        let mut broadcast = broadcast.chunks_exact(count).cycle();
-        let pages = test_pages(rate).map_err(|e| e.to_string())?;
-        let mut pages = pages.chunks_exact(count).cycle();
-        let mut periods: Option<(FtMode, Vec<f32>)> = None;
-        for block in samples.chunks_exact(count).cycle() {
-            if self.stopped() {
-                break;
+        let (mut mode, mut audio, mut at) = (String::new(), Vec::new(), 0);
+        while !self.stopped() {
+            if audio.is_empty() || mode != ear.test {
+                mode.clone_from(&ear.test);
+                audio = test_audio(&mode, rate).map_err(|e| e.to_string())?;
+                at = 0;
             }
             // Periods have to lie on the clock.
-            let wanted = match &ear.reader {
-                Reader::Periods(mode, ..) => Some(*mode),
-                _ => None,
-            };
-            if periods.as_ref().map(|p| p.0) != wanted {
-                periods = wanted
-                    .map(|mode| Ok((mode, test_periods(mode, rate)?)))
-                    .transpose()
-                    .map_err(|e: ModeError| e.to_string())?;
-            }
-            if let Some((_, audio)) = &periods {
+            if ft_mode(&mode).is_some() {
                 let started_ms = now_ms() - started.elapsed().as_millis() as i64;
                 let from = started_ms + played.as_millis() as i64 - step.as_millis() as i64;
-                let from = from * i64::from(rate.hz()) / 1_000;
-                let block: Vec<f32> = (from..from + count as i64)
-                    .map(|n| audio[n.rem_euclid(audio.len() as i64) as usize])
-                    .collect();
-                self.hear(ear, &block, rate, sink)?;
-            } else if matches!(ear.reader, Reader::Navtex(_)) {
-                let block = broadcast.next().unwrap_or(block);
-                self.hear(ear, block, rate, sink)?;
-            } else if matches!(ear.reader, Reader::Pages(_)) {
-                let block = pages.next().unwrap_or(block);
-                self.hear(ear, block, rate, sink)?;
-            } else {
-                self.hear(ear, block, rate, sink)?;
+                at = (from * i64::from(rate.hz()) / 1_000).rem_euclid(audio.len() as i64) as usize;
             }
+            let block: Vec<f32> = (at..at + count).map(|n| audio[n % audio.len()]).collect();
+            at = (at + count) % audio.len();
+            self.hear(ear, &block, rate, sink)?;
             played += step;
             thread::sleep(played.saturating_sub(started.elapsed()));
         }
         Ok(())
     }
+}
+
+/// The mode of the test signals for `reading`. Empty is a mixture.
+fn test_mode(reading: &Reading) -> String {
+    let mode = match reading {
+        Reading::FindPsk | Reading::FindRtty => "",
+        Reading::One { mode, .. } if mode == "psk31" || mode == "rtty-45" => "",
+        Reading::One { mode, .. }
+        | Reading::Packet { mode }
+        | Reading::Periods { mode, .. }
+        | Reading::Broadcast { mode, .. } => mode,
+        Reading::Pages => "pocsag",
+    };
+    mode.into()
+}
+
+/// Made-up signals to be played over and over.
+fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    if let Some(ft) = ft_mode(mode) {
+        return test_periods(ft, rate);
+    }
+    let text = match mode {
+        "" => return Ok(test_signals()?.0),
+        "pocsag" => return test_pages(rate),
+        "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
+        "sitor-b" => "TEST ONLY. NOT A REAL BROADCAST.\nRYRYRY 0123456789\n\n",
+        _ if packet_speed(mode).is_some() => {
+            "N0CALL>APRS,WIDE1-1:=4130.00N/07230.00W-Test signal, not on the air\n\
+             K1ABC>APRS:>Test signal, not on the air"
+        }
+        _ => "\r\nRYRYRY CQ TEST de N0CALL N0CALL FN31 k\r\n",
+    };
+    let mut encoder = open_encoder(mode)?;
+    if let Some(speed) = rtty_speed(mode) {
+        // Where the window looks first.
+        let mut config = RttyConfig::new(speed);
+        config.centre_hz = 1_000.0;
+        encoder = Box::new(RttyEncoder::new(config));
+    }
+    let mut pcm = Vec::new();
+    encoder.encode(text, rate, &mut pcm)?;
+    pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.1 * *sample + 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
 }
 
 /// Two PSK signals and one RTTY signal in noise, to be played over and over.
@@ -1193,20 +1261,6 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
-}
-
-/// A made-up NAVTEX message with a pause after it, in noise.
-fn test_broadcast(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
-    let text = "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n";
-    let mut pcm = Vec::new();
-    open_encoder("navtex")?.encode(text, rate, &mut pcm)?;
-    pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
-    let mut x = 1u32;
-    for sample in &mut pcm {
-        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        *sample = 0.1 * *sample + 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
-    }
-    Ok(pcm)
 }
 
 /// Made-up pages with a pause after them, in noise.
@@ -1382,7 +1436,7 @@ mod tests {
     #[test]
     fn broadcasts_are_read_and_cannot_be_sent() {
         let rate = SampleRate::HZ_12K;
-        let audio = test_broadcast(rate).unwrap();
+        let audio = test_audio("navtex", rate).unwrap();
         let reading = |mode: &str| Reading::Broadcast {
             mode: mode.into(),
             center_hz: None,
@@ -1556,6 +1610,58 @@ mod tests {
         drop(receiver);
         assert_eq!(why(&until(&news, ended)), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_mode_reads_its_test_signals() {
+        let rate = SampleRate::HZ_12K;
+        let one = |mode: &str| Reading::One {
+            mode: mode.into(),
+            center_hz: Some(1_000.0),
+            shift_hz: None,
+            reverse: false,
+        };
+        let packet = |mode: &str| Reading::Packet { mode: mode.into() };
+        let mut all = vec![
+            packet("packet-1200"),
+            packet("packet-300"),
+            Reading::Broadcast {
+                mode: "sitor-b".into(),
+                center_hz: Some(1_700.0),
+                reverse: false,
+            },
+        ];
+        all.extend(["rtty-50", "rtty-75"].map(one));
+        for speed in ["63", "125", "250", "500"] {
+            all.extend(["psk", "qpsk"].map(|kind| one(&format!("{kind}{speed}"))));
+        }
+        for reading in all {
+            let mut ear = Ear::new(&reading).unwrap();
+            let audio = test_audio(&test_mode(&reading), rate).unwrap();
+            let mut said = String::new();
+            for block in audio.chunks(600).chain(audio.chunks(600)) {
+                ear.push(block, rate).unwrap();
+                for heard in ear.take() {
+                    if let Heard::Text { text, .. } | Heard::Packet { text, .. } = heard {
+                        said += &text;
+                    }
+                }
+            }
+            assert!(said.to_uppercase().contains("TEST"), "{reading:?}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_disk_that_fills_up_is_told_and_ends_the_recording() {
+        assert_eq!(room(Some(9_000.0), 3_600.0), (None, false));
+        assert_eq!(room(Some(1_200.0), 3_600.0), (Some(1_200.0), false));
+        assert_eq!(room(Some(0.0), 3_600.0), (Some(0.0), true));
+        assert_eq!(room(None, 3_600.0), (None, false));
+        let path = std::env::temp_dir().join(format!("fathomdigital-room-{}", std::process::id()));
+        let recorder = Recorder::start(&path, SampleRate::HZ_12K, 0).unwrap();
+        // This disk says how much it has.
+        assert!(recorder.room_s().is_some());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

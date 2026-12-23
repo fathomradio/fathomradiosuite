@@ -112,6 +112,7 @@ export function preview(): Backend {
         return value
       })
     },
+    async saveText() {},
     async record(path) {
       if (!path) {
         hear({ type: "recorded", path: taping?.path ?? "", why: null })
@@ -148,7 +149,7 @@ export function preview(): Backend {
           }
         }
         at += 1
-        if (taping && at % 6 === 0) hear({ type: "recording", path: taping.path, seconds: (Date.now() - taping.from) / 1000 })
+        if (taping && at % 6 === 0) hear({ type: "recording", path: taping.path, seconds: (Date.now() - taping.from) / 1000, room_s: 1200 })
         if (from.kind === "file") {
           const seconds = Math.min(8, (Date.now() - start) / 1000)
           if (at % 6 === 0) hear({ type: "playing", seconds, of: 8 })

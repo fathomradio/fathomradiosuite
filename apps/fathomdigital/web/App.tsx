@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -67,8 +67,8 @@ export function App({ backend }: { backend: Backend }) {
     testing.current = settings.source === "test"
   }, [file, settings.source])
   const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
-  /** Seconds recorded so far. */
-  const [recording, setRecording] = useState<number | null>(null)
+  /** The recording under way. */
+  const [recording, setRecording] = useState<{ seconds: number; room_s: number | null } | null>(null)
   /** Why the station does not get messages. */
   const [unshared, setUnshared] = useState<string | null>("looking for the station")
   const [note, setNote] = useState<string | null>(null)
@@ -79,7 +79,7 @@ export function App({ backend }: { backend: Backend }) {
   const ordered = useRef<Order | null>(null)
 
   const change = (next: Partial<Settings>) => setSettings((old) => {
-    const all = { ...old, ...next }
+    const all = changed(old, next)
     saveSettings(all)
     return all
   })
@@ -103,7 +103,7 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
         if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
-        if (heard.type === "recording") return setRecording(heard.seconds)
+        if (heard.type === "recording") return setRecording(heard)
         if (heard.type === "recorded") {
           setRecording(null)
           return setNote(`${heard.why ? `The recording ended: ${heard.why}. ` : ""}${heard.why?.includes("not recorded") ? "" : `Saved ${fileName(heard.path)}`}`.trim())
@@ -247,6 +247,17 @@ export function App({ backend }: { backend: Backend }) {
       setProblem(String(e))
     }
   }
+  const saveText = async (text: string, title?: string) => {
+    setNote(null)
+    try {
+      const path = await backend.pickSave(textName(Date.now(), title))
+      if (!path) return
+      await backend.saveText(path, `${text.trimEnd()}\n`)
+      setNote(`Saved ${fileName(path)}`)
+    } catch (e) {
+      setProblem(String(e))
+    }
+  }
   const play = async () => {
     setNote(null)
     if (file !== null) return setFile(null)
@@ -267,7 +278,7 @@ export function App({ backend }: { backend: Backend }) {
         <h1 className="font-semibold">Fathom Digital</h1>
         {backend.preview && <span className="rounded-md border border-line px-2 text-xs text-muted">Preview</span>}
         <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => {
-          change(modeChange(e.target.value))
+          change({ mode: e.target.value })
           setMoved(true)
         }}>
           {MODES.map((f) => (
@@ -310,7 +321,7 @@ export function App({ backend }: { backend: Backend }) {
         </Button>
         {(recording !== null || (live && file === null && settings.mode !== "pocsag")) && (
           <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Keep what is received in a WAV file" : undefined} onClick={record}>
-            {recording === null ? "Record…" : `Stop recording ${clockText(recording)}`}
+            {recording === null ? "Record…" : `Stop recording ${clockText(recording.seconds)}`}
           </Button>
         )}
         <Button size="sm" variant="ghost" title={file === null ? "Read a WAV file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
@@ -343,6 +354,11 @@ export function App({ backend }: { backend: Backend }) {
           <Button size="sm" variant="ghost" onClick={() => setProblem(null)}>Dismiss</Button>
         </p>
       )}
+      {recording?.room_s != null && (
+        <p role="alert" className="border-b border-line bg-panel px-4 py-1 text-sm text-amber">
+          The disk has room for {clockText(recording.room_s)} more of this recording. It ends before the disk is full.
+        </p>
+      )}
       {note && (
         <p role="status" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm">
           {note}
@@ -354,7 +370,7 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
+        <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />
       </main>
       <Composer
         backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
@@ -399,7 +415,9 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
+function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer, onSave }: {
+  /** Write text to a file, or null when it is not kept. */
+  onSave: ((text: string, title?: string) => void) | null
   decodes: Decodes
   /** What becomes of FT8 and FT4 messages, when they are to be shared. */
   shared: string | null
@@ -452,6 +470,7 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear old</Button>
+        {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!shown.length} title="Keep this text in a file" onClick={() => onSave(shown.map(rowLine).join("\n"))}>Save…</Button>}
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
       {periods && off !== null && (
@@ -486,7 +505,7 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} />
+          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
         ))}
       </ol>
     </section>
@@ -519,7 +538,7 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr_auto] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
   if (isPeriods(row.mode)) {
@@ -554,6 +573,7 @@ function DecodeRow({ row, first, old, signal, marked, pinned, onHover, onPick, o
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
         <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>
         {row.title && !row.open && <button type="button" className="ml-auto shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(rowLine(row)).catch(() => {})}>Copy</button>}
+        {onSave && row.title && !row.open && <button type="button" className="shrink-0 font-sans hover:text-ink" onClick={() => onSave(rowLine(row), row.title)}>Save…</button>}
         {signal && row.hz !== null && (
           <span className="ml-auto flex gap-2 font-sans">
             {!pinned && <button type="button" className="hover:text-ink" title="Show only this signal's text. The others are still read." onClick={() => onPin(signal.id)}>Pin</button>}

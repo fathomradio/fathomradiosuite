@@ -15,6 +15,8 @@ use fathomdigital_core::SampleRate;
 const HEAD: u32 = 60;
 /// Audio of one file. The format ends at 4 GB, and some programs at 2.
 const MOST_BYTES: u32 = 2_000_000_000;
+/// Room left on the disk for everything else.
+const LEAVE_BYTES: u64 = 100_000_000;
 /// Silence put in for lost audio, at most, in seconds.
 const MOST_SILENCE_S: u64 = 600;
 
@@ -72,6 +74,16 @@ impl Recorder {
     #[must_use]
     pub fn seconds(&self) -> f64 {
         self.samples as f64 / f64::from(self.rate.hz())
+    }
+
+    /// How many more seconds the disk has room for, leaving some of it free.
+    /// Nothing when it does not say.
+    #[must_use]
+    pub fn room_s(&self) -> Option<f64> {
+        let folder = self.path.parent().filter(|p| !p.as_os_str().is_empty());
+        let free = fs4::available_space(folder.unwrap_or(Path::new("."))).ok()?;
+        let room = free.saturating_sub(LEAVE_BYTES);
+        Some(room as f64 / f64::from(2 * self.rate.hz()))
     }
 
     /// Add audio. A full file is followed by another one beside it.

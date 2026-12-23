@@ -190,7 +190,9 @@ When you cannot set the clock, press **follow the signals** in that warning, or 
 
 Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in FathomLogger's lists, map and alerts. They go to the station on this computer with the radio's frequency. Frequencies are left out when the radio does not answer or was tuned during the period. Test signals and recordings are never given.
 
-**Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. POCSAG pages are never recorded.
+**Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. The window warns when the disk has less room than the recording may take, and ends it with 100 MB left. POCSAG pages are never recorded.
+
+**Save…** above the decoded text writes what is shown to a text file, and the one beside a NAVTEX message writes only that message. Each mode remembers its place, the reversed setting and the waterfall levels.
 
 **Lock** keeps clicks on the waterfall, and the place's arrows, from moving that place. The arrows move it by 1, 10 or 100 Hz. **Pin** beside a line of text shows only that signal while the others are still read.
 

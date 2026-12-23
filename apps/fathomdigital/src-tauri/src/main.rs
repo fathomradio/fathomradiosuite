@@ -168,6 +168,15 @@ fn record(ears: State<'_, Ears>, path: Option<PathBuf>, longest_s: u64) -> Resul
     Ok(())
 }
 
+/// Write text that is shown to a file the operator named.
+#[tauri::command(async)]
+fn save_text(path: PathBuf, text: String) -> Result<(), String> {
+    if path.extension() != Some("txt".as_ref()) {
+        return Err("end the name with .txt".into());
+    }
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 #[tauri::command(async)]
 fn stop_listening(ears: State<'_, Ears>) {
     *ears.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -347,6 +356,7 @@ fn main() {
             read_as,
             stop_listening,
             record,
+            save_text,
             share,
             follow_radio,
             tune,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { clockText, DEFAULTS, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { changed, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -71,4 +71,21 @@ test("a recording is named by its time", () => {
   assert.deepEqual([fileName("/home/a/b.wav"), fileName("C:\\x\\b.wav"), fileName("b.wav")], ["b.wav", "b.wav", "b.wav"])
   assert.deepEqual([parseSettings('{"recordMin":7}').recordMin, parseSettings('{"recordMin":30}').recordMin], [60, 30])
   assert.deepEqual([parseSettings("{}").share, parseSettings('{"share":true}').share], [false, true])
+})
+
+test("each mode keeps its place and its waterfall", () => {
+  let s = changed({ ...DEFAULTS, mode: "psk31", centerHz: 1500, spanDb: 30 }, { mode: "navtex" })
+  assert.deepEqual([s.centerHz, s.spanDb], [1700, 30])
+  s = changed(changed(s, { centerHz: 1000, spanDb: 80 }), { mode: "psk31" })
+  assert.deepEqual([s.centerHz, s.spanDb], [1500, 30])
+  assert.equal(changed(s, { mode: "navtex" }).centerHz, 1000)
+  // What is picked now goes before what was kept.
+  assert.equal(changed(s, { mode: "navtex", centerHz: 1200 }).centerHz, 1200)
+  assert.deepEqual(parseSettings(JSON.stringify(s)), s)
+  assert.deepEqual(parseSettings('{"own":{"morse":{},"ft8":{"centerHz":9}, "ft4":7}}').own, { ft8: { centerHz: 1000, reverse: false, topHz: 3000, floorDb: 0, spanDb: 60 } })
+})
+
+test("saved text has a name of its own", () => {
+  assert.equal(textName(0), "digital-19700101T000000Z.txt")
+  assert.equal(textName(0, "FA01 / weather: ../x"), "fa01-weather-x-19700101T000000Z.txt")
 })

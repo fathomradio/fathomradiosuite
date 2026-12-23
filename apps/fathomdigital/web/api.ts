@@ -40,7 +40,7 @@ export type Heard =
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "dial"; hz: number | null }
-  | { type: "recording"; path: string; seconds: number }
+  | { type: "recording"; path: string; seconds: number; /** The disk has room for this much more, and that is not enough. */ room_s: number | null }
   | { type: "recorded"; path: string; why: string | null }
   | { type: "playing"; seconds: number; of: number }
   | { type: "played" }
@@ -155,6 +155,8 @@ export interface Backend {
   stopListening(): Promise<void>
   /** Write what is received to a WAV file from now on, at most this long. Null ends it. */
   record(path: string | null, longestS: number): Promise<void>
+  /** Write text to a file named by `pickSave`. */
+  saveText(path: string, text: string): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
   send(order: Order): Promise<void>
   stopSending(): Promise<void>
@@ -194,6 +196,7 @@ export async function connect(): Promise<Backend> {
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
     record: (path, longestS) => invoke("record", { path, longestS }),
+    saveText: (path, text) => invoke("save_text", { path, text }),
     send: (order) => invoke("send", { order }),
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),

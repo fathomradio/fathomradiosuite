@@ -5,7 +5,13 @@ import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
 import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
 
+/** What a mode keeps for itself: where to listen, and how the waterfall looks. */
+const OWN = ["centerHz", "reverse", "topHz", "floorDb", "spanDb"] as const
+type Own = Pick<Settings, (typeof OWN)[number]>
+
 export type Settings = {
+  /** What each mode had when it was last used. */
+  own: Record<string, Own>
   source: "device" | "stream" | "test"
   /** Null is the default device. */
   device: string | null
@@ -63,6 +69,7 @@ export type Settings = {
 }
 
 export const DEFAULTS: Settings = {
+  own: {},
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
@@ -103,8 +110,13 @@ export const isLocal = (addr: string) => LOCAL.test(addr) && Number(addr.split("
 /** How long a recording can be allowed to get, in minutes. */
 export const RECORD_MIN = [10, 30, 60, 240, 720]
 
+/** `2026-12-23T20:09:15.123Z` as `20261223T200915Z`. */
+const stamp = (now: number) => new Date(now).toISOString().replace(/[-:]|\.\d+/g, "")
+/** What is saved of the decoded text. A message has its own title. */
+export const textName = (now: number, title?: string) => `${title ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) : "digital"}-${stamp(now)}.txt`
+
 /** `digital-20261223T200915Z.wav`: the file keeps its exact time itself. */
-export const recordingName = (now: number) => `digital-${new Date(now).toISOString().replace(/[-:]|\.\d+/g, "")}.wav`
+export const recordingName = (now: number) => `digital-${stamp(now)}.wav`
 
 /** `1:02:03`, or `2:03`. */
 export function clockText(seconds: number): string {
@@ -123,6 +135,8 @@ function outputOf(v: unknown): Settings["output"] {
   return v.kind === "device" && "name" in v && typeof v.name === "string" ? { kind: "device", name: v.name } : null
 }
 
+const isMode = (id: unknown) => MODES.some((f) => f.modes.some((m) => m.id === id))
+
 export function parseSettings(raw: string | null): Settings {
   let v: Partial<Record<keyof Settings, unknown>> = {}
   try {
@@ -130,27 +144,33 @@ export function parseSettings(raw: string | null): Settings {
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
   const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
-  const among = (key: "speed" | "floorDb" | "spanDb" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
+  const among = (key: "speed" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
   const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
+  /** What modes share or keep for themselves. */
+  const ownOf = (o: Partial<Record<keyof Own, unknown>>): Own => ({
+    centerHz: typeof o.centerHz === "number" && o.centerHz >= 100 && o.centerHz <= 3900 ? o.centerHz : DEFAULTS.centerHz,
+    reverse: o.reverse === true,
+    topHz: o.topHz === 4000 ? 4000 : 3000,
+    floorDb: FLOORS_DB.includes(o.floorDb as number) ? (o.floorDb as number) : DEFAULTS.floorDb,
+    spanDb: SPANS_DB.includes(o.spanDb as number) ? (o.spanDb as number) : DEFAULTS.spanDb,
+  })
+  const own = Object.entries(v.own && typeof v.own === "object" ? v.own : {}).filter(([id, o]) => isMode(id) && o && typeof o === "object")
   return {
+    ...ownOf(v),
+    own: Object.fromEntries(own.map(([id, o]) => [id, ownOf(o)])),
     source: v.source === "stream" || v.source === "test" ? v.source : "device",
     device: typeof v.device === "string" ? v.device : null,
     stream: addr("stream"),
-    mode: MODES.some((f) => f.modes.some((m) => m.id === v.mode)) ? (v.mode as string) : DEFAULTS.mode,
-    centerHz: typeof v.centerHz === "number" && v.centerHz >= 100 && v.centerHz <= 3900 ? v.centerHz : DEFAULTS.centerHz,
+    mode: isMode(v.mode) ? (v.mode as string) : DEFAULTS.mode,
     depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
     turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
-    reverse: v.reverse === true,
     running: v.running === true,
     output: outputOf(v.output),
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
     maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
-    topHz: v.topHz === 4000 ? 4000 : 3000,
     speed: among("speed", SPEEDS),
-    floorDb: among("floorDb", FLOORS_DB),
-    spanDb: among("spanDb", SPANS_DB),
     smooth: v.smooth === true,
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
@@ -188,6 +208,16 @@ export const isBroadcast = (mode: string) => MODES[4]!.modes.some((m) => m.id ==
 
 /** What changes with the mode: broadcasts have a usual place. */
 export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : { mode })
+
+/**
+ * `next` on top of `old`. Another mode comes with what it had last time, except
+ * for what `next` says.
+ */
+export function changed(old: Settings, next: Partial<Settings>): Settings {
+  if (next.mode === undefined || next.mode === old.mode) return { ...old, ...next }
+  const kept = Object.fromEntries(OWN.map((key) => [key, old[key]])) as Own
+  return { ...old, ...modeChange(next.mode), ...old.own[next.mode], ...next, own: { ...old.own, [old.mode]: kept } }
+}
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
