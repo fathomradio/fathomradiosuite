@@ -42,8 +42,8 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss.
 - [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting.
 - [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop.
-- [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status.
-- [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled.
+- [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status. Progress: the station reads a serial receiver without a network, reports the clock error, the satellites and what is missing, and gives the locator to apps when the operator turns that on (API 1.18). Coordinates are kept inside on purpose. Open: altitude, and a real receiver (#7).
+- [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled. Progress: the station holds a square until the receiver is ten seconds in another one and 50 m past the edge, and keeps the last one when the fix is lost. Open: use and a record of changes in the apps.
 - [ ] **F031** Compare GPS or broadcast UTC to system time. Offer explicit clock correction with permission prompts, latency warnings and a record of the result.
 
 ## Network audio and gateways
@@ -69,7 +69,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **F044** Control speech pitch, speed, volume and phonetic spelling of calls and grids. Keep notifications away from transmit audio and show when an output has changed.
 - [ ] **F045** Support eight ordered VFO slots, link dependent VFOs, prevent conflicting serial selection and changes while connected and clear dependent decoder bindings on removal.
 - [ ] **F046** Use a short adaptive jitter buffer and silence of matching duration for missing numbered packets. Test sample continuity and image geometry with unequal clocks.
-- [ ] **F047** Read NMEA passively, debounce locator changes for about ten seconds and require fresh authorization for every time adjustment. Refuse gross date errors.
+- [ ] **F047** Read NMEA passively, debounce locator changes for about ten seconds and require fresh authorization for every time adjustment. Refuse gross date errors. Progress: the receiver is only read, the locator changes after ten seconds, the clock is never set, and dates a day or more apart are named. Open: a real receiver (#7).
 
 ## Service continuity
 

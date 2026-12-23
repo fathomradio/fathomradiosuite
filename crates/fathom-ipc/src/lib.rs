@@ -419,6 +419,17 @@ pub enum SuiteEvent {
         /// Everything it looks after. Empty takes back what it said before.
         items: Vec<HealthItem>,
     },
+    /// Where the station is, from its GPS receiver, when the operator turned
+    /// that on. Sent to 1.18 clients on this computer after the welcome and on
+    /// a change. An app must not pass it on without the operator's consent.
+    /// API 1.18.
+    StationGrid {
+        /// A six-character Maidenhead locator such as `FN31pr`.
+        grid: String,
+        /// The receiver has a fix now. Without one, this is the last square
+        /// that was known.
+        fixed: bool,
+    },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is
     /// sent on the air. API 1.12.

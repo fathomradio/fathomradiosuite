@@ -57,9 +57,10 @@ impl ApiVersion {
     /// the station's setup.
     ///
     /// 1.17 adds [`StationReport::tx_stopped`].
+    /// 1.18 adds [`SuiteEvent::StationGrid`](crate::SuiteEvent::StationGrid).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 17,
+        minor: 18,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -135,6 +136,12 @@ impl ApiVersion {
     pub const APP_HEALTH: Self = Self {
         major: 1,
         minor: 16,
+    };
+
+    /// The first version that tells the station's grid square.
+    pub const GRID: Self = Self {
+        major: 1,
+        minor: 18,
     };
 
     /// `major.minor`.
@@ -487,7 +494,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.17");
+        assert_eq!(current.to_string(), "1.18");
     }
 
     #[test]

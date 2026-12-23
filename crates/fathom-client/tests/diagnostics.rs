@@ -402,6 +402,7 @@ fn the_report_carries_the_clock_reference() {
         clock: fathom_stationd::ClockConfig::Gps {
             device: "/dev/fathom-no-such-gps".into(),
             baud: 9600,
+            grid: false,
         },
         ..Config::default()
     })

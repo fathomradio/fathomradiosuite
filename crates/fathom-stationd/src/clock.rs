@@ -5,8 +5,9 @@
 //!
 //! A GPS receiver sends NMEA 0183 lines. Only time and fix quality are read:
 //! `RMC` and `ZDA` for the UTC time, `GGA` for the fix and the satellite
-//! count. Latitude and longitude are never parsed or kept. A line with a bad
-//! checksum is ignored.
+//! count. Latitude and longitude are read only after
+//! [`ClockState::with_place`], for the grid square. A line with a bad checksum
+//! is ignored.
 //!
 //! Without a pulse-per-second line, an NMEA time is the start of a second
 //! and the sentence arrives some time after it, so the offset is good to
@@ -19,6 +20,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathom_ipc::{ClockReport, ClockSource};
+
+use crate::place::{self, Place};
 
 /// Offsets kept for the median.
 const KEEP: usize = 9;
@@ -51,14 +54,21 @@ pub enum Sentence {
 /// sentence this module does not read.
 #[must_use]
 pub fn parse_nmea(line: &str) -> Option<Sentence> {
-    let line = line.trim();
-    let body = line.strip_prefix('$')?;
+    sentence(&fields(line)?)
+}
+
+/// The fields of a line whose checksum is right.
+fn fields(line: &str) -> Option<Vec<&str>> {
+    let body = line.trim().strip_prefix('$')?;
     let (body, sum) = body.split_once('*')?;
     let sum = u8::from_str_radix(sum.get(..2)?, 16).ok()?;
     if body.bytes().fold(0_u8, |acc, b| acc ^ b) != sum {
         return None;
     }
-    let fields: Vec<&str> = body.split(',').collect();
+    Some(body.split(',').collect())
+}
+
+fn sentence(fields: &[&str]) -> Option<Sentence> {
     let kind = fields.first()?.get(2..)?;
     match kind {
         // $xxRMC,hhmmss.ss,A,lat,N,lon,E,speed,course,ddmmyy,...
@@ -162,6 +172,7 @@ pub struct ClockState {
     manual_ms: Option<i64>,
     note: Option<String>,
     stale_after: Duration,
+    place: Option<Place>,
 }
 
 impl ClockState {
@@ -176,6 +187,7 @@ impl ClockState {
             manual_ms: None,
             note: Some("waiting for GPS time".into()),
             stale_after: STALE_AFTER,
+            place: None,
         }
     }
 
@@ -198,10 +210,33 @@ impl ClockState {
         self
     }
 
+    /// Also find the grid square, which the operator asked for.
+    #[must_use]
+    pub fn with_place(mut self) -> Self {
+        self.place = Some(Place::default());
+        self
+    }
+
+    /// The grid square and whether the receiver has a fix now.
+    #[must_use]
+    pub fn grid(&self, now: Instant) -> Option<(String, bool)> {
+        self.place.as_ref()?.grid(now, self.stale_after)
+    }
+
     /// Take one NMEA line that arrived when the computer's clock read
     /// `local_ms` and the monotonic clock read `now`.
     pub fn observe(&mut self, line: &str, local_ms: i64, now: Instant) {
-        match parse_nmea(line) {
+        let Some(fields) = fields(line) else {
+            return;
+        };
+        if let Some(place) = self.place.as_mut() {
+            if fields[0].get(2..) == Some("GGA") {
+                if let Some(fix) = place::gga(&fields) {
+                    place.observe(fix, now);
+                }
+            }
+        }
+        match sentence(&fields) {
             Some(Sentence::Fix {
                 quality,
                 satellites,
@@ -217,7 +252,16 @@ impl ClockState {
                 }
                 self.offsets.push(utc_ms - local_ms);
                 self.last_valid = Some(now);
-                self.note = Some("NMEA time without PPS".into());
+                // A receiver that lost count of the weeks is as likely as a
+                // computer that has not learned the date.
+                let days = (utc_ms - local_ms).abs() / 86_400_000;
+                self.note = Some(if days > 0 {
+                    format!(
+                        "the receiver and this computer are {days} days apart; check both dates"
+                    )
+                } else {
+                    "NMEA time without PPS".into()
+                });
             }
             None => {}
         }
@@ -344,6 +388,28 @@ mod tests {
                 satellites: 7
             })
         );
+    }
+
+    #[test]
+    fn the_square_is_found_only_when_asked_for() {
+        let line = nmea("GPGGA,140307.00,0000.500,N,00000.500,E,1,07,1.0,0.0,M,0.0,M,,");
+        let now = Instant::now();
+        let mut state = ClockState::gps();
+        state.observe(&line, 0, now);
+        assert_eq!(state.grid(now), None);
+        let mut state = ClockState::gps().with_place();
+        state.observe(&line, 0, now);
+        assert_eq!(state.grid(now), Some(("JJ00aa".into(), true)));
+        assert_eq!(state.report(now).satellites, Some(7));
+    }
+
+    #[test]
+    fn dates_far_apart_are_named() {
+        let mut state = ClockState::gps();
+        let line = nmea("GNZDA,140307.5,21,12,2026,00,00");
+        state.observe(&line, AT - 1024 * 7 * 86_400_000, Instant::now());
+        let note = state.report(Instant::now()).note.unwrap();
+        assert!(note.contains("7168 days"), "{note}");
     }
 
     #[test]

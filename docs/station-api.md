@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.16`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.18`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -31,6 +31,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.15 | An app can send its own `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 | 1.16 | `app_health`, `health` for each client and `setup` in the diagnostics report; see [Station panel](#station-panel) |
 | 1.17 | `tx_stopped` in the diagnostics report; see [Station panel](#station-panel) |
+| 1.18 | `station_grid`, the grid square from a GPS receiver; see [Station grid](#station-grid) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`.
 
@@ -349,12 +350,28 @@ From 1.8 the report can carry `clock`, the station's clock against a reference. 
 - It uses `RMC` and `ZDA` time, but only while `GGA` reports a fix.
 - Lines with a bad checksum are ignored.
 - The offset is the median of the last nine sentences. Without a pulse-per-second line it is good to about half a second, which `uncertainty_ms` says.
-- Latitude and longitude are never parsed or kept.
+- Latitude and longitude are not read unless `--gps-grid` is given; see [Station grid](#station-grid).
+- When the receiver and the computer are a day or more apart, the note says so. Either can be wrong.
 - A receiver that does not open is still reported, with the reason as its note.
 
 `--clock-offset-ms N` reports an offset the operator measured instead.
 
 The station only reports the offset. It never sets the computer's clock. The redacted report keeps the numbers and replaces the note, which can name a device path.
+
+## Station grid
+
+With `--gps DEVICE --gps-grid` the station tells the apps on this computer which six-character grid square it is in, an area of about 5 by 9 km. It is off by default. From 1.18 an app gets this after the welcome and on each change:
+
+```json
+{"type": "station_grid", "grid": "FN31pr", "fixed": true}
+```
+
+- `fixed` is false when the receiver has lost its position. `grid` is then the last square that was known.
+- The position comes from the `GGA` sentence, only while the receiver has a real fix. An estimate, a position that was typed in and a simulator do not count.
+- Another square counts after ten seconds in it, at least 50 m past the edge, so the noise at an edge does not switch back and forth.
+- The coordinates stay inside the station. The diagnostics report, the station panel, the gateway and the log file hold neither them nor the grid.
+
+An app must say where its grid comes from, let the operator use another one, and not send it to anyone without the operator's consent.
 
 ## Sample client
 

@@ -243,6 +243,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let args: Vec<String> = args.into_iter().collect();
     let mut config = Config::default();
     let mut native = None;
+    let mut gps_grid = false;
     let mut bridge = None;
     let mut baud = None;
     let mut civ_address = None;
@@ -315,8 +316,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 if device.trim().is_empty() {
                     return Err("--gps needs a serial device".into());
                 }
-                set_clock(&mut config, ClockConfig::Gps { device, baud })?;
+                set_clock(
+                    &mut config,
+                    ClockConfig::Gps {
+                        device,
+                        baud,
+                        grid: false,
+                    },
+                )?;
             }
+            "--gps-grid" => gps_grid = true,
             "--clock-offset-ms" => {
                 let offset_ms = value(&args, &mut index, arg)?
                     .parse::<i64>()
@@ -407,6 +416,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         }
         None => None,
     };
+    if gps_grid {
+        match &mut config.clock {
+            ClockConfig::Gps { grid, .. } => *grid = true,
+            _ => return Err("--gps-grid needs --gps".into()),
+        }
+    }
     if let Some(profile) = native {
         if manage || rigctld.is_some() || cat.is_some() || model.is_some() || !config.passive_rx {
             return Err(
@@ -549,6 +564,8 @@ PTT is not sent, and the rigctl t command is not sent.
   --arm-tx             Allow PTT. Default is passive receive
   --gps DEVICE[,BAUD]  Report clock offset from GPS NMEA time. Baud 9600 by
                        default. Only time and fix are read, never position
+  --gps-grid           Also tell the apps on this computer the six-character
+                       grid square. Needs --gps. Coordinates are not passed on
   --clock-offset-ms N  Report an offset entered by hand instead
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --panel [ADDR]       Show the station in a browser on this computer.
@@ -687,14 +704,16 @@ mod tests {
             args("--gps /dev/ttyACM0").unwrap().clock,
             ClockConfig::Gps {
                 device: "/dev/ttyACM0".into(),
-                baud: 9600
+                baud: 9600,
+                grid: false
             }
         );
         assert_eq!(
             args("--gps /dev/ttyACM0,4800").unwrap().clock,
             ClockConfig::Gps {
                 device: "/dev/ttyACM0".into(),
-                baud: 4800
+                baud: 4800,
+                grid: false
             }
         );
         assert_eq!(
@@ -702,6 +721,12 @@ mod tests {
             ClockConfig::Manual { offset_ms: -250 }
         );
         assert!(args("--gps /dev/ttyACM0 --clock-offset-ms 5").is_err());
+        assert!(matches!(
+            args("--gps-grid --gps /dev/ttyACM0").unwrap().clock,
+            ClockConfig::Gps { grid: true, .. }
+        ));
+        assert!(args("--gps-grid").is_err());
+        assert!(args("--gps-grid --clock-offset-ms 5").is_err());
         assert!(args("--clock-offset-ms 99999999999").is_err());
         assert!(args("--gps /dev/ttyACM0,0").is_err());
         assert_eq!(args("").unwrap().uplink_vfo, "VFOB");

@@ -235,6 +235,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 radio_reason,
                 cat,
                 clock,
+                grid_told: None,
                 shown,
                 shown_at: None,
                 tracking,
@@ -310,6 +311,8 @@ struct World {
     cat: CatTrack,
     /// The clock reference, when one is configured.
     clock: Option<Arc<Mutex<ClockState>>>,
+    /// The grid square and whether there is a fix, as last sent.
+    grid_told: Option<(String, bool)>,
     /// Where the panel reads the report, when there is one.
     shown: Option<panel::Shared>,
     shown_at: Option<Instant>,
@@ -333,8 +336,9 @@ fn start_clock(config: &ClockConfig) -> Option<Arc<Mutex<ClockState>>> {
         ClockConfig::Manual { offset_ms } => {
             Some(Arc::new(Mutex::new(ClockState::manual(*offset_ms))))
         }
-        ClockConfig::Gps { device, baud } => {
-            let state = Arc::new(Mutex::new(ClockState::gps()));
+        ClockConfig::Gps { device, baud, grid } => {
+            let state = ClockState::gps();
+            let state = Arc::new(Mutex::new(if *grid { state.with_place() } else { state }));
             match serial2::SerialPort::open(device, *baud) {
                 Ok(mut port) => {
                     // A quiet receiver must not end the reader: wait long.
@@ -497,6 +501,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             }
         }
         publish_cat(&mut clients, &mut world);
+        publish_grid(&mut clients, &mut world);
         watch_tracking(&mut clients, &mut world);
         show(&clients, &mut world);
         read_udp(&mut world, &mut clients);
@@ -634,6 +639,11 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 for program in world.decoders.values() {
                     let state = program.state.clone();
                     send_one(clients, index, &SuiteEvent::DecoderState { state });
+                }
+            }
+            if api.supports(ApiVersion::GRID) {
+                if let Some((grid, fixed)) = world.grid_told.clone() {
+                    send_one(clients, index, &SuiteEvent::StationGrid { grid, fixed });
                 }
             }
             for audio in world.audio.clone() {
@@ -1150,6 +1160,25 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         rotator: world.rotator.as_ref().and_then(|r| r.state(now)),
         setup: world.setup.clone(),
         tx_stopped: tx_stopped(world),
+    }
+}
+
+/// Tell the apps where the station is when that changed.
+fn publish_grid(clients: &mut [Client], world: &mut World) {
+    let Some(clock) = world.clock.as_ref() else {
+        return;
+    };
+    let now = clock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .grid(Instant::now());
+    if now == world.grid_told {
+        return;
+    }
+    world.grid_told.clone_from(&now);
+    if let Some((grid, fixed)) = now {
+        let event = SuiteEvent::StationGrid { grid, fixed };
+        broadcast_since(clients, &event, ApiVersion::GRID);
     }
 }
 

@@ -20,6 +20,7 @@
 mod arbiter;
 pub mod clock;
 mod panel;
+pub mod place;
 mod radio;
 mod rotator;
 mod serve;
@@ -100,13 +101,15 @@ pub enum ClockConfig {
         /// Milliseconds. Positive means the computer is behind.
         offset_ms: i64,
     },
-    /// NMEA time sentences from a GPS receiver on a serial port. Only time
-    /// and fix quality are read, never the position.
+    /// NMEA sentences from a GPS receiver on a serial port. Only time and
+    /// fix quality are read unless `grid` is set.
     Gps {
         /// Serial device, such as `/dev/ttyACM0`.
         device: String,
         /// Bits per second. 9600 is the usual default.
         baud: u32,
+        /// Tell the apps on this computer the station's grid square.
+        grid: bool,
     },
 }
 
