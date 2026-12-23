@@ -296,9 +296,20 @@ export async function readSound(file: File): Promise<OwnSound> {
 }
 
 let audio: AudioContext | null = null
+let hushed = false
+
+/** While speaking keys the radio, no alert makes a sound: the microphone would send it. */
+export function hushAlerts(on: boolean) {
+  hushed = on
+  if (!on) return
+  // Cuts off a sound that is still going.
+  void audio?.suspend()
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel()
+}
 
 /** Play the operator's own file for `kind`, or else `tone`, or else the usual notes. False when the system will not play sound. */
 export async function playAlert(kind: AlertKind, volume: number, tone: Sound | undefined = undefined, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
+  if (hushed) return true
   if (typeof AudioContext === "undefined") return false
   audio ??= new AudioContext()
   // The window may refuse sound until the operator has clicked something.
@@ -330,6 +341,7 @@ const voice = () => (typeof speechSynthesis === "undefined" ? undefined : localV
 export const canSpeak = (): boolean => voice() !== undefined
 
 export function speakAlert(text: string, volume: number): boolean {
+  if (hushed) return true
   const chosen = voice()
   if (!chosen) return false
   // A newer alert replaces one still waiting to be read.

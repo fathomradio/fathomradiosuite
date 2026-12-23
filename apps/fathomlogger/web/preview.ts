@@ -220,7 +220,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const quiet = { peakDb: -120, meanDb: -120, clipped: 0 }
   let voice: VoiceView = {
     on: false, radio: "", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
-    listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", problem: "",
+    listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", messages: "~/fathomlogger/log.voice/messages", problem: "",
   }
   let clips: Clip[] = []
   const voiceMessages: Record<string, VoiceMessage[]> = {}
@@ -1010,6 +1010,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     voiceDevices: async () => ({ inputs: ["USB Audio CODEC", "Headset"], outputs: ["USB Audio CODEC", "Desk speakers"] }),
     setVoice: async (settings) => {
       if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
+      // As if a voice sender ran, once there is something to hear.
+      bus = { ...bus, voice: settings.on ? { sending: "", vox: "off", microphone: true, problem: "" } : null }
+      showBus()
       return (voice = { ...voice, ...settings })
     },
     setVoiceProfile: async (operator, profile) => (voice = { ...voice, profiles: { ...voice.profiles, [operatorKey(operator)]: profile } }),
@@ -1044,6 +1047,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return text
     },
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),
+    async armVox(on, renew) {
+      if (renew) return
+      bus = { ...bus, voice: { sending: "", vox: on ? "armed" : "off", microphone: true, problem: "" } }
+      showBus()
+    },
     stopMessages: async () => false,
   }
   return backend

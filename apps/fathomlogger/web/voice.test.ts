@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, secondsSince, type Clip } from "./voice.ts"
+import { ALERT_KINDS, hushAlerts, playAlert, speakAlert } from "./alerts.ts"
+import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, type Clip } from "./voice.ts"
 
 const clip: Clip = { id: "1", atMs: Date.UTC(2026, 11, 23, 14, 12), seconds: 24.2, freqHz: 14_250_000, mode: "SSB", call: "K1ABC", contact: 7, keep: false, text: "" }
 
@@ -37,4 +38,28 @@ test("calls, a report and numbers are found in what was written down", () => {
   assert.deepEqual(heardIn("K1ABC 59 number 123, thanks"), { calls: ["K1ABC"], report: "59", numbers: ["123"] })
   assert.deepEqual(heardIn("I have a nice day in India"), { calls: [], report: null, numbers: [] })
   assert.deepEqual(heardIn("Whiskey 1 Alfa Mike X-ray Yankee").calls, ["W1AMXY"])
+})
+
+test("a phone key asks for the operator's own recording, and else for the plain name", () => {
+  const own = [{ name: "cq", seconds: 3 }]
+  assert.equal(recordingFor("cq", "k1abc/p", own), "K1ABC-P/cq")
+  assert.equal(recordingFor("tu", "K1ABC", own), "tu")
+})
+
+test("the voice sender says what is on the air first", () => {
+  const s = { sending: "", vox: "off" as const, microphone: true, problem: "" }
+  assert.equal(senderWords(s), null)
+  assert.match(senderWords({ ...s, vox: "armed" })!, /armed/)
+  assert.match(senderWords({ ...s, vox: "open" })!, /on the air/)
+  assert.equal(senderWords({ ...s, vox: "armed", sending: "K1ABC/cq" }), "Sending K1ABC/cq")
+})
+
+test("no alert makes a sound while voice keying is armed", async () => {
+  // Without a sound system both answer false, so true means they were held back.
+  assert.equal(speakAlert("K1ABC", 1), false)
+  hushAlerts(true)
+  assert.equal(speakAlert("K1ABC", 1), true)
+  assert.equal(await playAlert(ALERT_KINDS[0][0], 1, undefined, { getItem: () => null }), true)
+  hushAlerts(false)
+  assert.equal(speakAlert("K1ABC", 1), false)
 })

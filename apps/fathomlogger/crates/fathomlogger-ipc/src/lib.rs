@@ -17,7 +17,7 @@ pub use fathom_ipc::{
     Bus, CatHealth, ClientReport, DecodeNotice, DecoderSetup, DecoderState, DraftRequest,
     MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, QsoNotice, RigHub,
     RigSnapshot, Server, Session, SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer,
-    VERSION,
+    VoiceState, VoxArm, VoxState, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

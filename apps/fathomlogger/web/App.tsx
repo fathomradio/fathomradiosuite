@@ -9,8 +9,8 @@ import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
 import { ProgramsPanel } from "./ProgramsPanel.tsx"
-import { ContactClips, useVoice, VoiceBar, VoicePanel } from "./VoicePanel.tsx"
-import { clipsOf, secondsSince } from "./voice.ts"
+import { ContactClips, SenderBar, useVoice, VoiceBar, VoicePanel } from "./VoicePanel.tsx"
+import { clipsOf, recordingFor, secondsSince } from "./voice.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -128,7 +128,7 @@ import {
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
-import { phoneLines, alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
@@ -174,7 +174,7 @@ const KEYS: [string, string][] = [
   ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
-  ["Esc after a message", "Stop the message, before clearing the line"],
+  ["Esc after a message", "Stop the message or your voice on the air, before clearing the line"],
 ]
 
 /** How long after a message Esc stops it rather than clearing the line. */
@@ -197,6 +197,7 @@ export function App({ backend }: { backend: Backend }) {
   const [check, setCheck] = useState<Check | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [info, setInfo] = useState<Info | null>(null)
+  const operator = info?.profile?.operator ?? info?.profile?.call ?? ""
   const [status, setStatus] = useState("")
   const [confirmDupe, setConfirmDupe] = useState(false)
   const [clearArmed, setClearArmed] = useState(false)
@@ -437,6 +438,8 @@ export function App({ backend }: { backend: Backend }) {
   const aidsSeq = useRef(0)
   const [digitalMode, setDigitalMode] = useState("")
   const [messages, setMessages] = useState<Messages>(() => readMessages(localStorage))
+  /** This window keeps voice keying armed. */
+  const [voxKept, setVoxKept] = useState(false)
   /** The last message handed to the station, for Esc to stop. */
   const lastMessage = useRef<{ id: string; at: number } | null>(null)
   const [found, setFound] = useState<FoundStation | null>(null)
@@ -1082,7 +1085,7 @@ export function App({ backend }: { backend: Backend }) {
     const filled =
       kind === "cw"
         ? fillMessage(message.text, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: line.exchangeSent }, set.cut)
-        : { text: message.text.trim() }
+        : { text: recordingFor(message.text.trim(), operator, await backend.voiceMessages(operator).catch(() => [])) }
     if ("problem" in filled) {
       setStatus(`${key}: ${filled.problem}`)
       return
@@ -1091,7 +1094,7 @@ export function App({ backend }: { backend: Backend }) {
       const sent = await backend.sendMessage(kind, filled.text, `${key} ${message.label}`, kind === "cw" ? set.wpm : null)
       if (sent.kind === "sent") {
         lastMessage.current = { id: sent.requestId, at: Date.now() }
-        setStatus(`${key} to the station: ${filled.text}`)
+        setStatus(`${key} to the station: ${filled.text}${kind === "voice" && !bus.voice ? ". No voice sender is running here" : ""}`)
       } else if (sent.kind === "noStation") setStatus(`No station on this computer; ${key} was not sent`)
       else if (sent.kind === "oldStation") setStatus(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
       else setStatus(`${key}: ${sent.problem}`)
@@ -1103,7 +1106,8 @@ export function App({ backend }: { backend: Backend }) {
   /** Stop the last message if it is recent. True when there was one to stop. */
   const stopMessage = () => {
     const last = lastMessage.current
-    if (!last || Date.now() - last.at > STOP_WINDOW_MS) return false
+    const live = !!bus.voice && (bus.voice.sending !== "" || bus.voice.vox === "open")
+    if (!live && (!last || Date.now() - last.at > STOP_WINDOW_MS)) return false
     lastMessage.current = null
     backend.stopMessages(null).then(
       (sent) => setStatus(sent ? "Asked the station to stop the message" : "No station to stop the message"),
@@ -1111,6 +1115,28 @@ export function App({ backend }: { backend: Backend }) {
     )
     return true
   }
+  /** Voice keying stays armed only while this window says so. */
+  const armVox = (on: boolean) => {
+    setVoxKept(on)
+    backend.armVox(on, false, operator).catch((e) => {
+      setVoxKept(false)
+      setStatus(String(e))
+    })
+  }
+  const vox = bus.voice?.vox ?? "off"
+  const voxRef = useRef(vox)
+  voxRef.current = vox
+  useEffect(() => {
+    if (!voxKept) return
+    const every = setInterval(() => {
+      // Switched off elsewhere, or by itself. Only the operator arms it again.
+      if (voxRef.current === "off") setVoxKept(false)
+      else backend.armVox(true, true, "").catch((e) => setStatus(String(e)))
+    }, 4000)
+    return () => clearInterval(every)
+  }, [backend, voxKept])
+  useEffect(() => hushAlerts(voxKept || vox !== "off"), [voxKept, vox])
+
   const sendKeyRef = useRef(sendKey)
   sendKeyRef.current = sendKey
   const stopMessageRef = useRef(stopMessage)
@@ -1208,6 +1234,7 @@ export function App({ backend }: { backend: Backend }) {
     const saved = await backend.saveProfile({ ...profileFields(profile), operator: call })
     // The message on the air belongs to the last operator.
     stopMessage()
+    if (voxKept || vox !== "off") armVox(false)
     setInfo(saved)
     if (drafting) {
       keepParked(next)
@@ -1713,6 +1740,9 @@ export function App({ backend }: { backend: Backend }) {
               {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
             </p>
           )}
+          {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
+            <SenderBar sender={bus.voice} onArm={armVox} onStop={() => stopMessage()} />
+          )}
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
@@ -1830,7 +1860,7 @@ export function App({ backend }: { backend: Backend }) {
             // A microphone left open would go on recording unseen.
             void backend.voiceStop()
           }}>
-            <VoicePanel backend={backend} view={voice} field={FIELD} operator={info?.profile?.operator ?? info?.profile?.call ?? ""} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
+            <VoicePanel backend={backend} view={voice} field={FIELD} operator={operator} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
               onView={setVoice} onUse={(call) => {
                 setVoiceOpen(false)
                 edit("call", call)

@@ -26,7 +26,7 @@ use fathomlogger_core::{
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, DecoderSetup, MapNotice,
     MessageKind, MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent,
-    SuitePeer,
+    SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -60,6 +60,9 @@ fn spotter_place(spotter: &str, countries: Option<&Countries>) -> Option<(String
     Some((place.continent, u8::try_from(place.cq).ok()))
 }
 
+/// The voice sender tells its state every 5 seconds. Silent for this long, it
+/// is gone.
+const VOICE_SILENT_MS: i64 = 15_000;
 /// How long to wait before trying an absent or dropped station again.
 const RETRY: Duration = Duration::from_secs(2);
 /// How often to ask the station who is connected.
@@ -127,12 +130,25 @@ pub struct BusView {
     pub spots: Vec<SpotRow>,
     /// The station relays message requests (API 1.7).
     pub messages: bool,
+    /// The program that sends the operator's voice, while there is one.
+    pub voice: Option<VoiceSender>,
     /// Contacts the operator picked in another app, oldest first. They wait
     /// for review here and are not in the log.
     pub drafts: Vec<DraftRow>,
     /// Satellites another app says are up now, by the name to log. Offered
     /// for a contact, and never filled in by themselves.
     pub overhead: Vec<String>,
+}
+
+/// What the program that sends the operator's voice says (API 1.13).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceSender {
+    /// The message that goes out now, or empty.
+    pub sending: String,
+    pub vox: VoxState,
+    pub microphone: bool,
+    pub problem: String,
 }
 
 /// A contact another app asked to open (API 1.9).
@@ -300,6 +316,8 @@ pub enum Request {
         request: PointRequest,
         asked: Instant,
     },
+    /// Arm, renew or disarm voice keying, asked for at `asked`.
+    Vox { arm: VoxArm, asked: Instant },
     /// A function-key message, asked for at `asked`.
     Message {
         request: MessageRequest,
@@ -344,6 +362,10 @@ pub struct Bus {
     spots: Aggregator,
     /// Sound cards the station plays to its radio on.
     station_out: Vec<String>,
+    /// When the voice sender last said something.
+    voice_heard: i64,
+    /// How voice keying was armed, for its renewals.
+    vox: Option<VoxArm>,
     /// What the log has worked, for the spots' needs.
     hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
@@ -393,6 +415,8 @@ impl Bus {
             recent: VecDeque::new(),
             unsaid: Vec::new(),
             station_out: Vec::new(),
+            voice_heard: 0,
+            vox: None,
         }
     }
 
@@ -499,7 +523,34 @@ impl Bus {
         Ok(request)
     }
 
-    /// Whether the connected station speaks API 1.7.
+    /// The arming, renewal or disarming of voice keying to send. `how` arms
+    /// it, and without it what was armed is renewed. `None` when there is
+    /// nothing to renew.
+    pub fn vox(&mut self, on: bool, how: Option<VoxArm>) -> Result<Option<VoxArm>, String> {
+        if !on {
+            self.vox = None;
+            return Ok(Some(VoxArm::default()));
+        }
+        let Some(voice) = &self.view.voice else {
+            return Err("no voice sender is running".into());
+        };
+        let Some(arm) = how else {
+            let renewal = self.vox.clone().map(|arm| VoxArm { renew: true, ..arm });
+            return Ok(renewal);
+        };
+        if !voice.microphone {
+            return Err("the voice sender was started without a microphone".into());
+        }
+        self.vox = Some(arm.clone());
+        Ok(Some(arm))
+    }
+
+    /// Whether a voice may key the radio now.
+    pub fn vox_on(&self) -> bool {
+        let voice = self.view.voice.as_ref();
+        voice.is_some_and(|v| v.vox != VoxState::Off)
+    }
+
     /// The sound cards the station plays to its radio on.
     pub fn station_out(&self) -> &[String] {
         &self.station_out
@@ -524,6 +575,8 @@ impl Bus {
             self.view.rig = None;
             self.view.messages = false;
             self.station_out.clear();
+            self.view.voice = None;
+            self.vox = None;
             self.view.fills = false;
             self.view.decoders.clear();
             self.cat_stale = false;
@@ -611,6 +664,18 @@ impl Bus {
                 if playback && !self.station_out.contains(&audio.device) {
                     self.station_out.push(audio.device.clone());
                 }
+            }
+            SuiteEvent::VoiceState { state } => {
+                self.voice_heard = now_ms;
+                if !state.output.is_empty() && !self.station_out.contains(&state.output) {
+                    self.station_out.push(state.output.clone());
+                }
+                self.view.voice = Some(VoiceSender {
+                    sending: state.sending.clone(),
+                    vox: state.vox,
+                    microphone: state.microphone,
+                    problem: state.problem.clone(),
+                });
             }
             SuiteEvent::RigState { snapshot } => {
                 let open = snapshot.radio != "none" && snapshot.freq_hz > 0;
@@ -883,13 +948,18 @@ impl Bus {
     /// Drop spots older than the window, and judge activations again on a new
     /// UTC day. True when either happened.
     pub fn expire(&mut self, now_ms: i64) -> bool {
+        let gone = self.view.voice.is_some() && (now_ms - self.voice_heard).abs() > VOICE_SILENT_MS;
+        if gone {
+            self.view.voice = None;
+            self.vox = None;
+        }
         let set = self.view.overhead.len();
         self.overhead
             .retain(|_, seen| (now_ms - *seen).abs() <= OVERHEAD_MS);
         self.view.overhead = self.overhead.keys().cloned().collect();
         let new_day = self.day.is_some() && self.day != day_of(now_ms);
         if self.spots.expire(now_ms) == 0 && !new_day {
-            return self.view.overhead.len() != set;
+            return gone || self.view.overhead.len() != set;
         }
         if new_day {
             // The marathon may have started a new year.
@@ -1142,6 +1212,15 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
                     .send(&SuiteEvent::MessageRequest { request })
                     .is_err()
                 {
+                    return false;
+                }
+            }
+            Ok(Request::Vox { arm, asked }) => {
+                // Switching off is never too late.
+                if arm.on && asked.elapsed() > MESSAGE_FRESH {
+                    continue;
+                }
+                if session.send(&SuiteEvent::VoxArm { arm }).is_err() {
                     return false;
                 }
             }
@@ -1891,6 +1970,44 @@ mod tests {
         bus.set_connected(false);
         bus.set_connected(true);
         assert!(!bus.can_message());
+    }
+
+    #[test]
+    fn voice_keying_is_armed_by_the_operator_and_forgotten_with_the_sender() {
+        let mut bus = Bus::new(false);
+        bus.set_connected(true);
+        let arm = VoxArm {
+            on: true,
+            hang_ms: 900,
+            ..VoxArm::default()
+        };
+        assert!(bus.vox(true, Some(arm.clone())).is_err(), "nobody sends");
+        let mut state = fathomlogger_ipc::VoiceState {
+            output: "rig out".into(),
+            ..fathomlogger_ipc::VoiceState::default()
+        };
+        let tell = |bus: &mut Bus, state: &fathomlogger_ipc::VoiceState, at| {
+            let state = state.clone();
+            bus.apply(&SuiteEvent::VoiceState { state }, at)
+        };
+        assert!(tell(&mut bus, &state, 1_000));
+        assert_eq!(bus.station_out(), ["rig out"], "never played on here");
+        assert!(bus.vox(true, Some(arm.clone())).is_err(), "no microphone");
+        assert_eq!(bus.vox(true, None), Ok(None), "nothing to renew");
+        state.microphone = true;
+        tell(&mut bus, &state, 2_000);
+        assert_eq!(bus.vox(true, Some(arm.clone())), Ok(Some(arm.clone())));
+        state.vox = VoxState::Armed;
+        tell(&mut bus, &state, 3_000);
+        assert!(bus.vox_on());
+        let renewal = bus.vox(true, None).unwrap().unwrap();
+        assert!(renewal.renew && renewal.hang_ms == 900);
+        assert!(!tell(&mut bus, &state, 9_000), "nothing new to show");
+        assert!(!bus.expire(20_000) && bus.vox_on());
+        assert!(bus.expire(25_000) && !bus.vox_on(), "the sender is gone");
+        tell(&mut bus, &state, 26_000);
+        assert_eq!(bus.vox(true, None), Ok(None));
+        assert!(!bus.vox(false, None).unwrap().unwrap().on);
     }
 
     #[test]

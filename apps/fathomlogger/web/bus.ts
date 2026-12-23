@@ -120,11 +120,16 @@ export type BusView = {
   spots: SpotRow[]
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
+  /** The program that sends the operator's voice, while there is one (API 1.13). */
+  voice?: VoiceSender | null
   /** Contacts picked in another app, oldest first, waiting for review. Not in the log. */
   drafts: DraftRow[]
   /** Names of satellites another app says are up now. */
   overhead?: string[]
 }
+
+/** What the voice sender does. `sending` names the message on the air. */
+export type VoiceSender = { sending: string; vox: "off" | "armed" | "open"; microphone: boolean; problem: string }
 
 /** Another logging program whose radio is followed. */
 export type Holder = { name: string; connected: boolean; radio: boolean; tune: boolean }

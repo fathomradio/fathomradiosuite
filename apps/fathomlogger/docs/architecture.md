@@ -397,7 +397,7 @@ It sends nothing else after its hello: no claim, no dial or split request, no PT
 
 `sound.rs` holds the arithmetic: one channel at 16 kHz, levels, a microphone's filters, trimming and WAV files. `voice.rs` holds the settings, the last minutes, the recordings and the messages, and one thread (`Engine`) that has the sound cards open through `fathom-audio`. The thread compares what is open with what is wanted every 25 ms, so a switch in the panel or a replay that ends closes its device.
 
-The module has no access to the station link, so nothing in it can ask for a transmission. It takes one thing from the bus: the names of the cards the station plays on (`audio` events), which it then refuses to play on. It also refuses the card it listens to. The tests run the thread's steps against stand-in cards.
+The module has no access to the station link, so nothing in it can ask for a transmission. `arm_vox` in `main.rs` and `Bus::vox` do that: the page renews the arming every 4 seconds, so a window that hangs or closes lets it lapse, and only a press of the button arms it again. While it is armed, `Voice::hush` closes the speaker and `hushAlerts` holds back alert sounds. It takes one thing from the bus: the names of the cards the station plays on (`audio` events), which it then refuses to play on. It also refuses the card it listens to. The tests run the thread's steps against stand-in cards.
 
 Recordings are `<logbook>.voice/*.wav` with a list in `clips.json`. Messages are `<logbook>.voice/messages/<OPERATOR>/<name>.wav`. Neither is in the logbook, so no export, backup or shared log can carry them. A recording names its contact by the row's number and belongs to it only within a day of its date.
 

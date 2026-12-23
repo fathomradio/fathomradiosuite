@@ -764,6 +764,37 @@ fn send_message(
     }
 }
 
+/// Arm voice keying at the program that sends the operator's voice, keep it
+/// armed, or switch it off. The logger keys nothing.
+#[tauri::command(async)]
+fn arm_vox(
+    link: State<'_, Link>,
+    voice: State<'_, Arc<voice::Voice>>,
+    on: bool,
+    renew: bool,
+    operator: String,
+) -> Result<(), String> {
+    let how = if on && !renew {
+        // This computer is silent first, or the microphone would send it.
+        voice.hush(std::time::Duration::from_secs(3));
+        thread::sleep(std::time::Duration::from_millis(150));
+        Some(voice.vox(&operator)?)
+    } else {
+        None
+    };
+    let Some(arm) = link.bus().vox(on, how)? else {
+        return Ok(());
+    };
+    link.requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::Vox {
+            arm,
+            asked: std::time::Instant::now(),
+        })
+        .map_err(|_| "no station on this computer".to_string())
+}
+
 /// Esc while a message may be playing: stop it, or with no id every message
 /// the logger asked for. True when the stop was handed to the station.
 #[tauri::command]
@@ -1660,11 +1691,13 @@ fn main() {
             thread::spawn(move || {
                 let mut known = Vec::new();
                 voice::Engine::new(listener.clone(), voice::Cards).run(|| {
-                    let now = its_bus
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .station_out()
-                        .to_vec();
+                    let (now, vox) = {
+                        let bus = its_bus.lock().unwrap_or_else(|p| p.into_inner());
+                        (bus.station_out().to_vec(), bus.vox_on())
+                    };
+                    if vox {
+                        listener.hush(std::time::Duration::from_secs(1));
+                    }
                     if now != known {
                         listener.set_station(now.clone());
                         known = now;
@@ -1853,6 +1886,7 @@ fn main() {
             tell_again,
             set_on_top,
             stop_messages,
+            arm_vox,
             set_sync_target,
             queue_earlier,
             retry_failed,

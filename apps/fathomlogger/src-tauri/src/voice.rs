@@ -9,6 +9,7 @@
 //! Everything starts off. The last minutes are only in memory. What is kept
 //! stays on this computer: no backup, shared log or upload has it.
 
+use fathomlogger_ipc::VoxArm;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -148,6 +149,8 @@ pub struct VoiceView {
     /// How many recordings there are. Changes when one comes or goes.
     clips: usize,
     folder: String,
+    /// The folder to give the program that sends the messages.
+    messages: String,
     problem: String,
 }
 
@@ -239,6 +242,8 @@ struct State {
     problem: String,
     /// Playback devices the station has for its radio.
     station: Vec<String>,
+    /// Until then a voice may key the radio, so this computer is silent.
+    hushed: Option<Instant>,
 }
 
 impl State {
@@ -246,8 +251,16 @@ impl State {
         self.settings.minutes as usize * 60 * RATE as usize
     }
 
+    fn hushed(&self) -> Result<(), String> {
+        if self.hushed.is_some_and(|until| Instant::now() < until) {
+            return Err("voice keying is armed, and your microphone could send this".into());
+        }
+        Ok(())
+    }
+
     /// The speaker, when what is played there cannot reach the radio.
     fn speaker(&self) -> Result<String, String> {
+        self.hushed()?;
         let speaker = &self.settings.speaker;
         if speaker.is_empty() {
             return Err("choose your speaker first".into());
@@ -342,6 +355,7 @@ impl Voice {
                 .then(|| seconds(state.take.len())),
             clips: state.clips.len(),
             folder: self.folder.display().to_string(),
+            messages: self.folder.join("messages").display().to_string(),
             problem: state.problem.clone(),
         }
     }
@@ -358,6 +372,30 @@ impl Voice {
         if state.speaker().is_err() {
             state.playing = None;
         }
+    }
+
+    /// Play nothing for `time`, since a voice may key the radio. Called again
+    /// for as long as that is so.
+    pub fn hush(&self, time: Duration) {
+        let mut state = self.state();
+        state.hushed = Some(Instant::now() + time);
+        state.playing = None;
+        state.mic = None;
+    }
+
+    /// How voice keying listens to this operator.
+    pub fn vox(&self, operator: &str) -> Result<VoxArm, String> {
+        let operator = folder_of(operator)?;
+        let state = self.state();
+        let profile = state.settings.profiles.get(&operator).cloned();
+        let profile = profile.unwrap_or_default().sane();
+        Ok(VoxArm {
+            on: true,
+            threshold_db: profile.vox_db,
+            hang_ms: profile.hang_ms,
+            gain_db: profile.gain_db,
+            ..VoxArm::default()
+        })
     }
 
     fn change(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
@@ -559,6 +597,7 @@ impl Voice {
         if !state.settings.on {
             return Err("switch the voice panel on first".into());
         }
+        state.hushed()?;
         let mic = state
             .settings
             .profiles
@@ -1192,6 +1231,43 @@ mod tests {
         b.voice.set_station(vec!["desk".into()]);
         b.engine.step(0);
         assert!(b.voice.view().playing.is_none() && b.fake.ring("desk").is_none());
+        std::fs::remove_dir_all(b.dir).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_played_while_a_voice_may_key_the_radio() {
+        let mut b = bench("hush");
+        let monitor = Edit {
+            monitor: true,
+            ..edit()
+        };
+        b.voice.set(monitor).unwrap();
+        b.engine.step(0);
+        b.feed("rig in", &tone(1.0, 0.25));
+        b.voice.play(&Play::Last { seconds: 9 }).unwrap();
+        b.engine.step(0);
+        assert!(b.fake.ring("desk").is_some());
+        b.voice.hush(Duration::from_millis(80));
+        b.engine.step(0);
+        assert!(b.fake.ring("desk").is_none(), "closed at once");
+        let why = b.voice.play(&Play::Last { seconds: 9 }).unwrap_err();
+        assert!(why.contains("voice keying is armed"), "{why}");
+        std::thread::sleep(Duration::from_millis(100));
+        b.voice.play(&Play::Last { seconds: 9 }).unwrap();
+
+        let profile = Profile {
+            vox_db: f32::NAN,
+            hang_ms: 9_000,
+            gain_db: 6.0,
+            ..Profile::default()
+        };
+        b.voice.set_profile("K1ABC/P", profile).unwrap();
+        let arm = b.voice.vox("k1abc/p").unwrap();
+        assert_eq!(
+            (arm.threshold_db, arm.hang_ms, arm.gain_db),
+            (-30.0, 3_000, 6.0)
+        );
+        assert!(arm.on && !arm.renew && arm.problem().is_none());
         std::fs::remove_dir_all(b.dir).unwrap();
     }
 

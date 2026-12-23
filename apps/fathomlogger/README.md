@@ -485,6 +485,22 @@ you switch it on, and it only receives.
   microphone and makes the messages the phone function keys name, such as `cq`. The
   quiet around a message is cut off.
 
+The logger never keys the radio. To send the messages, start the station's voice
+sender, `fathom-voice` from
+[fathom](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#voice-sending),
+on this computer. The voice panel shows the command for your messages. Make the first
+transmission into a dummy load.
+
+- On phone, F1 to F8 ask for the operator's own recording. **Stop**, Esc or a change of
+  operator ends it. So does a change of band or mode at the radio. Nothing resumes.
+- **Arm voice keying** lets your voice key the radio (VOX), with the level and hold time
+  from the voice panel. It goes off when you switch it off, change the operator, band or
+  mode, close the window, or lose the station or a sound card. It also goes off after an
+  over of 90 seconds.
+- While it is armed this computer is silent: no replay, no monitor and no alert sounds,
+  since your microphone could send them. A receiver's own speaker could still key the
+  radio, so use headphones.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or

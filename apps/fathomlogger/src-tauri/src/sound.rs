@@ -102,6 +102,10 @@ pub struct Profile {
     pub high_cut_hz: f32,
     /// Lift or lower of the range around 2 kHz, where speech is told apart.
     pub presence_db: f32,
+    /// Voice keying takes what is louder than this for speech.
+    pub vox_db: f32,
+    /// How long the radio stays keyed after the last word.
+    pub hang_ms: u32,
 }
 
 impl Default for Profile {
@@ -112,6 +116,8 @@ impl Default for Profile {
             low_cut_hz: 150.0,
             high_cut_hz: 3_200.0,
             presence_db: 0.0,
+            vox_db: -30.0,
+            hang_ms: 600,
         }
     }
 }
@@ -137,6 +143,8 @@ impl Profile {
             low_cut_hz: within(self.low_cut_hz, 0.0, 400.0, 150.0),
             high_cut_hz: within(self.high_cut_hz, 2_000.0, 6_000.0, 3_200.0),
             presence_db: within(self.presence_db, -12.0, 12.0, 0.0),
+            vox_db: within(self.vox_db, -60.0, -3.0, -30.0),
+            hang_ms: self.hang_ms.clamp(100, 3_000),
         }
     }
 

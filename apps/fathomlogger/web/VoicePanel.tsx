@@ -2,7 +2,8 @@ import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useState } from "react"
 
 import type { Backend } from "./api.ts"
-import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
+import type { VoiceSender } from "./bus.ts"
+import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, senderCommand, senderWords, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
 
 /** What the voice side is doing, read often while it is on. */
 export function useVoice(backend: Backend, open: boolean): [VoiceView | null, (v: VoiceView) => void] {
@@ -51,6 +52,22 @@ export function VoiceBar({ backend, view, onKeep, onOpen, onSaid }: { backend: B
       <Button size="sm" variant="ghost" disabled={view.past < 1} onClick={() => onKeep(60)}>Keep the last minute</Button>
       <Button size="sm" variant="ghost" onClick={onOpen}>Voice…</Button>
       {view.problem && <span role="alert" className="text-amber">{view.problem}</span>}
+    </div>
+  )
+}
+
+/** What the voice sender does, and the switch for keying by voice. */
+export function SenderBar({ sender, onArm, onStop }: { sender: VoiceSender; onArm: (on: boolean) => void; onStop: () => void }) {
+  const words = senderWords(sender)
+  const live = sender.sending !== "" || sender.vox === "open"
+  return (
+    <div role="group" aria-label="Voice sender" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+      <span role="status" className={cn(live && "font-medium text-amber", !live && words && "text-ink")}>{words ?? "The voice sender is ready"}</span>
+      {sender.sending !== "" && <Button size="sm" variant="outline" onClick={onStop}>Stop</Button>}
+      {sender.vox !== "off"
+        ? <Button size="sm" variant="outline" onClick={() => onArm(false)}>Switch off voice keying</Button>
+        : sender.microphone && <Button size="sm" variant="ghost" onClick={() => onArm(true)}>Arm voice keying</Button>}
+      {sender.problem && <span role="alert" className="text-amber">{sender.problem}</span>}
     </div>
   )
 }
@@ -160,7 +177,7 @@ export function VoicePanel({ backend, view, field, operator, names, onView, onUs
         <label className="flex items-center gap-2 font-medium">
           <input type="checkbox" role="switch" aria-checked={view.on} checked={view.on} onChange={(e) => set({ on: e.target.checked })} />Listen to the radio
         </label>
-        <p className="text-xs text-muted">The last minutes stay in memory so you can hear them again. Nothing is saved until you keep it, and nothing here can key the radio.</p>
+        <p className="text-xs text-muted">The last minutes stay in memory so you can hear them again. Nothing is saved until you keep it, and listening never keys the radio.</p>
         <div className="flex flex-wrap items-end gap-3">
           {card("The radio's sound card", view.radio, cards.inputs, (radio) => set({ radio }))}
           {card("Your speaker", view.speaker, cards.outputs.filter((n) => n !== view.radio), (speaker) => set({ speaker }))}
@@ -220,7 +237,7 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
     setProblem("")
     job.catch(fail)
   }
-  const slide = (label: string, key: "gainDb" | "lowCutHz" | "highCutHz" | "presenceDb", min: number, max: number, step: number, unit: string) => (
+  const slide = (label: string, key: "gainDb" | "lowCutHz" | "highCutHz" | "presenceDb" | "voxDb" | "hangMs", min: number, max: number, step: number, unit: string) => (
     <label className="flex flex-col gap-1 text-xs text-muted">{label}: {profile[key]} {unit}
       <input type="range" min={min} max={max} step={step} value={profile[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} />
     </label>
@@ -239,6 +256,8 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
         {slide("Cut below", "lowCutHz", 0, 400, 25, "Hz")}
         {slide("Cut above", "highCutHz", 2000, 6000, 100, "Hz")}
         {slide("Clearness", "presenceDb", -12, 12, 1, "dB")}
+        {slide("Voice keying above", "voxDb", -60, -3, 1, "dB")}
+        {slide("Hold after a word", "hangMs", 100, 3000, 100, "ms")}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {view.recording === null
@@ -256,6 +275,8 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
         )}
       </div>
       <p className="text-xs text-muted">Recording also checks the microphone. The quiet around a message is cut off, and the settings above go into it as it is saved. The names are those of the phone function keys in Settings.</p>
+      <p className="text-xs text-muted">To send them, start the station's voice sender on this computer, with the names of your sound cards. The logger only asks it.<br /><code className="select-all break-all font-mono">{senderCommand(view.messages)}</code></p>
+      <p className="text-xs text-muted">Voice keying uses the microphone named there, with the gain, level and hold time above as they are when you arm it.</p>
       {messages.length > 0 && (
         <ul aria-label="Messages" className="flex flex-wrap gap-2 text-xs">
           {messages.map((m) => (

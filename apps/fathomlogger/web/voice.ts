@@ -1,10 +1,12 @@
 // Words for the voice panel: how loud, which recordings belong to a contact,
 // and what a written-down recording may say. A suggestion is only offered.
 
+import type { VoiceSender } from "./bus.ts"
+
 export type Level = { peakDb: number; meanDb: number; clipped: number }
 
-export type VoiceProfile = { mic: string; gainDb: number; lowCutHz: number; highCutHz: number; presenceDb: number }
-export const PLAIN_PROFILE: VoiceProfile = { mic: "", gainDb: 0, lowCutHz: 150, highCutHz: 3200, presenceDb: 0 }
+export type VoiceProfile = { mic: string; gainDb: number; lowCutHz: number; highCutHz: number; presenceDb: number; voxDb: number; hangMs: number }
+export const PLAIN_PROFILE: VoiceProfile = { mic: "", gainDb: 0, lowCutHz: 150, highCutHz: 3200, presenceDb: 0, voxDb: -30, hangMs: 600 }
 
 export type VoiceEdit = {
   on: boolean
@@ -38,6 +40,8 @@ export type VoiceView = VoiceEdit & {
   take: number | null
   clips: number
   folder: string
+  /** What to give the voice sender. */
+  messages: string
   problem: string
 }
 
@@ -61,6 +65,21 @@ export const editOf = ({ on, radio, speaker, monitor, minutes, withContacts, kee
 
 /** How an operator's profile and messages are named: `K1ABC-P` for `K1ABC/P`. */
 export const operatorKey = (call: string) => call.trim().toUpperCase().replaceAll("/", "-")
+
+/** What a phone key asks for: the operator's own recording when there is one. */
+export const recordingFor = (name: string, operator: string, own: readonly VoiceMessage[]) =>
+  own.some((m) => m.name === name) ? `${operatorKey(operator)}/${name}` : name
+
+/** What the voice sender does, in words. Null while there is nothing to say. */
+export function senderWords(s: VoiceSender): string | null {
+  if (s.sending) return `Sending ${s.sending}`
+  if (s.vox === "open") return "Your voice is on the air"
+  if (s.vox === "armed") return "Voice keying is armed. Speaking keys the radio"
+  return null
+}
+
+/** The command that starts the voice sender for these messages. */
+export const senderCommand = (folder: string) => `fathom-voice --messages "${folder}" --output "RADIO CARD" --mic "MICROPHONE" --send`
 
 /** Whether a level is one to work with, in words. */
 export function levelWords(l: Level): { ok: boolean; text: string } {
