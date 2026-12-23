@@ -73,12 +73,12 @@ pub fn check(target: SyncTarget, login: &Login) -> Result<String, String> {
     check_at(agent(), address(target), target, login)
 }
 
-fn agent() -> &'static Agent {
+pub(crate) fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| build(true))
 }
 
-fn build(https_only: bool) -> Agent {
+pub(crate) fn build(https_only: bool) -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
@@ -300,12 +300,14 @@ fn built_file(at: &str, page: &str) -> Option<String> {
     Some(format!("{root}/{}", path.join("/")))
 }
 
-struct Answer {
-    status: u16,
-    text: String,
+pub(crate) struct Answer {
+    pub status: u16,
+    pub text: String,
 }
 
-fn read(sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Answer, String> {
+pub(crate) fn read(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<Answer, String> {
     read_up_to(sent, MAX_ANSWER)
 }
 
@@ -330,7 +332,7 @@ fn read_up_to(
 }
 
 /// A service's words, short enough and safe to show.
-fn said(text: &str) -> String {
+pub(crate) fn said(text: &str) -> String {
     let plain: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -673,7 +675,7 @@ fn key_of(adif: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
@@ -681,7 +683,7 @@ mod tests {
 
     /// A service on this computer that gives `answers` in turn and hands back
     /// each request as its first line, headers and body.
-    fn service(answers: &[(u16, &str)]) -> (String, JoinHandle<Vec<(String, String)>>) {
+    pub(crate) fn service(answers: &[(u16, &str)]) -> (String, JoinHandle<Vec<(String, String)>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
         let answers: Vec<_> = answers.iter().map(|(s, t)| (*s, t.to_string())).collect();

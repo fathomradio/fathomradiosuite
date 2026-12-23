@@ -97,6 +97,26 @@ fn entry(target: SyncTarget, call: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new("FathomLogger", &format!("{} {call}", target.as_str())).map_err(no_store)
 }
 
+/// Keep `secret` in the system's password store under `name`.
+pub(crate) fn save_secret(name: &str, secret: &str) -> Result<(), String> {
+    keyring::Entry::new("FathomLogger", name)
+        .and_then(|e| e.set_password(secret))
+        .map_err(no_store)
+}
+
+pub(crate) fn read_secret(name: &str) -> Result<String, String> {
+    keyring::Entry::new("FathomLogger", name)
+        .and_then(|e| e.get_password())
+        .map_err(no_store)
+}
+
+pub(crate) fn forget_secret(name: &str) -> Result<(), String> {
+    match keyring::Entry::new("FathomLogger", name).and_then(|e| e.delete_credential()) {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(no_store(e)),
+    }
+}
+
 fn no_store(e: keyring::Error) -> String {
     format!("the system's password store: {e}")
 }

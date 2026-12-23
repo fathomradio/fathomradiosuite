@@ -45,6 +45,9 @@ import {
   type CountedView,
   type CabrilloHeader,
   type CallAids,
+  type FoundStation,
+  type LookupSettings,
+  type LookupSource,
   type CountryFile,
   type MarathonYear,
   type CardView,
@@ -95,6 +98,7 @@ import {
   NO_AIDS,
   SCP_KEY,
 } from "./aids.ts"
+import { SOURCES, earlier, fromService, looksWhole, whoSaid, stationParts } from "./lookup.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import {
   computerLine, copiesLine, isJoined, keyComes, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
@@ -337,6 +341,11 @@ export function App({ backend }: { backend: Backend }) {
   const [messages, setMessages] = useState<Messages>(() => readMessages(localStorage))
   /** The last message handed to the station, for Esc to stop. */
   const lastMessage = useRef<{ id: string; at: number } | null>(null)
+  const [found, setFound] = useState<FoundStation | null>(null)
+  const [looking, setLooking] = useState(false)
+  const [lookup, setLookup] = useState<LookupSettings | null>(null)
+  /** The call on the line, for dropping an answer about another one. */
+  const callNow = useRef("")
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   /** The entry box being typed in. */
@@ -382,6 +391,29 @@ export function App({ backend }: { backend: Backend }) {
       () => seq === aidsSeq.current && setAids(NO_AIDS),
     )
   }, [backend, line.call, rows, countryFile])
+
+  useEffect(() => {
+    backend.lookupSettings().then(setLookup, (e) => setStatus(String(e)))
+  }, [backend])
+
+  // What was looked up before shows while typing. Nobody is asked for it.
+  useEffect(() => {
+    callNow.current = line.call
+    setFound(null)
+    setLooking(false)
+    if (!lookup?.on.length || !looksWhole(line.call)) return
+    backend.knownStation(line.call).then((f) => callNow.current === line.call && setFound((now) => now ?? f), () => {})
+  }, [backend, line.call, lookup])
+
+  const lookUp = (again: boolean) => {
+    const call = line.call
+    if (!lookup?.on.length || !looksWhole(call)) return
+    setLooking(true)
+    backend
+      .lookUp(call, again)
+      .then((f) => callNow.current === call && setFound(f), (e) => callNow.current === call && setStatus(String(e)))
+      .finally(() => callNow.current === call && setLooking(false))
+  }
 
   // The operator's files, read again whenever the choice changes.
   useEffect(() => {
@@ -1310,7 +1342,10 @@ export function App({ backend }: { backend: Backend }) {
                   onChange={(e) => edit(field, e.target.value)}
                   onKeyDown={onEntryKey}
                   onFocus={() => setInBox(field)}
-                  onBlur={() => setInBox(null)}
+                  onBlur={() => {
+                    setInBox(null)
+                    if (field === "call" && lookup?.auto) lookUp(false)
+                  }}
                 />
               </label>
             ))}
@@ -1473,6 +1508,9 @@ export function App({ backend }: { backend: Backend }) {
                 </span>
               )}
             </div>
+          )}
+          {!spotsOnly && lookup !== null && lookup.on.length > 0 && looksWhole(line.call) && (
+            <StationFound found={found} looking={looking} onLookUp={() => lookUp(found !== null)} />
           )}
           {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
@@ -1860,6 +1898,7 @@ export function App({ backend }: { backend: Backend }) {
               Keep spotted stations and file transfers for 90 days, on this computer only
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
+            {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
             <TilesSection tiles={tiles} onChange={(next) => {
               saveTiles(localStorage, next)
@@ -3073,6 +3112,119 @@ function LotwFields({ backend, waiting, onSaid, onSent }: { backend: Backend; wa
 }
 
 /** The account at a service the Logger reaches itself, and sending to it. */
+/** Who the station on the entry line is, from the lookup services. */
+function StationFound({ found, looking, onLookUp }: { found: FoundStation | null; looking: boolean; onLookUp: () => void }) {
+  const shown = fromService(found) ? found : null
+  return (
+    <div aria-label="Station" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      {shown && <span className="text-ink">{stationParts(shown).join(" · ")}</span>}
+      {shown && <span>{whoSaid(shown)}</span>}
+      {shown && shown.station.address.length > 0 && (
+        <details>
+          <summary className="cursor-pointer hover:text-ink">Address</summary>
+          <address className="not-italic">{shown.station.address.map((l, i) => <div key={i}>{l}</div>)}</address>
+        </details>
+      )}
+      {!shown && found && !looking && <span>No service knows this call.</span>}
+      {!looking && found?.problems.map((p) => <span key={p} className="text-amber">{p}</span>)}
+      <Button size="sm" variant="ghost" type="button" tabIndex={-1} disabled={looking} onClick={onLookUp}>{looking ? "Looking up…" : found ? "Look up again" : "Look up"}</Button>
+    </div>
+  )
+}
+
+/** Which lookup services are asked, in what order, and what they fill in. */
+function LookupSection({ backend, settings, onSettings, onSaid }: { backend: Backend; settings: LookupSettings; onSettings: (s: LookupSettings) => void; onSaid: (text: string) => void }) {
+  const run = (work: Promise<LookupSettings>) => work.then(onSettings, (e) => onSaid(String(e)))
+  const change = (part: Partial<LookupSettings>) => run(backend.setLookup({ ...settings, ...part }))
+  const box = (label: string, key: "auto" | "fill" | "fillGrid", disabled = false) => (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={settings[key]} disabled={disabled} onChange={(e) => change({ [key]: e.target.checked })} />
+      {label}
+    </label>
+  )
+  return (
+    <section aria-label="Callsign lookup" className="mb-6">
+      <h3 className="mb-2 text-sm font-medium">Callsign lookup</h3>
+      <p className="mb-2 text-xs text-muted">
+        Every service starts off. The ones that are on are told the call you look up, first to last, until nothing is missing. Your own log is always the backup. Answers are kept on this computer for when you are offline.
+      </p>
+      <ol className="flex flex-col gap-2">
+        {settings.order.map((source, i) => (
+          <li key={source} className="text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" role="switch" aria-checked={settings.on.includes(source)} checked={settings.on.includes(source)} onChange={(e) => change({ on: e.target.checked ? [...settings.on, source] : settings.on.filter((s) => s !== source) })} />
+                {i + 1}. {SOURCES[source].name}
+              </label>
+              {i > 0 && <Button size="sm" variant="ghost" aria-label={`Ask ${SOURCES[source].name} earlier`} onClick={() => change({ order: earlier(settings.order, source) })}>Move up</Button>}
+            </div>
+            <p className="text-xs text-muted">{SOURCES[source].about}</p>
+            {settings.on.includes(source) && <LookupAccount backend={backend} source={source} settings={settings} onSettings={onSettings} />}
+          </li>
+        ))}
+      </ol>
+      <div className="mt-3 flex flex-col gap-1">
+        {box("Look a call up when I leave the call box", "auto")}
+        {box("Fill the name, town, state and county of new contacts", "fill")}
+        {box("Fill the grid too", "fillGrid", !settings.fill)}
+      </div>
+      <p className="mt-1 text-xs text-muted">Only what you left blank is filled, never in a contest. For a portable call, a park or a summit only the name is. A grid from an address is cut to four characters. Each contact notes what was filled and by whom.</p>
+      {settings.kept > 0 && (
+        <p className="mt-1 flex items-center gap-2 text-xs text-muted">
+          Answers kept for {settings.kept} {settings.kept === 1 ? "call" : "calls"}
+          <Button size="sm" variant="ghost" onClick={() => run(backend.clearLookups())}>Clear</Button>
+        </p>
+      )}
+    </section>
+  )
+}
+
+function LookupAccount({ backend, source, settings, onSettings }: { backend: Backend; source: Exclude<LookupSource, "log">; settings: LookupSettings; onSettings: (s: LookupSettings) => void }) {
+  const about = SOURCES[source]
+  const [user, setUser] = useState(settings.user)
+  const [secret, setSecret] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [told, setTold] = useState("")
+  const saved = !about.secret || settings.saved.includes(source)
+  const work = (job: Promise<string>) => {
+    setBusy(true)
+    setTold("")
+    job.then(setTold, (e) => setTold(String(e))).finally(() => setBusy(false))
+  }
+  return (
+    <form aria-label={`${about.name} lookup account`} className="mt-1 flex flex-col gap-2 rounded border border-line p-2 text-xs text-muted" onSubmit={(e) => {
+      e.preventDefault()
+      work(backend.setLookupAccount(source, user, secret).then((next) => {
+        onSettings(next)
+        setSecret("")
+        return "Saved in this computer's password store"
+      }))
+    }}>
+      {about.secret && (
+        <div className="flex gap-2">
+          {about.user && (
+            <label className="flex min-w-0 flex-1 flex-col gap-1">{about.user}
+              <input className={cn(FIELD, "w-full font-sans")} autoComplete="off" spellCheck={false} maxLength={100} value={user} onChange={(e) => setUser(e.target.value)} />
+            </label>
+          )}
+          <label className="flex min-w-0 flex-1 flex-col gap-1">{about.secret}
+            <input type="password" className={cn(FIELD, "w-full")} autoComplete="off" maxLength={500} placeholder={saved ? "Saved" : ""} value={secret} onChange={(e) => setSecret(e.target.value)} />
+          </label>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1">
+        {about.secret && <Button size="sm" type="submit" variant="outline" disabled={busy || !secret || (Boolean(about.user) && !user.trim())}>Save</Button>}
+        <Button size="sm" type="button" variant="outline" disabled={busy || !saved || secret !== ""} onClick={() => work(backend.checkLookup(source))}>{busy ? "Working…" : "Check"}</Button>
+        {about.secret && saved && <Button size="sm" type="button" variant="ghost" disabled={busy} onClick={() => work(backend.setLookupAccount(source, "", null).then((next) => {
+          onSettings(next)
+          return "Forgotten"
+        }))}>Forget</Button>}
+      </div>
+      {told && <p role="status" className="text-ink">{told}</p>}
+    </form>
+  )
+}
+
 function ServiceFields({ backend, target, name, waiting, onSaid, onSent }: { backend: Backend; target: ServiceTarget; name: string; waiting: number; onSaid: (text: string) => void; onSent: () => void }) {
   const [account, setAccount] = useState<AccountView | null>(null)
   const [edit, setEdit] = useState({ call: "", nickname: "", secret: "" })

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
+use crate::lookup::Lookups;
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
@@ -228,6 +229,8 @@ pub struct Desk {
     sync: Mutex<Option<SyncQueue>>,
     /// Held during an exchange with the shared folder, one at a time.
     sharing: Mutex<()>,
+    /// Who calls belong to, from the lookup services.
+    pub lookups: Lookups,
     /// Other programs' logs, and the backup of new contacts.
     log_files: Mutex<LogFiles>,
 }
@@ -1266,6 +1269,7 @@ impl Desk {
             countries: Mutex::new(None),
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
+            lookups: Lookups::open(path),
             log_files: Mutex::new(LogFiles::open(path)),
         })
     }
@@ -1860,6 +1864,26 @@ impl Desk {
     /// Matches, one-character neighbours and history for the call being
     /// typed, from the log and the operator's files. Never changes the call.
     pub fn call_aids(&self, typed: &str) -> Result<CallAids, String> {
+        let (matches, neighbours, history) = self.log_aids(typed)?;
+        Ok(CallAids {
+            matches,
+            neighbours,
+            history,
+            country: self.country_hint(typed)?,
+            mobile: mobile_note(typed),
+        })
+    }
+
+    /// What the log, then the history file, has about a station.
+    pub fn sent_before(&self, call: &str) -> Option<HistoryHint> {
+        self.log_aids(call).ok()?.2
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn log_aids(
+        &self,
+        typed: &str,
+    ) -> Result<(Vec<String>, Vec<String>, Option<HistoryHint>), String> {
         let mut cache = self.from_log.lock().unwrap_or_else(|p| p.into_inner());
         if cache.is_none() {
             let qsos = self.logbook.contacts().map_err(err)?;
@@ -1872,18 +1896,11 @@ impl Desk {
             Some(scp) => scp.union(log_calls),
             None => log_calls.clone(),
         };
-        let aids = CallAids {
-            matches: calls.matches(typed, 12),
-            neighbours: calls.neighbours(typed, 8),
-            history: log_history.hint(typed, files.1.as_ref()),
-            country: None,
-            mobile: mobile_note(typed),
-        };
-        drop((cache, files));
-        Ok(CallAids {
-            country: self.country_hint(typed)?,
-            ..aids
-        })
+        Ok((
+            calls.matches(typed, 12),
+            calls.neighbours(typed, 8),
+            log_history.hint(typed, files.1.as_ref()),
+        ))
     }
 
     fn country_hint(&self, typed: &str) -> Result<Option<CountryHint>, String> {
@@ -2437,6 +2454,11 @@ impl Desk {
         };
         if let Some(setup) = contest {
             qso.contest_id = Some(setup.id()?);
+        } else {
+            // In a contest only what was sent counts.
+            let there = line.their_ref.trim().is_empty();
+            let history = self.sent_before(qso.call.as_str());
+            self.lookups.fill(&mut qso, history.as_ref(), there);
         }
         // Register the fingerprint too, so importing this log's own export
         // later finds the contact instead of adding it again.

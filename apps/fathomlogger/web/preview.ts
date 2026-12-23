@@ -26,6 +26,8 @@ import type {
   Logged,
   Problem,
   Profile,
+  FoundStation,
+  LookupSettings,
   Row,
   SyncTarget,
   TargetView,
@@ -359,6 +361,16 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
+  let lookup: LookupSettings = { order: ["qrz", "hamqth", "callook"], on: [], user: "", saved: [], auto: true, fill: false, fillGrid: false, kept: 0, note: "" }
+  const looked = new Set<string>()
+  const example = (call: string): FoundStation => ({
+    call: call.trim().toUpperCase(),
+    station: { name: "Avery Example", qth: "Springfield", state: "MA", county: "Hampden", country: "United States", grid: "FN32aa", about: true, iota: "", address: ["Avery Example", "1 Example St", "Springfield MA 00000"], class: "Extra", qslVia: "", lotw: true, eqsl: null, card: null },
+    from: { name: "hamqth", qth: "hamqth", state: "hamqth", county: "hamqth", country: "hamqth", address: "hamqth", grid: "callook", class: "callook" },
+    home: call.includes("/"),
+    askedMs: Date.now(),
+    problems: lookup.on.includes("qrz") && !lookup.saved.includes("qrz") ? ["QRZ needs an account. Add it in Settings"] : [],
+  })
   let accounts: AccountView[] = (["lotw", ...Object.keys(SERVICES)] as AccountView["target"][]).map((target) => ({ target, call: "", nickname: "", saved: false, fetchedMs: 0, problem: "" }))
   let lotw: LotwView = { location: "", call: "", found: null }
   let files: FilesView = {
@@ -586,6 +598,27 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     lotwSettings: async () => lotw,
     setLotw: async (location, call) => (lotw = { ...lotw, location: location.trim(), call: call.trim().toUpperCase() }),
     chooseTqsl: async () => (lotw = { ...lotw, found: "/usr/bin/tqsl" }),
+    knownStation: async (call) => (looked.has(call.trim().toUpperCase()) && lookup.on.length ? example(call) : null),
+    lookUp: async (call) => {
+      looked.add(call.trim().toUpperCase())
+      lookup = { ...lookup, kept: looked.size }
+      return example(call)
+    },
+    lookupSettings: async () => lookup,
+    setLookup: async (settings) => (lookup = { ...settings }),
+    setLookupAccount: async (source, user, secret) =>
+      (lookup = {
+        ...lookup,
+        user: source === "qrz" && secret !== null ? user : lookup.user,
+        saved: secret === null ? lookup.saved.filter((s) => s !== source) : [...new Set([...lookup.saved, source])],
+      }),
+    checkLookup: async () => {
+      throw new Error("Lookup services are asked from the window, not the preview")
+    },
+    clearLookups: async () => {
+      looked.clear()
+      return (lookup = { ...lookup, kept: 0 })
+    },
     serviceAccounts: async () => accounts,
     setAccount: async (target, call, nickname, secret) =>
       (accounts = accounts.map((a) =>

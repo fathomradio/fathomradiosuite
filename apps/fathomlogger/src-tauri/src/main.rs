@@ -9,6 +9,7 @@ mod cluster;
 mod desk;
 mod live;
 mod logfiles;
+mod lookup;
 mod script;
 mod services;
 mod share;
@@ -857,6 +858,65 @@ fn restore_backup(
     desk.log_files_view(said)
 }
 
+/// What is known about a call without asking anybody.
+#[tauri::command(async)]
+fn known_station(desk: State<'_, Arc<Desk>>, call: String) -> Option<lookup::Found> {
+    desk.lookups.known(&call, desk.sent_before(&call).as_ref())
+}
+
+/// Ask the lookup services the operator switched on.
+#[tauri::command(async)]
+fn look_up(desk: State<'_, Arc<Desk>>, call: String, again: bool) -> Result<lookup::Found, String> {
+    let history = desk.sent_before(&call);
+    desk.lookups
+        .look_up(&call, history.as_ref(), again, desk::now_ms())
+}
+
+#[tauri::command]
+fn lookup_settings(desk: State<'_, Arc<Desk>>) -> lookup::SettingsView {
+    desk.lookups.settings()
+}
+
+#[tauri::command]
+fn set_lookup(
+    desk: State<'_, Arc<Desk>>,
+    settings: lookup::Settings,
+) -> Result<lookup::SettingsView, String> {
+    desk.lookups.choose(settings)?;
+    Ok(desk.lookups.settings())
+}
+
+/// Save an account, or forget it when there is no secret. The secret is never
+/// handed back to the page.
+#[tauri::command(async)]
+fn set_lookup_account(
+    desk: State<'_, Arc<Desk>>,
+    source: lookup::Source,
+    user: String,
+    secret: Option<String>,
+) -> Result<lookup::SettingsView, String> {
+    match secret {
+        Some(secret) => desk.lookups.set_account(source, &user, &secret)?,
+        None => desk.lookups.forget_account(source)?,
+    }
+    Ok(desk.lookups.settings())
+}
+
+#[tauri::command(async)]
+fn check_lookup(desk: State<'_, Arc<Desk>>, source: lookup::Source) -> Result<String, String> {
+    let own = desk.info()?.profile.map(|p| p.call).unwrap_or_default();
+    if own.is_empty() {
+        return Err("set your station call first".into());
+    }
+    desk.lookups.check(source, &own)
+}
+
+#[tauri::command(async)]
+fn clear_lookups(desk: State<'_, Arc<Desk>>) -> Result<lookup::SettingsView, String> {
+    desk.lookups.clear()?;
+    Ok(desk.lookups.settings())
+}
+
 #[tauri::command]
 fn lotw_settings(uploads: State<'_, uploads::Uploads>) -> uploads::LotwView {
     uploads.lotw()
@@ -1105,6 +1165,13 @@ fn main() {
             send_message,
             point_antenna,
             lotw_settings,
+            known_station,
+            look_up,
+            lookup_settings,
+            set_lookup,
+            set_lookup_account,
+            check_lookup,
+            clear_lookups,
             set_lotw,
             choose_tqsl,
             send_lotw,

@@ -218,6 +218,49 @@ export type HistoryHint = {
 }
 
 /** Help for the call being typed. Nothing here changes the entry line. */
+export type LookupSource = "qrz" | "hamqth" | "callook" | "log"
+
+export interface LookupSettings {
+  order: Exclude<LookupSource, "log">[]
+  on: LookupSource[]
+  user: string
+  saved: LookupSource[]
+  /** Look a call up when the cursor leaves the call box. */
+  auto: boolean
+  fill: boolean
+  fillGrid: boolean
+  /** Calls with a kept answer. */
+  kept: number
+  note: string
+}
+
+/** Who a call belongs to, and which source each part came from. */
+export interface FoundStation {
+  call: string
+  station: {
+    name: string
+    qth: string
+    state: string
+    county: string
+    country: string
+    grid: string
+    /** The grid was worked out from an address. */
+    about: boolean
+    iota: string
+    address: string[]
+    class: string
+    qslVia: string
+    lotw: boolean | null
+    eqsl: boolean | null
+    card: boolean | null
+  }
+  from: Record<string, LookupSource>
+  /** The call has a stroke, so the place is only where it is at home. */
+  home: boolean
+  askedMs: number
+  problems: string[]
+}
+
 export type CallAids = {
   matches: string[]
   neighbours: string[]
@@ -569,6 +612,16 @@ export interface Backend {
   sendLotw(): Promise<string>
   serviceAccounts(): Promise<AccountView[]>
   /** An empty secret keeps the one saved for the same call. */
+  /** What is known about a call without asking anybody. */
+  knownStation(call: string): Promise<FoundStation | null>
+  /** Ask the lookup services that are on. `again` skips the kept answers. */
+  lookUp(call: string, again: boolean): Promise<FoundStation>
+  lookupSettings(): Promise<LookupSettings>
+  setLookup(settings: LookupSettings): Promise<LookupSettings>
+  /** Save an account, or forget it when `secret` is null. */
+  setLookupAccount(source: LookupSource, user: string, secret: string | null): Promise<LookupSettings>
+  checkLookup(source: LookupSource): Promise<string>
+  clearLookups(): Promise<LookupSettings>
   setAccount(target: AccountView["target"], call: string, nickname: string, secret: string): Promise<AccountView[]>
   forgetAccount(target: AccountView["target"]): Promise<AccountView[]>
   /** Ask the service whether it knows the account. Sends no contact. */
@@ -737,6 +790,13 @@ async function tauriBackend(): Promise<Backend> {
     chooseTqsl: () => invoke("choose_tqsl"),
     sendLotw: () => invoke("send_lotw"),
     serviceAccounts: () => invoke("service_accounts"),
+    knownStation: (call) => invoke("known_station", { call }),
+    lookUp: (call, again) => invoke("look_up", { call, again }),
+    lookupSettings: () => invoke("lookup_settings"),
+    setLookup: (settings) => invoke("set_lookup", { settings }),
+    setLookupAccount: (source, user, secret) => invoke("set_lookup_account", { source, user, secret }),
+    checkLookup: (source) => invoke("check_lookup", { source }),
+    clearLookups: () => invoke("clear_lookups"),
     setAccount: (target, call, nickname, secret) => invoke("set_account", { target, call, nickname, secret }),
     forgetAccount: (target) => invoke("forget_account", { target }),
     checkAccount: (target) => invoke("check_account", { target }),

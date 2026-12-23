@@ -237,6 +237,30 @@ key, press **Save**, then **Send now**. Nothing is sent before you press it.
 
 POTA only queues contacts so far.
 
+## Callsign lookup
+
+**Settings**, **Callsign lookup** shows who a station is under the entry line.
+Every service starts off, and you choose the order.
+
+| Service | Covers | Needs |
+| --- | --- | --- |
+| QRZ | Worldwide | Your QRZ user name and password. An XML subscription for full details |
+| HamQTH | Worldwide | A free API key from your HamQTH settings, under Apps and API keys |
+| Callook | US calls, from the FCC | Nothing |
+
+- A later service is asked only for what is still missing, and never mixes in a
+  place that contradicts the first. Your own log is the last backup. **Last time**
+  shows what it has at once, also offline.
+- A call is looked up when you leave the call box, or with **Look up**. Answers are
+  kept for 30 days before a service is asked again, and older ones still show offline.
+- Two more switches, both off, fill new contacts: one for name, town, state and
+  county, one for the grid. Only blanks are filled, never in a contest. A portable
+  call, a park or a summit gets the name only, and so does anything from your own
+  log. `APP_FATHOMLOGGER_LOOKUP` in the contact says what was filled and by whom.
+- A contact logged before the answer arrives is not filled in.
+- A grid that is only the middle of a country or state is ignored. One worked out
+  from an address is cut to four characters.
+
 ## Log files and backup
 
 **Settings**, **Log files and backup…** keeps a second copy of new contacts and
