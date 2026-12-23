@@ -186,6 +186,24 @@ Alerts are off until you turn them on.
 Ignored and already worked stations and your own call never alert. An alert never tunes the radio
 or changes the entry line.
 
+## Sending to LoTW
+
+LoTW takes only signed contacts, so ARRL's TQSL program sends them. Install TQSL
+and set up its certificate and station location first.
+
+1. In **Settings**, **Sync**, switch **LoTW** on. New contacts wait in its queue,
+   and **Queue earlier** adds the ones already logged.
+2. Type the name of the station location as TQSL shows it, and the call it is for.
+   If TQSL was not found, **Choose…** picks it.
+3. **Send now** has TQSL sign and upload up to 5,000 waiting contacts.
+
+Only contacts made as that call are sent. The others stay in the queue. Contacts
+LoTW already has count as sent. If LoTW cannot be reached, they stay queued. If
+TQSL refuses some, the window gives its reason and **Retry failed** queues them
+again. The Logger never sees your certificate or its password.
+
+QRZ Logbook, Club Log, eQSL and POTA only queue contacts so far.
+
 ## Log files and backup
 
 **Settings**, **Log files and backup…** keeps a second copy of new contacts and

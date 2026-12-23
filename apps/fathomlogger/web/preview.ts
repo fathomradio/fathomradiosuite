@@ -10,6 +10,7 @@ import type {
   TallyRow,
   Backend,
   FilesView,
+  LotwView,
   Check,
   Conflict,
   ContactEdit,
@@ -356,6 +357,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
+  let lotw: LotwView = { location: "", call: "", found: null }
   let files: FilesView = {
     files: [],
     found: ["WSJT-X", "WSJT-X - portable"].map((name) => ({ path: `/home/op/.local/share/${name}/wsjtx_log.adi`, name, atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false })),
@@ -578,6 +580,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return queuedNote(SYNC_TARGETS.find(([t]) => t === target)![1], waiting.get(target)!.size - before)
     },
     retryFailed: syncStatus,
+    lotwSettings: async () => lotw,
+    setLotw: async (location, call) => (lotw = { ...lotw, location: location.trim(), call: call.trim().toUpperCase() }),
+    chooseTqsl: async () => (lotw = { ...lotw, found: "/usr/bin/tqsl" }),
+    async sendLotw() {
+      throw "The preview sends nothing"
+    },
     async callAids(typed) {
       const t = typed.trim().toUpperCase()
       const calls = [...new Set(rows.map((r) => r.call))].sort()

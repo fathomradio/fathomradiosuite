@@ -178,6 +178,63 @@ impl SyncQueue {
         Ok(())
     }
 
+    /// The service could not be reached. The job waits until `until_ms`, and
+    /// the try does not count, however long the network is away.
+    pub fn postpone(
+        &mut self,
+        id: i64,
+        until_ms: i64,
+        why: impl Into<String>,
+    ) -> Result<(), SyncError> {
+        let job = self.job_mut(id)?;
+        if job.state != SyncState::InFlight {
+            return Err(self.bad(id, "postpone"));
+        }
+        job.state = SyncState::RetryWait;
+        job.next_attempt_ms = until_ms;
+        job.last_error = Some(why.into());
+        job.started_at_ms = None;
+        Ok(())
+    }
+
+    /// The service refused the contact as it is. It waits for the operator.
+    pub fn refuse(&mut self, id: i64, why: impl Into<String>) -> Result<(), SyncError> {
+        let job = self.job_mut(id)?;
+        if job.state != SyncState::InFlight {
+            return Err(self.bad(id, "refuse"));
+        }
+        job.state = SyncState::Failed;
+        job.attempts = job.attempts.saturating_add(1);
+        job.last_error = Some(why.into());
+        job.started_at_ms = None;
+        Ok(())
+    }
+
+    /// Start every waiting job of `target` that `take` accepts, at most
+    /// `most`, whether or not its next try has come. For an operator who asks.
+    pub fn begin_waiting(
+        &mut self,
+        target: SyncTarget,
+        most: usize,
+        now_ms: i64,
+        take: impl Fn(&SyncJob) -> bool,
+    ) -> Vec<SyncJob> {
+        self.jobs
+            .iter_mut()
+            .filter(|j| {
+                j.target == target
+                    && matches!(j.state, SyncState::Pending | SyncState::RetryWait)
+                    && take(j)
+            })
+            .take(most)
+            .map(|job| {
+                job.state = SyncState::InFlight;
+                job.started_at_ms = Some(now_ms);
+                job.clone()
+            })
+            .collect()
+    }
+
     /// The remote record disagrees. The job stays put until the operator resolves it.
     pub fn conflict(&mut self, id: i64, note: ConflictNote) -> Result<(), SyncError> {
         let job = self.job_mut(id)?;
@@ -357,6 +414,28 @@ mod tests {
         assert_eq!(queue.jobs()[0].state, SyncState::RetryWait);
         let restored = SyncQueue::load(queue.jobs().to_vec());
         assert_eq!(restored.due(5_000), vec![id]);
+    }
+
+    #[test]
+    fn a_network_that_is_away_uses_up_no_tries() {
+        let mut queue = SyncQueue::with_policy(10, 1, 1_000);
+        let id = queue.enqueue(SyncTarget::Lotw, SyncSubject::Qso(QsoId(1)), "adi", 0);
+        let other = queue.enqueue(SyncTarget::Lotw, SyncSubject::Qso(QsoId(2)), "no", 0);
+        for _ in 0..20 {
+            let begun = queue.begin_waiting(SyncTarget::Lotw, 9, 5, |j| j.payload == "adi");
+            assert_eq!(begun.iter().map(|j| j.id).collect::<Vec<_>>(), [id]);
+            queue.postpone(id, 1_000, "no network").unwrap();
+        }
+        let job = queue.job(id).unwrap();
+        assert_eq!((job.state, job.attempts), (SyncState::RetryWait, 0));
+        assert!(!queue.due(999).contains(&id) && queue.due(1_000).contains(&id));
+        assert_eq!(queue.job(other).unwrap().state, SyncState::Pending);
+        queue.begin(id, 1_000).unwrap();
+        queue.refuse(id, "wrong band").unwrap();
+        assert_eq!(queue.job(id).unwrap().state, SyncState::Failed);
+        assert!(queue.refuse(id, "again").is_err());
+        queue.retry(id, 2_000).unwrap();
+        assert!(queue.due(2_000).contains(&id));
     }
 
     #[test]

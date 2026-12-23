@@ -445,6 +445,15 @@ export type LiveView = {
   keyFile: string | null
 }
 
+/** How contacts reach LoTW. TQSL keeps the certificate and its password. */
+export type LotwView = {
+  /** The station location in TQSL, and the call it signs for. */
+  location: string
+  call: string
+  /** The TQSL program, or null when none was found. */
+  found: string | null
+}
+
 /** Another program's log and when it is read. */
 export type LogFile = {
   path: string
@@ -537,6 +546,12 @@ export interface Backend {
   /** Queue every contact the target takes that it has not received as it now is. */
   queueEarlier(target: SyncTarget): Promise<string>
   retryFailed(target: SyncTarget): Promise<TargetView[]>
+  lotwSettings(): Promise<LotwView>
+  setLotw(location: string, call: string): Promise<LotwView>
+  /** Pick the TQSL program. */
+  chooseTqsl(): Promise<LotwView>
+  /** Send what waits for LoTW. Says what was sent. */
+  sendLotw(): Promise<string>
   /** Check-partial matches, one-character neighbours and history for a typed call. */
   callAids(typed: string): Promise<CallAids>
   /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
@@ -693,6 +708,10 @@ async function tauriBackend(): Promise<Backend> {
     setSyncTarget: (target, on) => invoke("set_sync_target", { target, on }),
     queueEarlier: (target) => invoke("queue_earlier", { target }),
     retryFailed: (target) => invoke("retry_failed", { target }),
+    lotwSettings: () => invoke("lotw_settings"),
+    setLotw: (location, call) => invoke("set_lotw", { location, call }),
+    chooseTqsl: () => invoke("choose_tqsl"),
+    sendLotw: () => invoke("send_lotw"),
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
     loadCountryFile: (file) => invoke("load_country_file", { file }),

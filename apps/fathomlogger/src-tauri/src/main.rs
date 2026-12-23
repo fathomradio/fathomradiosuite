@@ -11,6 +11,7 @@ mod live;
 mod logfiles;
 mod script;
 mod share;
+mod uploads;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -810,6 +811,56 @@ fn restore_backup(
     desk.log_files_view(said)
 }
 
+#[tauri::command]
+fn lotw_settings(uploads: State<'_, uploads::Uploads>) -> uploads::LotwView {
+    uploads.lotw()
+}
+
+#[tauri::command]
+fn set_lotw(
+    uploads: State<'_, uploads::Uploads>,
+    location: String,
+    call: String,
+) -> Result<uploads::LotwView, String> {
+    uploads.set_lotw(&location, &call)?;
+    Ok(uploads.lotw())
+}
+
+#[tauri::command(async)]
+fn choose_tqsl(
+    app: tauri::AppHandle,
+    uploads: State<'_, uploads::Uploads>,
+) -> Result<uploads::LotwView, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("The TQSL program")
+        .blocking_pick_file();
+    if let Some(file) = picked {
+        uploads.choose_tqsl(file.into_path().map_err(|e| e.to_string())?)?;
+    }
+    Ok(uploads.lotw())
+}
+
+/// Send what waits for LoTW, when the operator asks.
+#[tauri::command(async)]
+fn send_lotw(
+    desk: State<'_, Arc<Desk>>,
+    uploads: State<'_, uploads::Uploads>,
+) -> Result<String, String> {
+    let Ok(_one) = uploads.sending.try_lock() else {
+        return Err("contacts are being sent already".into());
+    };
+    let view = uploads.lotw();
+    if view.lotw.location.is_empty() || view.lotw.call.is_empty() {
+        return Err("name the TQSL station location and its call first".into());
+    }
+    let program = view.found.ok_or("TQSL was not found. Choose it first")?;
+    let send = |adif: &str| uploads::send_to_lotw(&program, &view.lotw.location, adif);
+    desk.send_lotw(&view.lotw.call, uploads::LOTW_BATCH, send)
+}
+
 #[tauri::command(async)]
 fn choose_script(
     app: tauri::AppHandle,
@@ -876,6 +927,7 @@ fn main() {
         .manage(script::Script::open(
             path.with_file_name("alert-script.json"),
         ))
+        .manage(uploads::Uploads::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .setup(move |app| {
@@ -937,6 +989,10 @@ fn main() {
             sync_status,
             send_message,
             point_antenna,
+            lotw_settings,
+            set_lotw,
+            choose_tqsl,
+            send_lotw,
             log_files,
             change_log_file,
             read_log_files,

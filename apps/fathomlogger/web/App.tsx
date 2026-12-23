@@ -39,6 +39,7 @@ import {
   type SlotAward,
   type Backend,
   type FilesView,
+  type LotwView,
   type CountedView,
   type CabrilloHeader,
   type CallAids,
@@ -2980,7 +2981,7 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
     <section aria-label="Sync" className="mb-6">
       <h3 className="mb-2 text-sm font-medium">Sync</h3>
       <p className="mb-2 text-xs text-muted">
-        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent yet: the uploaders are still to come.
+        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Only LoTW can be sent so far, and only when you press Send now. The others keep their queue until their uploaders come.
       </p>
       <ul className="flex flex-col gap-2">
         {targets.map((t) => (
@@ -3008,10 +3009,63 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
               {queueLine(t)}
               {t.lastError ? ` · last error: ${t.lastError}` : ""}
             </p>
+            {t.target === "lotw" && t.on && <LotwFields backend={backend} waiting={t.waiting} onSaid={onSaid} onSent={() => run(backend.syncStatus())} />}
           </li>
         ))}
       </ul>
     </section>
+  )
+}
+
+/** Sending to LoTW, which TQSL signs. */
+function LotwFields({ backend, waiting, onSaid, onSent }: { backend: Backend; waiting: number; onSaid: (text: string) => void; onSent: () => void }) {
+  const [view, setView] = useState<LotwView | null>(null)
+  const [edit, setEdit] = useState({ location: "", call: "" })
+  const [sending, setSending] = useState(false)
+  const [told, setTold] = useState("")
+  // Saving leaves the boxes alone: the next one may be half typed.
+  const show = (next: LotwView) => {
+    setView(next)
+    setTold("")
+  }
+  useEffect(() => {
+    backend.lotwSettings().then((next) => {
+      setView(next)
+      setEdit({ location: next.location, call: next.call })
+    }, (e) => onSaid(String(e)))
+  }, [backend, onSaid])
+  if (!view) return null
+  const keep = () => backend.setLotw(edit.location, edit.call).then(show, (e) => setTold(String(e)))
+  // Only what is saved is used, so wait until the boxes are.
+  const named = view.location !== "" && view.location === edit.location.trim() && view.call !== "" && view.call === edit.call.trim().toUpperCase()
+  return (
+    <div role="group" aria-label="LoTW by TQSL" className="mt-1 flex flex-col gap-2 rounded border border-line p-2 text-xs text-muted">
+      <p className="break-all">
+        {view.found ? <>TQSL: <span className="font-mono">{view.found}</span></> : "TQSL was not found. Install it from ARRL, or choose where it is."}{" "}
+        <Button size="sm" variant="ghost" onClick={() => backend.chooseTqsl().then(show, (e) => setTold(String(e)))}>Choose…</Button>
+      </p>
+      <div className="flex gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1">Station location in TQSL
+          <input className={cn(FIELD, "w-full font-sans")} maxLength={100} value={edit.location} onChange={(e) => setEdit({ ...edit, location: e.target.value })} onBlur={keep} />
+        </label>
+        <label className="flex w-28 flex-col gap-1">Its call
+          <input className={cn(FIELD, "w-full uppercase")} maxLength={20} value={edit.call} onChange={(e) => setEdit({ ...edit, call: e.target.value })} onBlur={keep} />
+        </label>
+      </div>
+      <Button size="sm" variant="outline" className="self-start" disabled={!named || !view.found || !waiting || sending} onClick={() => {
+        const say = (text: string) => {
+          setTold(text)
+          onSaid(text)
+        }
+        setSending(true)
+        backend.sendLotw().then(say, (e) => say(String(e))).finally(() => {
+          setSending(false)
+          onSent()
+        })
+      }}>{sending ? "Sending…" : "Send now"}</Button>
+      {told && <p role="status" className="text-ink">{told}</p>}
+      <p>Only contacts made as this call are sent. TQSL keeps your certificate, and asks for its password if it has one.</p>
+    </div>
   )
 }
 

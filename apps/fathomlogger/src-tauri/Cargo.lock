@@ -935,6 +935,7 @@ dependencies = [
  "fathomlogger-live",
  "fathomlogger-spots",
  "fathomlogger-sync",
+ "getrandom 0.4.4",
  "serde",
  "serde_json",
  "tauri",

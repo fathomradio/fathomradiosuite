@@ -285,7 +285,7 @@ Fields outside the known set are compared one by one, by name: the same name wit
 
 ## Sync queue
 
-Targets: `Lotw`, `Qrz`, `ClubLog`, `Eqsl`, `Pota`, `CallsignLookup`. Each will have its own switch. The scaffold has no sockets and no default that turns one on.
+Targets: `Lotw`, `Qrz`, `ClubLog`, `Eqsl`, `Pota`, `CallsignLookup`. Each will have its own switch. None is on by default. LoTW goes through TQSL (`src-tauri/src/uploads.rs`): `Desk::send_lotw` starts the waiting jobs whose record has the chosen `STATION_CALLSIGN`, writes one ADIF file in a private temporary folder, runs `tqsl -x -d -u -a compliant -l LOCATION FILE` without a shell, and settles every job by the code on TQSL's `Final Status` line. Codes 8 and 9 count as sent only when TQSL names duplicates and nothing out of date range. `<logbook>.uploads.json` keeps the program, location and call, and no password. The other targets have no transport yet.
 
 ```mermaid
 stateDiagram-v2
@@ -303,6 +303,7 @@ Time is a millisecond clock the caller passes in. Tests do not sleep.
 
 - `due` returns `Pending` and `RetryWait` whose `next_attempt_ms` has arrived. It does not return in-flight, succeeded, failed, or conflict jobs.
 - `fail_transient` increments the attempt and waits `base * 2^(attempt-1)`. At `max_attempts` the job is `Failed`.
+- `postpone` puts a job back without counting the try, for a service that cannot be reached. `refuse` makes it `Failed` at once, for one that will not take the contact as it is.
 - `conflict` stores both sides (`ConflictNote`: summary, remote, local) and stops. The operator resolves it. The queue will not retry it.
 - `reap` returns an `InFlight` job whose worker did not report before `started_at + lease`. The attempt counter stays put, because the try did not finish.
 
