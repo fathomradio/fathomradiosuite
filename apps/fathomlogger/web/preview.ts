@@ -12,7 +12,7 @@ import type {
   FilesView,
   LotwView,
   AccountView,
-  ServiceTarget,
+
   Check,
   Conflict,
   ContactEdit,
@@ -359,7 +359,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
-  let accounts: AccountView[] = (Object.keys(SERVICES) as ServiceTarget[]).map((target) => ({ target, call: "", nickname: "", saved: false }))
+  let accounts: AccountView[] = (["lotw", ...Object.keys(SERVICES)] as AccountView["target"][]).map((target) => ({ target, call: "", nickname: "", saved: false, fetchedMs: 0, problem: "" }))
   let lotw: LotwView = { location: "", call: "", found: null }
   let files: FilesView = {
     files: [],
@@ -589,7 +589,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     serviceAccounts: async () => accounts,
     setAccount: async (target, call, nickname, secret) =>
       (accounts = accounts.map((a) =>
-        a.target !== target ? a : { target, call: call.trim().toUpperCase(), nickname, saved: secret !== "" || (a.saved && a.call === call.trim().toUpperCase()) },
+        a.target !== target ? a : { ...a, target, call: call.trim().toUpperCase(), nickname, saved: secret !== "" || (a.saved && a.call === call.trim().toUpperCase()) },
       )),
     forgetAccount: async (target) => (accounts = accounts.map((a) => (a.target === target ? { ...a, saved: false } : a))),
     async checkAccount() {
@@ -740,6 +740,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       if (run.length > 1) groups.push(run)
       return groups.sort((a, b) => at(a[0]) - at(b[0])).map((g) => g.map(plain))
+    },
+    async fetchConfirmations(source) {
+      const problem = "The preview fetches nothing"
+      accounts = accounts.map((a) => (a.target === source ? { ...a, problem } : a))
+      throw problem
     },
     async readConfirmations() {
       // As if the report had the newest contact and one that was never logged.

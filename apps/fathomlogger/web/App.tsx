@@ -3227,17 +3227,65 @@ function ProfileForm({
  * per station, mark them sent once the print is confirmed, and record cards
  * that arrive. Each change is a revision in the contact's history.
  */
+/** Fetching confirmations with the operator's account at LoTW or eQSL. */
+function FetchConfirmations({ backend, source, busy, onFetch }: { backend: Backend; source: "lotw" | "eqsl"; busy: boolean; onFetch: (all: boolean) => Promise<void> }) {
+  const [account, setAccount] = useState<AccountView | null>(null)
+  const [edit, setEdit] = useState<{ call: string; secret: string } | null>(null)
+  const [problem, setProblem] = useState("")
+  const show = useCallback((all: AccountView[]) => setAccount(all.find((a) => a.target === source) ?? null), [source])
+  const load = useCallback(() => backend.serviceAccounts().then(show, (e) => setProblem(String(e))), [backend, show])
+  useEffect(() => {
+    load()
+  }, [load])
+  if (!account) return null
+  const name = source === "lotw" ? "LoTW" : "eQSL"
+  const who = source === "lotw" ? "LoTW user name" : "eQSL call"
+  const typed = edit ?? { call: account.call, secret: "" }
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted">
+      {(!account.saved || edit) && (
+        <form aria-label={`${name} website account`} className="flex items-end gap-2" onSubmit={(e) => {
+          e.preventDefault()
+          setProblem("")
+          backend.setAccount(source, typed.call, account.nickname, typed.secret).then((all) => {
+            show(all)
+            setEdit(null)
+          }, (e) => setProblem(String(e)))
+        }}>
+          <label className="flex min-w-0 flex-col gap-1">{who}<input className={cn(FIELD, "w-full")} maxLength={100} autoComplete="off" value={typed.call} onChange={(e) => setEdit({ ...typed, call: e.target.value })} /></label>
+          <label className="flex min-w-0 flex-col gap-1">Password<input type="password" className={cn(FIELD, "w-full")} maxLength={500} autoComplete="off" value={typed.secret} onChange={(e) => setEdit({ ...typed, secret: e.target.value })} /></label>
+          <Button size="sm" type="submit" variant="outline" disabled={!typed.call.trim() || !typed.secret}>Save</Button>
+        </form>
+      )}
+      {account.saved && !edit && (
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onFetch(false).then(load)}>{busy ? "Working…" : account.fetchedMs ? "Fetch new" : "Fetch all"}</Button>
+          {account.fetchedMs > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onFetch(true).then(load)}>Fetch all again</Button>}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEdit({ call: account.call, secret: "" })}>Account…</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => backend.forgetAccount(source).then(show, (e) => setProblem(String(e)))}>Forget</Button>
+        </div>
+      )}
+      {problem && <p role="alert" className="text-amber">{problem}</p>}
+      <p>
+        {account.saved
+          ? `${account.fetchedMs ? `Last fetched ${new Date(account.fetchedMs).toISOString().slice(0, 16).replace("T", " ")} UTC` : "Never fetched"} as ${account.call}.${account.problem ? ` The last try failed: ${account.problem}.` : ""}`
+          : `The password is kept in this computer's password store. ${name} takes it in the address of a secure connection.`}
+      </p>
+    </div>
+  )
+}
+
 /** Read a downloaded report of confirmations into the log. */
 function ReadConfirmations({ backend, onChanged, onContact }: { backend: Backend; onChanged: (said: string) => void; onContact: (id: number) => void }) {
   const [source, setSource] = useState<"lotw" | "eqsl">("lotw")
   const [view, setView] = useState<ConfirmedView | null>(null)
   const [problem, setProblem] = useState("")
   const [reading, setReading] = useState(false)
-  const read = async () => {
+  const read = async (work: Promise<ConfirmedView | null>) => {
     setReading(true)
     setProblem("")
     try {
-      const next = await backend.readConfirmations(source)
+      const next = await work
       if (!next) return
       setView(next)
       onChanged(confirmedNote(next))
@@ -3252,14 +3300,15 @@ function ReadConfirmations({ backend, onChanged, onContact }: { backend: Backend
     <section aria-label="Read confirmations" className="flex flex-col gap-1">
       <div className="flex items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">
-          Read confirmations downloaded from
+          Confirmations from
           <select aria-label="Report from" value={source} onChange={(e) => setSource(e.target.value as "lotw" | "eqsl")} className={cn(FIELD, "font-sans")}>
             <option value="lotw">LoTW</option>
             <option value="eqsl">eQSL</option>
           </select>
         </label>
-        <Button size="sm" variant="outline" disabled={reading} onClick={read}>Read file…</Button>
+        <Button size="sm" variant="outline" disabled={reading} onClick={() => read(backend.readConfirmations(source))}>Read file…</Button>
       </div>
+      <FetchConfirmations key={source} backend={backend} source={source} busy={reading} onFetch={(all) => read(backend.fetchConfirmations(source, all))} />
       {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
       {view && (
         <div className="text-xs">

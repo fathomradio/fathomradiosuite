@@ -89,7 +89,7 @@ impl AdifFile {
 }
 
 pub fn parse(input: &str) -> Result<AdifFile, AdifError> {
-    let file = fathom_adif::parse(input)?;
+    let file = fathom_adif::parse(without_end_mark(input))?;
     let convert = |fields: Vec<fathom_adif::Field>| {
         fields
             .into_iter()
@@ -104,6 +104,17 @@ pub fn parse(input: &str) -> Result<AdifFile, AdifError> {
         header: convert(file.header),
         records: file.records.into_iter().map(convert).collect(),
     })
+}
+
+/// LoTW ends its reports with a tag of its own that has no length, which is
+/// not ADIF. Only that one is left out, and only at the very end.
+fn without_end_mark(input: &str) -> &str {
+    const MARK: &str = "<APP_LoTW_EOF>";
+    let text = input.trim_end();
+    match text.len().checked_sub(MARK.len()) {
+        Some(at) if text.get(at..).is_some_and(|e| e.eq_ignore_ascii_case(MARK)) => &text[..at],
+        _ => input,
+    }
 }
 
 pub fn write(file: &AdifFile) -> String {
@@ -136,6 +147,15 @@ mod tests {
              <{app}:5:I>caf\u{e9}<USER_TAG:5>ridge<EOR>\n",
             app = app_field("note")
         )
+    }
+
+    #[test]
+    fn the_mark_at_the_end_of_a_lotw_report_is_no_field() {
+        let report = format!("{}\n<APP_LoTW_EOF>\n", sample());
+        assert_eq!(parse(&report).unwrap(), parse(&sample()).unwrap());
+        // Anywhere else it is as wrong as any other field without a length.
+        assert!(parse(&format!("<EOH><APP_LoTW_EOF>{}", "<CALL:6>N0CALL<EOR>")).is_err());
+        assert!(parse("é<APP_LoTW_EOF>").unwrap().records.is_empty());
     }
 
     #[test]

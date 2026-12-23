@@ -119,8 +119,17 @@ would be logged, so nothing is saved unseen.
 
 ## Confirmations
 
-**QSL**, then **Read file…**, reads a report you downloaded from LoTW or eQSL. It
-marks your contacts as confirmed and lists what is not in your log. A report
+**QSL** has two ways to bring in confirmations from LoTW or eQSL:
+
+- **Fetch new** gets what came in since the last time, with your account at the
+  service. Type the user name and password once. They go to this computer's
+  password store. The first fetch gets everything, and so does **Fetch all again**.
+- **Read file…** reads a report you downloaded yourself.
+
+Nothing is fetched before you press the button, and the line below it says when it
+last worked and why the last try failed. A report that breaks off changes nothing.
+
+A report marks your contacts as confirmed and lists what is not in your log. A report
 matches a contact with the same call, band and kind of mode within 30 minutes.
 
 A report can place a station somewhere other than your log does. Your log keeps

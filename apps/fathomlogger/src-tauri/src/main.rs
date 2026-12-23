@@ -477,6 +477,51 @@ fn read_confirmations(
     read
 }
 
+/// Fetch new confirmations from LoTW or eQSL, or `all` of them, and read them
+/// like a downloaded report.
+#[tauri::command(async)]
+fn fetch_confirmations(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    uploads: State<'_, uploads::Uploads>,
+    source: QslSource,
+    all: bool,
+) -> Result<desk::ConfirmedView, String> {
+    let target = match source {
+        QslSource::Lotw => SyncTarget::Lotw,
+        QslSource::Eqsl => SyncTarget::Eqsl,
+        QslSource::Card => return Err("cards come by post".into()),
+    };
+    let Ok(_one) = uploads.sending.try_lock() else {
+        return Err("another transfer is running".into());
+    };
+    let (account, secret) = uploads.login(target)?;
+    let now = desk::now_ms();
+    let since = if all { "" } else { account.since.as_str() };
+    let done = fathomlogger_core::utc_from_ms(now - 86_400_000)
+        .map_err(|e| e.to_string())
+        .and_then(|(day, _)| {
+            services::fetch(target, &login(&account, &secret), since, &day.to_adif())
+        })
+        .and_then(|report| {
+            let view = desk.take_confirmations(&report.adif, source)?;
+            Ok((view, report.since))
+        });
+    renew_needs(&app, &desk, &link);
+    // The next fetch starts later only once these are in the log.
+    match done {
+        Ok((view, since)) => {
+            uploads.fetched(target, now, Ok(&since))?;
+            Ok(view)
+        }
+        Err(why) => {
+            uploads.fetched(target, now, Err(&why))?;
+            Err(why)
+        }
+    }
+}
+
 #[tauri::command]
 fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
     desk.export(&path)
@@ -1084,6 +1129,7 @@ fn main() {
             search_log,
             import_adif,
             read_confirmations,
+            fetch_confirmations,
             export_adif,
             export_final,
             summit_chases,

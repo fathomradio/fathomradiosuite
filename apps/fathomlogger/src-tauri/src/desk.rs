@@ -3119,9 +3119,18 @@ impl Desk {
         file: &Path,
         source: QslSource,
     ) -> Result<ConfirmedView, String> {
-        let _changed = self.writing();
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let report = fathomlogger_adif::parse(&text).map_err(err)?;
+        self.take_confirmations(&text, source)
+    }
+
+    /// The same for the text of a report.
+    pub fn take_confirmations(
+        &self,
+        text: &str,
+        source: QslSource,
+    ) -> Result<ConfirmedView, String> {
+        let _changed = self.writing();
+        let report = fathomlogger_adif::parse(text).map_err(err)?;
         let mut view = ConfirmedView::default();
         let contacts = self.logbook.contacts().map_err(err)?;
         let matcher = Matcher::new(&contacts);

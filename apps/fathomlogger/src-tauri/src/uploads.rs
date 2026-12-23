@@ -51,6 +51,13 @@ pub struct Account {
     pub nickname: String,
     /// Whether the password store holds its secret.
     pub saved: bool,
+    /// Where the next fetch of confirmations starts, in the service's own
+    /// words. Empty before the first.
+    pub since: String,
+    /// When confirmations were last fetched, or 0.
+    pub fetched_ms: i64,
+    /// Why the last fetch failed, or empty.
+    pub problem: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +69,16 @@ pub struct AccountView {
 
 /// The services this app reaches itself.
 pub const SERVICES: [SyncTarget; 4] = [
+    SyncTarget::Qrz,
+    SyncTarget::ClubLog,
+    SyncTarget::Eqsl,
+    SyncTarget::Hrdlog,
+];
+
+/// The services with an account: the ones above, and LoTW's website, which
+/// confirmations are fetched from.
+const ACCOUNTS: [SyncTarget; 5] = [
+    SyncTarget::Lotw,
     SyncTarget::Qrz,
     SyncTarget::ClubLog,
     SyncTarget::Eqsl,
@@ -142,7 +159,7 @@ impl Uploads {
 
     pub fn accounts(&self) -> Vec<AccountView> {
         let choice = self.choice();
-        SERVICES
+        ACCOUNTS
             .iter()
             .map(|&target| AccountView {
                 target,
@@ -164,15 +181,19 @@ impl Uploads {
         nickname: &str,
         secret: &str,
     ) -> Result<(), String> {
-        let call = Callsign::parse(call.trim())
-            .map_err(|e| e.to_string())?
-            .as_str()
-            .to_ascii_uppercase();
+        // A LoTW user name need not be a call.
+        let call = match call.trim() {
+            name if target == SyncTarget::Lotw && !name.is_empty() => name.to_string(),
+            call => Callsign::parse(call)
+                .map_err(|e| e.to_string())?
+                .as_str()
+                .to_ascii_uppercase(),
+        };
         let (nickname, secret) = (nickname.trim(), secret.trim());
-        if nickname.len() > 100 || secret.len() > 500 {
+        if call.len() > 100 || nickname.len() > 100 || secret.len() > 500 {
             return Err("that is too long".into());
         }
-        if [nickname, secret]
+        if [call.as_str(), nickname, secret]
             .iter()
             .any(|t| t.chars().any(char::is_control))
         {
@@ -188,10 +209,17 @@ impl Uploads {
         if old.saved && !same {
             forget(target, &old.call)?;
         }
+        // Another account has other confirmations.
+        let kept = if same && old.nickname == nickname {
+            old.clone()
+        } else {
+            Account::default()
+        };
         let account = Account {
             saved: !secret.is_empty() || (old.saved && same),
             call,
             nickname: nickname.into(),
+            ..kept
         };
         self.change(|c| {
             c.accounts.insert(target.as_str().into(), account);
@@ -212,7 +240,7 @@ impl Uploads {
     }
 
     fn account(&self, target: SyncTarget) -> Result<Account, String> {
-        if !SERVICES.contains(&target) {
+        if !ACCOUNTS.contains(&target) {
             return Err("that service has no account here".into());
         }
         let choice = self.choice();
@@ -221,6 +249,27 @@ impl Uploads {
             .get(target.as_str())
             .cloned()
             .unwrap_or_default())
+    }
+
+    /// Keep how a fetch of confirmations ended: where the next one starts, or
+    /// why it failed.
+    pub fn fetched(
+        &self,
+        target: SyncTarget,
+        now_ms: i64,
+        ended: Result<&str, &str>,
+    ) -> Result<(), String> {
+        self.change(|c| {
+            let account = c.accounts.entry(target.as_str().into()).or_default();
+            match ended {
+                Ok(since) => {
+                    account.since = since.into();
+                    account.fetched_ms = now_ms;
+                    account.problem.clear();
+                }
+                Err(why) => account.problem = why.into(),
+            }
+        })
     }
 
     /// The account of `target` and its secret.
@@ -478,13 +527,35 @@ mod tests {
         assert!(uploads.set_account(qrz, "N0CALL", "", "a\nb").is_err());
         uploads.set_account(qrz, "n0call", "", "ABCD-1234").unwrap();
         uploads.set_account(qrz, "N0CALL", "", "").unwrap();
-        let view = &Uploads::open(&log).accounts()[0].account;
+        let view = &Uploads::open(&log).accounts()[1].account;
         assert_eq!((view.call.as_str(), view.saved), ("N0CALL", true));
         let kept = std::fs::read_to_string(log.with_extension("uploads.json")).unwrap();
         assert!(!kept.contains("ABCD"));
         // The key was for the other call.
         uploads.set_account(qrz, "K1ABC", "", "").unwrap();
-        assert!(!uploads.accounts()[0].account.saved);
+        assert!(!uploads.accounts()[1].account.saved);
+
+        // LoTW's website knows people by a name that need not be a call.
+        let lotw = SyncTarget::Lotw;
+        let mine = || uploads.accounts().remove(0).account;
+        uploads.set_account(lotw, "some.name", "", "pw").unwrap();
+        uploads.fetched(lotw, 7, Ok("2026-12-20 01:02:03")).unwrap();
+        uploads.fetched(lotw, 9, Err("away")).unwrap();
+        assert_eq!(
+            (
+                mine().since.as_str(),
+                mine().fetched_ms,
+                mine().problem.as_str()
+            ),
+            ("2026-12-20 01:02:03", 7, "away")
+        );
+        uploads.set_account(lotw, "some.name", "", "new").unwrap();
+        assert!(
+            !mine().since.is_empty(),
+            "a new password is the same account"
+        );
+        uploads.set_account(lotw, "other", "", "pw").unwrap();
+        assert!(mine().since.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

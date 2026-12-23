@@ -286,11 +286,14 @@ export type ServiceTarget = "qrz" | "club_log" | "eqsl" | "hrdlog"
 
 /** Who a service knows the operator as. Its secret never comes to the page. */
 export type AccountView = {
-  target: ServiceTarget
+  target: ServiceTarget | "lotw"
   call: string
   nickname: string
   /** Whether the system's password store holds the secret. */
   saved: boolean
+  /** When confirmations were last fetched, or 0, and why the last try failed. */
+  fetchedMs: number
+  problem: string
 }
 
 /** One upload target in the Sync settings. Every target starts off. */
@@ -566,8 +569,8 @@ export interface Backend {
   sendLotw(): Promise<string>
   serviceAccounts(): Promise<AccountView[]>
   /** An empty secret keeps the one saved for the same call. */
-  setAccount(target: ServiceTarget, call: string, nickname: string, secret: string): Promise<AccountView[]>
-  forgetAccount(target: ServiceTarget): Promise<AccountView[]>
+  setAccount(target: AccountView["target"], call: string, nickname: string, secret: string): Promise<AccountView[]>
+  forgetAccount(target: AccountView["target"]): Promise<AccountView[]>
   /** Ask the service whether it knows the account. Sends no contact. */
   checkAccount(target: ServiceTarget): Promise<string>
   sendService(target: ServiceTarget): Promise<string>
@@ -594,6 +597,8 @@ export interface Backend {
   importAdif(): Promise<string | null>
   /** Ask for a downloaded report and read it. Null when none was picked. */
   readConfirmations(source: "lotw" | "eqsl"): Promise<ConfirmedView | null>
+  /** Fetch what came in since the last time, or everything. */
+  fetchConfirmations(source: "lotw" | "eqsl", all: boolean): Promise<ConfirmedView>
   /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
   importCabrillo(digital: string | null): Promise<string | null>
   exportAdif(): Promise<string | null>
@@ -761,6 +766,7 @@ async function tauriBackend(): Promise<Backend> {
     markQsl: (ids, action) => invoke("mark_qsl", { ids, action }),
     correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
     findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
+    fetchConfirmations: (source, all) => invoke("fetch_confirmations", { source, all }),
     async readConfirmations(source) {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("read_confirmations", { path, source }) : null

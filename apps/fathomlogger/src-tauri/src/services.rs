@@ -95,12 +95,224 @@ fn build(https_only: bool) -> Agent {
         .into()
 }
 
+/// Confirmations a service had, as ADIF.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    pub adif: String,
+    /// Where the next fetch starts.
+    pub since: String,
+}
+
+const LOTW_REPORT: &str = "https://lotw.arrl.org/lotwuser/lotwreport.adi";
+const EQSL_INBOX: &str = "https://www.eqsl.cc/qslcard/DownloadInBox.cfm";
+/// A whole history can be large, and LoTW can be slow to make it.
+const REPORT_LONGEST: Duration = Duration::from_secs(300);
+const MAX_REPORT: u64 = 100_000_000;
+
+/// Fetch the confirmations that came in from `since` on, or all of them when
+/// it is empty. `yesterday` is the day before now in UTC, as `YYYYMMDD`.
+pub fn fetch(
+    target: SyncTarget,
+    login: &Login,
+    since: &str,
+    yesterday: &str,
+) -> Result<Report, String> {
+    let got = match target {
+        SyncTarget::Lotw => lotw_report(agent(), LOTW_REPORT, login, since),
+        SyncTarget::Eqsl => eqsl_inbox(agent(), EQSL_INBOX, login, since, yesterday),
+        _ => Err("confirmations are not fetched from this service".into()),
+    };
+    // Both take the password in the address, over https. Whatever went wrong,
+    // it is not repeated on the screen.
+    got.map_err(|why| why.replace(login.secret, "…"))
+}
+
+/// Read a report, and say so when it is longer than what is read.
+fn read_report(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<Answer, String> {
+    let answer = read_up_to(sent, MAX_REPORT)?;
+    if answer.text.len() as u64 >= MAX_REPORT {
+        return Err("sent more than this app reads at once".into());
+    }
+    Ok(answer)
+}
+
+fn header_field(file: &AdifFile, name: &str) -> Option<String> {
+    let field = file
+        .header
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(name))?;
+    Some(field.value.trim().to_string())
+}
+
+fn lotw_report(agent: &Agent, at: &str, login: &Login, since: &str) -> Result<Report, String> {
+    // Without a date LoTW gives what is new since its own last answer, which
+    // another program may have had.
+    let from = if since.is_empty() {
+        "1900-01-01"
+    } else {
+        since
+    };
+    let sent = agent
+        .get(at)
+        .config()
+        .timeout_global(Some(REPORT_LONGEST))
+        .build()
+        .query("login", login.call)
+        .query("password", login.secret)
+        .query("qso_query", "1")
+        .query("qso_qsl", "yes")
+        .query("qso_qslsince", from)
+        .query("qso_qsldetail", "yes")
+        .query("qso_withown", "yes")
+        .call();
+    let answer = read_report(sent).map_err(|why| format!("LoTW {why}"))?;
+    if answer.status != 200 {
+        return Err(format!("LoTW answered with code {}", answer.status));
+    }
+    // A failed query is a web page, known by having no end of header.
+    if !answer.text.to_ascii_lowercase().contains("<eoh>") {
+        let page = answer.text.to_ascii_lowercase();
+        return Err(if page.contains("password") {
+            "LoTW did not accept the user name and password".into()
+        } else {
+            "LoTW gave a web page instead of a report. Try again later".to_string()
+        });
+    }
+    let file = fathomlogger_adif::parse(&answer.text).map_err(|e| format!("LoTW: {e}"))?;
+    if let Some(count) = header_field(&file, "APP_LoTW_NUMREC").and_then(|n| n.parse().ok()) {
+        let all: usize = count;
+        if file.records.len() < all {
+            let got = file.records.len();
+            return Err(format!("LoTW's report broke off at {got} of {all}"));
+        }
+    }
+    Ok(Report {
+        since: header_field(&file, "APP_LoTW_LASTQSL")
+            .filter(|last| !last.is_empty())
+            .unwrap_or_else(|| since.into()),
+        adif: answer.text,
+    })
+}
+
+fn eqsl_inbox(
+    agent: &Agent,
+    at: &str,
+    login: &Login,
+    since: &str,
+    yesterday: &str,
+) -> Result<Report, String> {
+    let ask = |at: &str| {
+        agent
+            .get(at)
+            .config()
+            .timeout_global(Some(REPORT_LONGEST))
+            .build()
+    };
+    let mut request = ask(at)
+        .query("UserName", login.call)
+        .query("Password", login.secret);
+    if !login.nickname.is_empty() {
+        request = request.query("QTHNickname", login.nickname);
+    }
+    if !since.is_empty() {
+        request = request.query("RcvdSince", since);
+    }
+    let page = read_report(request.call()).map_err(|why| format!("eQSL {why}"))?;
+    if page.status != 200 {
+        return Err(format!("eQSL answered with code {}", page.status));
+    }
+    // The day before, since eQSL does not say whose clock it goes by. A card
+    // fetched twice changes nothing.
+    let since = format!("{yesterday}0000");
+    let Some((_, after)) = page.text.split_once("Your ADIF log file has been built") else {
+        let low = page.text.to_ascii_lowercase();
+        if low.contains("no log entries") {
+            let adif = "<EOH>".into();
+            return Ok(Report { adif, since });
+        }
+        return Err(match low.find("error:") {
+            Some(from) => {
+                let line = &page.text[from..];
+                let line = &line[..line.find(['<', '\n']).unwrap_or(line.len())];
+                format!("eQSL: {}", said(line))
+            }
+            None => "eQSL did not make a file. Check the call and password".into(),
+        });
+    };
+    let file = built_file(at, after).ok_or("eQSL named no file this app can fetch")?;
+    let answer = read_report(ask(&file).call()).map_err(|why| format!("eQSL {why}"))?;
+    if answer.status != 200 || !answer.text.to_ascii_lowercase().contains("<eoh>") {
+        return Err("eQSL's file could not be fetched. Try again".into());
+    }
+    Ok(Report {
+        adif: answer.text,
+        since,
+    })
+}
+
+/// The address of the `.adi` file a page links to, on the server of `at` only.
+fn built_file(at: &str, page: &str) -> Option<String> {
+    let low = page.to_ascii_lowercase();
+    let mut from = 0;
+    let link = loop {
+        from += low[from..].find("href=")? + 5;
+        let rest = page.get(from..)?;
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let rest = rest.trim_start_matches(['"', '\'']);
+        let link = match quote {
+            Some(quote) => rest.split(quote).next()?,
+            None => rest.split([' ', '>']).next()?,
+        };
+        if link.to_ascii_lowercase().ends_with(".adi") {
+            break link;
+        }
+    };
+    let host = at.find("://")? + 3;
+    let root = &at[..at[host..].find('/').map_or(at.len(), |i| host + i)];
+    let mut path: Vec<&str> = at[root.len()..].split('/').skip(1).collect();
+    path.pop();
+    let own = link
+        .get(..root.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(root))
+        && link[root.len()..].starts_with('/');
+    let link = if own {
+        path.clear();
+        &link[root.len() + 1..]
+    } else if link.contains(':') || link.starts_with("//") || link.contains('\\') {
+        return None;
+    } else if let Some(link) = link.strip_prefix('/') {
+        path.clear();
+        link
+    } else {
+        link
+    };
+    for part in link.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => {
+                path.pop();
+            }
+            part => path.push(part),
+        }
+    }
+    Some(format!("{root}/{}", path.join("/")))
+}
+
 struct Answer {
     status: u16,
     text: String,
 }
 
 fn read(sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Answer, String> {
+    read_up_to(sent, MAX_ANSWER)
+}
+
+fn read_up_to(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    most: u64,
+) -> Result<Answer, String> {
     // The library's own words can hold an address, never what was sent.
     let answer = sent.map_err(|e| format!("could not be reached: {e}"))?;
     let status = answer.status().as_u16();
@@ -108,7 +320,7 @@ fn read(sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<A
     answer
         .into_body()
         .into_reader()
-        .take(MAX_ANSWER)
+        .take(most)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("stopped answering: {e}"))?;
     Ok(Answer {
@@ -725,5 +937,87 @@ mod tests {
         let (at, _handle) = service(&[(200, "RESULT=OK")]);
         let got = send_to(&build(true), &at, SyncTarget::Qrz, &LOGIN, &[contact(None)]);
         assert_eq!(kinds(&got), "L");
+    }
+
+    #[test]
+    fn lotw_gives_a_whole_report_or_none() {
+        let report = "x<PROGRAMID:4>LoTW<APP_LoTW_LASTQSL:19>2026-12-21 10:11:12<APP_LoTW_NUMREC:1>1<EOH><CALL:5>K1ABC<QSL_RCVD:1>Y<EOR><APP_LoTW_EOF>";
+        let short = report.replace("NUMREC:1>1", "NUMREC:1>2");
+        let (at, handle) = service(&[
+            (200, report),
+            (200, &short),
+            (200, "<html>Username/password incorrect</html>"),
+            (200, "<html>busy</html>"),
+            (503, report),
+        ]);
+        let agent = build(false);
+        let ask = |since: &str| lotw_report(&agent, &at, &LOGIN, since);
+        let got = ask("").unwrap();
+        assert_eq!(got.since, "2026-12-21 10:11:12");
+        assert!(got.adif.contains("K1ABC"));
+        assert!(ask("2026-12-21 10:11:12").unwrap_err().contains("1 of 2"));
+        assert!(ask("").unwrap_err().contains("did not accept"));
+        assert!(ask("").unwrap_err().contains("web page"));
+        assert!(ask("").is_err());
+        let asked = handle.join().unwrap();
+        assert!(asked[0].0.contains("password=s3cret%26&"), "{}", asked[0].0);
+        assert!(asked[0].0.contains("qso_qslsince=1900-01-01&"));
+        assert!(
+            asked[1]
+                .0
+                .contains("qso_qslsince=2026-12-21%2010%3A11%3A12&"),
+            "{}",
+            asked[1].0
+        );
+    }
+
+    #[test]
+    fn eqsl_builds_a_file_that_is_then_fetched() {
+        let built = "Your ADIF log file has been built<A HREF=\"../downloadedfiles/x1.txt\">t</A> <A HREF=\"../downloadedfiles/x1.adi\">a</A>";
+        let (at, handle) = service(&[
+            (200, built),
+            (200, "eQSL<EOH><CALL:5>K1ABC<EOR>"),
+            (200, "Error: No match on Username/Password<BR>"),
+            (
+                200,
+                "Your ADIF log file has been built <a href='https://127.0.0.2/x.adi'>",
+            ),
+        ]);
+        let at = format!("{at}/qslcard/DownloadInBox.cfm");
+        let agent = build(false);
+        let ask = || eqsl_inbox(&agent, &at, &LOGIN, "202612190000", "20261222");
+        let got = ask().unwrap();
+        assert_eq!(got.since, "202612220000");
+        assert!(got.adif.contains("K1ABC"));
+        assert!(ask().unwrap_err().contains("No match"));
+        assert!(ask().unwrap_err().contains("no file"));
+        let asked = handle.join().unwrap();
+        assert!(asked[0].0.contains("RcvdSince=202612190000"));
+        assert!(asked[1].0.starts_with("GET /downloadedfiles/x1.adi "));
+        assert!(!asked[1].0.contains("s3cret"));
+    }
+
+    #[test]
+    fn only_the_service_itself_is_asked_for_its_file() {
+        let at = "https://www.eqsl.cc/qslcard/DownloadInBox.cfm";
+        let find = |link: &str| built_file(at, &format!("<a href=\"{link}\">"));
+        let good = Some("https://www.eqsl.cc/d/x.adi".to_string());
+        for link in [
+            "../d/x.adi",
+            "/d/x.adi",
+            "https://www.eQSL.cc/d/x.adi",
+            "../../../d/x.adi",
+        ] {
+            assert_eq!(find(link), good, "{link}");
+        }
+        for link in [
+            "https://www.eqsl.cc.example/x.adi",
+            "http://www.eqsl.cc/x.adi",
+            "//example/x.adi",
+            "\\\\example/x.adi",
+            "x.exe",
+        ] {
+            assert_eq!(find(link), None, "{link}");
+        }
     }
 }
