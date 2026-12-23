@@ -8,6 +8,8 @@ export type RigView = { freqHz: number; mode: string; stale: boolean }
 
 export type SpotRow = {
   grid?: string | null
+  /** With no grid of its own, the one this station gave when it was last worked. Only for the map. */
+  logGrid?: string | null
   call: string
   freqHz: number
   mhz: string

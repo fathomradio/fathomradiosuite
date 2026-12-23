@@ -12,7 +12,7 @@ mod hunt;
 
 use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode};
 
-pub use hunt::{needs_for, Hunt, HuntScope, Hunted, Need, NeedKind, Part, Why};
+pub use hunt::{needs_for, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, Part, Why};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
@@ -215,7 +215,7 @@ fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fathomlogger_core::{Band, ModeFamily, WorkedSet};
+    use fathomlogger_core::{Band, ModeFamily, Qso, UtcDate, UtcTime, WorkedSet};
 
     fn spot(source: SpotSource, freq: u64, at: i64) -> Spot {
         Spot {
@@ -239,6 +239,35 @@ mod tests {
 
     fn wants(needs: &[Need], kind: NeedKind) -> bool {
         needs.iter().any(|need| need.kind == kind)
+    }
+
+    #[test]
+    fn a_spot_without_a_grid_is_placed_by_the_newest_contact_made_at_home() {
+        let contact = |call: &str, date: &str, grid: &str| {
+            let mut qso = Qso::new(
+                Callsign::parse(call).unwrap(),
+                UtcDate::parse_adif(date).unwrap(),
+                UtcTime::parse_adif("1200").unwrap(),
+            );
+            qso.grid = Grid::parse(grid).ok();
+            qso
+        };
+        let mut homes = Homes::default();
+        homes.observe(&contact("N0CALL", "20260102", "FN42"));
+        homes.observe(&contact("N0CALL", "20260101", "FN31"));
+        homes.observe(&contact("N0CALL/P", "20260103", "FN31"));
+        let mut park = contact("N0CALL", "20260104", "FN31");
+        park.sig_info = Some("US-9998".into());
+        homes.observe(&park);
+
+        let mut heard = spot(SpotSource::Suite, 14_025_000, 0);
+        assert_eq!(homes.of(&heard), None, "it reported a grid itself");
+        heard.grid = None;
+        assert_eq!(homes.of(&heard), None, "it is at a park");
+        heard.activations.clear();
+        assert_eq!(homes.of(&heard), Grid::parse("FN42").ok().as_ref());
+        heard.call = Callsign::parse("N0CALL/P").unwrap();
+        assert_eq!(homes.of(&heard), None);
     }
 
     #[test]

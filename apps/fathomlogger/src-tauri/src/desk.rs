@@ -25,7 +25,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
-use fathomlogger_spots::{Hunt, HuntScope, Hunted, Part};
+use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
@@ -1013,8 +1013,10 @@ impl Desk {
         let today = now().0;
         let mut tracker = AwardTracker::new();
         let mut chases = BTreeSet::new();
+        let mut homes = Homes::default();
         for qso in self.placed_contacts()?.0 {
             tracker.observe(&qso, false);
+            homes.observe(&qso);
             if qso.qso_date >= today {
                 chases.extend(Chase::of(&qso));
             }
@@ -1040,6 +1042,7 @@ impl Desk {
             },
             worked: sets(parts),
             confirmed: sets(confirmed),
+            homes,
         });
         *cache = Some(worked.clone());
         Ok(worked)

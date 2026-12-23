@@ -128,7 +128,9 @@ radio's dial marked. Selecting a spot there never tunes the radio.
 ## Offline map
 
 Choose **Map** to see the current search results and filtered spots. The map
-uses reported grids only. Unknown locations stay in the keyboard list. Set a
+uses reported grids only. A spot without one, such as most CW spots, goes where
+the same station said it was when you last worked it, and says "grid from your
+log". Unknown locations stay in the keyboard list. Set a
 profile grid for distance and bearing. The confirmation sources selected in
 Awards separate worked and confirmed contacts.
 

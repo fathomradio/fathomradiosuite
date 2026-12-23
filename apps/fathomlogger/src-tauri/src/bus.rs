@@ -125,6 +125,9 @@ pub struct RigView {
 #[serde(rename_all = "camelCase")]
 pub struct SpotRow {
     pub grid: Option<String>,
+    /// With no grid of its own, the one this station gave when it was last
+    /// worked. Only for the map.
+    pub log_grid: Option<String>,
     pub call: String,
     pub freq_hz: u64,
     pub mhz: String,
@@ -465,6 +468,7 @@ impl Bus {
                     id: format!("{}/{}", request.client, request.request_id),
                     spot: SpotRow {
                         grid: heard.grid.map(|g| g.as_str().to_string()),
+                        log_grid: None,
                         call: heard.call.as_str().to_string(),
                         freq_hz: heard.freq_hz,
                         mhz: mhz_string(heard.freq_hz),
@@ -608,6 +612,11 @@ impl Bus {
                 let spotter = spotter_place(&row.spot.spotter, self.countries.as_deref());
                 SpotRow {
                     grid: row.spot.grid.as_ref().map(|g| g.as_str().to_string()),
+                    log_grid: self
+                        .hunted
+                        .homes
+                        .of(&row.spot)
+                        .map(|g| g.as_str().to_string()),
                     call: row.spot.call.as_str().to_string(),
                     freq_hz: row.spot.freq_hz,
                     mhz: mhz_string(row.spot.freq_hz),

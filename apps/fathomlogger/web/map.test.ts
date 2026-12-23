@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { previewBackend } from "./preview.ts"
 import { nextLine } from "./entry.ts"
-import { logMap } from "./map.ts"
+import { FROM_LOG, logMap } from "./map.ts"
 import { spotKey } from "./bus.ts"
 
 const now = Date.UTC(2026, 11, 17, 19, 44)
@@ -20,6 +20,19 @@ test("map uses only reported grids and keeps unknown spots selectable", async ()
   assert.equal(rows[1].distanceKm, undefined)
   assert.equal(logMap([], spots, [], null, now).rows[0].distanceKm, undefined)
   assert.equal((await backend.search("")).length, 0)
+})
+
+test("a spot without a grid is placed by the log's, and says so", async () => {
+  const backend = previewBackend(() => new Date(now))
+  await backend.setBusSpots(true)
+  const spots = (await backend.busView()).spots
+  const placed = { ...spots[0], grid: null, logGrid: "FN31" }
+  const [row] = logMap([], [placed], [], "FN31", now).rows
+  assert.equal(row.location.kind, "area")
+  assert.equal(row.observation.source, `${placed.reporter}, ${FROM_LOG}`)
+  const own = logMap([], [{ ...placed, grid: "FN42" }], [], "FN31", now).rows[0]
+  assert.equal(own.observation.locator, "FN42")
+  assert.equal(own.observation.source, placed.reporter)
 })
 
 test("the same call keeps its contact and spot separate with the chosen QSL sources", async () => {

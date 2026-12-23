@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fathomlogger_core::{is_us_state, Activation, Band, Mode, ModeFamily, Program, WorkedSet};
+use fathomlogger_core::{
+    is_us_state, Activation, Band, Chase, Grid, Mode, ModeFamily, Program, Qso, UtcDate, UtcTime,
+    WorkedSet,
+};
 use serde::Deserialize;
 
 use crate::Spot;
@@ -99,6 +102,46 @@ pub struct Hunted {
     pub worked: BTreeMap<Part, WorkedSet>,
     /// Confirmed in each part. Empty unless the hunt asks for confirmation.
     pub confirmed: BTreeMap<Part, WorkedSet>,
+    /// The grid each station gave in its newest contact that has one. See
+    /// [`Homes`].
+    pub homes: Homes,
+}
+
+/// Where stations said they were when they were worked, by call. It places a
+/// spot without a grid on the map, marked as coming from the log. It never
+/// counts as a grid the spot reported.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Homes(BTreeMap<String, (UtcDate, UtcTime, Grid)>);
+
+impl Homes {
+    /// Take in a contact. One from a park or summit, or with a call such as
+    /// `N0CALL/P`, says nothing about where the station is another day.
+    pub fn observe(&mut self, qso: &Qso) {
+        let Some(grid) = &qso.grid else { return };
+        let call = qso.call.as_str();
+        if call.contains('/') || away(qso) {
+            return;
+        }
+        let new = (qso.qso_date, qso.time_on, grid.clone());
+        match self.0.get(call) {
+            Some(old) if (old.0, old.1) >= (new.0, new.1) => {}
+            _ => {
+                self.0.insert(call.into(), new);
+            }
+        }
+    }
+
+    /// The grid for a spot, unless it reported one or is at a park or summit.
+    pub fn of(&self, spot: &Spot) -> Option<&Grid> {
+        if spot.grid.is_some() || !spot.activations.is_empty() {
+            return None;
+        }
+        self.0.get(spot.call.as_str()).map(|home| &home.2)
+    }
+}
+
+fn away(qso: &Qso) -> bool {
+    qso.sig_info.is_some() || !Chase::of(qso).is_empty()
 }
 
 impl From<WorkedSet> for Hunted {

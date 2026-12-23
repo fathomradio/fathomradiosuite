@@ -3,6 +3,9 @@ import { parseLocator } from "@fathom/map/geo"
 import type { Row, QslSource } from "./api.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 
+/** Said of a spot that is placed by an earlier contact, since it may be elsewhere today. */
+export const FROM_LOG = "grid from your log"
+
 export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number) {
   const home = grid ? parseLocator(grid)?.center : undefined
   const observations: MapObservation[] = contacts.map(row => {
@@ -19,7 +22,8 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
   for (const spot of spots) {
     observations.push({
       sourceId: spotKey(spot), layer: "spots", label: spot.call, observedAt: spot.heardMs,
-      locator: spot.grid || undefined, frequencyHz: spot.freqHz, source: spot.reporter,
+      locator: spot.grid || spot.logGrid || undefined, frequencyHz: spot.freqHz,
+      source: !spot.grid && spot.logGrid ? `${spot.reporter}, ${FROM_LOG}` : spot.reporter,
     })
   }
   return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }
