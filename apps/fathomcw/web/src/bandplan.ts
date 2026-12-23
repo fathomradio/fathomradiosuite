@@ -56,11 +56,25 @@ export function inCwSegment(khz: number, region: PlanRegion): boolean {
   return segment !== null && khz >= segment.lowKhz && khz <= segment.highKhz
 }
 
-const QRP = [3_560, 7_030, 10_106, 14_060, 18_086, 21_060, 24_906, 28_060]
+const QRP = [1_810, 3_560, 7_030, 10_106, 14_060, 18_086, 21_060, 24_906, 28_060]
+
+export type CallingPreset = { band: string; khz: number; note: string }
+
+/**
+ * Where low-power CW stations call. 60, 6 and 2 m have no agreed low-power
+ * frequency, so those open where CW is used and say so. A guide, like the rest.
+ */
+export const CALLING: CallingPreset[] = BANDS.flatMap((band) => {
+  const khz = QRP.find((at) => at >= band.lowKhz && at <= band.highKhz)
+  if (khz) return [{ band: band.name, khz, note: "Low-power CW calling frequency" }]
+  const cw = { "60": 5_352, "6": 50_090, "2": 144_050 }[band.name]
+  return cw ? [{ band: band.name, khz: cw, note: "CW activity. No low-power frequency is agreed here" }] : []
+})
 
 const FT8 = [1_840, 3_573, 7_074, 10_136, 14_074, 18_100, 21_074, 24_915, 28_074, 50_313]
 
-const NCDXF = [14_100, 18_110, 21_150, 24_930, 28_200]
+/** The NCDXF/IARU beacons share these. Each sends in CW, in turn. */
+export const NCDXF = [14_100, 18_110, 21_150, 24_930, 28_200]
 
 /** Where US General (and Advanced) CW privileges start; below is Extra only. */
 const US_GENERAL = [3_525, 7_025, 14_025, 21_025]

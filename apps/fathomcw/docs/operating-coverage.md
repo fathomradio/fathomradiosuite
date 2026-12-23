@@ -8,14 +8,14 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## CW reception
 
-- [ ] **C001** Decode concurrent Morse signals with per-row on-air or audio frequency, relative dB, WPM, corrected text, CQ and callsign emphasis. Allow background operation with a shared device or named receiver.
-- [ ] **C002** Link signal and text on hover. Preserve pinned rows and marks, unpin, copy or delete, and recreate a row when the signal resumes.
+- [ ] **C001** Decode concurrent Morse signals with per-row on-air or audio frequency, relative dB, WPM, corrected text, CQ and callsign emphasis. Allow background operation with a shared device or named receiver. Progress: each row shows the frequency on the air and in the audio, dB, WPM, CQ and the call, with doubtful words faint. A listener runs without a page, from a sound device, rtl_tcp or a named I/Q stream. Open: a run with a real receiver.
+- [x] **C002** Link signal and text on hover. Preserve pinned rows and marks, unpin, copy or delete, and recreate a row when the signal resumes. Tested in Chromium with a listener whose signals stopped and came back, and in `pins.test.ts` for retunes. Limits: pins are not kept when the page closes; Firefox, Safari and the desktop window were not tried.
 - [ ] **C003** Correct earlier text as timing is learned. Test deep fading, variable spacing, adjacent carriers, common exchanges and partial calls without creating phantom characters during pauses.
-- [ ] **C004** Provide multiple simulated stations and editable frequency choices. Feed confirmed live calls to the map and reviewed contact drafts, keeping playback unkeyed and unpublished.
+- [ ] **C004** Provide multiple simulated stations and editable frequency choices. Feed confirmed live calls to the map and reviewed contact drafts, keeping playback unkeyed and unpublished. Progress: FathomLogger places a confirmed call on its map by the grid from an earlier contact and opens it as a draft. Recordings and practice publish nothing. Open: choosing each simulated station's frequency.
 
 ## Operating presets
 
-- [ ] **C005** Supply low-power calling presets from 160 through 10 meters plus 60, 6 and 2 meters. Switch to CW decoding for a tracked beacon while keeping receiver offset and mode under station control.
+- [ ] **C005** Supply low-power calling presets from 160 through 10 meters plus 60, 6 and 2 meters. Switch to CW decoding for a tracked beacon while keeping receiver offset and mode under station control. Progress: the **QRP** button and the list in Settings cover every band named here, and the NCDXF beacon frequencies. They tune the way a bookmark does, so the radio's mode and offset stay. 60, 6 and 2 m say that no low-power frequency is agreed. Open: following a beacon that is being tracked, and a real radio.
 
 ## Acceptance exercise
 

@@ -1105,14 +1105,22 @@ async fn several_bands_share_one_spot_list() {
     };
     assert!(ready(&forty, 2) && ready(&twenty, 1));
 
-    let settle = || {
+    // At least 1.5 s, so a spot that should not be there would show, and
+    // longer when a busy computer has not made the expected ones yet.
+    let settle = |spots: usize| {
         std::thread::sleep(Duration::from_millis(1_500));
+        for _ in 0..200 {
+            if state.spot_history.lock().lines().len() >= spots {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     };
     std::thread::scope(|scope| {
         scope.spawn(|| forty.play(7_035.0, "K1ABC", 7_031.0));
         scope.spawn(|| twenty.play(14_030.0, "W1AMXY", 14_035.5));
     });
-    settle();
+    settle(2);
     let health: Value = bands_value(&state);
     for (index, center) in [(0, 7_030.0), (1, 14_030.0), (2, 7_036.0)] {
         let band = &health[index];
@@ -1130,7 +1138,7 @@ async fn several_bands_share_one_spot_list() {
         scope.spawn(|| twenty.play(14_050.0, "K1AMXT", 14_041.0));
         scope.spawn(|| forty.play(10_110.0, "K1AMXT", 10_112.0));
     });
-    settle();
+    settle(3);
     let health = bands_value(&state);
     assert_eq!(health[0]["state"], "outside", "{health}");
     assert_eq!(health[1]["centerKhz"], 14_050.0);
@@ -1138,12 +1146,12 @@ async fn several_bands_share_one_spot_list() {
 
     // The 20 m radio goes away and comes back on another frequency.
     drop(twenty);
-    settle();
+    settle(3);
     assert_eq!(bands_value(&state)[1]["state"], "reconnecting");
     let mut twenty = Radio::start(&b.to_string());
     assert!(ready(&twenty, 1), "did not reconnect");
     twenty.play(21_030.0, "K1ABC", 21_026.0);
-    settle();
+    settle(4);
 
     let mut heard: Vec<(String, f64)> = state
         .spot_history

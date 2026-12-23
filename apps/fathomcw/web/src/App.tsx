@@ -30,7 +30,7 @@ import {
 } from "./native-capture"
 import { NOISE_BLANKERS, SETTINGS_KEY, readSettings, writeSettings, type NoiseBlanker } from "./ui-settings"
 import { ColumnRing } from "./column-ring"
-import { clearCopy, copyPieces, followChannels, toggleLock, unsureCalls, type CopyEntry } from "./copy-pane"
+import { clearCopy, copyPieces, deleteRow, followChannels, rowText, stillDeleted, toggleLock, togglePin, unsureCalls, type CopyEntry, type DeletedRow } from "./copy-pane"
 import {
   DEFAULT_SPOT_QUERY,
   applySpotFeed,
@@ -73,7 +73,7 @@ import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
-import { PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
+import { CALLING, NCDXF, PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
 import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -304,6 +304,9 @@ export default function App() {
   const [waterfall, setWaterfall] = useState(savedWaterfall)
   const [copyRows, setCopyRows] = useState<CopyEntry[]>([])
   const [copyPaused, setCopyPaused] = useState(false)
+  const [deletedCopy, setDeletedCopy] = useState<DeletedRow[]>([])
+  /** The signal under the pointer, in the text, the spots or on the waterfall. All three show it. */
+  const [linkedRf, setLinkedRf] = useState<number | null>(null)
   const [spotRows, setSpotRows] = useState<TrackedSpot[]>([])
   const [spotQuery, setSpotQuery] = useState<SpotQuery>(DEFAULT_SPOT_QUERY)
   /** The spot row that Tab lands on (roving tabindex). */
@@ -1792,7 +1795,9 @@ export default function App() {
   if (copySeen?.analysis !== analysis || copySeen.copyPaused !== copyPaused || copySeen.cwFilterKey !== cwFilterKey) {
     setCopySeen({ analysis, copyPaused, cwFilterKey })
     const channels = (analysis?.channels ?? []).filter((channel) => keepRfHz(channelRfHz(channel.frequencyHz)))
-    setCopyRows((previous) => followChannels(previous, channels, copyPaused))
+    const deleted = stillDeleted(deletedCopy, channels, channelRfHz)
+    if (deleted !== deletedCopy) setDeletedCopy(deleted)
+    setCopyRows((previous) => followChannels(previous, channels, copyPaused, channelRfHz, deleted))
   }
 
   // Spots hidden in one mode's list do not carry over to the other's. The list itself is reset with the mode above.
@@ -2444,6 +2449,18 @@ export default function App() {
     return left === null ? [] : [{ bookmark, left }]
   })
 
+  const pinFlags = copyRows.flatMap((row) => {
+    const left = row.pinned ? placeRf(row.rfHz / 1000) : null
+    return left === null ? [] : [{ row, left }]
+  })
+  const linkedAt = linkedRf === null ? null : placeRf(linkedRf / 1000)
+  const linked = (rf: number | undefined) => linkedRf !== null && rf !== undefined && Math.abs(rf - linkedRf) <= 40
+  /** Links whatever is hovered or focused to the same signal elsewhere on the page. */
+  const linking = (rf: number | undefined) => ({
+    onMouseEnter: () => setLinkedRf(rf !== undefined && Number.isFinite(rf) ? rf : null),
+    onMouseLeave: () => setLinkedRf(null),
+  })
+
   // A recording open in Offline: clicks follow stations in the file and never
   // move the live radio. Only an explicit "Tune the radio" does.
   const recordingOpen = mode === "offline" && analysis !== null
@@ -2498,6 +2515,7 @@ export default function App() {
   useSyncRef(stepRef, stepStation)
 
   const currentBand = bandOf(shownDial)
+  const calling = CALLING.find((preset) => preset.band === currentBand)
   // 2 m is only a button for a transverter (or a radio already there).
   const bandButtons = BANDS.filter((band) => band.name !== "2" || transverterKhz > 0 || currentBand === "2")
 
@@ -3093,6 +3111,25 @@ export default function App() {
             </button>
           ))}
         </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-11 h-6" role="group" aria-label="Pinned signals">
+          {pinFlags.map(({ row, left }) => (
+            <button
+              key={`${row.id}-${row.rfHz}`}
+              type="button"
+              data-pin={(row.rfHz / 1000).toFixed(2)}
+              className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[10px] leading-4 shadow ${row.gone ? "border-dashed border-sky-300 bg-black/75 text-sky-200" : "border-sky-400 bg-sky-500/25 text-sky-100"}`}
+              style={{ left: `${left * 100}%` }}
+              title={`Pinned · ${(row.rfHz / 1000).toFixed(1)} kHz${row.gone ? " · no signal now" : ""}. Click to follow.`}
+              onClick={() => followRf(row.rfHz)}
+              {...linking(row.rfHz)}
+            >
+              Pin {(row.rfHz / 1000).toFixed(1)}
+            </button>
+          ))}
+        </div>
+        {linkedAt !== null ? (
+          <div className="pointer-events-none absolute inset-y-0 z-10 w-0 border-l-2 border-sky-300/90" style={{ left: `${linkedAt * 100}%` }} data-testid="linked-signal" />
+        ) : null}
         {snrMarker ? (
           <div
             className="pointer-events-none absolute inset-y-0 z-10 border-x border-teal-300/60 bg-teal-300/5"
@@ -3125,6 +3162,7 @@ export default function App() {
               <button
                 key={label.mark.id}
                 type="button"
+                {...linking(label.mark.rfHz)}
                 data-station={label.mark.call || undefined}
                 data-watched={star || undefined}
                 data-contest={status === "unknown" ? undefined : status}
@@ -3630,6 +3668,8 @@ export default function App() {
                   onDoubleClick={() => {
                     if (clickAction(prefs.click, 2, true) === "tune") void clickSpot(spot)
                   }}
+                  data-linked={linked(spot.rfHz) || undefined}
+                  {...linking(spot.rfHz)}
                   onContextMenu={(event) => menuFromSpot(event, spot)}
                 >
                   <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
@@ -3685,19 +3725,26 @@ export default function App() {
           </div>
           <div className={`max-h-80 space-y-3 overflow-auto px-4 py-3 lg:block lg:max-h-72 ${copyNarrowOpen ? "" : "hidden"}`} data-testid="copy-cards">
             {copyRows.map((channel) => {
-              const call = marks.find((mark) => mark.id === channel.id)?.call
+              const mark = channel.gone ? undefined : marks.find((candidate) => candidate.id === channel.id)
+              const call = mark?.call
               return (
                 <article
-                  key={channel.id}
-                  className={`cursor-pointer rounded-md border bg-panel p-3 ${focus?.id === channel.id ? "border-amber" : "border-line"}`}
+                  key={channel.gone ? `gone-${channel.rfHz}` : channel.id}
+                  data-linked={linked(channel.rfHz) || undefined}
+                  className={`cursor-pointer rounded-md border bg-panel p-3 ${linked(channel.rfHz) ? "ring-1 ring-sky-300" : ""} ${!channel.gone && focus?.id === channel.id ? "border-amber" : "border-line"}`}
+                  {...linking(channel.rfHz)}
                   onClick={() => {
-                    const mark = marks.find((candidate) => candidate.id === channel.id)
-                    if (mark) followRf(mark.rfHz)
+                    if (Number.isFinite(channel.rfHz)) followRf(channel.rfHz)
                   }}
                 >
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
                     {call ? <span className="font-semibold text-amber">{call}</span> : null}
-                    <span>{shownKhz(channel.frequencyHz)} kHz</span>
+                    {mark?.calling ? <span className="font-semibold text-sky-500">CQ</span> : null}
+                    <span title="On the air, and in the audio">
+                      {channel.gone ? (channel.rfHz / 1000).toFixed(1) : shownKhz(channel.frequencyHz)} kHz
+                      {channel.gone || inputFormat.iq ? "" : ` · ${channel.frequencyHz.toFixed(0)} Hz`}
+                    </span>
+                    {channel.gone ? <span>no signal now</span> : null}
                     <span>{channel.wpm.toFixed(0)} WPM</span>
                     <span>{channel.snrDb.toFixed(0)} dB</span>
                     <button
@@ -3710,8 +3757,33 @@ export default function App() {
                     >
                       {channel.locked ? "Locked" : "Follow"}
                     </button>
+                    {(
+                      [
+                        [channel.pinned ? "Unpin" : "Pin", channel.pinned ? "Let this row go with its signal" : "Keep this row when the signal goes or you retune", () => setCopyRows((rows) => togglePin(rows, channel))],
+                        ["Copy", "Copy this text", () => void copyText(rowText(channel), "Copied the text.")],
+                        ["Delete", "Remove this row. A new signal here starts a new one", () => {
+                          if (!channel.gone) setDeletedCopy((rows) => [...rows, { id: channel.id, rfHz: channel.rfHz }])
+                          setCopyRows((rows) => deleteRow(rows, channel))
+                          setLinkedRf(null)
+                        }],
+                      ] as [string, string, () => void][]
+                    ).map(([label, title, act]) => (
+                      <button
+                        key={label}
+                        className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
+                        type="button"
+                        title={title}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          act()
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                   <p className="mt-2 font-mono leading-relaxed text-foam" style={{ fontSize: `${prefs.copyPx}px` }}>
+                    {channel.before ? <span className="text-muted">{channel.before} … </span> : null}
                     {channel.text
                       ? copyPieces(channel.text, confirmedCalls).map((piece, n) =>
                           piece.unsure ? (
@@ -3719,7 +3791,15 @@ export default function App() {
                               {piece.text}
                             </span>
                           ) : (
-                            piece.text
+                            markCopy(piece.text, call ? [call] : []).map((part, m) =>
+                              part.kind === "call" || part.kind === "cue" ? (
+                                <span key={`${n}-${m}`} className={part.kind === "call" ? "font-semibold text-amber" : "text-sky-500"}>
+                                  {part.text}
+                                </span>
+                              ) : (
+                                part.text
+                              ),
+                            )
                           ),
                         )
                       : "…"}
@@ -3898,6 +3978,17 @@ export default function App() {
               {band.name}
             </button>
           ))}
+          {calling ? (
+            <button
+              type="button"
+              className="h-7 rounded px-1.5 font-mono text-xs text-muted hover:bg-white/5 hover:text-ink"
+              aria-label={`Low-power calling frequency, ${calling.band} m`}
+              title={`${calling.band} m: ${calling.khz.toFixed(1)} kHz. ${calling.note}.`}
+              onClick={() => void goBookmark(calling.khz)}
+            >
+              QRP
+            </button>
+          ) : null}
         </nav>
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex rounded-md border border-line p-0.5">
@@ -5106,6 +5197,28 @@ export default function App() {
             ) : (
               <p className="text-sm text-muted">No bookmarks yet.</p>
             )}
+            <h3 className="mb-1 mt-5 text-sm font-medium">Calling frequencies and beacons</h3>
+            <p className="mb-2 text-xs text-muted">
+              Where low-power CW stations call, and where the NCDXF beacons send. A guide: check your own band plan. The radio keeps its
+              mode and offset, and the signal lands at your pitch.
+            </p>
+            <table className="w-full text-sm" aria-label="Calling frequencies and beacons">
+              <tbody>
+                {[...CALLING, ...NCDXF.map((khz) => ({ band: bandOf(khz), khz, note: "NCDXF beacons" }))].map((preset) => (
+                  <tr key={preset.khz} className="border-t border-line/60">
+                    <td className="py-1 pr-2 font-mono text-xs">{preset.khz.toFixed(1)}</td>
+                    <td className="py-1 pr-2 text-xs">
+                      {preset.band} m. {preset.note}
+                    </td>
+                    <td className="py-1 text-right">
+                      <Button size="sm" variant="outline" aria-label={`Tune ${preset.khz.toFixed(1)} kHz`} onClick={() => void goBookmark(preset.khz)}>
+                        Tune
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </Group>
         ) : null}
         {settingsTab === "display" ? (

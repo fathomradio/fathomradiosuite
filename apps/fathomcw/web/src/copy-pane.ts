@@ -8,35 +8,108 @@ export type CopyEntry = {
   text: string
   locked: boolean
   frequencyHz: number
+  /** Where it is on the air. NaN while the dial is unknown. */
+  rfHz: number
   wpm: number
   snrDb: number
+  /** Kept when the signal goes, and taken up again when it comes back. */
+  pinned: boolean
+  /** Pinned, and nothing is decoded there now. */
+  gone: boolean
+  /** What the row held before the signal last went. */
+  before: string
 }
+
+/** A row the operator deleted. It stays away until that signal ends and another starts. */
+export type DeletedRow = { id: number; rfHz: number }
+
+/** A signal that returns this close to a pinned row is the same one. */
+const SAME_ROW_HZ = 40
+
+const near = (a: number, b: number) => Object.is(a, b) || Math.abs(a - b) <= SAME_ROW_HZ
 
 export function capText(text: string) {
   return text.length <= COPY_CAP ? text : text.slice(text.length - COPY_CAP)
 }
 
-/** Follow new copy unless the pane is paused or that channel is locked. */
-export function followChannels(previous: CopyEntry[], channels: Channel[], paused: boolean): CopyEntry[] {
+/**
+ * Follow new copy unless the pane is paused or that channel is locked. A
+ * pinned row stays when its signal goes, and the next signal at that
+ * frequency on the air carries on in it. So a retune does not lose it.
+ */
+export function followChannels(
+  previous: CopyEntry[],
+  channels: Channel[],
+  paused: boolean,
+  rfOf: (offsetHz: number) => number = (hz) => hz,
+  deleted: DeletedRow[] = [],
+): CopyEntry[] {
   if (paused) return previous
-  return channels.map((channel) => {
-    const prior = previous.find((entry) => entry.id === channel.id)
-    if (prior?.locked) {
-      return { ...prior, frequencyHz: channel.frequencyHz, wpm: channel.wpm, snrDb: channel.snrDb }
+  const taken = new Set<CopyEntry>()
+  const heard = channels.map((channel) => ({ channel, rfHz: rfOf(channel.frequencyHz) }))
+  const shown = heard.filter(({ channel, rfHz }) => !deleted.some((row) => row.id === channel.id && near(row.rfHz, rfHz)))
+  // A decoder keeps its id while it runs, also while the dial reading catches
+  // up with a retune. A new recording starts the ids over with other text.
+  const priors = shown.map(({ channel, rfHz }) => {
+    const prior = previous.find((entry) => entry.id === channel.id &&
+      !(entry.pinned && (entry.gone || !(near(entry.rfHz, rfHz) || (entry.text && channel.text.startsWith(entry.text.slice(0, 12)))))))
+    if (prior) taken.add(prior)
+    return prior
+  })
+  const rows = shown.map(({ channel, rfHz }, n) => {
+    const now = { frequencyHz: channel.frequencyHz, rfHz, wpm: channel.wpm, snrDb: channel.snrDb }
+    let prior = priors[n]
+    if (!prior) {
+      prior = previous.filter((entry) => entry.pinned && !taken.has(entry) && near(entry.rfHz, rfHz))
+        .sort((a, b) => Math.abs(a.rfHz - rfHz) - Math.abs(b.rfHz - rfHz))[0]
+      if (prior) {
+        taken.add(prior)
+        prior = { ...prior, before: prior.locked ? prior.before : capText([prior.before, prior.text].filter(Boolean).join(" ")) }
+      }
     }
+    if (prior?.locked) return { ...prior, ...now, id: channel.id, gone: false }
     return {
       id: channel.id,
       text: capText(channel.text),
       locked: false,
-      frequencyHz: channel.frequencyHz,
-      wpm: channel.wpm,
-      snrDb: channel.snrDb,
+      ...now,
+      pinned: prior?.pinned ?? false,
+      gone: false,
+      before: prior?.before ?? "",
     }
   })
+  const kept = previous.filter((entry) => entry.pinned && !taken.has(entry)).map((entry) => ({ ...entry, gone: true }))
+  // Pinned rows first, where they do not move as others come and go.
+  const all = [...rows, ...kept]
+  const pinned = all.filter((row) => row.pinned).sort((a, b) => a.rfHz - b.rfHz)
+  return [...pinned, ...all.filter((row) => !row.pinned)]
+}
+
+/** Deleted rows whose signal is still there. The others may come back as new rows. */
+export function stillDeleted(deleted: DeletedRow[], channels: Channel[], rfOf: (offsetHz: number) => number): DeletedRow[] {
+  const left = deleted.filter((row) => channels.some((c) => c.id === row.id && near(rfOf(c.frequencyHz), row.rfHz)))
+  return left.length === deleted.length ? deleted : left
+}
+
+/** One row by what it is, since a pinned row that lost its signal may share its id with a new one. */
+const same = (a: CopyEntry, b: CopyEntry) => a.id === b.id && a.gone === b.gone && Object.is(a.rfHz, b.rfHz)
+
+export function togglePin(rows: CopyEntry[], row: CopyEntry): CopyEntry[] {
+  // Unpinning a row without a signal lets it go.
+  return rows.flatMap((entry) => (!same(entry, row) ? [entry] : entry.pinned && entry.gone ? [] : [{ ...entry, pinned: !entry.pinned }]))
+}
+
+export function deleteRow(rows: CopyEntry[], row: CopyEntry): CopyEntry[] {
+  return rows.filter((entry) => !same(entry, row))
+}
+
+/** The row's whole text, with what it held before the signal went. */
+export function rowText(row: CopyEntry): string {
+  return [row.before, row.text].filter(Boolean).join(" ").trim()
 }
 
 export function clearCopy(previous: CopyEntry[]): CopyEntry[] {
-  return previous.map((entry) => ({ ...entry, text: "" }))
+  return previous.map((entry) => ({ ...entry, text: "", before: "" }))
 }
 
 export function toggleLock(previous: CopyEntry[], id: number): CopyEntry[] {
