@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{open, ConnectOptions, StationLink, StationReport, SuitePeer};
+use fathom_ipc::{
+    open, ConnectOptions, HealthItem, StationLink, StationReport, SuiteEvent, SuitePeer,
+};
 use fathom_stationd::{start, Config, Running};
 
 fn station() -> (Running, SocketAddr) {
@@ -88,6 +90,59 @@ fn the_page_and_the_report_are_served() {
         saved.contains("logger") && !saved.contains("shack-laptop"),
         "{saved}"
     );
+}
+
+#[test]
+fn the_setup_and_what_an_app_says_of_its_records_are_shown() {
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        setup: fathom_ipc::SetupReport {
+            name: "Shack".into(),
+            antenna: "Dipole".into(),
+            amplifier: String::new(),
+        },
+        ..Config::default()
+    })
+    .unwrap();
+    let addr = running.panel_addr().unwrap();
+    let StationLink::Live(mut session) = open(&ConnectOptions {
+        addr: running.addr(),
+        peer: SuitePeer::FathomLogger,
+        version: "0.1.0".into(),
+        client: "shack-laptop".into(),
+        timeout: Duration::from_secs(2),
+    })
+    .unwrap() else {
+        panic!("no station");
+    };
+    let item = |kind: &str, problem: &str| HealthItem {
+        kind: kind.into(),
+        waiting: 3,
+        problem: problem.into(),
+        ..HealthItem::default()
+    };
+    let items = vec![item("uploads", ""), item("backup", "the disk is full")];
+    session.send(&SuiteEvent::AppHealth { items }).unwrap();
+    let status = wait(addr, "/status.json", |body| body.contains("disk is full"));
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    let report: StationReport = serde_json::from_value(status["report"].clone()).unwrap();
+    assert_eq!(report.setup.unwrap().antenna, "Dipole");
+    assert_eq!(report.clients[0].health.len(), 2);
+    // The support file has the counts and none of the words.
+    let (_, saved) = get(addr, "/report.json");
+    assert!(saved.contains("uploads"));
+    assert!(
+        !saved.contains("disk is full") && !saved.contains("Dipole"),
+        "{saved}"
+    );
+    // A report with a bad item changes nothing, and an empty one clears it.
+    let bad = vec![item("Two words", "")];
+    session.send(&SuiteEvent::AppHealth { items: bad }).unwrap();
+    session
+        .send(&SuiteEvent::AppHealth { items: vec![] })
+        .unwrap();
+    wait(addr, "/status.json", |body| !body.contains("uploads"));
 }
 
 #[test]

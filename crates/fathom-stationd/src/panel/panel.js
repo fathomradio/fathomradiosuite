@@ -151,6 +151,36 @@ function rotator({ rotator: r }) {
   ]);
 }
 
+function setup({ setup: s }) {
+  $("setup-box").hidden = !s;
+  if (!s) return;
+  rows($("setup"), [s.name && ["Name", s.name], s.antenna && ["Antenna", s.antenna], s.amplifier && ["Amplifier", s.amplifier]]);
+}
+
+const HEALTH = { uploads: "log uploads", shared_log: "shared log", backup: "backup" };
+/** A backup older than this is worth a look. */
+const OLD_BACKUP_MS = 7 * 86_400_000;
+
+/** What apps say about their own records: contacts that wait, and backups. */
+function health({ clients }) {
+  rows(
+    $("health"),
+    clients.flatMap((c) =>
+      (c.health ?? []).map((h) => {
+        const age = h.last_ok_ms == null ? null : Math.max(0, Date.now() - h.last_ok_ms);
+        const old = h.kind === "backup" && (age === null || age > OLD_BACKUP_MS);
+        const says = [
+          h.problem,
+          h.waiting > 0 && `${h.waiting} waiting`,
+          h.review > 0 && `${h.review} to review`,
+          age === null ? h.kind === "backup" && "never made" : `last worked ${span(age)} ago`,
+        ].filter(Boolean);
+        return [`${APPS[c.peer] ?? c.peer}, ${HEALTH[h.kind] ?? h.kind.replaceAll("_", " ")}`, says.join(", ") || "OK", !!h.problem || h.review > 0 || old];
+      }),
+    ),
+  );
+}
+
 function apps({ clients, api }) {
   $("no-apps").hidden = clients.length > 0;
   $("apps").hidden = clients.length === 0;
@@ -181,7 +211,7 @@ async function refresh() {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
-    [tracking, radio, transmit, rotator, audio, clock, apps].forEach((show) => show(report));
+    [tracking, radio, transmit, rotator, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

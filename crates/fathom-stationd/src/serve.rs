@@ -17,9 +17,9 @@ use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderSetup,
-    DecoderState, LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub, RigSnapshot,
-    RotatorState, Server, Session, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd,
-    TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    DecoderState, HealthItem, LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub,
+    RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent,
+    SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -208,6 +208,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let passive = config.passive_rx;
     let max_lease = config.max_lease;
     let max_key = config.max_key;
+    let setup = Some(config.setup.clone()).filter(|s| *s != SetupReport::default());
     let view_thread = view.clone();
     let join = thread::Builder::new()
         .name("fathom-stationd".into())
@@ -224,6 +225,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 passive,
                 audio,
                 audio_fault,
+                setup,
                 wsjtx,
                 streams,
                 trips_at_key: 0,
@@ -295,6 +297,7 @@ struct World {
     passive: bool,
     audio: Vec<AudioMeta>,
     audio_fault: Option<String>,
+    setup: Option<SetupReport>,
     wsjtx: Option<UdpSocket>,
     streams: Vec<AudioStream>,
     trips_at_key: u64,
@@ -389,6 +392,7 @@ struct Client {
     peer: Option<SuitePeer>,
     version: String,
     api: ApiVersion,
+    health: Vec<HealthItem>,
     // Grants are broadcast. Only the requesting connection owns the grant.
     last_grant: Option<u64>,
     dead: bool,
@@ -551,6 +555,7 @@ fn accept(server: &Server, clients: &mut Vec<Client>, connections: &mut u64) {
                     peer: None,
                     version: String::new(),
                     api: ApiVersion::ORIGINAL,
+                    health: Vec::new(),
                     last_grant: None,
                     dead: false,
                     left: false,
@@ -991,6 +996,16 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 told_state(world, clients, state, from);
             }
         }
+        SuiteEvent::AppHealth { items } => match HealthItem::problem_with(&items) {
+            None => clients[index].health = items,
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::DecoderSetup { request } => {
             if let Err(text) = fill_decoder(world, &request) {
                 send_one(clients, index, &SuiteEvent::Fault { text });
@@ -1102,6 +1117,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
                     peer: c.peer?,
                     version: c.version.clone(),
                     api: c.api,
+                    health: c.health.clone(),
                 })
             })
             .collect(),
@@ -1115,6 +1131,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         }),
         tracking: world.tracking.report(now),
         rotator: world.rotator.as_ref().and_then(|r| r.state(now)),
+        setup: world.setup.clone(),
     }
 }
 

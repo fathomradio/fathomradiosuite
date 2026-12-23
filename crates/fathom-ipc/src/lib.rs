@@ -21,6 +21,7 @@ pub mod decode;
 pub mod diag;
 pub mod event;
 pub mod frame;
+mod health;
 pub mod hub;
 pub mod link;
 pub mod tracking;
@@ -29,10 +30,12 @@ pub mod wsjtx;
 
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
-    ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, LeaseReport, StationReport,
+    ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, LeaseReport, SetupReport,
+    StationReport,
 };
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
+pub use health::HealthItem;
 pub use hub::{
     AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessageRequest,
     MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
@@ -409,6 +412,12 @@ pub enum SuiteEvent {
     DecoderState {
         /// The program and its state.
         state: DecoderState,
+    },
+    /// What an app says about its own records, on a change. The station shows
+    /// it on its panel and passes it to nobody. API 1.16.
+    AppHealth {
+        /// Everything it looks after. Empty takes back what it said before.
+        items: Vec<HealthItem>,
     },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is

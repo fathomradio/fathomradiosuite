@@ -64,6 +64,9 @@ pub struct Config {
     pub audio_input: Option<String>,
     /// Named playback device. `None` is the host default.
     pub audio_output: Option<String>,
+    /// What the operator calls this station, its antenna and its amplifier.
+    /// The panel shows it. Nothing acts on it.
+    pub setup: fathom_ipc::SetupReport,
     /// WSJT-X UDP listen address. `None` does not open a socket.
     ///
     /// Datagrams are published on the bus. They do not tune and they do not key.
@@ -120,6 +123,7 @@ impl Default for Config {
             open_audio: false,
             audio_input: None,
             audio_output: None,
+            setup: fathom_ipc::SetupReport::default(),
             wsjtx: None,
             clock: ClockConfig::None,
             panel: None,

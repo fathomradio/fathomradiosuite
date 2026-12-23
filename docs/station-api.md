@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.15`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.16`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -29,8 +29,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.13 | `voice_state` and `vox_arm`; see [Voice sending](#voice-sending) |
 | 1.14 | `uplink` in the tracking lease; see [Uplink](#uplink) |
 | 1.15 | An app can send its own `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
+| 1.16 | `app_health`, `health` for each client and `setup` in the diagnostics report; see [Station panel](#station-panel) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`.
 
 ## Event identity
 
@@ -377,6 +378,21 @@ The page shows the [diagnostics](#versions) report once a second: the radio and 
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 
 The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. Apart from the answers it takes `GET` and `HEAD` only, and it sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.
+
+From 1.16 an app may send `app_health` when its records change: contacts that wait to be sent (`uploads`), the log it shares with other computers (`shared_log`) and its `backup`. Each item has how many wait, how many need the operator, when it last worked and what is wrong. The panel shows them, and a backup older than a week stands out. The station passes them to no other app. An empty list takes back the last one.
+
+### Saved setups
+
+Options can be saved under a name, so a radio, its sound card and its antenna are typed once:
+
+```
+fathom-stationd setup save Shack --rigctld 127.0.0.1:4532 --audio-input "USB Audio" --antenna "40 m dipole" --panel
+fathom-stationd --setup Shack
+fathom-stationd setup list
+fathom-stationd setup remove Shack
+```
+
+A setup is checked before it is saved, and saving the same name replaces it. It never holds `--arm-tx`, so transmitting is allowed anew at each start. `--name`, `--antenna` and `--amplifier` are only shown on the panel; the station does not switch either one. Setups are in `setups.json` in the user's Fathom data folder, or in the file given with `--setups FILE`.
 
 ## Devices on your network
 

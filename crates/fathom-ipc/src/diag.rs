@@ -15,7 +15,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioMeta, RigSnapshot, RotatorState, SuitePeer, TrackingReport};
+use crate::{AudioMeta, HealthItem, RigSnapshot, RotatorState, SuitePeer, TrackingReport};
 
 /// Version of the station API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -53,9 +53,11 @@ impl ApiVersion {
     /// 1.14 adds the uplink to the tracking lease
     /// ([`TrackingRequest::uplink`](crate::TrackingRequest::uplink)).
     /// 1.15 lets an app send its own decodes and decoder state.
+    /// 1.16 adds [`SuiteEvent::AppHealth`](crate::SuiteEvent::AppHealth) and
+    /// the station's setup.
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 15,
+        minor: 16,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -125,6 +127,12 @@ impl ApiVersion {
     pub const VOICE: Self = Self {
         major: 1,
         minor: 13,
+    };
+
+    /// The first version that takes what an app says about its records.
+    pub const APP_HEALTH: Self = Self {
+        major: 1,
+        minor: 16,
     };
 
     /// `major.minor`.
@@ -199,6 +207,23 @@ pub struct ClientReport {
     pub version: String,
     /// The API it speaks.
     pub api: ApiVersion,
+    /// What it says about its own records. Empty before 1.16.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub health: Vec<HealthItem>,
+}
+
+/// What the operator says this station is made of. Only names, for people.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupReport {
+    /// The setup's name, when it was started from a saved one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The antenna.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub antenna: String,
+    /// The amplifier.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub amplifier: String,
 }
 
 /// What the station knows about itself.
@@ -242,6 +267,9 @@ pub struct StationReport {
     /// or it never answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotator: Option<RotatorState>,
+    /// The setup it was started with. Absent before 1.16 and when unnamed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<SetupReport>,
 }
 
 /// Where the station's clock reference comes from.
@@ -313,6 +341,19 @@ impl StationReport {
             .iter()
             .map(|c| ClientReport {
                 client: name_for(&c.client, Some(c.peer)),
+                // What is wrong can name a file or an account.
+                health: c
+                    .health
+                    .iter()
+                    .map(|item| HealthItem {
+                        problem: if item.problem.is_empty() {
+                            String::new()
+                        } else {
+                            "(redacted)".into()
+                        },
+                        ..item.clone()
+                    })
+                    .collect(),
                 ..c.clone()
             })
             .collect();
@@ -345,6 +386,7 @@ impl StationReport {
             lease,
             tracking,
             audio,
+            setup: None,
             ..self.clone()
         }
     }
@@ -382,12 +424,19 @@ mod tests {
                     peer: SuitePeer::FathomLogger,
                     version: "0.1.0".into(),
                     api: ApiVersion::ORIGINAL,
+                    health: vec![HealthItem {
+                        kind: "backup".into(),
+                        waiting: 3,
+                        problem: "/home/n0call/logs is full".into(),
+                        ..HealthItem::default()
+                    }],
                 },
                 ClientReport {
                     client: "shack-pc-modem-tx".into(),
                     peer: SuitePeer::FathomModem,
                     version: "0.2.0".into(),
                     api: ApiVersion::CURRENT,
+                    health: Vec::new(),
                 },
             ],
             audio: vec![AudioMeta {
@@ -415,6 +464,10 @@ mod tests {
                 ..TrackingReport::default()
             }),
             rotator: None,
+            setup: Some(SetupReport {
+                name: "n0call shack".into(),
+                ..SetupReport::default()
+            }),
         }
     }
 
@@ -426,7 +479,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.15");
+        assert_eq!(current.to_string(), "1.16");
     }
 
     #[test]

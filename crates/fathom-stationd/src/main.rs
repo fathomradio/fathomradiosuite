@@ -2,6 +2,8 @@
 
 //! `fathom-stationd` process. Passive receive, loopback only, managed rigctld off.
 
+mod setups;
+
 use std::env;
 use std::io::IsTerminal;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -19,12 +21,15 @@ fn main() -> ExitCode {
     if args.next_if(|a| a == "gateway-link").is_some() {
         return gateway_link(args.collect());
     }
+    if args.next_if(|a| a == "setup").is_some() {
+        return setup(args.collect());
+    }
     let action = if args.next_if(|a| a == "check-native").is_some() {
         check_native
     } else {
         run
     };
-    match parse(args) {
+    match expand(args.collect()).and_then(parse) {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(config)) => match action(config) {
             Ok(()) => ExitCode::SUCCESS,
@@ -36,6 +41,77 @@ fn main() -> ExitCode {
         Err(err) => {
             eprintln!("fathom-stationd: {err}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Put a saved setup's options where `--setup NAME` is. What follows wins.
+fn expand(args: Vec<String>) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut file = setups::default_file();
+    let mut found = false;
+    let mut index = 0;
+    // The file can be named before or after the setup.
+    if let Some(at) = args.iter().position(|a| a == "--setups") {
+        file = Some(value(&args, &mut { at }, "--setups")?.into());
+    }
+    while index < args.len() {
+        match args[index].as_str() {
+            "--setups" => index += 1,
+            "--setup" => {
+                let name = value(&args, &mut index, "--setup")?;
+                if std::mem::replace(&mut found, true) {
+                    return Err("choose one --setup".into());
+                }
+                let file = file.as_deref().ok_or("this user has no data folder")?;
+                out.extend(["--name".into(), name.trim().to_string()]);
+                out.extend(setups::options(file, &name)?);
+            }
+            other => out.push(other.into()),
+        }
+        index += 1;
+    }
+    Ok(out)
+}
+
+/// `fathom-stationd setup list|save|remove`.
+fn setup(mut args: Vec<String>) -> ExitCode {
+    const USAGE: &str = "usage: fathom-stationd setup list
+       fathom-stationd setup save NAME OPTIONS
+       fathom-stationd setup remove NAME
+Add --setups FILE after setup to keep them in another file.";
+    let mut file = setups::default_file();
+    if args.first().is_some_and(|a| a == "--setups") && args.len() > 1 {
+        file = Some(args.remove(1).into());
+        args.remove(0);
+    }
+    let Some(file) = file else {
+        eprintln!("fathom-stationd: this user has no data folder");
+        return ExitCode::from(1);
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = match args.as_slice() {
+        ["list"] => setups::list(&file).map(|text| print!("{text}")),
+        ["remove", name] => setups::remove(&file, name),
+        ["save", name, options @ ..] => {
+            let options: Vec<String> = options.iter().map(ToString::to_string).collect();
+            setups::save(&file, name, &options, |options| {
+                match parse(options.to_vec())? {
+                    Some(_) => Ok(()),
+                    None => Err("a setup holds only options that start the station".into()),
+                }
+            })
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("fathom-stationd: {err}");
+            ExitCode::from(1)
         }
     }
 }
@@ -252,6 +328,17 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
             }
             "--audio" => config.open_audio = true,
+            "--audio-input" => {
+                config.audio_input = Some(value(&args, &mut index, arg)?);
+                config.open_audio = true;
+            }
+            "--audio-output" => {
+                config.audio_output = Some(value(&args, &mut index, arg)?);
+                config.open_audio = true;
+            }
+            "--name" => config.setup.name = label(&args, &mut index, arg)?,
+            "--antenna" => config.setup.antenna = label(&args, &mut index, arg)?,
+            "--amplifier" => config.setup.amplifier = label(&args, &mut index, arg)?,
             "--wsjtx-udp" => {
                 config.wsjtx = Some(address_or(&args, &mut index, DEFAULT_UDP_PORT)?);
             }
@@ -348,6 +435,16 @@ fn set_clock(config: &mut Config, clock: ClockConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// A short name for people, shown on the panel.
+fn label(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
+    let text = value(args, index, flag)?;
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 60 || text.chars().any(char::is_control) {
+        return Err(format!("{flag} is 1 to 60 letters"));
+    }
+    Ok(text.into())
+}
+
 fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
     *index += 1;
     args.get(*index)
@@ -432,6 +529,16 @@ PTT is not sent, and the rigctl t command is not sent.
   --gateway-dir DIR    Where paired devices are kept
   gateway-link         First argument. Print the link to those controls
   --audio              Open the default capture and playback devices
+  --audio-input NAME   Open this capture device instead
+  --audio-output NAME  Open this playback device instead
+  --name NAME          What the panel calls this station
+  --antenna NAME       The antenna, shown on the panel. Nothing acts on it
+  --amplifier NAME     The amplifier, shown the same way
+  --setup NAME         Start with the options saved under this name. Options
+                       you add are used as well
+  --setups FILE        Keep the saved setups in this file
+  setup                First argument. list, save NAME OPTIONS or remove NAME.
+                       --arm-tx is never saved
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
                        Off unless this flag is set. Datagrams never key
   --help
@@ -456,6 +563,39 @@ mod tests {
         for port in [fathom_ipc::DEFAULT_PORT, fathom_stream::DEFAULT_PORT] {
             assert_ne!(fathom_stationd::DEFAULT_PANEL_PORT, port);
         }
+    }
+
+    #[test]
+    fn a_saved_setup_is_put_in_place_and_never_arms() {
+        let dir = std::env::temp_dir().join(format!("fathom-setup-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("s.json");
+        let words = |text: &str| {
+            text.split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        let check = |o: &[String]| parse(o.to_vec()).map(|_| ());
+        let shack = "--cat rigctld:127.0.0.1:4532 --antenna Dipole --audio-input USB";
+        setups::save(&file, "Shack", &words(shack), check).unwrap();
+        // One that would not start is not kept.
+        assert!(setups::save(&file, "Bad", &words("--gps"), check).is_err());
+        let run = |text: &str| {
+            let mut all = words(text);
+            all.extend(["--setups".into(), file.display().to_string()]);
+            parse(expand(all)?)?.ok_or_else(|| "help".to_string())
+        };
+        let config = run("--setup Shack --panel --amplifier None").unwrap();
+        assert_eq!(config.setup.name, "Shack");
+        assert_eq!(config.setup.antenna, "Dipole");
+        assert_eq!(config.setup.amplifier, "None");
+        assert_eq!(config.audio_input.as_deref(), Some("USB"));
+        assert!(config.passive_rx && config.open_audio && config.panel.is_some());
+        assert!(!run("--setup Shack --arm-tx").unwrap().passive_rx);
+        for bad in ["--setup Home", "--setup Shack --setup Shack", "--setup"] {
+            assert!(run(bad).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
