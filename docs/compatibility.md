@@ -4,11 +4,12 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Three foundation commits are in use. They all speak station API 1.9 or later, and later versions only add to it.
+Four foundation commits are in use. They all speak station API 1.9 or later, and later versions only add to it.
 
 | Commit | Apps |
 | --- | --- |
-| `5c1ebdc4fa337f2a274e3d9699f543f5481208cb` (API 1.10) | FathomLogger ([#98](https://github.com/fathomradio/fathomlogger/pull/98)), FathomDigital ([#56](https://github.com/fathomradio/fathomdigital/pull/56)), FathomSatellite ([#48](https://github.com/fathomradio/fathomsatellite/pull/48)) |
+| `58d5bfc1e5bac79640a2c394d117d78f543685c9` (API 1.11) | FathomLogger ([#134](https://github.com/fathomradio/fathomlogger/pull/134)) |
+| `5c1ebdc4fa337f2a274e3d9699f543f5481208cb` (API 1.10) | FathomDigital ([#56](https://github.com/fathomradio/fathomdigital/pull/56)), FathomSatellite ([#48](https://github.com/fathomradio/fathomsatellite/pull/48)) |
 | `5ce4b4a00a6e8ae6dd3b102e8a61f5c054eb158e` | FathomCW ([#195](https://github.com/fathomradio/fathomcw/pull/195)) |
 | `c4460b1ffde61109359b3e1cefef2ed514b0bd74` | FathomModem ([#67](https://github.com/fathomradio/fathommodem/pull/67)), FathomSDR ([#30](https://github.com/fathomradio/fathomsdr/pull/30)) |
 
@@ -106,6 +107,8 @@ Run on Linux x86_64 on 2026-12-22 at `c4460b1` with FathomLogger, FathomModem an
 Run on Linux x86_64 on 2026-12-22 at `89410b8` with FathomLogger `5dadc45`, FathomCW `4ce653d`, FathomModem `8b27aaa` and FathomDigital `2bac6df`. All sixteen scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 2 ms, and the radio was unkeyed 2.5 s after it answered again.
 
 Run on Linux x86_64 on 2026-12-22 at `279dad3` with FathomLogger `9dc191f`, FathomCW `4ce653d`, FathomModem `8b27aaa` and FathomDigital `2bac6df`. All sixteen scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 5 ms, and the radio was unkeyed 2.3 s after it answered again.
+
+Run on Linux x86_64 on 2026-12-23 at `58d5bfc` with FathomLogger `7913c9e`, FathomCW `ec4fcef`, FathomModem `8b7b43f` and FathomDigital `efe568d`. All sixteen scenarios passed. CW placed 3 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.3 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
