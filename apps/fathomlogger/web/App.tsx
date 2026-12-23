@@ -16,6 +16,7 @@ import { type Clip, clipLine, clipsOf, recordingFor, secondsSince } from "./voic
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
+import { isDataMode, lineMode, radioTarget, stillTuning, type Asked } from "./tuning.ts"
 import { PinnedContact } from "./PinnedContact.tsx"
 import { capturePhone } from "./phone.ts"
 import { LogFilesPanel } from "./LogFilesPanel.tsx"
@@ -927,7 +928,8 @@ export function App({ backend }: { backend: Backend }) {
     if (!dial) return
     setConfirmDupe(false)
     setFreqText(formatFrequency(dial.freqHz))
-    setLine((old) => (old.freqHz === dial.freqHz && old.mode === dial.mode ? old : { ...changeMode(old, dial.mode), freqHz: dial.freqHz }))
+    const mode = lineMode(dial, askedTune.current)
+    setLine((old) => (old.freqHz === dial.freqHz && old.mode === mode ? old : { ...changeMode(old, mode), freqHz: dial.freqHz }))
   }, [dialKey])
 
   useEffect(() => {
@@ -1003,6 +1005,8 @@ export function App({ backend }: { backend: Backend }) {
   const picked = spots[spotSel]
   const goes = picked ? destinationText(destinationOf(picked, bus, heldBack), picked) : ""
 
+  /** The spot the radio was last asked to tune to. */
+  const askedTune = useRef<Asked | null>(null)
   const qsyTo = async (spot: SpotRow, tuneOnly = false) => {
     if (capture) {
       setStatus("Release the held frequency or finish this entry before tuning")
@@ -1018,7 +1022,11 @@ export function App({ backend }: { backend: Backend }) {
       fillAt(spot, way.program)
       return
     }
-    const how = await backend.qsy(spot)
+    const target = radioTarget(spot)
+    const asked: Asked = { call: spot.call, mode: spot.mode, from: rigDial(bus)?.freqHz ?? null, to: target.freqHz, at: Date.now() }
+    const how = await backend.qsy(spot, target)
+    // Another program is told the spot's own frequency.
+    askedTune.current = how === "sent" ? asked : null
     setLine((old) => ({
       ...old,
       call: spot.call,
@@ -1184,6 +1192,15 @@ export function App({ backend }: { backend: Backend }) {
     backend.placeNames([next.reference]).then((names) => names[next.reference] && setParkSpot(next), () => {})
   }
   const submit = async () => {
+    if (stillTuning(askedTune.current, dial, Date.now())) {
+      setStatus(`The radio is still on its way to ${askedTune.current!.call}. Press Enter again when the frequency has changed`)
+      return
+    }
+    if (isDataMode(line.mode)) {
+      setStatus(`${line.mode} is the radio's setting. Enter the mode of the contact, such as FT8`)
+      document.querySelector<HTMLInputElement>("input[name=mode]")?.select()
+      return
+    }
     const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
     const result = await backend.log(reviewed, confirmDupe, contest)
     if (result.kind === "saved") {
@@ -1453,8 +1470,8 @@ export function App({ backend }: { backend: Backend }) {
             Mode
             <input
               name="mode"
-              readOnly={!!dial}
-              title={dial ? "From the radio" : undefined}
+              readOnly={!!dial && !isDataMode(dial.mode)}
+              title={!dial ? undefined : isDataMode(dial.mode) ? "The radio only says that it is in a data mode. Enter the contact's mode" : "From the radio"}
               aria-label="Mode"
               className={cn(FIELD, "w-20 uppercase")}
               value={line.mode}

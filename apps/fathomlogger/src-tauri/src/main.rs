@@ -62,6 +62,15 @@ impl Link {
     }
 }
 
+/// The dial and mode for the station's radio, which differ from the spot's for
+/// a decoded signal: that one is where the dial was plus its audio frequency.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Target {
+    freq_hz: u64,
+    mode: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Qsy {
@@ -686,6 +695,7 @@ fn qsy(
     freq_hz: u64,
     mode: Option<String>,
     call: String,
+    target: Target,
 ) -> Qsy {
     if !link.bus().can_qsy() {
         if holder.tune(freq_hz, mode.as_deref().unwrap_or_default(), &call) {
@@ -698,8 +708,8 @@ fn qsy(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .send(Request::Qsy {
-            freq_hz,
-            mode,
+            freq_hz: target.freq_hz,
+            mode: target.mode,
             call,
         });
     if sent.is_ok() {

@@ -858,7 +858,12 @@ impl Bus {
         self.decodes.insert(call.as_str().to_string(), row);
         let spot = Spot {
             source: SpotSource::Suite,
-            spotter: SuitePeer::WsjtX.as_str().into(),
+            // The program that read it, which need not be on this computer.
+            spotter: if decode.program.trim().is_empty() {
+                SuitePeer::WsjtX.as_str().into()
+            } else {
+                decode.program.trim().into()
+            },
             call,
             freq_hz: decode.freq_hz,
             mode: Some(decode.mode.trim())
@@ -1578,6 +1583,7 @@ mod tests {
             (row.grid.as_deref(), &row.needs[..]),
             (Some("FN31"), &["new grid".to_string()][..])
         );
+        assert_eq!(row.reporter, "one");
 
         // Free text has no row, and an old message sent again is not news.
         heard.call.clear();

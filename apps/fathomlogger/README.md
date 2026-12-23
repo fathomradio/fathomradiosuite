@@ -424,7 +424,9 @@ that program. It is off until you switch it on, and opens no port the program us
 
 Under the spot controls, a line says what `Ctrl+Enter` does with the picked spot:
 
-1. It tunes the station's radio.
+1. It tunes the station's radio. A decoded signal is found where the decoder's dial
+   was, and digital modes use the radio's data mode. Until the new frequency has
+   been read back, Enter saves nothing and says so.
 2. With none, it tunes the other program's radio, when you allowed that.
 3. With neither, it fills the call in at a decoder program on that band and mode, such
    as WSJT-X. That program sends nothing until you start it there. One that is set to

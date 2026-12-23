@@ -914,7 +914,8 @@ export interface Backend {
    * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
    * radio to tune, so the page copies the frequency into the entry line.
    */
-  qsy(spot: SpotRow): Promise<"sent" | "program" | "copied">
+  /** `target` is for the station's radio. Another program gets the spot as it is. */
+  qsy(spot: SpotRow, target: { freqHz: number; mode: string | null }): Promise<"sent" | "program" | "copied">
   /** Put a station into a decoder program. It sends nothing by itself. */
   fillDecoder(program: string, call: string, grid: string): Promise<void>
   /**
@@ -1166,7 +1167,7 @@ async function tauriBackend(): Promise<Backend> {
     askForCard: (call) => invoke("ask_for_card", { call }),
     placeNames: (references) => invoke("place_names", { references }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
-    qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
+    qsy: (spot, target) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call, target }),
     logFiles: () => invoke("log_files"),
     fetchLogbook: (service) => invoke("fetch_logbook", { service }),
     changeLogFile: (file, act) => invoke("change_log_file", { file, act }),

@@ -4,6 +4,7 @@
 import { type LatLon } from "@fathom/map/geo"
 import type { Show } from "./activations.ts"
 import { modeGroup, type RigView, type SpotRow } from "./bus.ts"
+import { radioTarget } from "./tuning.ts"
 import { reach, stateOf, type SortBy } from "./columns.ts"
 import { ignoreChoices, type Feed, type Ignore, type RosterRow, type Watch } from "./rules.ts"
 
@@ -69,9 +70,9 @@ export const withChoice = (all: Choices, perBand: boolean, band: string, change:
 })
 
 /** Whether the radio is on the spot's frequency. A reading that is old says nothing. */
-export function onRadio(spot: Pick<SpotRow, "freqHz" | "mode">, rig: RigView | null): boolean {
+export function onRadio(spot: Pick<SpotRow, "freqHz" | "mode" | "decode">, rig: RigView | null): boolean {
   if (!rig || rig.stale) return false
-  return Math.abs(rig.freqHz - spot.freqHz) <= (modeGroup(spot.mode) === "Phone" ? 1500 : 500)
+  return Math.abs(rig.freqHz - radioTarget(spot).freqHz) <= (modeGroup(spot.mode) === "Phone" ? 1500 : 500)
 }
 
 export type SpotAction = { label: string } & (
