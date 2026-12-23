@@ -122,10 +122,15 @@ struct ServeArgs {
     rtl_tcp: Option<String>,
     /// Copy a band from an I/Q stream on this computer, such as FathomSDR's:
     /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
-    /// around 7030 kHz (@7030/48 for 48 kHz). Repeat for more bands. All
+    /// around 7030 kHz (@7030/48 for 48 kHz). tci://ADDR:PORT/RECEIVER reads
+    /// a network radio that speaks TCI. Repeat for more bands. All
     /// their spots go to the one telnet port. Off by default.
     #[arg(long, value_name = "ADDR[@KHZ[/WIDTH]]")]
     iq_stream: Vec<String>,
+    /// Show the spots heard with a tci:// radio on that radio's own
+    /// display. Off by default.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    radio_spots: Option<bool>,
     /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
     #[arg(long)]
     center_hz: Option<u64>,
@@ -573,6 +578,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sample_rate,
                 rtl_tcp,
                 iq_stream,
+                radio_spots,
                 center_hz,
                 rtl_rate,
                 rtl_gain,
@@ -627,6 +633,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     sample_rate,
                     rtl_tcp,
                     iq_stream,
+                    radio_spots,
                     center_hz,
                     rtl_rate,
                     rtl_gain,
@@ -860,7 +867,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
         bands: if live_source(&args) == STREAM_SOURCE {
-            band_links(&args.iq_stream)
+            band_links(&args.iq_stream, args.radio_spots)
         } else {
             Vec::new()
         },
@@ -1242,6 +1249,7 @@ fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate, band: 
             )
         });
         band.status.lock().spots += judged.publish.len() as u64;
+        band.show(&judged.publish);
     }
     send_cluster(state, &judged.publish);
     if band.is_some_and(|band| !band.first) {

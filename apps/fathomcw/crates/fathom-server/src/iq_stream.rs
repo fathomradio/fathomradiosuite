@@ -1,14 +1,16 @@
 //! I/Q from another Fathom program on this computer, such as FathomSDR,
-//! over the foundation's receive streams.
+//! over the foundation's receive streams, or from a network radio.
 //!
 //! One listener can read several bands: each [`BandSpec`] names a stream
-//! and, optionally, the slice of it to copy. The protocol has no message
-//! that tunes or keys anything, so neither can this.
+//! and, optionally, the slice of it to copy. Nothing
+//! here can tune or key a radio.
 
+use std::fmt;
 use std::net::SocketAddr;
 
 use fathom_stream::{Block, Continuity, Step};
 
+use crate::radio_iq::{RadioAddr, SCHEME};
 use crate::rtl::IqDecimator;
 
 /// The widest passband one decoder takes, in samples a second.
@@ -20,10 +22,29 @@ const SLICE_KHZ: f64 = 24.0;
 /// Most bands one listener decodes.
 pub const MAX_BANDS: usize = 8;
 
+/// Where the I/Q of a band comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A program on this computer.
+    Stream(SocketAddr),
+    /// A radio that speaks TCI, written as `tci://ADDRESS` or
+    /// `tci://ADDRESS/RECEIVER`.
+    Radio(RadioAddr),
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stream(addr) => addr.fmt(f),
+            Self::Radio(radio) => radio.fmt(f),
+        }
+    }
+}
+
 /// One band to copy: `ADDRESS`, `ADDRESS@KHZ` or `ADDRESS@KHZ/WIDTH`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BandSpec {
-    pub addr: SocketAddr,
+    pub source: Source,
     /// Centre and width of a slice, in kHz. `None` copies the whole stream
     /// and follows its centre.
     pub slice_khz: Option<(f64, f64)>,
@@ -36,12 +57,17 @@ impl BandSpec {
             Some((addr, slice)) => (addr, Some(slice)),
             None => (text.trim(), None),
         };
-        let addr: SocketAddr = addr
-            .parse()
-            .map_err(|_| bad("use an address such as 127.0.0.1:7312"))?;
-        if !addr.ip().is_loopback() {
-            return Err(bad("streams are read from this computer only"));
-        }
+        let source = if let Some(radio) = addr.strip_prefix(SCHEME) {
+            Source::Radio(RadioAddr::parse(radio).map_err(bad)?)
+        } else {
+            let addr: SocketAddr = addr
+                .parse()
+                .map_err(|_| bad("use an address such as 127.0.0.1:7312"))?;
+            if !addr.ip().is_loopback() {
+                return Err(bad("streams are read from this computer only"));
+            }
+            Source::Stream(addr)
+        };
         let slice_khz = slice
             .map(|slice| {
                 let (center, width) = match slice.split_once('/') {
@@ -64,7 +90,7 @@ impl BandSpec {
                 }
             })
             .transpose()?;
-        Ok(Self { addr, slice_khz })
+        Ok(Self { source, slice_khz })
     }
 
     /// Parse every band, refusing too many or the same one twice.
@@ -271,9 +297,15 @@ mod tests {
             "127.0.0.1:7312@7030/12",
             "127.0.0.1:7312@7030/500",
             "127.0.0.1:7312@7030/x",
+            "tci://192.0.2.1:40001",
+            "tci://127.0.0.1",
+            "TCI:127.0.0.1:1",
         ] {
             assert!(BandSpec::parse(bad).is_err(), "{bad}");
         }
+        let radio = BandSpec::parse("tci://10.0.0.5:40001/1@7030/48").unwrap();
+        assert_eq!(radio.source.to_string(), "tci://10.0.0.5:40001/1");
+        assert_eq!(radio.slice_khz, Some((7_030.0, 48.0)));
         let twice = [
             "127.0.0.1:7312@7030".into(),
             "127.0.0.1:7312@7030/24".into(),

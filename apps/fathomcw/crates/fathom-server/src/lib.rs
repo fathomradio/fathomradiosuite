@@ -9,6 +9,7 @@ pub mod live;
 pub mod memory;
 pub mod paired;
 pub mod practice;
+pub mod radio_iq;
 pub mod recent;
 pub mod rtl;
 pub mod send;

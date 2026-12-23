@@ -265,6 +265,18 @@ In the config file, use `iq_stream = ["127.0.0.1:7312@7030"]`. If a source goes 
 
 Streams are read from this computer only. FathomCW says once what it wants to receive and then only listens: it cannot tune or key the other program's radio.
 
+A network radio or SDR program that speaks TCI gives its I/Q directly. Name it with `tci://`, its address, and after `/` the number of its receiver, which is 0 unless given:
+
+```bash
+fathom serve --iq-stream tci://192.168.1.20:40001 --radio-spots --browser --web web/dist
+fathom serve --iq-stream tci://127.0.0.1:40001/0@7030 --iq-stream tci://127.0.0.1:40001/1
+```
+
+- The radio must be on this computer or a private network, because TCI has no password. Turn TCI on in the radio's settings, where the port is shown too.
+- FathomCW asks for I/Q at 192 kHz and follows the receiver's centre. It leaves out what is received while the radio transmits.
+- `--radio-spots` (or `radio_spots = true`) shows confirmed spots on the radio's own display. It is off by default.
+- TCI can also tune and transmit. FathomCW sends only the I/Q sample rate, the start of the I/Q, and spots.
+
 ### Start at boot
 
 The listener can start at boot, even while the radio is still off.

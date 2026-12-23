@@ -33,6 +33,9 @@ pub struct FileConfig {
     /// Bands to copy from I/Q streams on this computer.
     #[serde(alias = "iq-stream")]
     pub iq_stream: Option<Vec<String>>,
+    /// Show spots on the TCI radio they were heard with.
+    #[serde(alias = "radio-spots")]
+    pub radio_spots: Option<bool>,
     #[serde(alias = "center-hz")]
     pub center_hz: Option<u64>,
     #[serde(alias = "rtl-rate")]
@@ -125,6 +128,7 @@ pub struct ServeOverrides {
     pub sample_rate: Option<u32>,
     pub rtl_tcp: Option<String>,
     pub iq_stream: Vec<String>,
+    pub radio_spots: Option<bool>,
     pub center_hz: Option<u64>,
     pub rtl_rate: Option<u32>,
     pub rtl_gain: Option<f32>,
@@ -187,6 +191,7 @@ pub struct ServeSettings {
     pub rtl_tcp: Option<String>,
     /// Bands to copy from I/Q streams on this computer. Empty by default.
     pub iq_stream: Vec<crate::iq_stream::BandSpec>,
+    pub radio_spots: bool,
     pub center_hz: u64,
     pub rtl_rate: u32,
     pub rtl_gain: Option<f32>,
@@ -244,6 +249,7 @@ impl ServeSettings {
             sample_rate: 8000,
             rtl_tcp: None,
             iq_stream: Vec::new(),
+            radio_spots: false,
             center_hz: 14_025_000,
             rtl_rate: 240_000,
             rtl_gain: None,
@@ -361,6 +367,10 @@ pub fn resolve(
         } else {
             &cli.iq_stream
         })?,
+        radio_spots: cli
+            .radio_spots
+            .or(file.radio_spots)
+            .unwrap_or(base.radio_spots),
         center_hz: cli.center_hz.or(file.center_hz).unwrap_or(base.center_hz),
         rtl_rate: cli.rtl_rate.or(file.rtl_rate).unwrap_or(base.rtl_rate),
         rtl_gain: cli.rtl_gain.or(file.rtl_gain),

@@ -65,6 +65,9 @@ audio = true
 
 # I/Q streams on this computer, such as FathomSDR's. One entry for each band.
 # iq_stream = ["127.0.0.1:7312@7030", "127.0.0.1:7312@10110"]
+# A network radio that speaks TCI, and spots on its own display.
+# iq_stream = ["tci://192.168.1.20:40001"]
+# radio_spots = true
 
 # CW sent from the page of a device you allowed. Needs `pair` above and
 # fathom-stationd on this computer with transmit allowed.

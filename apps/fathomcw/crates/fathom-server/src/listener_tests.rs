@@ -294,7 +294,10 @@ fn test_state_with(
         last_sample_ms: AtomicU64::new(0),
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
-        bands: band_links(&fathom_server::iq_stream::BandSpec::parse_all(bands).unwrap()),
+        bands: band_links(
+            &fathom_server::iq_stream::BandSpec::parse_all(bands).unwrap(),
+            true,
+        ),
         bands_sent: Mutex::new(SentSpots::default()),
         bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
@@ -1211,4 +1214,129 @@ fn a_stream_listener_names_its_source() {
     };
     assert!(config::resolve(&flags, &file, None).is_err());
     assert!(ServeSettings::defaults().iq_stream.is_empty());
+}
+
+/// A made-up TCI radio on 7035 kHz. It keeps every command it is told.
+fn tci_radio(
+    listener: std::net::TcpListener,
+    told: &Mutex<Vec<String>>,
+    play: impl FnOnce(&mut dyn FnMut(tungstenite::Message)),
+) {
+    let (stream, _) = listener.accept().unwrap();
+    drop(listener);
+    let mut socket = tungstenite::accept(stream).unwrap();
+    for text in [
+        "VFO_LIMITS:10000,30000000;",
+        "device:TEST RADIO;",
+        "protocol:Test,2.1;DDS:0,14030000;dds:1,7035000;TRX:1,false;",
+        "ready;",
+    ] {
+        socket.send(tungstenite::Message::text(text)).unwrap();
+    }
+    let read = |socket: &mut tungstenite::WebSocket<std::net::TcpStream>| match socket.read() {
+        Ok(tungstenite::Message::Text(text)) => told.lock().push(text.to_string()),
+        Ok(_) | Err(tungstenite::Error::Io(_)) => {}
+        Err(err) => panic!("{err}"),
+    };
+    while told.lock().len() < 2 {
+        read(&mut socket);
+    }
+    let wait = Some(Duration::from_millis(1));
+    socket.get_ref().set_read_timeout(wait).unwrap();
+    let mut sent = 0;
+    play(&mut |message| {
+        socket.send(message).unwrap();
+        sent += 1;
+        // A wait takes some milliseconds, however short it is asked for.
+        if sent % 16 == 0 {
+            read(&mut socket);
+        }
+    });
+}
+
+/// One block of I/Q as TCI has it.
+fn tci_block(receiver: u32, kind: u32, i: &[f32], q: &[f32]) -> tungstenite::Message {
+    let mut bytes = Vec::new();
+    for word in [receiver, 48_000, 3, 0, 0, 2 * i.len() as u32, kind, 2] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.resize(64, 0);
+    for (i, q) in i.iter().zip(q) {
+        bytes.extend(i.to_le_bytes());
+        bytes.extend(q.to_le_bytes());
+    }
+    tungstenite::Message::binary(bytes)
+}
+
+/// A network radio is copied, its retune followed, its own transmissions left
+/// out and its display given the spots. It is told nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tci_radio_is_copied_and_never_tuned_or_keyed() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut state = test_state_with(false, None, &[format!("tci://{addr}/1")]);
+    Arc::get_mut(&mut state).unwrap().confirm = confirm_config(2, 1, 600, 0.2);
+    let told = Mutex::new(Vec::new());
+    let station = |call: &str, offset_hz: f32| {
+        let text = format!("CQ TEST {call} {call} TEST ").repeat(4);
+        let mut station = Station::new(text.trim(), offset_hz, 28.0, 15.0);
+        station.seed = 4;
+        fathom_core::render_iq(&[station], 48_000, 24.0, 0.02, 3)
+    };
+    let (first, second) = (station("K1ABC", -4_000.0), station("W1AMXY", 5_000.0));
+    let play =
+        |out: &mut dyn FnMut(tungstenite::Message), (i, q): &(Vec<f32>, Vec<f32>), blocks| {
+            for (i, q) in i.chunks(1_024).zip(q.chunks(1_024)).take(blocks) {
+                // Another receiver and the audio of this one are not its I/Q.
+                out(tci_block(0, 0, i, q));
+                out(tci_block(1, 1, i, q));
+                out(tci_block(1, 0, i, q));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+    spawn_streams(&state);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            tci_radio(listener, &told, |out| {
+                play(out, &first, usize::MAX);
+                // The operator answers. This is not a station to spot.
+                out(tungstenite::Message::text("TRX:1,true;"));
+                play(out, &second, 400);
+                out(tungstenite::Message::text("TRX:1,false;"));
+                out(tungstenite::Message::text("DDS:1,7050000;"));
+                play(out, &second, usize::MAX);
+                let quiet = vec![0.0; 1_024];
+                for _ in 0..200 {
+                    out(tci_block(1, 0, &quiet, &quiet));
+                    std::thread::sleep(Duration::from_millis(20));
+                    if told.lock().iter().any(|text| text.contains("W1AMXY")) {
+                        break;
+                    }
+                }
+            });
+        });
+    });
+    let told = told.into_inner();
+    assert_eq!(told[..2], ["IQ_SAMPLERATE:192000;", "IQ_START:1;"]);
+    let spots: Vec<(&str, f64)> = told[2..]
+        .iter()
+        .map(|text| {
+            let args: Vec<&str> = text.strip_prefix("SPOT:").unwrap().split(',').collect();
+            assert_eq!(args[1], "CW");
+            (args[0], args[2].parse::<f64>().unwrap() / 1000.0)
+        })
+        .collect();
+    // Nothing from 7040 kHz, where the radio itself transmitted.
+    for want in [("K1ABC", 7_031.0), ("W1AMXY", 7_055.0)] {
+        assert!(spots.contains(&want), "{told:?}");
+    }
+    assert!(
+        spots
+            .iter()
+            .all(|(_, khz)| [7_031.0, 7_055.0].contains(khz)),
+        "{told:?}"
+    );
+    let health = bands_value(&state);
+    assert_eq!(health[0]["address"], format!("tci://{addr}/1"));
+    assert_eq!(health[0]["centerKhz"], 7_050.0);
 }

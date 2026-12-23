@@ -1,6 +1,8 @@
 use super::*;
-use fathom_server::iq_stream::{Band, BandSpec, Heard as Cut};
-use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
+use fathom_server::iq_stream::{Band, BandSpec, Heard as Cut, Source};
+use fathom_server::radio_iq::{RadioClient, Shown};
+use fathom_stream::{Block, Event, Payload, StreamClient, StreamRequest};
+use std::collections::VecDeque;
 
 /// The source name shown while bands are read from I/Q streams.
 pub(super) const STREAM_SOURCE: &str = "I/Q stream";
@@ -14,6 +16,74 @@ pub(super) struct BandLink {
     /// bands is not two copies.
     pub ledger: Mutex<CopyLedger>,
     pub status: Mutex<BandStatus>,
+    /// Spots for the radio's own display, when the operator asked for them.
+    pub to_radio: Option<Mutex<VecDeque<Shown>>>,
+}
+
+/// Most spots that wait for a radio. The oldest go first.
+const MAX_TO_RADIO: usize = 200;
+
+impl BandLink {
+    /// Show these on the radio they were heard with.
+    pub fn show(&self, spots: &[Spot]) {
+        if let Some(waiting) = &self.to_radio {
+            let mut waiting = waiting.lock();
+            waiting.extend(spots.iter().map(|spot| Shown {
+                call: spot.callsign.clone(),
+                khz: spot.frequency_khz,
+                wpm: spot.wpm,
+            }));
+            let extra = waiting.len().saturating_sub(MAX_TO_RADIO);
+            waiting.drain(..extra);
+        }
+    }
+}
+
+/// An open connection, whatever is at the other end.
+enum Reader {
+    Stream(StreamClient),
+    Radio(Box<RadioClient>),
+}
+
+impl Reader {
+    fn open(source: &Source) -> Result<Self, String> {
+        match source {
+            Source::Stream(addr) => {
+                let request = StreamRequest::new("FathomCW", Payload::Iq);
+                StreamClient::connect(*addr, &request, Duration::from_secs(2))
+                    .map(Self::Stream)
+                    .map_err(|err| err.to_string())
+            }
+            Source::Radio(radio) => RadioClient::connect(radio).map(Box::new).map(Self::Radio),
+        }
+    }
+
+    fn sample_rate(&self) -> u32 {
+        match self {
+            Self::Stream(client) => client.agreement().sample_rate,
+            Self::Radio(client) => client.sample_rate(),
+        }
+    }
+
+    /// The next block, or why there are no more.
+    fn next(&mut self, band: &BandLink) -> Result<Block, String> {
+        let client = match self {
+            Self::Stream(client) => client,
+            Self::Radio(client) => {
+                return client.next_block(&mut |_| band.to_radio.as_ref()?.lock().pop_front());
+            }
+        };
+        loop {
+            match client.next_event() {
+                Ok(Some(Event::Block(block))) => return Ok(block),
+                // The blocks after a gap say how much is missing.
+                Ok(Some(Event::Gap { .. })) => {}
+                Ok(Some(Event::Ended(reason))) => return Err(reason),
+                Ok(None) => return Err("the source closed the stream".to_owned()),
+                Err(err) => return Err(err.to_string()),
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -28,7 +98,8 @@ pub(super) struct BandStatus {
     pub spots: u64,
 }
 
-pub(super) fn band_links(specs: &[BandSpec]) -> Vec<Arc<BandLink>> {
+/// `radio_spots` shows what a radio's bands hear on that radio.
+pub(super) fn band_links(specs: &[BandSpec], radio_spots: bool) -> Vec<Arc<BandLink>> {
     specs
         .iter()
         .enumerate()
@@ -41,6 +112,8 @@ pub(super) fn band_links(specs: &[BandSpec]) -> Vec<Arc<BandLink>> {
                     state: "reconnecting",
                     ..BandStatus::default()
                 }),
+                to_radio: (radio_spots && matches!(spec.source, Source::Radio(_)))
+                    .then(Mutex::default),
             })
         })
         .collect()
@@ -58,7 +131,7 @@ pub(super) fn spawn_streams(state: &Arc<AppState>) {
                 }
                 eprintln!(
                     "I/Q stream {}: {error}; retrying in {}s",
-                    band.spec.addr,
+                    band.spec.source,
                     delay.as_secs()
                 );
                 set_band(&state, &band, "reconnecting", Some(error));
@@ -71,21 +144,23 @@ pub(super) fn spawn_streams(state: &Arc<AppState>) {
 
 /// Read one connection until it ends. Returns why, and whether any I/Q came.
 fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
-    let request = StreamRequest::new("FathomCW", Payload::Iq);
-    let mut client = match StreamClient::connect(band.spec.addr, &request, Duration::from_secs(2)) {
+    let mut client = match Reader::open(&band.spec.source) {
         Ok(client) => client,
-        Err(err) => return (err.to_string(), false),
+        Err(err) => return (err, false),
     };
-    let mut cut = match Band::new(&band.spec, client.agreement().sample_rate) {
+    let input_rate = client.sample_rate();
+    let mut cut = match Band::new(&band.spec, input_rate) {
         Ok(cut) => cut,
         Err(err) => return (err, false),
     };
     let rate = cut.rate();
     println!(
         "I/Q stream {} at {} Hz, copying {rate} Hz",
-        band.spec.addr,
-        client.agreement().sample_rate
+        band.spec.source, input_rate
     );
+    if let Reader::Radio(radio) = &client {
+        println!("I/Q comes from {}", radio.device());
+    }
     // Every block says where it was heard, so nothing around a retune is in
     // doubt and none of it is skipped.
     let queue = Arc::new(live_queue(state, rate, true).with_settle_sec(0.0));
@@ -116,16 +191,12 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
             }
         });
         let error = loop {
-            match client.next_event() {
-                Ok(Some(Event::Block(block))) => {
+            match client.next(band) {
+                Ok(block) => {
                     streamed = true;
                     hear(state, band, &queue, cut.push(&block));
                 }
-                // The blocks after a gap say how much is missing.
-                Ok(Some(Event::Gap { .. })) => {}
-                Ok(Some(Event::Ended(reason))) => break reason,
-                Ok(None) => break "the source closed the stream".to_owned(),
-                Err(err) => break err.to_string(),
+                Err(why) => break why,
             }
         };
         queue.close();
@@ -242,7 +313,7 @@ pub(super) fn bands_value(state: &AppState) -> Value {
             let status = band.status.lock();
             let quiet = now.saturating_sub(status.last_block_ms) >= STALL_MS;
             json!({
-                "address": band.spec.addr.to_string(),
+                "address": band.spec.source.to_string(),
                 "sliceKhz": band.spec.slice_khz.map(|(center, _)| center),
                 "state": if status.state == "running" && quiet { "stalled" } else { status.state },
                 "error": status.error,
