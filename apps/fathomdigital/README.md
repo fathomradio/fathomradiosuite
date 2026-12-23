@@ -118,6 +118,25 @@ cargo run -p fathomdigital-cli -- listen --find psk
 
 A signal needs a few seconds of text before it is believed, and its first words are kept. A much stronger signal close by can cost a weak one its first word. To read just one of them, give its mode and carrier to `--mode` and `--center`.
 
+### NAVTEX and SITOR-B
+
+`decode` and `listen` take `--mode navtex` and `--mode sitor-b`. Both are written from ITU-R Recommendations M.476-5, M.540-2 and M.625-4. These are safety broadcasts, so FathomDigital only receives them. No command and no part of the window sends them.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode navtex --messages navtex-log
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/sitor-b.wav --mode navtex
+```
+
+```text
+XA07 | station X | subject A (navigational warning) | number 07 | complete
+TEST MESSAGE. LIGHT BUOY 4 UNLIT IN 41-30.5N 072-10.0W.
+NO REAL WARNING.
+```
+
+Use upper sideband with the dial 1.7 kHz below the station, for example 516.3 kHz for 518 kHz. `--center` changes the audio place, and `--reverse` is for lower sideband. A lost character is printed as `*`. A message whose start or end was missed is shown and marked `incomplete`. A message is marked `repeat`, and its text left out, only when a clean copy that says the same came in the last 72 hours. Number 00 is always shown. `--messages FOLDER` keeps each message in a file of its own, in a folder that exists. In the desktop window, choose NAVTEX or SITOR-B under **Mode**.
+
+**Do not rely on this for safety at sea.** It is not an approved receiver.
+
 ### FT8 and FT4
 
 `decode`, `listen` and `encode` take `--mode ft8` and `--mode ft4`. Both are written from the authors' article in QEX, July/August 2020, and the tables they placed in the public domain.

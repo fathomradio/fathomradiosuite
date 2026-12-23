@@ -5,11 +5,13 @@ use std::io::Write;
 
 use crate::ft::{FtOptions, FtReader};
 use crate::listen::Listener;
+use crate::navtex::{self, NavtexReader};
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
+use fathomdigital_modes::sitor::SitorDecoder;
 use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
 
 pub const USAGE: &str = "\
@@ -21,7 +23,9 @@ usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
 pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
-              --mode ft8|ft4 [--depth fast|normal|deep], and [--center 1525] for encode\n";
+              --mode ft8|ft4 [--depth fast|normal|deep], and [--center 1525] for encode
+              --mode sitor-b [--center 1700] [--reverse], to receive only
+              --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -102,6 +106,7 @@ pub(crate) enum Reader {
     Find(Finder, Signals),
     /// The messages of whole periods.
     Ft(FtReader),
+    Navtex(Box<NavtexReader>),
 }
 
 /// What `--find` looks for.
@@ -201,6 +206,14 @@ impl Reader {
         if let Some((options, rest)) = FtOptions::take(args)? {
             return Ok((Self::Ft(FtReader::new(options, live)), rest));
         }
+        if let Some((options, rest)) = navtex::Options::take(args)? {
+            let reader = if options.navtex {
+                Self::Navtex(Box::new(NavtexReader::new(options, live)))
+            } else {
+                Self::One(Box::new(SitorDecoder::new(options.config)))
+            };
+            return Ok((reader, rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -241,6 +254,7 @@ impl Listener for Reader {
             }
             Self::Find(finder, signals) => signals.print(finder.push(samples, rate)?, out),
             Self::Ft(reader) => reader.push(samples, rate, out),
+            Self::Navtex(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -252,6 +266,7 @@ impl Listener for Reader {
             }
             Self::Find(finder, signals) => signals.print(finder.reset(), out),
             Self::Ft(reader) => reader.reset(out),
+            Self::Navtex(reader) => reader.reset(out),
         }
     }
 
@@ -263,6 +278,7 @@ impl Listener for Reader {
                 signals.flush(out)
             }
             Self::Ft(reader) => reader.finish(out),
+            Self::Navtex(reader) => reader.finish(out),
         }
     }
 }

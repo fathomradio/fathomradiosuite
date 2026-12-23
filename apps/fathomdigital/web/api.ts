@@ -9,6 +9,7 @@ export type Reading =
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
   | { kind: "periods"; mode: string; depth: Depth }
+  | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
 export type Depth = "fast" | "normal" | "deep"
 
@@ -26,6 +27,8 @@ export type Heard =
   | { type: "lost"; id: number }
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
   | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean }
+  /** The same `message` comes again when there is more of it. */
+  | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "ended"; why: string | null }

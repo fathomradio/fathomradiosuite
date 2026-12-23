@@ -2,7 +2,7 @@
 //!
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
-//! [`ft`], [`psk`], [`rtty`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
+//! [`ft`], [`psk`], [`rtty`], [`sitor`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
@@ -15,12 +15,14 @@
 mod catalog;
 pub mod ft;
 mod ita2;
+pub mod navtex;
 pub mod packet;
 mod probe;
 pub mod psk;
 pub mod psk_find;
 pub mod rtty;
 pub mod rtty_find;
+pub mod sitor;
 mod varicode;
 
 pub use catalog::{

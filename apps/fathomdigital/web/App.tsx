@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, isLocal, isOne, isPeriods, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -129,7 +129,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, ready, settings.mail, settings.tnc, settings.mailCall])
 
   const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
-  const one = isOne(settings.mode)
+  // One signal at a chosen place, whether or not it can be answered.
+  const one = isOne(settings.mode) || isBroadcast(settings.mode)
   const periods = isPeriods(settings.mode)
   const here = decodes.signals[0]
   const width = PERIOD[settings.mode]?.widthHz
@@ -173,7 +174,7 @@ export function App({ backend }: { backend: Backend }) {
       <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
         <h1 className="font-semibold">Fathom Digital</h1>
         {backend.preview && <span className="rounded-md border border-line px-2 text-xs text-muted">Preview</span>}
-        <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => change({ mode: e.target.value })}>
+        <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => change(modeChange(e.target.value))}>
           {MODES.map((f) => (
             <optgroup key={f.label} label={f.label}>
               {f.modes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -319,7 +320,7 @@ const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr] gap-x-2 border-l-2 bord
 
 function DecodeRow({ row, first, signal, marked, onHover, onPick, onAnswer }: { row: Row; /** The first of its period. */ first: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
-  const cq = isCq(row.text) && row.kind !== "sent"
+  const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
   if (isPeriods(row.mode)) {
     const out = row.kind === "sent"
     return (
@@ -348,7 +349,8 @@ function DecodeRow({ row, first, signal, marked, onHover, onPick, onAnswer }: { 
         <span>{utcTime(row.atMs)}</span>
         {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
-        <span>{row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode}</span>
+        <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>
+        {row.title && !row.open && <button type="button" className="ml-auto shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(rowLine(row)).catch(() => {})}>Copy</button>}
         {signal && row.hz !== null && <button type="button" className="ml-auto font-sans hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>}
       </span>
       <span className={cn("break-words whitespace-pre-wrap select-text", cq && "font-medium text-amber")}>{row.text}</span>
@@ -430,7 +432,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       </fieldset>
       <label className="flex items-center gap-2 border-t border-line pt-4 text-sm">
         <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
-        Reversed signal (one RTTY or QPSK signal)
+        Reversed signal (one RTTY, QPSK, NAVTEX or SITOR-B signal)
       </label>
       <label className={row}>FT8 and FT4 search
         <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>

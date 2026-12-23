@@ -15,13 +15,15 @@ use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, Sampl
 use fathomdigital_dsp::{power_db, Spectrum};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
+use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::{self, describe};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use fathomdigital_modes::psk_find::PskFinder;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
-use fathomdigital_modes::{ft_mode, packet_speed, psk_config, rtty_speed};
+use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
+use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_speed};
 use serde::{Deserialize, Serialize};
 
 use crate::periods::PeriodReader;
@@ -75,6 +77,14 @@ pub enum Reading {
         mode: String,
         /// `fast`, `normal` or `deep`.
         depth: String,
+    },
+    /// The messages of `navtex`, or the text of `sitor-b`. These are safety
+    /// broadcasts, so there is no way to send them.
+    Broadcast {
+        mode: String,
+        center_hz: Option<f64>,
+        #[serde(default)]
+        reverse: bool,
     },
 }
 
@@ -148,6 +158,19 @@ pub enum Heard {
         /// The period was not read, because this computer is too slow.
         left_out: bool,
     },
+    /// A NAVTEX message, again each time there is more of it.
+    Navtex {
+        /// The same for all of one message.
+        message: u32,
+        /// Station, subject, number, and what is wrong with it.
+        title: String,
+        text: String,
+        /// `receiving`, `complete` or `incomplete`.
+        state: &'static str,
+        /// A clean copy of the same came before.
+        repeat: bool,
+        started_ms: i64,
+    },
     /// Audio went missing.
     Gap {
         samples: u64,
@@ -171,6 +194,7 @@ enum Reader {
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver),
     Periods(FtMode, PeriodReader),
+    Navtex(Box<NavtexReceiver>),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -211,7 +235,7 @@ impl Ear {
         let mut first = Vec::new();
         let reader = reader(reading, &mut first)?;
         self.reset();
-        if matches!(self.reader, Reader::One(_)) {
+        if matches!(self.reader, Reader::One(_) | Reader::Navtex(_)) {
             self.out.push(Heard::Lost { id: 0 });
         }
         let marked = std::mem::take(&mut self.marked);
@@ -267,6 +291,11 @@ impl Ear {
                     });
                 }
             }
+            Reader::Navtex(navtex) => {
+                let mut messages = Vec::new();
+                navtex.push(samples, rate, at_ms, &mut messages)?;
+                out.extend(messages.into_iter().map(navtex_message));
+            }
             Reader::Periods(mode, periods) => {
                 periods.push(samples, rate, at_ms);
                 for read in periods.take() {
@@ -314,6 +343,11 @@ impl Ear {
             Reader::One(decoder) => decoder.reset(),
             Reader::Packet(audio, _) => audio.reset(),
             Reader::Periods(_, periods) => periods.reset(),
+            Reader::Navtex(navtex) => {
+                let mut messages = Vec::new();
+                navtex.reset(at_ms, &mut messages);
+                out.extend(messages.into_iter().map(navtex_message));
+            }
         }
         self.spectrum = None;
     }
@@ -434,6 +468,25 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
             Reader::Periods(ft, PeriodReader::new(ft, depth, true))
         }
+        Reading::Broadcast {
+            mode,
+            center_hz,
+            reverse,
+        } => {
+            let mut config = SitorConfig::default();
+            config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+            config.reverse = *reverse;
+            if !(200.0..=3_800.0).contains(&config.centre_hz) {
+                return Err("choose a place between 200 and 3800 Hz".into());
+            }
+            let reader = match mode.as_str() {
+                "navtex" => Reader::Navtex(Box::new(NavtexReceiver::new(config))),
+                "sitor-b" => Reader::One(Box::new(SitorDecoder::new(config))),
+                _ => return Err(format!("{mode} is not a broadcast mode")),
+            };
+            out.push(broadcast(mode, &config));
+            reader
+        }
         Reading::One {
             mode,
             center_hz,
@@ -453,6 +506,32 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             })
         }
     })
+}
+
+fn broadcast(mode: &str, config: &SitorConfig) -> Heard {
+    Heard::Signal {
+        id: 0,
+        mode: mode.into(),
+        center_hz: config.centre_hz,
+        width_hz: SitorConfig::WIDTH_HZ,
+        snr_db: None,
+        reversed: config.reverse,
+    }
+}
+
+fn navtex_message(message: navtex::Message) -> Heard {
+    Heard::Navtex {
+        message: message.id,
+        title: message.title(),
+        state: match message.state {
+            navtex::State::Receiving => "receiving",
+            navtex::State::Complete => "complete",
+            navtex::State::Incomplete => "incomplete",
+        },
+        repeat: message.repeat,
+        started_ms: message.started_ms,
+        text: message.text,
+    }
 }
 
 /// A keyboard mode and where its signal is.
@@ -556,6 +635,11 @@ impl Receiver {
                 Source::Test => run.test(&mut ear, &mut sink),
             };
             let why = result.err().filter(|_| !run.stopped());
+            // A message that was coming in is over.
+            if matches!(ear.reader, Reader::Navtex(_)) {
+                ear.reset();
+                ear.take().into_iter().for_each(&mut sink);
+            }
             sink(Heard::Ended { why });
         });
         Ok(Self {
@@ -713,6 +797,8 @@ impl Run {
         let (started, mut played) = (Instant::now(), Duration::ZERO);
         let step = Duration::from_millis(50);
         let count = rate.hz() as usize / 20;
+        let broadcast = test_broadcast(rate).map_err(|e| e.to_string())?;
+        let mut broadcast = broadcast.chunks_exact(count).cycle();
         let mut periods: Option<(FtMode, Vec<f32>)> = None;
         for block in samples.chunks_exact(count).cycle() {
             if self.stopped() {
@@ -737,6 +823,9 @@ impl Run {
                     .map(|n| audio[n.rem_euclid(audio.len() as i64) as usize])
                     .collect();
                 self.hear(ear, &block, rate, sink)?;
+            } else if matches!(ear.reader, Reader::Navtex(_)) {
+                let block = broadcast.next().unwrap_or(block);
+                self.hear(ear, block, rate, sink)?;
             } else {
                 self.hear(ear, block, rate, sink)?;
             }
@@ -788,6 +877,20 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
+}
+
+/// A made-up NAVTEX message with a pause after it, in noise.
+fn test_broadcast(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let text = "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n";
+    let mut pcm = Vec::new();
+    open_encoder("navtex")?.encode(text, rate, &mut pcm)?;
+    pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.1 * *sample + 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
 }
 
 /// Two periods of a made-up contact and other calls, in noise.
@@ -934,6 +1037,59 @@ mod tests {
         assert!(Ear::new(&at("ft8", 1_000.0)).is_err());
         assert!(Ear::new(&at("psk31", 20_000.0)).is_err());
         assert!(Ear::new(&at("psk31", f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn broadcasts_are_read_and_cannot_be_sent() {
+        let rate = SampleRate::HZ_12K;
+        let audio = test_broadcast(rate).unwrap();
+        let reading = |mode: &str| Reading::Broadcast {
+            mode: mode.into(),
+            center_hz: None,
+            reverse: false,
+        };
+        let mut ear = Ear::new(&reading("navtex")).unwrap();
+        let mut whole = Vec::new();
+        for _ in 0..2 {
+            for block in audio.chunks(600) {
+                ear.push(block, rate).unwrap();
+                for heard in ear.take() {
+                    if let Heard::Navtex {
+                        title,
+                        text,
+                        state: "complete",
+                        repeat,
+                        message,
+                        ..
+                    } = heard
+                    {
+                        assert!(title.starts_with("XA07 | station X"), "{title}");
+                        assert!(text.ends_with("BUOY 4 UNLIT."), "{text}");
+                        whole.push((message, repeat));
+                    }
+                }
+            }
+        }
+        assert_eq!(whole.iter().map(|w| w.1).collect::<Vec<_>>(), [false, true]);
+        assert!(whole[0].0 < whole[1].0);
+
+        let mut ear = Ear::new(&reading("sitor-b")).unwrap();
+        ear.push(&audio, rate).unwrap();
+        let text: String = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert!(text.starts_with("ZCZC XA07"), "{text}");
+        assert!(Ear::new(&reading("psk31")).is_err());
+
+        // What the composer sends with.
+        for mode in ["navtex", "sitor-b"] {
+            assert!(Keyboard::new(mode, None, None, false).is_err());
+        }
     }
 
     #[test]

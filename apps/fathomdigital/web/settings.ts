@@ -52,6 +52,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   },
   { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }] },
+  { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
 ]
 
 export const DEPTHS: { id: Depth; name: string }[] = [
@@ -116,6 +117,12 @@ export function sourceOf(s: Settings): Source {
 
 export const isOne = (mode: string) => MODES[1]!.modes.some((m) => m.id === mode)
 
+/** Received only. Nothing here can send them. */
+export const isBroadcast = (mode: string) => MODES[4]!.modes.some((m) => m.id === mode)
+
+/** What changes with the mode: broadcasts have a usual place. */
+export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : { mode })
+
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
 /** How long a period takes, and how wide a signal is. */
@@ -127,12 +134,14 @@ export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs 
 export function readingOf(s: Settings): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
   if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth }
+  if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
 
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
+  if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"

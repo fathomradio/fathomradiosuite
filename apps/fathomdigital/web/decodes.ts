@@ -20,6 +20,9 @@ export type Row = {
   octets?: number[]
   /** How much later than usual a message of a period started, in seconds. */
   dtS?: number
+  /** A NAVTEX message, and what is known about it. */
+  message?: number
+  title?: string
 }
 
 /** The last period that was read. */
@@ -67,6 +70,8 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
         signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "packet", text: heard.text,
         kind: heard.duplicate ? "repeat" : "packet", open: false, octets: heard.octets,
       })
+    case "navtex":
+      return messageOf(state, heard)
     case "gap":
       return note({ ...state, rows: close(state.rows) }, now, `${heard.samples} samples of audio lost`)
     case "retuned":
@@ -76,6 +81,17 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
     default:
       return state
   }
+}
+
+/** Puts a message in, or the longer copy in its place. */
+function messageOf(state: Decodes, heard: Extract<Heard, { type: "navtex" }>): Decodes {
+  const row: Omit<Row, "key"> = {
+    signal: 0, atMs: heard.started_ms, hz: null, snrDb: null, mode: "navtex", text: heard.text, message: heard.message, title: heard.title,
+    kind: heard.repeat ? "repeat" : "text", open: heard.state === "receiving",
+  }
+  // Numbers start over with the receiver, and times do not.
+  const at = state.rows.findLastIndex((r) => r.message === heard.message && r.atMs === heard.started_ms)
+  return at < 0 ? add(state, row) : { ...state, rows: state.rows.map((r, n) => (n === at ? { ...row, key: r.key } : r)) }
 }
 
 function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): Decodes {
@@ -136,7 +152,7 @@ export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 /** One line to copy. */
 export function rowLine(row: Row): string {
   const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
-  return [...about.filter(Boolean), row.text].join("  ")
+  return [...about.filter(Boolean), row.title ? `${row.title}\n${row.text}` : row.text].join("  ")
 }
 
 export const rawHex = (octets: number[]) => octets.map((o) => o.toString(16).padStart(2, "0")).join(" ")

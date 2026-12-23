@@ -21,6 +21,7 @@ pub mod keyboard;
 pub mod listen;
 pub mod macros;
 pub mod mail;
+mod navtex;
 pub mod packet;
 pub mod send;
 pub mod split;

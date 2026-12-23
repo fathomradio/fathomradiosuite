@@ -4,6 +4,7 @@ use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
+use crate::sitor::{SitorConfig, SitorDecoder, SitorEncoder};
 
 const fn m(
     id: &'static str,
@@ -486,7 +487,7 @@ const CATALOG: &[ModeInfo] = &[
         "navtex",
         ModeFamily::Utility,
         "NAVTEX",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         300.0,
         "ITU-R M.540",
     ),
@@ -494,7 +495,7 @@ const CATALOG: &[ModeInfo] = &[
         "sitor-b",
         ModeFamily::Utility,
         "SITOR-B",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         300.0,
         "ITU-R M.476",
     ),
@@ -536,6 +537,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtDecoder::new(mode)));
     }
+    if let Some(id) = sitor_id(id) {
+        return Ok(Box::new(SitorDecoder::named(id, SitorConfig::default())));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -553,6 +557,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtEncoder::new(mode, USUAL_HZ)));
+    }
+    if let Some(id) = sitor_id(id) {
+        return Ok(Box::new(SitorEncoder::new(id, SitorConfig::default())));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),
@@ -579,6 +586,10 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
 #[must_use]
 pub fn ft_mode(id: &str) -> Option<FtMode> {
     FtMode::ALL.into_iter().find(|mode| mode.id() == id)
+}
+
+fn sitor_id(id: &str) -> Option<&'static str> {
+    ["sitor-b", "navtex"].into_iter().find(|known| *known == id)
 }
 
 /// Speed of a packet audio row.

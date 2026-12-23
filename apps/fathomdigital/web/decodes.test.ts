@@ -70,3 +70,10 @@ test("each period adds its messages, and only the last one is marked", () => {
   assert.deepEqual([quiet.rows.length, quiet.signals.length, quiet.period!.count], [5, 0, 0])
   assert.equal(all([period(45000, [], true)], s).rows.at(-1)!.kind, "note")
 })
+
+test("a NAVTEX message grows in place and a new receiver does not reach into an old one", () => {
+  const navtex = (message: number, state: "receiving" | "complete", text: string, started_ms = 0, repeat = false): Heard => ({ type: "navtex", message, title: `XA07 | ${state}`, text, state, repeat, started_ms })
+  const s = all([navtex(1, "receiving", "BUOY 4"), navtex(1, "complete", "BUOY 4\nUNLIT"), navtex(2, "complete", "BUOY 4\nUNLIT", 60000, true), navtex(1, "receiving", "GALE", 90000)])
+  assert.deepEqual(s.rows.map((r) => [r.kind, r.open, r.text]), [["text", false, "BUOY 4\nUNLIT"], ["repeat", false, "BUOY 4\nUNLIT"], ["text", true, "GALE"]])
+  assert.equal(rowLine(s.rows[0]!), "00:00:00  navtex  XA07 | complete\nBUOY 4\nUNLIT")
+})

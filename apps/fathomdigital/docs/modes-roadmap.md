@@ -121,8 +121,8 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 
 | Mode | Specification | Catalog id |
 | --- | --- | --- |
-| NAVTEX | ITU-R M.540. SITOR-B FEC, 100 baud, 518 kHz and 490 kHz | `navtex` |
-| SITOR-B | ITU-R M.476. 7-bit codes, 100 baud | `sitor-b` |
+| NAVTEX | ITU-R M.540-2. SITOR-B FEC, 100 baud, 518 kHz and 490 kHz. In tree: `navtex.rs`. Receive only: no command or page sends it | `navtex` |
+| SITOR-B | ITU-R M.476-5 and M.625-4. 7-bit codes, 100 baud. In tree: `sitor.rs`. Receive only. The selective form, addressed to one ship, is not read | `sitor-b` |
 | ALE 2G | MIL-STD-188-141, 8-FSK | `ale-2g` |
 | WEFAX | WMO HF facsimile, IOC 576, 120 lines per minute, APT tones | `wefax` |
 | POCSAG | Radio Paging Code No. 1. 512, 1200, and 2400 baud, BCH(31,21), from a discriminator baseband | `pocsag` |

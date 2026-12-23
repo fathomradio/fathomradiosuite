@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { DEFAULTS, isLocal, orderOf, otherTurn, parseSettings, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { DEFAULTS, isLocal, modeChange, orderOf, otherTurn, parseSettings, readingOf, sourceOf, whyNotSend } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -41,4 +41,11 @@ test("nothing is sent until a mode, a place and an output are chosen", () => {
   assert.deepEqual(orderOf({ ...ready, rigctld: "localhost:4532" }, "CQ"), {
     text: "CQ", mode: "psk31", center_hz: 1000, reverse: false, turn: "next", output: { kind: "default" }, rigctld: "127.0.0.1:4532", max_tx_s: 60,
   })
+})
+
+test("safety broadcasts are read at their usual place and never sent", () => {
+  const s = { ...DEFAULTS, ...modeChange("navtex"), output: { kind: "default" as const } }
+  assert.deepEqual(readingOf(s), { kind: "broadcast", mode: "navtex", center_hz: 1700, reverse: false })
+  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.equal(orderOf(s, "TEST"), null)
 })

@@ -15,6 +15,8 @@ const PERIODS = [
   [["CQ TEST K1ABD FN31", 520, -14], ["K1ABC K1ABD FN31", 905, -21], ["K1ABC K1ABD R-09", 1650, -9]],
 ] as const
 
+const WARNING = "TEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT."
+
 export function preview(): Backend {
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
@@ -31,6 +33,7 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
+  const began = Date.now()
   const base = { broadcast: false, changed_ms: Date.now(), snr_db: 11, retries: 0, signature: null, held: false, saved_to: null }
   const view: Transfers = {
     call: null,
@@ -47,6 +50,7 @@ export function preview(): Backend {
       if (reading.kind === "find_rtty") return s.rtty
       return reading.kind === "one" && Math.abs(s.hz - (reading.center_hz ?? 0)) < 60
     })
+    if (reading.kind === "broadcast") hear({ type: "signal", id: 0, mode: reading.mode, center_hz: reading.center_hz ?? 1700, width_hz: 270, snr_db: null, reversed: false })
     for (const s of chosen)
       hear({ type: "signal", id: s.id, mode: s.rtty ? "rtty-45" : "psk31", center_hz: s.hz, width_hz: 2 * s.width, snr_db: reading.kind === "one" ? null : s.level / 12, reversed: false })
     return chosen
@@ -114,6 +118,13 @@ export function preview(): Backend {
         })
         hear({ type: "line", levels, hz_per_bin: 2.93, db_min: -70, db_max: -10 })
         if (at % 3 === 0) hear({ type: "level", peak_db: -14 + Math.random(), clipped: false })
+        if (reading.kind === "broadcast" && reading.mode === "sitor-b" && at % 2) hear({ type: "text", id: 0, text: (WARNING + "\n")[(at >> 1) % (WARNING.length + 1)]!, at_ms: Date.now() })
+        if (reading.kind === "broadcast" && reading.mode === "navtex" && at % 60 === 0) {
+          const [message, over] = [Math.ceil(at / 120), at % 120 === 0]
+          const about = "XA07 | station X | subject A (navigational warning) | number 07"
+          const [state, repeat] = over ? ["complete" as const, message % 3 === 0] : ["receiving" as const, false]
+          hear({ type: "navtex", message, title: `${about} | ${state}${repeat ? " | repeat" : ""}`, text: over ? WARNING : WARNING.split("\n")[0]!, state, repeat, started_ms: began + message * 10_000 })
+        }
         for (const s of chosen) hear({ type: "text", id: s.id, text: s.text[at % s.text.length]!, at_ms: Date.now() })
       }, 83)
     },

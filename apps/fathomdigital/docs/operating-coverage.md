@@ -64,7 +64,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D042** Detect weather fax (WEFAX) start and stop tones or phasing lines. Allow mid-chart manual start and stop, 60/90/120/240 lines per minute, IOC 288 and 576, fade recovery and accurate end trimming.
 - [ ] **D043** Preview, browse, copy, save, locate, delete and print charts with UTC and source metadata. Realign wrapped edges and crop margins for new or saved charts.
 - [ ] **D044** Schedule weather fax from a station and chart catalog. Rank paths using local grid, time, frequency and propagation estimates, fall back to next chart, skip failed sources and stop on manual tuning.
-- [ ] **D045** Decode NAVTEX maritime safety text on 490 kHz, 518 kHz and HF. Delimit messages, show station, subject, number, UTC, channel, error fraction, in-progress and incomplete state, deduplicate clean copies and save named text files.
+- [ ] **D045** Decode NAVTEX maritime safety text on 490 kHz, 518 kHz and HF. Delimit messages, show station, subject, number, UTC, channel, error fraction, in-progress and incomplete state, deduplicate clean copies and save named text files. Progress: audio from any of these frequencies is read. Messages show station, subject, number, UTC, share lost and whether they are still coming or incomplete. A repeat is marked only when it says the same as a clean copy. The command line saves named files. Open: the radio frequency with each message, names for subject letters after D, saving from the page, and signals off the air.
 - [ ] **D046** Decode WWV and WWVH pulses and time codes, show lock and offset quality, scan 2.5, 5, 10, 15, 20 and 25 MHz where available, rank results and restore the dial on failure.
 
 ## Recordings and resilience
