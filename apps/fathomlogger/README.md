@@ -287,6 +287,20 @@ Every service starts off, and you choose the order.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 
+## Alerts on your phone
+
+**Alerts…** above the spot list can also send spot alerts to a phone, through
+Pushover, ntfy or both. Each is off until you add an account and switch it on, has
+its own choice of feeds, and has **Send a test**.
+
+- Pushover needs its app, an account and an application token of your own.
+- ntfy is free and needs no account. Anyone who knows the topic can read it, so
+  choose a long one.
+- Only the line of the alert is sent. Alerts within a minute go as one message. One
+  that cannot be sent for ten minutes is dropped.
+- The keys stay in this computer's password store. A refused key stops the service
+  until you correct it.
+
 ## Lists of users, parks and summits
 
 **Settings** can fetch five public lists: LoTW users, eQSL members (AG), Club Log

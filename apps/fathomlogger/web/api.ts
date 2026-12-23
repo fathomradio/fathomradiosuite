@@ -236,6 +236,21 @@ export interface Fetched {
   oldestMs: number
 }
 
+export type PhoneService = "pushover" | "ntfy"
+export interface PhoneView {
+  service: PhoneService
+  on: boolean
+  cluster: boolean
+  suite: boolean
+  /** An account is in the password store. */
+  saved: boolean
+  sent: number
+  waiting: number
+  problem: string
+}
+/** Pushover: application token, user key, device. ntfy: access token, topic, server. */
+export type PhoneAccount = { token: string; to: string; place: string }
+
 export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits"
 /** A public list kept for use offline. */
 export interface ListView {
@@ -799,6 +814,12 @@ export interface Backend {
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
+  phones(): Promise<PhoneView[]>
+  setPhone(service: PhoneService, on: boolean, cluster: boolean, suite: boolean): Promise<PhoneView[]>
+  setPhoneAccount(service: PhoneService, account: PhoneAccount): Promise<PhoneView[]>
+  forgetPhone(service: PhoneService): Promise<PhoneView[]>
+  testPhone(service: PhoneService): Promise<PhoneView[]>
+  alertPhones(lines: { text: string; cluster: boolean; suite: boolean }[]): Promise<void>
   lists(): Promise<ListView[]>
   fetchList(kind: ListKind): Promise<ListView[]>
   /** The system asks for the file. */
@@ -1011,6 +1032,12 @@ async function tauriBackend(): Promise<Backend> {
     activity: (query) => invoke("activity", { query }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     heardMe: (call) => invoke("heard_me", { call }),
+    phones: () => invoke("phones"),
+    setPhone: (service, on, cluster, suite) => invoke("set_phone", { service, on, cluster, suite }),
+    setPhoneAccount: (service, account) => invoke("set_phone_account", { service, account }),
+    forgetPhone: (service) => invoke("forget_phone", { service }),
+    testPhone: (service) => invoke("test_phone", { service }),
+    alertPhones: (lines) => invoke("alert_phones", { lines }),
     lists: () => invoke("lists"),
     fetchList: (kind) => invoke("fetch_list", { kind }),
     readList: (kind) => invoke("read_list", { kind }),

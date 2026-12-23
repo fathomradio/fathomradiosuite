@@ -7,6 +7,7 @@ import type {
   AutoSend,
   ContestLogView,
   ListView,
+  PhoneView,
   ActivityRow,
   AwardBoard,
   AwardRow,
@@ -205,6 +206,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const sent = new Map<SyncTarget, number>()
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
+  let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, saved: false, sent: 0, waiting: 0, problem: "" }))
   let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
@@ -896,6 +898,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
     },
     heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
+    phones: async () => phones,
+    setPhone: async (service, on, cluster, suite) => (phones = phones.map((p) => (p.service === service ? { ...p, on, cluster, suite } : p))),
+    setPhoneAccount: async (service) => (phones = phones.map((p) => (p.service === service ? { ...p, saved: true } : p))),
+    forgetPhone: async (service) => (phones = phones.map((p) => (p.service === service ? { ...p, on: false, saved: false } : p))),
+    testPhone: async () => { throw Error("The preview sends nothing") },
+    alertPhones: async () => {},
     lists: async () => lists,
     fetchList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 1234, fetchedMs: Date.now() } : l))),
     readList: async () => lists,

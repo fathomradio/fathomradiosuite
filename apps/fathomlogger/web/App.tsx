@@ -125,7 +125,7 @@ import {
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
-import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { phoneLines, alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
@@ -724,6 +724,8 @@ export function App({ backend }: { backend: Backend }) {
         .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
         .catch((e) => setStatus(String(e)))
     }
+    // The shell leaves out a phone that is off or may not have the feed.
+    backend.alertPhones(phoneLines(due, alerts.words)).catch((e) => setStatus(String(e)))
     const scripted = forScript(due, script)
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
@@ -1709,6 +1711,7 @@ export function App({ backend }: { backend: Backend }) {
         {rulesOpen === "alerts" && (
           <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
             <AlertsPanel
+              backend={backend}
               script={script}
               onScript={onScript} settings={alerts} last={lastNotice} field={FIELD} fired={fired.current} onChange={(next) => {
               // Turning alerts on, or a kind of them, is not news about spots already here.

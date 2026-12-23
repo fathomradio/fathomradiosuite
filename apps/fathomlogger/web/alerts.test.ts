@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { alertFor, alertText, choiceFor, fill, firedList, keepSound, localVoice, ownSound, markFor, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import { alertFor, alertText, choiceFor, fill, firedList, keepSound, localVoice, ownSound, markFor, newAlerts, NO_ALERTS, phoneLines, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (over: Partial<RosterRow> = {}): RosterRow => ({
@@ -171,4 +171,13 @@ test("a feed can have alerts of its own", () => {
   const kinds = (band: string, sources: string[]) => choiceFor(settings, band, "CW", sources).kinds
   assert.deepEqual([kinds("40M", ["cluster"]), kinds("40M", ["suite"]), kinds("20M", ["cluster"])], [[], ALL, ["watched"]])
   assert.deepEqual(readAlerts({ getItem: () => JSON.stringify(settings) }).profiles, settings.profiles)
+})
+
+test("a phone gets a line for each station and the feeds it came from", () => {
+  const due = newAlerts([row({ needs: ["new grid"] }), row({ call: "K1ABD", sources: ["suite", "cluster"], watched: ["K1ABD"] })], on(), new Map(), 1)
+  assert.deepEqual(phoneLines(due), [
+    { text: "K1ABC 14.025 CW: new grid", cluster: true, suite: false },
+    { text: "K1ABD 14.025 CW: watched: K1ABD", cluster: true, suite: true },
+  ])
+  assert.equal(phoneLines(due, "{call} on {band}")[0].text, "K1ABC on 20M")
 })

@@ -1,3 +1,5 @@
+import type { Backend } from "./api.ts"
+import { Phones } from "./Phones.tsx"
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
@@ -24,7 +26,8 @@ const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
 const keepKeyboard = (button: HTMLElement) => button.closest<HTMLElement>("[role=dialog]")?.focus()
 
 /** When to say that a spot is worth working. Every change applies at once. */
-export function AlertsPanel({ settings, last, field, fired, script, onScript, onChange }: {
+export function AlertsPanel({ backend, settings, last, field, fired, script, onScript, onChange }: {
+  backend: Backend
   script: ScriptView
   onScript: (what: "choose" | "forget" | "test" | Pick<ScriptView, "on" | "cluster" | "suite">) => void
   settings: AlertSettings
@@ -165,6 +168,7 @@ export function AlertsPanel({ settings, last, field, fired, script, onScript, on
           </ul>
         </section>
       )}
+      <Phones backend={backend} field={field} />
       <section aria-label="Script" className="flex flex-col gap-1">
         <h3 className="font-medium">Script</h3>
         {script.path ? (

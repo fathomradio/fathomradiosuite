@@ -199,6 +199,10 @@ export function alertText(alerts: Alert[], words = ""): string {
   return `${alerts.length} stations: ${shown}${alerts.length > 5 ? " and more" : ""}`
 }
 
+/** The alerts as a phone gets them, each with the feeds it came from. */
+export const phoneLines = (alerts: Alert[], words = "") =>
+  alerts.map((a) => ({ text: alertText([a], words), cluster: a.sources.includes("cluster"), suite: a.sources.includes("suite") }))
+
 /** The same for a voice, which reads a call letter by letter. */
 export function spokenText(alerts: Alert[], words = ""): string {
   const [first] = alerts

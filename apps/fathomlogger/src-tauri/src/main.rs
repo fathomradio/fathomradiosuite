@@ -12,6 +12,7 @@ mod lists;
 mod live;
 mod logfiles;
 mod lookup;
+mod phone;
 mod reception;
 mod relay;
 mod script;
@@ -880,6 +881,59 @@ fn place_names(
     named.into_iter().map(|(r, (name, _))| (r, name)).collect()
 }
 
+type Phones<'a> = State<'a, Arc<phone::Phone>>;
+
+#[tauri::command]
+fn phones(phone: Phones<'_>) -> Vec<phone::PhoneView> {
+    phone.view()
+}
+
+#[tauri::command]
+fn set_phone(
+    phone: Phones<'_>,
+    service: phone::Service,
+    on: bool,
+    cluster: bool,
+    suite: bool,
+) -> Result<Vec<phone::PhoneView>, String> {
+    phone.set(service, on, cluster, suite)?;
+    Ok(phone.view())
+}
+
+#[tauri::command(async)]
+fn set_phone_account(
+    phone: Phones<'_>,
+    service: phone::Service,
+    account: phone::Account,
+) -> Result<Vec<phone::PhoneView>, String> {
+    phone.set_account(service, account)?;
+    Ok(phone.view())
+}
+
+#[tauri::command(async)]
+fn forget_phone(
+    phone: Phones<'_>,
+    service: phone::Service,
+) -> Result<Vec<phone::PhoneView>, String> {
+    phone.forget(service)?;
+    Ok(phone.view())
+}
+
+#[tauri::command(async)]
+fn test_phone(phone: Phones<'_>, service: phone::Service) -> Result<Vec<phone::PhoneView>, String> {
+    phone.test(service)?;
+    Ok(phone.view())
+}
+
+/// Tell the phones about spots that alerted. The page does not wait.
+#[tauri::command]
+fn alert_phones(phone: Phones<'_>, lines: Vec<phone::Line>) {
+    let phone = Arc::clone(&phone);
+    let now = desk::now_ms();
+    phone.alert(&lines, now);
+    thread::spawn(move || phone.flush(now));
+}
+
 #[tauri::command]
 fn lists(desk: State<'_, Arc<Desk>>) -> Vec<lists::ListView> {
     desk.lists.view()
@@ -1284,6 +1338,7 @@ fn main() {
         ))
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(uploads::Uploads::open(&path))
+        .manage(Arc::new(phone::Phone::open(&path)))
         .manage(reception::Reception::default())
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
@@ -1302,6 +1357,7 @@ fn main() {
                         sender.state::<uploads::Uploads>(),
                     );
                     auto.tick(&desk, &uploads, desk::now_ms());
+                    sender.state::<Arc<phone::Phone>>().flush(desk::now_ms());
                     if let Some(kind) = desk.lists.due(desk::now_ms()) {
                         // Why it failed is kept for the window.
                         let _ = desk.lists.fetch(kind, desk::now_ms());
@@ -1456,6 +1512,12 @@ fn main() {
             heard_me,
             place_names,
             lists,
+            phones,
+            set_phone,
+            set_phone_account,
+            forget_phone,
+            test_phone,
+            alert_phones,
             fetch_list,
             read_list,
             forget_list,
