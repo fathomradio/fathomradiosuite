@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fathom_ipc::RigSnapshot;
-use fathom_ipc::SuitePeer;
+use fathom_ipc::{SuitePeer, UplinkStep};
 use fathom_rig::ptt::Ptt;
 use fathom_rig::rigctld::{Client as RigctldClient, Managed, PttSource};
 use fathom_rig::{
     open as open_rig, qsy_radio, Backend, DynamicHamlib, Kenwood, Link, QsyRadio, XmlRpcCat,
 };
 
+use crate::uplink::Uplink;
 use crate::Config;
 
 /// CAT session owned by the station.
@@ -24,6 +25,7 @@ pub struct Radio {
     passive: bool,
     snap: RigSnapshot,
     reason: String,
+    uplink: Uplink,
 }
 
 enum Kind {
@@ -48,6 +50,14 @@ impl Radio {
     ///
     /// The configured CAT address is not loopback.
     pub fn open(config: &Config) -> io::Result<Self> {
+        check_vfo(&config.uplink_vfo)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        let mut radio = Self::open_kind(config)?;
+        radio.uplink = Uplink::new(&config.uplink_vfo);
+        Ok(radio)
+    }
+
+    fn open_kind(config: &Config) -> io::Result<Self> {
         if let Some(opts) = &config.native {
             if !config.passive_rx || !config.rig.passive_rx {
                 return Err(io::Error::new(
@@ -103,6 +113,7 @@ impl Radio {
                 ..RigSnapshot::default()
             },
             reason: reason.to_string(),
+            uplink: Uplink::default(),
         }
     }
 
@@ -116,6 +127,7 @@ impl Radio {
                 ..RigSnapshot::default()
             },
             reason: name.into(),
+            uplink: Uplink::default(),
         }
     }
 
@@ -333,8 +345,14 @@ impl Radio {
                 Ok(self.snap.clone())
             }
             Kind::Rigctld { client, .. } => {
+                // rigctld waits for a VFO after the number, and says nothing
+                // until it gets one.
+                let vfo = client
+                    .command("v", 1)
+                    .map_or_else(|_| "currVFO".to_string(), |lines| lines[0].clone());
+                let vfo = if enabled { self.uplink.vfo() } else { &vfo };
                 client
-                    .command(&format!("S {}", u8::from(enabled)), 1)
+                    .command(&format!("S {} {vfo}", u8::from(enabled)), 1)
                     .map_err(|err| err.to_string())?;
                 if let Some(hz) = tx_freq_hz {
                     client
@@ -348,6 +366,62 @@ impl Radio {
                 Err("split is not available on this radio".into())
             }
         }
+    }
+
+    /// Why this station cannot set an uplink, if it cannot. It has to ask
+    /// the radio whether it transmits, which passive receive never does.
+    #[must_use]
+    pub fn no_uplink(&self) -> Option<&'static str> {
+        if self.passive {
+            Some("the station only receives, so it does not set an uplink")
+        } else if matches!(self.kind, Kind::Rigctld { .. }) {
+            None
+        } else {
+            Some("setting an uplink needs a radio connected through rigctld")
+        }
+    }
+
+    /// One uplink step of a tracking lease. `Ok(false)` means that the radio
+    /// transmits and nothing was changed.
+    ///
+    /// # Errors
+    ///
+    /// The step is not usable, or the radio refused.
+    pub(crate) fn step_uplink(&mut self, step: &UplinkStep) -> Result<bool, String> {
+        check_freq(step.to_hz)?;
+        if let Some(mode) = &step.mode {
+            check_mode(mode)?;
+        }
+        if let Some(why) = self.no_uplink() {
+            return Err(why.into());
+        }
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("no radio".into());
+        };
+        self.uplink.step(client, &mut self.snap, step)
+    }
+
+    /// Whether an uplink still has to be put back.
+    pub(crate) fn uplink_is_set(&self) -> bool {
+        self.uplink.is_set()
+    }
+
+    /// Give up on putting the uplink back.
+    pub(crate) fn forget_uplink(&mut self) {
+        self.uplink.forget();
+    }
+
+    /// Put back what the radio had before the lease. `Ok(false)` means that
+    /// it transmits, and nothing was changed.
+    ///
+    /// # Errors
+    ///
+    /// The radio refused or does not answer.
+    pub(crate) fn restore_uplink(&mut self) -> Result<bool, String> {
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Ok(true);
+        };
+        self.uplink.restore(client, &mut self.snap)
     }
 
     /// Key or unkey.
@@ -444,6 +518,15 @@ fn check_freq(hz: u64) -> Result<(), String> {
         Err(format!("frequency {hz} hz is out of range"))
     } else {
         Ok(())
+    }
+}
+
+/// The VFOs that rigctld knows by name.
+pub(crate) fn check_vfo(vfo: &str) -> Result<(), String> {
+    if ["VFOA", "VFOB", "Main", "Sub"].contains(&vfo) {
+        Ok(())
+    } else {
+        Err(format!("uplink VFO '{vfo}' is not VFOA, VFOB, Main or Sub"))
     }
 }
 

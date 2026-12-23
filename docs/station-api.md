@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.13`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.14`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -27,6 +27,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.11 | `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 | 1.12 | `decoder_setup`; see [Filling in a decoder](#filling-in-a-decoder) |
 | 1.13 | `voice_state` and `vox_arm`; see [Voice sending](#voice-sending) |
+| 1.14 | `uplink` in the tracking lease; see [Uplink](#uplink) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -186,7 +187,7 @@ The logger shows the draft and saves nothing until the operator does. It does no
 
 ## Tracking lease
 
-From 1.10 an app can borrow the receiver, the rotator or both, for one satellite pass or another short time. The operator allows each request on the [station panel](#station-panel). The lease is for receiving. Nothing in it sets split, a transmit frequency or PTT.
+From 1.10 an app can borrow the receiver, the rotator or both, for one satellite pass or another short time. The operator allows each request on the [station panel](#station-panel). The lease is for receiving, unless the app asks for an [uplink](#uplink) too. Nothing in it ever keys.
 
 1. The app sends `{"type": "tracking_request", "request": {...}}` after the operator asks it to follow something.
 2. The panel shows who asks, for what and which frequencies. The operator chooses **Allow** or **Refuse** within 60 seconds.
@@ -201,6 +202,7 @@ From 1.10 an app can borrow the receiver, the rotator or both, for one satellite
 | `hold_ms` | How long the lease should last, at most 30 minutes |
 | `receive` | `low_hz` and `high_hz` that the receiver may use, at most 1 MHz apart. Absent leaves the radio alone |
 | `rotator` | Turn the rotator |
+| `uplink` | From 1.14, `low_hz` and `high_hz` that the radio may be set to transmit in, at most 1 MHz apart. It needs `receive` too |
 | `client` | The asking client. The station sets it from the connection |
 
 | Step field | Meaning |
@@ -208,6 +210,7 @@ From 1.10 an app can borrow the receiver, the rotator or both, for one satellite
 | `lease` | Number from the grant |
 | `dial` | `from_hz`, the dial this step was worked out from, `to_hz`, and `mode` when it should change |
 | `point` | `azimuth_deg` and `elevation_deg`. Past 360 only when the grant's `limits` allow it |
+| `uplink` | From 1.14, `from_hz`, the transmit frequency this step was worked out from, `to_hz`, `mode`, and `tone_dhz`, a CTCSS tone in tenths of a hertz |
 
 The station reads the dial before each step. If it is more than 20 Hz from `from_hz`, the operator has turned it: the station leaves it there and sends `rig_state`, and the app goes on from the new dial. While the transmitter is keyed through the station, the dial stays where it is and the antenna goes on. The station cannot see a transmission that was keyed at the radio.
 
@@ -224,6 +227,18 @@ It never comes back by itself. The app needs a new request and a new answer. One
 `fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease, and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves. A [pointing request](#pointing-requests) still moves nothing.
 
 Without `--panel` nobody can answer, so every request is refused.
+
+### Uplink
+
+From 1.14 a request can also ask to set what the radio transmits on. The panel shows the frequencies, and the operator's **Allow** covers both. An older station ignores the field, so check its version first, and that the grant has `uplink`.
+
+This never keys the radio. The station needs `--arm-tx`, because it asks the radio whether it transmits, and a radio connected through rigctld. It uses split on one VFO, `VFOB` unless `--uplink-vfo` names another. That VFO must not be the one that receives.
+
+- Before the first step the station reads split, the transmit frequency, the mode and the tone. When the lease ends for any reason, it puts them back.
+- Nothing is changed while the radio transmits, also when it was keyed by hand. A step that comes then is skipped. A lease that ends then is put back when the radio receives again.
+- The tone belongs in every step that wants it. To set it, the station selects the uplink VFO for a moment and then the receiving one again. It does so only when the tone changes.
+- `rig_state` carries `split` and `tx_freq_hz`, as the radio rounded it. Use that as the next `from_hz`. When it is more than 20 Hz away, the operator has turned the transmit dial: the station leaves it there and says where it is.
+- If the radio cannot be put back within 30 seconds, every app gets a `fault` that tells the operator to check it.
 
 ## Activity
 

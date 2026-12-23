@@ -6,7 +6,8 @@
 //! The app sends a [`TrackingRequest`]. The operator allows or refuses it on
 //! the station's panel. While the lease lasts the app sends a
 //! [`TrackingStep`] at least every [`TrackingStep::QUIET_MS`]. The lease is
-//! for receiving: nothing in it sets a transmit frequency, split or PTT.
+//! for receiving unless it asks for an uplink (station API 1.14), which sets
+//! split, a transmit frequency and a tone. Nothing in it ever keys.
 //! It ends for good on any loss, and is never given again without a new
 //! request and a new answer from the operator.
 //!
@@ -48,6 +49,11 @@ pub struct TrackingRequest {
     /// Turn the rotator.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rotator: bool,
+    /// Where the radio may be set to transmit, by split. It needs `receive`
+    /// too. A station before API 1.14 ignores it: check the station's version,
+    /// and [`TrackingGrant::uplink`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink: Option<Band>,
     /// The asking client's id. The station sets it from the connection and
     /// ignores what the sender wrote.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -76,6 +82,14 @@ impl TrackingRequest {
         if !(1..=Self::MAX_HOLD_MS).contains(&self.hold_ms) {
             return Some("tracking request must last at most 30 minutes");
         }
+        if let Some(b) = self.uplink {
+            if self.receive.is_none() {
+                return Some("tracking request needs a receive range beside its uplink");
+            }
+            if b.low_hz == 0 || b.high_hz < b.low_hz || b.high_hz - b.low_hz > Self::MAX_WIDTH_HZ {
+                return Some("tracking request uplink range is not a range of at most 1 MHz");
+            }
+        }
         match self.receive {
             None if !self.rotator => Some("tracking request asks for nothing"),
             Some(b) if b.low_hz == 0 || b.high_hz < b.low_hz => {
@@ -103,6 +117,31 @@ pub struct DialStep {
     pub mode: Option<String>,
 }
 
+/// What the radio is to transmit on when the operator keys it (station API
+/// 1.14). The station never keys for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UplinkStep {
+    /// The transmit frequency this step was worked out from. When the radio
+    /// has another one, the operator has turned it: the station leaves it and
+    /// sends what it read. `None` in the first step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_hz: Option<u64>,
+    /// Transmit frequency in hertz.
+    pub to_hz: u64,
+    /// Transmit mode, when it should be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// CTCSS tone in tenths of a hertz, such as 670. It belongs in every step
+    /// that wants it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone_dhz: Option<u32>,
+}
+
+impl UplinkStep {
+    /// Lowest and highest tone, in tenths of a hertz.
+    pub const TONES: (u32, u32) = (670, 2541);
+}
+
 /// Where to point the antenna.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PointStep {
@@ -121,6 +160,9 @@ pub struct TrackingStep {
     /// Tune the receiver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dial: Option<DialStep>,
+    /// Set the transmit side. Not taken while the radio transmits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink: Option<UplinkStep>,
     /// Turn the rotator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point: Option<PointStep>,
@@ -172,6 +214,9 @@ pub struct TrackingGrant {
     /// How far the rotator may turn, when the lease has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<RotatorLimits>,
+    /// Where the uplink may be, when the lease has it (station API 1.14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink: Option<Band>,
 }
 
 /// The request was refused, or the lease is over. It does not come back.
@@ -215,6 +260,9 @@ pub struct TrackingReport {
     pub receive: Option<Band>,
     /// It turns the rotator.
     pub rotator: bool,
+    /// Where the radio may be set to transmit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink: Option<Band>,
 }
 
 /// A line for the station's history, such as a file that arrived or a

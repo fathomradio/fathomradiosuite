@@ -40,7 +40,7 @@ pub use hub::{
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, RotatorLimits, RotatorState, TrackingEnd,
-    TrackingGrant, TrackingReport, TrackingRequest, TrackingStep,
+    TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
 };
 pub use voice::{VoiceState, VoxArm, VoxState};
 pub use wsjtx::WsjtxMessage;

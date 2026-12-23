@@ -239,6 +239,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--rotator-limits" => {
                 rotator_limits = Some(parse_limits(&value(&args, &mut index, arg)?)?);
             }
+            "--uplink-vfo" => {
+                let vfo = value(&args, &mut index, arg)?;
+                if !["VFOA", "VFOB", "Main", "Sub"].contains(&vfo.as_str()) {
+                    return Err("--uplink-vfo is VFOA, VFOB, Main or Sub".into());
+                }
+                config.uplink_vfo = vfo;
+            }
             "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
             "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
             "--gateway-controls" => {
@@ -414,6 +421,9 @@ PTT is not sent, and the rigctl t command is not sent.
   --rotctld ADDR       Use a rotctld that is already running, such as
                        127.0.0.1:4533. It turns only for an app you allow
   --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90
+  --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
+                       Main or Sub. Default VFOB. Needs --arm-tx and a
+                       rigctld radio. The app never keys
   --gateway ADDR       Let devices you accept see the station from one private
                        address of this computer, such as 192.168.1.20:7320.
                        Off unless this flag is set. Devices never key
@@ -511,6 +521,9 @@ mod tests {
         assert!(args("--gps /dev/ttyACM0 --clock-offset-ms 5").is_err());
         assert!(args("--clock-offset-ms 99999999999").is_err());
         assert!(args("--gps /dev/ttyACM0,0").is_err());
+        assert_eq!(args("").unwrap().uplink_vfo, "VFOB");
+        assert_eq!(args("--uplink-vfo Sub").unwrap().uplink_vfo, "Sub");
+        assert!(args("--uplink-vfo currVFO").is_err());
         let rotator = args("--rotctld 127.0.0.1:4533 --rotator-limits 0-450,5-90").unwrap();
         let limits = rotator.rotator.unwrap().limits;
         assert_eq!(limits.azimuth_deg, (0.0, 450.0));

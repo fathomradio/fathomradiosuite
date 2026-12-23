@@ -771,6 +771,18 @@ pub mod fake {
         pub mode: String,
         /// Passband in hertz. Zero reads as 2400.
         pub passband: u32,
+        /// Split is on. The transmit side answers as `VFOB`.
+        pub split: bool,
+        /// Transmit frequency, for `i` and `I`.
+        pub tx_frequency: u64,
+        /// Transmit mode. Empty reads as `FM`.
+        pub tx_mode: String,
+        /// `V` has selected `VFOB`, so `f` and `F` are about the transmit side.
+        pub on_b: bool,
+        /// CTCSS tone of each VFO in tenths of a hertz, and whether it is on.
+        pub tones: [(u32, bool); 2],
+        /// The radio is keyed by hand.
+        pub hand_keyed: bool,
         /// Read and record commands but send no reply, like a radio whose
         /// serial line has stopped answering.
         pub stall: bool,
@@ -881,8 +893,56 @@ pub mod fake {
                             "RPRT 0\n".to_string()
                         }
                     },
-                    (Some("t"), None) => format!("{}\n", u8::from(state.ptt)),
+                    (Some("t"), None) => format!("{}\n", u8::from(state.ptt || state.hand_keyed)),
+                    (Some("f"), None) if state.on_b => format!("{}\n", state.tx_frequency),
                     (Some("f"), None) => format!("{}\n", state.frequency),
+                    // Like rigctld, `S` without a VFO waits for one.
+                    (Some("S"), Some(on)) => match words.next() {
+                        Some(_) => {
+                            state.split = on == "1";
+                            "RPRT 0\n".to_string()
+                        }
+                        None => continue,
+                    },
+                    (Some("s"), None) => format!(
+                        "{}\n{}\n",
+                        u8::from(state.split),
+                        if state.split { "VFOB" } else { "VFOA" }
+                    ),
+                    (Some("I"), Some(hz)) => {
+                        state.tx_frequency = hz.parse().unwrap_or(0);
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("i"), None) => format!("{}\n", state.tx_frequency),
+                    (Some("X"), Some(mode)) => {
+                        state.tx_mode = mode.to_string();
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("x"), None) if state.tx_mode.is_empty() => "FM\n15000\n".to_string(),
+                    (Some("x"), None) => format!("{}\n2400\n", state.tx_mode),
+                    (Some("v"), None) => {
+                        format!("{}\n", if state.on_b { "VFOB" } else { "VFOA" })
+                    }
+                    (Some("V"), Some(vfo)) => {
+                        state.on_b = matches!(vfo, "VFOB" | "Sub");
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("c"), None) => {
+                        format!("{}\n", state.tones[usize::from(state.on_b)].0)
+                    }
+                    (Some("C"), Some(tone)) => {
+                        let side = usize::from(state.on_b);
+                        state.tones[side].0 = tone.parse().unwrap_or(0);
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("u"), Some("TONE")) => {
+                        format!("{}\n", u8::from(state.tones[usize::from(state.on_b)].1))
+                    }
+                    (Some("U"), Some("TONE")) => {
+                        let side = usize::from(state.on_b);
+                        state.tones[side].1 = words.next() == Some("1");
+                        "RPRT 0\n".to_string()
+                    }
                     (Some("F"), Some(value)) => match value.parse() {
                         Ok(hz) => {
                             state.frequency = hz;

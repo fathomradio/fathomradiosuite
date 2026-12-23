@@ -166,6 +166,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let first_snap = radio.snapshot();
+    let no_uplink = radio.no_uplink();
     let radio_reason = reason.clone();
     let cat = CatTrack::new(&first_snap.radio);
     let radio = Arc::new(Mutex::new(radio));
@@ -237,6 +238,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 tracking,
                 rotator,
                 rotator_told: None,
+                no_uplink,
+                restoring: false,
                 connections: 0,
             };
             run(server, stop_thread, world);
@@ -302,6 +305,10 @@ struct World {
     rotator: Option<Rotator>,
     /// What the clients last heard of the rotator.
     rotator_told: Option<RotatorState>,
+    /// Why no app can set the uplink here.
+    no_uplink: Option<&'static str>,
+    /// The radio's uplink is being put back after a lease.
+    restoring: bool,
     /// Connections so far, to number the next one.
     connections: u64,
 }
@@ -474,6 +481,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     }
                 }
                 Done::Tracked(outcome) => on_tracked(&mut clients, &mut world, outcome),
+                Done::Restored(outcome) => on_restored(&mut clients, &mut world, outcome),
                 Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
             }
         }
@@ -497,6 +505,18 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 },
             );
         }
+    }
+    // Not before the key is up, and not for long: a radio that is gone must
+    // not keep the station from stopping.
+    let until = Instant::now() + Duration::from_secs(3);
+    while world.restoring && Instant::now() < until {
+        world.tracking.gate.set_keyed(world.view.is_keyed());
+        for done in world.worker.drain() {
+            if let Done::Restored(outcome) = done {
+                on_restored(&mut clients, &mut world, outcome);
+            }
+        }
+        thread::sleep(Duration::from_millis(5));
     }
     for client in &mut clients {
         client.session.silence();
@@ -1072,6 +1092,10 @@ fn ask_tracking(
         Some("the operator answers on the station panel, and it is off. Start the station with --panel")
     } else if world.tracking.loan().is_some() {
         Some("another request is waiting or active")
+    } else if let Some(text) = request.uplink.and(world.no_uplink) {
+        Some(text)
+    } else if request.uplink.is_some() && world.restoring {
+        Some("the radio is still being put back after the last one. Try again in a moment")
     } else {
         lost(&request, world)
     };
@@ -1117,13 +1141,15 @@ fn step_tracking(index: usize, step: TrackingStep, clients: &mut [Client], world
             if let (Some(rotator), Some(to)) = (&world.rotator, step.point) {
                 rotator.point(step.lease, to);
             }
-            if let (Some(dial), Some(loan)) = (step.dial, world.tracking.loan_mut()) {
+            let tunes = step.dial.is_some() || step.uplink.is_some();
+            if let (true, Some(loan)) = (tunes, world.tracking.loan_mut()) {
                 // A radio slower than the steps gets the next one instead.
                 if !loan.tuning && !keyed {
                     loan.tuning = true;
                     world.worker.send(Job::Track {
                         lease: step.lease,
-                        step: dial,
+                        dial: step.dial,
+                        uplink: step.uplink,
                     });
                 }
             }
@@ -1229,6 +1255,7 @@ fn grant_tracking(clients: &mut [Client], world: &mut World) {
             .as_ref()
             .filter(|_| loan.request.rotator)
             .map(Rotator::limits),
+        uplink: loan.request.uplink,
     };
     if let Some(index) = clients.iter().position(|c| c.serial == loan.from) {
         send_one(clients, index, &SuiteEvent::TrackingGrant { grant });
@@ -1256,6 +1283,10 @@ fn end_tracking(clients: &mut [Client], world: &mut World, reason: &str) {
     if let Some(rotator) = world.rotator.as_ref().filter(|_| loan.request.rotator) {
         rotator.stop();
     }
+    if loan.granted && loan.request.uplink.is_some() {
+        world.restoring = true;
+        world.worker.send(Job::RestoreUplink);
+    }
     let end = TrackingEnd {
         request_id: loan.request.request_id,
         lease: loan.granted.then_some(loan.lease),
@@ -1266,6 +1297,22 @@ fn end_tracking(clients: &mut [Client], world: &mut World, reason: &str) {
         .position(|c| c.serial == loan.from && !c.dead);
     if let Some(index) = index {
         send_one(clients, index, &SuiteEvent::TrackingEnd { end });
+    }
+}
+
+/// The radio's transmit side is back as it was, or could not be put back.
+fn on_restored(clients: &mut [Client], world: &mut World, outcome: Result<RigSnapshot, String>) {
+    world.restoring = false;
+    match outcome {
+        Ok(snap) => apply_tune(clients, world, Ok(snap)),
+        Err(text) => broadcast(
+            clients,
+            &SuiteEvent::Fault {
+                text: format!(
+                    "the radio's split and transmit frequency could not be put back. Check them before you transmit: {text}"
+                ),
+            },
+        ),
     }
 }
 

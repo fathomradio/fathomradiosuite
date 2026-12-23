@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{RotatorLimits, TrackingReport, TrackingRequest, TrackingStep};
+use fathom_ipc::{RotatorLimits, TrackingReport, TrackingRequest, TrackingStep, UplinkStep};
 
 /// How long a request waits for the operator.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
@@ -33,6 +33,10 @@ impl Gate {
     /// Whether this lease may tune now.
     pub(crate) fn may_tune(&self, lease: u64) -> bool {
         self.lent_to(lease) && !self.keyed.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn is_keyed(&self) -> bool {
+        self.keyed.load(Ordering::SeqCst)
     }
 
     pub(crate) fn set_keyed(&self, keyed: bool) {
@@ -146,6 +150,15 @@ impl Tracking {
                 return Err("the app asked for a frequency outside the range that was allowed");
             }
         }
+        if let Some(up) = &step.uplink {
+            if !loan.request.uplink.is_some_and(|b| b.contains(up.to_hz)) {
+                return Err("the app asked for an uplink outside the range that was allowed");
+            }
+            let (low, high) = UplinkStep::TONES;
+            if up.tone_dhz.is_some_and(|t| !(low..=high).contains(&t)) {
+                return Err("the app asked for a tone that is not a CTCSS tone");
+            }
+        }
         if let Some(point) = &step.point {
             if !loan.request.rotator || !limits.is_some_and(|l| l.contains(point)) {
                 return Err("the app asked the rotator to go past its limits");
@@ -164,6 +177,7 @@ impl Tracking {
                 .unwrap_or(u64::MAX),
             receive: loan.request.receive,
             rotator: loan.request.rotator,
+            uplink: loan.request.uplink,
         })
     }
 }

@@ -50,9 +50,11 @@ impl ApiVersion {
     /// 1.12 adds [`SuiteEvent::DecoderSetup`](crate::SuiteEvent::DecoderSetup).
     /// 1.13 adds [`SuiteEvent::VoiceState`](crate::SuiteEvent::VoiceState) and
     /// [`SuiteEvent::VoxArm`](crate::SuiteEvent::VoxArm).
+    /// 1.14 adds the uplink to the tracking lease
+    /// ([`TrackingRequest::uplink`](crate::TrackingRequest::uplink)).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 13,
+        minor: 14,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -86,6 +88,12 @@ impl ApiVersion {
     pub const TRACKING: Self = Self {
         major: 1,
         minor: 10,
+    };
+
+    /// The first version whose tracking lease can have an uplink.
+    pub const UPLINK: Self = Self {
+        major: 1,
+        minor: 14,
     };
 
     /// The first version with activity notices.
@@ -411,7 +419,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.13");
+        assert_eq!(current.to_string(), "1.14");
     }
 
     #[test]

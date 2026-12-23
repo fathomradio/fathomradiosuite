@@ -26,6 +26,7 @@ mod serve;
 mod signal;
 mod tracking;
 mod tx;
+mod uplink;
 mod worker;
 
 pub use rotator::RotatorConfig;
@@ -76,6 +77,9 @@ pub struct Config {
     /// The rotator, for an app the operator lets follow a satellite. `None`
     /// has no rotator.
     pub rotator: Option<RotatorConfig>,
+    /// The VFO that an app may set for the uplink, as Hamlib names it. It
+    /// must not be the one that receives.
+    pub uplink_vfo: String,
     /// Let paired devices on a private network see the station, and tune it
     /// when the operator allows one. `None` opens nothing.
     pub gateway: Option<fathom_gateway::Options>,
@@ -120,6 +124,7 @@ impl Default for Config {
             clock: ClockConfig::None,
             panel: None,
             rotator: None,
+            uplink_vfo: "VFOB".into(),
             gateway: None,
         }
     }

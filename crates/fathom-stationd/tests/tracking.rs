@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use fathom_ipc::{
     open, ActivityNotice, Band, ConnectOptions, DialStep, PointStep, Session, StationLink,
-    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep,
+    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, UplinkStep,
 };
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
@@ -153,6 +153,7 @@ fn request() -> TrackingRequest {
         }),
         rotator: true,
         client: "somebody-else".into(),
+        uplink: None,
     }
 }
 
@@ -184,7 +185,7 @@ fn tune(session: &mut Session, lease: u64, from_hz: u64, to_hz: u64) {
     let step = TrackingStep {
         lease,
         dial,
-        point: None,
+        ..TrackingStep::default()
     };
     session.send(&SuiteEvent::TrackingStep { step }).unwrap();
 }
@@ -192,11 +193,11 @@ fn tune(session: &mut Session, lease: u64, from_hz: u64, to_hz: u64) {
 fn point(session: &mut Session, lease: u64, azimuth_deg: f64, elevation_deg: f64) {
     let step = TrackingStep {
         lease,
-        dial: None,
         point: Some(PointStep {
             azimuth_deg,
             elevation_deg,
         }),
+        ..TrackingStep::default()
     };
     session.send(&SuiteEvent::TrackingStep { step }).unwrap();
 }
@@ -237,7 +238,12 @@ fn a_pass_is_followed_only_after_the_operator_allows_it() {
     tune(&mut app, lease, DOWN, DOWN - 100);
     dial(&mut app, DOWN + 5_000);
     assert_eq!(shack.radio.state().frequency, DOWN + 5_000);
-    tune(&mut app, lease, DOWN + 5_000, DOWN + 4_900);
+    // A poll can say so while the step before is still on its way, and a step
+    // that comes then is skipped. An app sends the next one, as here.
+    until(|| {
+        tune(&mut app, lease, DOWN + 5_000, DOWN + 4_900);
+        shack.radio.state().frequency == DOWN + 4_900
+    });
     dial(&mut app, DOWN + 4_900);
 
     // Another app sees none of this, and cannot use the number.
@@ -515,4 +521,305 @@ fn activity_is_relayed_and_checked() {
     hear(&mut digital, |e| {
         matches!(e, SuiteEvent::Fault { text } if text.contains("control character")).then_some(())
     });
+}
+
+const UP: u64 = 145_960_000;
+
+/// A pass with an uplink and without the rotator.
+fn duplex() -> TrackingRequest {
+    TrackingRequest {
+        rotator: false,
+        uplink: Some(Band {
+            low_hz: UP - 40_000,
+            high_hz: UP + 40_000,
+        }),
+        ..request()
+    }
+}
+
+fn uplink(session: &mut Session, lease: u64, from_hz: Option<u64>, to_hz: u64, tone: Option<u32>) {
+    let step = TrackingStep {
+        lease,
+        uplink: Some(UplinkStep {
+            from_hz,
+            to_hz,
+            mode: Some("LSB".into()),
+            tone_dhz: tone,
+        }),
+        ..TrackingStep::default()
+    };
+    session.send(&SuiteEvent::TrackingStep { step }).unwrap();
+}
+
+fn transmits_on(session: &mut Session, hz: u64) {
+    hear(session, |e| {
+        matches!(e, SuiteEvent::RigState { snapshot } if snapshot.split && snapshot.tx_freq_hz == hz)
+            .then_some(())
+    });
+}
+
+/// The transmit side before a lease: another satellite's, with a tone off.
+fn before(shack: &Shack) {
+    let mut radio = shack.radio.state();
+    radio.frequency = DOWN;
+    radio.tx_frequency = 146_520_000;
+    radio.tx_mode = "FM".into();
+    radio.tones = [(1000, true), (885, false)];
+}
+
+fn put_back(shack: &Shack) -> bool {
+    let radio = shack.radio.state();
+    !radio.split
+        && !radio.on_b
+        && radio.tx_frequency == 146_520_000
+        && radio.tx_mode == "FM"
+        && radio.tones == [(1000, true), (885, false)]
+}
+
+#[test]
+fn an_uplink_is_set_only_when_allowed_and_put_back_at_the_end() {
+    let shack = shack(true);
+    before(&shack);
+    std::thread::sleep(Duration::from_millis(700));
+    let mut app = join(&shack, "tracker");
+    // Without an uplink in the request, a step for one ends the lease.
+    let mut plain = request();
+    plain.rotator = false;
+    let lease = lend(&shack, &mut app, plain).lease;
+    uplink(&mut app, lease, None, UP, None);
+    assert!(ended(&mut app).reason.contains("uplink outside"));
+
+    let grant = lend(&shack, &mut app, duplex());
+    assert_eq!(grant.uplink, duplex().uplink);
+    let lease = grant.lease;
+    let status = page(&shack, "GET", "/status.json", "", "");
+    assert!(
+        status.contains(r#""uplink":{"low_hz":145920000"#),
+        "{status}"
+    );
+    uplink(&mut app, lease, None, UP, Some(670));
+    transmits_on(&mut app, UP);
+    {
+        let radio = shack.radio.state();
+        assert_eq!(radio.tx_mode, "LSB");
+        assert_eq!(radio.tones, [(1000, true), (670, true)], "only the uplink");
+        assert!(radio.split && !radio.on_b && radio.frequency == DOWN);
+    }
+    // The next one follows, and sets neither the tone nor the mode again.
+    let sent = shack.radio.state().commands.len();
+    uplink(&mut app, lease, Some(UP), UP - 300, Some(670));
+    transmits_on(&mut app, UP - 300);
+    assert!(shack.radio.state().commands[sent..]
+        .iter()
+        .all(|c| !c.starts_with(['V', 'C', 'X', 'S'])));
+    // The operator turns the transmit dial: it stays, and the app hears it.
+    shack.radio.state().tx_frequency = UP + 2_000;
+    uplink(&mut app, lease, Some(UP - 300), UP - 400, Some(670));
+    transmits_on(&mut app, UP + 2_000);
+    assert_eq!(shack.radio.state().tx_frequency, UP + 2_000);
+    // The dial moved too, so nothing is set from an old one.
+    shack.radio.state().frequency = DOWN + 5_000;
+    let step = TrackingStep {
+        lease,
+        dial: Some(DialStep {
+            from_hz: DOWN,
+            to_hz: DOWN - 50,
+            mode: None,
+        }),
+        uplink: Some(UplinkStep {
+            from_hz: Some(UP + 2_000),
+            to_hz: UP,
+            ..UplinkStep::default()
+        }),
+        ..TrackingStep::default()
+    };
+    app.send(&SuiteEvent::TrackingStep { step }).unwrap();
+    dial(&mut app, DOWN + 5_000);
+    assert_eq!(shack.radio.state().tx_frequency, UP + 2_000);
+
+    app.send(&SuiteEvent::TrackingRelease {
+        request_id: "pass-1".into(),
+    })
+    .unwrap();
+    until(|| put_back(&shack));
+    hear(&mut app, |e| {
+        matches!(e, SuiteEvent::RigState { snapshot } if !snapshot.split).then_some(())
+    });
+    // Over is over.
+    uplink(&mut app, lease, None, UP, None);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(put_back(&shack));
+    let commands = shack.radio.state().commands.clone();
+    assert!(
+        commands.iter().all(|c| !c.starts_with('T') || c == "T 0"),
+        "never keyed"
+    );
+}
+
+#[test]
+fn nothing_about_the_uplink_changes_while_the_radio_transmits() {
+    let shack = shack(true);
+    before(&shack);
+    std::thread::sleep(Duration::from_millis(700));
+    let mut app = join(&shack, "tracker");
+    let lease = lend(&shack, &mut app, duplex()).lease;
+    let changes = |shack: &Shack| {
+        let commands = shack.radio.state().commands.clone();
+        commands
+            .iter()
+            .filter(|c| c.starts_with(['S', 'I', 'X', 'V', 'C', 'U']))
+            .count()
+    };
+    // Keyed by hand, which only the radio can tell.
+    shack.radio.state().hand_keyed = true;
+    uplink(&mut app, lease, None, UP, Some(670));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(changes(&shack), 0);
+    shack.radio.state().hand_keyed = false;
+    uplink(&mut app, lease, None, UP, Some(670));
+    transmits_on(&mut app, UP);
+    // The operator stops it in the middle of an over.
+    shack.radio.state().hand_keyed = true;
+    let set = changes(&shack);
+    click(&shack, "stop", lease);
+    assert_eq!(ended(&mut app).lease, Some(lease));
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(changes(&shack), set);
+    // Until then the uplink is not lent again.
+    ask(&mut app, duplex());
+    assert!(ended(&mut app).reason.contains("still being put back"));
+    shack.radio.state().hand_keyed = false;
+    until(|| put_back(&shack));
+}
+
+#[test]
+fn a_lost_app_and_a_stopping_station_put_the_uplink_back() {
+    for lose_app in [true, false] {
+        let shack = shack(true);
+        before(&shack);
+        std::thread::sleep(Duration::from_millis(700));
+        let mut app = join(&shack, "tracker");
+        let lease = lend(&shack, &mut app, duplex()).lease;
+        uplink(&mut app, lease, None, UP, Some(670));
+        transmits_on(&mut app, UP);
+        if lose_app {
+            drop(app);
+            until(|| put_back(&shack));
+        } else {
+            let Shack {
+                station,
+                radio,
+                rotator,
+            } = shack;
+            drop(station);
+            let radio = radio.state();
+            assert!(!radio.split && radio.tx_frequency == 146_520_000);
+            drop(rotator);
+        }
+    }
+}
+
+#[test]
+fn an_uplink_needs_a_station_that_may_transmit() {
+    let shack = shack(false);
+    let mut app = join(&shack, "tracker");
+    ask(&mut app, duplex());
+    assert!(ended(&mut app).reason.contains("only receives"));
+    for (receive, up, why) in [
+        (None, duplex().uplink, "beside its uplink"),
+        (
+            duplex().receive,
+            Some(Band {
+                low_hz: 1,
+                high_hz: 2_000_000,
+            }),
+            "at most 1 MHz",
+        ),
+    ] {
+        let wanted = TrackingRequest {
+            receive,
+            uplink: up,
+            ..request()
+        };
+        assert!(wanted.problem().unwrap().contains(why));
+    }
+    assert!(!shack
+        .radio
+        .state()
+        .commands
+        .iter()
+        .any(|c| c == "t" || c == "s"));
+}
+
+/// The same against Hamlib itself, with its dummy radio. Nothing is on the
+/// air. `cargo test -p fathom-stationd --test tracking -- --ignored`
+#[test]
+#[ignore = "needs rigctld on this computer"]
+fn hamlibs_own_dummy_radio_takes_an_uplink_and_has_its_own_back() {
+    struct Dummy(std::process::Child);
+    impl Drop for Dummy {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let _dummy = Dummy(
+        std::process::Command::new("rigctld")
+            .args(["-m", "1", "-P", "RIG", "-T", "127.0.0.1", "-t"])
+            .arg(port.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    until(|| fathom_rig::rigctld::answers(addr));
+    let mut radio = fathom_rig::rigctld::Client::connect(addr).unwrap();
+    radio.set_frequency(DOWN).unwrap();
+    let mut state = || {
+        ["s", "f", "v", "c", "u TONE"].map(|c| {
+            let lines = if c == "s" { 2 } else { 1 };
+            let said = radio.command(c, lines).unwrap().join(" ");
+            // Hamlib calls the same VFO `Main` once split has been used.
+            said.replace("Main", "VFOA")
+        })
+    };
+    let before = state();
+    let station = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        passive_rx: false,
+        rig: RigOptions {
+            passive_rx: false,
+            backend: Backend::Rigctld { addr },
+        },
+        ..Config::default()
+    })
+    .unwrap();
+    // Only the station of this one is used.
+    let shack = Shack {
+        station,
+        radio: FakeRigctld::start(),
+        rotator: FakeRotctld::start(),
+    };
+    until(|| page(&shack, "GET", "/status.json", "", "").contains(r#""answering":true"#));
+    let mut app = join(&shack, "tracker");
+    let lease = lend(&shack, &mut app, duplex()).lease;
+    uplink(&mut app, lease, None, UP, Some(670));
+    transmits_on(&mut app, UP);
+    uplink(&mut app, lease, Some(UP), UP - 300, Some(670));
+    transmits_on(&mut app, UP - 300);
+    let during = state();
+    assert!(during[0].starts_with('1'), "{during:?}");
+    assert_eq!(during[1..], before[1..], "the receiving VFO is untouched");
+    app.send(&SuiteEvent::TrackingRelease {
+        request_id: "pass-1".into(),
+    })
+    .unwrap();
+    until(|| state() == before);
 }

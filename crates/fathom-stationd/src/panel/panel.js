@@ -110,13 +110,15 @@ function tracking({ tracking: t, clients }) {
   shown = t.lease;
   const app = clients.find((c) => c.client === t.client);
   const who = APPS[app?.peer] ?? t.client;
-  const parts = [t.receive && "tune the receiver", t.rotator && "turn the antenna"].filter(Boolean).join(" and ");
+  const parts = [t.receive && "tune the receiver", t.uplink && "set the transmit frequency", t.rotator && "turn the antenna"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
   const what = t.granted ? `${who} is following ${t.target}` : `${who} asks to ${parts} to follow ${t.target}`;
   if ($("tracking-what").textContent !== what) $("tracking-what").textContent = what;
   rows($("tracking-list"), [
     t.receive && ["Receiver", `${mhz(t.receive.low_hz)} to ${mhz(t.receive.high_hz)} MHz`],
     t.rotator && ["Antenna", "Turns with it. Make sure nobody is near it"],
-    ["Transmitter", "Not part of this"],
+    t.uplink
+      ? ["Transmitter", `Sets split to ${mhz(t.uplink.low_hz)} to ${mhz(t.uplink.high_hz)} MHz. Never keys, and puts back what you had`]
+      : ["Transmitter", "Not part of this"],
     [t.granted ? "Ends in" : "Waits for", span(t.left_ms)],
   ]);
   $("allow").hidden = $("refuse").hidden = t.granted;

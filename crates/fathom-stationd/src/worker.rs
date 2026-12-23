@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{DialStep, RigSnapshot, TrackingStep};
+use fathom_ipc::{DialStep, RigSnapshot, TrackingStep, UplinkStep};
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
@@ -43,9 +43,13 @@ pub enum Job {
     Track {
         /// The lease.
         lease: u64,
-        /// Where from and where to.
-        step: DialStep,
+        /// Where the receiver goes, from and to.
+        dial: Option<DialStep>,
+        /// Where the radio is to transmit.
+        uplink: Option<UplinkStep>,
     },
+    /// The lease is over: put back what the radio had for transmitting.
+    RestoreUplink,
     /// Turn split on or off.
     SetSplit {
         /// On.
@@ -66,9 +70,17 @@ pub enum Done {
     /// over or the transmitter is keyed. The dial is the one the radio has
     /// now, moved by the step or by the operator.
     Tracked(Option<Result<RigSnapshot, String>>),
+    /// The transmit side is as it was before the lease, or could not be put
+    /// back.
+    Restored(Result<RigSnapshot, String>),
     /// A tuning request finished.
     Tuned(Result<RigSnapshot, String>),
 }
+
+/// How often putting the uplink back is tried again, and for how long when
+/// the radio does not answer. While it transmits there is no limit.
+const RESTORE_EVERY: Duration = Duration::from_millis(250);
+const RESTORE_WITHIN: Duration = Duration::from_secs(30);
 
 /// Handle to the worker thread. Dropping it stops the thread.
 pub struct Worker {
@@ -120,14 +132,25 @@ fn run(
     gate: &Gate,
 ) {
     let mut next_poll = Instant::now();
+    // Since when the radio has refused to have its uplink put back.
+    let mut restoring: Option<Option<Instant>> = None;
+    let mut next_restore = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         let wait = next_poll
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(50));
         match jobs.recv_timeout(wait) {
-            Ok(Job::Track { lease, step }) => {
+            Ok(Job::RestoreUplink) => {
+                restoring = Some(None);
+                next_restore = Instant::now();
+            }
+            Ok(Job::Track {
+                lease,
+                dial,
+                uplink,
+            }) => {
                 let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
-                let outcome = track(&mut radio, lease, &step, gate);
+                let outcome = track(&mut radio, lease, dial.as_ref(), uplink.as_ref(), gate);
                 if done.send(Done::Tracked(outcome)).is_err() {
                     return;
                 }
@@ -148,7 +171,7 @@ fn run(
                             enabled,
                             tx_freq_hz,
                         } => radio.set_split(enabled, tx_freq_hz),
-                        Job::Track { .. } => unreachable!("handled above"),
+                        Job::Track { .. } | Job::RestoreUplink => unreachable!("handled above"),
                     }
                 };
                 if done.send(Done::Tuned(outcome)).is_err() {
@@ -157,6 +180,36 @@ fn run(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if let Some(since) = restoring.filter(|_| Instant::now() >= next_restore) {
+            next_restore = Instant::now() + RESTORE_EVERY;
+            let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            let outcome = if radio.uplink_is_set() && gate.is_keyed() {
+                Ok(false)
+            } else {
+                radio.restore_uplink()
+            };
+            let ended = match outcome {
+                Ok(true) => Some(Ok(radio.snapshot())),
+                Ok(false) => {
+                    restoring = Some(None);
+                    None
+                }
+                Err(text) => {
+                    let since = since.unwrap_or_else(Instant::now);
+                    restoring = Some(Some(since));
+                    (since.elapsed() >= RESTORE_WITHIN).then(|| {
+                        radio.forget_uplink();
+                        Err(text)
+                    })
+                }
+            };
+            if let Some(ended) = ended {
+                restoring = None;
+                if done.send(Done::Restored(ended)).is_err() {
+                    return;
+                }
+            }
         }
         if Instant::now() >= next_poll {
             let polled = radio.lock().unwrap_or_else(PoisonError::into_inner).poll();
@@ -177,18 +230,35 @@ fn run(
 fn track(
     radio: &mut Radio,
     lease: u64,
-    step: &DialStep,
+    dial: Option<&DialStep>,
+    uplink: Option<&UplinkStep>,
     gate: &Gate,
 ) -> Option<Result<RigSnapshot, String>> {
     let Some(now) = radio.poll() else {
         return Some(Err("the radio did not answer".into()));
     };
-    if now.freq_hz.abs_diff(step.from_hz) > TrackingStep::SAME_DIAL_HZ {
+    let turned =
+        dial.is_some_and(|step| now.freq_hz.abs_diff(step.from_hz) > TrackingStep::SAME_DIAL_HZ);
+    if turned {
         return Some(Ok(now));
     }
-    let mode = step.mode.as_deref().filter(|mode| *mode != now.mode);
     // Keying waits for the lock this thread holds, so nothing can key between
     // this check and the tuning.
-    gate.may_tune(lease)
-        .then(|| radio.set_dial(step.to_hz, mode, None))
+    if !gate.may_tune(lease) {
+        return None;
+    }
+    if let Some(step) = dial {
+        let mode = step.mode.as_deref().filter(|mode| *mode != now.mode);
+        if let Err(text) = radio.set_dial(step.to_hz, mode, None) {
+            return Some(Err(text));
+        }
+    }
+    if let Some(step) = uplink {
+        match radio.step_uplink(step) {
+            Ok(false) if dial.is_none() => return None,
+            Ok(_) => {}
+            Err(text) => return Some(Err(text)),
+        }
+    }
+    Some(Ok(radio.snapshot()))
 }
