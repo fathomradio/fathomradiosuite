@@ -21,6 +21,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "needed":
       return (
         <span className="text-xs">
+          {s.heardMe && <span title="Reported your call on this band in the last hour" className="mr-1 rounded border border-line px-1 text-xs text-muted">heard you</span>}
           {s.watched.map((name) => (
             <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>
           ))}

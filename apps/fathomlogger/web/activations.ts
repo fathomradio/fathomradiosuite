@@ -43,3 +43,20 @@ export function shows(show: Show, spot: { needs: string[]; watched: string[]; ac
   if (show === "needed") return spot.needs.length > 0 || spot.watched.length > 0
   return show === "all" || spot.activations.length > 0
 }
+
+/** A spot the operator may send for a park just worked. Nothing is sent until they press it. */
+export type ParkSpot = { call: string; hz: number; reference: string; note: string; key: string; untilMs: number }
+
+/** The offer lasts this long, as the station may move or stop. */
+const PARK_SPOT_MS = 10 * 60_000
+
+/** What to offer for a contact logged now, or null when it has no park. */
+export function parkSpotFor(row: { call: string; theirRef: string; mode: string }, hz: number, now: number): ParkSpot | null {
+  const reference = row.theirRef.split(",")[0]!.trim().toUpperCase()
+  if (!/^[A-Z0-9]{1,4}-\d{4,5}$/.test(reference)) return null
+  const day = new Date(now).toISOString().slice(0, 10)
+  return {
+    call: row.call, hz, reference, note: `${row.mode} POTA ${reference}`.slice(0, 30),
+    key: `${row.call} ${reference} ${Math.floor(hz / 1_000_000)} ${day}`, untilMs: now + PARK_SPOT_MS,
+  }
+}

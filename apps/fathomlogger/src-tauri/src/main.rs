@@ -860,6 +860,24 @@ fn set_backup(
     desk.log_files_view(String::new())
 }
 
+/// Who heard `call` in the last hour, each with the band.
+#[tauri::command(async)]
+fn heard_me(
+    desk: State<'_, Arc<Desk>>,
+    call: String,
+) -> Result<std::collections::BTreeSet<(String, String)>, String> {
+    desk.heard_me(&call, desk::now_ms() - 3_600_000)
+}
+
+/// The names the operator's own lists have for parks and summits.
+#[tauri::command(async)]
+fn place_names(
+    desk: State<'_, Arc<Desk>>,
+    references: std::collections::BTreeSet<String>,
+) -> std::collections::BTreeMap<String, String> {
+    desk.place_names(references)
+}
+
 #[tauri::command(async)]
 fn fetch_reception(
     desk: State<'_, Arc<Desk>>,
@@ -1346,6 +1364,8 @@ fn main() {
             set_history,
             activity,
             fetch_reception,
+            heard_me,
+            place_names,
             forget_heard,
             qsy
         ])

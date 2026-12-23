@@ -759,6 +759,10 @@ export interface Backend {
   activity(query: string): Promise<ActivityRow[]>
   /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
+  /** Who heard `call` in the last hour, each with the band, from the kept reports. */
+  heardMe(call: string): Promise<[string, string][]>
+  /** The names the operator's own lists have for parks and summits. */
+  placeNames(references: string[]): Promise<Record<string, string>>
   /** Delete the heard stations a search finds, never contacts. Resolves to how many went. */
   forgetHeard(query: string): Promise<number>
   /**
@@ -957,6 +961,8 @@ async function tauriBackend(): Promise<Backend> {
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
+    heardMe: (call) => invoke("heard_me", { call }),
+    placeNames: (references) => invoke("place_names", { references }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
     logFiles: () => invoke("log_files"),

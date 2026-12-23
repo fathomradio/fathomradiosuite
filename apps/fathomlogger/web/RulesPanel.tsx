@@ -90,6 +90,7 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           )}
         </fieldset>
         {rules.from !== "" && <p className="mt-1 text-xs text-muted">Your entity comes from your call and the country file. Without both, every station is shown.</p>}
+        {rules.only.includes("heardme") && <p className="mt-1 text-xs text-muted">Heard me: the station reported your call on the same band in the last hour, to PSK Reporter or in a spot. Ask PSK Reporter in Activity.</p>}
         {(rules.only.length > 0 || rules.from !== "") && <p className="mt-1 text-xs text-muted">Watched stations and parks and summits never worked are shown as well. A contest CQ does not count as calling CQ.</p>}
       </section>
 

@@ -100,7 +100,7 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 
 - **Show** sets how long a spot stays, up to an hour, and hides beacons or spots
   of your own call. **Only** keeps to stations that call a general CQ, are not in
-  your log, or gave a grid, and **From** to other entities or your own. A closing
+  your log, gave a grid, or heard you on the same band in the last hour, and **From** to other entities or your own. A closing
   73 can count as a CQ, and contest stations can be hidden. Watched stations and new parks and summits stay.
 - **Hunt** picks what counts as needed: entities, states, grids, CQ and ITU zones,
   continents, prefixes, islands, parks, summits, or this year's CQ DX Marathon.
@@ -403,7 +403,9 @@ are unsupported. Disconnect in Settings. The app never reconnects automatically.
 Filter reports by band and mode, or clear the list. To report a station, enter
 its call and frequency on the entry line and choose **Post spot…**. Review the
 destination, call and frequency, optionally add a public comment, then choose
-**Send public spot**. Your log comment stays private. A successful write does
+**Send public spot**. Your log comment stays private. After you
+log a station in a park that is in your imported list, **Post a spot for…** opens
+the same review with the park filled in, for 10 minutes. A successful write does
 not confirm publication. The logger never retries a post.
 
 ## Local FathomCW spots

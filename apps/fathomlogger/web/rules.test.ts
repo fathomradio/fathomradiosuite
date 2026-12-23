@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
+import { addIgnore, heardBy, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
 
 const spot = (over: Partial<SpotRow> = {}): SpotRow => ({
   call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "W1AMXY-#",
@@ -149,4 +149,14 @@ test("some spots follow rules of their own", () => {
   assert.deepEqual(readRules(store), rules)
   saved = JSON.stringify({ own: [{ band: "9M", rules: {} }, { feed: "cluster" }, null, rules.own[0], rules.own[0], { modes: ["CW"], rules: { minutes: 7 } }] })
   assert.deepEqual(readRules(store).own.map((o) => [o.band, o.modes, o.rules.minutes]), [["40M", [], 30], ["", ["CW"], 30]])
+})
+
+test("stations that heard the operator are told by band, from reports and spots", () => {
+  const own = (over: Partial<SpotRow>) => spot({ call: "N0CALL", heardMs: 5_000_000, ...over })
+  const heard = heardBy("N0CALL", [["K1ABC", "20M"]], [own({ reporter: "K1ABD-#", band: "20M" }), own({ reporter: "W1AMXT", band: "20M", heardMs: 1 }), own({ call: "W1AMXY", reporter: "K1AMXT", band: "20M" })], 5_000_000)
+  assert.deepEqual([...heard].sort(), ["K1ABC 20M", "K1ABD 20M"])
+  assert.equal(heardBy("", [], [own({})], 0).size, 0)
+  const show = (over: Partial<Rules>) => applyRules({ ...NO_RULES, ...over }, [{ band: "20M" }, { band: "40M" }, { call: "W1AMXT", band: "20M" }].map((o) => spot({ ...o, activations: [] })), "", TODAY, "N0CALL", 0, "", undefined, heard).rows.map((r) => `${r.call} ${r.band} ${r.heardMe ?? false}`)
+  assert.deepEqual(show({}), ["K1ABC 20M true", "K1ABC 40M false", "W1AMXT 20M false"])
+  assert.deepEqual(show({ only: ["heardme"] }), ["K1ABC 20M true"])
 })

@@ -3345,6 +3345,24 @@ impl Desk {
         Ok(Some(format!("N1MM corrected {call}")))
     }
 
+    /// Who heard `call` since `since_ms`, with the band, from the kept reports.
+    pub fn heard_me(
+        &self,
+        call: &str,
+        since_ms: i64,
+    ) -> Result<BTreeSet<(String, String)>, String> {
+        let call = Callsign::parse(call.trim()).map_err(err)?;
+        let kept = self
+            .logbook
+            .heard(&format!("call:{}", call.as_str()), 5_000)
+            .map_err(err)?;
+        Ok(kept
+            .into_iter()
+            .filter(|h| h.last_ms >= since_ms)
+            .filter_map(|h| Some((h.reporter.to_ascii_uppercase(), h.band()?.as_adif().into())))
+            .collect())
+    }
+
     /// The names of parks and summits in the operator's own lists.
     pub fn place_names(&self, references: BTreeSet<String>) -> BTreeMap<String, String> {
         references

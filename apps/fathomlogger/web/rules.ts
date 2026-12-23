@@ -79,6 +79,7 @@ export const ONLY = [
   ["cq", "Calling CQ"],
   ["call", "Not in the log"],
   ["grid", "Grid known"],
+  ["heardme", "Heard me"],
 ] as const
 export type Only = (typeof ONLY)[number][0]
 
@@ -288,11 +289,11 @@ function directedTo(comment: string): string[] {
 }
 
 /** Whether a station has what the operator asks for. A new activation always does. */
-const passes = ({ only, closing, from }: RuleSet, s: SpotRow, ownEntity: string) =>
+const passes = ({ only, closing, from }: RuleSet, s: SpotRow, ownEntity: string, heardMe: boolean) =>
   s.activations.some((a) => a.status === "new")
   // Without a country file nothing says which entity is the operator's own.
   || (from === "" || !ownEntity || (s.entity ? same(s.entity, ownEntity) === (from === "same") : false))
-  && only.every((o) => (o === "cq" ? callsCq(s.comment) || (closing && isClosing(s.comment)) : o === "call" ? !s.known : Boolean(s.grid)))
+  && only.every((o) => (o === "cq" ? callsCq(s.comment) || (closing && isClosing(s.comment)) : o === "call" ? !s.known : o === "heardme" ? heardMe : Boolean(s.grid)))
 
 /** The same station with or without `/P` and the like. */
 const ownCall = (call: string, own: string) => own.trim() !== "" && call.toUpperCase().split("/").includes(own.trim().toUpperCase())
@@ -302,8 +303,19 @@ export function watchLabel(w: Watch): string {
   return w.name.trim() || w.text.trim()
 }
 
-/** `mine` is a spot of the operator's own call. */
-export type RosterRow = SpotRow & { watched: string[]; mine?: boolean }
+/** `mine` is a spot of the operator's own call. `heardMe` is a station that reported hearing it. */
+export type RosterRow = SpotRow & { watched: string[]; mine?: boolean; heardMe?: boolean }
+
+const heardKey = (call: string, band: string | null) => `${plainSpotter(call).toUpperCase()} ${(band ?? "").toUpperCase()}`
+
+/**
+ * Who heard `own`, by call and band: from the kept reports of the last hour,
+ * and from the spots of `own` in the list, such as a skimmer's.
+ */
+export function heardBy(own: string, reports: [string, string][], spots: Pick<SpotRow, "call" | "band" | "reporter" | "heardMs">[], now: number): Set<string> {
+  const from = spots.filter((s) => ownCall(s.call, own) && !same(plainSpotter(s.reporter), own) && s.heardMs >= now - 3_600_000)
+  return new Set([...reports.map(([call, band]) => heardKey(call, band)), ...from.map((s) => heardKey(s.reporter, s.band))])
+}
 
 /**
  * The spots after the rules, each with the watches it matches, and how many
@@ -315,6 +327,8 @@ export function applyRules(
   all: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
   /** The award goals a spot would bring closer. */
   goals: (s: SpotRow, confirmed: boolean) => string[] = () => [],
+  /** From `heardBy`. */
+  heardOwn: ReadonlySet<string> = new Set(),
 ): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
   let recent = 0
@@ -325,9 +339,10 @@ export function applyRules(
     const watched = rules.watch.filter((w) => watchMatches(w, s, today)).map(watchLabel)
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
     const mine = ownCall(s.call, own)
+    const heardMe = heardOwn.has(heardKey(s.call, s.band))
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
-      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity)) && watched.length === 0)
-    if (!hide || same(s.call, working)) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }) })
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity, heardMe)) && watched.length === 0)
+    if (!hide || same(s.call, working)) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }), ...(heardMe && { heardMe }) })
   }
   return { rows, hidden: recent - rows.length }
 }

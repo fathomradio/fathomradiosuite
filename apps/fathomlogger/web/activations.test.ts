@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { activationNote, bothActive, draftRef, shows, type Activation } from "./activations.ts"
+import { activationNote, bothActive, draftRef, parkSpotFor, shows, type Activation } from "./activations.ts"
 import { nextLine, spotDraft } from "./entry.ts"
 
 const park = (reference: string | null, status: Activation["status"] = "new"): Activation => ({ program: "POTA", reference, name: null, status })
@@ -33,4 +33,13 @@ test("the note and the filter follow the log", () => {
   assert.equal(shows("needed", { ...plain, needs: ["new grid"] }), true)
   assert.equal(shows("needed", { ...plain, watched: ["Friend"] }), true)
   assert.equal(shows("activations", { ...plain, activations: [summit] }), true)
+})
+
+test("a park just worked can be offered as a spot", () => {
+  const now = Date.UTC(2026, 11, 17, 19, 44)
+  const of = (theirRef: string, hz = 14_025_000) => parkSpotFor({ call: "K1ABC", theirRef, mode: "CW" }, hz, now)
+  assert.deepEqual(of("US-9998,US-9999"), { call: "K1ABC", hz: 14_025_000, reference: "US-9998", note: "CW POTA US-9998", key: "K1ABC US-9998 14 2026-12-17", untilMs: now + 600_000 })
+  assert.equal(of(""), null)
+  assert.equal(of("W1/AA-001"), null)
+  assert.notEqual(of("US-9998")!.key, of("US-9998", 7_030_000)!.key)
 })

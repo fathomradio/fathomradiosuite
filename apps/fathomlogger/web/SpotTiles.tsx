@@ -28,7 +28,7 @@ export function SpotTiles({ spots, entity, markOf, tuned, flash, heard, selected
           key={spotKey(s)}
           role="option"
           aria-selected={i === selected}
-          title={[`${s.mhz} MHz ${s.mode}`, s.entity, ...s.watched, ...s.needs, s.comment].filter(Boolean).join(" · ")}
+          title={[`${s.mhz} MHz ${s.mode}`, s.heardMe && "Heard you", s.entity, ...s.watched, ...s.needs, s.comment].filter(Boolean).join(" · ")}
           onClick={() => onSelect(i)}
           onDoubleClick={() => onQsy(s)}
           onContextMenu={(e) => onMenu(e, i, "call")}

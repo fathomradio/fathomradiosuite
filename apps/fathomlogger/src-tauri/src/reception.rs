@@ -296,6 +296,9 @@ mod tests {
             (1, "K1ABC", None)
         );
         assert_eq!(rows[0].heard_by, "N0CALL · PSK Reporter");
+        let who = |call: &str, since| desk.heard_me(call, since).unwrap();
+        assert!(who("k1abc", now - 200_000).contains(&("N0CALL".into(), "20M".into())));
+        assert!(who("K1ABC", now).is_empty() && who("N0CALL", 0).is_empty());
         assert!(desk.search("", 9).unwrap().is_empty());
         assert!(ask("N0CALL", Side::By, now + 1_000)
             .unwrap_err()

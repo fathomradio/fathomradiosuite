@@ -126,8 +126,8 @@ import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rate
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
-import { applyRules, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
-import { shows, SHOW, type Show } from "./activations.ts"
+import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
+import { parkSpotFor, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
@@ -264,9 +264,18 @@ export function App({ backend }: { backend: Backend }) {
     () => goals.flatMap((goal) => (goal.paused || !goalLists[listOf(goal)] ? [] : [{ goal, progress: progressOf(goal, goalLists[listOf(goal)]) }])),
     [goals, goalLists],
   )
+  // Who heard the operator, from the reports kept beside the log.
+  const [reportedMe, setReportedMe] = useState<[string, string][]>([])
+  useEffect(() => {
+    if (!ownCall) return setReportedMe([])
+    let live = true
+    backend.heardMe(ownCall).then((list) => live && setReportedMe(list), () => {})
+    return () => { live = false }
+  }, [backend, ownCall, minuteNow, activity])
+  const heardOwn = useMemo(() => heardBy(ownCall, reportedMe, bus.spots, Date.now()), [ownCall, reportedMe, bus.spots, minuteNow])
   const roster = useMemo(
-    () => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed)),
-    [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow, tracked],
+    () => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
+    [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow, tracked, heardOwn],
   )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
@@ -326,10 +335,13 @@ export function App({ backend }: { backend: Backend }) {
     else setStatus(`${one.call} is not in the spots shown. It may be gone, or a filter hides it`)
   }
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
-  const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
+  const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string; park?: string } | null>(null)
   const [publicNote, setPublicNote] = useState("")
   const [posting, setPosting] = useState(false)
   const [postError, setPostError] = useState("")
+  /** A contact just logged whose known park could be spotted. */
+  const [parkSpot, setParkSpot] = useState<ParkSpot | null>(null)
+  const spotted = useRef(new Set<string>())
   const [contactId, setContactId] = useState<number | null>(null)
   /** Contacts deleted this session, oldest first, for Ctrl+Z. */
   const [undo, setUndo] = useState<number[]>([])
@@ -979,11 +991,19 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const offeredGrid = capture && capture !== "manual" && capture.call === line.call.trim() ? capture.grid : null
+  /** Offer to spot the park just worked. Only a live contact with a park in the operator's own list. */
+  const offerParkSpot = (row: { call: string; theirRef: string; mode: string }) => {
+    setParkSpot(null)
+    const next = bus.cluster && line.freqHz && line.startMs === undefined && !satellite ? parkSpotFor(row, line.freqHz, Date.now()) : null
+    if (!next || spotted.current.has(next.key)) return
+    backend.placeNames([next.reference]).then((names) => names[next.reference] && setParkSpot(next), () => {})
+  }
   const submit = async () => {
     const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
     const result = await backend.log(reviewed, confirmDupe, contest)
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
+      offerParkSpot(result.row)
       setCapture(null)
       setClearArmed(false)
       setLine(nextLine(line))
@@ -1455,6 +1475,14 @@ export function App({ backend }: { backend: Backend }) {
               <span className={check.contest.newMultiplier || check.contest.bandChange ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
             ) : null}
             {status && <span className="ml-3">{status}</span>}
+            {parkSpot && bus.cluster && Date.now() < parkSpot.untilMs && (
+              <Button size="sm" variant="ghost" className="ml-2" onClick={() => {
+                if (!bus.cluster) return
+                setPublicNote(parkSpot.note)
+                setPostError("")
+                setPost({ call: parkSpot.call, hz: parkSpot.hz, session: bus.clusterSession, cluster: bus.cluster, park: parkSpot.key })
+              }}>Post a spot for {parkSpot.reference}…</Button>
+            )}
           </p>
           {parked.length > 0 && (
             <ul aria-label="Parked contacts" className="mt-1 space-y-1 text-sm">
@@ -1707,6 +1735,10 @@ export function App({ backend }: { backend: Backend }) {
               try {
                 await backend.postSpot(post.session, post.call, post.hz, publicNote)
                 setStatus(`Sent ${post.call} to the cluster. Publication unconfirmed.`)
+                if (post.park) {
+                  spotted.current.add(post.park)
+                  setParkSpot(null)
+                }
                 setPost(null)
               } catch (e) {
                 setPostError(String(e))

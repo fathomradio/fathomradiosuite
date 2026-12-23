@@ -893,6 +893,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       heard.push({ contact: null, happened: null, at, since: null, call: sender, mhz: "14.07521", band: "20M", mode: "FT8", heardBy: `${receiver} · PSK Reporter`, comment: "-12 dB, heard in FN31" })
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
     },
+    heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
+    placeNames: async (references) => Object.fromEntries(references.filter((r) => r.startsWith("US-999")).map((r) => [r, "Example Park"])),
     async forgetHeard(query) {
       const gone = heardFor(query)
       heard = heard.filter((r) => !gone.includes(r))
