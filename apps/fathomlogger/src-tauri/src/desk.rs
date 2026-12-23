@@ -88,6 +88,22 @@ impl Toward {
     }
 }
 
+/// The entity a search asks for, and the search without it. None when it
+/// asks for none or not clearly for one, which the logbook then judges.
+fn by_entity(query: &str) -> Option<(u16, String)> {
+    let is = |word: &&str| {
+        word.get(..5)
+            .is_some_and(|k| k.eq_ignore_ascii_case("dxcc:"))
+    };
+    let mut asked = query.split_whitespace().filter(is);
+    let entity = asked.next()?[5..].parse().ok()?;
+    if asked.next().is_some() {
+        return None;
+    }
+    let rest: Vec<_> = query.split_whitespace().filter(|w| !is(w)).collect();
+    Some((entity, rest.join(" ")))
+}
+
 /// The prefix of a country that only the CQ list has.
 fn cq_country(countries: Option<&Countries>, qso: &Qso) -> Option<String> {
     let place = countries?.place(&qso.call)?;
@@ -2304,6 +2320,20 @@ impl Desk {
 
     /// Newest first. An empty query lists the latest contacts.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Row>, String> {
+        // The logbook knows only the entity in the record. With a country
+        // file, a contact without one is found by where its call belongs.
+        if let (Some((entity, rest)), true) = (by_entity(query), self.countries().is_some()) {
+            let found = self.logbook.search(&rest, usize::MAX).map_err(err)?;
+            let rows = self.place(found).0.into_iter();
+            return Ok(rows
+                .filter(|qso| match entity {
+                    0 => qso.in_no_entity(),
+                    number => qso.dxcc == Some(number),
+                })
+                .take(limit)
+                .map(|qso| Row::from(&qso))
+                .collect());
+        }
         Ok(self
             .logbook
             .search(query, limit)
@@ -3895,6 +3925,16 @@ mod tests {
         assert_eq!((loaded.prefixes, loaded.numbers), (5, true));
         assert_eq!((count("DXCC entities"), count("CQ zones (WAZ)")), (2, 2));
         assert_eq!(desk.awards(&[]).unwrap().from_calls, 2);
+        // A search finds them by it too, along with its other words.
+        let find = |query: &str| {
+            let rows = desk.search(query, 10).unwrap().into_iter();
+            rows.map(|r| r.call).collect::<Vec<_>>()
+        };
+        assert_eq!(find("dxcc:291 mode:cw"), ["K1ABC"]);
+        assert!(find("dxcc:291 mode:phone").is_empty());
+        assert!(find("dxcc:291 dxcc:291").is_empty() && find("dxcc:").is_empty());
+        let log = &desk.hunted().unwrap().log;
+        assert!(log.itu_zones.contains(&28) && log.continents.contains("EU"));
         // The file names what was worked, and what is still needed.
         let list = desk.award_slots("dxcc", &[]).unwrap();
         assert!(list.complete);

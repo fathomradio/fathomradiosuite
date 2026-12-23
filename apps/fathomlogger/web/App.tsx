@@ -2,6 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
+import { FilterBar } from "./FilterBar.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
@@ -1197,7 +1198,8 @@ export function App({ backend }: { backend: Backend }) {
         </section>
 
         {searching && (
-          <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+          <div className="flex flex-col gap-2 border-b border-line px-4 py-2">
+            <div className="flex items-center gap-2">
             <input
               ref={searchRef}
               aria-label="Search the log"
@@ -1207,6 +1209,8 @@ export function App({ backend }: { backend: Backend }) {
               onChange={(e) => setQuery(e.target.value)}
             />
             <span className="text-xs text-muted">Combine with call:K1*, grid:FN31, band:20m, mode:CW or mode:phone, date:today or date:2026-12, park:US-9998, sat:yes, sat:AO-7, state:CT or confirmed:no · Esc closes</span>
+            </div>
+            <FilterBar backend={backend} query={query} field={cn(FIELD, "h-7 text-sm")} onQuery={setQuery} />
           </div>
         )}
 
