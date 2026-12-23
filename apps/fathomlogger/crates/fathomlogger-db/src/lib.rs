@@ -11,8 +11,8 @@ use std::time::Duration;
 use fathomlogger_core::{
     reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldBundle,
     FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Happened, Heard, HistoryQuery,
-    LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, SourceKey,
-    StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
+    LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, Shift,
+    SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/009_field_versions.sql"),
     include_str!("../sql/010_heard.sql"),
     include_str!("../sql/011_happened.sql"),
+    include_str!("../sql/012_shifts.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -708,6 +709,57 @@ impl LogbookStore for SqliteLogbook {
         Ok(self.conn.last_insert_rowid())
     }
 
+    fn shifts(&self, limit: usize) -> Result<Vec<Shift>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {SHIFT_COLUMNS} FROM shifts ORDER BY id DESC LIMIT ?1"
+            ))
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map(params![limit as i64], shift_from_row)
+            .map_err(sql)?;
+        rows.collect::<Result<_, _>>().map_err(sql)
+    }
+
+    fn shift_at(&self, at_ms: i64) -> Result<Option<Shift>, StoreError> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {SHIFT_COLUMNS} FROM shifts
+                     WHERE start_ms <= ?1 AND (end_ms IS NULL OR end_ms > ?1)
+                     ORDER BY id DESC LIMIT 1"
+                ),
+                params![at_ms],
+                shift_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    fn start_shift(&mut self, shift: &Shift) -> Result<(), StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        // The clock may have been set back since the last one began.
+        tx.execute(
+            "UPDATE shifts SET end_ms = MAX(start_ms, ?1) WHERE end_ms IS NULL",
+            params![shift.start_ms],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            &format!("INSERT INTO shifts ({SHIFT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"),
+            params![
+                shift.station_call.as_str(),
+                shift.operator.as_ref().map(Callsign::as_str),
+                shift.helper.as_ref().map(Callsign::as_str),
+                shift.position,
+                shift.start_ms,
+                shift.end_ms,
+            ],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)
+    }
+
     fn user_defs(&self) -> Result<Vec<UserDef>, StoreError> {
         let mut stmt = self
             .conn
@@ -991,6 +1043,32 @@ fn init(conn: &mut Connection) -> Result<(), StoreError> {
         tx.commit().map_err(sql)?;
     }
     Ok(())
+}
+
+const SHIFT_COLUMNS: &str = "station_callsign, operator, helper, position, start_ms, end_ms";
+
+fn shift_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Shift> {
+    let call = |at: usize, text: String| {
+        Callsign::parse(&text).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(
+                at,
+                rusqlite::types::Type::Text,
+                e.to_string().into(),
+            )
+        })
+    };
+    let maybe = |at: usize| {
+        let text: Option<String> = row.get(at)?;
+        text.map(|t| call(at, t)).transpose()
+    };
+    Ok(Shift {
+        station_call: call(0, row.get(0)?)?,
+        operator: maybe(1)?,
+        helper: maybe(2)?,
+        position: row.get(3)?,
+        start_ms: row.get(4)?,
+        end_ms: row.get(5)?,
+    })
 }
 
 /// One change inside the caller's transaction.

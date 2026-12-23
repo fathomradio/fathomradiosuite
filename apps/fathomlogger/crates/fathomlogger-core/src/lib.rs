@@ -35,6 +35,7 @@ mod refs;
 mod revision;
 mod satellite;
 mod search;
+mod shift;
 mod station;
 mod store;
 mod sync_job;
@@ -82,6 +83,9 @@ pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
 pub use search::{
     county_form, county_key, search_tokens, ContactFilter, HistoryQuery, PLACE_FILTERS,
+};
+pub use shift::{
+    is_shift_field, position_name, Shift, CORRECTED_BY_FIELD, ENTERED_BY_FIELD, POSITION_FIELD,
 };
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};

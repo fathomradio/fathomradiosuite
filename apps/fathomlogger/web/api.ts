@@ -571,7 +571,13 @@ export type ProfileEdit = {
   rig: string
   place: ProfilePlace
 }
-export type Info = { path: string; profile: Profile | null }
+/** Which radio position this computer is, and who types when that is not the operator. */
+export type Seat = { position: string | null; helper: string | null }
+
+/** `endMs` is null while they are still there. */
+export type ShiftRow = { operator: string; helper: string | null; position: string | null; startMs: number; endMs: number | null }
+
+export type Info = { path: string; profile: Profile | null; seat: Seat }
 
 /** What the form shows for a stored profile, or a blank one. */
 export function profileFields(p: Profile | null): ProfileEdit {
@@ -702,6 +708,12 @@ export interface Backend {
   saveProfile(edit: ProfileEdit): Promise<Info>
   /** Who has logged under the station call, busiest today first. */
   operators(): Promise<OperatorTotal[]>
+  /** The same for each radio position. */
+  positions(): Promise<OperatorTotal[]>
+  /** The last people in the seat, newest first. */
+  shifts(): Promise<ShiftRow[]>
+  /** Say which position this is and who types. Logged contacts stay as they are. */
+  sit(seat: Seat): Promise<Info>
   /** Award progress from the whole log, counting confirmations from `sources`. */
   awards(sources: QslSource[]): Promise<AwardBoard>
   /** Contacts, stations and distances for the log, each band and each mode group. */
@@ -986,6 +998,9 @@ async function tauriBackend(): Promise<Backend> {
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
     operators: () => invoke("operators"),
+    positions: () => invoke("positions"),
+    shifts: () => invoke("shifts"),
+    sit: (seat) => invoke("sit", { seat }),
     awards: (sources) => invoke("awards", { sources }),
     awardSlots: (award, sources, mode) => invoke("award_slots", { award, sources, mode: mode ? mode.toLowerCase() : null }),
     scorecard: (sources) => invoke("scorecard", { sources }),

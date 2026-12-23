@@ -39,6 +39,8 @@ import type {
   Row,
   SyncTarget,
   TargetView,
+  Seat,
+  ShiftRow,
 } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
@@ -208,6 +210,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     ...row, grid: grid || null, confirmations: qsl.get(row.id)?.rcvd ? ["card"] : [],
   })
   let profile: Profile | null = null
+  let seat: Seat = { position: null, helper: null }
+  const shifts: ShiftRow[] = []
+  const startShift = (operator: string, to: Seat) => {
+    const startMs = now().getTime()
+    if (shifts[0]) shifts[0] = { ...shifts[0], endMs: startMs }
+    shifts.unshift({ operator, ...to, startMs, endMs: null })
+    seat = to
+  }
   let next = 1
   // The preview's upload queue: which contacts wait for each switched-on target.
   const syncOn = new Set<SyncTarget>()
@@ -409,7 +419,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   }
   const backend: Backend = {
     preview: true,
-    info: async () => ({ path: "preview (not saved)", profile }),
+    info: async () => ({ path: "preview (not saved)", profile, seat }),
     // The preview's contacts carry no entity, state or zone, so only parks count.
     // The preview has no entities, states or zones.
     awardSlots: async () => ({ bands: [], slots: [], complete: true }),
@@ -481,7 +491,24 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         antenna: text(edit.antenna),
         rig: text(edit.rig),
       }
-      return { path: "preview (not saved)", profile }
+      if (!shifts.length || shifts[0].operator !== (operator || call)) startShift(operator || call, { position: seat.position, helper: null })
+      return { path: "preview (not saved)", profile, seat }
+    },
+    positions: async () => {
+      const today = now().toISOString().slice(0, 10)
+      const at = rows.filter((r) => r.station === profile?.call && r.operator === (profile?.operator ?? ""))
+      return seat.position ? [{ call: seat.position, today: at.filter((r) => r.date === today).length, total: at.length }] : []
+    },
+    shifts: async () => [...shifts],
+    sit: async (to) => {
+      if (!profile) throw new Error("set the station call in Settings first")
+      const own = profile.operator ?? profile.call
+      const helper = to.helper?.trim().toUpperCase() || null
+      const position = to.position?.trim().toUpperCase() || null
+      if (helper && !CALL.test(helper)) throw new Error(`${helper} is not a callsign`)
+      if (position && !/^[A-Z0-9/-]{1,16}$/.test(position)) throw new Error("a position is letters, digits, - and /")
+      startShift(own, { position, helper: helper === own ? null : helper })
+      return { path: "preview (not saved)", profile, seat }
     },
     check,
     contestScore,

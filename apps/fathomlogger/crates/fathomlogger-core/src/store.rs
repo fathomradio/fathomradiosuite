@@ -11,6 +11,7 @@ use crate::heard::{Happened, Heard};
 use crate::qso::{Qso, QsoId};
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
 use crate::search::HistoryQuery;
+use crate::shift::Shift;
 use crate::station::StationProfile;
 use crate::sync_job::{SyncJob, SyncTarget};
 use crate::time::{UtcDate, UtcTime};
@@ -51,6 +52,12 @@ pub trait LogbookStore: Send {
     }
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError>;
     fn default_profile(&self) -> Result<Option<StationProfile>, StoreError>;
+    /// The newest shifts first, at most `limit`.
+    fn shifts(&self, limit: usize) -> Result<Vec<Shift>, StoreError>;
+    /// Who was in the seat at `at_ms`.
+    fn shift_at(&self, at_ms: i64) -> Result<Option<Shift>, StoreError>;
+    /// Begin a shift, which ends the open one at the same moment.
+    fn start_shift(&mut self, shift: &Shift) -> Result<(), StoreError>;
     /// User-defined field declarations from imported files, in the order first seen.
     fn user_defs(&self) -> Result<Vec<UserDef>, StoreError>;
     /// Keep each declaration whose name is new. A name already stored keeps its
@@ -177,6 +184,7 @@ pub struct MemoryLogbook {
     profiles: Vec<StationProfile>,
     sources: HashMap<SourceKey, QsoId>,
     user_defs: Vec<UserDef>,
+    shifts: Vec<Shift>,
     next_qso: i64,
     next_profile: i64,
     sync_targets: Vec<(SyncTarget, i64)>,
@@ -396,6 +404,22 @@ impl LogbookStore for MemoryLogbook {
             }))
     }
 
+    fn shifts(&self, limit: usize) -> Result<Vec<Shift>, StoreError> {
+        Ok(self.shifts.iter().rev().take(limit).cloned().collect())
+    }
+
+    fn shift_at(&self, at_ms: i64) -> Result<Option<Shift>, StoreError> {
+        Ok(self.shifts.iter().rev().find(|s| s.covers(at_ms)).cloned())
+    }
+
+    fn start_shift(&mut self, shift: &Shift) -> Result<(), StoreError> {
+        if let Some(open) = self.shifts.iter_mut().find(|s| s.end_ms.is_none()) {
+            open.end_ms = Some(shift.start_ms.max(open.start_ms));
+        }
+        self.shifts.push(shift.clone());
+        Ok(())
+    }
+
     fn user_defs(&self) -> Result<Vec<UserDef>, StoreError> {
         Ok(self.user_defs.clone())
     }
@@ -481,6 +505,18 @@ enum Job {
     SaveProfile {
         profile: Box<StationProfile>,
         ack: Sender<Result<i64, StoreError>>,
+    },
+    Shifts {
+        limit: usize,
+        ack: Sender<Result<Vec<Shift>, StoreError>>,
+    },
+    ShiftAt {
+        at_ms: i64,
+        ack: Sender<Result<Option<Shift>, StoreError>>,
+    },
+    StartShift {
+        shift: Box<Shift>,
+        ack: Sender<Result<(), StoreError>>,
     },
     UserDefs {
         ack: Sender<Result<Vec<UserDef>, StoreError>>,
@@ -667,6 +703,28 @@ impl LogbookHandle {
         let (ack, rx) = mpsc::channel();
         self.send(Job::SaveProfile {
             profile: Box::new(profile.clone()),
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    /// The newest shifts first, at most `limit`.
+    pub fn shifts(&self, limit: usize) -> Result<Vec<Shift>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::Shifts { limit, ack })?;
+        recv(rx)
+    }
+
+    pub fn shift_at(&self, at_ms: i64) -> Result<Option<Shift>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::ShiftAt { at_ms, ack })?;
+        recv(rx)
+    }
+
+    pub fn start_shift(&self, shift: &Shift) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::StartShift {
+            shift: Box::new(shift.clone()),
             ack,
         })?;
         recv(rx)
@@ -943,6 +1001,15 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::SaveProfile { profile, ack } => {
                 let _ = ack.send(store.save_profile(&profile));
+            }
+            Job::Shifts { limit, ack } => {
+                let _ = ack.send(store.shifts(limit));
+            }
+            Job::ShiftAt { at_ms, ack } => {
+                let _ = ack.send(store.shift_at(at_ms));
+            }
+            Job::StartShift { shift, ack } => {
+                let _ = ack.send(store.start_shift(&shift));
             }
             Job::UserDefs { ack } => {
                 let _ = ack.send(store.user_defs());

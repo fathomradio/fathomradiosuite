@@ -71,6 +71,8 @@ pub enum ContactFilter {
     ViaSatellite(bool),
     /// `AO-7`, with `_` for a space.
     Satellite(String),
+    /// The radio position it was made at.
+    Position(String),
 }
 
 impl ContactFilter {
@@ -108,6 +110,7 @@ impl ContactFilter {
             "MYPARK" => Some(Self::MyPark(text)),
             "SUMMIT" => Some(Self::Summit(text)),
             "MYSUMMIT" => Some(Self::MySummit(text)),
+            "POSITION" => Some(Self::Position(text)),
             "SAT" => Some(match value {
                 "YES" => Self::ViaSatellite(true),
                 "NO" => Self::ViaSatellite(false),
@@ -128,6 +131,9 @@ impl ContactFilter {
                     .chain(qso.grid.clone())
                     .any(|grid| grid.as_str().starts_with(start.as_str()))
             }
+            Self::Position(name) => qso
+                .adif_value(crate::POSITION_FIELD)
+                .is_some_and(|p| p.eq_ignore_ascii_case(name)),
             Self::Confirmed(sources, want) => qso.confirmed_by_any(sources) == *want,
             Self::Dxcc(entity) => qso.dxcc.unwrap_or(0) == *entity && entity_known(qso),
             Self::State(state) => qso.state.as_deref() == Some(state.as_str()),

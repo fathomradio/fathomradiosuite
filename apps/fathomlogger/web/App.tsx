@@ -67,6 +67,7 @@ import {
   type ContestSetup,
   type ContestView,
   type Info,
+  type ShiftRow,
   type Multiplier,
   type Profile,
   type ProfileEdit,
@@ -131,7 +132,7 @@ import {
   type MessageKind,
   type Messages,
 } from "./messages.ts"
-import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
+import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
@@ -1512,7 +1513,7 @@ export function App({ backend }: { backend: Backend }) {
             {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
           </span>
           <Button variant="outline" size="sm" title="Change operator (Ctrl+O)" disabled={!info?.profile} onClick={() => setSeatOpen(true)}>
-            Op: {info?.profile?.operator ?? info?.profile?.call ?? "—"}
+            Op: {info?.profile ? seatLabel(info.profile.operator ?? info.profile.call, info.seat) : "—"}
           </Button>
           <div className="ml-auto flex flex-wrap items-center gap-1">
             {files?.files.filter((f) => f.toolbar).map((f) => (
@@ -2047,7 +2048,7 @@ export function App({ backend }: { backend: Backend }) {
 
         {seatOpen && (
           <Layer label="Change operator" onClose={() => setSeatOpen(false)}>
-            <OperatorPanel backend={backend} profile={info?.profile ?? null} pending={!!capture || hasEntry(line)} onChange={changeOperator} />
+            <OperatorPanel backend={backend} info={info} onInfo={setInfo} pending={!!capture || hasEntry(line)} onChange={changeOperator} />
           </Layer>
         )}
         {qslOpen && (
@@ -2471,27 +2472,47 @@ function LogTable({ rows, sort, onSort, onOpen }: { rows: Row[]; sort: Sort<LogC
 /** Who takes the seat, and what happens to a half-typed contact. */
 function OperatorPanel({
   backend,
-  profile,
+  info,
+  onInfo,
   pending,
   onChange,
 }: {
   backend: Backend
-  profile: Profile | null
+  info: Info | null
+  onInfo: (info: Info) => void
   pending: boolean
   onChange: (call: string, pending: "park" | "discard") => Promise<void>
 }) {
+  const profile = info?.profile ?? null
   const [call, setCall] = useState("")
   const [totals, setTotals] = useState<OperatorTotal[]>([])
+  const [positions, setPositions] = useState<OperatorTotal[]>([])
+  const [shifts, setShifts] = useState<ShiftRow[]>([])
+  const [helper, setHelper] = useState(info?.seat.helper ?? "")
+  const [position, setPosition] = useState(info?.seat.position ?? "")
   const [error, setError] = useState("")
   const callRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     // The dialog takes focus when it opens; the call field takes it from there.
     const focus = setTimeout(() => callRef.current?.focus(), 0)
-    backend.operators().then(setTotals, (e) => setError(String(e)))
+    Promise.all([backend.operators().then(setTotals), backend.positions().then(setPositions), backend.shifts().then(setShifts)]).catch((e) => setError(String(e)))
     return () => clearTimeout(focus)
   }, [backend])
   const change = (to: string, what: "park" | "discard") => onChange(to, what).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  const sit = async () => {
+    setError("")
+    try {
+      const saved = await backend.sit({ position: position.trim() || null, helper: helper.trim() || null })
+      onInfo(saved)
+      setPosition(saved.seat.position ?? "")
+      setHelper(saved.seat.helper ?? "")
+      setShifts(await backend.shifts())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
   return (
+    <>
     <form
       onSubmit={(e) => {
         e.preventDefault()
@@ -2502,6 +2523,7 @@ function OperatorPanel({
     >
       <p className="mb-3 text-sm text-muted">
         Now {operatorName(profile?.operator)}. New contacts keep {profile?.call} as the station call and name the operator.
+        {info?.seat.helper && ` ${info.seat.helper} stops typing when the operator changes.`}
         {pending && " The contact on the entry line will be parked for whoever started it."}
       </p>
       <div className="flex flex-wrap items-end gap-2">
@@ -2517,6 +2539,21 @@ function OperatorPanel({
           </Button>
         )}
       </div>
+    </form>
+    <form className="mt-4" onSubmit={(e) => { e.preventDefault(); sit() }}>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Radio position
+          <input name="position" autoComplete="off" spellCheck={false} maxLength={16} placeholder="R01" className={cn(FIELD, "w-28 uppercase")} value={position} onChange={(e) => setPosition(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Typed by, if not the operator
+          <input name="helper-call" autoComplete="off" spellCheck={false} className={cn(FIELD, "w-36 uppercase")} value={helper} onChange={(e) => setHelper(e.target.value)} />
+        </label>
+        <Button type="submit" variant="outline">Save</Button>
+      </div>
+      <p className="mt-2 text-xs text-muted">Each contact keeps its position, and who typed it when that is not who made it. Neither is sent to log services.</p>
+    </form>
       {error && <p role="alert" className="mt-2 text-sm text-amber">{error}</p>}
       {totals.length > 0 && (
         <table className="mt-4 text-sm" aria-label="Contacts by operator">
@@ -2546,7 +2583,20 @@ function OperatorPanel({
           </tbody>
         </table>
       )}
-    </form>
+      {positions.length > 0 && (
+        <p className="mt-3 text-sm" aria-label="Contacts by position">
+          {positions.map((p) => <span key={p.call} className="mr-4"><span className="font-mono">{p.call}</span> {p.today} today, {p.total} in all</span>)}
+        </p>
+      )}
+      {shifts.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted">Shifts at this computer</summary>
+          <ul className="mt-1 space-y-1">
+            {shifts.map((s) => <li key={`${s.startMs}${s.operator}${s.position}${s.helper}`}><span className="font-mono">{seatLabel(s.operator, s)}</span> <span className="text-muted">{shiftTimes(s.startMs, s.endMs, Date.now())}</span></li>)}
+          </ul>
+        </details>
+      )}
+    </>
   )
 }
 

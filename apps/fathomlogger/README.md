@@ -44,6 +44,7 @@ filters return no contacts. The window shows the newest 200 matches.
 | `dxcc:291`, `state:CT` | The entity number and state in the record. `dxcc:0` finds stations in no entity |
 | `county:HARTFORD`, `county:CT,NEW_HAVEN` | The county, with `_` for a space |
 | `park:US-9998`, `mypark:US-9998` | The other station's park, or yours. `summit:` and `mysummit:` do the same |
+| `position:R01` | Contacts made at one radio position |
 | `sat:yes`, `sat:no`, `sat:AO-7` | Contacts through a satellite, the others, or one satellite, with `_` for a space |
 
 A contact whose entity comes from your country file and not from the record is

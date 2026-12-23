@@ -31,6 +31,7 @@ use fathomlogger_core::{
     SyncJob, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
     PLACE_FIELDS, PLACE_FILTERS,
 };
+use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
@@ -299,7 +300,7 @@ fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
     let record = qso
         .to_fields()
         .into_iter()
-        .filter(|f| !status_field(&f.name))
+        .filter(|f| !status_field(&f.name) && !is_shift_field(&f.name))
         .filter(|f| {
             !SERVICES.contains(&target)
                 || SHARED_FIELDS.iter().any(|n| f.name.eq_ignore_ascii_case(n))
@@ -815,6 +816,16 @@ pub fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+/// How many shifts the window lists.
+const SHOWN_SHIFTS: usize = 20;
+
+/// When a contact began, in milliseconds since 1970.
+fn began_ms(qso: &Qso) -> i64 {
+    let epoch = UtcDate::new(1970, 1, 1).expect("a date").julian_day();
+    (qso.qso_date.julian_day() - epoch) * 86_400_000
+        + i64::from(qso.time_on.millis_since_midnight())
+}
+
 pub fn now() -> (UtcDate, UtcTime) {
     utc_from_ms(now_ms()).expect("the system clock is after 1970")
 }
@@ -824,6 +835,28 @@ pub fn now() -> (UtcDate, UtcTime) {
 pub struct Info {
     pub path: String,
     pub profile: Option<Profile>,
+    pub seat: Seat,
+}
+
+/// Where this computer sits, and who types when that is not the operator.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Seat {
+    pub position: Option<String>,
+    pub helper: Option<String>,
+}
+
+/// One person's time in the seat.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShiftRow {
+    /// The station call when no operator is set.
+    pub operator: String,
+    pub helper: Option<String>,
+    pub position: Option<String>,
+    pub start_ms: i64,
+    /// `None` while they are still there.
+    pub end_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -839,7 +872,7 @@ pub struct Profile {
     pub rig: Option<String>,
 }
 
-/// Contacts one operator made under the station call.
+/// Contacts one operator made under the station call, or one position's.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorTotal {
@@ -2538,30 +2571,128 @@ impl Desk {
                 .map_err(err)?
                 .as_ref()
                 .map(profile_view),
+            seat: self
+                .open_shift()?
+                .map(|s| Seat {
+                    position: s.position,
+                    helper: s.helper.map(|c| c.as_str().to_string()),
+                })
+                .unwrap_or_default(),
         })
+    }
+
+    fn open_shift(&self) -> Result<Option<Shift>, String> {
+        let newest = self.logbook.shifts(1).map_err(err)?.pop();
+        Ok(newest.filter(|s| s.end_ms.is_none()))
+    }
+
+    /// Say which radio position this is and who types for the operator.
+    /// Contacts already logged keep what they have.
+    pub fn sit(&self, seat: &Seat, now_ms: i64) -> Result<Info, String> {
+        let profile = self
+            .logbook
+            .default_profile()
+            .map_err(err)?
+            .ok_or("set the station call in Settings first")?;
+        let text = |v: &Option<String>| v.as_deref().unwrap_or("").trim().to_string();
+        let helper = match text(&seat.helper) {
+            t if t.is_empty() => None,
+            t => Some(Callsign::parse(&t).map_err(err)?),
+        };
+        let own = profile.operator.as_ref().unwrap_or(&profile.call);
+        self.change_shift(Shift {
+            helper: helper.filter(|h| h != own),
+            station_call: profile.call,
+            operator: profile.operator,
+            position: position_name(&text(&seat.position))?,
+            start_ms: now_ms,
+            end_ms: None,
+        })?;
+        self.info()
+    }
+
+    /// Begin `next` unless the same people already sit there.
+    fn change_shift(&self, next: Shift) -> Result<(), String> {
+        let same = self.open_shift()?.is_some_and(|open| {
+            Shift {
+                start_ms: next.start_ms,
+                ..open
+            } == next
+        });
+        if same {
+            return Ok(());
+        }
+        self.logbook.start_shift(&next).map_err(err)
+    }
+
+    /// The last shifts at this computer, newest first.
+    pub fn shifts(&self) -> Result<Vec<ShiftRow>, String> {
+        let text = |c: Option<Callsign>| c.map(|c| c.as_str().to_string());
+        Ok(self
+            .logbook
+            .shifts(SHOWN_SHIFTS)
+            .map_err(err)?
+            .into_iter()
+            .map(|s| ShiftRow {
+                operator: s.operator.unwrap_or(s.station_call).as_str().to_string(),
+                helper: text(s.helper),
+                position: s.position,
+                start_ms: s.start_ms,
+                end_ms: s.end_ms,
+            })
+            .collect())
     }
 
     /// Change the station profile, or start one, by the same rules as
     /// `fathomlogger profile`. Contacts already logged keep what they were
     /// signed with.
     pub fn save_profile(&self, edit: &ProfileEdit) -> Result<Info, String> {
+        self.save_profile_at(edit, now_ms())
+    }
+
+    /// Another operator or station call begins a shift at the same position.
+    /// Whoever typed for the last operator does not carry over.
+    fn save_profile_at(&self, edit: &ProfileEdit, now_ms: i64) -> Result<Info, String> {
         let current = self.logbook.default_profile().map_err(err)?;
         let profile = edit.apply(current)?;
         self.logbook.save_profile(&profile).map_err(err)?;
+        let open = self.open_shift()?;
+        let stays = open
+            .as_ref()
+            .is_some_and(|s| s.station_call == profile.call && s.operator == profile.operator);
+        if !stays {
+            self.change_shift(Shift {
+                station_call: profile.call,
+                operator: profile.operator,
+                helper: None,
+                position: open.and_then(|s| s.position),
+                start_ms: now_ms,
+                end_ms: None,
+            })?;
+        }
         self.info()
     }
 
     /// Who has logged under the profile's station call, busiest today first.
     /// `today` is a UTC day.
     pub fn operators(&self, today: UtcDate) -> Result<Vec<OperatorTotal>, String> {
+        self.totals(today, |q| {
+            q.operator.as_ref().map(|c| c.as_str().to_string())
+        })
+    }
+
+    fn totals(
+        &self,
+        today: UtcDate,
+        of: impl Fn(&Qso) -> Option<String>,
+    ) -> Result<Vec<OperatorTotal>, String> {
         let station = self.logbook.default_profile().map_err(err)?.map(|p| p.call);
         let mut totals = std::collections::BTreeMap::new();
         for qso in self.logbook.contacts().map_err(err)? {
             if station.is_some() && qso.station_call != station {
                 continue;
             }
-            let call = qso.operator.as_ref().map(|c| c.as_str().to_string());
-            let (day, all) = totals.entry(call).or_insert((0, 0));
+            let (day, all) = totals.entry(of(&qso)).or_insert((0, 0));
             *all += 1;
             *day += usize::from(qso.qso_date == today);
         }
@@ -2571,6 +2702,12 @@ impl Desk {
             .collect();
         totals.sort_by_key(|t| std::cmp::Reverse((t.today, t.total)));
         Ok(totals)
+    }
+
+    /// Contacts made at each radio position under the profile's station call.
+    pub fn positions(&self, today: UtcDate) -> Result<Vec<OperatorTotal>, String> {
+        let totals = self.totals(today, |q| q.adif_value(POSITION_FIELD).map(str::to_string))?;
+        Ok(totals.into_iter().filter(|t| t.call.is_some()).collect())
     }
 
     fn recent_for_dupes(&self) -> Result<Vec<Qso>, String> {
@@ -2670,6 +2807,9 @@ impl Desk {
                 })
             }
         };
+        if let Some(shift) = self.open_shift()? {
+            shift.mark_entry(&mut qso);
+        }
         if let Some(setup) = contest {
             qso.contest_id = Some(setup.id()?);
         } else {
@@ -2739,7 +2879,7 @@ impl Desk {
             .get_qso(QsoId(id))
             .map_err(err)?
             .ok_or("that contact is not in the log")?;
-        let next = match edit.apply(&stored) {
+        let mut next = match edit.apply(&stored) {
             Ok(next) => next,
             Err(p) => {
                 return Ok(Edited::Refused {
@@ -2750,6 +2890,11 @@ impl Desk {
                 })
             }
         };
+        if next != stored {
+            if let Some(shift) = self.open_shift()? {
+                shift.mark_correction(&mut next);
+            }
+        }
         match self
             .logbook
             .change_qso(&QsoChange::Update(QsoId(id), Box::new(next.clone())))
@@ -3306,12 +3451,39 @@ impl Desk {
         self.logbook.forget_heard(query).map_err(err)
     }
 
+    /// Store another program's contact, credited to who sat here when it
+    /// began. One that comes again is compared as the program sent it, and the
+    /// people it names replace those filled in here.
+    fn insert_during_shift(&self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
+        let mut qso = qso.clone();
+        let mut renamed = false;
+        if let Some(shift) = self.logbook.shift_at(began_ms(&qso))? {
+            match self.logbook.find_source(key)? {
+                None => shift.mark_import(&mut qso),
+                // One corrected by hand is left as it is.
+                Some(id) if self.logbook.revisions(id)?.is_empty() => {
+                    let stored = self.logbook.get_qso(id)?;
+                    if let Some(next) = stored.and_then(|s| shift.unmark_import(&s, &qso)) {
+                        self.logbook
+                            .change_qso(&QsoChange::Update(id, Box::new(next)))?;
+                        renamed = true;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(match self.logbook.insert_qso_once(key, &qso)? {
+            Saved::AlreadyStored { id, differs: false } if renamed => Saved::Filled(id),
+            saved => saved,
+        })
+    }
+
     /// Store a contact another app put on the bus, once under its event id
     /// or fingerprint. Returns what to tell the operator, or `None` for any
     /// other event and for a replay that changed nothing.
     pub fn ingest(&self, event: &SuiteEvent) -> Option<String> {
         let outcome =
-            fathomlogger_ipc::ingest(event, |key, qso| self.logbook.insert_qso_once(key, qso))?;
+            fathomlogger_ipc::ingest(event, |key, qso| self.insert_during_shift(key, qso))?;
         if let Ingested::Stored { id, .. } | Ingested::Filled { id, .. } = &outcome {
             self.log_changed();
             self.queue_uploads(&[*id]);
@@ -3796,6 +3968,7 @@ mod tests {
     use super::*;
     use fathomlogger_core::PlaceFrom;
     use fathomlogger_core::SyncSubject;
+    use fathomlogger_core::ENTERED_BY_FIELD;
     use fathomlogger_core::{Callsign, Grid};
 
     fn at(time: &str) -> (UtcDate, UtcTime) {
@@ -4458,6 +4631,135 @@ mod tests {
             .unwrap()
             .iter()
             .all(|t| t.today == 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_shift_names_the_position_and_whoever_typed() {
+        let dir = scratch("shifts");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let ms = |time: &str| {
+            let (qso_date, time_on) = at(time);
+            let call = Callsign::parse("K1ABC").unwrap();
+            began_ms(&Qso::new(call, qso_date, time_on))
+        };
+        let seat = |position: &str, helper: &str| Seat {
+            position: Some(position.into()),
+            helper: Some(helper.into()),
+        };
+        let operator = |call: Option<&str>, operator: &str, time: &str| {
+            let edit = ProfileEdit {
+                call: call.map(Into::into),
+                operator: Some(operator.into()),
+                ..Default::default()
+            };
+            desk.save_profile_at(&edit, ms(time)).unwrap()
+        };
+        let log = |line: &EntryLine, time: &str| {
+            let Logged::Saved { row } = desk.log(line, false, at(time)).unwrap() else {
+                panic!("not saved");
+            };
+            desk.logbook.get_qso(QsoId(row.id)).unwrap().unwrap()
+        };
+        let value = |qso: &Qso, name: &str| qso.adif_value(name).map(str::to_string);
+        assert!(desk.sit(&seat("R01", ""), 0).is_err());
+
+        operator(Some("N0CALL"), "K1ABC", "190000");
+        let info = desk.sit(&seat("r01", "k1abd"), ms("191000")).unwrap();
+        assert_eq!(info.seat, seat("R01", "K1ABD"));
+        assert!(desk.sit(&seat("two words", ""), ms("191100")).is_err());
+        let helped = log(&line("K1AMXT"), "191500");
+        assert_eq!(value(&helped, POSITION_FIELD).as_deref(), Some("R01"));
+        assert_eq!(value(&helped, ENTERED_BY_FIELD).as_deref(), Some("K1ABD"));
+        assert_eq!(helped.operator.as_ref().unwrap().as_str(), "K1ABC");
+
+        // The next operator keeps the position, not the helper, and finishes
+        // the contact the last one began.
+        let info = operator(None, "W1AMXY", "200000");
+        assert_eq!(
+            (info.seat.position.as_deref(), info.seat.helper),
+            (Some("R01"), None)
+        );
+        let mut parked = line("W1AMXT");
+        parked.operator = Some("K1ABC".into());
+        let parked = log(&parked, "200100");
+        assert_eq!(parked.operator.as_ref().unwrap().as_str(), "K1ABC");
+        assert_eq!(value(&parked, ENTERED_BY_FIELD).as_deref(), Some("W1AMXY"));
+
+        // A program's contact that arrives late belongs to whoever sat there.
+        let notice = |id: &str, time: &str| SuiteEvent::QsoLogged {
+            qso: QsoNotice {
+                event_id: id.into(),
+                call: "K1AMXY".into(),
+                freq_hz: 14_074_000,
+                mode: "FT8".into(),
+                time_on: format!("20261217 {time}"),
+                grid: String::new(),
+                rst_sent: String::new(),
+                rst_rcvd: String::new(),
+                adif: String::new(),
+                utc_ms: None,
+            },
+        };
+        assert!(desk.ingest(&notice("late", "193000")).is_some());
+        let late = desk.logbook.search("call:K1AMXY", 5).unwrap().remove(0);
+        assert_eq!(late.operator.as_ref().unwrap().as_str(), "K1ABC");
+        assert_eq!(value(&late, POSITION_FIELD).as_deref(), Some("R01"));
+        // The same one again changes nothing, even after a correction.
+        let id = late.id.unwrap().0;
+        let mut edit = desk.contact(id).unwrap().edit;
+        edit.operator = "K1ABD".into();
+        assert!(matches!(
+            desk.edit_contact(id, &edit).unwrap(),
+            Edited::Saved { .. }
+        ));
+        assert_eq!(desk.ingest(&notice("late", "193000")), None);
+        let view = desk.contact(id).unwrap();
+        let said = view.history.last().unwrap().changes.join("\n");
+        assert!(said.contains("CORRECTED_BY: (none) → W1AMXY"), "{said}");
+
+        // The full record that follows a contact may name someone else.
+        assert!(desk.ingest(&notice("named", "193100")).is_some());
+        let SuiteEvent::QsoLogged { qso: mut full } = notice("named", "193100") else {
+            unreachable!()
+        };
+        full.adif = "<CALL:6>K1AMXY<QSO_DATE:8>20261217<TIME_ON:6>193100<MODE:3>FT8\
+                     <FREQ:6>14.074<BAND:3>20M<STATION_CALLSIGN:6>N0CALL<OPERATOR:6>W1AMXT<EOR>"
+            .into();
+        let said = desk.ingest(&SuiteEvent::QsoLogged { qso: full }).unwrap();
+        assert!(!said.contains("review"), "{said}");
+        assert_eq!(desk.search("operator:W1AMXT", 5).unwrap().len(), 1);
+
+        // One made before anyone sat down is nobody's.
+        assert!(desk.ingest(&notice("early", "180000")).is_some());
+        let early = desk.search("operator:K1ABD", 10).unwrap();
+        assert_eq!(early.len(), 1);
+
+        assert_eq!(desk.search("position:R01", 10).unwrap().len(), 4);
+        let places = desk.positions(at("0000").0).unwrap();
+        assert_eq!(
+            (places[0].call.as_deref(), places[0].total),
+            (Some("R01"), 4)
+        );
+        // These notes are the club's own, so no upload carries them.
+        for (target, _, _) in UPLOAD_TARGETS {
+            let sent = upload_payload(&helped, *target).unwrap_or_default();
+            assert!(!sent.contains("POSITION") && !sent.contains("ENTERED_BY"));
+        }
+        assert!(helped
+            .to_fields()
+            .iter()
+            .any(|f| f.name == ENTERED_BY_FIELD));
+        drop(desk);
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        assert_eq!(desk.info().unwrap().seat.position.as_deref(), Some("R01"));
+        let shifts = desk.shifts().unwrap();
+        assert_eq!(shifts.len(), 3);
+        assert_eq!(
+            (shifts[0].operator.as_str(), shifts[0].end_ms),
+            ("W1AMXY", None)
+        );
+        assert_eq!(shifts[1].end_ms, Some(ms("200000")));
         let _ = std::fs::remove_dir_all(dir);
     }
 

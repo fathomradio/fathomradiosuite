@@ -44,6 +44,21 @@ export function operatorName(call: string | null | undefined): string {
   return call || "the station call"
 }
 
+/** `K1ABC at R01, typed by K1ABD`, for the button and the shift list. */
+export function seatLabel(operator: string, seat: { position: string | null; helper: string | null }): string {
+  return `${operator}${seat.position ? ` at ${seat.position}` : ""}${seat.helper ? `, typed by ${seat.helper}` : ""}`
+}
+
+/** `1944 to 2010 UTC`, with the day when it is not today's. */
+export function shiftTimes(startMs: number, endMs: number | null, now: number): string {
+  const at = (ms: number) => {
+    const iso = new Date(ms).toISOString()
+    const time = iso.slice(11, 13) + iso.slice(14, 16)
+    return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? time : `${iso.slice(0, 10)} ${time}`
+  }
+  return endMs === null ? `since ${at(startMs)} UTC` : `${at(startMs)} to ${at(endMs)} UTC`
+}
+
 /** `K1AMXT on 14.025 CW, by K1ABC`. */
 export function parkedLabel({ line }: ParkedDraft): string {
   return `${line.call.trim() || "No call yet"} on ${formatFrequency(line.freqHz) || "no frequency"} ${line.mode}, by ${operatorName(line.operator)}`

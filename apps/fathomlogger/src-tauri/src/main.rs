@@ -43,7 +43,7 @@ use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     ActivityRow, AwardBoard, AwardSlots, CabrilloHeader, CallAids, CallFiles, CardView, Check,
     ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, Info, Logged,
-    MarathonYear, OperatorTotal, QslAction, Row, SharedView, TargetView,
+    MarathonYear, OperatorTotal, QslAction, Row, Seat, SharedView, ShiftRow, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -86,6 +86,21 @@ fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, S
 #[tauri::command]
 fn operators(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
     desk.operators(desk::now().0)
+}
+
+#[tauri::command]
+fn positions(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
+    desk.positions(desk::now().0)
+}
+
+#[tauri::command]
+fn shifts(desk: State<'_, Arc<Desk>>) -> Result<Vec<ShiftRow>, String> {
+    desk.shifts()
+}
+
+#[tauri::command]
+fn sit(desk: State<'_, Arc<Desk>>, seat: Seat) -> Result<Info, String> {
+    desk.sit(&seat, desk::now_ms())
 }
 
 #[tauri::command]
@@ -1809,6 +1824,9 @@ fn main() {
             logbook_info,
             save_profile,
             operators,
+            positions,
+            shifts,
+            sit,
             awards,
             award_slots,
             scorecard,
