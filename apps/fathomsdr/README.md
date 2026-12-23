@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. Input from a live receiver is planned.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. Recording and serving from a running source work with a made-up receiver; [real receivers](#receive-live) are not supported yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -18,6 +18,14 @@ RX 2 | offset +40000 Hz
 ```
 
 The source is centered at 7.1 MHz with 192,000 complex samples per second and a 6 kHz guard at each edge. Supply each receiver as `center_hz:width_hz`. Both requested intervals fit within the usable 180 kHz. Run `fathomsdr --help` for the argument order. Invalid requests exit with code 2 and write diagnostics to stderr.
+
+### Receive live
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --center 7100000 --rate-in 96000 --seconds 10
+```
+
+`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. It is the only live source so far. `pipe` and `serve` take it in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
 
 ### Inspect a recording
 

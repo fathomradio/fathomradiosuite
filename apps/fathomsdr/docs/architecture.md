@@ -37,7 +37,21 @@ Integer samples count as clipped at the full-scale code: 0 or 255 for `cu8`, and
 
 Streams to other programs use Fathom's [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md) through `fathom-stream`, which agrees on a version, payload and rate, queues blocks for each client and checks continuity. `iq_block` turns a capture block into an I/Q stream block with its samples unchanged. `AudioFeed` does the same for a `Listener`'s audio. It counts samples at the audio rate from the start of the source, so audio lost to a gap or left out by a closed squelch leaves a hole in the count, and the block after the hole is flagged. Its centre is the receiver's dial. `fathomsdr serve` publishes both on loopback.
 
-Live RTL-SDR input is not implemented yet. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
+### Live sources
+
+`LiveSource` is what a receiver has to provide: read, tune, set the gain, and say what it is set to. It has no way to transmit. `Live` reads one on its own thread and yields the same blocks as a recording. Queued blocks hold about two seconds; when they are full, new blocks are dropped and the receiver is not kept waiting.
+
+- A loss, dropped blocks, a retune or a gain change starts a new epoch, marked as a discontinuity. `start_sample` counts only the samples delivered; `utc_ns` includes the time lost.
+- The first 0.15 s after a start or a retune is thrown away while the tuner settles.
+- The time comes from the computer's clock. Reads can only be late, so the least late one sets it. Each second the count is compared with the clock, and a difference over 0.1 s starts a new epoch. This also finds losses that a driver does not report. The time is therefore no better than the computer's clock and the driver's delay.
+- A component of 0.99 or more counts as clipped, because drivers scale full scale to just under 1.
+- A failed read, or three seconds without samples, ends the blocks with the reason.
+
+`TestSource`, named `live:test`, is the only source so far. `fathomsdr record` writes the metadata again at each new epoch, so a recording that is cut off keeps its earlier segments.
+
+SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0 alone, which `deny.toml` does not allow, so the adapter waits for a decision on that licence.
+
+Direct RTL-SDR input is not implemented either. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
 
 ## Virtual receivers
 

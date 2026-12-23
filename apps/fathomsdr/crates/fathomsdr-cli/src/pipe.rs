@@ -1,18 +1,20 @@
 //! `fathomsdr pipe`: one receiver's audio, or its filtered I/Q, as raw
 //! samples for a decoder in another program. They go to standard output or
-//! to a UDP port on this computer. No device is opened.
+//! to a UDP port on this computer. The I/Q comes from a recording or a live
+//! receiver.
 
 use std::io::{self, BufWriter, ErrorKind, StdoutLock, Write};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    Block, BlockReader, Iq, ListenError, Listener, ReceiverConfig, ReceiverError, VirtualReceiver,
+    Block, Iq, ListenError, Listener, ReceiverConfig, ReceiverError, VirtualReceiver,
 };
 
+use crate::live::{Input, OPTIONS};
 use crate::{
-    at, listen_line, listener, memory, mode_name, number, open_recording, pace, s16le,
-    speed_option, split_flags, USAGE,
+    at, listen_line, listener, memory, mode_name, number, pace, s16le, speed_option, split_flags,
+    USAGE,
 };
 
 /// Bytes in one datagram: small enough for any link, and whole frames.
@@ -200,8 +202,12 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
     let (positional, mut flags) = split_flags(
         args,
         &[
-            "--open", "--close", "--speed", "--reduce", "--rate", "--udp",
-        ],
+            &[
+                "--open", "--close", "--speed", "--reduce", "--rate", "--udp",
+            ],
+            &OPTIONS[..],
+        ]
+        .concat(),
         &["--squelch", "--blanker"],
     )?;
     let (data, spec) = match positional.as_slice() {
@@ -240,23 +246,26 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         }
         wanted = Some(hz as u32);
     }
+    let input = Input::open(meta, data, &mut flags)?;
+    let live = input.is_live();
+    if live && speed.is_some() {
+        return Err("a live receiver has its own speed".into());
+    }
     let udp = sink.is_some();
-    if udp && speed.is_none() {
+    if udp && speed.is_none() && !live {
         speed = Some(1.0);
     }
     if let Some(flag) = flags.first().filter(|_| iq.is_some()) {
         return Err(format!("{} applies to audio, not I/Q", flag.0));
     }
 
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
+    let (name, rate) = (input.name().to_owned(), input.sample_rate());
     if let Some(hz) = wanted {
         config.audio_rate_hz = f64::from(hz).min(rate);
     }
     // The receiver's rate depends only on its settings and the capture rate.
     let native = VirtualReceiver::new(config, config.dial_hz, rate)
-        .map_err(|err| format!("{data_path}: {err}"))?
+        .map_err(|err| format!("{name}: {err}"))?
         .audio_rate();
     let mut tap = match iq {
         Some(_) => Tap::Iq {
@@ -302,7 +311,6 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         }
     );
 
-    let reader = BlockReader::new(recording, io::BufReader::new(file), 4096);
     let started = std::time::Instant::now();
     let mut source_samples = 0u64;
     let mut frames = 0u64;
@@ -315,17 +323,17 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         s16le(values, &mut bytes);
         sink.write(&bytes, flush)
     };
-    for block in reader {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+    for block in input.blocks() {
+        let block = block?;
         values.clear();
         for line in tap
             .process(&block, &mut values)
-            .map_err(|err| format!("{data_path}: {err}"))?
+            .map_err(|err| format!("{name}: {err}"))?
         {
             eprintln!("{line}");
         }
         frames += (values.len() / tap.channels()) as u64;
-        if !send(&mut values, &mut sink, speed.is_some())? {
+        if !send(&mut values, &mut sink, live || speed.is_some())? {
             return Ok(());
         }
         // Pace by the capture's own sample count, not the audio kept, so a

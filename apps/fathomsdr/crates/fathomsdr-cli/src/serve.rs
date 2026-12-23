@@ -1,16 +1,14 @@
 //! `fathomsdr serve`: a recording's I/Q and one receiver's audio as receive
-//! streams for programs on this computer. Receive-only: it opens no device
-//! and connects to nothing.
+//! streams for programs on this computer. The I/Q can also come from a live
+//! receiver. Receive-only: nothing here can transmit.
 
 use std::time::{Duration, Instant};
 
 use fathom_stream::{Payload, StreamOffer, StreamServer};
-use fathomsdr_core::{iq_block, AudioFeed, BlockReader, VirtualReceiver};
+use fathomsdr_core::{iq_block, AudioFeed, VirtualReceiver};
 
-use crate::{
-    listen_line, listener, memory, mode_name, open_recording, pace, speed_option, split_flags,
-    USAGE,
-};
+use crate::live::{Input, OPTIONS};
+use crate::{listen_line, listener, memory, mode_name, pace, speed_option, split_flags, USAGE};
 
 fn whole_rate(rate: f64, what: &str) -> Result<u32, String> {
     if rate.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&rate) {
@@ -23,13 +21,17 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
     let (positional, mut flags) = split_flags(
         args,
         &[
-            "--listen",
-            "--clients",
-            "--open",
-            "--close",
-            "--speed",
-            "--reduce",
-        ],
+            &[
+                "--listen",
+                "--clients",
+                "--open",
+                "--close",
+                "--speed",
+                "--reduce",
+            ],
+            &OPTIONS[..],
+        ]
+        .concat(),
         &["--squelch", "--blanker"],
     )?;
     let is_receiver = |arg: &str| memory(arg, 0).is_ok();
@@ -55,7 +57,11 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
                 .ok_or_else(bad)?;
         }
     }
-    let speed = speed_option(&mut flags)?.unwrap_or(1.0);
+    let speed = speed_option(&mut flags)?;
+    let input = Input::open(meta, data, &mut flags)?;
+    if input.is_live() && speed.is_some() {
+        return Err("a live receiver has its own speed".into());
+    }
     let config = match receiver {
         None if !flags.is_empty() => {
             return Err(format!("{} needs a receiver", flags[0].0));
@@ -70,9 +76,11 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
         }
     };
 
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
+    let (name, live, rate) = (
+        input.name().to_owned(),
+        input.is_live(),
+        input.sample_rate(),
+    );
     let mut offers = vec![StreamOffer::new(
         Payload::Iq,
         whole_rate(rate, "the capture's")?,
@@ -105,15 +113,15 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
     let mut sent = 0u64;
     let run = || -> Result<(), String> {
         let mut audio = Vec::new();
-        for block in BlockReader::new(recording, std::io::BufReader::new(file), 4096) {
-            let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+        for block in input.blocks() {
+            let block = block?;
             server
                 .publish(iq_block(&block))
                 .map_err(|e| e.to_string())?;
             if let Some(feed) = &mut feed {
                 for event in feed
                     .process_block(&block, &mut audio)
-                    .map_err(|err| format!("{data_path}: {err}"))?
+                    .map_err(|err| format!("{name}: {err}"))?
                 {
                     println!("{}", listen_line(&event, rate));
                 }
@@ -122,7 +130,9 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
                 }
             }
             sent += block.samples.len() as u64;
-            pace(started, sent, rate, speed);
+            if !live {
+                pace(started, sent, rate, speed.unwrap_or(1.0));
+            }
         }
         Ok(())
     };
@@ -139,6 +149,7 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
         );
     }
     server.end(match &result {
+        Ok(()) if live => "the receiver was stopped".to_owned(),
         Ok(()) => "the recording ended".to_owned(),
         Err(err) => err.clone(),
     });

@@ -5,6 +5,7 @@ use fathomsdr_core::{
 };
 use std::process::ExitCode;
 
+mod live;
 mod pipe;
 mod serve;
 
@@ -24,10 +25,15 @@ const USAGE: &str = "Usage:
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
+  fathomsdr record live:test OUT.sigmf-meta RECEIVER OPTIONS
   fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
   fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
   fathomsdr memories import CHIRP.csv FILE
   fathomsdr memories export FILE CHIRP.csv
+
+pipe and serve also take live:test in place of a recording, with
+RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
+It makes signals on this computer. Other receivers are not built yet.
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
@@ -88,6 +94,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
+        [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
     }

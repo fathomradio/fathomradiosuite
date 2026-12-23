@@ -9,7 +9,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 ## Radio inputs and control
 
 - [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices.
-- [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance.
+- [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance. Progress: live sources with gain, retuning, loss marking and removal, tested with made-up signals. Open: every real receiver, choice by identity, frequency correction, direct sampling, bias supply and driver guidance.
 - [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver.
 - [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications.
 - [ ] **R005** Support device-specific span, tuning cursor, passband markings and interactive tuning while protecting receiver streams from expensive UI redraws.

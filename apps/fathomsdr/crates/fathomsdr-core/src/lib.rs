@@ -4,13 +4,14 @@
 //! audio and scheduled I/Q windows, and turn both into receive streams for
 //! local clients.
 //!
-//! Everything here is receive-only. Nothing opens a device or sends a
-//! command to one.
+//! Everything here is receive-only. [`Live`] reads a receiver that the caller
+//! has opened, and can only change its frequency and gain.
 
 mod bank;
 mod fanout;
 mod feed;
 mod listen;
+mod live;
 mod noise;
 mod receiver;
 mod recording;
@@ -27,6 +28,7 @@ pub use bank::{locator, Bank, BankError, BankMemory};
 pub use fanout::{Delivery, Fanout, Subscriber};
 pub use feed::{iq_block, AudioFeed};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
+pub use live::{Live, LiveRead, LiveSource, TestSource};
 pub use noise::{NoiseBlanker, NoiseReducer};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
