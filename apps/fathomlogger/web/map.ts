@@ -23,13 +23,17 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
       ...(confirmed && { confirmed: true }),
       locator: row.grid || undefined,
       source: [row.band, row.mode].filter(Boolean).join(" "),
+      band: row.band, mode: row.mode,
     }
   })
   for (const spot of spots) {
+    const place = placeGrid(spot)
     observations.push({
       sourceId: spotKey(spot), layer: "spots", label: spot.call, traffic: trafficOf(spot, own), observedAt: spot.heardMs,
-      locator: spot.grid || placeGrid(spot) || spot.logGrid || undefined, frequencyHz: spot.freqHz,
-      source: [spot.reporter, ...(placeGrid(spot) ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
+      locator: spot.grid || place || spot.logGrid || undefined, frequencyHz: spot.freqHz, mode: spot.mode,
+      // A park names its place itself. An earlier contact may have been made elsewhere.
+      ...(!spot.grid && !place && spot.logGrid ? { estimated: true } : {}),
+      source: [spot.reporter, ...(place ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
   return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }

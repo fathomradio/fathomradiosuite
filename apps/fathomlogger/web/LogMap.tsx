@@ -1,4 +1,4 @@
-import { CellCard, clampView, DisplayPanel, inspectCell, lunarLook, MapView, parseLocator, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Row, QslSource } from "./api.ts"
@@ -54,10 +54,20 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const [views, setViews] = useState(readViews)
   const [panel, setPanel] = useState(false)
   const [cell, setCell] = useState<string | null>(null)
+  /** Under the mouse. A chosen grid comes first. */
+  const [over, setOver] = useState<string>()
+  /** Cards kept beside the map while others are looked at. */
+  const [kept, setKept] = useState<string[]>([])
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
   const cells = useMemo(() => cellsOf(rows, display, data.home, Date.now()), [data, hidden, display])
-  const inspected = cell ? inspectCell(cell, cells, { home: data.home, precision: display.cells.precision }) : undefined
+  // The card names the stations of a grid also while no grids are colored.
+  const contents = useMemo(() => (cell || over || kept.length ? cellsOf(rows, { ...display, cells: { ...display.cells, on: true } }, data.home, Date.now()) : []), [data, hidden, display, !cell && !over && !kept.length])
+  const look = (locator: string) => inspectCell(locator, contents, { home: data.home, precision: display.cells.precision })
+  const inspected = cell ? look(cell) : undefined
+  const hovered = !cell && over ? look(over) : undefined
+  /** Spots that are on the map, and where. */
+  const calling = rows.filter((r) => r.observation.layer === "spots").flatMap((r) => (r.location.kind === "unknown" ? [] : [r.location.position]))
   const middleOf = cell ? parseLocator(cell)?.center : undefined
   const keepViews = (next: typeof views) => {
     setViews(next)
@@ -98,8 +108,10 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_32rem]">
-        <div className="min-h-60 overflow-auto">
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} selectedKey={selected?.key} onSelect={select} />
+        <div className="relative min-h-60 overflow-auto">
+          {/* Over the map, so that nothing moves as the mouse does. */}
+          {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} /></div>}
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} />
           {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
@@ -111,7 +123,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 saveProjection(id)
                 setView(WHOLE_MAP)
               }} />
-              <DisplayPanel display={display} home={!!data.home} onChange={(d) => {
+              <DisplayPanel display={display} home={!!data.home} layers={layers} onChange={(d) => {
                 setDisplay(d)
                 saveDisplay(d)
               }} />
@@ -135,14 +147,25 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
             </div>
           )}
           {inspected && middleOf && (
-            <div className="flex max-h-[45vh] flex-col gap-2 overflow-auto rounded border border-line p-3">
-              <CellCard inspection={inspected} onLookup={onLookup} onClose={() => setCell(null)} />
+            <div className="flex max-h-[45vh] shrink-0 flex-col gap-2 overflow-auto rounded border border-line p-3">
+              <CellCard inspection={inspected} onLookup={onLookup} onDetach={kept.includes(cell!) ? undefined : () => {
+                setKept([...kept, cell!].slice(-6))
+                setCell(null)
+              }} onClose={() => setCell(null)} />
               <SunCard position={middleOf} utc={utc} home={data.home} days={days} label="Sun" />
               {data.home && (
                 <label className="text-xs text-muted">Greyline for the next{" "}
                   <select className={FIELD} value={days} onChange={(e) => setDays(Number(e.target.value))}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "24 hours" : `${d} days`}</option>)}</select>
                 </label>
               )}
+            </div>
+          )}
+          {kept.length > 0 && (
+            <div className="flex max-h-[40vh] shrink-0 flex-col gap-3 overflow-auto rounded border border-line p-3" role="group" aria-label="Kept grids">
+              {kept.map((locator) => {
+                const inspection = look(locator)
+                return inspection && <CellCard key={locator} inspection={inspection} onLookup={onLookup} onClose={() => setKept(kept.filter((k) => k !== locator))} />
+              })}
             </div>
           )}
           <div aria-live="polite" className="flex flex-wrap items-center gap-2 text-sm">
@@ -167,6 +190,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                   : contact && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
               </>
             ) : "Select a grid or station to review it."}
+            {calling.length > 0 && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, calling, 16) ?? WHOLE_MAP)}>Fit to spots</Button>}
             {view.zoom > 1 && <Button size="sm" variant="ghost" onClick={() => setView(WHOLE_MAP)}>Whole map</Button>}
           </div>
           <StationList rows={rows} selectedKey={selected?.key} onSelect={select} label="Log contacts and spots" className="min-h-0" />

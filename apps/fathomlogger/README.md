@@ -537,14 +537,17 @@ radio's dial marked. Selecting a spot there never tunes the radio.
 Choose **Map** to see the current search results and filtered spots. The map
 uses reported grids only. A spot without one, such as most CW spots, goes where
 the same station said it was when you last worked it, and says "grid from your
-log". Unknown locations stay in the keyboard list. Set a
+log". It is drawn with a dashed edge and marked `est`, since the station may be elsewhere today. Unknown locations stay in the keyboard list. Set a
 profile grid for distance and bearing. The confirmation sources selected in
 Awards separate worked and confirmed contacts.
 
 Select a grid or list row to review it. **Open contact** opens a saved entry.
 **Draft** copies a spot to an empty line for review without tuning or saving.
 Click any grid square to see who is in it, its distance and bearing, sunrise, sunset
-and twilight there, and when both ends are in the greyline over the next 1 to 30 days.
+and twilight there, and when both ends are in the greyline over the next 1 to 30 days. **Detach** keeps
+that card beside the map while you look at other squares, up to six of them. Rest the
+mouse on a square for a short look at the same. **Fit to spots** shows all spots that
+have a place as close as they allow.
 
 **Display** sets what the map draws:
 
@@ -552,6 +555,8 @@ and twilight there, and when both ends are in the greyline over the next 1 to 30
   a straight line from the middle is the beam heading.
 - **Lines**: coastlines, meridians, tropics, grid squares with their names, and range
   rings from home, each with its color, strength and width.
+- **Stations**: colored by kind (worked, confirmed, spot), by band or by mode, each with a
+  color you can change. Gray means that the band or mode is not known.
 - **Sky**: night from the horizon or from the end of a twilight, and where the sun and
   moon are overhead. With the moon on, a line says where it stands from home and
   whether it is low or below the horizon.
