@@ -29,10 +29,10 @@ test("a spot without a grid is placed by the log's, and says so", async () => {
   const placed = { ...spots[0], grid: null, logGrid: "FN31" }
   const [row] = logMap([], [placed], [], "FN31", now).rows
   assert.equal(row.location.kind, "area")
-  assert.equal(row.observation.source, `${placed.reporter}, ${FROM_LOG}`)
+  assert.equal(row.observation.source, [placed.reporter, FROM_LOG, ...placed.activations.map((a) => a.reference ?? a.program)].join(", "))
   const own = logMap([], [{ ...placed, grid: "FN42" }], [], "FN31", now).rows[0]
   assert.equal(own.observation.locator, "FN42")
-  assert.equal(own.observation.source, placed.reporter)
+  assert.equal(own.observation.source, "fathomcw, US-9998")
 })
 
 test("the same call keeps its contact and spot separate with the chosen QSL sources", async () => {

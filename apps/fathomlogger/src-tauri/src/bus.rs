@@ -25,7 +25,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
-    MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
+    MessageStop, PointRequest, Session, StationLink, SuiteEvent, SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -179,12 +179,17 @@ pub struct ActivationRow {
 }
 
 /// What the page asks the link to send.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Qsy {
         freq_hz: u64,
         mode: Option<String>,
         call: String,
+    },
+    /// Point the antenna, asked for at `asked`.
+    Point {
+        request: PointRequest,
+        asked: Instant,
     },
     /// A function-key message, asked for at `asked`.
     Message {
@@ -301,6 +306,32 @@ impl Bus {
     /// Whether the station would relay a message request.
     pub fn can_message(&self) -> bool {
         self.view.connected && self.view.messages
+    }
+
+    /// The request to point an antenna, or why there is none. The station
+    /// passes it on, and whoever runs the rotator decides.
+    pub fn point_request(
+        &self,
+        id: String,
+        target: &str,
+        azimuth_deg: f64,
+        long_path: bool,
+    ) -> Result<PointRequest, String> {
+        let request = PointRequest {
+            request_id: id,
+            target: target.trim().to_string(),
+            azimuth_deg,
+            long_path,
+            ..PointRequest::default()
+        };
+        if let Some(problem) = request.problem() {
+            return Err(problem.to_string());
+        }
+        // Stations that relay messages (1.7) relay this too (1.6).
+        if !self.can_message() {
+            return Err("No station is running that could point an antenna".into());
+        }
+        Ok(request)
     }
 
     /// The request for a function-key message, or why there is none. Nothing
@@ -764,6 +795,14 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
                     .send(&SuiteEvent::MessageRequest { request })
                     .is_err()
                 {
+                    return false;
+                }
+            }
+            Ok(Request::Point { request, asked }) => {
+                if asked.elapsed() > MESSAGE_FRESH {
+                    continue;
+                }
+                if session.send(&SuiteEvent::PointRequest { request }).is_err() {
                     return false;
                 }
             }
@@ -1309,6 +1348,19 @@ mod tests {
         assert!(qsy && bye && stopped);
         assert_eq!(sent_messages, vec!["fresh".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_antenna_is_asked_for_only_where_a_station_listens() {
+        let mut bus = Bus::new(false);
+        let ask = |bus: &Bus, azimuth| bus.point_request("p1".into(), " K1ABC ", azimuth, false);
+        assert!(ask(&bus, 45.0).is_err());
+        bus.set_connected(true);
+        assert!(ask(&bus, 45.0).is_err(), "too old to pass it on");
+        bus.set_messages(true);
+        assert_eq!(ask(&bus, 45.0).unwrap().target, "K1ABC");
+        assert!(ask(&bus, 360.0).is_err());
+        assert!(ask(&bus, f64::NAN).is_err());
     }
 
     #[test]

@@ -1,13 +1,18 @@
 import { MapView, StationList, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type MouseEvent } from "react"
 import type { Row, QslSource } from "./api.ts"
+import { activationNote } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
+import type { SortBy } from "./columns.ts"
+import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
 
 type Props = {
   contacts: Row[]
-  spots: SpotRow[]
+  spots: RosterRow[]
+  tuned: (spot: RosterRow) => boolean
+  onMenu: (e: MouseEvent, i: number, cell: SortBy) => void
   home?: string | null
   sources: QslSource[]
   selectedSpot: string | null
@@ -19,7 +24,7 @@ type Props = {
 const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots" }
 const projection = { kind: "mercator" } as const
 
-export function LogMap({ contacts, spots, home, sources, selectedSpot, onSpot, onDraft, onContact }: Props) {
+export function LogMap({ contacts, spots, home, sources, tuned, onMenu, selectedSpot, onSpot, onDraft, onContact }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -61,7 +66,18 @@ export function LogMap({ contacts, spots, home, sources, selectedSpot, onSpot, o
                 <span className="font-mono">{selected.observation.label}</span>
                 <span>{layers[selected.observation.layer as keyof typeof layers]} · {selected.observation.source}</span>
                 {selected.observedAt !== undefined && <span>{new Date(selected.observedAt).toISOString().slice(0,16).replace("T"," ")} UTC</span>}
-                {spot ? <Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
+                {spot && (
+                  <span className="text-muted">
+                    {[
+                      spot.entity,
+                      ...spot.activations.map((a) => [a.reference ?? a.program, a.name, activationNote(a)].filter(Boolean).join(" ")),
+                      ...spot.watched, ...spot.needs,
+                    ].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+                {spot && tuned(spot) && <span className="text-amber">Tuned</span>}
+                {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
+                  <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, spots.indexOf(spot), "call")}>Actions…</Button></>
                   : contact && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
               </>
             ) : "Select a grid or station to review it."}

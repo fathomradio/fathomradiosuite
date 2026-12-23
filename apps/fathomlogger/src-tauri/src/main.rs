@@ -596,6 +596,33 @@ fn qsy(link: State<'_, Link>, freq_hz: u64, mode: Option<String>, call: String) 
     }
 }
 
+/// Ask the station to point an antenna, after the operator chose to. The
+/// logger moves nothing.
+#[tauri::command]
+fn point_antenna(
+    link: State<'_, Link>,
+    target: String,
+    azimuth: f64,
+    long_path: bool,
+) -> Result<(), String> {
+    let id = format!("fathomlogger-point-{}", desk::now_ms());
+    let request = link.bus().point_request(id, &target, azimuth, long_path)?;
+    link.requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::Point {
+            request,
+            asked: std::time::Instant::now(),
+        })
+        .map_err(|_| "No station is running that could point an antenna".into())
+}
+
+/// Keep the window above the others, or not.
+#[tauri::command]
+fn set_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_always_on_top(on).map_err(|e| e.to_string())
+}
+
 /// A function key: ask the station to send a CW message or play a recorded
 /// one. The logger keys nothing; the app that sends for the station owner
 /// takes the lease.
@@ -836,6 +863,8 @@ fn main() {
             load_contest_definition,
             sync_status,
             send_message,
+            point_antenna,
+            set_on_top,
             stop_messages,
             set_sync_target,
             queue_earlier,

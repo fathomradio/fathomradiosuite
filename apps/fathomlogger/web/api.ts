@@ -586,6 +586,10 @@ export interface Backend {
    * the station owner, which decides whether it goes on the air. The logger
    * keys nothing.
    */
+  /** Ask the station to point its antenna. Rejects when no station would hear it. */
+  pointAntenna(target: string, azimuth: number, longPath: boolean): Promise<void>
+  /** Keep the window above the others. */
+  setOnTop(on: boolean): Promise<void>
   sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null): Promise<MessageSent>
   /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
@@ -724,6 +728,8 @@ async function tauriBackend(): Promise<Backend> {
     activity: (query) => invoke("activity", { query }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
+    pointAntenna: (target, azimuth, longPath) => invoke("point_antenna", { target, azimuth, longPath }),
+    setOnTop: (on) => invoke("set_on_top", { on }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
   }

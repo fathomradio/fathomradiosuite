@@ -2,9 +2,8 @@ import { Button, cn } from "@fathom/ui"
 import { useState } from "react"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
+import { addIgnore, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, NEW_WATCH, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
 
-const NEW_WATCH: Watch = { name: "", field: "call", how: "is", text: "", until: "", on: true }
 const nameOf = (list: readonly (readonly [string, string])[], value: string) => list.find(([v]) => v === value)?.[1] ?? value
 
 /** What to hunt, watch and ignore. Every change applies at once. */

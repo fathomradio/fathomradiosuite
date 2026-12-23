@@ -347,6 +347,14 @@ export function ignoreChoices(s: SpotRow): Ignore[] {
   ]
 }
 
+export const NEW_WATCH: Watch = { name: "", field: "call", how: "is", text: "", until: "", on: true }
+
+/** `rules` with a watch for exactly this, once. */
+export function addWatch<R extends RuleSet>(rules: R, field: Watch["field"], text: string): R {
+  if (rules.watch.some((w) => w.on && !w.until && w.field === field && w.how === "is" && same(w.text, text))) return rules
+  return { ...rules, watch: [...rules.watch, { ...NEW_WATCH, field, text: text.trim() }] }
+}
+
 /** `rules` with `next` ignored once. */
 export function addIgnore<R extends RuleSet>(rules: R, next: Ignore): R {
   if (rules.ignore.some((i) => i.field === next.field && same(i.text, next.text))) return rules

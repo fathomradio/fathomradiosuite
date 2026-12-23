@@ -1,13 +1,16 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
-import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
+import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
+import { SpotMenu } from "./SpotMenu.tsx"
+import { SpotTiles } from "./SpotTiles.tsx"
+import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
 import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -108,7 +111,7 @@ import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rate
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
-import { applyRules, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow } from "./rules.ts"
+import { applyRules, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { shows, SHOW, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
@@ -142,6 +145,7 @@ const KEYS: [string, string][] = [
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
+  ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
   ["Esc after a message", "Stop the message, before clearing the line"],
@@ -157,7 +161,6 @@ const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
 const MODE_GROUPS = ["CW", "Phone", "Digital"]
-const SPOT_VIEW_KEY = "fathomlogger.spots.view"
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
 export function App({ backend }: { backend: Backend }) {
@@ -192,8 +195,17 @@ export function App({ backend }: { backend: Backend }) {
   const [useGrid, setUseGrid] = useState(false)
   const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
   const [spotBand, setSpotBand] = useState("")
-  const [spotMode, setSpotMode] = useState("")
-  const [spotShow, setSpotShow] = useState<Show>("all")
+  const [view, setViewNow] = useState(() => readView(localStorage))
+  const setView = (change: Partial<SpotView>) => {
+    const next = { ...view, ...change }
+    saveView(localStorage, next)
+    setViewNow(next)
+  }
+  const [choices, setChoices] = useState<Choices>({})
+  /** Only the spots, for a small window. Drafting one brings the rest back. */
+  const [spotsOnly, setSpotsOnly] = useState(false)
+  const [flash, setFlash] = useState("")
+  const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
   const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | null>(null)
   // Old spots go even when no new one arrives.
@@ -245,7 +257,7 @@ export function App({ backend }: { backend: Backend }) {
   // operator changes what counts.
   const quietUntil = useRef(Infinity)
   const [script, setScript] = useState(NO_SCRIPT)
-  const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
+  const bandMap = view.look === "band"
   const dialBand = bandOf(rigDial(bus)?.freqHz)
   // The band map shows one band. It starts on the radio's and follows it to a new one.
   useEffect(() => {
@@ -257,11 +269,15 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (!follow) return
     if (dialBand) setSpotBand(dialBand)
-    if (dialMode) setSpotMode(dialMode)
-  }, [follow, dialBand, dialMode])
+    if (dialMode) setChoices((all) => withChoice(all, view.perBand, dialBand ?? "", { mode: dialMode }))
+  }, [follow, dialBand, dialMode, view.perBand])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
-  const [spotFeed, setSpotFeed] = useState<Feed>("")
+  const chosenBand = bandMap ? mapBand : spotBand
+  const { mode: spotMode, show: spotShow, feed: spotFeed } = choiceOf(choices, view.perBand, chosenBand)
+  const choose = (change: Partial<Choice>) => setChoices((all) => withChoice(all, view.perBand, chosenBand, change))
+  const filtered = spotMode !== "" || spotShow !== "all" || spotFeed !== "" || (!bandMap && spotBand !== "")
   const [layout, setLayoutNow] = useState(() => readLayout(localStorage))
+  useEffect(() => setLayoutNow(readLayout(localStorage, spotFeed)), [spotFeed])
   const setLayout = useCallback((next: Layout) => {
     saveLayout(localStorage, next, spotFeed)
     setLayoutNow(next)
@@ -273,6 +289,15 @@ export function App({ backend }: { backend: Backend }) {
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
   }, [roster, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
+  const tuned = (s: RosterRow) => onRadio(s, bus.rig)
+  const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
+    e.preventDefault()
+    if (!spots[i]) return
+    selectSpot(spotKey(spots[i]))
+    const box = e.currentTarget.getBoundingClientRect()
+    // A key press has no pointer to go by.
+    setMenu({ spot: spots[i], cell, x: e.clientX || box.left, y: e.clientY || box.bottom })
+  }
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -681,6 +706,8 @@ export function App({ backend }: { backend: Backend }) {
 
   /** True when the spot is now in the entry line. */
   const draftSpot = (spot: SpotRow) => {
+    // The entry line has to be in view, also when it is still in use.
+    setSpotsOnly(false)
     const draft = spotDraft(line, spot)
     if (!draft || capture) {
       setStatus("Save or clear the current entry before drafting a spot")
@@ -737,6 +764,53 @@ export function App({ backend }: { backend: Backend }) {
     )
     focusCall()
   }
+
+  const actOn = (spot: RosterRow, action: SpotAction) => {
+    // A rule belongs with the ones that decide about this spot.
+    const at = ownFor(rules, spot)
+    const changeRules = (change: <R extends RuleSet>(rules: R) => R, said: string) => {
+      const next = rules.own[at] ? { ...rules, own: rules.own.map((o, i) => (i === at ? { ...o, rules: change(o.rules) } : o)) } : change(rules)
+      quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
+      saveRules(localStorage, next)
+      setRules(next)
+      setStatus(said)
+    }
+    switch (action.kind) {
+      case "draft": draftSpot(spot); return
+      case "tune": qsyTo(spot).catch((e) => setStatus(String(e))); return
+      case "copy":
+        navigator.clipboard.writeText(action.text).then(() => setStatus(`Copied ${action.text}`), () => setStatus("The system did not allow copying"))
+        return
+      case "log":
+        setSpotsOnly(false)
+        setMapOpen(false)
+        setSearching(true)
+        setQuery(action.query)
+        return
+      case "watch": changeRules((r) => addWatch(r, action.field, action.text), `Watching for ${action.text}. Rules… lists what you watch`); return
+      case "ignore": changeRules((r) => addIgnore(r, action.ignore), `Ignoring ${action.ignore.text}. Rules… lists what you ignore`); return
+      case "map":
+        setSpotsOnly(false)
+        setMapOpen(true)
+        if (!spot.grid && !spot.logGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
+        return
+      case "aim":
+        backend.pointAntenna(spot.call, action.azimuth, action.longPath).then(
+          () => setStatus(`Asked the station to point to ${action.azimuth}° for ${spot.call}. Whoever runs the rotator decides`),
+          (e) => setStatus(String(e)),
+        )
+        return
+      case "flash": setFlash(action.entity)
+    }
+  }
+  useEffect(() => {
+    if (!flash) return
+    const end = setTimeout(() => setFlash(""), 3000)
+    return () => clearTimeout(end)
+  }, [flash])
+  useEffect(() => {
+    backend.setOnTop(view.onTop).catch((e) => setStatus(String(e)))
+  }, [backend, view.onTop])
 
   const sendKey = async (key: string) => {
     const kind = messageKindFor(line.mode)
@@ -924,7 +998,8 @@ export function App({ backend }: { backend: Backend }) {
       if ((MESSAGE_KEYS as readonly string[]).includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || rulesOpen) return
+        // Nothing goes out for an entry that is out of sight.
+        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || rulesOpen) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -947,12 +1022,20 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault()
         setSearching(true)
+        setSpotsOnly(false)
         setTimeout(() => searchRef.current?.focus(), 0)
         return
       }
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer && !mapOpen && !rulesOpen) {
         e.preventDefault()
         setSpotSel(moveSpot(spotSel, e.key === "ArrowDown" ? 1 : -1, spots.length))
+        return
+      }
+      if (e.altKey && e.code === "KeyM" && !keys && !drawer && !rulesOpen) {
+        e.preventDefault()
+        const row = document.querySelector('[aria-label="Spots"] [aria-selected=true], [aria-label="Spot tiles"] [aria-selected=true], [aria-label="Spots by frequency"] [aria-selected=true]')
+        if (spotSel >= 0) openMenu({ preventDefault() {}, clientX: 0, clientY: 0, currentTarget: row ?? document.body }, spotSel, "call")
+        else setStatus("Select a spot first with Alt+Down")
         return
       }
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !keys && !drawer && !mapOpen && !rulesOpen) {
@@ -967,7 +1050,7 @@ export function App({ backend }: { backend: Backend }) {
         setKeys((v) => !v)
         return
       }
-      if (typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
+      if (spotsOnly || typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === "s" || e.key === "S") {
         e.preventDefault()
         setDrawer(true)
@@ -977,7 +1060,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly])
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
@@ -986,7 +1069,7 @@ export function App({ backend }: { backend: Backend }) {
   return (
     <>
       <div className="flex h-full flex-col print:hidden">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2">
+        <header className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2", spotsOnly && "hidden")}>
           <span className="font-semibold">Fathom Logger</span>
           {backend.preview && (
             <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
@@ -1111,7 +1194,7 @@ export function App({ backend }: { backend: Backend }) {
         </header>
 
         <section aria-label="Entry line" className="border-b border-line px-4 py-3">
-          <div className="flex flex-wrap items-end gap-2">
+          <div className={cn("flex flex-wrap items-end gap-2", spotsOnly && "hidden")}>
             {shownTiles.map((field) => (
               <label key={field} style={{ [field === "comment" ? "minWidth" : "width"]: `${tiles.widths[field]}rem` }} className={cn("flex max-w-full flex-col gap-1 text-xs text-muted", field === "comment" && "flex-1")}>
                 {LABELS[field]}
@@ -1269,7 +1352,7 @@ export function App({ backend }: { backend: Backend }) {
               )}
             </div>
           )}
-          {messageKindFor(line.mode) && (
+          {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
               {keyStrip(messages[messageKindFor(line.mode)!])}
               {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
@@ -1302,45 +1385,64 @@ export function App({ backend }: { backend: Backend }) {
 
         <div className="flex min-h-0 flex-1">
           {mapOpen ? (
-            <LogMap contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
+            <LogMap tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
-          ) : <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
+          ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster) && (
-            <div className="flex min-h-0 w-[38rem] max-w-[60%] shrink-0 flex-col border-l border-line">
-              <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+            <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
+              <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm">
+                <Button variant="ghost" size="sm" aria-expanded={view.controls} onClick={() => setView({ controls: !view.controls })}>{view.controls ? "▾ Fewer controls" : "▸ Controls"}</Button>
+                <Button variant={spotsOnly ? "outline" : "ghost"} size="sm" aria-pressed={spotsOnly} title="Hide the log and the entry line" onClick={() => setSpotsOnly(!spotsOnly)}>{spotsOnly ? "Show the log" : "Spots only"}</Button>
+                {!view.controls && <span className="min-w-0 truncate text-xs text-muted">{[chosenBand || "All bands", spotMode, spotShow !== "all" && SHOW[spotShow], FEEDS.find(([f]) => f && f === spotFeed)?.[1], `${spots.length} shown`].filter(Boolean).join(" · ")}</span>}
+                {filtered && <Button variant="ghost" size="sm" onClick={() => {
+                  setSpotBand("")
+                  setChoices({})
+                }}>Reset filters</Button>}
+              </div>
+              {view.controls && <div className="flex flex-wrap items-center gap-2 px-2 py-1">
                 <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
                   {!bandMap && <option value="">All bands</option>}
                   {(bandMap ? Object.keys(BANDS) : [...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort()).map(b => <option key={b}>{b}</option>)}
                 </select>
-                <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => setSpotMode(e.target.value)}>
+                <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => choose({ mode: e.target.value })}>
                   <option value="">All modes</option>
                   {MODE_GROUPS.map(m => <option key={m}>{m}</option>)}
                   {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(m => m && !MODE_GROUPS.includes(m)).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
-                <select aria-label="Spot feed" className={FIELD} value={spotFeed} onChange={e => {
-                  const next = e.target.value as Feed
-                  setSpotFeed(next)
-                  setLayoutNow(readLayout(localStorage, next))
-                }}>
+                <select aria-label="Spot feed" className={FIELD} value={spotFeed} onChange={e => choose({ feed: e.target.value as Feed })}>
                   {FEEDS.map(([feed, name]) => <option key={feed} value={feed}>{name}</option>)}
                 </select>
-                <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => setSpotShow(e.target.value as Show)}>
+                <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => choose({ show: e.target.value as Show })}>
                   {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
                 <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the radio's band and kind of mode" onClick={() => {
                   localStorage.setItem(SPOT_FOLLOW_KEY, follow ? "off" : "on")
                   setFollow(!follow)
                 }}>Follow radio</Button>
-                <Button variant={bandMap ? "outline" : "ghost"} size="sm" aria-pressed={bandMap} onClick={() => {
-                  localStorage.setItem(SPOT_VIEW_KEY, bandMap ? "list" : "band")
-                  setBandMap(!bandMap)
-                }}>Band map</Button>
+                <label className="flex items-center gap-1 text-xs text-muted" title="Keep the mode, feed and spots shown for each band by itself">
+                  <input type="checkbox" checked={view.perBand} onChange={(e) => {
+                    // What is on the screen stays as it is.
+                    setChoices((all) => withChoice(all, e.target.checked, chosenBand, choiceOf(all, view.perBand, chosenBand)))
+                    setView({ perBand: e.target.checked })
+                  }} />Separate for each band</label>
+                <div role="group" aria-label="Spot view" className="flex">
+                  {LOOKS.map(([look, name]) => <Button key={look} variant={view.look === look ? "outline" : "ghost"} size="sm" aria-pressed={view.look === look} onClick={() => setView({ look })}>{name}</Button>)}
+                </div>
+                {view.look === "tiles" && (
+                  <label className="flex items-center gap-1 text-xs text-muted">Entity
+                    <select className={FIELD} value={view.entity} onChange={(e) => setView({ entity: e.target.value as TileEntity })}>
+                      {TILE_ENTITY.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
-                {!bandMap && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
+                {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
                 {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} hidden</span>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
+                <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
                     if (!bus.cluster || !line.freqHz) return
@@ -1348,14 +1450,17 @@ export function App({ backend }: { backend: Backend }) {
                     setPostError("")
                     setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
                   }}>Post spot…</Button>}
-              </div>
+              </div>}
               {bandMap
-                ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
-                : <SpotPane layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+                ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />
+                : view.look === "tiles"
+                ? <SpotTiles spots={spots} entity={view.entity} markOf={markOf} tuned={tuned} flash={flash} heard={bus.spots.length > 0} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} onMenu={openMenu} />
+                : <SpotPane tuned={tuned} flash={flash} onMenu={openMenu} layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
 
+        {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home)} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
         {rulesOpen === "alerts" && (
           <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
             <AlertsPanel

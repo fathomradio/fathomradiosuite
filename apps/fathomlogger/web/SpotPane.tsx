@@ -1,5 +1,6 @@
 import type { LatLon } from "@fathom/map/geo"
 import { Button, cn } from "@fathom/ui"
+import type { MouseEvent } from "react"
 
 import { Flag } from "./Flag.tsx"
 import { activationNote, bothActive } from "./activations.ts"
@@ -65,7 +66,12 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
 }
 
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
-export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, onLayout, onSelect, onQsy }: {
+export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, tuned, flash, onLayout, onSelect, onQsy, onMenu }: {
+  /** Whether the radio is on it. */
+  tuned: (spot: RosterRow) => boolean
+  /** The entity being pointed out, or empty. */
+  flash: string
+  onMenu: (e: MouseEvent, i: number, cell: SortBy) => void
   /** In the order to show. */
   spots: RosterRow[]
   layout: Layout
@@ -114,7 +120,8 @@ export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, 
                   aria-selected={i === selected}
                   onClick={() => onSelect(i)}
                   onDoubleClick={() => onQsy(s)}
-                  className={cn(i === selected && "bg-wash", s.dupe && "text-muted")}
+                  onContextMenu={(e) => onMenu(e, i, ((e.target as Element).closest<HTMLElement>("[data-cell]")?.dataset.cell ?? "call") as SortBy)}
+                  className={cn(i === selected && "bg-wash", s.dupe && "text-muted", flash !== "" && s.entity === flash && "text-amber motion-safe:animate-pulse")}
                 >
                   {/* Opaque, because the other columns scroll under it. */}
                   <td className={cn(
@@ -124,11 +131,12 @@ export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, 
                     s.dupe && "line-through",
                   )}>
                     {s.call}
+                    {tuned(s) && <span className="ml-1 font-sans text-xs text-amber">Tuned</span>}
                     {markOf(s) && <span className="sr-only"> highlighted</span>}
-                    {s.entity && !columns.includes("entity") && <div className="font-sans text-xs font-normal text-muted"><Flag entity={s.entity} />{s.entity}</div>}
+                    {s.entity && !columns.includes("entity") && <div data-cell="entity" className="font-sans text-xs font-normal text-muted"><Flag entity={s.entity} />{s.entity}</div>}
                   </td>
                   {columns.map((c) => (
-                    <td key={c} className={cn("border-t border-line px-2 py-1", MONO.includes(c) && "font-mono", c === "refs" && "min-w-44", INK[layout.inks[c] ?? ""])}>
+                    <td key={c} data-cell={c} className={cn("border-t border-line px-2 py-1", MONO.includes(c) && "font-mono", c === "refs" && "min-w-44", INK[layout.inks[c] ?? ""])}>
                       <Cell column={c} spot={s} myRef={myRef} home={home} />
                     </td>
                   ))}

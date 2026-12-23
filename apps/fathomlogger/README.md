@@ -186,6 +186,22 @@ Alerts are off until you turn them on.
 Ignored and already worked stations and your own call never alert. An alert never tunes the radio
 or changes the entry line.
 
+## Tiles and a small window
+
+**Tiles** shows the spots as small boxes, with the entity as a flag, a name or
+a prefix. **Fewer controls** folds the controls into one line, **Spots only**
+hides the log and the entry line, and **Keep on top** keeps the window above
+others where the desktop allows it. The message keys do nothing while the entry
+line is hidden.
+
+**Separate for each band** remembers the mode, feed and spots shown for each
+band until the window closes. **Reset filters** shows everything again.
+
+A right click on a spot, or Alt+M, offers what suits that column: its contacts
+in the log, copy, watch, ignore, draft, tune or the map. With your grid and
+theirs known, it can also ask the station to point the antenna. The logger
+turns nothing; the station's owner decides.
+
 ## Band map
 
 Choose **Band map** in the spot pane to see one band drawn to scale, with the

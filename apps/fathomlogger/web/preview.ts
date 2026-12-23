@@ -799,6 +799,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return gone.length
     },
     qsy: async () => "copied",
+    pointAntenna: async () => { throw "The preview asks no station to point an antenna" },
+    async setOnTop() {},
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),
     stopMessages: async () => false,
   }

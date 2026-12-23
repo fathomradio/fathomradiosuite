@@ -23,7 +23,7 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
     observations.push({
       sourceId: spotKey(spot), layer: "spots", label: spot.call, observedAt: spot.heardMs,
       locator: spot.grid || spot.logGrid || undefined, frequencyHz: spot.freqHz,
-      source: !spot.grid && spot.logGrid ? `${spot.reporter}, ${FROM_LOG}` : spot.reporter,
+      source: [spot.reporter, ...(!spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
   return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }
