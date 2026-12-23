@@ -228,7 +228,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 setup,
                 wsjtx,
                 streams,
-                trips_at_key: 0,
+                trips_at_grant: 0,
                 decoders: BTreeMap::new(),
                 started: Instant::now(),
                 max_key,
@@ -300,7 +300,8 @@ struct World {
     setup: Option<SetupReport>,
     wsjtx: Option<UdpSocket>,
     streams: Vec<AudioStream>,
-    trips_at_key: u64,
+    /// How often the watchdog had ended a key when the lease was granted.
+    trips_at_grant: u64,
     /// The decoder programs that told their state, by the name each gave.
     decoders: BTreeMap<String, Program>,
     started: Instant,
@@ -405,7 +406,6 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
     let _ = server.listener().set_nonblocking(true);
     let mut clients = Vec::new();
     let mut last_snap = None;
-    let mut was_keyed = false;
     while !stop.load(Ordering::SeqCst) && !signal::stop_requested() {
         accept(&server, &mut clients, &mut world.connections);
         let mut index = 0;
@@ -441,7 +441,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         stop_transmit(&mut clients, &mut world);
         if let Some((client, lease)) = world.arbiter.expire(Instant::now()) {
             release_ptt(&world);
-            let reason = if world.view.trips() > world.trips_at_key {
+            let reason = if world.view.trips() > world.trips_at_grant {
                 ReleaseReason::Watchdog
             } else {
                 ReleaseReason::Timeout
@@ -463,9 +463,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 },
             );
         }
-        let keyed_now = world.view.is_keyed();
         // Only a watchdog trip ends the lease here. A client's own unkey keeps it.
-        if was_keyed && !keyed_now && world.view.trips() > world.trips_at_key {
+        if world.view.trips() > world.trips_at_grant {
             if let Some((client, lease)) = world.arbiter.take() {
                 release_ptt(&world);
                 broadcast(
@@ -478,8 +477,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 );
             }
         }
-        was_keyed = world.view.is_keyed();
-        world.tracking.gate.set_keyed(was_keyed);
+        world.tracking.gate.set_keyed(world.view.is_keyed());
         for done in world.worker.drain() {
             match done {
                 Done::PollFailed => world.cat.answering = false,
@@ -758,8 +756,13 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 return;
             }
             let hold = Duration::from_millis(hold_ms.min(3_600_000));
+            let before = world.arbiter.current_id();
             match world.arbiter.request(&client, Instant::now(), hold) {
                 Ok(grant) => {
+                    // A longer hold on the same lease does not forget a trip.
+                    if before != Some(grant.id) {
+                        world.trips_at_grant = world.view.trips();
+                    }
                     clients[index].last_grant = Some(grant.id);
                     broadcast(
                         clients,
@@ -800,10 +803,12 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             }
             match world.arbiter.authorize(&client, lease, Instant::now()) {
                 Ok(()) => {
-                    world.trips_at_key = world.view.trips();
                     // Before the key, so a tracking step cannot move the dial under it.
                     world.tracking.gate.set_keyed(true);
-                    let keyed = world.tx.as_ref().and_then(|tx| tx.key().err());
+                    let keyed = world
+                        .tx
+                        .as_ref()
+                        .and_then(|tx| tx.key(world.trips_at_grant).err());
                     match keyed {
                         None => broadcast(
                             clients,

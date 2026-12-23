@@ -49,7 +49,10 @@ impl KeyView {
 }
 
 enum Cmd {
-    Key(Sender<io::Result<()>>),
+    Key {
+        trips: u64,
+        reply: Sender<io::Result<()>>,
+    },
     Unkey(Sender<()>),
     Stop,
 }
@@ -97,13 +100,19 @@ impl Tx {
 
     /// Key until [`unkey`](Self::unkey), drop, or the watchdog.
     ///
+    /// `trips` is how often the watchdog had ended a key when this sender got
+    /// its turn. If it has done so since, the turn is over and nothing is
+    /// keyed: an order that repeats, as from a key that sticks, can arrive
+    /// before the server has seen the trip.
+    ///
     /// # Errors
     ///
-    /// The radio did not key, or the PTT thread has stopped.
-    pub fn key(&self) -> io::Result<()> {
+    /// The watchdog has ended a key since, the radio did not key, or the PTT
+    /// thread has stopped.
+    pub fn key(&self, trips: u64) -> io::Result<()> {
         let (tx, rx) = mpsc::channel();
         self.commands
-            .send(Cmd::Key(tx))
+            .send(Cmd::Key { trips, reply: tx })
             .map_err(|_| io::Error::other("PTT stopped"))?;
         match rx.recv_timeout(Duration::from_secs(2)) {
             Ok(result) => result,
@@ -142,7 +151,10 @@ fn owner(switch: PttSwitch, rx: Receiver<Cmd>, keyed: Arc<AtomicBool>, trips: Ar
         let cmd = rx.recv_timeout(Duration::from_millis(10));
         reclaim(&mut held, &mut live, &keyed, &trips);
         match cmd {
-            Ok(Cmd::Key(reply)) => {
+            Ok(Cmd::Key {
+                trips: at_grant,
+                reply,
+            }) => {
                 if live.is_some() {
                     let _ = reply.send(Ok(()));
                     continue;
@@ -151,6 +163,14 @@ fn owner(switch: PttSwitch, rx: Receiver<Cmd>, keyed: Arc<AtomicBool>, trips: Ar
                     let _ = reply.send(Err(io::Error::other("PTT is not ready")));
                     continue;
                 };
+                // Asked of the switch itself, on the only thread that keys.
+                if switch.watchdog_trips() != at_grant {
+                    held = Some(switch);
+                    let _ = reply.send(Err(io::Error::other(
+                        "the time limit ended this transmission",
+                    )));
+                    continue;
+                }
                 match spawn_key(switch, &keyed, &trips) {
                     Ok((job, started)) => match started.recv_timeout(Duration::from_secs(2)) {
                         Ok(Ok(())) => {
@@ -301,14 +321,17 @@ mod tests {
     fn the_watchdog_unkeys_and_a_release_does_too() {
         let fake = FakePtt::new();
         let tx = Tx::start(Box::new(fake.clone()), Duration::from_millis(80)).unwrap();
-        tx.key().unwrap();
+        tx.key(0).unwrap();
         assert!(tx.view().is_keyed());
         thread::sleep(Duration::from_millis(500));
         assert!(!tx.view().is_keyed(), "watchdog left the radio keyed");
         assert!(tx.view().trips() >= 1);
         assert!(!fake.is_keyed());
 
-        tx.key().unwrap();
+        // The same turn keys nothing more. The next one does.
+        assert!(tx.key(0).is_err());
+        assert!(!fake.is_keyed());
+        tx.key(tx.view().trips()).unwrap();
         assert!(fake.is_keyed());
         tx.unkey();
         assert!(!tx.view().is_keyed());
