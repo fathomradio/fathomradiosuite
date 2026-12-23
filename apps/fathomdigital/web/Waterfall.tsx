@@ -3,7 +3,7 @@ import { GlBody, isSoftwareRenderer, paletteWords, probeGpu, type Palette } from
 
 import type { Line } from "./api.ts"
 import type { Signal } from "./decodes.ts"
-import { columns, ticks } from "./raster.ts"
+import { columns, guides, limited, Pace, smoothColumns, ticks } from "./raster.ts"
 
 /** Lines kept, so a new size or span can be drawn again. */
 const KEEP = 1024
@@ -57,13 +57,15 @@ function cpu(canvas: HTMLCanvasElement): Body | null {
   }
 }
 
-/** The page hands each new line over here, without a render of React. */
-export type Feed = { push(line: Line): void }
+/** How the lines are drawn. */
+export type Look = { palette: Palette; topHz: number; speed: number; floorDb: number; spanDb: number; smooth: boolean; guideS: number }
 
-export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
+/** The page hands each new line over here, without a render of React. */
+export type Feed = { push(line: Line, atMs: number | null): void }
+
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
   feed: RefObject<Feed | null>
-  palette: Palette
-  topHz: number
+  look: Look
   signals: Signal[]
   /** The signal the operator points at or picked. */
   chosen: number | null
@@ -79,10 +81,11 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passb
 }) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const marks = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
   const [at, setAt] = useState<number | null>(null)
-  const kept = useRef<Line[]>([])
-  const look = useRef({ palette, topHz })
+  const kept = useRef<{ line: Line; atMs: number | null }[]>([])
+  const look = useRef<Look>({ palette, topHz, speed, floorDb, spanDb, smooth, guideS })
   const again = useRef(() => {})
 
   useEffect(() => {
@@ -92,17 +95,39 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passb
     let head = 0
     let rows = 0
     let frame = 0
-    let words = paletteWords(look.current.palette.colors)
+    const pace = new Pace()
+    const colors = () => limited(paletteWords(look.current.palette.colors), look.current.floorDb, look.current.spanDb)
+    let words = colors()
+    const drawGuides = () => {
+      const over = marks.current!
+      const context = over.getContext("2d")
+      if (!context) return
+      context.clearRect(0, 0, over.width, over.height)
+      const scale = window.devicePixelRatio || 1
+      context.font = `${11 * scale}px monospace`
+      const times = kept.current.slice(-rows - 1).reverse().map((k) => k.atMs)
+      for (const { row, text } of guides(times, look.current.guideS)) {
+        context.fillStyle = "rgb(255 255 255 / 0.35)"
+        context.fillRect(0, row, over.width, scale)
+        // Readable on any colors.
+        context.fillStyle = "rgb(0 0 0 / 0.6)"
+        context.fillRect(0, row, context.measureText(text).width + 8 * scale, 15 * scale)
+        context.fillStyle = "white"
+        context.fillText(text, 4 * scale, row + 11 * scale)
+      }
+    }
     const draw = () => {
       frame ||= requestAnimationFrame(() => {
         frame = 0
-        body.draw(head, words, look.current.palette.id)
+        const { palette, floorDb, spanDb } = look.current
+        body.draw(head, words, `${palette.id} ${floorDb} ${spanDb}`)
+        drawGuides()
       })
     }
     const put = (line: Line) => {
       if (!rows) return
       head = (head + rows - 1) % rows
-      body.put(head, columns(line, look.current.topHz, element.width), [line.db_min, line.db_max])
+      body.put(head, (look.current.smooth ? smoothColumns : columns)(line, look.current.topHz, element.width), [line.db_min, line.db_max])
     }
     const rebuild = () => {
       const scale = window.devicePixelRatio || 1
@@ -110,21 +135,27 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passb
       setWidth(clientWidth)
       element.width = Math.max(1, Math.round(clientWidth * scale))
       element.height = Math.max(1, Math.round(clientHeight * scale))
+      marks.current!.width = element.width
+      marks.current!.height = element.height
       rows = Math.min(KEEP, element.height)
       head = 0
       body.resize(element.width, rows)
-      words = paletteWords(look.current.palette.colors)
-      kept.current.slice(-rows).forEach(put)
+      words = colors()
+      kept.current.slice(-rows).forEach((k) => put(k.line))
       draw()
     }
     again.current = rebuild
     const sizes = new ResizeObserver(rebuild)
     sizes.observe(box.current!)
     feed.current = {
-      push(line) {
-        kept.current.push(line)
+      push(heard, atMs) {
+        const shown = pace.push(heard, look.current.speed)
+        if (!shown) return
+        for (let n = 0; n < shown.times; n++) {
+          kept.current.push({ line: shown.line, atMs })
+          put(shown.line)
+        }
         if (kept.current.length > 2 * KEEP) kept.current = kept.current.slice(-KEEP)
-        put(line)
         draw()
       },
     }
@@ -136,9 +167,9 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passb
   }, [feed])
 
   useEffect(() => {
-    look.current = { palette, topHz }
+    look.current = { palette, topHz, speed, floorDb, spanDb, smooth, guideS }
     again.current()
-  }, [palette, topHz])
+  }, [palette, topHz, speed, floorDb, spanDb, smooth, guideS])
 
   const x = (hz: number) => `${(100 * hz) / topHz}%`
   return (
@@ -163,6 +194,7 @@ export function Waterfall({ feed, palette, topHz, signals, chosen, pinned, passb
         }}
       >
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+        <canvas ref={marks} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden />
         {at !== null && <div className="pointer-events-none absolute inset-y-0 border-l border-white/50" style={{ left: x(at) }} />}
         {passband && (
           <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/30" style={{ left: x(passband.lowHz), width: x(passband.highHz - passband.lowHz) }} />

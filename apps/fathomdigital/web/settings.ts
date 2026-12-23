@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 
+import { GUIDES_S, SPEEDS } from "./raster.ts"
 import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
 
 export type Settings = {
@@ -24,6 +25,17 @@ export type Settings = {
   theme: string
   palette: string
   topHz: number
+  /** Waterfall lines for each line heard. */
+  speed: number
+  /** Darkest level above the usual one, and decibels from dark to bright. */
+  floorDb: number
+  spanDb: number
+  /** Soft edges between the bins. */
+  smooth: boolean
+  /** Seconds between the times on the waterfall, or 0. */
+  guideS: number
+  /** How far one step moves the chosen place, in hertz. */
+  stepHz: number
   /** Longest recording, in minutes. */
   recordMin: number
   /** Give FT8 and FT4 messages to the station, which passes them to the logger. */
@@ -43,7 +55,8 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, recordMin: 60, share: false, locked: false, modem: "127.0.0.1:8303", files: false,
+  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
+  recordMin: 60, share: false, locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
 }
 
@@ -65,6 +78,11 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
 export const DEPTHS: { id: Depth; name: string }[] = [
   { id: "fast", name: "Fast, for a slow computer" }, { id: "normal", name: "Normal" }, { id: "deep", name: "Deep, for the weakest FT8" },
 ]
+
+/** Darkest and span choices for the waterfall, in decibels. */
+export const FLOORS_DB = [-10, -5, 0, 5, 10, 15, 20]
+export const SPANS_DB = [20, 30, 45, 60, 80]
+export const STEPS_HZ = [1, 10, 100]
 
 const KEY = "fathom.digital.settings"
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/
@@ -101,6 +119,7 @@ export function parseSettings(raw: string | null): Settings {
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
   const text = (key: "theme" | "palette" | "mailCall" | "mailPath", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
+  const among = (key: "speed" | "floorDb" | "spanDb" | "guideS" | "stepHz", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
   const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   return {
     source: v.source === "stream" || v.source === "test" ? v.source : "device",
@@ -118,6 +137,12 @@ export function parseSettings(raw: string | null): Settings {
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
     topHz: v.topHz === 4000 ? 4000 : 3000,
+    speed: among("speed", SPEEDS),
+    floorDb: among("floorDb", FLOORS_DB),
+    spanDb: among("spanDb", SPANS_DB),
+    smooth: v.smooth === true,
+    guideS: among("guideS", GUIDES_S),
+    stepHz: among("stepHz", STEPS_HZ),
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     share: v.share === true,
     locked: v.locked === true,

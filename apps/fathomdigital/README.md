@@ -192,7 +192,9 @@ Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in 
 
 **Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. POCSAG pages are never recorded.
 
-**Lock** keeps clicks on the waterfall from moving that place. **Pin** beside a line of text shows only that signal while the others are still read.
+**Lock** keeps clicks on the waterfall, and the place's arrows, from moving that place. The arrows move it by 1, 10 or 100 Hz. **Pin** beside a line of text shows only that signal while the others are still read.
+
+Settings has the waterfall's speed (0.1× to 4×), its darkest level, how many decibels lie between dark and bright, soft edges, and lines that mark the UTC time every 10, 15, 30 or 60 seconds. At a slow speed each line keeps the strongest of those it stands for, so short signals still show. The time is this computer's, and a recording that plays has no time lines.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 

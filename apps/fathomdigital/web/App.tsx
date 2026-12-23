@@ -10,10 +10,11 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
+import { GUIDES_S, SPEEDS } from "./raster.ts"
 
 const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
@@ -41,6 +42,11 @@ export function App({ backend }: { backend: Backend }) {
   const [pinned, setPinned] = useState<number | null>(null)
   /** A recording being played in place of the usual source. */
   const [file, setFile] = useState<string | null>(null)
+  /** A recording has its own times, so its lines get none. */
+  const playing = useRef(false)
+  useEffect(() => {
+    playing.current = file !== null
+  }, [file])
   const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
   /** Seconds recorded so far. */
   const [recording, setRecording] = useState<number | null>(null)
@@ -75,7 +81,7 @@ export function App({ backend }: { backend: Backend }) {
     Promise.all([
       backend.onHeard((heard) => {
         if (gone) return
-        if (heard.type === "line") return feed.current?.push(heard)
+        if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
         if (heard.type === "recording") return setRecording(heard.seconds)
         if (heard.type === "recorded") {
@@ -241,7 +247,7 @@ export function App({ backend }: { backend: Backend }) {
         {(one || periods) && (
           <label className="flex items-center gap-1 text-sm text-muted">
             <input
-              type="number" min={100} max={3900} step={1} className={cn(FIELD, "w-20 font-mono")} aria-label={periods ? "Place to send at, in hertz" : "Signal place in hertz"} title={periods ? "Where you send. Click the waterfall to change it." : undefined} value={settings.centerHz}
+              type="number" min={100} max={3900} step={settings.stepHz} disabled={settings.locked} className={cn(FIELD, "w-20 font-mono")} aria-label={periods ? "Place to send at, in hertz" : "Signal place in hertz"} title={periods ? "Where you send. Click the waterfall to change it." : undefined} value={settings.centerHz}
               onChange={(e) => {
                 const hz = Number(e.target.value)
                 if (hz >= 100 && hz <= 3900) change({ centerHz: hz })
@@ -249,6 +255,11 @@ export function App({ backend }: { backend: Backend }) {
             />
             Hz
           </label>
+        )}
+        {(one || periods) && (
+          <select aria-label="Step" title="How far the arrows of the place move it" className={FIELD} value={settings.stepHz} onChange={(e) => change({ stepHz: Number(e.target.value) })}>
+            {STEPS_HZ.map((s) => <option key={s} value={s}>±{s}</option>)}
+          </select>
         )}
         <label className="flex items-center gap-1 text-sm text-muted" title="Clicks on the waterfall do not move the chosen place or mode">
           <input type="checkbox" checked={settings.locked} onChange={(e) => change({ locked: e.target.checked })} />Lock
@@ -291,7 +302,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
-          feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
         <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
@@ -583,6 +594,29 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         <select className={cn(FIELD, "w-56")} value={settings.palette} onChange={(e) => onSettings({ palette: e.target.value })}>
           {[...BUILT_IN_PALETTES, ...readUserPalettes(localStorage.getItem(PALETTES_KEY))].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
+      </label>
+      <label className={row}>Waterfall speed
+        <select className={cn(FIELD, "w-56")} value={settings.speed} onChange={(e) => onSettings({ speed: Number(e.target.value) })}>
+          {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
+        </select>
+      </label>
+      <label className={row}>Darkest level
+        <select className={cn(FIELD, "w-56")} value={settings.floorDb} onChange={(e) => onSettings({ floorDb: Number(e.target.value) })}>
+          {FLOORS_DB.map((d) => <option key={d} value={d}>{d === 0 ? "Usual" : d < 0 ? `${-d} dB lower, shows more noise` : `${d} dB higher, hides more noise`}</option>)}
+        </select>
+      </label>
+      <label className={row}>Dark to bright
+        <select className={cn(FIELD, "w-56")} value={settings.spanDb} onChange={(e) => onSettings({ spanDb: Number(e.target.value) })}>
+          {SPANS_DB.map((d) => <option key={d} value={d}>{d} dB</option>)}
+        </select>
+      </label>
+      <label className={row}>UTC time lines
+        <select className={cn(FIELD, "w-56")} value={settings.guideS} onChange={(e) => onSettings({ guideS: Number(e.target.value) })}>
+          {GUIDES_S.map((s) => <option key={s} value={s}>{s ? `Every ${s} seconds` : "Off"}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.smooth} onChange={(e) => onSettings({ smooth: e.target.checked })} />Soft edges on the waterfall
       </label>
       <label className={row}>Theme
         <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>

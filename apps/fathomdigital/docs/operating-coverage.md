@@ -22,7 +22,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **D009** Meter input level and clipping. Separate software and available hardware gain. Set shared and per-mode input, output and VFO, and retain overrides through device changes. Progress: the window shows the peak level and warns when the input clips. Open: gain and settings for each mode.
 - [ ] **D010** Allow independent frequency and mode following. Use on-air or audio scales, direct tuning, waterfall context tuning and clickable scope with hover details.
 - [ ] **D011** Show scope width, band plan shading, selected or all modes, out-of-band shading and missing-scope setup instructions. Keep local waterfall usable without the scope.
-- [ ] **D012** Offer evenly stepped waterfall speed from 0.1× to 4×, rendering styles, palette, level, resolution, sharp pixels, bandpass and out-of-band controls. Do not pass menu clicks through to tuning.
+- [ ] **D012** Offer evenly stepped waterfall speed from 0.1× to 4×, rendering styles, palette, level, resolution, sharp pixels, bandpass and out-of-band controls. Do not pass menu clicks through to tuning. Progress: speeds from 0.1× to 4×, the darkest level, the span from dark to bright, colors, and sharp or soft edges. Tested with made-up lines and in the preview. Open: resolution, bandpass and out-of-band controls.
 - [ ] **D013** Edit frequency plans by mode and band, rig mode, region and note. Enforce one main frequency per band and mode, support add and delete, mark local edits and restore defaults.
 - [ ] **D014** Accept audio, named network streams, SDR I/Q and IF sources. Publish selected decodes to maps and rosters, create mode-aware drafts and follow supervised pass changes. Progress: `listen` decodes a sound device or a receive stream from FathomSDR. FT8 and FT4 messages go to the station, and so to rosters, maps and alerts, when that is turned on. Open: the other modes, drafts and passes.
 
@@ -75,7 +75,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Decoder detail and error handling
 
-- [ ] **D050** Retain the active mode, offer UTC guides every 10, 15, 30 or 60 seconds or off, default to locked tuning, and allow 1, 10 or 100 Hz stepping only outside automatic tracking.
+- [ ] **D050** Retain the active mode, offer UTC guides every 10, 15, 30 or 60 seconds or off, default to locked tuning, and allow 1, 10 or 100 Hz stepping only outside automatic tracking. Progress: the mode is kept, UTC lines come every 10, 15, 30 or 60 seconds or not at all, and the chosen place moves by 1, 10 or 100 Hz unless it is locked. Open: stepping the radio's dial, and a lock that is on at first.
 - [ ] **D051** Keep a matching dial when changing mode, otherwise choose the main in-band or closest preset. Clear removed VFOs and avoid silently routing to a replacement.
 - [ ] **D052** Mark early, subtracted, combined, ordered-statistics and a priori FT8 decodes. Explain confidence, highlight the last two slots and merge late messages into their original period.
 - [ ] **D053** Set manual recording limits per format, preserve continuity across same-input mode changes and safely finalize on source change. Give pass recording priority and never restart a manual recording silently.
