@@ -78,6 +78,8 @@ export interface MapObservation {
    * call, another conversation, or the operator's own traffic.
    */
   traffic?: LiveKind
+  /** The station that this one was heard to call, for a line between them. */
+  calling?: string
   /** A log contact that is confirmed. Read only on log layers. */
   confirmed?: boolean
 }

@@ -1,2 +1,17 @@
 @import "@fathom/theme/theme.css";
 @source "./";
+
+/* From the sender to the listener. Both dash patterns repeat after 16 pixels. */
+.fathom-map-moving {
+  animation: fathom-map-moving 1s linear infinite;
+}
+@keyframes fathom-map-moving {
+  from {
+    stroke-dashoffset: 16;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fathom-map-moving {
+    animation: none;
+  }
+}

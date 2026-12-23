@@ -4,6 +4,7 @@ import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPreci
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
 import { arrowHead, dashes, observationShapes } from "./overlays.ts"
+import { trafficPaths, type TrafficKind } from "./paths.ts"
 import { DEFAULT_PINS, pinColor } from "./pins.ts"
 import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
 import { greatCirclePath, parseLocator, solarPosition, toLocator, type LatLon } from "./geo.ts"
@@ -186,6 +187,11 @@ export function MapView({
     home && selected && selected.location.kind !== "unknown"
       ? greatCirclePath(home, selected.location.position)
       : undefined
+  // Only for a map with display settings, where they can be turned off.
+  const traffic = useMemo(() => {
+    const kinds = display ? (["heard", "others", "own"] as TrafficKind[]).filter((kind) => display.lines[kind].on) : []
+    return trafficPaths(rows, { home, kinds }).map((p) => ({ ...p, runs: (greatCirclePath(p.from, p.to) ?? []).flatMap((run) => projectLine(projection, run)) }))
+  }, [rows, home, projection, display])
   const homePoint = home ? project(projection, home) : undefined
   const moonMark = useMemo(() => {
     if (!moon || utcMs === undefined) return undefined
@@ -363,6 +369,23 @@ export function MapView({
             const cell = parseLocator(toLocator(row.location.position, ((display?.cells.precision ?? 4) / 2) as 1 | 2 | 3))
             return cell ? <path key={`square:${row.key}`} vectorEffect="non-scaling-stroke" d={line(boxOutline(cell.bounds, 0.5)) + "Z"} stroke={pinColor(row.observation, pins)} strokeOpacity={0.6} fill={pinColor(row.observation, pins)} fillOpacity={0.08} pointerEvents="none" /> : null
           }) : null}
+          {traffic.map(({ key, kind, estimated, title, runs }) => {
+            const { dash, moving } = display!.lines[kind]
+            const head = arrowHead(runs.at(-1) ?? [], (8 * px) / S)
+            return (
+              <g key={`traffic:${key}`} data-traffic={kind} {...drawn(kind)} pointerEvents="none">
+                <title>{title}</title>
+                <path
+                  vectorEffect="non-scaling-stroke"
+                  d={toPathData(runs, S, DIGITS)}
+                  // An end that was worked out is never a solid line.
+                  strokeDasharray={estimated || dash === "dotted" ? "2 6" : dash === "dashed" || moving ? "8 8" : undefined}
+                  className={moving ? "fathom-map-moving" : undefined}
+                />
+                {head ? <path vectorEffect="non-scaling-stroke" d={toPathData([head], S, DIGITS)} /> : null}
+              </g>
+            )
+          })}
           {selectedPath && (display?.lines.path.on ?? true) ? (
             <path
               vectorEffect="non-scaling-stroke"

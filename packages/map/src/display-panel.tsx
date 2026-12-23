@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react"
 
 import { CELL_LABELS } from "./cells.ts"
-import { DEFAULT_DISPLAY, LINE_LABELS, NIGHT_LABELS, RINGS_KM, SPACINGS_DEG, type LineKind, type MapDisplay, type NightFrom } from "./display.ts"
+import { DASH_LABELS, DEFAULT_DISPLAY, LINE_LABELS, NIGHT_LABELS, RINGS_KM, SPACINGS_DEG, type LineDash, type LineKind, type MapDisplay, type NightFrom } from "./display.ts"
 import { overlay } from "./overlays.ts"
 import { BANDS, MODE_LABELS, type ModeKind, type PinColoring } from "./pins.ts"
 import { formatDistance } from "./stations.ts"
@@ -65,6 +65,14 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
         {style.on ? (
           <>
             {extra}
+            {style.dash ? (
+              <>
+                <select aria-label={`${name}: line`} className={box} value={style.dash} onChange={(e) => change({ dash: e.currentTarget.value as LineDash })}>
+                  {(Object.keys(DASH_LABELS) as LineDash[]).map((dash) => <option key={dash} value={dash}>{DASH_LABELS[dash]}</option>)}
+                </select>
+                {check("Moving", !!style.moving, (moving) => change({ moving }))}
+              </>
+            ) : null}
             {swatch(`${name}: color`, style.color, (color) => change({ color }))}
             {slider(`${name}: strength`, style.opacity, (opacity) => change({ opacity }))}
             {slider(`${name}: width`, style.width, (width) => change({ width: Math.max(0.2, width) }), 5, 0.2)}
@@ -94,6 +102,9 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
           </select>
         ))}
         {line("path")}
+        {line("own")}
+        {line("others")}
+        {line("heard")}
         {check("Name the grid squares", display.gridLabels, (gridLabels) => set({ gridLabels }))}
       </fieldset>
       <fieldset className="flex flex-col gap-1">

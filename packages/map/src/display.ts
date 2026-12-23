@@ -18,6 +18,9 @@ export const LINE_LABELS = {
   grid: "Grid squares",
   rings: "Range rings from home",
   path: "Path to the chosen station",
+  own: "Stations that call you",
+  others: "Stations that call each other",
+  heard: "Stations heard here",
 } as const
 export type LineKind = keyof typeof LINE_LABELS
 
@@ -29,7 +32,14 @@ export interface LineStyle {
   opacity: number
   /** Screen pixels. */
   width: number
+  /** Only for paths between stations. */
+  dash?: LineDash
+  /** Dashes run from the station that sends, unless the system asks for less motion. */
+  moving?: boolean
 }
+
+export const DASH_LABELS = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" } as const
+export type LineDash = keyof typeof DASH_LABELS
 
 /** 1 starts the shading at the horizon, 2 at the end of civil twilight, 3 of nautical and 4 of astronomical. */
 export type NightFrom = 1 | 2 | 3 | 4
@@ -74,6 +84,9 @@ export const DEFAULT_DISPLAY: MapDisplay = {
     grid: { on: true, color: "var(--color-muted)", opacity: 0.6, width: 0.8 },
     rings: { on: false, color: "var(--color-amber)", opacity: 1, width: 0.8 },
     path: { on: true, color: "var(--color-amber)", opacity: 1, width: 2 },
+    own: { on: true, color: "var(--color-foam)", opacity: 1, width: 2, dash: "solid", moving: false },
+    others: { on: false, color: "var(--color-ink)", opacity: 0.8, width: 1.4, dash: "dashed", moving: false },
+    heard: { on: false, color: "var(--color-ink)", opacity: 0.6, width: 1.4, dash: "dotted", moving: false },
   },
   spacingDeg: 30,
   ringsKm: 2500,
@@ -115,7 +128,7 @@ export function parseDisplay(json: string | null | undefined): MapDisplay {
       (Object.keys(LINE_LABELS) as LineKind[]).map((kind) => {
         const l = object(lines[kind])
         const u = usual.lines[kind]
-        return [kind, { on: flag(l.on, u.on), color: color(l.color, u.color), opacity: within(l.opacity, 0, 1, u.opacity), width: within(l.width, 0.2, 5, u.width) }]
+        return [kind, { on: flag(l.on, u.on), color: color(l.color, u.color), opacity: within(l.opacity, 0, 1, u.opacity), width: within(l.width, 0.2, 5, u.width), ...(u.dash && { dash: oneOf(l.dash, Object.keys(DASH_LABELS) as LineDash[], u.dash), moving: flag(l.moving, false) }) }]
       }),
     ) as Record<LineKind, LineStyle>,
     spacingDeg: oneOf<number>(data.spacingDeg, SPACINGS_DEG, usual.spacingDeg),

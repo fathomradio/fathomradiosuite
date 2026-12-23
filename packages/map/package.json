@@ -11,6 +11,7 @@
     "./geo": "./src/geo.ts",
     "./moon": "./src/moon.ts",
     "./overlays": "./src/overlays.ts",
+    "./paths": "./src/paths.ts",
     "./pins": "./src/pins.ts",
     "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
