@@ -307,6 +307,20 @@ fn correct_contacts(
     done
 }
 
+#[tauri::command(async)]
+fn fill_contacts(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    ids: Vec<i64>,
+    place: bool,
+    grid: bool,
+) -> Result<Corrected, String> {
+    let done = desk.fill_contacts(&ids, place, grid);
+    renew_needs(&app, &desk, &link);
+    done
+}
+
 #[tauri::command]
 fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
     desk.duplicates(minutes)
@@ -1193,6 +1207,7 @@ fn main() {
             retry_failed,
             correct_contacts,
             find_duplicates,
+            fill_contacts,
             search_log,
             import_adif,
             read_confirmations,

@@ -119,6 +119,10 @@ pub struct Station {
     pub lotw: Option<bool>,
     pub eqsl: Option<bool>,
     pub card: Option<bool>,
+    /// Minutes ahead of UTC, without summer time.
+    pub offset: Option<i32>,
+    /// `42.1000, -72.6000`, only when the grid is known too.
+    pub position: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -481,9 +485,25 @@ impl Lookups {
     /// is in a park or on a summit, and so not at home.
     pub fn fill(&self, qso: &mut Qso, log: Option<&HistoryHint>, there: bool) {
         let settings = self.state().settings.clone();
-        if !settings.fill {
-            return;
+        if settings.fill {
+            self.fill_in(qso, log, there, settings.fill_grid);
         }
+    }
+
+    /// Put a name into a contact already in the log, and today's place too
+    /// with `place`. What an earlier fill noted stays noted.
+    pub fn fill_old(
+        &self,
+        qso: &mut Qso,
+        log: Option<&HistoryHint>,
+        there: bool,
+        place: bool,
+        grid: bool,
+    ) {
+        self.fill_in(qso, log, there && place, grid);
+    }
+
+    fn fill_in(&self, qso: &mut Qso, log: Option<&HistoryHint>, there: bool, with_grid: bool) {
         let Some(found) = self.known(qso.call.as_str(), log) else {
             return;
         };
@@ -516,7 +536,7 @@ impl Lookups {
                 qso.set_adif_value("CNTY", Some(&county));
                 note("CNTY", "county");
             }
-            if settings.fill_grid && same && asked("grid") && qso.grid.is_none() {
+            if with_grid && same && asked("grid") && qso.grid.is_none() {
                 // Four characters are all an address is good for.
                 let short = station.grid.get(..4).unwrap_or_default();
                 let grid = if station.about { short } else { &station.grid };
@@ -527,7 +547,11 @@ impl Lookups {
             }
         }
         if !used.is_empty() {
-            qso.set_adif_value(&app_field("LOOKUP"), Some(&used.join(",")));
+            let field = app_field("LOOKUP");
+            if let Some(before) = qso.adif_value(&field) {
+                used.insert(0, before.to_string());
+            }
+            qso.set_adif_value(&field, Some(&used.join(",")));
         }
     }
 
@@ -717,9 +741,13 @@ fn join(call: &str, answers: Vec<(Source, i64, Station)>, log: Option<&HistoryHi
             take("state", &mut mine.state, &next.state);
             take("county", &mut mine.county, &next.county);
             take("country", &mut mine.country, &next.country);
+            if mine.offset.is_none() {
+                mine.offset = next.offset;
+            }
             take("iota", &mut mine.iota, &next.iota);
             if take("grid", &mut mine.grid, &next.grid) {
                 mine.about = next.about;
+                mine.position = next.position;
             }
             if mine.address.is_empty() && !next.address.is_empty() {
                 mine.address = next.address;
@@ -799,6 +827,26 @@ fn text(xml: &str, name: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// Hours ahead of UTC as minutes, when they could be somewhere's.
+fn minutes(hours: Option<f64>) -> Option<i32> {
+    let hours = hours.filter(|h| (-12.0..=14.0).contains(h))?;
+    #[allow(clippy::cast_possible_truncation)]
+    Some((hours * 60.0).round() as i32)
+}
+
+fn position(lat: Option<f64>, lon: Option<f64>) -> String {
+    match (lat, lon) {
+        (Some(lat), Some(lon))
+            if (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lon)
+                && (lat, lon) != (0.0, 0.0) =>
+        {
+            format!("{lat:.4}, {lon:.4}")
+        }
+        _ => String::new(),
+    }
+}
+
 fn qrz_read(record: &str, call: &str) -> Option<Station> {
     let get = |name: &str| text(record, name).unwrap_or_default();
     let yes = |name: &str| match get(name).as_str() {
@@ -851,6 +899,12 @@ fn qrz_read(record: &str, call: &str) -> Option<Station> {
         lotw: yes("lotw"),
         eqsl: yes("eqsl"),
         card: yes("mqsl"),
+        offset: minutes(get("GMTOffset").parse().ok()),
+        position: if known {
+            position(get("lat").parse().ok(), get("lon").parse().ok())
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -934,6 +988,11 @@ fn hamqth(agent: &Agent, at: &str, key: &str, call: &str) -> Result<Option<Stati
         lotw: yes("/qsl/lotw"),
         eqsl: yes("/qsl/eqsl"),
         card,
+        offset: minutes(v.pointer("/utcOffset").and_then(Value::as_f64)),
+        position: position(
+            v.pointer("/location/lat").and_then(Value::as_f64),
+            v.pointer("/location/lon").and_then(Value::as_f64),
+        ),
     }))
 }
 
@@ -983,6 +1042,10 @@ fn callook(agent: &Agent, at: &str, call: &str) -> Result<Option<Station>, Troub
         grid: word(&v, "/location/gridsquare"),
         about: true,
         class: word(&v, "/current/operClass"),
+        position: position(
+            word(&v, "/location/latitude").parse().ok(),
+            word(&v, "/location/longitude").parse().ok(),
+        ),
         ..Station::default()
     }))
 }
@@ -1034,7 +1097,7 @@ mod tests {
         )
     }
 
-    const RECORD: &str = "<call>K1ABC</call><fname>AVERY</fname><name>EXAMPLE &amp; CO</name><addr1>1 EXAMPLE ST</addr1><addr2>SPRINGFIELD</addr2><state>MA</state><zip>00000</zip><country>United States</country><land>United States</land><grid>FN32aa</grid><county>Hampden</county><geoloc>user</geoloc><lotw>1</lotw><eqsl>0</eqsl>";
+    const RECORD: &str = "<call>K1ABC</call><fname>AVERY</fname><name>EXAMPLE &amp; CO</name><addr1>1 EXAMPLE ST</addr1><addr2>SPRINGFIELD</addr2><state>MA</state><zip>00000</zip><country>United States</country><land>United States</land><grid>FN32aa</grid><county>Hampden</county><geoloc>user</geoloc><lat>42.1</lat><lon>-72.6</lon><GMTOffset>-5</GMTOffset><lotw>1</lotw><eqsl>0</eqsl>";
 
     #[test]
     fn qrz_logs_in_once_and_again_when_the_session_ends() {
@@ -1071,6 +1134,10 @@ mod tests {
         assert_eq!(
             (got.state.as_str(), got.county.as_str(), got.grid.as_str()),
             ("MA", "Hampden", "FN32aa")
+        );
+        assert_eq!(
+            (got.offset, got.position.as_str()),
+            (Some(-300), "42.1000, -72.6000")
         );
         assert_eq!(
             (got.lotw, got.eqsl, got.card),

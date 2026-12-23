@@ -258,6 +258,12 @@ Every service starts off, and you choose the order.
   call, a park or a summit gets the name only, and so does anything from your own
   log. `APP_FATHOMLOGGER_LOOKUP` in the contact says what was filled and by whom.
 - A contact logged before the answer arrives is not filled in.
+- **Alt+L** looks any call up without touching the entry line. A spot's menu and an
+  opened contact do the same.
+- **Correct**, **Fill in from lookups** looks up the contacts the log shows and fills
+  blank names, with town, state, county and grid as separate choices. The place is
+  today's, so it can be wrong for an old contact. Contest contacts are left alone,
+  and each contact's history shows what changed.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 

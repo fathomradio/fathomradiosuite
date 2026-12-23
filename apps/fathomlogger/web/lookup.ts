@@ -30,6 +30,14 @@ export function stationParts(found: FoundStation): string[] {
   ].filter((p): p is string => Boolean(p))
 }
 
+/** `08:05`, the clock at the station without summer time. */
+export function standardTime(offset: number, now: Date): string {
+  return new Date(now.getTime() + offset * 60_000).toISOString().slice(11, 16)
+}
+
+/** Each call once, so one that was worked often is asked about once. */
+export const callsToAsk = (rows: readonly { call: string }[]): string[] => [...new Set(rows.map((r) => r.call.toUpperCase()))].filter(looksWhole)
+
 /** `From QRZ. Grid from Callook.` The source of most parts comes first. */
 export function whoSaid(found: FoundStation): string {
   const by = new Map<LookupSource, string[]>()

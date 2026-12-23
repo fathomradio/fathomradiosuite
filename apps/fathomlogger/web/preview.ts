@@ -365,7 +365,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const looked = new Set<string>()
   const example = (call: string): FoundStation => ({
     call: call.trim().toUpperCase(),
-    station: { name: "Avery Example", qth: "Springfield", state: "MA", county: "Hampden", country: "United States", grid: "FN32aa", about: true, iota: "", address: ["Avery Example", "1 Example St", "Springfield MA 00000"], class: "Extra", qslVia: "", lotw: true, eqsl: null, card: null },
+    station: { name: "Avery Example", qth: "Springfield", state: "MA", county: "Hampden", country: "United States", grid: "FN32aa", about: true, iota: "", address: ["Avery Example", "1 Example St", "Springfield MA 00000"], class: "Extra", qslVia: "", lotw: true, eqsl: null, card: null, offset: -300, position: "42.1000, -72.6000" },
     from: { name: "hamqth", qth: "hamqth", state: "hamqth", county: "hamqth", country: "hamqth", address: "hamqth", grid: "callook", class: "callook" },
     home: call.includes("/"),
     askedMs: Date.now(),
@@ -732,6 +732,16 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         }
       }
       return changed
+    },
+    async fillContacts(ids, place) {
+      let changed = 0
+      for (const id of ids) {
+        const r = stored(id)
+        if (!looked.has(r.call) || (r.name && !place)) continue
+        const result = await backend.editContact(id, { ...editOf(r), name: r.name || "Avery Example" })
+        if (result.kind === "saved") changed++
+      }
+      return { kind: "saved", changed, unchanged: ids.length - changed }
     },
     async correctContacts(ids, fix): Promise<Corrected> {
       const out: [number, ContactEdit][] = []

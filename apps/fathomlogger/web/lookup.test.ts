@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { FoundStation } from "./api.ts"
-import { earlier, fromService, looksWhole, whoSaid, stationParts } from "./lookup.ts"
+import { callsToAsk, earlier, fromService, looksWhole, standardTime, whoSaid, stationParts } from "./lookup.ts"
 
 const found: FoundStation = {
   call: "K1ABC",
-  station: { name: "Avery Example", qth: "Springfield", state: "MA", county: "Hampden", country: "United States", grid: "FN32aa", about: true, iota: "", address: [], class: "E", qslVia: "", lotw: true, eqsl: false, card: null },
+  station: { name: "Avery Example", qth: "Springfield", state: "MA", county: "Hampden", country: "United States", grid: "FN32aa", about: true, iota: "", address: [], class: "E", qslVia: "", lotw: true, eqsl: false, card: null, offset: null, position: "" },
   from: { name: "qrz", qth: "qrz", grid: "callook" },
   home: false,
   askedMs: 1,
@@ -28,4 +28,14 @@ test("only a whole call is looked up", () => {
 test("a source moves up one place", () => {
   assert.deepEqual(earlier(["qrz", "hamqth", "callook"], "callook"), ["qrz", "callook", "hamqth"])
   assert.deepEqual(earlier(["qrz", "hamqth", "callook"], "qrz"), ["qrz", "hamqth", "callook"])
+})
+
+test("the clock at the station can be on another day", () => {
+  const now = new Date("2026-12-20T02:05:00Z")
+  assert.equal(standardTime(-300, now), "21:05")
+  assert.equal(standardTime(330, now), "07:35")
+})
+
+test("a call worked often is asked about once", () => {
+  assert.deepEqual(callsToAsk([{ call: "K1ABC" }, { call: "K1ABD" }, { call: "k1abc" }, { call: "SWL" }]), ["K1ABC", "K1ABD"])
 })

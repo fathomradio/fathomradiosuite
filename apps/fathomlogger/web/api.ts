@@ -253,6 +253,9 @@ export interface FoundStation {
     lotw: boolean | null
     eqsl: boolean | null
     card: boolean | null
+    /** Minutes ahead of UTC, without summer time. */
+    offset: number | null
+    position: string
   }
   from: Record<string, LookupSource>
   /** The call has a stroke, so the place is only where it is at home. */
@@ -643,6 +646,8 @@ export interface Backend {
   contactsWith(call: string, from: string | null, to: string | null): Promise<Row[]>
   /** Queue, unqueue, or mark cards sent or received, all or none. Resolves to how many changed. */
   markQsl(ids: number[], action: QslAction): Promise<number>
+  /** Fill blanks from kept lookup answers. The grid only with the place. */
+  fillContacts(ids: number[], place: boolean, grid: boolean): Promise<Corrected>
   /** One correction for every contact in `ids`, all or none. */
   correctContacts(ids: number[], fix: BulkFix): Promise<Corrected>
   /** Groups of contacts with the same call, band and mode within `minutes`. */
@@ -824,6 +829,7 @@ async function tauriBackend(): Promise<Backend> {
     qslQueue: (route, perCard) => invoke("qsl_queue", { route, perCard }),
     contactsWith: (call, from, to) => invoke("contacts_with", { call, from, to }),
     markQsl: (ids, action) => invoke("mark_qsl", { ids, action }),
+    fillContacts: (ids, place, grid) => invoke("fill_contacts", { ids, place, grid }),
     correctContacts: (ids, fix) => invoke("correct_contacts", { ids, fix }),
     findDuplicates: (minutes) => invoke("find_duplicates", { minutes }),
     fetchConfirmations: (source, all) => invoke("fetch_confirmations", { source, all }),

@@ -98,7 +98,7 @@ import {
   NO_AIDS,
   SCP_KEY,
 } from "./aids.ts"
-import { SOURCES, earlier, fromService, looksWhole, whoSaid, stationParts } from "./lookup.ts"
+import { callsToAsk, SOURCES, earlier, fromService, looksWhole, standardTime, whoSaid, stationParts } from "./lookup.ts"
 import { settledNote, sharedLine, sideTitle } from "./shared.ts"
 import {
   computerLine, copiesLine, isJoined, keyComes, LIVE_EVERY, liveBadge, liveComputer, liveCopies, liveLine, liveSetup, readShare, saveShare, SHARE_EVERY, SHARE_WAYS,
@@ -148,6 +148,7 @@ const KEYS: [string, string][] = [
   ["Enter on a dupe", "Asks first; Enter again logs it"],
   ["Esc", "Close the top layer; in the entry line, press twice to clear it"],
   ["Ctrl+F", "Search the log"],
+  ["Alt+L", "Look up who a call belongs to"],
   ["S", "Settings (when not typing in a field)"],
   ["?", "This key reference"],
   ["Arrow keys", "Move through the log when it is focused"],
@@ -343,6 +344,8 @@ export function App({ backend }: { backend: Backend }) {
   const lastMessage = useRef<{ id: string; at: number } | null>(null)
   const [found, setFound] = useState<FoundStation | null>(null)
   const [looking, setLooking] = useState(false)
+  /** The call in the lookup window, or null while it is closed. */
+  const [about, setAbout] = useState<string | null>(null)
   const [lookup, setLookup] = useState<LookupSettings | null>(null)
   /** The call on the line, for dropping an answer about another one. */
   const callNow = useRef("")
@@ -863,6 +866,7 @@ export function App({ backend }: { backend: Backend }) {
     switch (action.kind) {
       case "draft": draftSpot(spot); return
       case "tune": qsyTo(spot).catch((e) => setStatus(String(e))); return
+      case "lookup": setAbout(spot.call); return
       case "copy":
         navigator.clipboard.writeText(action.text).then(() => setStatus(`Copied ${action.text}`), () => setStatus("The system did not allow copying"))
         return
@@ -1110,12 +1114,12 @@ export function App({ backend }: { backend: Backend }) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
         // Nothing goes out for an entry that is out of sight.
-        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || rulesOpen) return
+        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || rulesOpen || about !== null) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
-        if (keys || drawer || contactId !== null || correcting || qslOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || about !== null) return
         const id = undoTarget(undo)
         e.preventDefault()
         if (id === null) setStatus("Nothing deleted to restore")
@@ -1125,7 +1129,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || sharedOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || sharedOpen || rulesOpen || about !== null) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -1144,8 +1148,14 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
+        return
+      }
+      if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen) return
+        if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
       if (e.altKey && e.code === "KeyM" && !keys && !drawer && !rulesOpen) {
@@ -1177,7 +1187,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, about])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1703,12 +1713,19 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {about !== null && (
+          <Layer label="Look up a call" onClose={() => setAbout(null)}>
+            <LookUpPanel key={about} backend={backend} start={about} on={(lookup?.on.length ?? 0) > 0} />
+          </Layer>
+        )}
+
         {contactId !== null && (
           <Layer label="Contact" onClose={() => setContactId(null)}>
             <ContactPanel
               backend={backend}
               id={contactId}
               profile={info?.profile ?? null}
+              lookup={(lookup?.on.length ?? 0) > 0}
               onSaved={(said) => {
                 setStatus(said)
                 changed()
@@ -1749,6 +1766,7 @@ export function App({ backend }: { backend: Backend }) {
               backend={backend}
               rows={rows}
               searching={searching && !!query.trim()}
+              lookup={(lookup?.on.length ?? 0) > 0}
               onChanged={(said) => {
                 setStatus(said)
                 changed()
@@ -3118,17 +3136,140 @@ function StationFound({ found, looking, onLookUp }: { found: FoundStation | null
   return (
     <div aria-label="Station" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
       {shown && <span className="text-ink">{stationParts(shown).join(" · ")}</span>}
+      {shown && shown.station.offset !== null && <span title="Without summer time">Standard time there {standardTime(shown.station.offset, new Date())}</span>}
       {shown && <span>{whoSaid(shown)}</span>}
       {shown && shown.station.address.length > 0 && (
         <details>
           <summary className="cursor-pointer hover:text-ink">Address</summary>
           <address className="not-italic">{shown.station.address.map((l, i) => <div key={i}>{l}</div>)}</address>
+          {shown.station.position && <div className="font-mono">{shown.station.position}{shown.station.about ? ", from the address" : ""}</div>}
         </details>
       )}
       {!shown && found && !looking && <span>No service knows this call.</span>}
       {!looking && found?.problems.map((p) => <span key={p} className="text-amber">{p}</span>)}
       <Button size="sm" variant="ghost" type="button" tabIndex={-1} disabled={looking} onClick={onLookUp}>{looking ? "Looking up…" : found ? "Look up again" : "Look up"}</Button>
     </div>
+  )
+}
+
+/** What is known about one call, and a button that asks. */
+function CallStation({ backend, call, ask = false }: { backend: Backend; call: string; ask?: boolean }) {
+  const [found, setFound] = useState<FoundStation | null>(null)
+  const [looking, setLooking] = useState(false)
+  const [problem, setProblem] = useState("")
+  const live = useRef(true)
+  const lookUp = useCallback((again: boolean) => {
+    setLooking(true)
+    setProblem("")
+    backend
+      .lookUp(call, again)
+      .then((f) => live.current && setFound(f), (e) => live.current && setProblem(String(e)))
+      .finally(() => live.current && setLooking(false))
+  }, [backend, call])
+  useEffect(() => {
+    live.current = true
+    if (ask) lookUp(false)
+    else backend.knownStation(call).then((f) => live.current && setFound((now) => now ?? f), () => {})
+    return () => {
+      live.current = false
+    }
+  }, [backend, call, ask, lookUp])
+  return (
+    <>
+      <StationFound found={found} looking={looking} onLookUp={() => lookUp(found !== null)} />
+      {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
+    </>
+  )
+}
+
+/** Look any call up, without touching the entry line. */
+function LookUpPanel({ backend, start, on }: { backend: Backend; start: string; on: boolean }) {
+  const [typed, setTyped] = useState(start)
+  const [call, setCall] = useState(looksWhole(start) ? start.trim().toUpperCase() : "")
+  const [past, setPast] = useState<CallAids>(NO_AIDS)
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const focus = setTimeout(() => box.current?.focus(), 0)
+    return () => clearTimeout(focus)
+  }, [])
+  useEffect(() => {
+    if (!call) return
+    let live = true
+    setPast(NO_AIDS)
+    backend.callAids(call).then((a) => live && setPast(a), () => {})
+    return () => {
+      live = false
+    }
+  }, [backend, call])
+  return (
+    <form aria-label="Look up a call" className="flex flex-col gap-2" onSubmit={(e) => {
+      e.preventDefault()
+      setCall(typed.trim().toUpperCase())
+    }}>
+      <div className="flex items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">Call
+          <input ref={box} name="lookup-call" autoComplete="off" spellCheck={false} maxLength={20} className={cn(FIELD, "w-40 uppercase")} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <Button size="sm" type="submit" disabled={!looksWhole(typed)}>Look up</Button>
+      </div>
+      {call && (
+        <div className="flex flex-col gap-1 text-xs text-muted">
+          <p className="font-mono text-sm text-ink">{call}</p>
+          {past.country && <p>{countryLine(past.country)}</p>}
+          {past.history && historyLine(past.history) && <p>Last time: {historyLine(past.history)}</p>}
+          {on && <CallStation key={call} backend={backend} call={call} ask />}
+        </div>
+      )}
+      {!on && <p className="text-xs text-muted">This shows only what your log has. Switch a service on in Settings, Callsign lookup, for more.</p>}
+    </form>
+  )
+}
+
+/** Look up the stations of contacts already in the log and fill the blanks. */
+function FillContacts({ backend, rows, onChanged }: { backend: Backend; rows: Row[]; onChanged: (said: string) => void }) {
+  const [place, setPlace] = useState(false)
+  const [grid, setGrid] = useState(false)
+  const [at, setAt] = useState<{ done: number; of: number } | null>(null)
+  const [said, setSaid] = useState("")
+  const stop = useRef(false)
+  useEffect(() => () => {
+    stop.current = true
+  }, [])
+  const run = async () => {
+    stop.current = false
+    setSaid("")
+    const ids = rows.map((r) => r.id)
+    const calls = callsToAsk(rows)
+    const problems = new Set<string>()
+    try {
+      for (const [i, call] of calls.entries()) {
+        if (stop.current) break
+        setAt({ done: i, of: calls.length })
+        for (const p of (await backend.lookUp(call, false)).problems) problems.add(p)
+      }
+      if (stop.current) return setSaid("Stopped. Nothing was filled. The answers so far are kept")
+      const text = correctedNote(await backend.fillContacts(ids, place, place && grid))
+      setSaid([text, ...problems].join(". "))
+      onChanged(text)
+    } catch (e) {
+      setSaid(String(e))
+    } finally {
+      setAt(null)
+    }
+  }
+  return (
+    <section aria-label="Fill in from lookups" className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Fill in from lookups</h3>
+      <p className="text-xs text-muted">Looks up each station above and fills in its name where that is blank. Contest contacts stay as they are. A place is where the station lives today, so for an old contact it can be wrong, and a filled state or grid counts toward awards.</p>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={place} disabled={at !== null} onChange={(e) => setPlace(e.target.checked)} />Town, state and county too</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={place && grid} disabled={!place || at !== null} onChange={(e) => setGrid(e.target.checked)} />And the grid</label>
+      <div className="flex items-center gap-2">
+        {at
+          ? <Button size="sm" type="button" variant="outline" onClick={() => { stop.current = true }}>Stop</Button>
+          : <Button size="sm" type="button" variant="outline" disabled={!rows.length} onClick={run}>Look up and fill {rows.length}</Button>}
+        <span role="status" className="text-xs text-muted">{at ? `Looking up ${at.done + 1} of ${at.of}` : said}</span>
+      </div>
+    </section>
   )
 }
 
@@ -4183,12 +4324,14 @@ function CorrectPanel({
   backend,
   rows,
   searching,
+  lookup,
   onChanged,
   onDeleted,
 }: {
   backend: Backend
   rows: Row[]
   searching: boolean
+  lookup: boolean
   onChanged: (said: string) => void
   onDeleted: (row: Row) => void
 }) {
@@ -4275,6 +4418,7 @@ function CorrectPanel({
           </p>
         ) : null}
       </form>
+      {lookup && <FillContacts backend={backend} rows={rows} onChanged={onChanged} />}
       <h3 className="text-sm font-medium">Duplicates</h3>
       <div className="flex items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">
@@ -4325,12 +4469,14 @@ function ContactPanel({
   backend,
   id,
   profile,
+  lookup,
   onSaved,
   onDeleted,
 }: {
   backend: Backend
   id: number
   profile: Profile | null
+  lookup: boolean
   onSaved: (said: string) => void
   onDeleted: (row: Row) => void
 }) {
@@ -4377,6 +4523,7 @@ function ContactPanel({
         }
       }}
     >
+      {lookup && looksWhole(view.edit.call) && <CallStation key={view.edit.call} backend={backend} call={view.edit.call} />}
       <div role="group" aria-label="Fields" className="flex gap-1">
         {CONTACT_TABS.map((t, i) => (
           <Button key={t.label} type="button" size="sm" variant={i === tab ? "default" : "outline"} aria-pressed={i === tab} onClick={() => setTab(i)}>{t.label}</Button>

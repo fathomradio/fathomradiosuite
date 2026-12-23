@@ -2758,6 +2758,47 @@ impl Desk {
         })
     }
 
+    /// Fill blanks of contacts in the log from kept lookup answers. Contest
+    /// contacts stay as they were, because a place can change the score.
+    pub fn fill_contacts(&self, ids: &[i64], place: bool, grid: bool) -> Result<Corrected, String> {
+        let _changed = self.writing();
+        let mut changes = Vec::new();
+        for &id in ids {
+            // One deleted since the lookups began is left out.
+            let Some(stored) = self.logbook.get_qso(QsoId(id)).map_err(err)? else {
+                continue;
+            };
+            if stored.contest_id.is_some() {
+                continue;
+            }
+            let edit = ContactEdit::from_qso(&stored);
+            let there = edit.their_ref.is_empty()
+                && ["POTA_REF", "SOTA_REF", "WWFF_REF", "SIG_INFO"]
+                    .iter()
+                    .all(|f| stored.adif_value(f).is_none());
+            let mut next = stored.clone();
+            let history = self.sent_before(stored.call.as_str());
+            self.lookups
+                .fill_old(&mut next, history.as_ref(), there, place, grid);
+            if next != stored {
+                changes.push(QsoChange::Update(QsoId(id), Box::new(next)));
+            }
+        }
+        self.logbook.change_qsos(&changes).map_err(err)?;
+        let changed: Vec<QsoId> = changes
+            .iter()
+            .filter_map(|change| match change {
+                QsoChange::Update(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        self.queue_uploads(&changed);
+        Ok(Corrected::Saved {
+            changed: changed.len(),
+            unchanged: ids.len() - changed.len(),
+        })
+    }
+
     /// Contacts that look logged twice: the same call, band and mode within
     /// `minutes`. Oldest group first; each group oldest first.
     pub fn duplicates(&self, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
@@ -4840,6 +4881,65 @@ mod tests {
         assert_ne!(again.id, row.id);
         assert_eq!(desk.deleted_contacts(10).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn earlier_contacts_are_filled_from_kept_answers_as_revisions() {
+        let dir = scratch("fill-old");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.sqlite");
+        let answer = r#"{"call":"K1ABC","source":"callook","at_ms":5,"station":{"name":"Avery","qth":"Springfield","state":"MA","county":"Hampden","grid":"FN32aa","about":true}}"#;
+        std::fs::write(path.with_extension("lookups.jsonl"), format!("{answer}\n")).unwrap();
+        let desk = Desk::open(&path).unwrap();
+        desk.lookups
+            .choose(serde_json::from_str(r#"{"on":["callook"]}"#).unwrap())
+            .unwrap();
+        let park = EntryLine {
+            their_ref: "US-9998".into(),
+            ..line("K1ABC")
+        };
+        let mut ids = Vec::new();
+        for (line, time) in [
+            (line("K1ABC"), "194400"),
+            (park, "195400"),
+            (line("K1ABD"), "195600"),
+        ] {
+            let Logged::Saved { row } = desk.log(&line, true, at(time)).unwrap() else {
+                panic!("expected a save");
+            };
+            assert_eq!(desk.contact(row.id).unwrap().edit.name, "", "switched off");
+            ids.push(row.id);
+        }
+        let fill = |place, grid| desk.fill_contacts(&ids, place, grid).unwrap();
+        let saved = |changed| Corrected::Saved {
+            changed,
+            unchanged: 3 - changed,
+        };
+        assert_eq!(fill(false, true), saved(2));
+        let one = |id| desk.contact(id).unwrap();
+        assert_eq!(
+            (
+                one(ids[0]).edit.name.as_str(),
+                one(ids[0]).edit.grid.as_str()
+            ),
+            ("Avery", ""),
+            "the grid is part of the place"
+        );
+        assert_eq!(fill(true, true), saved(1));
+        assert_eq!(fill(true, true), saved(0));
+        let home = one(ids[0]);
+        assert_eq!(
+            (
+                home.edit.state.as_str(),
+                home.edit.grid.as_str(),
+                home.history.len()
+            ),
+            ("MA", "FN32", 2)
+        );
+        assert_eq!(one(ids[1]).edit.state, "", "in a park");
+        assert_eq!(one(ids[2]).history.len(), 0, "nothing known");
+        drop(desk);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

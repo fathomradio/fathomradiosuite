@@ -69,7 +69,7 @@ export function onRadio(spot: Pick<SpotRow, "freqHz" | "mode">, rig: RigView | n
 }
 
 export type SpotAction = { label: string } & (
-  | { kind: "draft" | "tune" | "map" }
+  | { kind: "draft" | "tune" | "map" | "lookup" }
   | { kind: "copy"; text: string }
   | { kind: "log"; query: string }
   | { kind: "watch"; field: Watch["field"]; text: string }
@@ -118,6 +118,7 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): Sp
     { kind: "draft", label: "Draft for logging and messages" },
     { kind: "tune", label: `Tune to ${s.mhz}` },
     ...(first.length ? first : call),
+    { kind: "lookup", label: `Look up ${s.call}` },
     { kind: "map", label: "Show on the map" },
     ...aim,
   ]
