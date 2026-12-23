@@ -24,6 +24,8 @@ export type Settings = {
   theme: string
   palette: string
   topHz: number
+  /** Longest recording, in minutes. */
+  recordMin: number
   /** Clicks on the waterfall do not move the chosen place. */
   locked: boolean
   modem: string
@@ -39,7 +41,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, locked: false, modem: "127.0.0.1:8303", files: false,
+  theme: "system", palette: "ocean", topHz: 3000, recordMin: 60, locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
 }
 
@@ -66,6 +68,21 @@ const KEY = "fathom.digital.settings"
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/
 
 export const isLocal = (addr: string) => LOCAL.test(addr) && Number(addr.split(":").at(-1)) < 65536
+
+/** How long a recording can be allowed to get, in minutes. */
+export const RECORD_MIN = [10, 30, 60, 240, 720]
+
+/** `digital-20261223T200915Z.wav`: the file keeps its exact time itself. */
+export const recordingName = (now: number) => `digital-${new Date(now).toISOString().replace(/[-:]|\.\d+/g, "")}.wav`
+
+/** `1:02:03`, or `2:03`. */
+export function clockText(seconds: number): string {
+  const s = Math.floor(seconds)
+  const two = (n: number) => String(n).padStart(2, "0")
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`
+}
+
+export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
 
 export const MAX_TX_S = [30, 60, 120, 300, 600]
 
@@ -99,6 +116,7 @@ export function parseSettings(raw: string | null): Settings {
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
     topHz: v.topHz === 4000 ? 4000 : 3000,
+    recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     locked: v.locked === true,
     modem: addr("modem"),
     files: v.files === true,

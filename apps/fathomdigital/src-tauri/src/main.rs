@@ -4,8 +4,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fathomdigital_core::forms::GeneralMessage;
 use fathomdigital_core::macros::Macros;
@@ -87,6 +88,19 @@ fn read_as(ears: State<'_, Ears>, reading: Reading) -> Result<(), String> {
         Some(receiver) => receiver.read(reading),
         None => Ok(()),
     }
+}
+
+/// Write what is received from now on to a WAV file the operator chose. None
+/// ends the recording.
+#[tauri::command(async)]
+fn record(ears: State<'_, Ears>, path: Option<PathBuf>, longest_s: u64) -> Result<(), String> {
+    let ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let receiver = ears.as_ref().ok_or("nothing is being received")?;
+    match path {
+        Some(path) => receiver.record(path, Duration::from_secs(longest_s)),
+        None => receiver.stop_recording(),
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -250,6 +264,7 @@ fn main() {
             listen,
             read_as,
             stop_listening,
+            record,
             transfers
         ])
         .build(tauri::generate_context!())

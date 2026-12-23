@@ -4,6 +4,7 @@
 //! [`Heard`] to a sink. Nothing here opens a radio, so it cannot key one.
 
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -29,6 +30,7 @@ use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_
 use serde::{Deserialize, Serialize};
 
 use crate::periods::PeriodReader;
+use crate::recording::{Recorder, Recording};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(20);
@@ -39,6 +41,8 @@ const TOP_HZ: f32 = 4_000.0;
 /// Range of a spectrum line, around the noise floor.
 const BELOW_FLOOR_DB: f32 = 6.0;
 const ABOVE_FLOOR_DB: f32 = 54.0;
+/// Silence after a file, in which the last period can be read.
+const AFTER_FILE: Duration = Duration::from_secs(3);
 /// Below this there is no receiver on the input: it is muted or unplugged.
 const SILENT_DB: f32 = -100.0;
 /// Noise floor to draw with until one has been measured.
@@ -58,6 +62,8 @@ pub enum Source {
     Stream { addr: SocketAddr },
     /// Made-up signals, to try the window without a radio.
     Test,
+    /// A WAV file, at the speed it was recorded.
+    File { path: PathBuf },
 }
 
 /// What to read in the audio.
@@ -195,6 +201,23 @@ pub enum Heard {
     },
     /// The source was retuned or restarted. Halves are not joined.
     Retuned,
+    /// What is received is being written to `path`. Told each second.
+    Recording {
+        path: String,
+        seconds: f64,
+    },
+    /// The recording is closed, and why when that was not asked for.
+    Recorded {
+        path: String,
+        why: Option<String>,
+    },
+    /// How far a file was played.
+    Playing {
+        seconds: f64,
+        of: f64,
+    },
+    /// The file was played to its end.
+    Played,
     /// The source is closed, and why when that was not asked for.
     Ended {
         why: Option<String>,
@@ -227,6 +250,8 @@ pub struct Ear {
     messages: u32,
     marked: std::ops::Range<u32>,
     out: Vec<Heard>,
+    /// From now to the time the audio was heard, for a file.
+    shift_ms: i64,
 }
 
 impl Ear {
@@ -243,6 +268,7 @@ impl Ear {
             messages: 1,
             marked: 0..0,
             out,
+            shift_ms: 0,
         })
     }
 
@@ -271,7 +297,7 @@ impl Ear {
     ///
     /// The rate does not suit the mode.
     pub fn push(&mut self, samples: &[f32], rate: SampleRate) -> Result<(), ModeError> {
-        self.push_at(samples, rate, now_ms())
+        self.push_at(samples, rate, now_ms() + self.shift_ms)
     }
 
     /// `samples` ended at `at_ms`.
@@ -353,7 +379,7 @@ impl Ear {
 
     /// Start over after a retune or a gap.
     pub fn reset(&mut self) {
-        let (out, at_ms) = (&mut self.out, now_ms());
+        let (out, at_ms) = (&mut self.out, now_ms() + self.shift_ms);
         match &mut self.reader {
             Reader::Psk(finder) => {
                 let mut found = Vec::new();
@@ -648,10 +674,21 @@ fn psk_at(id: u32, config: &PskConfig, snr_db: Option<f32>) -> Heard {
     }
 }
 
+/// What the operator wants recorded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Tape {
+    Start { path: PathBuf, longest: Duration },
+    Stop,
+}
+
+/// Longest recording that can be asked for.
+pub const LONGEST_RECORDING: Duration = Duration::from_secs(24 * 3_600);
+
 /// A source being received, until it is dropped.
 pub struct Receiver {
     stop: Arc<AtomicBool>,
     wanted: Arc<Mutex<Option<Reading>>>,
+    tape: Arc<Mutex<Option<Tape>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -670,16 +707,21 @@ impl Receiver {
         let mut ear = Ear::new(reading)?;
         let stop = Arc::new(AtomicBool::new(false));
         let wanted = Arc::new(Mutex::new(None));
+        let tape = Arc::new(Mutex::new(None));
         let mut run = Run {
             stop: Arc::clone(&stop),
             wanted: Arc::clone(&wanted),
+            tape: Arc::clone(&tape),
+            recorder: None,
         };
         let thread = thread::spawn(move || {
             let result = match source {
                 Source::Device { name } => run.device(name.as_deref(), &mut ear, &mut sink),
                 Source::Stream { addr } => run.stream(addr, &mut ear, &mut sink),
                 Source::Test => run.test(&mut ear, &mut sink),
+                Source::File { path } => run.file(&path, &mut ear, &mut sink),
             };
+            run.end_recording(None, &mut sink);
             let why = result.err().filter(|_| !run.stopped());
             // A message that was coming in is over.
             if matches!(ear.reader, Reader::Navtex(_) | Reader::Pages(_)) {
@@ -691,6 +733,7 @@ impl Receiver {
         Ok(Self {
             stop,
             wanted,
+            tape,
             thread: Some(thread),
         })
     }
@@ -707,6 +750,24 @@ impl Receiver {
     }
 }
 
+impl Receiver {
+    /// Write what is received from now on to a WAV file at `path`, for at most
+    /// `longest`. A recording that runs is ended first.
+    pub fn record(&self, path: PathBuf, longest: Duration) {
+        let longest = longest.min(LONGEST_RECORDING);
+        self.tape(Tape::Start { path, longest });
+    }
+
+    /// End the recording, if there is one.
+    pub fn stop_recording(&self) {
+        self.tape(Tape::Stop);
+    }
+
+    fn tape(&self, tape: Tape) {
+        *self.tape.lock().unwrap_or_else(PoisonError::into_inner) = Some(tape);
+    }
+}
+
 impl Drop for Receiver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -719,6 +780,15 @@ impl Drop for Receiver {
 struct Run {
     stop: Arc<AtomicBool>,
     wanted: Arc<Mutex<Option<Reading>>>,
+    tape: Arc<Mutex<Option<Tape>>>,
+    recorder: Option<Taping>,
+}
+
+/// A recording under way.
+struct Taping {
+    to: Recorder,
+    longest: Duration,
+    told: u64,
 }
 
 type Sink<'a> = &'a mut dyn FnMut(Heard);
@@ -729,7 +799,7 @@ impl Run {
     }
 
     fn hear(
-        &self,
+        &mut self,
         ear: &mut Ear,
         samples: &[f32],
         rate: SampleRate,
@@ -741,7 +811,121 @@ impl Run {
         }
         drop(wanted);
         ear.push(samples, rate).map_err(|e| e.to_string())?;
-        ear.take().into_iter().for_each(sink);
+        ear.take().into_iter().for_each(&mut *sink);
+        self.record(ear, samples, rate, sink);
+        Ok(())
+    }
+
+    /// Do what the operator asked about recording, and record. A fault ends
+    /// the recording and not the receiver.
+    fn record(&mut self, ear: &Ear, samples: &[f32], rate: SampleRate, sink: Sink<'_>) {
+        // Messages to other people's pagers are shown and never kept.
+        let pages = matches!(ear.reader, Reader::Pages(_));
+        let tape = self
+            .tape
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if tape.is_some() {
+            self.end_recording(None, sink);
+        }
+        if let Some(Tape::Start { path, longest }) = tape {
+            let length_ms = samples.len() as i64 * 1_000 / i64::from(rate.hz());
+            let started = if pages {
+                Err("pages are not recorded".into())
+            } else {
+                Recorder::start(&path, rate, now_ms() + ear.shift_ms - length_ms)
+                    .map_err(|e| e.to_string())
+            };
+            match started {
+                Ok(to) => {
+                    self.recorder = Some(Taping {
+                        to,
+                        longest,
+                        told: u64::MAX,
+                    });
+                }
+                Err(why) => sink(Heard::Recorded {
+                    path: path.display().to_string(),
+                    why: Some(why),
+                }),
+            }
+        }
+        let Some(taping) = &mut self.recorder else {
+            return;
+        };
+        let why = if pages {
+            Some("pages are not recorded".into())
+        } else if let Err(e) = taping.to.push(samples) {
+            Some(e.to_string())
+        } else if taping.to.seconds() >= taping.longest.as_secs_f64() {
+            Some("it is as long as you allowed".into())
+        } else {
+            None
+        };
+        if why.is_some() {
+            return self.end_recording(why, sink);
+        }
+        let seconds = taping.to.seconds();
+        if seconds as u64 != taping.told {
+            taping.told = seconds as u64;
+            sink(Heard::Recording {
+                path: taping.to.path().display().to_string(),
+                seconds,
+            });
+        }
+    }
+
+    fn end_recording(&mut self, why: Option<String>, sink: Sink<'_>) {
+        if let Some(Taping { to, .. }) = self.recorder.take() {
+            let path = to.path().display().to_string();
+            let why = to.finish().err().map(|e| e.to_string()).or(why);
+            sink(Heard::Recorded { path, why });
+        }
+    }
+
+    /// Audio was lost, and the recording goes on.
+    fn lost(&mut self, samples: u64, sink: Sink<'_>) {
+        let fault = self.recorder.as_mut().map(|t| t.to.skip(samples));
+        if let Some(Err(e)) = fault {
+            self.end_recording(Some(e.to_string()), sink);
+        }
+        sink(Heard::Gap { samples });
+    }
+
+    fn file(&mut self, path: &Path, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
+        let mut file = Recording::open(path)?;
+        let rate = file.rate();
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        sink(Heard::Started {
+            source: name.to_string_lossy().into_owned(),
+            rate_hz: rate.hz(),
+        });
+        // Without a time it starts at midnight, as on the command line.
+        ear.shift_ms = file.start_ms().unwrap_or(0) - now_ms();
+        let step = Duration::from_millis(50);
+        let count = rate.hz() as usize / 20;
+        let (started, mut played) = (Instant::now(), Duration::ZERO);
+        let of = file.seconds();
+        let mut over = Duration::ZERO;
+        // A little silence lets the last text come out.
+        while !self.stopped() && over < AFTER_FILE {
+            let mut block = file.read(count).map_err(|e| e.to_string())?;
+            if block.len() < count {
+                over += step;
+                block.resize(count, 0.0);
+            }
+            if played.subsec_millis() == 0 {
+                let seconds = played.as_secs_f64().min(of);
+                sink(Heard::Playing { seconds, of });
+            }
+            played += step;
+            thread::sleep(played.saturating_sub(started.elapsed()));
+            self.hear(ear, &block, rate, sink)?;
+        }
+        if !self.stopped() {
+            sink(Heard::Played);
+        }
         Ok(())
     }
 
@@ -767,9 +951,7 @@ impl Run {
                 self.hear(ear, &block[..n], rate, sink)?;
             }
             if stream.dropped() > lost {
-                sink(Heard::Gap {
-                    samples: stream.dropped() - lost,
-                });
+                self.lost(stream.dropped() - lost, sink);
                 lost = stream.dropped();
             }
             if let Some(fault) = fault {
@@ -818,7 +1000,7 @@ impl Run {
                 }
                 Ok(Some(Event::Gap { samples, .. })) => {
                     ear.reset();
-                    sink(Heard::Gap { samples });
+                    self.lost(samples, sink);
                     Ok(())
                 }
                 Ok(Some(Event::Ended(reason))) => Err(format!("the stream ended: {reason}")),
@@ -1186,6 +1368,110 @@ mod tests {
         assert_eq!(pages[0].1, "TEST ONLY. N0CALL calling K1ABC");
         assert_eq!(pages[2].0, "2001 | function 1 | 1200 baud | no message");
         assert!(Keyboard::new("pocsag", None, None, false).is_err());
+    }
+
+    /// Everything heard until `last`, which is the last of it.
+    fn until(news: &std::sync::mpsc::Receiver<Heard>, last: impl Fn(&Heard) -> bool) -> Vec<Heard> {
+        let mut all = Vec::new();
+        loop {
+            let heard = news.recv_timeout(Duration::from_secs(40)).unwrap();
+            let over = last(&heard);
+            all.push(heard);
+            if over {
+                return all;
+            }
+        }
+    }
+
+    fn start(source: Source, reading: &Reading) -> (Receiver, std::sync::mpsc::Receiver<Heard>) {
+        let (tell, news) = std::sync::mpsc::channel();
+        let receiver = Receiver::start(source, reading, move |heard| {
+            let _ = tell.send(heard);
+        });
+        (receiver.unwrap(), news)
+    }
+
+    #[test]
+    fn a_recording_is_played_with_the_times_it_had() {
+        let name = format!("fathomdigital-played-{}.wav", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let rate = SampleRate::HZ_12K;
+        let noon = 20_000 * 86_400_000 + 43_200_000;
+        // One FT4 period, from a second before it.
+        let audio = test_periods(FtMode::Ft4, rate).unwrap();
+        let mut to = Recorder::start(&path, rate, noon - 1_000).unwrap();
+        to.push(&vec![0.0; 12_000]).unwrap();
+        to.push(&audio[..75_000]).unwrap();
+        to.finish().unwrap();
+        let reading = Reading::Periods {
+            mode: "ft4".into(),
+            depth: "fast".into(),
+            clock_ms: 0,
+        };
+        let (_receiver, news) = start(Source::File { path: path.clone() }, &reading);
+        let all = until(&news, |h| matches!(h, Heard::Ended { .. }));
+        let _ = std::fs::remove_file(&path);
+        let read: Vec<(i64, usize)> = all
+            .iter()
+            .filter_map(|h| match h {
+                Heard::Period {
+                    start_ms, messages, ..
+                } if !messages.is_empty() => Some((*start_ms, messages.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read, [(noon, 3)]);
+        assert!(all.contains(&Heard::Played));
+        assert_eq!(all.last(), Some(&Heard::Ended { why: None }));
+        let (_receiver, missing) = start(Source::File { path }, &Reading::FindPsk);
+        let all = until(&missing, |h| matches!(h, Heard::Ended { .. }));
+        assert!(matches!(all.last(), Some(Heard::Ended { why: Some(_) })));
+    }
+
+    #[test]
+    fn a_recording_starts_and_ends_when_asked_and_pages_are_never_kept() {
+        let dir = std::env::temp_dir().join(format!("fathomdigital-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (receiver, news) = start(Source::Test, &Reading::FindPsk);
+        let hour = Duration::from_secs(3_600);
+        let ended = |h: &Heard| matches!(h, Heard::Recorded { .. });
+        let why = |all: &[Heard]| match all.last() {
+            Some(Heard::Recorded { why, .. }) => why.clone(),
+            _ => unreachable!(),
+        };
+        receiver.record(dir.join("a.wav"), hour);
+        until(
+            &news,
+            |h| matches!(h, Heard::Recording { seconds, .. } if *seconds >= 1.0),
+        );
+        receiver.stop_recording();
+        assert_eq!(why(&until(&news, ended)), None);
+        let file = Recording::open(&dir.join("a.wav")).unwrap();
+        assert!((1.0..3.0).contains(&file.seconds()));
+        assert!((now_ms() - file.start_ms().unwrap()) < 20_000);
+
+        receiver.record(dir.join("b.wav"), Duration::from_millis(500));
+        let said = why(&until(&news, ended)).unwrap();
+        assert!(said.contains("as long as"), "{said}");
+        receiver.record(dir.join("no").join("c.wav"), hour);
+        assert!(why(&until(&news, ended)).is_some());
+
+        // Paging ends a recording, and none starts.
+        receiver.record(dir.join("d.wav"), hour);
+        until(&news, |h| matches!(h, Heard::Recording { .. }));
+        receiver.read(Reading::Pages).unwrap();
+        assert!(why(&until(&news, ended)).unwrap().contains("not recorded"));
+        receiver.record(dir.join("e.wav"), hour);
+        assert!(why(&until(&news, ended)).unwrap().contains("not recorded"));
+        assert!(!dir.join("e.wav").exists());
+
+        // The window closes: the file is ended.
+        receiver.read(Reading::FindPsk).unwrap();
+        receiver.record(dir.join("f.wav"), hour);
+        until(&news, |h| matches!(h, Heard::Recording { .. }));
+        drop(receiver);
+        assert_eq!(why(&until(&news, ended)), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

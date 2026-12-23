@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -39,6 +39,12 @@ export function App({ backend }: { backend: Backend }) {
   const [open, setOpen] = useState<"files" | "mail" | "settings" | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [pinned, setPinned] = useState<number | null>(null)
+  /** A recording being played in place of the usual source. */
+  const [file, setFile] = useState<string | null>(null)
+  const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
+  /** Seconds recorded so far. */
+  const [recording, setRecording] = useState<number | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   /** What this computer's clock lacks, by the signals. */
   const [clockMs, setClockMs] = useState(0)
   const feed = useRef<Feed | null>(null)
@@ -69,11 +75,23 @@ export function App({ backend }: { backend: Backend }) {
         if (gone) return
         if (heard.type === "line") return feed.current?.push(heard)
         if (heard.type === "level") return setLevel(heard)
+        if (heard.type === "recording") return setRecording(heard.seconds)
+        if (heard.type === "recorded") {
+          setRecording(null)
+          return setNote(`${heard.why ? `The recording ended: ${heard.why}. ` : ""}${heard.why?.includes("not recorded") ? "" : `Saved ${fileName(heard.path)}`}`.trim())
+        }
+        if (heard.type === "playing") return setPlayed(heard)
+        // Back to the usual source.
+        if (heard.type === "played") return setFile(null)
         if (heard.type === "started") setLive({ source: heard.source, rateHz: heard.rate_hz })
         if (heard.type === "ended") {
           setLive(null)
           setLevel(null)
-          if (heard.why) setProblem(heard.why)
+          setPlayed(null)
+          if (heard.why) {
+            setProblem(heard.why)
+            setFile(null)
+          }
         }
         // Another band may bring stations whose clocks are right.
         if (heard.type === "retuned") setClockMs(0)
@@ -106,17 +124,17 @@ export function App({ backend }: { backend: Backend }) {
     }
   }, [backend])
 
-  const source = JSON.stringify(sourceOf(settings))
+  const source = JSON.stringify(file === null ? sourceOf(settings) : { kind: "file", path: file })
   const reading = JSON.stringify(readingOf(settings, clockMs))
   const wanted = useRef(reading)
   useEffect(() => {
-    if (!ready || !settings.running) return
+    if (!ready || !(settings.running || file !== null)) return
     setProblem(null)
     backend.listen(JSON.parse(source), JSON.parse(wanted.current)).catch((e) => setProblem(String(e)))
     return () => {
       backend.stopListening().catch(() => {})
     }
-  }, [backend, ready, settings.running, source])
+  }, [backend, ready, settings.running || file !== null, source])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -178,6 +196,26 @@ export function App({ backend }: { backend: Backend }) {
       }
     },
   }))
+  const record = async () => {
+    setNote(null)
+    try {
+      if (recording !== null) return await backend.record(null, 0)
+      const path = await backend.pickSave(recordingName(Date.now()))
+      // Exactly the name chosen: the dialog asked before writing over a file.
+      if (path) await backend.record(path, 60 * settings.recordMin)
+    } catch (e) {
+      setProblem(String(e))
+    }
+  }
+  const play = async () => {
+    setNote(null)
+    if (file !== null) return setFile(null)
+    try {
+      setFile(await backend.pickFile())
+    } catch (e) {
+      setProblem(String(e))
+    }
+  }
   const transferring = files.entries.find(isActive)
 
   return (
@@ -210,8 +248,14 @@ export function App({ backend }: { backend: Backend }) {
         <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
           {settings.running ? "Stop listening" : "Listen"}
         </Button>
+        {(recording !== null || (live && file === null && settings.mode !== "pocsag")) && (
+          <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Keep what is received in a WAV file" : undefined} onClick={record}>
+            {recording === null ? "Record…" : `Stop recording ${clockText(recording)}`}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
         <span role="status" className="min-w-0 truncate text-xs text-muted">
-          {live ? `${live.source}, ${live.rateHz} Hz` : settings.running ? "Not receiving" : "Receive is off"}
+          {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : settings.running ? "Not receiving" : "Receive is off"}
         </span>
         {live && level && (
           <span className={cn("font-mono text-xs", level.clipped ? "text-amber" : "text-muted")} title="Loudest sample, below full scale">
@@ -231,15 +275,21 @@ export function App({ backend }: { backend: Backend }) {
           <Button size="sm" variant="ghost" onClick={() => setProblem(null)}>Dismiss</Button>
         </p>
       )}
+      {note && (
+        <p role="status" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm">
+          {note}
+          <Button size="sm" variant="ghost" onClick={() => setNote(null)}>Dismiss</Button>
+        </p>
+      )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
           feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
+        <DecodeColumn decodes={decodes} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
       </main>
       <Composer
-        backend={sender} whyNot={(text) => whyNotSend(settings, text)} orderOf={(text) => orderOf(settings, text, clockMs)}
+        backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />
@@ -262,8 +312,10 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
+function DecodeColumn({ decodes, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
   decodes: Decodes
+  /** Not a recording: its periods are those of the clock. */
+  live: boolean
   mode: string
   clockMs: number
   onClock: (ms: number) => void
@@ -289,7 +341,7 @@ function DecodeColumn({ decodes, mode, clockMs, onClock, passband, pinned, onPin
   const { period } = decodes
   const off = clockOff(period)
   const shown = pinned === null ? decodes.rows : decodes.rows.filter((r) => r.signal === pinned || r.signal === null)
-  const slots = periods && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
+  const slots = periods && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
   const count = periods ? period?.count ?? 0 : decodes.signals.length
   const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
@@ -314,11 +366,11 @@ function DecodeColumn({ decodes, mode, clockMs, onClock, passband, pinned, onPin
       </div>
       {periods && off !== null && (
         <p role="status" className="border-b border-line px-2 py-1 text-xs text-amber">
-          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. Set this computer's clock, or
-          {" "}<button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>follow the signals</button>.
+          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. {live ? "Set this computer's clock, or " : "The recording has another start: "}
+          <button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>follow the signals</button>.
         </p>
       )}
-      {periods && <PeriodBar mode={mode} clockMs={clockMs} onClock={onClock} />}
+      {periods && live && <PeriodBar mode={mode} clockMs={clockMs} onClock={onClock} />}
       {slots && <p className="border-b border-line px-2 py-1 text-xs text-muted" title="At the place where you send, by the last two periods">{slots}</p>}
       {pinned !== null && (
         <p className="flex items-center justify-between border-b border-line px-2 text-xs text-muted">
@@ -500,6 +552,11 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       <label className={row}>FT8 and FT4 search
         <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>
           {DEPTHS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+      <label className={row}>Longest recording
+        <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>
+          {RECORD_MIN.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}
         </select>
       </label>
       <label className={row}>Show up to

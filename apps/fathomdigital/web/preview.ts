@@ -33,6 +33,7 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
+  let taping: { path: string; from: number } | null = null
   const began = Date.now()
   const base = { broadcast: false, changed_ms: Date.now(), snr_db: 11, retries: 0, signature: null, held: false, saved_to: null }
   const view: Transfers = {
@@ -88,10 +89,17 @@ export function preview(): Backend {
         return value
       })
     },
-    async listen(_, as) {
+    async record(path) {
+      if (!path) {
+        hear({ type: "recorded", path: taping?.path ?? "", why: null })
+        taping = null
+      } else taping = { path, from: Date.now() }
+    },
+    async listen(from, as) {
       clearInterval(timer)
+      const start = Date.now()
       reading = as
-      hear({ type: "started", source: "made-up signals", rate_hz: 12000 })
+      hear({ type: "started", source: from.kind === "file" ? "recording.wav" : "made-up signals", rate_hz: 12000 })
       let last: Reading | null = null
       let chosen: ReturnType<typeof read> = []
       let period = 0
@@ -111,6 +119,12 @@ export function preview(): Backend {
           }
         }
         at += 1
+        if (taping && at % 6 === 0) hear({ type: "recording", path: taping.path, seconds: (Date.now() - taping.from) / 1000 })
+        if (from.kind === "file") {
+          const seconds = Math.min(8, (Date.now() - start) / 1000)
+          if (at % 6 === 0) hear({ type: "playing", seconds, of: 8 })
+          if (seconds === 8) return hear({ type: "played" })
+        }
         const levels = Array.from({ length: 1366 }, (_, bin) => {
           const hz = bin * 2.93
           const near = (reading.kind === "periods" ? PERIODS[Math.floor(Date.now() / (reading.mode === "ft8" ? 15000 : 7500)) % 2]!.map(([, hz, snr]) => ({ hz: hz + 25, level: 130 + 4 * snr, width: 25 })) : SIGNALS).reduce((top, s) => Math.max(top, s.level * Math.exp(-(((hz - s.hz) / s.width) ** 2))), 0)

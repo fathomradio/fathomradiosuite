@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { DEFAULTS, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { clockText, DEFAULTS, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -63,4 +63,11 @@ test("a clock that is wrong moves the periods and only their messages", () => {
   assert.equal(orderOf({ ...s, mode: "psk31" }, "CQ", -1400)!.clock_ms, 0)
   assert.deepEqual(periodAt("ft8", 15000, 0), { turn: "odd", part: 0, secondsLeft: 15 })
   assert.deepEqual(periodAt("ft8", 15000, -1500), { turn: "even", part: 0.9, secondsLeft: 2 })
+})
+
+test("a recording is named by its time", () => {
+  assert.equal(recordingName(Date.UTC(2026, 11, 23, 20, 9, 15, 123)), "digital-20261223T200915Z.wav")
+  assert.deepEqual([clockText(62.9), clockText(3723)], ["1:02", "1:02:03"])
+  assert.deepEqual([fileName("/home/a/b.wav"), fileName("C:\\x\\b.wav"), fileName("b.wav")], ["b.wav", "b.wav", "b.wav"])
+  assert.deepEqual([parseSettings('{"recordMin":7}').recordMin, parseSettings('{"recordMin":30}').recordMin], [60, 30])
 })

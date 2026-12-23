@@ -1,7 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
-export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" }
+export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" } | { kind: "file"; path: string }
 
 export type Reading =
   | { kind: "find_psk" }
@@ -33,6 +33,10 @@ export type Heard =
   | { type: "page"; title: string; text: string; at_ms: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
+  | { type: "recording"; path: string; seconds: number }
+  | { type: "recorded"; path: string; why: string | null }
+  | { type: "playing"; seconds: number; of: number }
+  | { type: "played" }
   | { type: "ended"; why: string | null }
 
 export type Transfer = {
@@ -130,6 +134,8 @@ export interface Backend {
   listen(source: Source, reading: Reading): Promise<void>
   readAs(reading: Reading): Promise<void>
   stopListening(): Promise<void>
+  /** Write what is received to a WAV file from now on, at most this long. Null ends it. */
+  record(path: string | null, longestS: number): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
   send(order: Order): Promise<void>
   stopSending(): Promise<void>
@@ -160,6 +166,7 @@ export async function connect(): Promise<Backend> {
     listen: (source, reading) => invoke("listen", { source, reading }),
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
+    record: (path, longestS) => invoke("record", { path, longestS }),
     send: (order) => invoke("send", { order }),
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),

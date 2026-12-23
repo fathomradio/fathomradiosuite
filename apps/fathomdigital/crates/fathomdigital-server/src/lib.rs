@@ -19,6 +19,7 @@ pub mod mail;
 mod messages;
 pub mod periods;
 pub mod receive;
+pub mod recording;
 mod session;
 pub mod transmit;
 pub mod turn;

@@ -188,6 +188,8 @@ In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed per
 
 When you cannot set the clock, press **follow the signals** in that warning, or move the periods with the arrows beside the period bar. This counts for receiving and for the period you send in. It does not change the system clock, and it ends when the receiver is retuned or the window closes. Under the bar, a line says whether the place you send at was clear in the last even and odd periods.
 
+**Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. POCSAG pages are never recorded.
+
 **Lock** keeps clicks on the waterfall from moving that place. **Pin** beside a line of text shows only that signal while the others are still read.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
