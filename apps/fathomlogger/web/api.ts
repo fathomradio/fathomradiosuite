@@ -324,7 +324,7 @@ export type QslSource = "card" | "lotw" | "eqsl"
 export type AwardRow = { name: string; worked: number; confirmed: number | null; granted: number | null; total: number | null }
 
 /** The awards whose parts can be listed one by one. */
-export type SlotAward = "dxcc" | "was" | "waz" | "ituz" | "continents" | "provinces" | "counties" | "prefixes" | "grids" | "iota" | "parks" | "summits"
+export type SlotAward = "dxcc" | "was" | "waz" | "ituz" | "continents" | "provinces" | "counties" | "prefixes" | "grids" | "iota" | "parks" | "summits" | "usgrids"
 
 /** One contact and the distance between the middles of both grids. */
 export type Reach = { contact: number | null; call: string; km: number }

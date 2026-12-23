@@ -19,7 +19,7 @@ export type Goal = {
 
 /** What to suggest for each list. The operator can change it. */
 export const TARGETS: Record<SlotAward, number> = {
-  dxcc: 100, was: 50, waz: 40, ituz: 50, continents: 6, provinces: 10, counties: 500, prefixes: 300,
+  dxcc: 100, was: 50, waz: 40, ituz: 50, continents: 6, provinces: 10, counties: 500, usgrids: 488, prefixes: 300,
   grids: 100, iota: 100, parks: 100, summits: 100,
 }
 
@@ -108,7 +108,7 @@ function keysOf(award: SlotAward, s: SpotRow): string[] {
     case "ituz": return one(s.ituZone)
     case "continents": return s.continent === "AN" ? [] : one(s.continent)
     case "prefixes": return one(s.prefix)
-    case "grids": return one(s.grid?.slice(0, 4).toUpperCase())
+    case "grids": case "usgrids": return one(s.grid?.slice(0, 4).toUpperCase())
     case "parks": return at("POTA")
     case "summits": return at("SOTA")
     default: return []

@@ -142,13 +142,8 @@ impl ContactFilter {
             Self::Prefix(prefix) => wpx_prefix(qso.call.as_str()).as_ref() == Some(prefix),
             Self::Iota(iota) => qso.iota.as_deref() == Some(iota.as_str()),
             Self::County(county) => qso.adif_value("CNTY").is_some_and(|whole| {
-                // `CT,Hartford` and `CT, Hartford` are the same county.
-                let parts = |text: &str| -> Vec<String> {
-                    let text = text.to_ascii_uppercase();
-                    text.split(',')
-                        .map(|part| part.trim().to_string())
-                        .collect()
-                };
+                let parts =
+                    |text: &str| -> Vec<String> { text.split(',').map(county_form).collect() };
                 let (has, wanted) = (parts(whole), parts(county));
                 has == wanted || (has.len() == 2 && has[1..] == wanted[..])
             }),
@@ -169,6 +164,17 @@ impl ContactFilter {
                 .and_then(|a| a.sota?.my_summit)
                 .is_some_and(|s| s.as_str() == summit),
         }
+    }
+}
+
+/// A county or state without what logs spell differently: `St. Louis`,
+/// `SAINT LOUIS` and `St Louis` are one county.
+pub fn county_form(name: &str) -> String {
+    let letters = name.chars().filter(char::is_ascii_alphanumeric);
+    let form = letters.collect::<String>().to_ascii_uppercase();
+    match form.strip_prefix("SAINT") {
+        Some(rest) => format!("ST{rest}"),
+        None => form,
     }
 }
 

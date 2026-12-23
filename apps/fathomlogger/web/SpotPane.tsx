@@ -1,6 +1,7 @@
 import type { LatLon } from "@fathom/map/geo"
 import { Button, cn } from "@fathom/ui"
 
+import { Flag } from "./Flag.tsx"
 import { activationNote, bothActive } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy } from "./columns.ts"
@@ -40,7 +41,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
           {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
         </div>
       )
-    case "entity": return s.entity
+    case "entity": return s.entity && <><Flag entity={s.entity} />{s.entity}</>
     case "continent": return s.continent
     case "zone": return s.cqZone
     case "itu": return s.ituZone
@@ -124,7 +125,7 @@ export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, 
                   )}>
                     {s.call}
                     {markOf(s) && <span className="sr-only"> highlighted</span>}
-                    {s.entity && !columns.includes("entity") && <div className="font-sans text-xs font-normal text-muted">{s.entity}</div>}
+                    {s.entity && !columns.includes("entity") && <div className="font-sans text-xs font-normal text-muted"><Flag entity={s.entity} />{s.entity}</div>}
                   </td>
                   {columns.map((c) => (
                     <td key={c} className={cn("border-t border-line px-2 py-1", MONO.includes(c) && "font-mono", c === "refs" && "min-w-44", INK[layout.inks[c] ?? ""])}>

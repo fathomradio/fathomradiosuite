@@ -7,6 +7,7 @@ import { GoalsPanel } from "./GoalsPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
+import { Flag } from "./Flag.tsx"
 import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -2418,6 +2419,9 @@ function AwardsPanel({ backend, logged: saved, onContact, onQuery, onGoals }: { 
   )
 }
 
+/** The most rows of an award drawn at once. */
+const SLOTS_SHOWN = 500
+
 function SlotList({ backend, sources, logged, report, onQuery }: { backend: Backend; sources: QslSource[]; logged: number; report: (problem: string) => void; onQuery: (query: string) => void }) {
   const [award, setAward] = useState<SlotAward>("dxcc")
   const [show, setShow] = useState<SlotFilter>("needed")
@@ -2482,7 +2486,7 @@ function SlotList({ backend, sources, logged, report, onQuery }: { backend: Back
             <p>{partialNote(award)}</p>
           ) : null}
           <p role="status" className="text-muted">
-            {rows.length} of {list.slots.length}
+            {rows.length} of {list.slots.length}{rows.length > SLOTS_SHOWN && `. The first ${SLOTS_SHOWN} are listed. Find narrows them.`}
           </p>
           {rows.length ? (
             <div className="max-h-96 overflow-auto">
@@ -2495,9 +2499,10 @@ function SlotList({ backend, sources, logged, report, onQuery }: { backend: Back
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((s) => (
+                  {rows.slice(0, SLOTS_SHOWN).map((s) => (
                     <tr key={s.key} className="border-t border-line">
                       <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
+                        {award === "dxcc" && <Flag entity={s.name.slice(s.name.indexOf(" ") + 1)} />}
                         {slotQuery(award, s)
                           ? <button type="button" title="Show these contacts in the log" className="underline" onClick={() => onQuery(slotQuery(award, s)!)}>{s.name}</button>
                           : s.name}

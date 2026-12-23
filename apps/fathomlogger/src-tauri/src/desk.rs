@@ -1386,6 +1386,7 @@ impl Desk {
             "continents" => return self.list_slots(ListId::Continents, mode, sources),
             "provinces" => return self.list_slots(ListId::Provinces, mode, sources),
             "counties" => return self.list_slots(ListId::Counties, mode, sources),
+            "usgrids" => return self.list_slots(ListId::UsGrids, mode, sources),
             "prefixes" => return self.list_slots(ListId::Prefixes, mode, sources),
             _ => return Err(format!("no list for {award}")),
         };
