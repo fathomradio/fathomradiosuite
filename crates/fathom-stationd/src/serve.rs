@@ -271,8 +271,16 @@ impl Drop for DoneFlag {
 struct Program {
     state: DecoderState,
     heard: Instant,
-    /// Where its datagrams come from. Always loopback.
-    from: std::net::SocketAddr,
+    from: Reach,
+}
+
+/// How a decoder program reaches the station.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// By datagrams from this address. Always loopback.
+    Datagrams(std::net::SocketAddr),
+    /// It is an app on this connection.
+    App(u64),
 }
 
 struct World {
@@ -949,6 +957,40 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             ),
         },
         // It fills in the program's own form and never asks it to send.
+        // An app that decodes by itself (API 1.15). Its name is the one it
+        // connected with.
+        SuiteEvent::Decode { mut decode } => match decode.problem() {
+            None => {
+                let peer = clients[index].peer.unwrap_or(SuitePeer::Station);
+                decode.program = peer.as_str().into();
+                if !decode.playback {
+                    relay_spot(clients, &decode, peer);
+                }
+                broadcast_since(clients, &SuiteEvent::Decode { decode }, ApiVersion::DECODES);
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
+        SuiteEvent::DecoderState { mut state } => {
+            let from = Reach::App(clients[index].serial);
+            state.program = clients[index]
+                .peer
+                .unwrap_or(SuitePeer::Station)
+                .as_str()
+                .into();
+            if state.closed {
+                if let Some(program) = world.decoders.remove(&state.program) {
+                    told_closed(clients, program.state);
+                }
+            } else {
+                told_state(world, clients, state, from);
+            }
+        }
         SuiteEvent::DecoderSetup { request } => {
             if let Err(text) = fill_decoder(world, &request) {
                 send_one(clients, index, &SuiteEvent::Fault { text });
@@ -1470,7 +1512,10 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
         apply_udp(world, clients, message, from);
     }
     world.decoders.retain(|_, program| {
-        let here = program.heard.elapsed() < DECODER_GONE;
+        let here = match program.from {
+            Reach::Datagrams(_) => program.heard.elapsed() < DECODER_GONE,
+            Reach::App(serial) => clients.iter().any(|c| c.serial == serial && !c.dead),
+        };
         if !here {
             told_closed(clients, program.state.clone());
         }
@@ -1497,7 +1542,12 @@ fn apply_udp(
                     source: SuitePeer::WsjtX,
                 },
             );
-            told_state(world, clients, decoder_state(status), from);
+            told_state(
+                world,
+                clients,
+                decoder_state(status),
+                Reach::Datagrams(from),
+            );
         }
         WsjtxMessage::Close { id } => {
             if let Some(program) = world.decoders.remove(&id) {
@@ -1529,7 +1579,7 @@ fn apply_udp(
                 playback: decode.off_air,
                 repeated: !decode.new,
             };
-            relay_spot(clients, &notice);
+            relay_spot(clients, &notice, SuitePeer::WsjtX);
             let event = SuiteEvent::Decode { decode: notice };
             broadcast_since(clients, &event, ApiVersion::DECODES);
         }
@@ -1633,7 +1683,7 @@ fn apply_udp(
                 snr: reply.snr,
                 ..DecodeNotice::default()
             };
-            relay_spot(clients, &notice);
+            relay_spot(clients, &notice, SuitePeer::WsjtX);
         }
         // Halt Tx, Free Text, Location, Highlight Callsign, Replay, Switch
         // Configuration and Configure ask a decoder program to change its own
@@ -1642,7 +1692,7 @@ fn apply_udp(
     }
 }
 
-fn relay_spot(clients: &mut [Client], decode: &DecodeNotice) {
+fn relay_spot(clients: &mut [Client], decode: &DecodeNotice, peer: SuitePeer) {
     // A decode with no callsign in it, such as free text, names no station.
     // A repeated one was a spot when it was new.
     if decode.call.is_empty() || decode.repeated {
@@ -1658,7 +1708,7 @@ fn relay_spot(clients: &mut [Client], decode: &DecodeNotice) {
                 snr: decode.snr,
                 grid: String::new(),
                 comment: decode.message.clone(),
-                peer: SuitePeer::WsjtX,
+                peer,
                 event_id: decode.event_id.clone(),
                 utc_ms: Some(decode.utc_ms),
             },
@@ -1723,6 +1773,9 @@ fn fill_decoder(world: &World, request: &DecoderSetup) -> Result<(), String> {
     if program.state.transmitting || program.state.tx_enabled {
         return Err(format!("{name} is set to transmit. Stop it there first"));
     }
+    let Reach::Datagrams(addr) = program.from else {
+        return Err(format!("{name} is filled in by its own window"));
+    };
     let message = WsjtxMessage::Configure(wsjtx::Configure {
         id: name.clone(),
         mode: String::new(),
@@ -1735,18 +1788,13 @@ fn fill_decoder(world: &World, request: &DecoderSetup) -> Result<(), String> {
         dx_grid: request.grid.clone(),
         generate_messages: true,
     });
-    wsjtx::send_message(socket, program.from, &message)
+    wsjtx::send_message(socket, addr, &message)
         .map(drop)
         .map_err(|e| format!("{name} was not reached: {e}"))
 }
 
 /// Keep a program's state, and tell the clients when it changed.
-fn told_state(
-    world: &mut World,
-    clients: &mut [Client],
-    state: DecoderState,
-    from: std::net::SocketAddr,
-) {
+fn told_state(world: &mut World, clients: &mut [Client], state: DecoderState, from: Reach) {
     if let Some(program) = world.decoders.get_mut(&state.program) {
         program.heard = Instant::now();
         program.from = from;

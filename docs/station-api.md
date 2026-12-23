@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.14`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.15`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -28,6 +28,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.12 | `decoder_setup`; see [Filling in a decoder](#filling-in-a-decoder) |
 | 1.13 | `voice_state` and `vox_arm`; see [Voice sending](#voice-sending) |
 | 1.14 | `uplink` in the tracking lease; see [Uplink](#uplink) |
+| 1.15 | An app can send its own `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -274,6 +275,14 @@ From 1.11 the station sends `{"type": "decode", "decode": {...}}` for every mess
 | `doubtful`, `playback`, `repeated` | Present and true when the decoder was not sure, the sound came from a recording, or the program sent an old decode again |
 
 `{"type": "decoder_state", "state": {...}}` says what a program is doing: `program`, `dial_hz`, `mode`, `my_call`, `my_grid`, `dx_call` and `dx_grid` (the station it is set to work), `tx_enabled`, `transmitting`, `tx_message` and `period_s`. The station sends it when it changes and after the `welcome`. `closed` is true when the program left. It is a report: nothing in it tunes, keys or asks for the lease.
+
+From 1.15 an app that decodes by itself, such as FathomDigital, sends the same two messages to the station, which passes them on to 1.11 clients. A 1.14 station ignores them.
+
+- The station sets `program` to the name the app connected with, such as `fathomdigital`.
+- `event_id`, `utc_ms`, `mode` and `message` are required, and `message` is one line of at most 200 characters. A decode with a field that is not valid gets a `fault` and reaches nobody.
+- The app says who sent it in `call`, `to` and `grid`. The station does not look for calls in the text of an app.
+- A decode with a `call` also goes out as a `spot` from that app, with the same `event_id`, unless it is `repeated` or a `playback`.
+- When the app leaves, the station tells the others that the program is `closed`.
 
 ## Filling in a decoder
 

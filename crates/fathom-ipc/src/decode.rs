@@ -54,6 +54,42 @@ pub struct DecodeNotice {
     pub repeated: bool,
 }
 
+impl DecodeNotice {
+    /// Longest text an app can send.
+    pub const MOST_TEXT: usize = 200;
+
+    /// Why an app's own decode should not be passed on, if anything (station
+    /// API 1.15).
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        let empty = |text: &String| text.trim().is_empty();
+        if [&self.event_id, &self.message, &self.mode]
+            .into_iter()
+            .any(empty)
+        {
+            return Some("decode needs an event_id, a message and a mode");
+        }
+        if self.message.chars().count() > Self::MOST_TEXT || self.message.contains(['\r', '\n']) {
+            return Some("decode message must be one line of at most 200 characters");
+        }
+        if self.utc_ms <= 0 {
+            return Some("decode needs the time it began");
+        }
+        let plain =
+            |text: &str, also: u8| text.bytes().all(|b| b.is_ascii_alphanumeric() || b == also);
+        if [&self.call, &self.to]
+            .iter()
+            .any(|call| call.len() > 20 || !plain(call, b'/'))
+        {
+            return Some("decode calls must be at most 20 letters, digits and slashes");
+        }
+        if ![0, 4, 6].contains(&self.grid.len()) || !plain(&self.grid, b'0') {
+            return Some("decode grid must have four or six characters");
+        }
+        None
+    }
+}
+
 /// What a decoder program is doing. Sent when it changes. It is a report:
 /// nothing in it asks the station to tune or key.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

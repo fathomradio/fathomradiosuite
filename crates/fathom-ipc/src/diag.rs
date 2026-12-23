@@ -52,9 +52,10 @@ impl ApiVersion {
     /// [`SuiteEvent::VoxArm`](crate::SuiteEvent::VoxArm).
     /// 1.14 adds the uplink to the tracking lease
     /// ([`TrackingRequest::uplink`](crate::TrackingRequest::uplink)).
+    /// 1.15 lets an app send its own decodes and decoder state.
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 14,
+        minor: 15,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -106,6 +107,12 @@ impl ApiVersion {
     pub const DECODES: Self = Self {
         major: 1,
         minor: 11,
+    };
+
+    /// The first version that takes decodes from an app.
+    pub const APP_DECODES: Self = Self {
+        major: 1,
+        minor: 15,
     };
 
     /// The first version that can fill in a decoder program.
@@ -419,7 +426,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.14");
+        assert_eq!(current.to_string(), "1.15");
     }
 
     #[test]

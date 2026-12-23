@@ -6,7 +6,10 @@ use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::wsjtx::{self, Decode, QsoLogged, WsjtxMessage, WsjtxTime};
-use fathom_ipc::{open, ConnectOptions, DecoderSetup, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_ipc::{
+    open, ConnectOptions, DecodeNotice, DecoderSetup, DecoderState, Session, StationLink,
+    SuiteEvent, SuitePeer,
+};
 use fathom_stationd::{start_with, Config};
 
 const TIME_ON_MS: i64 = 1_797_536_655_000; // 2026-12-17 19:44:15 UTC
@@ -312,5 +315,106 @@ fn a_decoder_is_filled_in_only_while_it_is_not_set_to_transmit() {
     assert!(
         wsjtx::recv_message(&program).is_err(),
         "one datagram in all"
+    );
+}
+
+/// An app that decodes by itself is heard like any decoder program.
+#[test]
+fn an_apps_own_decodes_reach_the_others_under_its_own_name() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr());
+    let mut digital = match open(&ConnectOptions {
+        addr: station.addr(),
+        peer: SuitePeer::FathomDigital,
+        version: "0.1.0".into(),
+        client: "digital".into(),
+        timeout: Duration::from_secs(2),
+    })
+    .unwrap()
+    {
+        StationLink::Live(session) => session,
+        StationLink::Standalone { reason } => panic!("{reason}"),
+    };
+    let state = DecoderState {
+        program: "someone else".into(),
+        dial_hz: 14_074_000,
+        mode: "FT8".into(),
+        period_s: 15,
+        ..DecoderState::default()
+    };
+    digital.send(&SuiteEvent::DecoderState { state }).unwrap();
+    let heard = DecodeNotice {
+        event_id: "ft8-1".into(),
+        utc_ms: 1_800_000_000_000,
+        program: "someone else".into(),
+        message: "CQ N0CALL FN31".into(),
+        mode: "FT8".into(),
+        freq_hz: 14_075_200,
+        dial_hz: 14_074_000,
+        snr: -12,
+        call: "N0CALL".into(),
+        grid: "FN31".into(),
+        ..DecodeNotice::default()
+    };
+    let played = DecodeNotice {
+        event_id: "ft8-2".into(),
+        playback: true,
+        ..heard.clone()
+    };
+    let bad = DecodeNotice {
+        event_id: "ft8-3".into(),
+        message: "two\nlines".into(),
+        ..heard.clone()
+    };
+    for decode in [bad, heard, played] {
+        digital.send(&SuiteEvent::Decode { decode }).unwrap();
+    }
+    let mut digital = Some(digital);
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut gone = false;
+    while Instant::now() < deadline && !gone {
+        let Some(event) = logger.recv_timeout(Duration::from_millis(50)).unwrap() else {
+            continue;
+        };
+        match event {
+            SuiteEvent::DecoderState { state } => {
+                assert_eq!(state.program, "fathomdigital");
+                gone = state.closed;
+                got.push(format!("state {}", state.dial_hz));
+            }
+            SuiteEvent::Spot { spot } => {
+                assert_eq!(
+                    (spot.peer, spot.call.as_str()),
+                    (SuitePeer::FathomDigital, "N0CALL")
+                );
+                got.push(format!("spot {}", spot.event_id));
+            }
+            SuiteEvent::Decode { decode } => {
+                assert_eq!(decode.program, "fathomdigital");
+                got.push(format!("decode {}", decode.event_id));
+                if decode.playback {
+                    // It leaves without a word.
+                    let mut session = digital.take().unwrap();
+                    session.silence();
+                    drop(session);
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        got,
+        [
+            "state 14074000",
+            "spot ft8-1",
+            "decode ft8-1",
+            "decode ft8-2",
+            "state 14074000"
+        ]
     );
 }
