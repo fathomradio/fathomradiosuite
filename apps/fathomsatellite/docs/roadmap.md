@@ -24,7 +24,7 @@ Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot obser
 
 Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. The station owns the rotator and tuning: this app asks for a short tracking lease that the operator approves, and it ends on any lost link. Hand one reviewed contact with satellite, band pair and UTC to Logger.
 
-Done with a simulated radio and rotator: the app page [follows a pass](../README.md#follow-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. Pass recording is [#34](https://github.com/fathomradio/fathomsatellite/issues/34).
+Done with a simulated radio and rotator: the app page [follows a pass](../README.md#follow-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. It can record what is received. What is left is in [#34](https://github.com/fathomradio/fathomsatellite/issues/34).
 
 ## Feature-gap audit
 
@@ -41,7 +41,7 @@ Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) 
 - S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)). Done.
 - S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)). Done.
 - S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)). Done.
-- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected, and a pass can be followed both ways. Left: pass recording, choosing a decoder, and tests with real equipment.
+- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected, and a pass can be followed both ways. It can be recorded. Left: starting a decoder by itself, and tests with real equipment.
 - S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)). Done.
 - S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)). Done.
 

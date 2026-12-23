@@ -105,7 +105,7 @@ Tests run the tracker through the 2008 ISS pass over FN31 with a simulated stati
 | Telemetry | The station says when the rotator is stale, and ends the lease. |
 | Contact | Checked by `ContactDraft::review`, then sent as `qso_logged` with a stable id, only while a logger is connected to the station. The page keeps it until then. |
 
-Tests run the real station with a stand-in radio and rotator through the 2008 pass, on a clock that is 30 times as fast. They need the ALSA headers on Linux (`libasound2-dev`), because the station does.
+Tests run the real station with a stand-in radio and rotator through the 2008 pass, on a clock that is 30 times as fast. On Linux, building the app and its tests needs the ALSA headers (`libasound2-dev`), for recording from a sound input and for the station.
 
 ## Verification strategy
 

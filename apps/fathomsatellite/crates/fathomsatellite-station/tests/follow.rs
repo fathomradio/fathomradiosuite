@@ -12,10 +12,11 @@ use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::{start, Config, RotatorConfig, Running};
+use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use fathomsatellite_core::{
     heard_hz, import_tle, sent_hz, ContactDraft, Observer, Predictor, SearchOptions,
 };
-use fathomsatellite_station::{log_contact, Follower, Phase, Plan, Uplink};
+use fathomsatellite_station::{log_contact, Follower, Phase, Plan, Recording, Source, Uplink};
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 const DOWN: f64 = 435_850_000.0;
@@ -148,6 +149,7 @@ fn plan() -> Plan {
         uplink: None,
         rotator: true,
         clock_s: Some(0.2),
+        record: None,
     }
 }
 
@@ -568,4 +570,84 @@ fn fm_is_set_in_whole_kilohertz_with_a_tone_and_once_stays() {
     assert_eq!(radio.tones[0], (0, false));
     let swaps = radio.commands.iter().filter(|c| c.starts_with('V')).count();
     assert_eq!(swaps, 2, "there and back");
+}
+
+#[test]
+fn a_pass_is_recorded_from_its_rise_and_the_history_is_told() {
+    let dir = std::env::temp_dir().join(format!("fsat-pass-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sound = StreamServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![StreamOffer::new(Payload::Audio, 8_000)],
+    )
+    .unwrap();
+    // Two seconds before the rise, by a clock 30 times as fast.
+    let shack = shack(60.0);
+    let mut history = match open(&ConnectOptions {
+        addr: shack.station.as_ref().unwrap().addr(),
+        peer: SuitePeer::FathomLogger,
+        client: "history".into(),
+        timeout: Duration::from_secs(2),
+        ..ConnectOptions::default()
+    })
+    .unwrap()
+    {
+        StationLink::Live(session) => session,
+        StationLink::Standalone { reason } => panic!("{reason}"),
+    };
+    let record = Some(Recording {
+        folder: dir.clone(),
+        source: Source::Stream(sound.local_addr()),
+        mute_keyed: true,
+        decoder: "voice".into(),
+    });
+    shack.follower.follow(Plan { record, ..plan() }).unwrap();
+    answer(&shack, "allow");
+    until("it waits for the rise", || phase(&shack) == Phase::Waiting);
+    assert_eq!(shack.follower.view().recording, None);
+    assert!(sound.clients().is_empty());
+    assert!(sound.wait_for_clients(1, Duration::from_secs(10)));
+    until("the file is open", || {
+        shack
+            .follower
+            .view()
+            .recording
+            .is_some_and(|r| !r.file.is_empty())
+    });
+    sound
+        .publish(Block {
+            epoch: 1,
+            start_sample: 0,
+            center_hz: None,
+            utc_ns: None,
+            gain_db: None,
+            clipped: 0,
+            discontinuity: false,
+            payload: Payload::Audio,
+            values: vec![0.25; 4_000],
+        })
+        .unwrap();
+    until("it is heard", || {
+        shack.follower.view().recording.unwrap().seconds > 0.4
+    });
+    shack.follower.stop();
+    over(&shack);
+    let done = shack.follower.view().recording.unwrap();
+    assert!(!done.running && done.error.is_empty(), "{done:?}");
+    assert_eq!(
+        std::fs::metadata(dir.join(&done.file)).unwrap().len(),
+        8_044
+    );
+    let mut told = Vec::new();
+    until("the history has both", || {
+        if let Ok(Some(SuiteEvent::Activity { activity })) =
+            history.recv_timeout(Duration::from_millis(50))
+        {
+            told.push((activity.state, activity.text));
+        }
+        told.len() == 2
+    });
+    assert_eq!(told[0], ("started".into(), "Recording ISS (ZARYA)".into()));
+    assert_eq!(told[1].0, "stopped");
+    std::fs::remove_dir_all(dir).unwrap();
 }

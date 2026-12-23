@@ -9,6 +9,7 @@
 mod contact;
 mod dial;
 mod follow;
+mod record;
 mod uplink;
 
 use std::net::SocketAddr;
@@ -18,7 +19,14 @@ use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
 
 pub use contact::log_contact;
 pub use follow::{Follower, Now, Phase, Plan, View};
+pub use record::{inputs, Recorded, Recording, Source};
 pub use uplink::Uplink;
+
+/// Where a program on this computer gives its receive stream, unless told
+/// another place.
+pub fn default_stream() -> SocketAddr {
+    fathom_stream::default_addr()
+}
 
 /// How long the station may take for an answer of its own.
 const ANSWER: Duration = Duration::from_secs(3);

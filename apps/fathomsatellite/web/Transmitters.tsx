@@ -1,5 +1,5 @@
 import { Button } from "@fathom/ui"
-import { bandText, corrected, KINDS, middle, parseRanges, toneIn, type Transmitter, type Wish } from "./transmitters.ts"
+import { bandText, corrected, KINDS, middle, parseRanges, readerFor, toneIn, type Transmitter, type Wish } from "./transmitters.ts"
 
 /** What the selected satellite is published to send and hear. */
 export function Transmitters({ list, credit, rate, listening, onListen }: {
@@ -22,7 +22,7 @@ export function Transmitters({ list, credit, rate, listening, onListen }: {
               {t.downlink && <Button size="sm" variant="ghost" aria-label={`Listen to ${t.description || KINDS[t.kind]} at ${bandText(t.downlink)}`} onClick={() => onListen(middle(t.downlink!))}>Listen</Button>}
             </div>
             <p className="text-xs text-muted">
-              {[KINDS[t.kind], t.mode && t.mode.toLowerCase() !== t.kind ? t.mode : "", t.baud ? `${t.baud} baud` : "", toneIn(t.description) ? `tone ${toneIn(t.description)!.toFixed(1)} Hz` : "", t.unconfirmed ? "not confirmed" : "", t.updated && `noted ${t.updated}`].filter(Boolean).join(", ")}
+              {[KINDS[t.kind], t.mode && t.mode.toLowerCase() !== t.kind ? t.mode : "", t.baud ? `${t.baud} baud` : "", toneIn(t.description) ? `tone ${toneIn(t.description)!.toFixed(1)} Hz` : "", t.kind === "digital" && readerFor(t) ? `read as ${readerFor(t)!.name}` : "", t.unconfirmed ? "not confirmed" : "", t.updated && `noted ${t.updated}`].filter(Boolean).join(", ")}
             </p>
             {t.downlink && <p className="font-mono text-xs">Down {bandText(t.downlink)}{rate !== undefined && <span className="block text-foam">heard at {corrected(t.downlink, rate, "down")}</span>}</p>}
             {t.uplink && <p className="font-mono text-xs">Up {bandText(t.uplink)}{t.uplinkMode ? ` ${t.uplinkMode}` : ""}{t.inverting ? ", inverting" : ""}{rate !== undefined && <span className="block text-foam">send on {corrected(t.uplink, rate, "up")}</span>}</p>}

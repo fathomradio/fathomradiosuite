@@ -50,6 +50,10 @@ export type Ask =
   | { do: "recenter" }
   | { do: "log"; contact: Contact }
 
+/** What a recording can come from, and where it goes. */
+export interface Inputs { inputs: { id: string; label: string }[]; error: string | null; stream: string; folder: string }
+export const inputs = async (get: typeof fetch = fetch) => await answered(await get("data/inputs")) as Inputs
+
 /** A kept file, and which one it is. */
 export interface Kept { version: number; good: number; text: string }
 

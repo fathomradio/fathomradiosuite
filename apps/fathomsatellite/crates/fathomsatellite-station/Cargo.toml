@@ -11,12 +11,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fathom-audio = { workspace = true }
 fathom-ipc = { workspace = true }
 fathomsatellite-core = { path = "../fathomsatellite-core" }
+fathom-stream = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 # The real station, with a stand-in radio and rotator.
 fathom-rig = { workspace = true }
 fathom-stationd = { workspace = true }
-serde_json = "1"

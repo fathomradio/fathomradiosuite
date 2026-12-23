@@ -15,6 +15,7 @@ export interface Follow {
   /** The spot in use has no uplink. */
   noUplink: boolean
   antenna: [azimuth: number, elevation: number] | null
+  recording: Recorded | null
   note: string
   until: number | null
 }
@@ -24,6 +25,22 @@ export interface WantedUplink {
   mode: string | null
   toneHz: number | null
   once: boolean
+}
+export interface Recorded {
+  file: string
+  seconds: number
+  /** Silence while the station transmitted. */
+  mutedS: number
+  /** Silence for sound that never arrived. */
+  lostS: number
+  running: boolean
+  error: string
+}
+export interface WantedRecording {
+  /** A sound input, or null for the receive stream. */
+  input: string | null
+  muteKeyed: boolean
+  decoder: string
 }
 /** What the local app asks the station to lend. */
 export interface WantedPass {
@@ -39,6 +56,7 @@ export interface WantedPass {
   uplink: WantedUplink | null
   rotator: boolean
   clockS: number | null
+  record: WantedRecording | null
 }
 export interface Contact {
   utc: number
@@ -100,6 +118,16 @@ export function uplinkFor(t: Transmitter | undefined, down: number): number | un
 export const loggedName = (name: string) => /\(([A-Z]{1,5}-\d{1,3}[A-Z]?)\)/i.exec(name)?.[1]?.toUpperCase() ?? name.trim().toUpperCase().slice(0, 30)
 
 const mhz = (hz: number) => (hz / 1e6).toFixed(5)
+/** How the recording stands. Empty without one. */
+export function recorded(r: Recorded | null): string {
+  if (!r) return ""
+  const s = (x: number) => `${Math.round(x)} s`
+  const quiet = [r.mutedS >= 0.5 ? `${s(r.mutedS)} silent while you sent` : "", r.lostS >= 0.5 ? `${s(r.lostS)} lost` : ""].filter(Boolean).join(", ")
+  const long = r.file && `${s(r.seconds)}${quiet && ` (${quiet})`}`
+  if (r.running) return r.file ? `Recording: ${long}.` : "The recording begins."
+  return [r.file && `Recorded ${long} in ${r.file}.`, r.error].filter(Boolean).join(" ")
+}
+
 /** How it stands, in a sentence or two. */
 export function follows(f: Follow): string {
   const turned = Math.round(f.uplinkOffsetHz)

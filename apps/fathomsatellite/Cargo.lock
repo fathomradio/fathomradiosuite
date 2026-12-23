@@ -468,6 +468,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-stream"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=7750809192f3f309a2459e894972197ed70c87a1#7750809192f3f309a2459e894972197ed70c87a1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathomsatellite-cli"
 version = "0.1.0"
 dependencies = [
@@ -506,9 +515,11 @@ dependencies = [
 name = "fathomsatellite-station"
 version = "0.1.0"
 dependencies = [
+ "fathom-audio",
  "fathom-ipc",
  "fathom-rig",
  "fathom-stationd",
+ "fathom-stream",
  "fathomsatellite-core",
  "serde",
  "serde_json",

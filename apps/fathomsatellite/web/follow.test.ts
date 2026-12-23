@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { follows, loggedName, listenOffset, modeFor, noUplink, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
-import type { Transmitter } from "./transmitters.ts"
+import { follows, loggedName, listenOffset, modeFor, noUplink, recorded, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
+import { readerFor, type Transmitter } from "./transmitters.ts"
 
 const linear: Transmitter = {
   satellite: 1, description: "", kind: "linear", mode: "USB", downlink: [435_800_000, 435_900_000], uplink: [145_900_000, 146_000_000], uplinkMode: "LSB",
@@ -28,14 +28,14 @@ test("names are logged in their short form", () => {
 })
 
 test("how it stands is a sentence", () => {
-  const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: null, uplinkOffsetHz: 0, noUplink: false, antenna: [91.6, 12.2], note: "", until: 1 }
+  const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: null, uplinkOffsetHz: 0, noUplink: false, recording: null, antenna: [91.6, 12.2], note: "", until: 1 }
   assert.equal(follows(f), "Following TEST-1: dial 435.85123 MHz, antenna 92°, 12° up.")
   assert.equal(follows({ ...f, phase: "waiting", dialHz: null, antenna: null }), "Ready to follow TEST-1 when it rises.")
   assert.equal(follows({ ...f, phase: "over", note: "The pass ended." }), "TEST-1 is no longer followed. The pass ended.")
 })
 
 test("the uplink says where it sends", () => {
-  const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: 145_950_300, uplinkOffsetHz: 300.4, noUplink: false, antenna: null, note: "", until: 1 }
+  const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: 145_950_300, uplinkOffsetHz: 300.4, noUplink: false, recording: null, antenna: null, note: "", until: 1 }
   assert.equal(follows(f), "Following TEST-1: dial 435.85123 MHz, sends on 145.95030 MHz, 300 Hz above the usual.")
   assert.equal(follows({ ...f, noUplink: true }), "Following TEST-1: dial 435.85123 MHz, no uplink for this spot.")
 })
@@ -59,4 +59,27 @@ test("only an uplink that is sure is offered", () => {
   assert.match(noUplink({ ...linear, unconfirmed: true }), /confirmed/)
   assert.match(noUplink({ ...linear, uplink: [145_900_000, 145_950_000] }), /equally wide/)
   assert.equal(noUplink({ ...linear, uplink: [145_900_000, 145_900_000] }), "")
+})
+
+test("the recording says what is missing from it", () => {
+  const r = { file: "TEST-1.wav", seconds: 61.2, mutedS: 0, lostS: 0, running: true, error: "" }
+  assert.equal(recorded(null), "")
+  assert.equal(recorded(r), "Recording: 61 s.")
+  assert.equal(recorded({ ...r, file: "" }), "The recording begins.")
+  assert.equal(recorded({ ...r, running: false, mutedS: 12, lostS: 2, error: "The stream ended." }), "Recorded 61 s (12 s silent while you sent, 2 s lost) in TEST-1.wav. The stream ended.")
+  assert.equal(recorded({ ...r, file: "", running: false, error: "No sound." }), "No sound.")
+})
+
+test("packet and telemetry in BPSK are not the same", () => {
+  const read = (mode: string, description: string, baud: number | null = 1200, kind: Transmitter["kind"] = "digital") => readerFor({ ...linear, kind, mode, description, baud })
+  assert.equal(read("BPSK", "Mode V/U packet BBS")?.name, "1200 baud BPSK packet")
+  assert.equal(read("DBPSK", "Telemetry beacon")?.name, "1200 baud DBPSK telemetry")
+  assert.match(read("BPSK", "TX")!.name, /not said which/)
+  assert.match(read("BPSK", "Packet and telemetry")!.name, /not said which/)
+  assert.equal(read("AFSK", "APRS")?.name, "1200 baud AFSK packet")
+  assert.deepEqual(read("FT8", "", null), { name: "FT8 in FathomDigital", mode: "ft8" })
+  assert.equal(read("BPSK31", "", null)?.mode, "psk31")
+  assert.equal(read("CW", "", null, "cw")?.name, "CW in FathomCW")
+  assert.equal(read("FM", "", null, "fm"), undefined)
+  assert.equal(readerFor(undefined), undefined)
 })

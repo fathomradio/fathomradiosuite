@@ -22,5 +22,5 @@ pub use feed::{Feed, Holds, Login, NewFeed, Push};
 pub use get::{Answer, Failure, Get, Https, Want, MAX_BYTES};
 pub use keeper::{Clock, Keeper, View};
 pub use push::{Sent, MAX_TEXT, STALE};
-pub use site::App;
+pub use site::{App, Records};
 pub use store::{default_dir, Standing, Store, DAY, GAP, MAX_ADDED, OFFLINE_GAP};

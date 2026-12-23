@@ -220,6 +220,17 @@ The station needs `--arm-tx` and a radio connected through rigctld for this. It 
 
 An uplink is offered only for a confirmed transmitter of the amateur service. The published data can be wrong or old: check the satellite's schedule and what your licence allows.
 
+### Record a pass
+
+**Record what is received** writes a WAV file from the rise until following ends. The sound comes from the input that carries your receiver, or from FathomSDR's receive stream (`--stream` names another address than `127.0.0.1:7312`). It never opens an output, and a recording that fails does not stop the pass.
+
+- While the station transmits, the file gets silence. A key that you press at the radio itself is not seen, so a receiver that plays your own voice then is recorded.
+- Sound that never arrived is silence too, so the times in the file stay right.
+- A small JSON file beside it says which satellite it was, when it began, the frequency, the mode, what reads the signal, and how much is silent. It holds no location or callsign.
+- The files go to `recordings` in the app's data folder. `--recordings` names another one. They stay there until you delete them: a full pass of 15 minutes at 48,000 samples a second takes 86 MB.
+
+A connected FathomLogger with its history turned on notes when a recording began and ended.
+
 **Log a contact** takes a call, a grid and the satellite with both frequencies, and hands them to FathomLogger once you have checked them. FathomLogger must be connected to the station. If it is not, the page says so and keeps the contact for another try. `--station` names another address on this computer than `127.0.0.1:7311`.
 
 This has been tried with a simulated radio and rotator, not yet with real ones.

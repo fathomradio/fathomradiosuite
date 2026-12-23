@@ -6,8 +6,9 @@ use std::sync::{Arc, OnceLock};
 
 use fathom_pairing::http::{Listener, Reply, Request, Site};
 use fathomsatellite_core::{import_omm_json, ContactDraft, Observer};
-use fathomsatellite_station::{log_contact, Follower, Plan, Uplink};
+use fathomsatellite_station::{log_contact, Follower, Plan, Recording, Source, Uplink};
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 use crate::{Keeper, NewFeed, Push};
 
@@ -48,6 +49,24 @@ struct Wanted {
     uplink: Option<WantedUplink>,
     rotator: bool,
     clock_s: Option<f64>,
+    record: Option<WantedRecording>,
+}
+
+/// What to record the pass from. The page cannot choose the folder.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WantedRecording {
+    /// A sound input, or None for the receive stream.
+    input: Option<String>,
+    mute_keyed: bool,
+    decoder: String,
+}
+
+/// Where recordings go, and the receive stream they may come from.
+#[derive(Debug, Clone)]
+pub struct Records {
+    pub folder: PathBuf,
+    pub stream: SocketAddr,
 }
 
 /// What the operator chose to transmit on.
@@ -62,7 +81,7 @@ struct WantedUplink {
 }
 
 impl Wanted {
-    fn plan(self) -> Result<Plan, String> {
+    fn plan(self, records: &Records) -> Result<Plan, String> {
         let mut read = import_omm_json(&self.elements, "page", 0);
         if read.sets.len() != 1 {
             return Err("The elements of this satellite could not be read.".into());
@@ -93,6 +112,20 @@ impl Wanted {
             }),
             rotator: self.rotator,
             clock_s: self.clock_s,
+            record: self.record.map(|r| Recording {
+                folder: records.folder.clone(),
+                source: match r.input {
+                    Some(id) => Source::Input(Some(id).filter(|id| !id.is_empty())),
+                    None => Source::Stream(records.stream),
+                },
+                mute_keyed: r.mute_keyed,
+                decoder: r
+                    .decoder
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect(),
+            }),
         })
     }
 }
@@ -135,6 +168,7 @@ impl Contact {
 struct Pages {
     keeper: Keeper,
     follower: Follower,
+    records: Records,
     page: PathBuf,
     /// The names of this listener. Another name means that some web page
     /// pointed its own at this computer.
@@ -155,6 +189,7 @@ impl App {
     pub fn start(
         keeper: Keeper,
         follower: Follower,
+        records: Records,
         page: &Path,
         port: u16,
     ) -> Result<Self, String> {
@@ -166,6 +201,7 @@ impl App {
         let site = Arc::new(Pages {
             keeper,
             follower,
+            records,
             page: root,
             hosts: OnceLock::new(),
         });
@@ -193,6 +229,7 @@ impl Site for Pages {
         }
         match (&*request.method, &*request.path) {
             ("GET" | "HEAD", "/data/status") => self.status(),
+            ("GET" | "HEAD", "/data/inputs") => self.inputs(),
             ("GET" | "HEAD", path) => match path.strip_prefix("/data/file/") {
                 Some(id) => self.data(id),
                 None => self.file(path),
@@ -222,9 +259,27 @@ fn missing() -> Reply {
 }
 
 impl Pages {
+    /// What a recording can come from.
+    fn inputs(&self) -> Reply {
+        let (inputs, error) = match fathomsatellite_station::inputs() {
+            Ok(list) => (list, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        let inputs: Vec<Value> = inputs
+            .into_iter()
+            .map(|(id, label)| json!({ "id": id, "label": label }))
+            .collect();
+        Reply::json(&json!({
+            "inputs": inputs,
+            "error": error,
+            "stream": self.records.stream.to_string(),
+            "folder": self.records.folder.display().to_string(),
+        }))
+    }
+
     fn status(&self) -> Reply {
         let (site, sent) = self.keeper.push();
-        Reply::json(&serde_json::json!({
+        Reply::json(&json!({
             "daily": self.keeper.daily(),
             "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
@@ -250,7 +305,9 @@ impl Pages {
             Ask::Remove { id } => keeper.remove(&id),
             Ask::Push { to } => keeper.set_push(to),
             Ask::Say { text, again } => keeper.say(&text, again),
-            Ask::Follow { pass } => pass.plan().and_then(|plan| self.follower.follow(plan)),
+            Ask::Follow { pass } => pass
+                .plan(&self.records)
+                .and_then(|plan| self.follower.follow(plan)),
             Ask::StopFollowing => {
                 self.follower.stop();
                 Ok(())

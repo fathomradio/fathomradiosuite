@@ -83,6 +83,33 @@ export function toneIn(description: string): number | undefined {
   return hz >= 67 && hz <= 254.1 ? hz : undefined
 }
 
+/** What reads a signal, and FathomDigital's name for the mode when it is one of its own. */
+export interface Reader { name: string; mode?: string }
+const PACKET = /packet|ax\.?25|aprs|digipeat|digi\b|bbs|pacsat|\bbroadcast\b/i
+const TELEMETRY = /telemetry|\btlm\b|beacon|funcube|\bduv\b/i
+
+/**
+ * What a published signal needs to be read. BPSK is used both for packets and
+ * for telemetry frames, which one decoder does not both read, so it is named
+ * only when the description says which it is.
+ */
+export function readerFor(t: Transmitter | undefined): Reader | undefined {
+  if (!t) return undefined
+  const mode = t.mode.toUpperCase(), all = `${t.mode} ${t.description}`
+  const own = /\b(FT8|FT4|B?PSK31|PSK63|PSK125|QPSK31|QPSK63)\b/.exec(all.toUpperCase())?.[1]
+  if (own) return { name: `${own} in FathomDigital`, mode: own.replace("BPSK", "PSK").toLowerCase() }
+  if (t.kind === "sstv") return { name: "SSTV" }
+  if (t.kind === "cw") return { name: "CW in FathomCW" }
+  if (t.kind !== "digital") return undefined
+  const baud = t.baud ? `${t.baud} baud ` : ""
+  if (/^D?BPSK/.test(mode)) {
+    const packet = PACKET.test(all), telemetry = TELEMETRY.test(all)
+    return { name: `${baud}${mode.split(" ")[0]} ${packet === telemetry ? "(packet or telemetry, not said which)" : packet ? "packet" : "telemetry"}` }
+  }
+  if (/AFSK/.test(mode)) return { name: `${baud}AFSK packet` }
+  return { name: `${baud}${t.mode || "digital"}${TELEMETRY.test(all) && !PACKET.test(all) ? " telemetry" : PACKET.test(all) ? " packet" : ""}` }
+}
+
 /** Every transmitter by catalog number, the amateur ones first. */
 export function bySatellite(all: readonly Transmitter[]): Map<number, Transmitter[]> {
   const map = new Map<number, Transmitter[]>()

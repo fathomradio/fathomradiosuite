@@ -3,12 +3,19 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 
-use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Push, Store, Want};
+use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Push, Records, Store, Want};
 use fathomsatellite_station::Follower;
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 
 /// A station that is not there.
+fn records(dir: &std::path::Path) -> Records {
+    Records {
+        folder: dir.join("recordings"),
+        stream: "127.0.0.1:1".parse().unwrap(),
+    }
+}
+
 fn nobody() -> Follower {
     Follower::at("127.0.0.1:1".parse().unwrap())
 }
@@ -57,8 +64,15 @@ fn only_the_page_of_this_app_gets_answers() {
         let store = Store::open(&dir.join(name)).unwrap();
         Keeper::start(store, vec![], Good, None).unwrap()
     };
-    assert!(App::start(keeper("none"), nobody(), &dir.join("nowhere"), 0).is_err());
-    let app = App::start(keeper("data"), nobody(), &page, 0).unwrap();
+    assert!(App::start(
+        keeper("none"),
+        nobody(),
+        records(&dir),
+        &dir.join("nowhere"),
+        0
+    )
+    .is_err());
+    let app = App::start(keeper("data"), nobody(), records(&dir), &page, 0).unwrap();
     let at = app.addr();
     assert!(at.ip().is_loopback());
     let host = format!("Host: {at}\r\n");
@@ -99,6 +113,8 @@ fn only_the_page_of_this_app_gets_answers() {
         assert!(said.starts_with(&format!("HTTP/1.1 {want}")), "{said}");
     }
     assert!(get("/data/status").contains(r#""daily":false"#));
+    let inputs = get("/data/inputs");
+    assert!(inputs.contains(r#""stream":"127.0.0.1:1""#), "{inputs}");
 
     let ours = format!("{host}{origin}{json}");
     let ask = |body: &str| send(at, "POST /data/do", &ours, body);
@@ -130,7 +146,7 @@ fn only_the_page_of_this_app_gets_answers() {
     assert!(ask(&contact("K1ABC")).contains("The station does not answer"));
     let follow = |elements: &str| {
         format!(
-            r#"{{"do":"follow","pass":{{"elements":{elements},"home":[41.5,-73,0,0],"start":0,"end":1e11,"downlinkHz":435850000,"passband":null,"mode":"USB","listenOffsetHz":0,"uplink":null,"rotator":true,"clockS":0.5}}}}"#
+            r#"{{"do":"follow","pass":{{"elements":{elements},"home":[41.5,-73,0,0],"start":0,"end":1e11,"downlinkHz":435850000,"passband":null,"mode":"USB","listenOffsetHz":0,"uplink":null,"rotator":true,"clockS":0.5,"record":{{"input":null,"muteKeyed":true,"decoder":"CW"}}}}}}"#
         )
     };
     assert!(ask(&follow("\"[]\"")).contains("could not be read"));

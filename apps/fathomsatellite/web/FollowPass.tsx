@@ -1,10 +1,10 @@
 import { Button } from "@fathom/ui"
-import { useState } from "react"
-import { active, ASK_S, follows, listenOffset, loggedName, modeFor, noUplink, RADIO_MODES, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
+import { useEffect, useState } from "react"
+import { active, ASK_S, follows, listenOffset, loggedName, modeFor, noUplink, recorded, RADIO_MODES, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
 import { span, type Pass } from "./passes.ts"
-import type { Ask } from "./remote.ts"
+import { inputs, type Ask, type Inputs } from "./remote.ts"
 import type { Observer } from "./search.ts"
-import { toneIn, type Transmitter } from "./transmitters.ts"
+import { readerFor, toneIn, type Transmitter } from "./transmitters.ts"
 
 type Send = (what: Ask) => Promise<string>
 
@@ -13,7 +13,7 @@ export function FollowBar({ follow, send }: { follow: Follow; send: Send }) {
   if (follow.phase === "idle") return null
   return (
     <p className="flex flex-wrap items-center gap-3 py-2">
-      <span className={active(follow) ? "font-medium text-foam" : ""}>{follows(follow)}</span>
+      <span className={active(follow) ? "font-medium text-foam" : ""}>{follows(follow)}{follow.recording && ` ${recorded(follow.recording)}`}</span>
       {(follow.phase === "waiting" || follow.phase === "following") && follow.uplinkDialHz !== null && <Button size="sm" variant="outline" onClick={() => void send({ do: "recenter" })}>Recenter</Button>}
       {active(follow) && <Button size="sm" variant="outline" onClick={() => void send({ do: "stopFollowing" })}>Stop</Button>}
     </p>
@@ -44,7 +44,17 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
   const [upMode, setUpMode] = useState<string | null>(null)
   const [tone, setTone] = useState<string | null>(null)
   const [once, setOnce] = useState(false)
+  const [tape, setTape] = useState(false)
+  const [sound, setSound] = useState<Inputs | null>(null)
+  /** A sound input, or null for the receive stream. */
+  const [input, setInput] = useState<string | null>("")
+  const [mute, setMute] = useState(true)
+  const [reader, setReader] = useState<string | null>(null)
   const [said, setSaid] = useState("")
+  useEffect(() => {
+    if (tape) void inputs().then(setSound, () => setSound(null))
+  }, [tape])
+  const reads = readerFor(from)
   const down = mode ?? modeFor(from)
   const beside = listenOffset(from, down)
   const why = noUplink(from)
@@ -59,6 +69,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
         downlinkHz: radio ? downlink ?? null : null, passband: radio ? from?.downlink ?? null : null,
         mode: radio ? down || null : null, listenOffsetHz: radio ? beside : 0, rotator, clockS,
         uplink: sends ? { band: from!.uplink!, inverting: from!.inverting, mode: (upMode ?? uplinkModeFor(from, down)) || null, toneHz, once } : null,
+        record: tape ? { input, muteKeyed: mute, decoder: (reader ?? reads?.name ?? "").trim() } : null,
       },
     }))
   }
@@ -98,6 +109,24 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
           </>
         ))}
         <label className="flex items-center gap-1"><input type="checkbox" checked={rotator} onChange={e => setRotator(e.target.checked)} /> Turn the antenna</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={tape} onChange={e => setTape(e.target.checked)} /> Record what is received</label>
+        {tape && (
+          <fieldset className="flex flex-wrap items-end gap-3 pl-5">
+            <label className="flex flex-col gap-1 text-xs text-muted">Sound from
+              <select className={`${field} max-w-60`} value={input === null ? "stream" : `in ${input}`} onChange={e => setInput(e.target.value === "stream" ? null : e.target.value.slice(3))}>
+                <option value="in ">The usual sound input</option>
+                {sound?.inputs.map(i => <option key={i.id} value={`in ${i.id}`}>{i.label}</option>)}
+                <option value="stream">FathomSDR's stream{sound ? `, ${sound.stream}` : ""}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">To be read as
+              <input className={`${field} w-56`} value={reader ?? reads?.name ?? ""} maxLength={80} placeholder="voice" onChange={e => setReader(e.target.value)} />
+            </label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={mute} onChange={e => setMute(e.target.checked)} /> Silence while the station transmits</label>
+            <p className="w-full text-xs text-muted">It runs from the rise until following ends, and stays on this computer{sound ? <>, in <code className="break-all">{sound.folder}</code></> : ""}. Choose the input that carries your receiver, not your microphone.
+              {reads?.mode && <> Afterwards FathomDigital reads the file with <code>--mode {reads.mode}</code>.</>}{sound?.error && ` The sound inputs could not be listed: ${sound.error}`}</p>
+          </fieldset>
+        )}
         <label className="flex flex-col gap-1 text-xs text-muted">This computer's clock is right to within, s
           <input type="number" step="any" min={0} max={60} className={`${field} w-24`} defaultValue={clockS ?? ""} placeholder="0.5"
             onChange={e => { const v = e.target.valueAsNumber; onClock(v >= 0 && v <= 60 ? v : null) }} />

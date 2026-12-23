@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    Band, ClockSource, DialStep, PointStep, RigSnapshot, RotatorLimits, Session, SuiteEvent,
-    TrackingGrant, TrackingRequest, TrackingStep,
+    ActivityNotice, Band, ClockSource, DialStep, PointStep, RigSnapshot, RotatorLimits, Session,
+    SuiteEvent, TrackingGrant, TrackingRequest, TrackingStep,
 };
 use fathomsatellite_core::{
     plan_route, sent_hz, Approval, Conditions, ElementSet, Lease, Limits, Observer, Predictor,
@@ -16,6 +16,7 @@ use fathomsatellite_core::{
 use serde::Serialize;
 
 use crate::dial::Dial;
+use crate::record::{Notes, Recorded, Recorder, Recording};
 use crate::uplink::{Sender, Uplink};
 use crate::{join, ANSWER};
 
@@ -62,6 +63,8 @@ pub struct Plan {
     pub rotator: bool,
     /// How exact this computer's clock is, seconds, as the operator says.
     pub clock_s: Option<f64>,
+    /// Record what is received from the rise on.
+    pub record: Option<Recording>,
 }
 
 impl Plan {
@@ -184,6 +187,8 @@ pub struct View {
     pub no_uplink: bool,
     /// Where the antenna is: azimuth, elevation.
     pub antenna: Option<(f64, f64)>,
+    /// The recording of this pass.
+    pub recording: Option<Recorded>,
     /// Something the operator should know, such as why it ended.
     pub note: String,
     /// When the station takes its equipment back, UTC Unix seconds.
@@ -273,6 +278,8 @@ impl Follower {
                 Sender::new(uplink, plan.passband, grid)
             }),
             stale: true,
+            keyed: false,
+            tape: None,
             plan,
             request,
         };
@@ -316,6 +323,9 @@ struct Run {
     up: Option<Sender>,
     /// The rotator's place is not known.
     stale: bool,
+    /// The station transmits.
+    keyed: bool,
+    tape: Option<Recorder>,
 }
 
 /// What the station said that matters here.
@@ -347,6 +357,7 @@ impl Run {
             Err(why) => return why,
         };
         let why = self.pass(&mut session);
+        self.stop_recording(&mut session);
         let _ = session.send(&SuiteEvent::TrackingRelease {
             request_id: self.request.request_id.clone(),
         });
@@ -556,7 +567,11 @@ impl Run {
             if now.utc >= self.plan.start - EARLY_S {
                 self.send_on(&mut step, &predictor, now.utc);
             }
-            self.show(now.utc >= self.plan.start);
+            let risen = now.utc >= self.plan.start;
+            if risen {
+                self.record(session, now.utc);
+            }
+            self.show(risen);
             // An empty step says that this app is still there.
             if let Err(e) = session.send(&SuiteEvent::TrackingStep { step }) {
                 return format!("The station was lost: {e}");
@@ -589,6 +604,9 @@ impl Run {
             Phase::Waiting
         };
         view.downlink_hz = self.plan.downlink_hz;
+        if let Some(tape) = &self.tape {
+            view.recording = Some(tape.stands());
+        }
         if let Some(up) = &self.up {
             view.uplink_dial_hz = up.read();
             view.uplink_offset_hz = up.offset_hz();
@@ -608,6 +626,8 @@ impl Run {
             SuiteEvent::TrackingEnd { end } if end.request_id == self.request.request_id => {
                 Said::Ended(sentence(&end.reason))
             }
+            SuiteEvent::PttState { keyed, .. } => self.key(keyed),
+            SuiteEvent::PttReleased { .. } => self.key(false),
             SuiteEvent::RigState { snapshot } if self.request.receive.is_some() => {
                 self.hear_uplink(&snapshot);
                 let turned = self.dial.seen(snapshot.freq_hz);
@@ -629,6 +649,67 @@ impl Run {
 }
 
 impl Run {
+    fn key(&mut self, keyed: bool) -> Said {
+        self.keyed = keyed;
+        if let Some(tape) = &self.tape {
+            tape.keyed(keyed);
+        }
+        Said::Nothing
+    }
+
+    /// Begin the recording, once. One that fails does not stop the pass.
+    fn record(&mut self, session: &mut Session, utc: f64) {
+        let Some(wanted) = self.plan.record.take() else {
+            return;
+        };
+        let notes = Notes {
+            satellite: self.plan.target(),
+            catalog_id: self.plan.set.catalog_id(),
+            downlink_hz: self.plan.downlink_hz,
+            mode: self.plan.mode.clone(),
+            decoder: wanted.decoder.clone(),
+            began: String::new(),
+            sample_rate: 0,
+            recording: Recorded::default(),
+        };
+        let tape = Recorder::start(wanted, notes, utc);
+        tape.keyed(self.keyed);
+        self.tape = Some(tape);
+        self.tell(session, "started", utc, "Recording");
+    }
+
+    fn stop_recording(&mut self, session: &mut Session) {
+        let Some(mut tape) = self.tape.take() else {
+            return;
+        };
+        let done = tape.finish();
+        lock(&self.shared).view.recording = Some(done.clone());
+        let state = if done.file.is_empty() {
+            "failed"
+        } else {
+            "stopped"
+        };
+        let what = format!("Recorded {:.0} s of", done.seconds);
+        self.tell(session, state, (self.now)().0, &what);
+    }
+
+    /// A line for the station's history.
+    fn tell(&self, session: &mut Session, state: &str, utc: f64, what: &str) {
+        let activity = ActivityNotice {
+            event_id: format!("recording-{}", self.request.request_id),
+            kind: "recording".into(),
+            state: state.into(),
+            text: format!("{what} {}", self.request.target),
+            utc_ms: (utc * 1000.0) as i64,
+            freq_hz: self.dial.read(),
+            source: "fathomsatellite".into(),
+            ..ActivityNotice::default()
+        };
+        if activity.problem().is_none() {
+            let _ = session.send(&SuiteEvent::Activity { activity });
+        }
+    }
+
     /// Where the transmit dial is, once the station has set split.
     fn hear_uplink(&mut self, snapshot: &RigSnapshot) {
         let (Some(up), Some(down), true) = (&mut self.up, self.plan.downlink_hz, snapshot.split)

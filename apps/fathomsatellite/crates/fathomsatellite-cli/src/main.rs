@@ -25,6 +25,7 @@ const USAGE: &str = "Usage:
       [--step S] [--az-rate DEG_S] [--el-rate DEG_S]
   fathomsatellite fetch [NAME ...] [--data DIR]
   fathomsatellite app [--page DIR] [--data DIR] [--port N] [--station 127.0.0.1:7311] [--watch ELEMENTS_FILE] ...
+      [--recordings DIR] [--stream 127.0.0.1:7312]
 
 ELEMENTS_FILE holds TLE text, OMM JSON or OMM CSV. Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
@@ -52,7 +53,8 @@ app shows the app page at http://127.0.0.1:43121 to browsers on this
 computer. It downloads only when you ask on the page or turn on daily
 refresh there. --watch also reads a file of your own whenever it changes.
 With fathom-stationd running, the page can follow a pass with the receiver
-and rotator that you allow it to use at the station.";
+and rotator that you allow it to use at the station, and record what is
+received from a sound input or a receive stream on this computer.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {
