@@ -111,6 +111,12 @@ Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log. **Follow radio** above the list keeps it to
 the radio's band and kind of mode.
 
+## The entry line
+
+**Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab
+follows the same order. A hidden box shows itself when it holds something that
+would be logged, so nothing is saved unseen.
+
 ## The log list
 
 Choose a heading of the log to sort by it, again to turn it around, and once

@@ -5,6 +5,8 @@ import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
+import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
+import { TilesSection } from "./TilesSection.tsx"
 import { SortHead } from "./SortHead.tsx"
 import { sortRows, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -114,34 +116,11 @@ import {
   nextLine,
   normalize,
   parseFrequency,
-  TAB_ORDER,
   typingIn,
   utcClock,
   type EntryField,
   type EntryFields,
 } from "./entry.ts"
-
-const LABELS: Record<EntryField, string> = {
-  call: "Call",
-  rstSent: "Sent",
-  rstRcvd: "Rcvd",
-  exchangeSent: "Exch sent",
-  exchangeRcvd: "Exch rcvd",
-  comment: "Comment",
-  theirRef: "Their ref",
-  myRef: "My ref",
-}
-
-const WIDTHS: Record<EntryField, string> = {
-  call: "w-36",
-  rstSent: "w-16",
-  rstRcvd: "w-16",
-  exchangeSent: "w-24",
-  exchangeRcvd: "w-24",
-  comment: "min-w-40 flex-1",
-  theirRef: "w-32",
-  myRef: "w-32",
-}
 
 const KEYS: [string, string][] = [
   ["Type", "Into the call field, unless another field is focused"],
@@ -321,6 +300,9 @@ export function App({ backend }: { backend: Backend }) {
   const lastMessage = useRef<{ id: string; at: number } | null>(null)
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  /** The entry box being typed in. */
+  const [inBox, setInBox] = useState<EntryField | null>(null)
+  const [tiles, setTiles] = useState(() => readTiles(localStorage))
   const fieldRefs = useRef<Partial<Record<EntryField, HTMLInputElement | null>>>({})
   const checkSeq = useRef(0)
 
@@ -988,6 +970,7 @@ export function App({ backend }: { backend: Backend }) {
 
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
+  const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
 
   return (
     <>
@@ -1118,8 +1101,8 @@ export function App({ backend }: { backend: Backend }) {
 
         <section aria-label="Entry line" className="border-b border-line px-4 py-3">
           <div className="flex flex-wrap items-end gap-2">
-            {TAB_ORDER.map((field) => (
-              <label key={field} className={cn("flex flex-col gap-1 text-xs text-muted", WIDTHS[field])}>
+            {shownTiles.map((field) => (
+              <label key={field} style={{ [field === "comment" ? "minWidth" : "width"]: `${tiles.widths[field]}rem` }} className={cn("flex max-w-full flex-col gap-1 text-xs text-muted", field === "comment" && "flex-1")}>
                 {LABELS[field]}
                 <input
                   ref={(el) => {
@@ -1139,6 +1122,8 @@ export function App({ backend }: { backend: Backend }) {
                   placeholder={field === "exchangeRcvd" && suggested ? suggested : undefined}
                   onChange={(e) => edit(field, e.target.value)}
                   onKeyDown={onEntryKey}
+                  onFocus={() => setInBox(field)}
+                  onBlur={() => setInBox(null)}
                 />
               </label>
             ))}
@@ -1623,6 +1608,10 @@ export function App({ backend }: { backend: Backend }) {
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
+            <TilesSection tiles={tiles} onChange={(next) => {
+              saveTiles(localStorage, next)
+              setTiles(next)
+            }} />
             <MessagesSection
               messages={messages}
               onChange={(next) => {
