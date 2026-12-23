@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button, cn } from "@fathom/ui"
-import { buildStationList, clampView, formatAge, formatBearing, formatDistance, MapView, project, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP, type LatLon, type StationRow } from "@fathom/map"
+import { buildStationList, clampView, DEFAULT_DISPLAY, DisplayPanel, formatAge, formatBearing, formatDistance, MapView, parseDisplay, project, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP, type LatLon, type MapDisplay, type StationRow } from "@fathom/map"
 
 import { FIELD } from "./Layer.tsx"
+import { Picture } from "./pictures.tsx"
 import type { Settings } from "./settings.ts"
-import { AGES_MIN, ageText, observation, placeFacts, recent, summary, telemetryFacts, weatherFacts, type Fact, type Stations } from "./stations.ts"
+import { AGES_MIN, ageText, observation, placeFacts, recent, summary, telemetryFacts, wayText, weatherFacts, type Fact, type Stations } from "./stations.ts"
+
+const DISPLAY_KEY = "fathom.digital.map"
+/** Grid lines only when asked for, since a local map is mostly inside one square. */
+const readDisplay = (): MapDisplay => {
+  const kept = localStorage.getItem(DISPLAY_KEY)
+  return kept ? parseDisplay(kept) : { ...DEFAULT_DISPLAY, night: { ...DEFAULT_DISPLAY.night, on: false } }
+}
 
 /** The packet stations heard, on a map and in a list. It asks nobody and sends nothing. */
 export function StationsPanel({ stations, home, settings, onSettings, onMessage, onClear }: {
@@ -24,6 +32,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
   const [selected, setSelected] = useState<string>()
   const [view, setView] = useState(WHOLE_MAP)
   const projection = projectionChoices(home).find((c) => c.id === settings.mapProjection)?.projection ?? { kind: "mercator" as const }
+  const [display, setDisplay] = useState(readDisplay)
   const wanted = find.trim().toUpperCase()
   const shown = useMemo(
     () => recent(stations, settings.mapMinutes, now).filter(([, s]) => !wanted || `${s.name} ${s.reported_by ?? ""} ${summary(s)}`.toUpperCase().includes(wanted)).reverse(),
@@ -80,13 +89,22 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
       <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <MapView
-            className="mx-auto w-full max-w-[70vh]" label="Map of packet stations" rows={rows} projection={projection} home={home} distanceUnit={unit} view={view} onViewChange={setView}
+            className="mx-auto w-full max-w-[70vh]" label="Map of packet stations" rows={rows} projection={projection} home={home} distanceUnit={unit} picture={(row) => <Picture name={stations.get(row.observation.sourceId)?.place?.symbol_name ?? null} />} display={display} utc={new Date(now)} view={view} onViewChange={setView}
             selectedKey={selected === undefined ? undefined : byKey.get(selected)?.key} onSelect={(row) => setSelected(row.observation.sourceId)}
           />
-          <ProjectionSwitch projection={projection} home={home} onChange={(p) => {
-            onSettings({ mapProjection: projectionChoiceId(p) })
-            setView(WHOLE_MAP)
-          }} />
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted">Display</summary>
+            <div className="flex flex-col gap-3 pt-2">
+              <ProjectionSwitch projection={projection} home={home} onChange={(p) => {
+                onSettings({ mapProjection: projectionChoiceId(p) })
+                setView(WHOLE_MAP)
+              }} />
+              <DisplayPanel display={display} home={!!home} distanceUnit={unit} layers={{ aprs: "Stations" }} onChange={(d) => {
+                setDisplay(d)
+                localStorage.setItem(DISPLAY_KEY, JSON.stringify(d))
+              }} />
+            </div>
+          </details>
           {!home && <p className="pt-2 text-xs text-muted">Set your grid under Messages to see range and bearing.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
@@ -103,7 +121,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
               {chosen.place ? facts("Position", chosen.place.heard_ms, placeFacts(chosen.place, units)) : <p className="text-sm text-muted">It has not given a position.</p>}
               {chosen.weather && facts("Weather", chosen.weather.heard_ms, weatherFacts(chosen.weather, units))}
               {chosen.telemetry && facts(`Telemetry ${chosen.telemetry.sequence}`, chosen.telemetry.heard_ms, telemetryFacts(chosen.telemetry))}
-              <p className="text-xs text-muted">{chosen.reports} {chosen.reports === 1 ? "report" : "reports"} since {new Date(chosen.first_heard_ms).toISOString().slice(11, 16)} UTC</p>
+              <p className="text-xs text-muted">{wayText(chosen.path)}{chosen.path.length ? `, path ${chosen.path.join(",")}` : ""}. {chosen.reports} {chosen.reports === 1 ? "report" : "reports"}{chosen.copies ? ` and ${chosen.copies} repeated` : ""} since {new Date(chosen.first_heard_ms).toISOString().slice(0, 16).replace("T", " ")} UTC</p>
             </section>
           )}
           {!shown.length && <p className="text-sm text-muted">{stations.size ? "No station fits the choice above." : "No packet station heard yet. Choose Packet 1200 or 300 and listen, or turn on Listen for messages under Mail."}</p>}

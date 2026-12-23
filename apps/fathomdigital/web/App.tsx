@@ -13,7 +13,7 @@ import { FIELD, Layer } from "./Layer.tsx"
 import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, modeChange, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
-import { hearStation, homeOf, NONE, type Stations } from "./stations.ts"
+import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
@@ -40,7 +40,13 @@ export function App({ backend }: { backend: Backend }) {
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
   const [open, setOpen] = useState<"files" | "mail" | "stations" | "settings" | null>(null)
-  const [stations, setStations] = useState<Stations>(NONE)
+  const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
+  // Written a moment after the last packet, not with each one.
+  useEffect(() => {
+    if (backend.preview) return
+    const timer = setTimeout(() => saveStations(stations, Date.now()), 2000)
+    return () => clearTimeout(timer)
+  }, [backend, stations])
   const [mailTo, setMailTo] = useState("")
   const [grid, setGrid] = useState<string>()
   const [hover, setHover] = useState<number | null>(null)
@@ -49,9 +55,11 @@ export function App({ backend }: { backend: Backend }) {
   const [file, setFile] = useState<string | null>(null)
   /** A recording has its own times, so its lines get none. */
   const playing = useRef(false)
+  const testing = useRef(false)
   useEffect(() => {
     playing.current = file !== null
-  }, [file])
+    testing.current = settings.source === "test"
+  }, [file, settings.source])
   const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
   /** Seconds recorded so far. */
   const [recording, setRecording] = useState<number | null>(null)
@@ -88,7 +96,7 @@ export function App({ backend }: { backend: Backend }) {
         if (gone) return
         if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
-        if (heard.type === "station") return setStations((all) => hearStation(all, heard))
+        if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
         if (heard.type === "recording") return setRecording(heard.seconds)
         if (heard.type === "recorded") {
           setRecording(null)

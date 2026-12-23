@@ -338,8 +338,8 @@ fn the_list_keeps_the_latest_of_each() {
     all.receive(&heard(&mut rx, "K1ABC", "!0000.00N\\00000.00W.", 180_000));
     let s = all.get("K1ABC").unwrap();
     assert_eq!(
-        (s.reports, s.last_heard_ms),
-        (4, 180_000),
+        (s.reports, s.copies, s.last_heard_ms),
+        (4, 1, 180_000),
         "a copy is not a report"
     );
     let (at, p) = s.position.as_ref().unwrap();
@@ -367,6 +367,16 @@ fn the_list_keeps_the_latest_of_each() {
         Some(key.clone())
     );
     assert!(all.get(&key).is_none());
+}
+
+#[test]
+fn the_way_of_a_report_names_who_repeated_it() {
+    let mut rx = Receiver::new();
+    let mut all = Stations::new();
+    let mut frame = Frame::ui("K1ABC", "APZ001", &["N0CALL-3", "WIDE2-1"], b">on").unwrap();
+    frame.digipeaters[0].flag = true;
+    all.receive(&rx.frame(0, &frame.encode(), 1).unwrap());
+    assert_eq!(all.get("K1ABC").unwrap().path, ["N0CALL-3*", "WIDE2-1"]);
 }
 
 #[test]

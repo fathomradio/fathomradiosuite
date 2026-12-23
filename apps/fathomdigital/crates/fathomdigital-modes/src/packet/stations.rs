@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use super::{Aprs, Message, Position, Reading, Report, Switch, Telemetry, TelemetryNames, Weather};
+use super::{
+    Address, Aprs, Message, Position, Reading, Report, Switch, Telemetry, TelemetryNames, Weather,
+};
 
 /// The most entries kept. The one heard longest ago makes room.
 pub const MAX_STATIONS: usize = 1000;
@@ -30,6 +32,11 @@ pub struct Station {
     pub last_heard_ms: i64,
     /// Reports, without digipeated copies.
     pub reports: u32,
+    /// Digipeated copies of them.
+    pub copies: u32,
+    /// The way of the last report: its digipeaters, with `*` after one that
+    /// repeated it. Empty when it was sent without any.
+    pub path: Vec<String>,
     /// The last known position and when it was heard.
     pub position: Option<(i64, Position)>,
     /// Where it was before, oldest first, with the time each was heard. Only
@@ -78,6 +85,11 @@ impl Station {
         }
         self.position = Some((now, position.clone()));
     }
+}
+
+fn via(digipeater: &Address) -> String {
+    let repeated = if digipeater.flag { "*" } else { "" };
+    format!("{digipeater}{repeated}")
 }
 
 /// Everything heard since the start, in memory only.
@@ -132,6 +144,8 @@ impl Stations {
             first_heard_ms: now,
             last_heard_ms: now,
             reports: 0,
+            copies: 0,
+            path: Vec::new(),
             position: None,
             track: Vec::new(),
             status: None,
@@ -141,8 +155,10 @@ impl Stations {
         });
         entry.last_heard_ms = now;
         if report.duplicate {
+            entry.copies = entry.copies.saturating_add(1);
             return Some(key);
         }
+        entry.path = report.frame.digipeaters.iter().map(via).collect();
         entry.reports = entry.reports.saturating_add(1);
         entry.gateway = gateway;
         match aprs {

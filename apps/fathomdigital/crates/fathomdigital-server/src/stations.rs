@@ -40,6 +40,8 @@ pub struct WeatherView {
     pub humidity_percent: Option<u8>,
     pub pressure_hpa: Option<f64>,
     pub sunlight_wm2: Option<u16>,
+    /// The codes of the program and the instrument, as sent.
+    pub equipment: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -75,6 +77,8 @@ pub struct StationView {
     pub first_heard_ms: i64,
     pub last_heard_ms: i64,
     pub reports: u32,
+    pub copies: u32,
+    pub path: Vec<String>,
     pub place: Option<Place>,
     pub status: Option<String>,
     pub weather: Option<WeatherView>,
@@ -153,6 +157,8 @@ fn view(s: &Station) -> StationView {
         first_heard_ms: s.first_heard_ms,
         last_heard_ms: s.last_heard_ms,
         reports: s.reports,
+        copies: s.copies,
+        path: s.path.clone(),
         place: s.position.as_ref().map(|(heard_ms, p)| Place {
             heard_ms: *heard_ms,
             lat: p.lat,
@@ -201,5 +207,6 @@ fn weather(heard_ms: i64, w: &Weather) -> WeatherView {
         humidity_percent: w.humidity_percent,
         pressure_hpa: w.pressure_hpa,
         sunlight_wm2: w.sunlight_wm2,
+        equipment: w.equipment.clone(),
     }
 }

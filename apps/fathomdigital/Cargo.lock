@@ -333,7 +333,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -342,7 +342,7 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "fathom-ipc",
  "fathom-rig",
@@ -351,7 +351,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -359,12 +359,12 @@ dependencies = [
 [[package]]
 name = "fathom-fec"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 
 [[package]]
 name = "fathom-gateway"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "argon2",
  "fathom-ipc",
@@ -377,7 +377,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "serde",
  "serde_json",
@@ -387,7 +387,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "rcgen",
  "ring",
@@ -401,7 +401,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "libc",
  "libloading",
@@ -412,7 +412,7 @@ dependencies = [
 [[package]]
 name = "fathom-stationd"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "fathom-audio",
  "fathom-gateway",
@@ -428,7 +428,7 @@ dependencies = [
 [[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=3f957d911328210a355ecb1f85f68396b9ee1135#3f957d911328210a355ecb1f85f68396b9ee1135"
+source = "git+https://github.com/fathomradio/fathom?rev=cc16d5f767b8edbfdb670d6c5af815b16e6a7915#cc16d5f767b8edbfdb670d6c5af815b16e6a7915"
 dependencies = [
  "serde",
  "serde_json",

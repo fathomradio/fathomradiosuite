@@ -25,9 +25,9 @@ function places(now: number): Extract<Heard, { type: "station" }>[] {
   })
   const station = (name: string, ago: number, more: Partial<Station>): Extract<Heard, { type: "station" }> => ({
     type: "station", key: more.what === "object" ? `object:${name}` : name,
-    station: { name, what: "station", reported_by: null, gateway: null, first_heard_ms: now - 3_600_000, last_heard_ms: now - ago * 60_000, reports: 4, place: null, status: null, weather: null, telemetry: null, ...more },
+    station: { name, what: "station", reported_by: null, gateway: null, first_heard_ms: now - 3_600_000, last_heard_ms: now - ago * 60_000, reports: 4, copies: 3, path: ["K1ABC-10*", "WIDE2-1"], place: null, status: null, weather: null, telemetry: null, ...more },
   })
-  const nothing = { rain_hour_mm: 0, rain_day_mm: null, rain_since_midnight_mm: 1.5, snow_day_mm: null, sunlight_wm2: null }
+  const nothing = { rain_hour_mm: 0, rain_day_mm: null, rain_since_midnight_mm: 1.5, snow_day_mm: null, sunlight_wm2: null, equipment: "wRSW" }
   return [
     station("K1ABD", 40, { status: "monitoring 144.390", gateway: "K1ABC" }),
     station("K1ABC-10", 12, { place: { ...place(41.92, -73.4, "/#", "Digipeater", "on the hill"), range_km: 40, altitude_m: 420 }, telemetry: { heard_ms: now, sequence: "005", readings: [{ name: "Battery", value: 13.2, unit: "V" }], switches: [{ name: "Door", label: "open", on: false }] } }),

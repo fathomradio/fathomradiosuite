@@ -36,6 +36,8 @@ export type Weather = {
   humidity_percent: number | null
   pressure_hpa: number | null
   sunlight_wm2: number | null
+  /** The codes of the program and the instrument, as sent. */
+  equipment: string
 }
 
 export type Telemetry = {
@@ -53,25 +55,100 @@ export type Station = {
   first_heard_ms: number
   last_heard_ms: number
   reports: number
+  /** Digipeated copies of them. */
+  copies: number
+  /** Digipeaters of the last report, with `*` after one that repeated it. */
+  path: string[]
   place: Place | null
   status: string | null
   weather: Weather | null
   telemetry: Telemetry | null
 }
 
-export type Stations = ReadonlyMap<string, Station>
+/** From an earlier run of the program. */
+type Before = Pick<Station, "first_heard_ms" | "reports" | "copies"> & { track: [number, number][] }
+type Kept = Station & { before?: Before; /** Its last report came from a recording or a test signal, so it is not kept. */ trial?: boolean }
+
+export type Stations = ReadonlyMap<string, Kept>
 
 export const NONE: Stations = new Map()
 
 const MAX = 1000
 
 /** Take in what a packet changed. The newest is last. */
-export function hearStation(all: Stations, news: Extract<Heard, { type: "station" }>): Stations {
+export function hearStation(all: Stations, news: Extract<Heard, { type: "station" }>, trial = false): Stations {
   const next = new Map(all)
+  const old = next.get(news.key)
   next.delete(news.key)
-  if (news.station) next.set(news.key, news.station)
+  if (news.station) next.set(news.key, { ...joined(news.station, old), trial })
   if (next.size > MAX) next.delete(next.keys().next().value!)
   return next
+}
+
+const MAX_TRACK = 200
+
+/** What is new, and what only the old one knew. */
+function joined(s: Station, old: Kept | undefined): Kept {
+  if (!old) return s
+  const { before } = old
+  const place = s.place ?? old.place
+  return {
+    ...s,
+    before,
+    first_heard_ms: before?.first_heard_ms ?? s.first_heard_ms,
+    reports: s.reports + (before?.reports ?? 0),
+    copies: s.copies + (before?.copies ?? 0),
+    place: s.place && before?.track.length ? { ...s.place, track: [...before.track, ...s.place.track].slice(-MAX_TRACK) } : place,
+    status: s.status ?? old.status,
+    weather: s.weather ?? old.weather,
+    telemetry: s.telemetry ?? old.telemetry,
+  }
+}
+
+const KEY = "fathom.digital.stations"
+const KEEP_MS = 24 * 3_600_000
+/** Browsers keep about five million characters for the whole page. */
+const MAX_KEPT = 2_000_000
+
+/** Keep what was heard in the last day, on this computer only. */
+export function saveStations(all: Stations, now: number, store: Pick<Storage, "setItem"> = localStorage) {
+  let kept = [...all].filter(([, s]) => !s.trial && now - s.last_heard_ms <= KEEP_MS)
+  for (;;) {
+    const text = JSON.stringify(kept.map(([key, s]) => [key, { ...s, before: undefined, trial: undefined }]))
+    if (text.length <= MAX_KEPT) {
+      try {
+        return store.setItem(KEY, text)
+      } catch {
+        // No room. The list is still there until the program ends.
+        return
+      }
+    }
+    // The newest are last.
+    kept = kept.slice(Math.ceil(kept.length / 2))
+  }
+}
+
+const isStation = (v: unknown): v is Station => {
+  const s = v as Station | null
+  return typeof s === "object" && s !== null && typeof s.name === "string" && typeof s.last_heard_ms === "number" && typeof s.first_heard_ms === "number" && typeof s.reports === "number" && Array.isArray(s.path)
+    && (s.place === null || (typeof s.place === "object" && typeof s.place.lat === "number" && typeof s.place.lon === "number" && Array.isArray(s.place.track)))
+}
+
+export function readStations(now: number, store: Pick<Storage, "getItem"> = localStorage): Stations {
+  let list: unknown
+  try {
+    list = JSON.parse(store.getItem(KEY) ?? "[]")
+  } catch {
+    return NONE
+  }
+  const all = new Map<string, Kept>()
+  for (const entry of Array.isArray(list) ? list : []) {
+    const [key, s] = Array.isArray(entry) ? entry : []
+    if (typeof key !== "string" || !isStation(s) || now - s.last_heard_ms > KEEP_MS) continue
+    const track: [number, number][] = s.place ? [...s.place.track, [s.place.lat, s.place.lon]] : []
+    all.set(key, { ...s, before: { first_heard_ms: s.first_heard_ms, reports: s.reports, copies: s.copies, track } })
+  }
+  return all
 }
 
 export const AGES_MIN = [15, 60, 240, 1440, 0]
@@ -144,6 +221,7 @@ export function weatherFacts(w: Weather, units: Units): Fact[] {
   add("Rain since midnight", w.rain_since_midnight_mm, rain)
   add("Snow, last 24 hours", w.snow_day_mm, rain)
   add("Sunlight", w.sunlight_wm2, (n) => `${n} W/m²`)
+  if (w.equipment) facts.push(["Equipment", w.equipment])
   return facts
 }
 
@@ -152,6 +230,12 @@ export function telemetryFacts(t: Telemetry): Fact[] {
     ...t.readings.map((r): Fact => [r.name, `${short(r.value, 3)}${r.unit ? ` ${r.unit}` : ""}`]),
     ...t.switches.map((s): Fact => [s.name, s.label ? (s.on ? s.label : `not ${s.label}`) : s.on ? "1" : "0"]),
   ]
+}
+
+/** `Heard directly` or who passed the last report on. */
+export function wayText(path: string[]): string {
+  const repeated = path.filter((p) => p.endsWith("*")).map((p) => p.slice(0, -1))
+  return repeated.length ? `Repeated by ${repeated.join(", ")}` : "Heard directly"
 }
 
 /** One line under the name in the list. */
